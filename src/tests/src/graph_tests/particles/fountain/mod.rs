@@ -6,10 +6,11 @@
 //! since without it they would fall out of the image and keep coming.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, feed_inputs, number, rule_instance, vector};
+use crate::graph_tests::particles::{draw, number, rule_instance, set_rule_inputs, vector};
 use compiler::hir_graph::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
+use compiler::plug_unwired_value_inputs_with_constants;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     fountain()
@@ -36,11 +37,10 @@ fn fountain() -> Result<Box<dyn ErasedHirNode>> {
             },
             MinRateFrom::Rules,
         )?;
-        feed_inputs(
+        set_rule_inputs(
             &mut graph,
             &mut system,
-            &rules,
-            &[
+            [
                 (1, "rate", number(150.0)),
                 (1, "origin", vector(0.0, -0.9)),
                 (1, "spread", number(0.5)),
@@ -50,6 +50,7 @@ fn fountain() -> Result<Box<dyn ErasedHirNode>> {
                 (5, "lifetime", number(1.6)),
             ],
         )?;
+        plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
         system
     };
     let particle_table = particles.output_table().clone();

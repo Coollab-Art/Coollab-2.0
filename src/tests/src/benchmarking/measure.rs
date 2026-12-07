@@ -4,16 +4,19 @@
 use super::Bench;
 use crate::Result;
 use crate::all_tests_to_run::all_tests;
-use crate::run_tests::{CompiledSource, advance, compile_source, instantiate};
-use crate::test_definition::{Authored, TestDef, TestOutput, Variant};
+use crate::run_tests::{compile_source, compile_with_signature, instantiate, step_and_render};
+use crate::test_definition::{Authored, Judgement, NamedVariant, Source, TestDef, Variant};
+use crate::test_inputs::RootSignature;
 use crate::test_inputs::TestArguments;
 use crate::{describe_error, is_beyond_the_gpu};
 use benchmark::{
     FrameMeasurement, Measurement, MemoryMeasurements, TestMeasurements, sample_until_precise,
 };
 use colored::Colorize;
+use runtime::operations::prelude::Executable;
 use runtime::{OpProfiler, PullKind, Simulation};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use utils::in_mebibytes;
 use utils::internal_error;
@@ -133,13 +136,36 @@ impl Bench {
     }
 
     /// Every source and variant of `test`, by the label its row and its JSON
-    /// entry go by.
+    /// entry go by. A checked test's frames are timed as a compared test's
+    /// are, from frame 0 on, its check aside: what its graph costs a frame.
     fn measure_test(&mut self, mut test: TestDef) -> Vec<(String, Result<TestMeasurements>)> {
-        // Its frames are its check's to choose, so there is no frame to time.
-        if test.check.is_some() {
-            return Vec::new();
-        }
         let sources = std::mem::take(&mut test.sources);
+        match &test.judgement {
+            Ok(Judgement::Compared(variants)) => {
+                self.measure_sources(&test, sources, variants, |tasks, node, label| {
+                    let compiled = compile_source(tasks, &test, variants, node, label)?;
+                    Ok((compiled.executable, compiled.signature))
+                })
+            }
+            Ok(Judgement::Checked { variants, .. }) => {
+                self.measure_sources(&test, sources, variants, compile_with_signature)
+            }
+            Err(error) => vec![(test.label(None), Err(error.clone()))],
+        }
+    }
+
+    /// Every variant of every one of `sources`, compiled by `compile`.
+    fn measure_sources(
+        &mut self,
+        test: &TestDef,
+        sources: Vec<Source>,
+        variants: &[impl NamedVariant],
+        compile: impl Fn(
+            &tasks::Tasks,
+            Box<dyn compiler::hir_graph::ErasedHirNode>,
+            &str,
+        ) -> Result<(Arc<Executable>, RootSignature)>,
+    ) -> Vec<(String, Result<TestMeasurements>)> {
         let mut measured = Vec::new();
         for source in sources {
             let source_name = source.name.clone();
@@ -147,15 +173,19 @@ impl Bench {
                 let started = Instant::now();
                 let root = (source.build_root)()?;
                 let label = test.label(source_name.as_deref());
-                let compiled = compile_source(&self.machine.tasks, &test, root.node, &label)?;
-                Ok::<_, utils::Error>((compiled, root.authored, started.elapsed()))
+                let (executable, signature) = compile(&self.machine.tasks, root.node, &label)?;
+                Ok::<_, utils::Error>((executable, signature, root.authored, started.elapsed()))
             })();
-            for (index, variant) in test.variants.iter().enumerate() {
-                let label = test.display_name(source_name.as_deref(), index, None);
+            for (index, variant) in variants.iter().enumerate() {
+                let label = test.display_name(variants, source_name.as_deref(), index, None);
                 let measurements = match &compiled {
-                    Ok((compiled, authored, compile)) => {
-                        self.measure_variant(compiled, authored, variant, *compile)
-                    }
+                    Ok((executable, signature, authored, compile)) => self.measure_variant(
+                        executable,
+                        signature,
+                        authored,
+                        variant.variant(),
+                        *compile,
+                    ),
                     Err(error) => Err(error.clone()),
                 };
                 measured.push((label, measurements));
@@ -166,20 +196,19 @@ impl Bench {
 
     fn measure_variant(
         &mut self,
-        compiled: &CompiledSource,
+        executable: &Arc<Executable>,
+        signature: &RootSignature,
         authored: &Authored,
         variant: &Variant,
         compile: Duration,
     ) -> Result<TestMeasurements> {
-        let executable = &compiled.executable;
-        let render_size = match compiled.output {
-            TestOutput::Image => Some(variant.render_size()?),
-            TestOutput::Text | TestOutput::Table => None,
-        };
+        let render_size = (signature.reads_render_size())
+            .then(|| variant.render_size())
+            .transpose()?;
         let mut frames = VariantFrames {
             inputs: TestArguments::resolve(
                 &variant.inputs,
-                &compiled.signature,
+                signature,
                 render_size,
                 variant.clock.clone(),
             )?,
@@ -268,7 +297,7 @@ impl Bench {
         let runtime = &mut self.machine.runtime;
         let allocations_before = self.allocator.counts().allocations;
         let started = Instant::now();
-        advance(
+        step_and_render(
             runtime,
             simulation,
             &frames.inputs,

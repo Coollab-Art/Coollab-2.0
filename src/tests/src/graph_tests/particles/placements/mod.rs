@@ -5,7 +5,6 @@
 //! placement's draw) and `second` (the second's) differ. A second run draws the same, the
 //! placement coming from the UiNodes' ids alone.
 
-use super::no_rows;
 use crate::Result;
 use crate::graph_tests::particles::{rule_instance, ui_node_path};
 use compiler::Callee;
@@ -14,7 +13,6 @@ use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
-use runtime::operations::prelude::DataType;
 use slots::{
     BoundTypes, Bundle, ElementRole, InputSlot, Interface, Member, SlotId, SlotType, Table,
     ValueType,
@@ -79,19 +77,8 @@ fn placements() -> Result<Box<dyn ErasedHirNode>> {
         }
         graph.add_node(table)
     };
-    let both_type = DataType::Slot(both.slot_type());
     let read_back = graph.add_node(HirReadBack::of(side_by_side)?);
-    let drawn = {
-        let mut drawn = HirMatchOption::new(
-            both_type.clone(),
-            both_type.clone(),
-            Box::new(passed_through(both_type)),
-            Box::new(no_rows(&both)?),
-        );
-        drawn.option.connect(read_back)?;
-        graph.add_node(drawn)
-    };
-    graph.set_output(drawn);
+    graph.set_output(read_back);
     Ok(Box::new(graph))
 }
 
@@ -124,14 +111,6 @@ fn scene() -> Result<(HirGraph, Interface, Table)> {
         outputs,
     };
     Ok((scene, interface, particle_table))
-}
-
-/// What it is called with.
-fn passed_through(data_type: DataType) -> HirGraph {
-    let mut graph = HirGraph::new();
-    let table = graph.add_parameter_dyn("table", data_type);
-    graph.set_output(table);
-    graph
 }
 
 const DRAWS: &str = r#"```md

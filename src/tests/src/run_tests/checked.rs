@@ -4,17 +4,16 @@
 //! `334-Checked Tests.md`).
 
 use super::outcome::{TestOutcome, TestResult, outcome_of_error};
-use super::produced::{Produced, save_preview, step_and_render, step_frames_before};
-use super::source::{compile_with_signature, is_image, table_header};
+use super::produced::{Produced, held_outputs, save_preview, step_and_render, step_frames_before};
+use super::source::{build_and_compile, compile_with_signature, table_header};
 use super::table_csv::table_csv;
 use super::variant::instantiate;
-use super::{Machine, TestRunConfig};
+use super::{Machine, TestRunConfig, run_variant_isolating_panics};
 use crate::Result;
 use crate::RunMode;
-use crate::test_definition::{Authored, Check, Root, TestDef};
+use crate::test_definition::{Authored, Check, Source, TestDef, Variant};
 use crate::test_inputs::{RootSignature, TestArguments};
 use compiler::hir_graph::ErasedHirNode;
-use compiler::rendered_output_type;
 use indicatif::ProgressBar;
 use runtime::operations::prelude::Executable;
 use runtime::{BufferData, CounterSnapshot, Data, Runtime, Simulation};
@@ -25,110 +24,89 @@ use std::sync::Arc;
 use utils::{OptionExt, ResultExt, internal_error, user_error};
 
 /// Compiles the source's root, then runs the check on every variant, and
-/// gives their results.
+/// gives their results. Errs only when the run cannot go on.
 #[expect(
     clippy::too_many_arguments,
-    reason = "what the source is beside the run's context, as `run_single_source` takes them"
+    reason = "what the source is beside the run's context, as `run_compared_source` takes them"
 )]
 pub(super) fn run_checked_source(
     machine: &mut Machine,
     test: &TestDef,
     check: Check,
-    root: Root,
-    source: Option<&str>,
+    variants: &[Variant],
+    source: Source,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
-) -> Vec<TestResult> {
-    let label = test.label(source);
-    let compiled = verify_variants_suit_a_check(test).and_then(|()| {
-        let output_names = output_names(root.node.as_ref());
-        let renders_an_image = renders_an_image(root.node.as_ref())?;
-        let (executable, signature) = compile_with_signature(&machine.tasks, root.node, &label)?;
-        Ok((executable, signature, output_names, renders_an_image))
-    });
-    let (executable, signature, output_names, renders_an_image) = match compiled {
-        Ok(compiled) => compiled,
-        Err(error) => {
-            return vec![TestResult {
-                display_name: label,
-                outcome: outcome_of_error(&error),
-            }];
-        }
+) -> Result<Vec<TestResult>> {
+    let source_name = source.name.clone();
+    let built = build_and_compile(
+        machine,
+        test,
+        source,
+        config,
+        tmp_files_created,
+        |tasks, root, label| {
+            let output_names = output_names(root.node.as_ref());
+            let (executable, signature) = compile_with_signature(tasks, root.node, label)?;
+            Ok((executable, signature, output_names, root.authored))
+        },
+    )?;
+    let (executable, signature, output_names, authored) = match built {
+        Ok(built) => built,
+        Err(result) => return Ok(vec![result]),
     };
     let checked_source = CheckedSource {
         test,
         check,
+        variants,
         executable: &executable,
         signature: &signature,
         output_names: &output_names,
-        renders_an_image,
-        authored: &root.authored,
-        source,
+        authored: &authored,
+        source: source_name.as_deref(),
     };
-    (0..test.variants.len())
-        .map(|variant_index| {
-            run_checked_variant(
-                &mut machine.runtime,
-                &checked_source,
-                variant_index,
-                config,
-                progress_bar,
-                tmp_files_created,
-            )
-        })
-        .collect()
+    let mut results = Vec::new();
+    for variant_index in 0..variants.len() {
+        let variant_results = run_variant_isolating_panics(
+            machine,
+            || test.display_name(variants, source_name.as_deref(), variant_index, None),
+            |machine, results| {
+                results.push(run_checked_variant(
+                    &mut machine.runtime,
+                    &checked_source,
+                    variant_index,
+                    config,
+                    progress_bar,
+                    tmp_files_created,
+                ));
+            },
+        )?;
+        results.extend(variant_results);
+    }
+    Ok(results)
 }
 
 /// One compiled source of a checked test, what stays fixed across its variants.
 struct CheckedSource<'a> {
     test: &'a TestDef,
     check: Check,
+    variants: &'a [Variant],
     executable: &'a Arc<Executable>,
     signature: &'a RootSignature,
     /// The name of each value the root gives (`output_names`).
     output_names: &'a [String],
-    /// Whether one of the root's outputs is an image, so that it renders at
-    /// a render size: a root giving none has none, and a HirNode reaching
-    /// for it is an error rather than something handed a made-up value.
-    renders_an_image: bool,
     authored: &'a Authored,
     source: Option<&'a str>,
 }
 
-/// A checked test compares nothing and chooses its frames itself, so a variant
-/// declaring what only a comparison reads is a config error rather than
-/// something to ignore.
-fn verify_variants_suit_a_check(test: &TestDef) -> Result<()> {
-    for (variant_index, variant) in test.variants.iter().enumerate() {
-        let declared = variant.compare_only_keys_declared();
-        if declared.is_empty() {
-            continue;
-        }
-        return Err(user_error!(
-            "variant '{}' of a checked test declares {}, which only a compared test reads",
-            test.display_name(None, variant_index, None),
-            declared.join(", ")
-        )
-        .fix("remove them from its config.json5: the check runs the frames it asserts on, and reads what the runtime counted itself (`CheckRun::counted`)"));
-    }
-    Ok(())
-}
-
 /// The name of each value the root gives, in the order a render gives them: a
-/// Table's columns by their members' ids, any other output by its own name.
+/// Table's columns - a Table read back's too - by their members' ids, any
+/// other output by its own name.
 fn output_names(node: &dyn ErasedHirNode) -> Vec<String> {
     (node.output_pin_specs().iter())
         .flat_map(|spec| table_header(spec).unwrap_or_else(|| vec![spec.name.clone()]))
         .collect()
-}
-
-/// Whether one of the root's outputs is an image, as `compile_root` renders it.
-fn renders_an_image(node: &dyn ErasedHirNode) -> Result<bool> {
-    let data_types = (node.output_pin_specs().iter())
-        .map(rendered_output_type)
-        .collect::<Result<Vec<_>>>()?;
-    Ok(data_types.iter().any(is_image))
 }
 
 fn run_checked_variant(
@@ -139,8 +117,13 @@ fn run_checked_variant(
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
 ) -> TestResult {
-    let test = checked_source.test;
-    let display_name = test.display_name(checked_source.source, variant_index, None);
+    let CheckedSource {
+        test,
+        variants,
+        source,
+        ..
+    } = *checked_source;
+    let display_name = test.display_name(variants, source, variant_index, None);
     if let Some(progress_bar) = &progress_bar {
         progress_bar.set_position(progress_bar.position() + 1);
         progress_bar.set_message(display_name.clone());
@@ -148,7 +131,7 @@ fn run_checked_variant(
     let preview = match config.run_mode {
         RunMode::Preview(_) => Some(Preview {
             tmp_dir: config.tmp_dir,
-            tmp_file_stem: test.tmp_file_stem(checked_source.source, variant_index, None),
+            tmp_file_stem: test.tmp_file_stem(variants, source, variant_index, None),
             tmp_files_created,
         }),
         RunMode::Compare | RunMode::UpdateRefs | RunMode::CreateMissingRefs => None,
@@ -169,9 +152,10 @@ fn run_check(
     variant_index: usize,
     preview: Option<Preview>,
 ) -> Result<()> {
-    let variant = &checked_source.test.variants[variant_index];
+    let variant = &checked_source.variants[variant_index];
     let simulation = instantiate(runtime, checked_source.executable, checked_source.authored)?;
-    let render_size = (checked_source.renders_an_image)
+    // Only a root reading the render size has one (`TestArguments::render_size`).
+    let render_size = (checked_source.signature.reads_render_size())
         .then(|| variant.render_size())
         .transpose()?;
     let inputs = TestArguments::resolve(
@@ -212,8 +196,9 @@ struct Preview<'a> {
 }
 
 impl CheckRun<'_> {
-    /// Runs every frame up to `frame`, and gives what the root gave on it. A
-    /// frame comes after the last one advanced to: time only moves forward.
+    /// Runs every frame up to `frame`, and gives what the root gave on it, an
+    /// output read back as what it holds (`held_outputs`). A frame comes after
+    /// the last one advanced to: time only moves forward.
     pub fn advance_to(&mut self, frame: u32) -> Result<Outputs> {
         if frame < self.next_frame {
             return Err(user_error!(
@@ -237,6 +222,7 @@ impl CheckRun<'_> {
             frame,
             None,
         )
+        .and_then(held_outputs)
         .with_context(|| format!("Failed on frame {frame}"))?;
         self.counted = Some(self.runtime.counter_snapshot().since(&before));
         self.next_frame = frame + 1;

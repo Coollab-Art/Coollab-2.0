@@ -7,7 +7,7 @@
 //! event fires then, and on no other frame.
 
 use crate::Result;
-use crate::graph_tests::particles::{rule_instance, ui_node_path};
+use crate::graph_tests::particles::{number, rule_instance, set_rule_inputs, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
@@ -70,28 +70,26 @@ pub(super) fn stopping_spray(
         },
         MinRateFrom::Rules,
     )?;
-    for (rule, slot, value) in [
-        (1, "count", Value::Integer(IntegerValue(3))),
-        (
-            1,
-            "origin",
-            Value::Vector2(Vector2Value(DVec2::new(0.0, -0.8))),
-        ),
-        (1, "speed", Value::Number(NumberValue(1.0))),
-        (1, "spread", Value::Number(NumberValue(0.8))),
-        (1, "size", Value::Number(NumberValue(0.06))),
-    ] {
-        system
-            .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
-            .connect(graph.add_node(HirConstantDyn::new(value)))?;
-    }
+    set_rule_inputs(
+        &mut graph,
+        &mut system,
+        [
+            (1, "count", Value::Integer(IntegerValue(3))),
+            (
+                1,
+                "origin",
+                Value::Vector2(Vector2Value(DVec2::new(0.0, -0.8))),
+            ),
+            (1, "speed", Value::Number(NumberValue(1.0))),
+            (1, "spread", Value::Number(NumberValue(0.8))),
+            (1, "size", Value::Number(NumberValue(0.06))),
+        ],
+    )?;
     system
         .rule_input(&ui_node_path(1), &SlotId::new("stopped")?)?
         .connect(stopped)?;
     if let Death::KillRule = death {
-        system
-            .rule_input(&ui_node_path(3), &SlotId::new("lifetime")?)?
-            .connect(graph.add_node(HirConstant::new(NumberValue(0.11))))?;
+        set_rule_inputs(&mut graph, &mut system, [(3, "lifetime", number(0.11))])?;
     }
     let finished = graph.add_node(system).output_pin_named("finished")?;
     graph.set_output(finished);

@@ -10,7 +10,7 @@
 //! The other piles are this one with one thing changed ([`Pile`]).
 
 use crate::graph_tests::particles::{
-    drawn, feed_inputs, number, percentage, rule_instance, ui_node_path, vector,
+    BOX_SIZE, drawn, number, percentage, rule_instance, set_rule_inputs, ui_node_path, vector,
 };
 use crate::particle_properties::Particles;
 use crate::run_tests::CheckRun;
@@ -22,6 +22,7 @@ use compiler::particles::{
     ParticleRuleInstance, ParticleShape, ParticleSources, RoleOptions,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::{read_rule_source, shipped_modules};
 use runtime::Counter;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
@@ -58,9 +59,6 @@ pub(crate) const PILE: Pile = Pile {
     bounciness: Some(0.0),
     collision_passes: CollisionPasses::AsTheRuleAsks,
 };
-
-/// The box's size, centred on the origin, which keeps the particles' centres in.
-pub(crate) const BOX_SIZE: (f64, f64) = (2.4, 1.8);
 
 /// What a settled pile's check allows: what NVIDIA and WARP measured, with a margin.
 pub(crate) struct SettledBounds {
@@ -139,7 +137,8 @@ pub(crate) fn particles(
     if let Some(bounciness) = pile.bounciness {
         values.push((2, "bounciness", percentage(bounciness)));
     }
-    feed_inputs(graph, &mut system, &rules, &values)?;
+    set_rule_inputs(graph, &mut system, values)?;
+    plug_unwired_value_inputs_with_constants(graph, &mut system)?;
     let particle_table = system.output_table().clone();
     let particles = graph.add_node(system).output_pin_named("particles")?;
     Ok((particles, particle_table))

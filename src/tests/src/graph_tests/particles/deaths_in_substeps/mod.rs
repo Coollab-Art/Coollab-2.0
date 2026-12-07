@@ -9,13 +9,12 @@
 //! step's deaths alone, or every step's since the start, would not give. Read back, and sorted by
 //! `element_id`, since the GPU appends them in no fixed order.
 
-use super::read_back;
+use super::read_back_sorted;
 use crate::Result;
-use crate::graph_tests::particles::{rule_instance, ui_node_path};
+use crate::graph_tests::particles::{number, rule_instance, set_rule_inputs};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
-use slots::SlotId;
 use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -33,15 +32,13 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     system
         .min_rate_input()?
         .connect(graph.add_node(HirConstant::new(FrequencyValue(240.0))));
-    system
-        .rule_input(&ui_node_path(2), &SlotId::new("lifetime")?)?
-        .connect(graph.add_node(HirConstant::new(NumberValue(0.011))))?;
+    set_rule_inputs(&mut graph, &mut system, [(2, "lifetime", number(0.011))])?;
     let deaths_table = (system.readable_outputs().iter())
         .find(|output| output.contract.id.as_str() == "deaths")
         .and_then(|output| output.contract.slot_type().as_table())
         .expect("a pool outputs its deaths Table");
     let deaths = graph.add_node(system).output_pin_named("deaths")?;
-    let sorted = read_back(&mut graph, deaths, &deaths_table)?;
+    let sorted = read_back_sorted(&mut graph, deaths, &deaths_table, "element_id")?;
     graph.set_output(sorted);
     Ok(Box::new(graph))
 }

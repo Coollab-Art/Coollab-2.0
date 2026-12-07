@@ -7,7 +7,9 @@
 //! `weight` column is copied into each particle at its birth, unread by the sprites.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{
+    draw, percentage, rule_instance, set_rule_inputs, ui_node_path,
+};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
@@ -49,22 +51,22 @@ fn spawn_from_table() -> Result<Box<dyn ErasedHirNode>> {
             MinRateFrom::Rules,
         )?;
         system.table_spawner(&spawner)?.connect(rows)?;
-        for (rule, slot, value) in [
-            (1, "speed", Value::Number(NumberValue(0.6))),
-            (1, "speed_variation", percentage(0.5)),
-            (2, "strength", Value::Number(NumberValue(1.0))),
-            (
-                2,
-                "direction",
-                Value::Direction2D(Direction2DValue(glam::DVec2::new(0.0, -1.0))),
-            ),
-            (3, "lifetime", Value::Number(NumberValue(0.6))),
-            (3, "variation", percentage(0.0)),
-        ] {
-            system
-                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [
+                (1, "speed", Value::Number(NumberValue(0.6))),
+                (1, "speed_variation", percentage(0.5)),
+                (2, "strength", Value::Number(NumberValue(1.0))),
+                (
+                    2,
+                    "direction",
+                    Value::Direction2D(Direction2DValue(glam::DVec2::new(0.0, -1.0))),
+                ),
+                (3, "lifetime", Value::Number(NumberValue(0.6))),
+                (3, "variation", percentage(0.0)),
+            ],
+        )?;
         system
     };
     let particle_table = particles.output_table().clone();

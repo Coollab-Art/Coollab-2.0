@@ -30,11 +30,10 @@ pub(super) enum Produced {
 }
 
 /// Advance the simulation up to `target_frame` (stepping the intermediate
-/// frames), then produce the target frame, with what the runtime
-/// counted making it - its readback left out, as from a graphics debugger's
-/// capture of it when `capture`. `inputs`' render size is `Some` exactly
-/// when the test outputs an image; `None` runs the graph for its values
-/// instead. A Table's CSV is headed by `table_header`.
+/// frames), then produce the target frame as its test's `output`, with what
+/// the runtime counted making it - its readback left out, as from a graphics
+/// debugger's capture of it when `capture`. A Table's CSV is headed by
+/// `table_header`.
 pub(super) fn produce_up_to_target_frame(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
@@ -51,36 +50,60 @@ pub(super) fn produce_up_to_target_frame(
         .transpose()
         .context("capturing the frame")?;
     let before = runtime.counter_snapshot();
-    let frame = advance(runtime, simulation, inputs, target_frame, None)?;
+    let outputs = step_and_render(runtime, simulation, inputs, target_frame, None)?;
     let counted = runtime.counter_snapshot().since(&before);
     // Ended before the readback, which is not the frame's.
     if let Some(frame_capture) = frame_capture {
         frame_capture.end(runtime.gpu())?;
     }
-    let produced = match frame {
-        Frame::Image {
-            image,
-            rendered_size,
-        } => {
-            let image_data = image
-                .context("the graph has no output node, so it produced nothing to snapshot")?;
+    let outputs = held_outputs(outputs)?;
+    let produced = match output {
+        TestOutput::Image => {
+            let render_size = inputs.render_size.internal_context(
+                "an image test was run with no render size, though its root, fitted to it, reads it",
+            )?;
+            let image = match single_output(outputs)? {
+                Some(Data::Image(image)) => image,
+                Some(_) => return Err(internal_error!("Output node should produce an Image")),
+                None => {
+                    return Err(user_error!(
+                        "the graph has no output node, so it produced nothing to snapshot"
+                    ));
+                }
+            };
+            verify_rendered_at(&image, render_size)?;
             let cpu_image = runtime
-                .to_cpu_image_rgba8(&image_data)
+                .to_cpu_image_rgba8(&image)
                 .context("Failed to get cpu data")?;
             Produced::Image {
                 cpu_image,
-                rendered_size,
+                rendered_size: render_size,
             }
         }
-        Frame::Values(outputs) => match output {
-            TestOutput::Text => Produced::Text(text_of(outputs)?),
-            TestOutput::Table => Produced::Table(table_csv(table_header, outputs)?),
-            TestOutput::Image => {
-                return Err(internal_error!("an image test was run with no render size"));
-            }
-        },
+        TestOutput::Text => Produced::Text(text_of(outputs)?),
+        TestOutput::Table => Produced::Table(table_csv(table_header, outputs)?),
     };
     Ok((produced, counted))
+}
+
+/// The root's outputs, each holding an option read as what it holds: an
+/// output read back (`HirReadBack`) holds nothing until its readback lands,
+/// which a test awaits on every frame. So one holding nothing on a frame the
+/// test reads is a failure, not a value to compare.
+pub(super) fn held_outputs(outputs: Vec<Data>) -> Result<Vec<Data>> {
+    outputs
+        .into_iter()
+        .map(|output| match output {
+            Data::Option(Some(held)) => Ok(*held),
+            Data::Option(None) => Err(user_error!(
+                "an output of the root held nothing: its readback had not landed"
+            )
+            .fix(
+                "output what the frame computes, read back: the test awaits each frame's readbacks",
+            )),
+            output => Ok(output),
+        })
+        .collect()
 }
 
 /// The one output a graph gave, `None` for none: a test compares one.
@@ -117,47 +140,6 @@ fn text_of(outputs: Vec<Data>) -> Result<String> {
     }
 }
 
-/// What one frame of the graph gave, still on the GPU for an image.
-pub(crate) enum Frame {
-    Image {
-        image: Option<ImageData>,
-        rendered_size: ImageSize,
-    },
-    /// Every output of a graph rendering no image: a String's one, a
-    /// Table's columns.
-    Values(Vec<Data>),
-}
-
-/// Steps the simulation on its `frame`th frame, then renders it at `inputs`'
-/// render size, or runs it for its value without one, given `inputs` as the
-/// root's arguments. A test shows only what is current, so it evaluates in
-/// `Await`; its runtime keeps the inline spawner, which runs a job at once:
-/// nothing is ever left pending (`into_done`).
-pub(crate) fn advance(
-    runtime: &mut Runtime,
-    simulation: &mut Simulation,
-    inputs: &TestArguments,
-    frame: u32,
-    profiler: Option<&mut OpProfiler>,
-) -> Result<Frame> {
-    let outputs = step_and_render(runtime, simulation, inputs, frame, profiler)?;
-    let Some(render_size) = inputs.render_size else {
-        return Ok(Frame::Values(outputs));
-    };
-    let image = match single_output(outputs)? {
-        Some(Data::Image(image)) => {
-            verify_rendered_at(&image, render_size)?;
-            Some(image)
-        }
-        Some(_) => return Err(internal_error!("Output node should produce an Image")),
-        None => None,
-    };
-    Ok(Frame::Image {
-        image,
-        rendered_size: render_size,
-    })
-}
-
 /// Steps the simulation on every frame from `current_frame` up to
 /// `target_frame`, excluded, rendering none of them: nobody reads them, and a
 /// render is a pure read of the simulation.
@@ -176,9 +158,12 @@ pub(super) fn step_frames_before(
     Ok(())
 }
 
-/// Steps the simulation on its `frame`th frame, then renders it, and gives
-/// every output of the root as it is, a Table's as its columns.
-pub(super) fn step_and_render(
+/// Steps the simulation on its `frame`th frame, then renders it, given
+/// `inputs` as the root's arguments, and gives every output of the root as it
+/// is, a Table's as its columns. A test shows only what is current, so it
+/// evaluates in `Await`; its runtime keeps the inline spawner, which runs a
+/// job at once: nothing is ever left pending (`into_done`).
+pub(crate) fn step_and_render(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
     inputs: &TestArguments,
@@ -433,4 +418,41 @@ fn text_difference(produced: &str, reference: &str) -> String {
         reference.lines().count(),
         produced.lines().count(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(text: &str) -> Data {
+        Data::Value(Value::Text(TextValue(text.to_owned())))
+    }
+
+    fn texts(outputs: &[Data]) -> Vec<&str> {
+        (outputs.iter())
+            .map(|output| match output {
+                Data::Value(Value::Text(text)) => text.0.as_str(),
+                other => panic!("not a text: {other:?}"),
+            })
+            .collect()
+    }
+
+    /// What an option holds is read as the output, beside the outputs
+    /// holding no option.
+    #[test]
+    fn an_option_holding_a_value_is_read_as_it() {
+        let held = held_outputs(vec![
+            Data::Option(Some(Box::new(text("read back")))),
+            text("plain"),
+        ])
+        .unwrap();
+        assert_eq!(texts(&held), ["read back", "plain"]);
+    }
+
+    /// A readback that had not landed on a frame the test reads fails it,
+    /// rather than giving nothing to compare.
+    #[test]
+    fn an_option_holding_nothing_is_a_failure() {
+        assert!(held_outputs(vec![text("plain"), Data::Option(None)]).is_err());
+    }
 }

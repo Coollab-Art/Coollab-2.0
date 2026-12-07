@@ -8,7 +8,9 @@
 //! the shape wrong; a grid left out of the disk, the shape not read at all.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{
+    draw, percentage, rule_instance, set_rule_inputs, ui_node_path,
+};
 use compiler::CodeEnvironment;
 use compiler::hir_graph::*;
 use compiler::image::{HirImagePixels, KeepPixelsBy};
@@ -48,16 +50,16 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         system
             .rule_input(&ui_node_path(1), &SlotId::new("shape")?)?
             .connect(disk)?;
-        for (rule, slot, value) in [
-            (1, "keep_inside", Value::Bool(BoolValue(true))),
-            (3, "color", Value::Color(ColorValue::WHITE)),
-            (4, "size", Value::Number(NumberValue(0.04))),
-            (4, "variation", percentage(0.0)),
-        ] {
-            system
-                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [
+                (1, "keep_inside", Value::Bool(BoolValue(true))),
+                (3, "color", Value::Color(ColorValue::WHITE)),
+                (4, "size", Value::Number(NumberValue(0.04))),
+                (4, "variation", percentage(0.0)),
+            ],
+        )?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
         system
     };

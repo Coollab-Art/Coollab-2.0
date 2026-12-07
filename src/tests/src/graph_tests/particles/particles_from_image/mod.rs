@@ -7,7 +7,9 @@
 //! each particle draws the same random numbers on both runs.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{
+    draw, percentage, rule_instance, set_rule_inputs, ui_node_path,
+};
 use compiler::hir_graph::*;
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
@@ -16,7 +18,6 @@ use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use slots::SlotId;
 use slots::prelude::*;
 use std::sync::Arc;
 
@@ -50,22 +51,22 @@ fn particles_from_image() -> Result<Box<dyn ErasedHirNode>> {
             MinRateFrom::Rules,
         )?;
         system.population()?.connect(pixels)?;
-        for (rule, slot, value) in [
-            (1, "speed", Value::Number(NumberValue(0.4))),
-            (1, "speed_variation", percentage(0.5)),
-            (2, "strength", Value::Number(NumberValue(1.0))),
-            (
-                2,
-                "direction",
-                Value::Direction2D(Direction2DValue(glam::DVec2::new(0.0, -1.0))),
-            ),
-            (3, "size", Value::Number(NumberValue(0.08))),
-            (3, "variation", percentage(0.0)),
-        ] {
-            system
-                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [
+                (1, "speed", Value::Number(NumberValue(0.4))),
+                (1, "speed_variation", percentage(0.5)),
+                (2, "strength", Value::Number(NumberValue(1.0))),
+                (
+                    2,
+                    "direction",
+                    Value::Direction2D(Direction2DValue(glam::DVec2::new(0.0, -1.0))),
+                ),
+                (3, "size", Value::Number(NumberValue(0.08))),
+                (3, "variation", percentage(0.0)),
+            ],
+        )?;
         system
     };
     let particle_table = particles.output_table().clone();

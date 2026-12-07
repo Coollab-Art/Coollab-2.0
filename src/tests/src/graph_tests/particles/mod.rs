@@ -18,8 +18,8 @@ use coollab_formats::{read_rule_source, shipped_modules};
 use glam::DVec2;
 use runtime::operations::prelude::{DataType, DtyColorImage};
 use runtime::{NodeId, UiNodePath};
-use slots::Table;
 use slots::prelude::*;
+use slots::{Bundle, SlotId, Table};
 use std::sync::Arc;
 
 /// The rule file `text`, its imports resolved through the shipped modules, placed by the UiNode
@@ -34,30 +34,25 @@ pub(crate) fn ui_node_path(counter: u64) -> UiNodePath {
     UiNodePath::of_ui_node(NodeId::new(0, counter))
 }
 
-/// Each value input of each rule of `system` fed its value in `values`, by its rule's UiNode
-/// counter and its slot, else its default.
-pub(crate) fn feed_inputs(
+/// Each of `values` fed to the input of its slot of the rule the UiNode of its counter places;
+/// the inputs it leaves unwired are plugged with their defaults by
+/// `plug_unwired_value_inputs_with_constants`.
+pub(crate) fn set_rule_inputs<'a>(
     graph: &mut HirGraph,
     system: &mut HirParticleSystem,
-    rules: &[ParticleRuleInstance],
-    values: &[(u64, &str, Value)],
+    values: impl IntoIterator<Item = (u64, &'a str, Value)>,
 ) -> crate::Result<()> {
-    for rule in rules {
-        let inputs = rule.reflected.inputs();
-        for input in inputs.iter().filter(|input| !input.contract.compile_time) {
-            let slot = &input.contract.id;
-            let value = (values.iter())
-                .find(|(counter, id, _)| ui_node_path(*counter) == rule.id && *id == slot.as_str())
-                .map(|(_, _, value)| value.clone())
-                .or_else(|| input.fields(Dimension::Two).default.clone())
-                .expect("a rule's value input has a default");
-            system
-                .rule_input(&rule.id, slot)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
+    for (counter, slot, value) in values {
+        system
+            .rule_input(&ui_node_path(counter), &SlotId::new(slot)?)?
+            .connect(graph.add_node(HirConstantDyn::new(value)))?;
     }
     Ok(())
 }
+
+/// The size of the box the piles and the pool keep their particles' centres in, centred on the
+/// origin.
+pub(crate) const BOX_SIZE: (f64, f64) = (2.4, 1.8);
 
 pub(crate) fn number(value: f64) -> Value {
     Value::Number(NumberValue(value))
@@ -65,6 +60,10 @@ pub(crate) fn number(value: f64) -> Value {
 
 pub(crate) fn vector(x: f64, y: f64) -> Value {
     Value::Vector2(Vector2Value(DVec2::new(x, y)))
+}
+
+pub(crate) fn direction(x: f64, y: f64) -> Value {
+    Value::Direction2D(Direction2DValue(DVec2::new(x, y)))
 }
 
 pub(crate) fn percentage(value: f64) -> Value {
@@ -83,14 +82,15 @@ pub(crate) fn drawn(
     Ok(Box::new(graph))
 }
 
-/// The particle Table `build` adds to a graph, of the type it gives, read back ([`read_back`])
-/// for a check to assert on.
+/// The particle Table `build` adds to a graph read back whole (`HirReadBack`), for a check to
+/// assert on: an option of it, which the runner reads as the Table it holds. Its rows come in the
+/// order the GPU appends them, which no check depends on.
 pub(crate) fn read_back_particles(
     build: impl FnOnce(&mut HirGraph) -> crate::Result<(OutputPin<TypedAtConstruction>, Table)>,
 ) -> crate::Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
-    let (particles, table) = build(&mut graph)?;
-    let read = read_back(&mut graph, particles, &table)?;
+    let (particles, _) = build(&mut graph)?;
+    let read = graph.add_node(HirReadBack::of(particles)?);
     graph.set_output(read);
     Ok(Box::new(graph))
 }
@@ -110,36 +110,59 @@ pub(crate) fn draw(
     Ok(graph.add_node(sprites))
 }
 
+/// The columns of `kept` of `rows`, a Table of type `table`, taken on the GPU: what a test reads
+/// back of it.
+pub(crate) fn columns_of(
+    graph: &mut HirGraph,
+    rows: &OutputPin<TypedAtConstruction>,
+    table: &Table,
+    kept: &Table,
+) -> crate::Result<OutputPin<TypedAtConstruction>> {
+    let mut bundle = HirBundle::new(Bundle::clone(kept));
+    for column in kept.members() {
+        let mut member = HirBundleMember::new(Bundle::clone(table), &column.id)?;
+        member.bundle.connect(rows.clone())?;
+        bundle
+            .input_pin(column.id.as_str())?
+            .connect(graph.add_node(member))?;
+    }
+    Ok(graph.add_node(bundle))
+}
+
 /// `rows`, a Table of type `table` the GPU gives, read back whole (`HirReadBack`) and sorted by
-/// `element_id`, the GPU appending rows in no fixed order.
-pub(crate) fn read_back(
+/// its column `key`, the GPU appending rows in no fixed order. The sort is a CPU job, which takes
+/// a Table, not the option of one a readback gives, so it runs in the branch of a Table read back
+/// (`HirMatchOption`), the other giving one with no row - a branch a test, awaiting the readback,
+/// never shows.
+// TODO(Tests) Sort inside the option - a HirNode mapping a function over an option's value - and
+// let the runner read it, as it reads a bare readback: no branch for nothing read back.
+pub(crate) fn read_back_sorted(
     graph: &mut HirGraph,
     rows: OutputPin<TypedAtConstruction>,
     table: &Table,
+    key: &str,
 ) -> crate::Result<OutputPin<TypedAtConstruction>> {
     let table_type = rows.pin_type().into_data_type()?;
     let readback = graph.add_node(HirReadBack::of(rows)?);
-    // Nothing is read back before the readback lands, which a test, awaiting it, never shows:
-    // the case without a Table gives an empty one.
     let mut sorted = HirMatchOption::new(
         table_type.clone(),
         table_type.clone(),
-        Box::new(sorted_by_id(table, table_type)?),
+        Box::new(sorted_by(table, table_type, key)?),
         Box::new(no_rows(table)?),
     );
     sorted.option.connect(readback)?;
     Ok(graph.add_node(sorted))
 }
 
-/// The Table it is called with, sorted by `element_id`.
-fn sorted_by_id(table: &Table, table_type: DataType) -> crate::Result<HirGraph> {
+/// The Table it is called with, sorted by its column `key`.
+fn sorted_by(table: &Table, table_type: DataType, key: &str) -> crate::Result<HirGraph> {
     let mut graph = HirGraph::new();
     let mut sorted = HirSortRows::new(table.clone());
     let table = graph.add_parameter_dyn("table", table_type);
     sorted.table.connect(table)?;
     sorted
         .key
-        .connect(graph.add_node(HirConstant::new(TextValue("element_id".to_owned()))));
+        .connect(graph.add_node(HirConstant::new(TextValue(key.to_owned()))));
     sorted
         .descending
         .connect(graph.add_node(HirConstant::new(BoolValue(false))));
@@ -155,7 +178,7 @@ fn sorted_by_id(table: &Table, table_type: DataType) -> crate::Result<HirGraph> 
 fn no_rows(table: &Table) -> crate::Result<HirGraph> {
     use compiler::particles::{attribute_stored, role_encoding};
     use compiler::pin::InputPinGroup;
-    use slots::{Bundle, ElementRole, Held, Role};
+    use slots::{ElementRole, Held, Role};
     use strum::IntoEnumIterator;
     let mut graph = HirGraph::new();
     let mut bundle = HirBundle::new(Bundle::clone(table));

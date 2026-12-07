@@ -5,13 +5,11 @@
 //! first: the two fountains show, side by side, each as dense as its count.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{draw, rule_instance, set_rule_inputs};
 use compiler::hir_graph::*;
-use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
 use glam::DVec2;
-use slots::SlotId;
 use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -53,11 +51,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             Value::Direction2D(Direction2DValue(DVec2::new(0.0, -1.0))),
         ));
         inputs.push((5, "lifetime", Value::Number(NumberValue(1.2))));
-        for (rule, slot, value) in inputs {
-            system
-                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
+        set_rule_inputs(&mut graph, &mut system, inputs)?;
         system
     };
     let particle_table = particles.output_table().clone();

@@ -7,7 +7,7 @@
 //! half: it shows each word mirrored through the centre from where it started.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{draw, number, rule_instance, set_rule_inputs, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
@@ -15,7 +15,6 @@ use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
@@ -39,10 +38,11 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         system.population()?.connect(words)?;
         // The semi-implicit Euler step turns the oscillation by `acos(1 - stiffness dt^2 / 2)`.
         let stiffness = 7200.0 * (1.0 - 75_f64.to_radians().cos());
-        let stiffness = graph.add_node(HirConstant::new(NumberValue(stiffness)));
-        system
-            .rule_input(&ui_node_path(1), &SlotId::new("stiffness")?)?
-            .connect(stiffness)?;
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [(1, "stiffness", number(stiffness))],
+        )?;
         system
     };
     let particle_table = particles.output_table().clone();

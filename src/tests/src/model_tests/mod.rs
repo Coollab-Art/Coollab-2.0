@@ -22,7 +22,7 @@
 //! and why these tests declare no render size: `152-Model Reference Sets.md`.
 
 use crate::Result;
-use crate::load_variants::load_variants;
+use crate::load_variants::load_compared_variants;
 use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
@@ -47,14 +47,13 @@ pub fn tests() -> Result<Vec<TestDef>> {
 }
 
 fn test_def(test: DiscoveredTest) -> Result<TestDef> {
-    let variants = test.load_variants()?;
+    let judgement = test.judgement();
     Ok(TestDef {
         name: test.name,
         group: test.group,
         kind: Kind::Model,
         sources: sources_from_entries(test.entries, build_scene_graph),
-        variants,
-        check: None,
+        judgement,
     })
 }
 
@@ -68,12 +67,12 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
 
     // Every model test declaring no coordinates is `Y` up in meters, as the glTF ones are.
     let model = parse_model(path, ModelCoordinates::default())?;
-    let has_camera_config = load_variants(&path.with_file_name("config.json5"))?
+    let has_camera_config = load_compared_variants(&path.with_file_name("config.json5"))?
         .iter()
-        .any(|variant| {
+        .any(|compared| {
             ["distance", "azimuth", "elevation", "target"]
                 .iter()
-                .any(|input| variant.inputs.contains_key(*input))
+                .any(|input| compared.variant.inputs.contains_key(*input))
         });
 
     let bounding_box = (!has_camera_config).then(|| model.bounding_box()).flatten();

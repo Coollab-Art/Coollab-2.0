@@ -25,7 +25,8 @@ use utils::ImageSize;
 use utils::ResultExt;
 use utils::{internal_error, user_error};
 
-/// Renders every frame of the variant, and returns their results.
+/// Renders every frame of the variant, and pushes their results into
+/// `results`, as each is known: a panic keeps those before it.
 pub(super) fn run_single_variant(
     runtime: &mut Runtime,
     source_run: &SourceRun,
@@ -33,9 +34,11 @@ pub(super) fn run_single_variant(
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
-) -> Vec<TestResult> {
+    results: &mut Vec<TestResult>,
+) {
     let SourceRun {
         test,
+        variants,
         compiled,
         authored,
         name: source,
@@ -49,11 +52,11 @@ pub(super) fn run_single_variant(
     } = compiled;
     let output = *output;
 
-    let variant = &test.variants[variant_index];
-    let mut results = Vec::new();
+    let compared = &variants[variant_index];
+    let variant = &compared.variant;
 
     let frame_result = |frame: Option<u32>, outcome: TestOutcome| TestResult {
-        display_name: test.display_name(source, variant_index, frame),
+        display_name: test.display_name(variants, source, variant_index, frame),
         outcome,
     };
 
@@ -75,7 +78,7 @@ pub(super) fn run_single_variant(
 
     // A count, or what a soak watches grow, must not depend on what the
     // tests before left in the store.
-    if !variant.counters.is_empty() || variant.soak.is_some() || config.print_counters {
+    if !compared.counters.is_empty() || compared.soak.is_some() || config.print_counters {
         runtime.clear_caches();
     }
     // Each variant instantiates its own simulation, so no state - a feedback
@@ -84,23 +87,23 @@ pub(super) fn run_single_variant(
         Ok(simulation) => simulation,
         Err(error) => {
             results.push(frame_result(None, outcome_of_error(&error)));
-            return results;
+            return;
         }
     };
 
     // Sort frames so we can render them in order, only advancing forward.
-    let mut sorted_frames = variant.clock.frames().to_vec();
+    let mut sorted_frames = compared.frames.clone();
     sorted_frames.sort();
 
     let mut current_frame: u32 = 0;
 
     for &target_frame in &sorted_frames {
-        let display_name = test.display_name(source, variant_index, Some(target_frame));
+        let display_name = test.display_name(variants, source, variant_index, Some(target_frame));
         if let Some(progress_bar) = &progress_bar {
             progress_bar.set_position(progress_bar.position() + 1);
             progress_bar.set_message(display_name.clone());
         }
-        let reference_path = test.ref_file_path(variant_index, Some(target_frame), output);
+        let reference_path = test.ref_file_path(variants, variant_index, target_frame, output);
         let read_path = config.reference_dir_to_read().join(&reference_path);
         let write_path = config.reference_dir.join(&reference_path);
 
@@ -130,18 +133,20 @@ pub(super) fn run_single_variant(
             continue;
         }
 
-        // Only an image test has a render size. A text or table one has none
-        // at all, and a HirNode that reaches for it is an error rather than
-        // something handed a made-up value.
-        let render_size = match output {
-            TestOutput::Image => match render_size(config, variant, &read_path) {
-                Ok(render_size) => Some(render_size),
-                Err(message) => {
-                    results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
-                    continue;
-                }
-            },
-            TestOutput::Text | TestOutput::Table => None,
+        // Only a root reading the render size has one: what renders an image,
+        // or reads its size. One that reads none is given none, and a variant
+        // naming one is an error (`TestArguments::resolve`) rather than
+        // something ignored.
+        let render_size = match signature
+            .reads_render_size()
+            .then(|| render_size(config, variant, output, &read_path))
+            .transpose()
+        {
+            Ok(render_size) => render_size,
+            Err(message) => {
+                results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
+                continue;
+            }
         };
 
         let inputs = match TestArguments::resolve(
@@ -153,10 +158,10 @@ pub(super) fn run_single_variant(
             Ok(inputs) => inputs,
             Err(message) => {
                 results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
-                return results;
+                return;
             }
         };
-        let inputs = match &variant.soak {
+        let inputs = match &compared.soak {
             None => inputs,
             Some(soak) => {
                 let soaked = Soaked {
@@ -175,7 +180,7 @@ pub(super) fn run_single_variant(
                     Ok(inputs) => inputs,
                     Err(message) => {
                         results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
-                        return results;
+                        return;
                     }
                 }
             }
@@ -192,18 +197,18 @@ pub(super) fn run_single_variant(
             Ok(out) => out,
             Err(message) => {
                 results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
-                return results;
+                return;
             }
         };
 
-        let tmp_file_stem = test.tmp_file_stem(source, variant_index, Some(target_frame));
+        let tmp_file_stem = test.tmp_file_stem(variants, source, variant_index, Some(target_frame));
         let outcome = match run_mode {
             RunMode::Compare => compare_with_reference(
                 &produced,
                 &read_path,
                 config.tmp_dir,
                 &tmp_file_stem,
-                variant.ssim.unwrap_or(DEFAULT_SSIM),
+                compared.ssim.unwrap_or(DEFAULT_SSIM),
                 comparison_subject,
                 tmp_files_created,
             ),
@@ -230,7 +235,7 @@ pub(super) fn run_single_variant(
             println!("  {display_name}: {}", describe_counts(&counted));
         }
         // A preview is not checked; a failure keeps its own message.
-        let outcome = match (&outcome, variant.counters.get(&target_frame)) {
+        let outcome = match (&outcome, compared.counters.get(&target_frame)) {
             (TestOutcome::Preview(_) | TestOutcome::Failed(_) | TestOutcome::Skipped(_), _)
             | (_, None) => outcome,
             (_, Some(expected)) => match verify_counts(expected, &counted) {
@@ -246,8 +251,6 @@ pub(super) fn run_single_variant(
 
         current_frame = target_frame + 1;
     }
-
-    results
 }
 
 /// Errs naming each counter that differs from what the variant expects, and
@@ -303,17 +306,24 @@ fn describe_op_kinds(counted: &CounterSnapshot, counter: Counter) -> String {
     }
 }
 
-/// Size to render one frame at. An override run follows the reference it is about to
-/// be compared against, because a foreign set was rendered at its own resolutions -
+/// Size to render one frame at, for a root reading the render size. An override run
+/// follows the reference it is about to be compared against, because a foreign set was rendered at its own resolutions -
 /// which is what frees the tests themselves from declaring one (see
 /// `152-Model Reference Sets.md`). Otherwise `--preview` wins when it named a size,
 /// else the variant's own.
 fn render_size(
     config: &TestRunConfig,
     variant: &Variant,
+    output: TestOutput,
     reference_path: &Path,
 ) -> Result<ImageSize> {
-    if config.refs_override.is_some() {
+    // Only an image reference has a size to render at: a text or a Table
+    // reading the render size takes the variant's.
+    let reference_is_an_image = match output {
+        TestOutput::Image => true,
+        TestOutput::Text | TestOutput::Table => false,
+    };
+    if config.refs_override.is_some() && reference_is_an_image {
         // The caller has already established that the file exists, so a failure here
         // is a damaged PNG, not a reference we simply don't have.
         let (width, height) = image::image_dimensions(reference_path).with_context(|| {

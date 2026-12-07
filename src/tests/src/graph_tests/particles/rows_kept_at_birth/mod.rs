@@ -9,7 +9,7 @@
 //! 10 at frame 3. Resolving the weight through the row a particle was born of, in the Table's
 //! current frame, would pair a weight with another row's position.
 
-use super::no_rows;
+use super::{columns_of, read_back_sorted};
 use crate::Result;
 use crate::graph_tests::particles::ui_node_path;
 use compiler::hir_graph::*;
@@ -18,10 +18,7 @@ use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticleSources, ParticleTableSpawner,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::table::HirSortRows;
-use runtime::operations::prelude::DataType;
-use slots::prelude::*;
-use slots::{Bundle, ElementRole, Member, Role, SlotId, SlotType, Table, ValueType};
+use slots::{ElementRole, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -29,19 +26,11 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let (rows, rows_table) = rows(&mut graph)?;
     let (first, first_table) = spawned(&mut graph, rows, rows_table, 1)?;
     let (second, second_table) = spawned(&mut graph, first, first_table, 2)?;
-    let table_type = second.pin_type().into_data_type()?;
-    let read_back = graph.add_node(HirReadBack::of(second)?);
+    // Only the `weight` and the `position`: the other columns - an `element_id`, an `age` -
+    // differ from one run to the next, with the order the GPU appends the particles in.
     let kept = kept_table()?;
-    let sorted = {
-        let mut sorted = HirMatchOption::new(
-            table_type.clone(),
-            DataType::Slot(kept.slot_type()),
-            Box::new(weights_and_positions(&second_table, table_type, &kept)?),
-            Box::new(no_rows(&kept)?),
-        );
-        sorted.option.connect(read_back)?;
-        graph.add_node(sorted)
-    };
+    let weights_and_positions = columns_of(&mut graph, &second, &second_table, &kept)?;
+    let sorted = read_back_sorted(&mut graph, weights_and_positions, &kept, "weight")?;
     graph.set_output(sorted);
     Ok(Box::new(graph))
 }
@@ -81,37 +70,6 @@ fn kept_table() -> Result<Table> {
         ],
         vec![],
     )
-}
-
-/// The particle Table it is called with, of type `table`, sorted by `weight`, keeping only the
-/// columns of `kept`: the others - an `element_id`, an `age` - differ from one run to the next,
-/// with the order the GPU appends the particles in.
-fn weights_and_positions(table: &Table, table_type: DataType, kept: &Table) -> Result<HirGraph> {
-    let mut graph = HirGraph::new();
-    let read_back = graph.add_parameter_dyn("table", table_type);
-    let sorted = {
-        let mut sorted = HirSortRows::new(table.clone());
-        sorted.table.connect(read_back)?;
-        sorted
-            .key
-            .connect(graph.add_node(HirConstant::new(TextValue("weight".to_owned()))));
-        sorted
-            .descending
-            .connect(graph.add_node(HirConstant::new(BoolValue(false))));
-        graph.add_node(sorted)
-    };
-    let mut bundle = HirBundle::new(Bundle::from(kept.clone()));
-    for member in kept.members() {
-        let column = {
-            let mut column = HirBundleMember::new(Bundle::from(table.clone()), &member.id)?;
-            column.bundle.connect(sorted.clone())?;
-            graph.add_node(column)
-        };
-        bundle.input_pin(member.id.as_str())?.connect(column)?;
-    }
-    let kept = graph.add_node(bundle);
-    graph.set_output(kept);
-    Ok(graph)
 }
 
 /// The CSV's rows parsed into a Table, and its type.

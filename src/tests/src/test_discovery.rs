@@ -33,8 +33,8 @@
 
 use crate::Result;
 use crate::fs::{display_relative_path, extension, has_extension, sorted_dir_entries};
-use crate::load_variants::load_variants;
-use crate::test_definition::{Source, Variant};
+use crate::load_variants::load_compared_variants;
+use crate::test_definition::{ComparedVariant, Judgement, Source};
 use compiler::hir_graph::ErasedHirNode;
 use std::path::{Path, PathBuf};
 use utils::{ResultExt, user_error};
@@ -89,14 +89,17 @@ pub fn sources_from_entries(
 }
 
 impl DiscoveredTest {
-    /// Variants from the test's `config.json5`, or the single default variant when
-    /// it declares none. Loaded eagerly at discovery so a malformed file surfaces
-    /// there rather than mid-run.
-    pub fn load_variants(&self) -> Result<Vec<Variant>> {
+    /// How the test is judged: against references, on the variants from its
+    /// `config.json5`, or the single default variant when it declares none.
+    /// Loaded at discovery, and a malformed file is the failure of this test
+    /// alone.
+    pub fn judgement(&self) -> Result<Judgement> {
         let Some(config) = &self.config else {
-            return Ok(vec![Variant::default()]);
+            return Ok(Judgement::Compared(vec![ComparedVariant::default()]));
         };
-        load_variants(config).with_context(|| format!("Failed to load '{CONFIG_FILE_NAME}'"))
+        load_compared_variants(config)
+            .map(Judgement::Compared)
+            .with_context(|| format!("Failed to load '{CONFIG_FILE_NAME}'"))
     }
 }
 

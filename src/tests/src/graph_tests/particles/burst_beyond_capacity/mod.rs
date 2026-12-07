@@ -1,24 +1,21 @@
 //! A burst larger than the free slots: a spray throwing twenty particles on frame 0 alone, into a
 //! pool of four slots. The four slots take the first four births; the sixteen others wait, never
 //! dropped, and the pool, finding births waiting in its counters read back, grows before the next
-//! step gives birth to them, though the spray then throws nothing more. The pool's Table is read
-//! back (`HirReadBack`, awaited, so never nothing read back yet) and sorted by `element_id` - the
-//! GPU appends the slots of its living particles in no fixed order - its `element_id` and `age`
-//! columns written as a CSV: frame 0 holds
-//! the particles 0 to 3, frame 2 all twenty, each two steps old, the sixteen born a step late aged
+//! step gives birth to them, though the spray then throws nothing more. Its `element_id` and
+//! `age` columns are read back (`read_back_sorted`) and sorted by `element_id` - the GPU appends
+//! the slots of its living particles in no fixed order - written as a CSV: frame 0 holds the
+//! particles 0 to 3, frame 2 all twenty, each two steps old, the sixteen born a step late aged
 //! as much, since a particle is updated in the step it is born.
 
-use super::no_rows;
+use super::{columns_of, read_back_sorted};
 use crate::Result;
-use crate::graph_tests::particles::{rule_instance, ui_node_path};
+use crate::graph_tests::particles::{number, rule_instance, set_rule_inputs, ui_node_path, vector};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
-use compiler::table::HirSortRows;
-use glam::DVec2;
-use runtime::operations::prelude::{Comparison, DataType};
+use runtime::operations::prelude::Comparison;
 use slots::prelude::*;
-use slots::{Bundle, ClockRole, ElementRole, InheritedRole, SlotId, Table};
+use slots::{ClockRole, ElementRole, InheritedRole, SlotId, Table};
 use std::num::NonZeroU32;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
@@ -53,20 +50,17 @@ fn burst() -> Result<Box<dyn ErasedHirNode>> {
             MinRateFrom::Rules,
         )?;
         system.initial_capacity = NonZeroU32::new(4).expect("4 is not 0");
-        for (slot, value) in [
-            ("count", Value::Integer(IntegerValue(20))),
-            (
-                "origin",
-                Value::Vector2(Vector2Value(DVec2::new(0.0, -0.8))),
-            ),
-            ("speed", Value::Number(NumberValue(1.0))),
-            ("spread", Value::Number(NumberValue(0.8))),
-            ("size", Value::Number(NumberValue(0.06))),
-        ] {
-            system
-                .rule_input(&ui_node_path(1), &SlotId::new(slot)?)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [
+                (1, "count", Value::Integer(IntegerValue(20))),
+                (1, "origin", vector(0.0, -0.8)),
+                (1, "speed", number(1.0)),
+                (1, "spread", number(0.8)),
+                (1, "size", number(0.06)),
+            ],
+        )?;
         system
             .rule_input(&ui_node_path(1), &SlotId::new("spraying")?)?
             .connect(first_frame)?;
@@ -74,63 +68,15 @@ fn burst() -> Result<Box<dyn ErasedHirNode>> {
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let particles_type = particles.pin_type().into_data_type()?;
-    let read_back = graph.add_node(HirReadBack::of(particles)?);
     // The columns every GPU computes alike: an id, and a sum of steps.
     let columns: Vec<_> = [ElementRole::Id, ElementRole::Age]
         .into_iter()
         .map(|role| particle_table.column_with_role(role).cloned())
         .collect::<Option<_>>()
         .expect("the pool stores an id and an age");
-    let sorted = {
-        let identified = Table::new(columns, Vec::new())?;
-        let mut sorted = HirMatchOption::new(
-            particles_type.clone(),
-            DataType::Slot(identified.slot_type()),
-            Box::new(sorted_ids_and_ages(
-                &particle_table,
-                particles_type,
-                &identified,
-            )?),
-            Box::new(no_rows(&identified)?),
-        );
-        sorted.option.connect(read_back)?;
-        graph.add_node(sorted)
-    };
+    let identified = Table::new(columns, Vec::new())?;
+    let ids_and_ages = columns_of(&mut graph, &particles, &particle_table, &identified)?;
+    let sorted = read_back_sorted(&mut graph, ids_and_ages, &identified, "element_id")?;
     graph.set_output(sorted);
     Ok(Box::new(graph))
-}
-
-/// The `identified` columns of the particle Table it is called with, sorted by `element_id`.
-fn sorted_ids_and_ages(
-    particle_table: &Table,
-    particles_type: DataType,
-    identified: &Table,
-) -> Result<HirGraph> {
-    let mut graph = HirGraph::new();
-    let particles = graph.add_parameter_dyn("particles", particles_type);
-    let ids_and_ages = {
-        let mut table = HirBundle::new(Bundle::clone(identified));
-        for column in identified.columns() {
-            let mut member = HirBundleMember::new(Bundle::clone(particle_table), &column.id)?;
-            member.bundle.connect(particles.clone())?;
-            table
-                .input_pin(column.id.as_str())?
-                .connect(graph.add_node(member))?;
-        }
-        graph.add_node(table)
-    };
-    let sorted = {
-        let mut sorted = HirSortRows::new(identified.clone());
-        sorted.table.connect(ids_and_ages)?;
-        sorted
-            .key
-            .connect(graph.add_node(HirConstant::new(TextValue("element_id".to_owned()))));
-        sorted
-            .descending
-            .connect(graph.add_node(HirConstant::new(BoolValue(false))));
-        graph.add_node(sorted)
-    };
-    graph.set_output(sorted);
-    Ok(graph)
 }

@@ -293,8 +293,9 @@ All fields are optional:
     (`distance`, `azimuth`, `elevation`, `target`, ...), a graph test's parameters (see *Parametrizing*
     above). Left out, an input takes its default. An angle is written in degrees.
   - **The inherited roles the root reads**: `render_size: [width, height]`
-    (default 128x96; rejected on a text or table test, which renders nothing,
-    see *What a test produces*), `current_date: [year, month, day, seconds since
+    (default 128x96; given only to a root reading it - one rendering an image,
+    or any graph reading its render size, whatever it outputs - and rejected
+    where the root reads none, as any input it does not take), `current_date: [year, month, day, seconds since
     midnight]` (default 2026-01-15 at noon, so no render depends on the
     machine's clock), even `current_time` (in seconds), which then holds on
     every frame. Left out, a role follows the `clock`, or the driver's fixed
@@ -305,13 +306,14 @@ All fields are optional:
 - `clock`: how the driver runs time, which is no input: `start_time` (the time
   of frame 0, in seconds, default 0), `timestep` (how far each frame moves it,
   in seconds, default 1/60), and `frames`, which frames to capture and compare
-  (default `[0]`). Frame `n` runs at `start_time + n * timestep`, its
+  (default `[0]`; not on a checked test, whose check chooses its frames). Frame `n` runs at `start_time + n * timestep`, its
   `frame_delta` 0 on frame 0 and a timestep after, its `frame_index` `n`.
 - `ssim`: minimum SSIM score for this variant to pass (default: 0.98). Loosen it
   for a variant whose render legitimately drifts across platforms in a way SSIM
   over-penalizes while staying imperceptible (e.g. `multi_pass_gaussian_blur`).
-  Rejected on a text or table test, which is compared exactly.
-- `counters`: what the runtime must count while it makes a frame (its readback
+  Rejected on a text or table test, which is compared exactly, and on a checked
+  test, which compares nothing.
+- `counters` (not on a checked test): what the runtime must count while it makes a frame (its readback
   left out), by frame: `{ "5": { OpsExecuted: 0 } }`. The names are
   `runtime::Counter`'s variants (`counters.rs`), and a counter left out is not
   checked. A variant declaring any
@@ -319,9 +321,10 @@ All fields are optional:
   it; a count that differs fails the frame, naming the op kinds that counted.
   `--print-counters` prints what every frame counted (each variant then runs on
   an empty store). When to declare one: `guidelines/testing.md`.
-- `soak`: makes the frames before each of `clock.frames` a soak - `every` frames, a
+- `soak` (not on a checked test): makes the frames before each of `clock.frames` a soak - `every` frames, a
   cycle begins, giving the next of its `inputs` (over the variant's own, with no
-  `render_size`) and of its `sizes` (`{ width, height }`), and restarting the
+  `render_size`) and of its `sizes` (`{ width, height }`, rejected where the root
+  reads no render size), and restarting the
   simulation with `restart: true` - and
   fails when anything the runtime holds (its GPU objects and their bytes, its
   cache store's entries and bytes) peaks higher in the soak's second half than
@@ -335,12 +338,16 @@ A test's graph outputs **exactly one Image, one String, one Event or one Table**
 one decides everything downstream. The runner reads it off the root node's output
 pin *before* expanding or compiling, so no test declares it:
 
-| Output | Reference | Compared | Render size |
-|---|---|---|---|
-| `Image` | `.png` | SSIM, against `ssim` | the variant's, `--preview`'s, or 128x96 |
-| `String` | `.txt` | exact equality | none - reading the render size is an error |
-| `Table`, or one column | `.csv` | exact equality | none, as for a String |
-| `Event` | `.txt`, `triggered` or `untriggered` | exact equality | none, as for a String |
+| Output | Reference | Compared |
+|---|---|---|
+| `Image` | `.png` | SSIM, against `ssim` |
+| `String` | `.txt` | exact equality |
+| `Table`, or one column | `.csv` | exact equality |
+| `Event` | `.txt`, `triggered` or `untriggered` | exact equality |
+
+An output read back (`HirReadBack`) is an option of one of them, which the runner reads as what it holds; on a frame it reads, an option holding nothing fails the frame, its readback not landed.
+
+The render size goes by what the root reads, not by what it outputs: a root reading it - every image test, and a graph of any output reading its render size - renders at the variant's, `--preview`'s, or 128x96; a root reading none is given none.
 
 A string test is how a node that draws nothing gets covered. Its graph formats
 its own text: `HirFloatToText` spells a float (`Shortest` or `Decimals(n)`) and
@@ -360,7 +367,7 @@ Any other output shape is an error naming the three allowed ones.
 
 A **checked test** produces nothing compared, and so has no reference and no output-shape rule: its check asserts on what its graph gives instead (see *Checked tests*).
 
-A test that **panics** - in its builder, its compilation, a frame, its check - fails alone, with the panic's message, and the run goes on, the next test on a fresh runtime and fresh task workers, so nothing the panic left half-done reaches it.
+A test that **panics** fails only what panicked, with the panic's message - a source, in its builder or its compilation; a variant, in a frame or its check, the results of its frames before kept - and the run goes on, what comes next on a fresh runtime and fresh task workers, so nothing the panic left half-done reaches it. A config that does not read fails only its own test, naming the key.
 
 A test whose GPU lacks a feature or a limit it needs - subgroup operations, which the GPU sort and so every particle system reading neighbours run on - is **skipped**, with the reason, counted apart from the passed and the failed ones: the error carries `runtime::GpuFeatureMissing`. The skip follows what the GPU has, never where the tests run, so a CI machine whose GPU has the feature runs them. What a build of ours lacks fails instead: a DX12 build without DXC compiles no subgroup operation, whatever the GPU. The benchmark leaves such a test, and its group's totals, out.
 
@@ -368,10 +375,10 @@ A test whose GPU lacks a feature or a limit it needs - subgroup operations, whic
 
 A frame whose right answer is a property rather than a picture gets a **checked test**: a chaotic simulation's late frame first, which every GPU's float precision sends somewhere else while the property holds on all of them (a pile settled in its box, its particles not overlapping, its mean height). A reference cannot hold such a frame, and a looser SSIM would hide the regressions it is there to catch. Design rationale: `334-Checked Tests.md`.
 
-Its module exposes, beside its `test()` builder, `pub fn check(run: &mut CheckRun) -> Result<()>`, and its group lists it as `<name>(check)` in `graph_tests!`. The check drives the simulation itself: `run.advance_to(frame)` runs every frame up to that one and gives what the root output on it, each value by name - a Table's columns by their members' ids - and `run.counted()` what the runtime counted making it. The runner reads nothing back for it: what the check asserts on, the graph reads back itself (`graph_tests::particles::read_back`). A check fails through `verify!(condition, "what was measured, and what was expected", ..)`, which returns the error.
+Its module exposes, beside its `test()` builder, `pub fn check(run: &mut CheckRun) -> Result<()>`, and its group lists it as `<name>(check)` in `graph_tests!`. The check drives the simulation itself: `run.advance_to(frame)` runs every frame up to that one and gives what the root output on it, each value by name - a Table's columns by their members' ids - and `run.counted()` what the runtime counted making it. The runner reads nothing back for it: what the check asserts on, the graph reads back itself (`graph_tests::particles::read_back_particles`, a bare `HirReadBack`), and the runner reads the option it gives as what it holds, an option holding nothing failing the frame. A check fails through `verify!(condition, "what was measured, and what was expected", ..)`, which returns the error.
 
 - Every source and variant runs the check, in every mode: `--update-refs` writes nothing for it, `--preview` writes each frame's columns into `tmp/` as a CSV, to measure what bounds to give.
-- A variant may give inputs and a render size, never `clock.frames`, `ssim`, `counters` nor `soak`: the check chooses its frames and reads the counters itself. It runs on the cache store the tests before left, its frames warm from its own earlier ones.
+- A variant may give inputs and a render size, never `clock.frames`, `ssim`, `counters` nor `soak`: the check chooses its frames and reads the counters itself. Its config is read as a checked variant's, which has none of these keys, so one of them fails the test, naming it. It runs on the cache store the tests before left, its frames warm from its own earlier ones.
 - Each bound says, in a comment, what it was measured at and why the margin. Measure on at least two GPUs (`WGPU_ADAPTER_NAME="basic render"` picks WARP on Windows) before settling one.
 - The image of the same scene keeps the frames that still match on every GPU, as a compared test beside it (`pile` and `pile_settles`).
 
@@ -521,7 +528,7 @@ cargo run -p tests -- --refs-override refs-gltf --group core --group _extras_wit
 
 ## Benchmark
 
-`cargo bench -p tests` times every test - the same filters as the suite, the checked tests aside, whose check chooses their frames - in an optimized build, phase by phase:
+`cargo bench -p tests` times every test - the same filters as the suite, a checked test's frames timed from frame 0 as a compared test's are, its check aside: what its graph costs a frame - in an optimized build, phase by phase:
 
 - **compile**: building the node, expanding it and running codegen, once per source. For a model test, where the mesh and its textures are read off disk.
 - **instantiate**: the simulation made, on an empty store.

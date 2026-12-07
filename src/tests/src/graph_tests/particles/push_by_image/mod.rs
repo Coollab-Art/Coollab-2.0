@@ -8,7 +8,9 @@
 //! - upside down, squashed - would draw its ring elsewhere.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{
+    draw, percentage, rule_instance, set_rule_inputs, ui_node_path,
+};
 use compiler::hir_graph::*;
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
@@ -63,17 +65,17 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         system
             .rule_input(&ui_node_path(1), &SlotId::new("strength")?)?
             .connect(strength)?;
-        for (rule, slot, value) in [
-            (1, "reach", Value::Number(NumberValue(0.05))),
-            (2, "amount", Value::Number(NumberValue(3.0))),
-            (3, "color", Value::Color(ColorValue::WHITE)),
-            (4, "size", Value::Number(NumberValue(0.04))),
-            (4, "variation", percentage(0.0)),
-        ] {
-            system
-                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [
+                (1, "reach", Value::Number(NumberValue(0.05))),
+                (2, "amount", Value::Number(NumberValue(3.0))),
+                (3, "color", Value::Color(ColorValue::WHITE)),
+                (4, "size", Value::Number(NumberValue(0.04))),
+                (4, "variation", percentage(0.0)),
+            ],
+        )?;
         system
     };
     let particle_table = particles.output_table().clone();

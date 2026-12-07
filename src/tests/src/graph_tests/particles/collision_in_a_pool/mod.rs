@@ -9,13 +9,14 @@
 
 use crate::Result;
 use crate::graph_tests::particles::{
-    drawn, feed_inputs, number, percentage, rule_instance, vector,
+    BOX_SIZE, drawn, number, percentage, rule_instance, set_rule_inputs, vector,
 };
 use compiler::hir_graph::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticleShape, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::plug_unwired_value_inputs_with_constants;
 use slots::Table;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
@@ -26,9 +27,6 @@ pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
 pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
     drawn(ParticleShape::Disk, particles)
 }
-
-/// The box's size, centred on the origin, which keeps the disks' centres in.
-pub(crate) const BOX_SIZE: (f64, f64) = (2.4, 1.8);
 
 /// The system's particle Table, and its type.
 pub(crate) fn particles(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
@@ -49,11 +47,10 @@ pub(crate) fn particles(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstr
         },
         MinRateFrom::Rules,
     )?;
-    feed_inputs(
+    set_rule_inputs(
         graph,
         &mut system,
-        &rules,
-        &[
+        [
             (1, "rate", number(90.0)),
             (1, "speed", number(2.5)),
             (2, "size", number(0.04)),
@@ -62,6 +59,7 @@ pub(crate) fn particles(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstr
             (5, "bounciness", percentage(0.0)),
         ],
     )?;
+    plug_unwired_value_inputs_with_constants(graph, &mut system)?;
     let particle_table = system.output_table().clone();
     let particles = graph.add_node(system).output_pin_named("particles")?;
     Ok((particles, particle_table))

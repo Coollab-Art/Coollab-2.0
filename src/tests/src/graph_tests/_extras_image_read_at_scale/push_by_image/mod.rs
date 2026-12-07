@@ -6,7 +6,9 @@
 //! white field, both filters giving the same one.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{
+    draw, percentage, rule_instance, set_rule_inputs, ui_node_path,
+};
 use compiler::gpu_helpers::{
     HirFullscreenPass, HirInitialColorAttachment, ImageFilter, TextureReads,
 };
@@ -78,15 +80,15 @@ fn pushed(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
         system
             .rule_input(&ui_node_path(1), &SlotId::new("image")?)?
             .connect(image)?;
-        for (rule, slot, value) in [
-            (2, "color", Value::Color(ColorValue::WHITE)),
-            (3, "size", Value::Number(NumberValue(0.001))),
-            (3, "variation", percentage(0.0)),
-        ] {
-            system
-                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [
+                (2, "color", Value::Color(ColorValue::WHITE)),
+                (3, "size", Value::Number(NumberValue(0.001))),
+                (3, "variation", percentage(0.0)),
+            ],
+        )?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
         system
     };

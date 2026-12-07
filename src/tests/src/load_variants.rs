@@ -1,31 +1,23 @@
 //! Helper shared by all the kind-specific tests (eg isf_tests) to load their json
 
-use crate::test_definition::Variant;
+use crate::test_definition::{ComparedVariant, NamedVariant, Variant};
+use serde::de::DeserializeOwned;
 use std::path::Path;
 use utils::{Result, is_snake_case};
 use utils::{ResultExt, user_error};
 
-/// Returns a single default variant when the file doesn't exist.
-/// Errors if a variant name isn't snake_case (it ends up in a reference filename).
-pub fn load_variants(json_path: &Path) -> Result<Vec<Variant>> {
-    if !json_path.exists() {
-        return Ok(vec![Variant::default()]);
-    }
-    let content = std::fs::read_to_string(json_path)
-        .with_context(|| format!("Failed to read test config '{}'", json_path.display()))?;
-    let variants: Vec<Variant> = json5::from_str(&content)
-        .with_context(|| format!("Failed to parse test config '{}'", json_path.display()))?;
-    if variants.is_empty() {
-        return Ok(vec![Variant::default()]);
-    }
-    for variant in &variants {
-        if variant.soak.as_ref().is_some_and(|soak| soak.every == 0) {
+/// A compared test's variants. Returns a single default variant when the
+/// file doesn't exist.
+pub fn load_compared_variants(json_path: &Path) -> Result<Vec<ComparedVariant>> {
+    let variants: Vec<ComparedVariant> = read_variants(json_path, None)?;
+    for compared in &variants {
+        if compared.soak.as_ref().is_some_and(|soak| soak.every == 0) {
             return Err(
                 user_error!("a soak in '{}' cycles every 0 frames", json_path.display())
                     .fix("give its `every` a number of frames"),
             );
         }
-        if let Some(soak) = &variant.soak
+        if let Some(soak) = &compared.soak
             && soak
                 .inputs
                 .iter()
@@ -37,24 +29,62 @@ pub fn load_variants(json_path: &Path) -> Result<Vec<Variant>> {
             )
             .fix("cycle the render sizes through its `sizes`"));
         }
+        if let Some(frame) = compared
+            .counters
+            .keys()
+            .find(|frame| !compared.frames.contains(frame))
+        {
+            return Err(user_error!(
+                "a variant in '{}' expects counters on frame {frame}, which it doesn't make (its frames: {:?})",
+                json_path.display(),
+                compared.frames
+            )
+            .fix("add the frame to its `clock.frames`, or move the expectation to one of them"));
+        }
+    }
+    Ok(variants)
+}
+
+/// A checked test's variants, which give no key only a compared test reads.
+/// Returns a single default variant when the file doesn't exist.
+pub fn load_checked_variants(json_path: &Path) -> Result<Vec<Variant>> {
+    read_variants(
+        json_path,
+        Some(
+            "a checked test's variant gives its `name`, its `inputs` and its `clock`'s `start_time` and `timestep`, nothing else: its check runs the frames it asserts on, and reads what the runtime counted itself (`CheckRun::counted`)",
+        ),
+    )
+}
+
+/// The variants `json_path` holds, the single default one when it holds none
+/// or doesn't exist. Errors if a variant name isn't snake_case (it ends up in
+/// a reference filename), or if its clock is none; a file that does not
+/// parse as `V`s with `parse_fix` as its fix.
+fn read_variants<V: NamedVariant + DeserializeOwned + Default>(
+    json_path: &Path,
+    parse_fix: Option<&str>,
+) -> Result<Vec<V>> {
+    if !json_path.exists() {
+        return Ok(vec![V::default()]);
+    }
+    let content = std::fs::read_to_string(json_path)
+        .with_context(|| format!("Failed to read test config '{}'", json_path.display()))?;
+    let parsed: Result<Vec<V>> = json5::from_str(&content)
+        .with_context(|| format!("Failed to parse test config '{}'", json_path.display()));
+    let variants = match parse_fix {
+        Some(fix) => parsed.fix(fix)?,
+        None => parsed?,
+    };
+    if variants.is_empty() {
+        return Ok(vec![V::default()]);
+    }
+    for variant in variants.iter().map(NamedVariant::variant) {
         variant.clock.of_frame(0).with_context(|| {
             format!(
                 "reading the clock of a variant in '{}'",
                 json_path.display()
             )
         })?;
-        if let Some(frame) = variant
-            .counters
-            .keys()
-            .find(|frame| !variant.clock.frames().contains(frame))
-        {
-            return Err(user_error!(
-                "a variant in '{}' expects counters on frame {frame}, which it doesn't make (its frames: {:?})",
-                json_path.display(),
-                variant.clock.frames()
-            )
-            .fix("add the frame to its `clock.frames`, or move the expectation to one of them"));
-        }
         // Variant names land in reference image filenames, so hold them to the
         // same snake_case rule as test names (enforced in `discovery`).
         if let Some(name) = &variant.name

@@ -2,7 +2,8 @@
 //! many disks born as die of age, all in their box, piled up rather than lying all on the floor.
 //! Not how deep they overlap: the disks just born, at the spray's origin, are still parting.
 
-use super::collision_in_a_pool::{BOX_SIZE, particles};
+use super::BOX_SIZE;
+use super::collision_in_a_pool::particles;
 use super::read_back_particles;
 use crate::Result;
 use crate::particle_properties::Particles;

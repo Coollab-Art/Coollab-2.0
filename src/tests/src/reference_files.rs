@@ -10,7 +10,7 @@
 
 use crate::Result;
 use crate::fs::{display_path, has_extension, remove_files_if, sorted_dir_entries};
-use crate::test_definition::{TestDef, TestOutput};
+use crate::test_definition::{ComparedVariant, Judgement, TestDef, TestOutput};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use utils::{ResultExt, user_error};
@@ -18,27 +18,28 @@ use utils::{ResultExt, user_error};
 /// Every reference file stem (inside `def.ref_dir()`) this test's current
 /// variants and frames call for.
 pub fn expected_ref_file_stems(def: &TestDef) -> HashSet<String> {
-    expected_refs(def)
-        .map(|(variant_index, frame)| def.ref_file_stem(variant_index, Some(frame)))
+    let variants = compared_variants(def);
+    expected_refs(variants)
+        .map(|(variant_index, frame)| def.ref_file_stem(variants, variant_index, frame))
         .collect()
 }
 
-/// The `(variant_index, frame)` of every reference this test's current variants
-/// and frames call for: none for a checked test, which compares nothing.
-fn expected_refs(def: &TestDef) -> impl Iterator<Item = (usize, u32)> + '_ {
-    let compared: &[_] = match def.check {
-        None => &def.variants,
-        Some(_) => &[],
-    };
-    compared
+/// The variants this test compares against references: none for a checked
+/// test, which compares nothing, nor for one whose config does not read.
+fn compared_variants(def: &TestDef) -> &[ComparedVariant] {
+    match &def.judgement {
+        Ok(Judgement::Compared(variants)) => variants,
+        Ok(Judgement::Checked { .. }) | Err(_) => &[],
+    }
+}
+
+/// The `(variant_index, frame)` of every reference `variants` call for.
+fn expected_refs(variants: &[ComparedVariant]) -> impl Iterator<Item = (usize, u32)> + '_ {
+    variants
         .iter()
         .enumerate()
-        .flat_map(|(variant_index, variant)| {
-            variant
-                .clock
-                .frames()
-                .iter()
-                .map(move |&frame| (variant_index, frame))
+        .flat_map(|(variant_index, compared)| {
+            (compared.frames.iter()).map(move |&frame| (variant_index, frame))
         })
 }
 
@@ -58,8 +59,13 @@ pub fn reference_is_usable(path: &Path, output: TestOutput) -> bool {
 
 /// Deletes this test's refs whose variant/frame no longer exists, so removed
 /// variants don't linger. Valid refs are untouched. The per-test twin of
-/// `verify_no_orphan_references`, which alone can catch a *renamed* test.
+/// `verify_no_orphan_references`, which alone can catch a *renamed* test. A
+/// test whose config does not read keeps them all: which it asks for is
+/// unknown.
 pub fn remove_stale_references(test: &TestDef, reference_dir: &Path) {
+    if test.judgement.is_err() {
+        return;
+    }
     let expected = expected_ref_file_stems(test);
     remove_files_if(&reference_dir.join(test.ref_dir()), |file_name| {
         file_name.to_str().is_some_and(|file_name| {
@@ -109,14 +115,27 @@ pub fn verify_no_orphan_references(all_tests: &[TestDef], reference_dir: &Path) 
     let expected: HashSet<PathBuf> = all_tests
         .iter()
         .flat_map(|def| {
-            expected_refs(def).map(move |(variant_index, frame)| {
-                def.ref_file_path_stem(variant_index, Some(frame))
+            let variants = compared_variants(def);
+            expected_refs(variants).map(move |(variant_index, frame)| {
+                def.ref_file_path_stem(variants, variant_index, frame)
             })
         })
         .collect();
+    // Whose references are unknown: each fails alone, its references kept.
+    let unread: Vec<&TestDef> = (all_tests.iter())
+        .filter(|def| def.judgement.is_err())
+        .collect();
+    let is_expected = |relative: &Path| {
+        expected.contains(&relative.with_extension(""))
+            || unread.iter().any(|def| {
+                relative.parent() == Some(def.ref_dir().as_path())
+                    && (relative.file_name().and_then(|name| name.to_str()))
+                        .is_some_and(|name| def.is_ref_file(name))
+            })
+    };
 
     let mut orphans: Vec<String> = Vec::new();
-    collect_orphans(reference_dir, Path::new(""), &expected, &mut orphans)?;
+    collect_orphans(reference_dir, Path::new(""), &is_expected, &mut orphans)?;
 
     if orphans.is_empty() {
         return Ok(());
@@ -137,13 +156,13 @@ pub fn verify_no_orphan_references(all_tests: &[TestDef], reference_dir: &Path) 
 }
 
 /// Walks `dir` recursively (`relative_dir` is its path relative to the refs
-/// root), pushing every reference file whose relative path *stem* is not in
-/// `expected`. Anything that isn't a reference file is the directory's own
-/// business (a README, say).
+/// root), pushing every reference file whose path relative to the refs root
+/// `is_expected` refuses. Anything that isn't a reference file is the
+/// directory's own business (a README, say).
 fn collect_orphans(
     dir: &Path,
     relative_dir: &Path,
-    expected: &HashSet<PathBuf>,
+    is_expected: &impl Fn(&Path) -> bool,
     orphans: &mut Vec<String>,
 ) -> Result<()> {
     for entry in sorted_dir_entries(dir)? {
@@ -152,10 +171,8 @@ fn collect_orphans(
         };
         let relative = relative_dir.join(file_name);
         if entry.is_dir() {
-            collect_orphans(&entry, &relative, expected, orphans)?;
-        } else if has_extension(&entry, &TestOutput::every_extension())
-            && !expected.contains(&relative.with_extension(""))
-        {
+            collect_orphans(&entry, &relative, is_expected, orphans)?;
+        } else if has_extension(&entry, &TestOutput::every_extension()) && !is_expected(&relative) {
             orphans.push(display_path(&relative));
         }
     }

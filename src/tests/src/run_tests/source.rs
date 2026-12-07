@@ -2,31 +2,51 @@ use super::checked::run_checked_source;
 use super::outcome::outcome_of_error;
 use super::outcome::{TestOutcome, TestResult};
 use super::variant::run_single_variant;
-use super::{Machine, TestRunConfig};
+use super::{Machine, TestRunConfig, isolating_panics, run_variant_isolating_panics};
 use crate::Result;
 use crate::RunMode;
 use crate::graph_dump::dump_graph;
 use crate::reference_files::remove_stale_references;
-use crate::test_definition::{Authored, Source, TestDef, TestOutput};
+use crate::test_definition::{
+    Authored, ComparedVariant, Judgement, Root, Source, TestDef, TestOutput,
+};
 use crate::test_inputs::RootSignature;
 use compiler::hir_graph::ErasedHirNode;
 use compiler::pin::{OutputPinSpec, PinType};
 use compiler::{compile_root, rendered_output_type};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::{DataType, Executable};
+use slots::{LeafType, SlotType, Wrappers};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::Arc;
 use tasks::Tasks;
 use utils::user_error;
 
+/// Runs every source of `test` and gives their results. Errs only when the
+/// run cannot go on: no machine replaces one a panic left (`isolating_panics`).
 pub(super) fn run_test(
     machine: &mut Machine,
     mut test: TestDef,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
-) -> Vec<TestResult> {
+) -> Result<Vec<TestResult>> {
+    // Moved out so each source's `FnOnce` builder can be consumed while the rest
+    // of the `TestDef` stays borrowable for the naming calls. Nothing reads
+    // `test.sources` afterwards - a source is told apart by its own `name`, which
+    // its constructor already resolved.
+    let sources = std::mem::take(&mut test.sources);
+    let judgement = match &test.judgement {
+        Ok(judgement) => judgement,
+        Err(error) => {
+            return Ok(vec![TestResult {
+                display_name: test.label(None),
+                outcome: outcome_of_error(error),
+            }]);
+        }
+    };
+
     // In write modes, wipe stale refs so removed variants don't linger. Valid
     // refs are kept: UpdateRefs overwrites them anyway, CreateMissingRefs
     // deliberately leaves them. (Stale tmp diffs are handled by the post-run
@@ -39,37 +59,47 @@ pub(super) fn run_test(
         remove_stale_references(&test, config.reference_dir);
     }
 
-    // Moved out so each source's `FnOnce` builder can be consumed while the rest
-    // of the `TestDef` stays borrowable for the naming calls. Nothing reads
-    // `test.sources` afterwards - a source is told apart by its own `name`, which
-    // its constructor already resolved.
-    let sources = std::mem::take(&mut test.sources);
     // Kept out of the loop that consumes the sources: every reader needs to be able
     // to name the source it is being compared against.
     let writer_name = sources.first().and_then(|source| source.name.clone());
 
     let mut results = Vec::new();
     for (source_index, source) in sources.into_iter().enumerate() {
-        // Only the first source writes the shared reference; see `ReferenceRole`.
-        let role = if source_index == 0 {
-            ReferenceRole::Writer
-        } else {
-            ReferenceRole::Reader {
-                writer_name: writer_name.as_deref(),
+        let source_results = match judgement {
+            Judgement::Compared(variants) => {
+                // Only the first source writes the shared reference; see `ReferenceRole`.
+                let role = if source_index == 0 {
+                    ReferenceRole::Writer
+                } else {
+                    ReferenceRole::Reader {
+                        writer_name: writer_name.as_deref(),
+                    }
+                };
+                run_compared_source(
+                    machine,
+                    &test,
+                    variants,
+                    source,
+                    role,
+                    config,
+                    progress_bar,
+                    tmp_files_created,
+                )?
             }
+            Judgement::Checked { check, variants } => run_checked_source(
+                machine,
+                &test,
+                *check,
+                variants,
+                source,
+                config,
+                progress_bar,
+                tmp_files_created,
+            )?,
         };
-        let source_results = run_single_source(
-            machine,
-            &test,
-            source,
-            role,
-            config,
-            progress_bar,
-            tmp_files_created,
-        );
         results.extend(source_results);
     }
-    results
+    Ok(results)
 }
 
 /// Which side of the shared reference a source sits on, in the write modes. All
@@ -95,104 +125,154 @@ pub(super) enum ReferenceRole<'a> {
     },
 }
 
-/// Compiles one source and renders every variant with it, and returns its
-/// frame results.
+/// Compiles one source of a compared test and renders every variant with it,
+/// and returns its frame results.
 /// The source is compiled in tasks, as the editor compiles a graph; it is
 /// built and rendered on this thread.
-fn run_single_source(
+#[expect(
+    clippy::too_many_arguments,
+    reason = "what the source is beside the run's context, as `run_checked_source` takes them"
+)]
+fn run_compared_source(
     machine: &mut Machine,
     test: &TestDef,
+    variants: &[ComparedVariant],
     source: Source,
     role: ReferenceRole<'_>,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
-) -> Vec<TestResult> {
-    let source_name = source.name;
-    let label = test.label(source_name.as_deref());
-    let ended_early = |outcome: TestOutcome| -> Vec<TestResult> {
-        vec![TestResult {
-            display_name: label.clone(),
-            outcome,
-        }]
-    };
+) -> Result<Vec<TestResult>> {
+    let source_name = source.name.clone();
 
     // The source's node is built and compiled once, and the executable reused for every
     // variant; variants differ only by the arguments the driver gives its
-    // root. The phases are run separately so `--graph` can
-    // dump the pre-expansion HirGraph before compilation proceeds.
-    let root = match (source.build_root)() {
-        Ok(root) => root,
-        Err(message) => return ended_early(outcome_of_error(&message)),
-    };
-
-    if let Some(depth) = config.graph_dump {
-        let dump_str = dump_graph(&*root.node, depth, config.graph_ignore);
-        if !dump_str.is_empty() {
-            // tmp is flat, so the file uses the flat spelling, not `label`'s path one.
-            let file_name = format!("{}.mermaid", test.tmp_label(source_name.as_deref()));
-            let file_path = config.tmp_dir.join(&file_name);
-            if let Err(e) = std::fs::write(&file_path, dump_str) {
-                eprintln!(
-                    "Failed to write graph dump to {}: {}",
-                    file_path.display(),
-                    e
-                );
-            } else {
-                tmp_files_created.insert(file_name.into());
-            }
-        }
-    }
-
-    if let Some(check) = test.check {
-        return run_checked_source(
-            machine,
-            test,
-            check,
-            root,
-            source_name.as_deref(),
-            config,
-            progress_bar,
-            tmp_files_created,
-        );
-    }
-
-    let compiled = match compile_source(&machine.tasks, test, root.node, &label) {
-        Ok(compiled) => compiled,
-        Err(message) => return ended_early(outcome_of_error(&message)),
+    // root.
+    let built = build_and_compile(
+        machine,
+        test,
+        source,
+        config,
+        tmp_files_created,
+        |tasks, root, label| {
+            let compiled = compile_source(tasks, test, variants, root.node, label)?;
+            Ok((compiled, root.authored))
+        },
+    )?;
+    let (compiled, authored) = match built {
+        Ok(built) => built,
+        Err(result) => return Ok(vec![result]),
     };
 
     let source_run = SourceRun {
         test,
+        variants,
         compiled: &compiled,
-        authored: &root.authored,
+        authored: &authored,
         name: source_name.as_deref(),
         role,
     };
 
     let mut results = Vec::new();
-    for variant_index in 0..test.variants.len() {
-        let variant_results = run_single_variant(
-            &mut machine.runtime,
-            &source_run,
-            variant_index,
-            config,
-            progress_bar,
-            tmp_files_created,
-        );
+    for variant_index in 0..variants.len() {
+        let variant_results = run_variant_isolating_panics(
+            machine,
+            || test.display_name(variants, source_name.as_deref(), variant_index, None),
+            |machine, results| {
+                run_single_variant(
+                    &mut machine.runtime,
+                    &source_run,
+                    variant_index,
+                    config,
+                    progress_bar,
+                    tmp_files_created,
+                    results,
+                );
+            },
+        )?;
         results.extend(variant_results);
     }
 
-    results
+    Ok(results)
+}
+
+/// The source's root built and compiled by `compile`, and dumped first when
+/// `--graph` asks, its panics isolated (`isolating_panics`): `Err` the one
+/// result the whole source comes to when either fails. Errs only when the run
+/// cannot go on.
+pub(super) fn build_and_compile<T>(
+    machine: &mut Machine,
+    test: &TestDef,
+    source: Source,
+    config: &TestRunConfig,
+    tmp_files_created: &mut HashSet<OsString>,
+    compile: impl FnOnce(&Tasks, Root, &str) -> Result<T>,
+) -> Result<std::result::Result<T, TestResult>> {
+    let source_name = source.name;
+    let label = test.label(source_name.as_deref());
+    let built = isolating_panics(machine, |machine| {
+        let root = (source.build_root)()?;
+        if let Some(depth) = config.graph_dump {
+            dump(
+                test,
+                source_name.as_deref(),
+                &*root.node,
+                depth,
+                config,
+                tmp_files_created,
+            );
+        }
+        compile(&machine.tasks, root, &label)
+    })?;
+    Ok(match built {
+        Ok(Ok(compiled)) => Ok(compiled),
+        Ok(Err(error)) => Err(TestResult {
+            display_name: label,
+            outcome: outcome_of_error(&error),
+        }),
+        Err(panicked) => Err(TestResult {
+            display_name: label,
+            outcome: TestOutcome::Failed(panicked),
+        }),
+    })
+}
+
+/// Dumps the pre-expansion HirGraph into `tmp/` for `--graph`, before
+/// compilation proceeds.
+fn dump(
+    test: &TestDef,
+    source_name: Option<&str>,
+    node: &dyn ErasedHirNode,
+    depth: usize,
+    config: &TestRunConfig,
+    tmp_files_created: &mut HashSet<OsString>,
+) {
+    let dump_str = dump_graph(node, depth, config.graph_ignore);
+    if dump_str.is_empty() {
+        return;
+    }
+    // tmp is flat, so the file uses the flat spelling, not `label`'s path one.
+    let file_name = format!("{}.mermaid", test.tmp_label(source_name));
+    let file_path = config.tmp_dir.join(&file_name);
+    if let Err(e) = std::fs::write(&file_path, dump_str) {
+        eprintln!(
+            "Failed to write graph dump to {}: {}",
+            file_path.display(),
+            e
+        );
+    } else {
+        tmp_files_created.insert(file_name.into());
+    }
 }
 
 /// One compiled source, mid-run: the things that stay fixed while it works
 /// through the test's variants. `compiled` is what it compiled to, `name` what
 /// tells it apart in the output, `role` whether it may write the shared
-/// reference - all resolved once by `run_single_source` and read, never
+/// reference - all resolved once by `run_compared_source` and read, never
 /// rebuilt, per variant.
 pub(super) struct SourceRun<'a> {
     pub(super) test: &'a TestDef,
+    pub(super) variants: &'a [ComparedVariant],
     pub(super) compiled: &'a CompiledSource,
     /// What is written into each simulation of it.
     pub(super) authored: &'a Authored,
@@ -212,19 +292,19 @@ pub(crate) struct CompiledSource {
     pub(crate) signature: RootSignature,
 }
 
-/// Compiles a source's built node, after checking what it outputs suits the
-/// test's variants, and what its root takes. Its callees - the scenes it
-/// places, its gated bodies - compile in tasks of their own, as the editor's
-/// do.
+/// Compiles a compared source's built node, and checks what it outputs and
+/// what its root takes suit `variants`. Its callees - the scenes it places,
+/// its gated bodies - compile in tasks of their own, as the editor's do.
 pub(crate) fn compile_source(
     tasks: &Tasks,
     test: &TestDef,
+    variants: &[ComparedVariant],
     hir_node: Box<dyn ErasedHirNode>,
     label: &str,
 ) -> Result<CompiledSource> {
     let (output, table_header) = test_output(hir_node.as_ref())?;
-    verify_variants_suit_the_output(test, output)?;
     let (executable, signature) = compile_with_signature(tasks, hir_node, label)?;
+    verify_variants_suit_the_source(test, variants, output, &signature)?;
     Ok(CompiledSource {
         executable,
         output,
@@ -235,7 +315,7 @@ pub(crate) fn compile_source(
 
 /// The root's executable, and the signature of the arguments it takes, the
 /// roles it reads included.
-pub(super) fn compile_with_signature(
+pub(crate) fn compile_with_signature(
     tasks: &Tasks,
     hir_node: Box<dyn ErasedHirNode>,
     label: &str,
@@ -249,12 +329,13 @@ pub(super) fn compile_with_signature(
 }
 
 /// What a test's graph produces, from the data type of its root node's output
-/// pin as `compile_root` renders it, and the CSV header of a Table. Read before expanding, so nothing is
-/// compiled to find out.
+/// pin as `compile_root` renders it - what its option holds, for one read back
+/// (`held_outputs`) - and the CSV header of a Table. Read before expanding, so
+/// nothing is compiled to find out.
 fn test_output(node: &dyn ErasedHirNode) -> Result<(TestOutput, Vec<String>)> {
     let specs = node.output_pin_specs();
     let data_types = (specs.iter())
-        .map(rendered_output_type)
+        .map(|spec| held_type(rendered_output_type(spec)?))
         .collect::<Result<Vec<_>>>()?;
     match (data_types.as_slice(), specs.as_slice()) {
         ([image], _) if is_image(image) => Ok((TestOutput::Image, Vec::new())),
@@ -263,25 +344,51 @@ fn test_output(node: &dyn ErasedHirNode) -> Result<(TestOutput, Vec<String>)> {
         (_, [spec]) if let Some(header) = table_header(spec) => Ok((TestOutput::Table, header)),
         _ => Err(user_error!(
             "a test's graph must output exactly one Image (snapshotted as a .png), one String or \
-         Event (snapshotted as a .txt) or one Table or column (snapshotted as a .csv); this one \
-         outputs {data_types:?}. To snapshot a value that is none of them, format it into \
-         text with a conversion node such as HirFloatToText."
+         Event (snapshotted as a .txt) or one Table or column (snapshotted as a .csv), or an \
+         option of one, read back; this one outputs {data_types:?}. To snapshot a value that \
+         is none of them, format it into text with a conversion node such as HirFloatToText."
         )),
     }
 }
 
+/// What an output of `data_type` holds: what its option holds, for an
+/// optional one, else itself.
+fn held_type(data_type: DataType) -> Result<DataType> {
+    Ok(match data_type {
+        DataType::Slot(SlotType::Leaf(leaf)) => DataType::Slot(SlotType::Leaf(LeafType::new(
+            *leaf.value_type(),
+            leaf.form().clone(),
+            Wrappers {
+                optional: false,
+                ..leaf.wrappers()
+            },
+        )?)),
+        DataType::Slot(SlotType::Bundle { bundle, .. }) => DataType::Slot(SlotType::Bundle {
+            bundle,
+            optional: false,
+        }),
+        DataType::Slot(function @ SlotType::Function(_)) => DataType::Slot(function),
+        DataType::Plumbing { kind, .. } => DataType::Plumbing {
+            kind,
+            optional: false,
+        },
+        DataType::AnyImage { .. } => DataType::AnyImage { optional: false },
+    })
+}
+
 /// Whether an output of `data_type` is an image, which a root renders at
 /// its render size.
-pub(super) fn is_image(data_type: &DataType) -> bool {
+fn is_image(data_type: &DataType) -> bool {
     PinType::from(data_type.clone())
         .connection_into(&DataType::ANY_IMAGE.into())
         .is_some()
 }
 
-/// The CSV header of `output` when it is a Table, its members' ids, or a
-/// column, its name; `None` otherwise.
+/// The CSV header of `output` when it is a Table, or an option of one, its
+/// members' ids, or a column, its name; `None` otherwise.
 pub(super) fn table_header(output: &OutputPinSpec) -> Option<Vec<String>> {
-    let slot_type = output.pin_type.as_data_slot()?;
+    let held = held_type(output.pin_type.data().ok()?.clone()).ok()?;
+    let slot_type = held.as_slot()?;
     if let Some(table) = slot_type.as_table() {
         return Some(
             table
@@ -294,24 +401,73 @@ pub(super) fn table_header(output: &OutputPinSpec) -> Option<Vec<String>> {
     slot_type.column_type().map(|_| vec![output.name.clone()])
 }
 
-/// A text or table test has no render size and no SSIM tolerance, so a
-/// variant declaring one is a config error rather than something to ignore.
-fn verify_variants_suit_the_output(test: &TestDef, output: TestOutput) -> Result<()> {
-    match output {
-        TestOutput::Image => return Ok(()),
-        TestOutput::Text | TestOutput::Table => {}
-    }
-    for (variant_index, variant) in test.variants.iter().enumerate() {
-        let declared = variant.image_only_keys_declared();
+/// A variant declaring what its source cannot use is a config error rather
+/// than something to ignore: an SSIM tolerance where no image is compared,
+/// sizes for its soak to cycle where the root reads no render size. (A
+/// `render_size` in its `inputs` there, `TestArguments::resolve` refuses, as
+/// any input the root does not take.)
+fn verify_variants_suit_the_source(
+    test: &TestDef,
+    variants: &[ComparedVariant],
+    output: TestOutput,
+    signature: &RootSignature,
+) -> Result<()> {
+    let compares_an_image = match output {
+        TestOutput::Image => true,
+        TestOutput::Text | TestOutput::Table => false,
+    };
+    for (variant_index, compared) in variants.iter().enumerate() {
+        let cycles_sizes = (compared.soak.as_ref()).is_some_and(|soak| !soak.sizes.is_empty());
+        let declared: Vec<&str> = [
+            (compared.ssim.is_some() && !compares_an_image).then_some("ssim"),
+            (cycles_sizes && !signature.reads_render_size()).then_some("soak.sizes"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         if declared.is_empty() {
             continue;
         }
         return Err(user_error!(
-            "variant '{}' declares {} - which only mean something for a test that renders an \
-         image, and this one does not. Remove them from its config.json5.",
-            test.display_name(None, variant_index, None),
+            "variant '{}' declares {}, which its source cannot use: an `ssim` only means \
+             something for a test outputting an image, a soak's `sizes` for a root reading the \
+             render size",
+            test.display_name(variants, None, variant_index, None),
             declared.join(", "),
-        ));
+        )
+        .fix("remove them from its config.json5"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use compiler::ir::HirReadBack;
+    use slots::{Member, SlotId, Table, ValueType};
+
+    /// A Table read back is an option of a Table, which the test reads as
+    /// the Table it holds: snapshotted as a CSV headed by its columns.
+    #[test]
+    fn a_table_read_back_is_snapshotted_as_its_table() {
+        let table = Table::new(
+            vec![Member::deducing_role(
+                SlotId::new("weight").unwrap(),
+                SlotType::column_of(ValueType::Number),
+            )],
+            Vec::new(),
+        )
+        .unwrap();
+        let read_back = HirReadBack::new(DataType::Slot(table.slot_type())).unwrap();
+        let (output, header) = test_output(&read_back).unwrap();
+        assert_eq!(output, TestOutput::Table);
+        assert_eq!(header, ["weight"]);
+    }
+
+    /// A count read back is an option of an integer: no output a test reads.
+    #[test]
+    fn a_count_read_back_is_no_output_a_test_reads() {
+        let read_back = HirReadBack::new(DataType::COUNT).unwrap();
+        assert!(test_output(&read_back).is_err());
+    }
 }

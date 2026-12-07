@@ -8,7 +8,7 @@
 //! arithmetic turned into a float by a power of two, so the CSV compares exactly on every GPU,
 //! and a second run of the same graph draws the same.
 
-use super::no_rows;
+use super::columns_of;
 use crate::Result;
 use crate::graph_tests::particles::{rule_instance, ui_node_path};
 use compiler::hir_graph::*;
@@ -18,7 +18,6 @@ use compiler::particles::{
     ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use runtime::operations::prelude::DataType;
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -59,8 +58,6 @@ fn random_streams() -> Result<Box<dyn ErasedHirNode>> {
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let particles_type = particles.pin_type().into_data_type()?;
-    let read_back = graph.add_node(HirReadBack::of(particles)?);
     let columns: Vec<Member> = [
         ElementRole::Id,
         ElementRole::Lifetime,
@@ -71,39 +68,15 @@ fn random_streams() -> Result<Box<dyn ErasedHirNode>> {
     .map(|role| particle_table.column_with_role(role).cloned())
     .collect::<Option<_>>()
     .expect("the system stores an id and what it drew");
-    let drawn = {
-        let drawn_table = Table::new(columns, Vec::new())?;
-        let mut drawn = HirMatchOption::new(
-            particles_type.clone(),
-            DataType::Slot(drawn_table.slot_type()),
-            Box::new(draws(&particle_table, particles_type, &drawn_table)?),
-            Box::new(no_rows(&drawn_table)?),
-        );
-        drawn.option.connect(read_back)?;
-        graph.add_node(drawn)
-    };
-    graph.set_output(drawn);
+    let drawn = columns_of(
+        &mut graph,
+        &particles,
+        &particle_table,
+        &Table::new(columns, Vec::new())?,
+    )?;
+    let read_back = graph.add_node(HirReadBack::of(drawn)?);
+    graph.set_output(read_back);
     Ok(Box::new(graph))
-}
-
-/// The `drawn` columns of the particle Table it is called with.
-fn draws(particle_table: &Table, particles_type: DataType, drawn: &Table) -> Result<HirGraph> {
-    let mut graph = HirGraph::new();
-    let particles = graph.add_parameter_dyn("particles", particles_type);
-    let draws = {
-        let mut table = HirBundle::new(slots::Bundle::clone(drawn));
-        for column in drawn.columns() {
-            let mut member =
-                HirBundleMember::new(slots::Bundle::clone(particle_table), &column.id)?;
-            member.bundle.connect(particles.clone())?;
-            table
-                .input_pin(column.id.as_str())?
-                .connect(graph.add_node(member))?;
-        }
-        graph.add_node(table)
-    };
-    graph.set_output(draws);
-    Ok(graph)
 }
 
 /// The rule drawing at birth and at each step, placed by the UiNode `counter`, the roles

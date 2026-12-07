@@ -6,13 +6,11 @@
 //! the particles born over the last 1.2 seconds, the oldest falling back, none older.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{draw, rule_instance, set_rule_inputs};
 use compiler::hir_graph::*;
-use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
 use glam::DVec2;
-use slots::SlotId;
 use slots::prelude::*;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
@@ -40,29 +38,29 @@ fn spray() -> Result<Box<dyn ErasedHirNode>> {
             },
             MinRateFrom::Rules,
         )?;
-        for (rule, slot, value) in [
-            (1, "count", Value::Integer(IntegerValue(3))),
-            (
-                1,
-                "origin",
-                Value::Vector2(Vector2Value(DVec2::new(0.0, -0.8))),
-            ),
-            (1, "speed", Value::Number(NumberValue(2.0))),
-            (1, "spread", Value::Number(NumberValue(0.8))),
-            (1, "size", Value::Number(NumberValue(0.08))),
-            (1, "spraying", Value::Bool(BoolValue(true))),
-            (2, "strength", Value::Number(NumberValue(3.0))),
-            (
-                2,
-                "direction",
-                Value::Direction2D(Direction2DValue(DVec2::new(0.0, -1.0))),
-            ),
-            (4, "lifetime", Value::Number(NumberValue(1.2))),
-        ] {
-            system
-                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [
+                (1, "count", Value::Integer(IntegerValue(3))),
+                (
+                    1,
+                    "origin",
+                    Value::Vector2(Vector2Value(DVec2::new(0.0, -0.8))),
+                ),
+                (1, "speed", Value::Number(NumberValue(2.0))),
+                (1, "spread", Value::Number(NumberValue(0.8))),
+                (1, "size", Value::Number(NumberValue(0.08))),
+                (1, "spraying", Value::Bool(BoolValue(true))),
+                (2, "strength", Value::Number(NumberValue(3.0))),
+                (
+                    2,
+                    "direction",
+                    Value::Direction2D(Direction2DValue(DVec2::new(0.0, -1.0))),
+                ),
+                (4, "lifetime", Value::Number(NumberValue(1.2))),
+            ],
+        )?;
         system
     };
     let particle_table = particles.output_table().clone();

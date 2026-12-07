@@ -33,14 +33,13 @@ pub fn tests() -> Result<Vec<TestDef>> {
 }
 
 fn test_def(test: DiscoveredTest) -> Result<TestDef> {
-    let variants = test.load_variants()?;
+    let judgement = test.judgement();
     Ok(TestDef {
         name: test.name,
         group: test.group,
         kind: Kind::Isf,
         sources: sources_from_entries(test.entries, build_isf_graph),
-        variants,
-        check: None,
+        judgement,
     })
 }
 

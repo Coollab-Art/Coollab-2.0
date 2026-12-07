@@ -76,6 +76,13 @@ impl RootSignature {
         Self { roles, ..self }
     }
 
+    /// Whether the root reads the render size, so that its driver gives it
+    /// one: what renders an image, or reads an image's size. Known once the
+    /// root compiled (`with_roles_read_by`).
+    pub fn reads_render_size(&self) -> bool {
+        (self.roles.iter()).any(|role| matches!(role, InheritedRole::RenderSize { .. }))
+    }
+
     /// What a variant can name, for a message.
     fn names(&self) -> String {
         let inputs = self.inputs.iter().map(|input| input.id.clone());
@@ -98,7 +105,8 @@ const TEST_DATE: [f64; 4] = [2026.0, 1.0, 15.0, 12.0 * 3600.0];
 /// arguments of its root.
 #[derive(Debug, Clone)]
 pub struct TestArguments {
-    /// `None` for a test outputting a value, which has none.
+    /// `Some` exactly when the root reads the render size
+    /// (`RootSignature::reads_render_size`).
     pub render_size: Option<ImageSize>,
     /// The root's own inputs, by name.
     own_inputs: BTreeMap<String, Value>,
@@ -193,8 +201,9 @@ impl TestArguments {
             InheritedRole::RenderSize { .. } => self
                 .render_size
                 .map(|size| Value::ImageSize(ImageSizeValue(size)))
-                .context("the scene reads the render size, but it outputs a value, so it has none")
-                .fix("output an image, or read no render size"),
+                .internal_context(
+                    "the root reads the render size, but its driver gave it none, finding no read of it",
+                ),
             InheritedRole::CurrentDate => {
                 let [year, month, day, seconds] = TEST_DATE;
                 Ok(Value::Date(DateValue(glam::DVec4::new(

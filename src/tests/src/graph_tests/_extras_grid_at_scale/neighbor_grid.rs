@@ -5,7 +5,7 @@
 //! own.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{draw, number, rule_instance, set_rule_inputs, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
@@ -13,7 +13,6 @@ use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
-use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::fmt::Write;
 use std::sync::Arc;
@@ -60,10 +59,11 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             MinRateFrom::Rules,
         )?;
         system.population()?.connect(points)?;
-        let boids = &rules[1];
-        system
-            .rule_input(&boids.id, &SlotId::new("radius")?)?
-            .connect(graph.add_node(HirConstant::new(NumberValue(NEIGHBOR_RADIUS))))?;
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [(2, "radius", number(NEIGHBOR_RADIUS))],
+        )?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
         system
     };

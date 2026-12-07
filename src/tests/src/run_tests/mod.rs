@@ -15,12 +15,12 @@ mod variant;
 
 pub use checked::{CheckRun, Outputs};
 pub use outcome::TestsSummary;
-pub(crate) use produced::advance;
-pub(crate) use source::{CompiledSource, compile_source};
+pub(crate) use produced::step_and_render;
+pub(crate) use source::{compile_source, compile_with_signature};
 pub(crate) use variant::instantiate;
 
 use crate::RunMode;
-use crate::test_definition::TestDef;
+use crate::test_definition::{Judgement, TestDef};
 use colored::Colorize;
 use indicatif::{ProgressBar, ProgressStyle};
 use outcome::{PreviewOutcome, TestOutcome, TestResult};
@@ -113,15 +113,16 @@ pub fn run_tests(
     // Every source renders every variant and every one of its frames, so the
     // source count is the one uniform multiplier - frame counts already vary from
     // variant to variant. A checked test's variant is one step, whatever frames
-    // its check runs.
+    // its check runs; a test whose config does not read runs none.
     let total = tests
         .iter()
         .map(|def| {
-            let steps_per_source = match def.check {
-                Some(_) => def.variants.len(),
-                None => (def.variants.iter())
-                    .map(|variant| variant.clock.frames().len())
+            let steps_per_source = match &def.judgement {
+                Ok(Judgement::Compared(variants)) => (variants.iter())
+                    .map(|compared| compared.frames.len())
                     .sum::<usize>(),
+                Ok(Judgement::Checked { variants, .. }) => variants.len(),
+                Err(_) => 0,
             };
             def.sources.len() * steps_per_source
         })
@@ -139,36 +140,13 @@ pub fn run_tests(
         if config.isolated {
             machine.runtime.clear_caches();
         }
-        let label = test.label(None);
-        // A panic - a bug in a builder, the compiler, the runtime, a check -
-        // fails its test alone, as libtest's do, rather than the whole run: the
-        // exception GENERAL.md makes to never catching a panic.
-        let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            run_test(
-                &mut machine,
-                test,
-                config,
-                &progress_bar,
-                &mut tmp_files_created,
-            )
-        }));
-        let results = match ran {
-            Ok(results) => results,
-            Err(payload) => {
-                // Nothing the panic left half-done - an encoder recording, a
-                // cache entry half-written, a worker mid-compile - reaches the
-                // next test.
-                machine.tasks.shutdown();
-                machine = Machine::new()?;
-                vec![TestResult {
-                    display_name: label,
-                    outcome: TestOutcome::Failed(format!(
-                        "panicked: {}",
-                        utils::panic_message(&*payload)
-                    )),
-                }]
-            }
-        };
+        let results = run_test(
+            &mut machine,
+            test,
+            config,
+            &progress_bar,
+            &mut tmp_files_created,
+        )?;
 
         for result in &results {
             summary.record(result);
@@ -187,6 +165,50 @@ pub fn run_tests(
     machine.tasks.shutdown();
 
     Ok((summary, tmp_files_created))
+}
+
+/// Runs `step` on `machine`, a panic in it - a bug in a builder, the
+/// compiler, the runtime, a check - caught as its message, as libtest catches
+/// a test's, rather than ending the run: the exception GENERAL.md makes to
+/// never catching a panic. Caught around the narrowest thing that can fail on
+/// its own - a source's build, a variant's frames - so a panic fails that
+/// alone. The machine is then replaced, the next step on a fresh one: nothing
+/// the panic left half-done - an encoder recording, a cache entry
+/// half-written, a worker mid-compile - reaches it. Errs only when no machine
+/// can replace it.
+fn isolating_panics<T>(
+    machine: &mut Machine,
+    step: impl FnOnce(&mut Machine) -> T,
+) -> Result<std::result::Result<T, String>> {
+    match std::panic::catch_unwind(AssertUnwindSafe(|| step(machine))) {
+        Ok(done) => Ok(Ok(done)),
+        Err(payload) => {
+            machine.tasks.shutdown();
+            *machine = Machine::new()?;
+            Ok(Err(format!(
+                "panicked: {}",
+                utils::panic_message(&*payload)
+            )))
+        }
+    }
+}
+
+/// The results `run` gives one variant, its panics isolated
+/// (`isolating_panics`): one fails the variant, named by `display_name`, the
+/// results of its frames before it kept.
+fn run_variant_isolating_panics(
+    machine: &mut Machine,
+    display_name: impl FnOnce() -> String,
+    run: impl FnOnce(&mut Machine, &mut Vec<TestResult>),
+) -> Result<Vec<TestResult>> {
+    let mut results = Vec::new();
+    if let Err(panicked) = isolating_panics(machine, |machine| run(machine, &mut results))? {
+        results.push(TestResult {
+            display_name: display_name(),
+            outcome: TestOutcome::Failed(panicked),
+        });
+    }
+    Ok(results)
 }
 
 fn format_result_line(result: &TestResult, run_mode: RunMode, verbose: bool) -> Option<String> {

@@ -8,17 +8,15 @@
 //! numbers. In a fixed population, and in a pool - a Table spawner giving birth to the rows -
 //! whose grid sorts by `element_id` too.
 
-use super::no_rows;
+use super::columns_of;
 use crate::Result;
-use crate::graph_tests::particles::{rule_instance, ui_node_path};
+use crate::graph_tests::particles::{number, rule_instance, set_rule_inputs, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
     ParticleTableSpawner,
 };
-use runtime::operations::prelude::DataType;
-use slots::prelude::*;
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::fmt::Write;
 use std::sync::Arc;
@@ -74,31 +72,25 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedHirNode>> {
         } else {
             system.population()?.connect(points)?;
         }
-        system
-            .rule_input(&counter.id, &SlotId::new("reach")?)?
-            .connect(graph.add_node(HirConstant::new(NumberValue(f64::from(REACH)))))?;
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [(1, "reach", number(f64::from(REACH)))],
+        )?;
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let particles_type = particles.pin_type().into_data_type()?;
-    let read_back = graph.add_node(HirReadBack::of(particles)?);
     let flags = {
         let flag = (particle_table
             .column_with_role(ElementRole::Opacity)
             .cloned())
         .expect("the counter writes `opacity`");
         let flags_table = Table::new(vec![flag], Vec::new())?;
-        let mut flags = HirMatchOption::new(
-            particles_type.clone(),
-            DataType::Slot(flags_table.slot_type()),
-            Box::new(flags_of(&particle_table, particles_type, &flags_table)?),
-            Box::new(no_rows(&flags_table)?),
-        );
-        flags.option.connect(read_back)?;
-        graph.add_node(flags)
+        columns_of(&mut graph, &particles, &particle_table, &flags_table)?
     };
-    graph.set_output(flags);
+    let read_back = graph.add_node(HirReadBack::of(flags)?);
+    graph.set_output(read_back);
     Ok(Box::new(graph))
 }
 
@@ -164,24 +156,4 @@ fn column(id: &str, value_type: ValueType) -> Result<Member> {
         SlotId::new(id)?,
         SlotType::column_of(value_type),
     ))
-}
-
-/// The `flags` columns of the particle Table it is called with.
-fn flags_of(particle_table: &Table, particles_type: DataType, flags: &Table) -> Result<HirGraph> {
-    let mut graph = HirGraph::new();
-    let particles = graph.add_parameter_dyn("particles", particles_type);
-    let table = {
-        let mut table = HirBundle::new(slots::Bundle::clone(flags));
-        for column in flags.columns() {
-            let mut member =
-                HirBundleMember::new(slots::Bundle::clone(particle_table), &column.id)?;
-            member.bundle.connect(particles.clone())?;
-            table
-                .input_pin(column.id.as_str())?
-                .connect(graph.add_node(member))?;
-        }
-        graph.add_node(table)
-    };
-    graph.set_output(table);
-    Ok(graph)
 }

@@ -38,8 +38,8 @@ mod text;
 mod value_function;
 
 use crate::Result;
-use crate::load_variants::load_variants;
-use crate::test_definition::{Check, Source, TestDef};
+use crate::load_variants::{load_checked_variants, load_compared_variants};
+use crate::test_definition::{Check, Judgement, Source, TestDef};
 use crate::test_kind::Kind;
 use compiler::CodeEnvironment;
 use compiler::gpu_helpers::HirAllInOneComputePass;
@@ -52,7 +52,7 @@ use runtime::operations::prelude::DtyImageSize;
 use slots::prelude::*;
 use slots::{Encoding, Form, InputKind, SlotId};
 use std::path::{Path, PathBuf};
-use utils::user_error;
+use utils::{ResultExt, user_error};
 
 /// The graph kind's whole public surface: concatenates each submodule's
 /// hand-registered `tests()` aggregator (no auto-discovery like ISF), then
@@ -119,7 +119,8 @@ pub(crate) fn verify_all_files_registered(tests: &[TestDef], kind_folder: &str) 
 ///
 /// An entry followed by `(check)` is a checked test: its module also exposes
 /// `pub fn check(run: &mut CheckRun) -> Result<()>`, which asserts what the
-/// graph gives instead of comparing it against a reference (`TestDef::check`).
+/// graph gives instead of comparing it against a reference
+/// (`Judgement::Checked`).
 ///
 /// ```ignore
 /// // atomic/mod.rs
@@ -229,19 +230,22 @@ pub fn test_def(module_path: &'static str, sources: Vec<Source>, check: Option<C
 
     // A test with variants has two files, so it is a folder holding `mod.rs` and
     // `config.json5` - the same shape every other kind uses (`test_discovery`).
-    // `load_variants` returns the default single variant if the file is
-    // absent; only a malformed file panics.
+    // Loading gives the default single variant if the file is absent; a
+    // malformed file fails this test alone.
     let json5_path = config_json5_path(module_path);
-    let variants = load_variants(&json5_path)
-        .unwrap_or_else(|e| panic!("Failed to load test config '{}': {e}", json5_path.display()));
+    let judgement = match check {
+        None => load_compared_variants(&json5_path).map(Judgement::Compared),
+        Some(check) => load_checked_variants(&json5_path)
+            .map(|variants| Judgement::Checked { check, variants }),
+    }
+    .with_context(|| format!("Failed to load test config '{}'", json5_path.display()));
 
     TestDef {
         name,
         group,
         kind,
         sources,
-        variants,
-        check,
+        judgement,
     }
 }
 

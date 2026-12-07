@@ -8,7 +8,9 @@
 //! clamping where the hand filter mirrors would show the pattern's edge stretched instead.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{
+    draw, percentage, rule_instance, set_rule_inputs, ui_node_path,
+};
 use compiler::gpu_helpers::ImageFilter;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -65,22 +67,22 @@ fn colored(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
         system
             .rule_input(&ui_node_path(2), &SlotId::new("image")?)?
             .connect(image)?;
-        for (rule, slot, value) in [
-            (1, "rate", Value::Number(NumberValue(6000.0))),
-            (3, "size", Value::Number(NumberValue(0.04))),
-            (3, "variation", percentage(0.0)),
-            (4, "center", Value::Vector2(Vector2Value(DVec2::ZERO))),
-            // The render's whole extent: 16:9, 2 units tall.
-            (
-                4,
-                "size",
-                Value::Vector2(Vector2Value(DVec2::new(3.56, 2.0))),
-            ),
-        ] {
-            system
-                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [
+                (1, "rate", Value::Number(NumberValue(6000.0))),
+                (3, "size", Value::Number(NumberValue(0.04))),
+                (3, "variation", percentage(0.0)),
+                (4, "center", Value::Vector2(Vector2Value(DVec2::ZERO))),
+                // The render's whole extent: 16:9, 2 units tall.
+                (
+                    4,
+                    "size",
+                    Value::Vector2(Vector2Value(DVec2::new(3.56, 2.0))),
+                ),
+            ],
+        )?;
         system
     };
     let particle_table = particles.output_table().clone();

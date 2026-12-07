@@ -8,7 +8,9 @@
 //! every substep would give.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{
+    draw, percentage, rule_instance, set_rule_inputs, ui_node_path,
+};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
@@ -45,20 +47,20 @@ fn burst() -> Result<Box<dyn ErasedHirNode>> {
         system
             .min_rate_input()?
             .connect(graph.add_node(HirConstant::new(FrequencyValue(240.0))));
-        for (rule, slot, value) in [
-            (3, "count", Value::Integer(IntegerValue(24))),
-            (
-                3,
-                "position",
-                Value::Vector2(Vector2Value(DVec2::new(0.0, 0.1))),
-            ),
-            (4, "speed", Value::Number(NumberValue(2.0))),
-            (4, "speed_variation", percentage(0.0)),
-        ] {
-            system
-                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [
+                (3, "count", Value::Integer(IntegerValue(24))),
+                (
+                    3,
+                    "position",
+                    Value::Vector2(Vector2Value(DVec2::new(0.0, 0.1))),
+                ),
+                (4, "speed", Value::Number(NumberValue(2.0))),
+                (4, "speed_variation", percentage(0.0)),
+            ],
+        )?;
         system
             .rule_input(&ui_node_path(3), &SlotId::new("burst")?)?
             .connect(finished)?;
@@ -94,22 +96,22 @@ fn stopping_spray_finished(graph: &mut HirGraph) -> Result<OutputPin<TypedAtCons
         },
         MinRateFrom::Rules,
     )?;
-    for (rule, slot, value) in [
-        (1, "count", Value::Integer(IntegerValue(3))),
-        (
-            1,
-            "origin",
-            Value::Vector2(Vector2Value(DVec2::new(0.0, -0.8))),
-        ),
-        (1, "speed", Value::Number(NumberValue(1.0))),
-        (1, "spread", Value::Number(NumberValue(0.8))),
-        (1, "size", Value::Number(NumberValue(0.06))),
-        (2, "lifetime", Value::Number(NumberValue(0.11))),
-    ] {
-        system
-            .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
-            .connect(graph.add_node(HirConstantDyn::new(value)))?;
-    }
+    set_rule_inputs(
+        graph,
+        &mut system,
+        [
+            (1, "count", Value::Integer(IntegerValue(3))),
+            (
+                1,
+                "origin",
+                Value::Vector2(Vector2Value(DVec2::new(0.0, -0.8))),
+            ),
+            (1, "speed", Value::Number(NumberValue(1.0))),
+            (1, "spread", Value::Number(NumberValue(0.8))),
+            (1, "size", Value::Number(NumberValue(0.06))),
+            (2, "lifetime", Value::Number(NumberValue(0.11))),
+        ],
+    )?;
     system
         .rule_input(&ui_node_path(1), &SlotId::new("stopped")?)?
         .connect(stopped)?;

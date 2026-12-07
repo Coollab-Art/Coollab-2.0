@@ -30,8 +30,8 @@ pub(super) fn table_csv(header: &[String], outputs: Vec<Data>) -> Result<String>
             header.len()
         ));
     }
-    // A column counted on the GPU is read back first: a `HirReadBack`, whose
-    // option a `HirMatchOption` opens.
+    // A column counted on the GPU is read back first (`HirReadBack`): the
+    // runner reads the option it gives as what it holds (`held_outputs`).
     let lengths = columns
         .iter()
         .map(BufferData::known_len)

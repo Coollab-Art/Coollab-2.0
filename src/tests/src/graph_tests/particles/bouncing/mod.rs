@@ -6,7 +6,7 @@
 
 use crate::Result;
 use crate::graph_tests::particles::{
-    draw, feed_inputs, number, rule_instance, ui_node_path, vector,
+    draw, number, rule_instance, set_rule_inputs, ui_node_path, vector,
 };
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -15,6 +15,7 @@ use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::plug_unwired_value_inputs_with_constants;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
@@ -48,16 +49,16 @@ fn bouncing() -> Result<Box<dyn ErasedHirNode>> {
             MinRateFrom::Rules,
         )?;
         system.population()?.connect(points)?;
-        feed_inputs(
+        set_rule_inputs(
             &mut graph,
             &mut system,
-            &rules,
-            &[
+            [
                 (1, "speed", number(1.5)),
                 (2, "strength", number(3.0)),
                 (3, "size", vector(2.0, 1.6)),
             ],
         )?;
+        plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
         system
     };
     let particle_table = particles.output_table().clone();

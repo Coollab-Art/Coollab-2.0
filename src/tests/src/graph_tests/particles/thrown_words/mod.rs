@@ -5,7 +5,9 @@
 //! without the Init rule, the words would fall straight down.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{
+    direction, draw, number, rule_instance, set_rule_inputs, ui_node_path,
+};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
@@ -13,8 +15,6 @@ use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use glam::DVec2;
-use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
@@ -37,20 +37,15 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             MinRateFrom::Rules,
         )?;
         system.population()?.connect(words)?;
-        let strength = graph.add_node(HirConstant::new(NumberValue(2.0)));
-        system
-            .rule_input(&ui_node_path(1), &SlotId::new("strength")?)?
-            .connect(strength)?;
-        let down = graph.add_node(HirConstantDyn::new(Value::Direction2D(Direction2DValue(
-            DVec2::new(0.0, -1.0),
-        ))));
-        system
-            .rule_input(&ui_node_path(1), &SlotId::new("direction")?)?
-            .connect(down)?;
-        let speed = graph.add_node(HirConstant::new(NumberValue(0.6)));
-        system
-            .rule_input(&ui_node_path(2), &SlotId::new("speed")?)?
-            .connect(speed)?;
+        set_rule_inputs(
+            &mut graph,
+            &mut system,
+            [
+                (1, "strength", number(2.0)),
+                (1, "direction", direction(0.0, -1.0)),
+                (2, "speed", number(0.6)),
+            ],
+        )?;
         system
     };
     let particle_table = particles.output_table().clone();

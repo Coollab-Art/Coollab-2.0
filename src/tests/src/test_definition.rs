@@ -63,22 +63,33 @@ pub struct TestDef {
     /// Ways of producing this test's image, all of which must produce the *same*
     /// one - see `Source`. Most tests have exactly one.
     pub sources: Vec<Source>,
-    /// Variants to render (the inputs given, the clock, the frames). A
-    /// variant's inputs are its root's arguments, not a rebuilt graph - so each
-    /// source is compiled once and its executable reused for every variant.
-    ///
-    /// Every input a variant names must exist in *every* source, which
-    /// `TestArguments::resolve` enforces by erroring on an unknown name: a source
-    /// ignoring one would render two variants identically while they are
-    /// compared against two different references. So that strictness is what
-    /// makes a multi-source test coherent, not just a typo catcher
-    /// (`158-Test Sources.md`).
-    pub variants: Vec<Variant>,
-    /// What a checked test asserts, instead of comparing an output against a
-    /// reference: run on every source and variant, it drives the frames
-    /// itself (`src/tests/README.md`, "Checked tests"). `None` for a
-    /// compared test.
-    pub check: Option<Check>,
+    /// How the test is judged, with the variants it is judged on, read from
+    /// its `config.json5`: `Err` for a config that does not read, which fails
+    /// this test alone.
+    pub judgement: Result<Judgement>,
+}
+
+/// How a test is judged, and its variants. A variant's inputs are its root's
+/// arguments, not a rebuilt graph - so each source is compiled once and its
+/// executable reused for every variant.
+///
+/// Every input a variant names must exist in *every* source, which
+/// `TestArguments::resolve` enforces by erroring on an unknown name: a source
+/// ignoring one would render two variants identically while they are
+/// compared against two different references. So that strictness is what
+/// makes a multi-source test coherent, not just a typo catcher
+/// (`158-Test Sources.md`).
+pub enum Judgement {
+    /// What its graph outputs on the frames each variant names, compared
+    /// against a reference.
+    Compared(Vec<ComparedVariant>),
+    /// What its check asserts on what its graph gives, run on every source
+    /// and variant. The check drives the frames itself (`src/tests/README.md`,
+    /// "Checked tests"), so a variant names none.
+    Checked {
+        check: Check,
+        variants: Vec<Variant>,
+    },
 }
 
 /// A checked test's assertions, `Err` for a failed one (`verify!`).
@@ -162,6 +173,9 @@ impl IntoRoot for Box<dyn ErasedHirNode> {
     }
 }
 
+/// What every variant gives, compared or checked - all a checked test's
+/// variant is, so its `config.json5` refuses by name a key only a compared
+/// test reads (`clock.frames`, `ssim`, `counters`, `soak`).
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Variant {
@@ -176,23 +190,100 @@ pub struct Variant {
     /// on every frame. See `TestArguments::resolve`.
     #[serde(default)]
     pub inputs: BTreeMap<String, serde_json::Value>,
-    /// How the driver runs time, and the frames it compares.
+    /// How the driver runs time.
     #[serde(default)]
     pub clock: TestClock,
+}
+
+/// A compared test's variant: what every variant gives, and the frames it
+/// compares and how.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(from = "ComparedVariantConfig")]
+pub struct ComparedVariant {
+    pub variant: Variant,
+    /// The frames compared, each against a reference of its own, the ones
+    /// before run too, unseen: frame 0 alone unless the variant gives some.
+    pub frames: Vec<u32>,
     /// Minimum SSIM this variant must reach to pass. `None` falls back to
     /// `DEFAULT_SSIM`. Loosen it for a variant whose render legitimately drifts
     /// across platforms in a way SSIM over-penalizes while the visual difference is still imperceptible (e.g. gaussian blur).
-    #[serde(default)]
     pub ssim: Option<f64>,
     /// What the runtime must count while it makes a frame, by frame: the
     /// contract of an optimization (`guidelines/testing.md`). A variant
     /// declaring any, or a soak, runs on an empty cache store, so what it
     /// measures never depends on the tests before it.
-    #[serde(default)]
     pub counters: BTreeMap<u32, BTreeMap<Counter, u64>>,
     /// Makes the frames before each of `frames` a soak (`run_tests/soak.rs`).
-    #[serde(default)]
     pub soak: Option<Soak>,
+}
+
+impl Default for ComparedVariant {
+    fn default() -> Self {
+        ComparedVariantConfig::default().into()
+    }
+}
+
+/// A compared variant as its `config.json5` spells it: its frames in its
+/// `clock`.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct ComparedVariantConfig {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    inputs: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    clock: ComparedClockConfig,
+    #[serde(default)]
+    ssim: Option<f64>,
+    #[serde(default)]
+    counters: BTreeMap<u32, BTreeMap<Counter, u64>>,
+    #[serde(default)]
+    soak: Option<Soak>,
+}
+
+/// A compared variant's `clock`: a [`TestClock`], and the frames it compares.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct ComparedClockConfig {
+    #[serde(default)]
+    start_time: f64,
+    #[serde(default)]
+    timestep: Option<f64>,
+    #[serde(default)]
+    frames: Option<Vec<u32>>,
+}
+
+impl From<ComparedVariantConfig> for ComparedVariant {
+    fn from(config: ComparedVariantConfig) -> Self {
+        let ComparedVariantConfig {
+            name,
+            inputs,
+            clock:
+                ComparedClockConfig {
+                    start_time,
+                    timestep,
+                    frames,
+                },
+            ssim,
+            counters,
+            soak,
+        } = config;
+        Self {
+            variant: Variant {
+                name,
+                inputs,
+                clock: TestClock {
+                    start_time,
+                    timestep,
+                },
+            },
+            frames: frames.unwrap_or_else(|| vec![0]),
+            ssim,
+            counters,
+            soak,
+        }
+    }
 }
 
 /// What changes during a soak, cycle after cycle.
@@ -226,10 +317,6 @@ pub struct TestClock {
     /// How far each frame moves time, in seconds: 1/60 s unless given.
     #[serde(default)]
     pub timestep: Option<f64>,
-    /// Read through [`Self::frames`]. A checked test gives none, its check
-    /// choosing.
-    #[serde(default)]
-    frames: Option<Vec<u32>>,
 }
 
 /// The timestep of a test's clock unless its variant gives one: 1/60 s,
@@ -238,13 +325,6 @@ const DEFAULT_TIMESTEP: Duration = Duration::from_nanos(16_666_667);
 const DEFAULT_FRAME_RATE_IN_HERTZ: f64 = 60.0;
 
 impl TestClock {
-    /// The frames a compared test compares, each against a reference of its
-    /// own, the ones before run too, unseen: frame 0 alone unless the variant
-    /// gives some.
-    pub fn frames(&self) -> &[u32] {
-        self.frames.as_deref().unwrap_or(&[0])
-    }
-
     /// The clock of frame `frame`: `start_time`, plus `frame` timesteps.
     pub fn of_frame(&self, frame: u32) -> utils::Result<Clock> {
         let (timestep, frame_rate_in_hertz) = match self.timestep {
@@ -270,7 +350,7 @@ impl TestClock {
 }
 
 impl Variant {
-    /// The size an image test renders this variant at: its
+    /// The size its root renders at when it reads the render size: its
     /// `inputs.render_size`. 128x96 is right for almost every test, so
     /// declaring one is the exception - see `guidelines/testing.md`.
     pub fn render_size(&self) -> utils::Result<ImageSize> {
@@ -282,39 +362,34 @@ impl Variant {
             None => ImageSize::new(128, 96),
         }
     }
+}
 
-    /// The keys this variant declares that only mean something for an image test,
-    /// so a text test can reject them by name rather than ignore them.
-    pub fn image_only_keys_declared(&self) -> Vec<&'static str> {
-        let render_size = InheritedRole::render_size().slot_id();
-        [
-            self.inputs
-                .contains_key(render_size.as_str())
-                .then_some("inputs.render_size"),
-            self.ssim.map(|_| "ssim"),
-            self.soak
-                .as_ref()
-                .filter(|soak| !soak.sizes.is_empty())
-                .map(|_| "soak.sizes"),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
+/// A variant of either judgement, as its test names it: what every variant
+/// gives, and the frames a compared one compares, which the names of its
+/// frames are padded to.
+pub trait NamedVariant {
+    fn variant(&self) -> &Variant;
+    /// `None` for a checked test's, whose frames its check chooses.
+    fn compared_frames(&self) -> Option<&[u32]>;
+}
+
+impl NamedVariant for Variant {
+    fn variant(&self) -> &Variant {
+        self
     }
 
-    /// The keys this variant declares that only a compared test reads, so a
-    /// checked test, which chooses its frames and reads the counters itself,
-    /// can reject them by name rather than ignore them.
-    pub fn compare_only_keys_declared(&self) -> Vec<&'static str> {
-        [
-            self.clock.frames.as_ref().map(|_| "clock.frames"),
-            self.ssim.map(|_| "ssim"),
-            (!self.counters.is_empty()).then_some("counters"),
-            self.soak.as_ref().map(|_| "soak"),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
+    fn compared_frames(&self) -> Option<&[u32]> {
+        None
+    }
+}
+
+impl NamedVariant for ComparedVariant {
+    fn variant(&self) -> &Variant {
+        &self.variant
+    }
+
+    fn compared_frames(&self) -> Option<&[u32]> {
+        Some(&self.frames)
     }
 }
 
@@ -366,27 +441,33 @@ impl TestDef {
     }
 
     /// `<test>[-<source>][-<variant>][-frame<n>]` - identifies one rendered frame
-    /// *within* this test. Anything living in the flat `tmp/` prepends
-    /// `<kind>-<group>-` via `tmp_file_stem`, and output lines prepend
-    /// `<kind>/<group>/` via `display_name`.
-    fn file_stem(&self, source: Option<&str>, variant_index: usize, frame: Option<u32>) -> String {
-        let variant = &self.variants[variant_index];
+    /// *within* this test, the variant `variant_index` of `variants`. Anything
+    /// living in the flat `tmp/` prepends `<kind>-<group>-` via `tmp_file_stem`,
+    /// and output lines prepend `<kind>/<group>/` via `display_name`.
+    fn file_stem(
+        &self,
+        variants: &[impl NamedVariant],
+        source: Option<&str>,
+        variant_index: usize,
+        frame: Option<u32>,
+    ) -> String {
+        let variant = &variants[variant_index];
 
         let mut res = self.with_source(source);
-        match &variant.name {
+        match &variant.variant().name {
             Some(name) => res.push_str(&format!("-{name}")),
             None => {
-                if self.variants.len() > 1 {
+                if variants.len() > 1 {
                     res.push_str(&format!("-variant{variant_index}"));
                 }
             }
         }
         if let Some(frame) = frame
-            && variant.clock.frames() != [0]
+            && let Some(frames) = variant.compared_frames()
+            && frames != [0]
         {
             // Left-pad so all the refs of a given variant have the same number of digits and properly sort alphabetically
-            let digits =
-                number_of_digits(variant.clock.frames().iter().max().copied().unwrap_or(0));
+            let digits = number_of_digits(frames.iter().max().copied().unwrap_or(0));
             res.push_str(&format!("-frame{frame:0digits$}"));
         }
         res
@@ -400,8 +481,13 @@ impl TestDef {
     ///
     /// The stem, not the file name, is what reference bookkeeping matches on -
     /// see `TestOutput::every_extension`.
-    pub fn ref_file_stem(&self, variant_index: usize, frame: Option<u32>) -> String {
-        self.file_stem(None, variant_index, frame)
+    pub fn ref_file_stem(
+        &self,
+        variants: &[ComparedVariant],
+        variant_index: usize,
+        frame: u32,
+    ) -> String {
+        self.file_stem(variants, None, variant_index, Some(frame))
     }
 
     /// Where this test's references live, relative to the refs root:
@@ -413,48 +499,57 @@ impl TestDef {
 
     /// The reference's path relative to the refs root, extension aside:
     /// `<kind>/<group>/<stem>`.
-    pub fn ref_file_path_stem(&self, variant_index: usize, frame: Option<u32>) -> PathBuf {
+    pub fn ref_file_path_stem(
+        &self,
+        variants: &[ComparedVariant],
+        variant_index: usize,
+        frame: u32,
+    ) -> PathBuf {
         self.ref_dir()
-            .join(self.ref_file_stem(variant_index, frame))
+            .join(self.ref_file_stem(variants, variant_index, frame))
     }
 
     /// The reference's path relative to the refs root:
-    /// `<kind>/<group>/<stem>.<png|txt>`.
+    /// `<kind>/<group>/<stem>.<png|txt|csv>`.
     pub fn ref_file_path(
         &self,
+        variants: &[ComparedVariant],
         variant_index: usize,
-        frame: Option<u32>,
+        frame: u32,
         output: TestOutput,
     ) -> PathBuf {
         self.ref_dir().join(format!(
             "{}.{}",
-            self.ref_file_stem(variant_index, frame),
+            self.ref_file_stem(variants, variant_index, frame),
             output.extension()
         ))
     }
 
-    /// What output lines print for one frame: `<kind>/<group>/<stem>`. For a
-    /// single-source test that is its reference's path minus the `.png`; a
-    /// multi-source one names the source too, so a failure says which of them
-    /// disagreed with the shared reference.
+    /// What output lines print for one frame, or a whole variant when `frame`
+    /// is `None`: `<kind>/<group>/<stem>`. For a single-source test that is
+    /// its reference's path minus the `.png`; a multi-source one names the
+    /// source too, so a failure says which of them disagreed with the shared
+    /// reference.
     pub fn display_name(
         &self,
+        variants: &[impl NamedVariant],
         source: Option<&str>,
         variant_index: usize,
         frame: Option<u32>,
     ) -> String {
-        self.path_name(&self.file_stem(source, variant_index, frame))
+        self.path_name(&self.file_stem(variants, source, variant_index, frame))
     }
 
     /// Flat name for one frame's files in `tmp/` (see `tmp_label`):
     /// `<kind>-<group>-<stem>`.
     pub fn tmp_file_stem(
         &self,
+        variants: &[impl NamedVariant],
         source: Option<&str>,
         variant_index: usize,
         frame: Option<u32>,
     ) -> String {
-        self.flat_name(&self.file_stem(source, variant_index, frame))
+        self.flat_name(&self.file_stem(variants, source, variant_index, frame))
     }
 
     /// Whether `filename` - a file already inside this test's `ref_dir()` - is one
@@ -483,8 +578,7 @@ mod tests {
             group: String::new(),
             kind: Kind::Graph,
             sources: Vec::new(),
-            variants: Vec::new(),
-            check: None,
+            judgement: Ok(Judgement::Compared(Vec::new())),
         }
     }
 
@@ -518,20 +612,20 @@ mod tests {
         let mut test = test_def("cube");
         test.group = "core".to_owned();
         test.kind = Kind::Model;
-        test.variants = vec![Variant::default()];
+        let variants = [ComparedVariant::default()];
 
         // The source names the output line so a failure says which format broke...
         assert_eq!(
-            test.display_name(Some("obj"), 0, Some(0)),
+            test.display_name(&variants, Some("obj"), 0, Some(0)),
             "model/core/cube-obj"
         );
         assert_eq!(
-            test.display_name(Some("gltf"), 0, Some(0)),
+            test.display_name(&variants, Some("gltf"), 0, Some(0)),
             "model/core/cube-gltf"
         );
         // ...while they all render against the very same reference.
         assert_eq!(
-            test.ref_file_path(0, Some(0), TestOutput::Image),
+            test.ref_file_path(&variants, 0, 0, TestOutput::Image),
             PathBuf::from("model").join("core").join("cube.png")
         );
     }
@@ -540,17 +634,17 @@ mod tests {
     fn a_text_test_snapshots_a_txt_beside_where_its_png_would_be() {
         let mut test = test_def("math_expression");
         test.group = "math".to_owned();
-        test.variants = vec![Variant::default()];
+        let variants = [ComparedVariant::default()];
 
         assert_eq!(
-            test.ref_file_path(0, Some(0), TestOutput::Text),
+            test.ref_file_path(&variants, 0, 0, TestOutput::Text),
             PathBuf::from("graph")
                 .join("math")
                 .join("math_expression.txt")
         );
         // Which is why bookkeeping matches the stem: the two paths differ only there.
         assert_eq!(
-            test.ref_file_path_stem(0, Some(0)),
+            test.ref_file_path_stem(&variants, 0, 0),
             PathBuf::from("graph").join("math").join("math_expression")
         );
     }
@@ -559,15 +653,46 @@ mod tests {
     fn a_single_source_test_names_its_frames_exactly_as_its_reference() {
         let mut test = test_def("load_image");
         test.group = "atomic".to_owned();
-        test.variants = vec![Variant::default()];
+        let variants = [ComparedVariant::default()];
 
         assert_eq!(
-            test.display_name(None, 0, Some(0)),
+            test.display_name(&variants, None, 0, Some(0)),
             "graph/atomic/load_image"
         );
         assert_eq!(
-            test.tmp_file_stem(None, 0, Some(0)),
+            test.tmp_file_stem(&variants, None, 0, Some(0)),
             "graph-atomic-load_image"
+        );
+    }
+
+    #[test]
+    fn a_compared_variant_reads_its_frames_from_its_clock() {
+        let variant: ComparedVariant =
+            json5::from_str("{ clock: { start_time: 2.5, frames: [3, 10] }, ssim: 0.9 }").unwrap();
+        assert_eq!(variant.frames, [3, 10]);
+        assert_eq!(variant.variant.clock.start_time, 2.5);
+        // Frame 0 alone unless it names some.
+        let unnamed: ComparedVariant = json5::from_str("{}").unwrap();
+        assert_eq!(unnamed.frames, [0]);
+    }
+
+    #[test]
+    fn a_checked_variant_refuses_what_only_a_compared_one_reads() {
+        assert!(json5::from_str::<Variant>("{ name: \"big\", inputs: { speed: 2 } }").is_ok());
+        for compare_only in [
+            "{ clock: { frames: [10] } }",
+            "{ ssim: 0.9 }",
+            "{ counters: { \"5\": { OpsExecuted: 0 } } }",
+            "{ soak: { every: 10 } }",
+        ] {
+            assert!(
+                json5::from_str::<Variant>(compare_only).is_err(),
+                "{compare_only}"
+            );
+        }
+        // The same keys are a compared variant's.
+        assert!(
+            json5::from_str::<ComparedVariant>("{ clock: { frames: [10] }, ssim: 0.9 }").is_ok()
         );
     }
 }

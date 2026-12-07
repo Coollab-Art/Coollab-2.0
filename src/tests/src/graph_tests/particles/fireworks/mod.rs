@@ -12,7 +12,7 @@
 
 use crate::Result;
 use crate::graph_tests::particles::{
-    draw, feed_inputs, number, percentage, rule_instance, ui_node_path, vector,
+    draw, number, percentage, rule_instance, set_rule_inputs, ui_node_path, vector,
 };
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -21,6 +21,7 @@ use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticleSources, ParticleTableSpawner,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::plug_unwired_value_inputs_with_constants;
 use slots::prelude::*;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
@@ -55,11 +56,10 @@ fn fireworks() -> Result<Box<dyn ErasedHirNode>> {
             MinRateFrom::Rules,
         )?;
         system.table_spawner(&spawner)?.connect(deaths)?;
-        feed_inputs(
+        set_rule_inputs(
             &mut graph,
             &mut system,
-            &rules,
-            &[
+            [
                 (11, "speed", number(0.5)),
                 (11, "speed_variation", percentage(0.6)),
                 (13, "strength", number(0.6)),
@@ -67,6 +67,7 @@ fn fireworks() -> Result<Box<dyn ErasedHirNode>> {
                 (14, "variation", percentage(0.0)),
             ],
         )?;
+        plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
         system
     };
     let particle_table = sparks.output_table().clone();
@@ -94,11 +95,10 @@ fn rockets_deaths(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction
     system
         .min_rate_input()?
         .connect(graph.add_node(HirConstant::new(FrequencyValue(240.0))));
-    feed_inputs(
+    set_rule_inputs(
         graph,
         &mut system,
-        &rules,
-        &[
+        [
             (1, "rate", number(40.0)),
             (1, "origin", vector(0.0, -0.95)),
             (1, "spread", number(0.4)),
@@ -109,6 +109,7 @@ fn rockets_deaths(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction
             (3, "variation", percentage(0.0)),
         ],
     )?;
+    plug_unwired_value_inputs_with_constants(graph, &mut system)?;
     let deaths_table = (system.readable_outputs().iter())
         .find(|output| output.contract.id.as_str() == "deaths")
         .and_then(|output| output.contract.slot_type().as_table())
