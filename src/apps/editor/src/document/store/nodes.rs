@@ -1,6 +1,6 @@
 use super::{
-    VALUES_SET_BY_OWNER, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, PIN_VALUES, POS,
-    SPLIT_PINS, TABLES, TableFields, child_map, from_loro, scene_child, to_loro,
+    ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, PIN_VALUES, POS, SPLIT_PINS, TABLES,
+    TableFields, VALUES_SET_BY_OWNER, child_map, from_loro, scene_child, to_loro,
 };
 use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind};
 use compiler::particles::ParticleFilter;
