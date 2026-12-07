@@ -427,9 +427,9 @@ vec4 {SHADE_FUNCTION}(vec2 uv, vec2 pixel{parameters}) {{
 {field_assignments}
 {value_assignments}
     isf_FragNormCoord = uv;
-    // Snapped to 1/256 of a pixel, so a pixel's centre is the exact half-integer its host gives,
-    // which a position's round trip through the scene frame rounds off: a shader hashing its bits
-    // (time_glitch_rgb) depends on it.
+    // Snapped to 1/256 of a pixel, so a pixel centre is the exact half-integer its host gives:
+    // `pixel_from_scene` gives it only up to rounding, the position having gone through the
+    // scene frame, and a shader hashing its bits (time_glitch_rgb) depends on it.
     _coollab_frag_coord = vec4(round(pixel * 256.0) / 256.0, 0.0, 1.0);
     isf_frag_color = vec4(0.0);
 {global_initializations}
