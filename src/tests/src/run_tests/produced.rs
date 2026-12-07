@@ -29,8 +29,8 @@ pub(super) enum Produced {
     Table(String),
 }
 
-/// Advance the simulation up to `target_frame` (producing and discarding
-/// intermediate frames), then produce the target frame, with what the runtime
+/// Advance the simulation up to `target_frame` (stepping the intermediate
+/// frames), then produce the target frame, with what the runtime
 /// counted making it - its readback left out, as from a graphics debugger's
 /// capture of it when `capture`. `inputs`' render size is `Some` exactly
 /// when the test outputs an image; `None` runs the graph for its values
@@ -44,11 +44,7 @@ pub(super) fn produce_up_to_target_frame(
     target_frame: u32,
     capture: bool,
 ) -> Result<(Produced, CounterSnapshot)> {
-    while *current_frame < target_frame {
-        advance(runtime, simulation, inputs, *current_frame, None)
-            .with_context(|| format!("Failed on intermediate frame {current_frame}"))?;
-        *current_frame += 1;
-    }
+    step_frames_before(runtime, simulation, inputs, current_frame, target_frame)?;
 
     let frame_capture = capture
         .then(|| runtime.gpu().start_capture())
@@ -162,6 +158,24 @@ pub(crate) fn advance(
     })
 }
 
+/// Steps the simulation on every frame from `current_frame` up to
+/// `target_frame`, excluded, rendering none of them: nobody reads them, and a
+/// render is a pure read of the simulation.
+pub(super) fn step_frames_before(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    inputs: &TestArguments,
+    current_frame: &mut u32,
+    target_frame: u32,
+) -> Result<()> {
+    while *current_frame < target_frame {
+        step(runtime, simulation, inputs, *current_frame, None)
+            .with_context(|| format!("Failed on intermediate frame {current_frame}"))?;
+        *current_frame += 1;
+    }
+    Ok(())
+}
+
 /// Steps the simulation on its `frame`th frame, then renders it, and gives
 /// every output of the root as it is, a Table's as its columns.
 pub(super) fn step_and_render(
@@ -171,16 +185,30 @@ pub(super) fn step_and_render(
     frame: u32,
     mut profiler: Option<&mut OpProfiler>,
 ) -> Result<Vec<Data>> {
+    step(runtime, simulation, inputs, frame, profiler.as_deref_mut())?;
     let clock = inputs.clock_of(frame)?;
     let arguments = |parameter: EntryParameter<'_>| inputs.argument(parameter, &clock);
-    runtime
-        .step::<Await>(simulation, &arguments, profiler.as_deref_mut())
-        .and_then(|step| step.into_done())
-        .context("Failed to step")?;
     runtime
         .render::<Await>(simulation, &arguments, profiler)
         .and_then(|render| render.into_done())
         .context("Failed to render")
+}
+
+/// Steps the simulation on its `frame`th frame.
+fn step(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    inputs: &TestArguments,
+    frame: u32,
+    profiler: Option<&mut OpProfiler>,
+) -> Result<()> {
+    let clock = inputs.clock_of(frame)?;
+    let arguments = |parameter: EntryParameter<'_>| inputs.argument(parameter, &clock);
+    runtime
+        .step::<Await>(simulation, &arguments, profiler)
+        .and_then(|step| step.into_done())
+        .context("Failed to step")?;
+    Ok(())
 }
 
 /// The root's image is the size its driver asked for: what its fit to the

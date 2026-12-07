@@ -8,8 +8,9 @@ use crate::{Result, verify};
 use compiler::particles::ParticleShape;
 use glam::DVec2;
 use runtime::BufferData;
+use slots::ElementRole;
 use std::collections::HashMap;
-use utils::{OptionExt, user_error};
+use utils::{OptionExt, internal_error};
 
 /// One particle of the Table.
 #[derive(Clone, Copy, Debug)]
@@ -26,9 +27,10 @@ pub struct Particles(pub Vec<Particle>);
 
 impl Particles {
     pub fn of(outputs: &Outputs) -> Result<Self> {
-        let positions = column_of(outputs.column("position")?)?;
-        let sizes = column_of(outputs.column("size")?)?;
-        let ids = column_of(outputs.column("element_id")?)?;
+        let column = |role: ElementRole| rows_as_numbers(outputs.column(role.slot_id().as_str())?);
+        let positions = column(ElementRole::Position)?;
+        let sizes = column(ElementRole::Size)?;
+        let ids = column(ElementRole::Id)?;
         let particles = (positions.into_iter().zip(sizes).zip(ids))
             .map(|((position, size), id)| {
                 Ok(Particle {
@@ -41,7 +43,7 @@ impl Particles {
         Ok(Self(particles))
     }
 
-    pub fn count_between(&self, low: usize, high: usize) -> Result<()> {
+    pub fn verify_count_between(&self, low: usize, high: usize) -> Result<()> {
         let count = self.0.len();
         verify!(
             (low..=high).contains(&count),
@@ -51,7 +53,7 @@ impl Particles {
     }
 
     /// Every centre in the box of `size` centred on the origin, as Bounce in Bounds keeps them.
-    pub fn all_inside(&self, size: (f64, f64)) -> Result<()> {
+    pub fn verify_all_inside(&self, size: (f64, f64)) -> Result<()> {
         // A float's rounding at the walls.
         const TOLERANCE: f64 = 1e-4;
         let half = 0.5 * DVec2::new(size.0, size.1) + TOLERANCE;
@@ -65,7 +67,7 @@ impl Particles {
 
     /// No two particles overlapping by more than `fraction` of the smaller one's size: disks by
     /// their largest side, squares upright, as Particle Collision pushes them apart.
-    pub fn overlap_at_most(&self, shape: ParticleShape, fraction: f64) -> Result<()> {
+    pub fn verify_overlap_at_most(&self, shape: ParticleShape, fraction: f64) -> Result<()> {
         let worst = self.worst_overlap(shape);
         verify!(
             worst.is_none_or(|(overlap, _, _)| overlap <= fraction),
@@ -103,7 +105,7 @@ impl Particles {
     /// The centres' mean height between `low` and `high`: how high the pile stands. Not its
     /// highest particle's, which a GPU leaves perched on two others where another rolls it into
     /// the gap between them.
-    pub fn mean_height_between(&self, low: f64, high: f64) -> Result<()> {
+    pub fn verify_mean_height_between(&self, low: f64, high: f64) -> Result<()> {
         let mean = (self.0.iter())
             .map(|particle| particle.position.y)
             .sum::<f64>()
@@ -117,7 +119,7 @@ impl Particles {
 
     /// No particle moved more than `distance` since `before`, the frame before: at rest. A
     /// particle born since is not compared.
-    pub fn moved_at_most(&self, before: &Particles, distance: f64) -> Result<()> {
+    pub fn verify_moved_at_most(&self, before: &Particles, distance: f64) -> Result<()> {
         let before: HashMap<u64, DVec2> = (before.0.iter())
             .map(|particle| (particle.element_id, particle.position))
             .collect();
@@ -139,7 +141,7 @@ impl Particles {
 }
 
 /// Each element of `column`, as its numbers.
-fn column_of(column: &BufferData) -> Result<Vec<Vec<f64>>> {
+fn rows_as_numbers(column: &BufferData) -> Result<Vec<Vec<f64>>> {
     (0..column.known_len()?)
         .map(|row| {
             let value = column.element_value(row)?;
@@ -155,7 +157,7 @@ fn vector_of(components: &[f64]) -> Result<DVec2> {
     match components {
         [x, y] => Ok(DVec2::new(*x, *y)),
         [side] => Ok(DVec2::splat(*side)),
-        _ => Err(user_error!(
+        _ => Err(internal_error!(
             "{} numbers make no 2D vector",
             components.len()
         )),
@@ -178,10 +180,14 @@ mod tests {
     fn disks_overlap_by_the_sum_of_their_radii_less_their_distance() {
         // Radii 0.1 and 0.05, 0.1 apart: 0.05 deep, half the smaller one's size.
         let particles = Particles(vec![particle(0, 0.0, 0.0, 0.2), particle(1, 0.1, 0.0, 0.1)]);
-        assert!(particles.overlap_at_most(ParticleShape::Disk, 0.51).is_ok());
         assert!(
             particles
-                .overlap_at_most(ParticleShape::Disk, 0.49)
+                .verify_overlap_at_most(ParticleShape::Disk, 0.51)
+                .is_ok()
+        );
+        assert!(
+            particles
+                .verify_overlap_at_most(ParticleShape::Disk, 0.49)
                 .is_err()
         );
     }
@@ -195,12 +201,12 @@ mod tests {
         ]);
         assert!(
             particles
-                .overlap_at_most(ParticleShape::Square, 0.21)
+                .verify_overlap_at_most(ParticleShape::Square, 0.21)
                 .is_ok()
         );
         assert!(
             particles
-                .overlap_at_most(ParticleShape::Square, 0.19)
+                .verify_overlap_at_most(ParticleShape::Square, 0.19)
                 .is_err()
         );
         // Apart along one axis: no overlap, however deep the other.
@@ -208,28 +214,32 @@ mod tests {
             particle(0, 0.0, 0.0, 0.1),
             particle(1, 0.0, 0.11, 0.1),
         ]);
-        assert!(apart.overlap_at_most(ParticleShape::Square, 0.0).is_ok());
+        assert!(
+            apart
+                .verify_overlap_at_most(ParticleShape::Square, 0.0)
+                .is_ok()
+        );
     }
 
     #[test]
     fn a_centre_past_a_wall_is_outside() {
         let inside = Particles(vec![particle(0, 1.2, -0.9, 0.1)]);
-        assert!(inside.all_inside((2.4, 1.8)).is_ok());
+        assert!(inside.verify_all_inside((2.4, 1.8)).is_ok());
         let outside = Particles(vec![particle(0, 0.0, -0.91, 0.1)]);
-        assert!(outside.all_inside((2.4, 1.8)).is_err());
+        assert!(outside.verify_all_inside((2.4, 1.8)).is_err());
     }
 
     #[test]
     fn a_particle_is_followed_by_its_id_whatever_its_row() {
         let before = Particles(vec![particle(0, 0.0, 0.0, 0.1), particle(1, 1.0, 0.0, 0.1)]);
         let swapped = Particles(vec![particle(1, 1.0, 0.0, 0.1), particle(0, 0.0, 0.0, 0.1)]);
-        assert!(swapped.moved_at_most(&before, 0.0).is_ok());
+        assert!(swapped.verify_moved_at_most(&before, 0.0).is_ok());
         let moved = Particles(vec![
             particle(0, 0.0, 0.01, 0.1),
             particle(2, 5.0, 5.0, 0.1),
         ]);
-        assert!(moved.moved_at_most(&before, 0.005).is_err());
+        assert!(moved.verify_moved_at_most(&before, 0.005).is_err());
         // A particle born since moves from nowhere.
-        assert!(moved.moved_at_most(&before, 0.011).is_ok());
+        assert!(moved.verify_moved_at_most(&before, 0.011).is_ok());
     }
 }

@@ -5,12 +5,12 @@
 //! instead would show the bake taken at the render size.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
+use crate::graph_tests::particles::draw;
 use compiler::CodeEnvironment;
 use compiler::hir_graph::*;
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
-use compiler::particles::{HirParticleSprites, ParticleShape};
+use compiler::particles::ParticleShape;
 use compiler::plug_unwired_value_inputs_with_constants;
 use slots::prelude::*;
 use slots::{AlphaEncoding, Encoding, Form};
@@ -43,15 +43,12 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         plug_unwired_value_inputs_with_constants(&mut graph, &mut pixels)?;
         graph.add_node(pixels)
     };
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(HirImagePixels::table()?)?;
-        sprites.particles.connect(pixels)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(
+        &mut graph,
+        pixels,
+        HirImagePixels::table()?,
+        ParticleShape::Disk,
+    )?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }

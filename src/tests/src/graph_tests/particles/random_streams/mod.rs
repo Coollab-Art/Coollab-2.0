@@ -8,8 +8,9 @@
 //! arithmetic turned into a float by a power of two, so the CSV compares exactly on every GPU,
 //! and a second run of the same graph draws the same.
 
+use super::no_rows;
 use crate::Result;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -18,7 +19,6 @@ use compiler::particles::{
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
-use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -47,7 +47,7 @@ fn random_streams() -> Result<Box<dyn ErasedHirNode>> {
                     )?,
                 ],
                 populations: vec![ParticlePopulation {
-                    id: UiNodePath::of_ui_node(NodeId::new(0, 3)),
+                    id: ui_node_path(3),
                     table,
                 }],
                 ..ParticleSources::default()
@@ -77,7 +77,7 @@ fn random_streams() -> Result<Box<dyn ErasedHirNode>> {
             particles_type.clone(),
             DataType::Slot(drawn_table.slot_type()),
             Box::new(draws(&particle_table, particles_type, &drawn_table)?),
-            Box::new(empty(drawn_table)?),
+            Box::new(no_rows(&drawn_table)?),
         );
         drawn.option.connect(read_back)?;
         graph.add_node(drawn)
@@ -104,12 +104,6 @@ fn draws(particle_table: &Table, particles_type: DataType, drawn: &Table) -> Res
     };
     graph.set_output(draws);
     Ok(graph)
-}
-
-/// `table` with no row, which stands in until the readback lands: never in a test, which awaits
-/// it.
-fn empty(table: Table) -> Result<HirGraph> {
-    super::no_rows(&table)
 }
 
 /// The rule drawing at birth and at each step, placed by the UiNode `counter`, the roles

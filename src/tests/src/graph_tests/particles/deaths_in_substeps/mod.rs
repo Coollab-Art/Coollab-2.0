@@ -9,16 +9,14 @@
 //! step's deaths alone, or every step's since the start, would not give. Read back, and sorted by
 //! `element_id`, since the GPU appends them in no fixed order.
 
+use super::read_back;
 use crate::Result;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
-use compiler::table::HirSortRows;
-use runtime::operations::prelude::DataType;
-use runtime::{NodeId, UiNodePath};
+use slots::SlotId;
 use slots::prelude::*;
-use slots::{SlotId, Table};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -36,52 +34,14 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         .min_rate_input()?
         .connect(graph.add_node(HirConstant::new(FrequencyValue(240.0))));
     system
-        .rule_input(
-            &UiNodePath::of_ui_node(NodeId::new(0, 2)),
-            &SlotId::new("lifetime")?,
-        )?
+        .rule_input(&ui_node_path(2), &SlotId::new("lifetime")?)?
         .connect(graph.add_node(HirConstant::new(NumberValue(0.011))))?;
     let deaths_table = (system.readable_outputs().iter())
         .find(|output| output.contract.id.as_str() == "deaths")
         .and_then(|output| output.contract.slot_type().as_table())
         .expect("a pool outputs its deaths Table");
     let deaths = graph.add_node(system).output_pin_named("deaths")?;
-    let table_type = deaths.pin_type().into_data_type()?;
-    let read_back = graph.add_node(HirReadBack::of(deaths)?);
-    let sorted = {
-        let mut sorted = HirMatchOption::new(
-            table_type.clone(),
-            table_type.clone(),
-            Box::new(sorted_by_id(&deaths_table, table_type)?),
-            Box::new(empty(&deaths_table)?),
-        );
-        sorted.option.connect(read_back)?;
-        graph.add_node(sorted)
-    };
+    let sorted = read_back(&mut graph, deaths, &deaths_table)?;
     graph.set_output(sorted);
     Ok(Box::new(graph))
-}
-
-/// The Table it is called with, sorted by `element_id`.
-fn sorted_by_id(table: &Table, table_type: DataType) -> Result<HirGraph> {
-    let mut graph = HirGraph::new();
-    let read_back = graph.add_parameter_dyn("table", table_type);
-    let sorted = {
-        let mut sorted = HirSortRows::new(table.clone());
-        sorted.table.connect(read_back)?;
-        sorted
-            .key
-            .connect(graph.add_node(HirConstant::new(TextValue("element_id".to_owned()))));
-        sorted
-            .descending
-            .connect(graph.add_node(HirConstant::new(BoolValue(false))));
-        graph.add_node(sorted)
-    };
-    graph.set_output(sorted);
-    Ok(graph)
-}
-
-/// A `table` of no row.
-fn empty(table: &Table) -> Result<HirGraph> {
-    super::no_rows(table)
 }

@@ -7,18 +7,14 @@
 //! `weight` column is copied into each particle at its birth, unread by the sprites.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
-    ParticleTableSpawner,
+    Dimension, HirParticleSystem, MinRateFrom, ParticleSources, ParticleTableSpawner,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::plug_unwired_value_inputs_with_constants;
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
@@ -38,30 +34,24 @@ fn spawn_from_table() -> Result<Box<dyn ErasedHirNode>> {
     let velocity = rule_instance(1, shipped!("Init Velocity at Random"))?;
     let gravity = rule_instance(2, shipped!("Gravity"))?;
     let lifetime = rule_instance(3, shipped!("Init Lifetime"))?;
-    let spawner = NodeId::new(0, 4);
+    let spawner = ui_node_path(4);
     let particles = {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![velocity, gravity, lifetime],
                 table_spawners: vec![ParticleTableSpawner {
-                    id: UiNodePath::of_ui_node(spawner),
+                    id: spawner.clone(),
                     table,
                 }],
                 ..ParticleSources::default()
             },
             MinRateFrom::Rules,
         )?;
-        system
-            .table_spawner(&UiNodePath::of_ui_node(spawner))?
-            .connect(rows)?;
+        system.table_spawner(&spawner)?.connect(rows)?;
         for (rule, slot, value) in [
             (1, "speed", Value::Number(NumberValue(0.6))),
-            (
-                1,
-                "speed_variation",
-                Value::Percentage(PercentageValue(0.5)),
-            ),
+            (1, "speed_variation", percentage(0.5)),
             (2, "strength", Value::Number(NumberValue(1.0))),
             (
                 2,
@@ -69,28 +59,17 @@ fn spawn_from_table() -> Result<Box<dyn ErasedHirNode>> {
                 Value::Direction2D(Direction2DValue(glam::DVec2::new(0.0, -1.0))),
             ),
             (3, "lifetime", Value::Number(NumberValue(0.6))),
-            (3, "variation", Value::Percentage(PercentageValue(0.0))),
+            (3, "variation", percentage(0.0)),
         ] {
             system
-                .rule_input(
-                    &UiNodePath::of_ui_node(NodeId::new(0, rule)),
-                    &SlotId::new(slot)?,
-                )?
+                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
                 .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(particles)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(&mut graph, particles, particle_table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }

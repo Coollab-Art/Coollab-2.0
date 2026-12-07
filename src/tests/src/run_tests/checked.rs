@@ -1,17 +1,20 @@
 //! A checked test's run: its check drives the frames of each variant's
 //! simulation itself and asserts on what the root gives, so nothing is
-//! compared against a reference (`src/tests/README.md`, "Checked tests").
+//! compared against a reference (`src/tests/README.md`, "Checked tests";
+//! `334-Checked Tests.md`).
 
-use super::TestRunConfig;
 use super::outcome::{TestOutcome, TestResult, outcome_of_error};
-use super::produced::step_and_render;
+use super::produced::{Produced, save_preview, step_and_render, step_frames_before};
+use super::source::{compile_with_signature, is_image, table_header};
 use super::table_csv::table_csv;
 use super::variant::instantiate;
+use super::{Machine, TestRunConfig};
 use crate::Result;
 use crate::RunMode;
-use crate::test_definition::{Authored, Check, TestDef};
+use crate::test_definition::{Authored, Check, Root, TestDef};
 use crate::test_inputs::{RootSignature, TestArguments};
-use colored::Colorize;
+use compiler::hir_graph::ErasedHirNode;
+use compiler::rendered_output_type;
 use indicatif::ProgressBar;
 use runtime::operations::prelude::Executable;
 use runtime::{BufferData, CounterSnapshot, Data, Runtime, Simulation};
@@ -21,29 +24,123 @@ use std::path::Path;
 use std::sync::Arc;
 use utils::{OptionExt, ResultExt, internal_error, user_error};
 
-/// One compiled source of a checked test, what stays fixed across its variants.
-pub(super) struct Checked<'a> {
-    pub(super) test: &'a TestDef,
-    pub(super) check: Check,
-    pub(super) executable: &'a Arc<Executable>,
-    pub(super) signature: &'a RootSignature,
-    /// The name of each value the root gives (`output_names`).
-    pub(super) names: &'a [String],
-    pub(super) authored: &'a Authored,
-    pub(super) source: Option<&'a str>,
+/// Compiles the source's root, then runs the check on every variant, and
+/// gives their results.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "what the source is beside the run's context, as `run_single_source` takes them"
+)]
+pub(super) fn run_checked_source(
+    machine: &mut Machine,
+    test: &TestDef,
+    check: Check,
+    root: Root,
+    source: Option<&str>,
+    config: &TestRunConfig,
+    progress_bar: &Option<ProgressBar>,
+    tmp_files_created: &mut HashSet<OsString>,
+) -> Vec<TestResult> {
+    let label = test.label(source);
+    let compiled = verify_variants_suit_a_check(test).and_then(|()| {
+        let output_names = output_names(root.node.as_ref());
+        let renders_an_image = renders_an_image(root.node.as_ref())?;
+        let (executable, signature) = compile_with_signature(&machine.tasks, root.node, &label)?;
+        Ok((executable, signature, output_names, renders_an_image))
+    });
+    let (executable, signature, output_names, renders_an_image) = match compiled {
+        Ok(compiled) => compiled,
+        Err(error) => {
+            return vec![TestResult {
+                display_name: label,
+                outcome: outcome_of_error(&error),
+            }];
+        }
+    };
+    let checked_source = CheckedSource {
+        test,
+        check,
+        executable: &executable,
+        signature: &signature,
+        output_names: &output_names,
+        renders_an_image,
+        authored: &root.authored,
+        source,
+    };
+    (0..test.variants.len())
+        .map(|variant_index| {
+            run_checked_variant(
+                &mut machine.runtime,
+                &checked_source,
+                variant_index,
+                config,
+                progress_bar,
+                tmp_files_created,
+            )
+        })
+        .collect()
 }
 
-/// Runs the check on the variant, and gives its result.
-pub(super) fn run_checked_variant(
+/// One compiled source of a checked test, what stays fixed across its variants.
+struct CheckedSource<'a> {
+    test: &'a TestDef,
+    check: Check,
+    executable: &'a Arc<Executable>,
+    signature: &'a RootSignature,
+    /// The name of each value the root gives (`output_names`).
+    output_names: &'a [String],
+    /// Whether one of the root's outputs is an image, so that it renders at
+    /// a render size: a root giving none has none, and a HirNode reaching
+    /// for it is an error rather than something handed a made-up value.
+    renders_an_image: bool,
+    authored: &'a Authored,
+    source: Option<&'a str>,
+}
+
+/// A checked test compares nothing and chooses its frames itself, so a variant
+/// declaring what only a comparison reads is a config error rather than
+/// something to ignore.
+fn verify_variants_suit_a_check(test: &TestDef) -> Result<()> {
+    for (variant_index, variant) in test.variants.iter().enumerate() {
+        let declared = variant.compare_only_keys_declared();
+        if declared.is_empty() {
+            continue;
+        }
+        return Err(user_error!(
+            "variant '{}' of a checked test declares {}, which only a compared test reads",
+            test.display_name(None, variant_index, None),
+            declared.join(", ")
+        )
+        .fix("remove them from its config.json5: the check runs the frames it asserts on, and reads what the runtime counted itself (`CheckRun::counted`)"));
+    }
+    Ok(())
+}
+
+/// The name of each value the root gives, in the order a render gives them: a
+/// Table's columns by their members' ids, any other output by its own name.
+fn output_names(node: &dyn ErasedHirNode) -> Vec<String> {
+    (node.output_pin_specs().iter())
+        .flat_map(|spec| table_header(spec).unwrap_or_else(|| vec![spec.name.clone()]))
+        .collect()
+}
+
+/// Whether one of the root's outputs is an image, as `compile_root` renders it.
+fn renders_an_image(node: &dyn ErasedHirNode) -> Result<bool> {
+    let data_types = (node.output_pin_specs().iter())
+        .map(rendered_output_type)
+        .collect::<Result<Vec<_>>>()?;
+    Ok(data_types.iter().any(is_image))
+}
+
+fn run_checked_variant(
     runtime: &mut Runtime,
-    checked: &Checked,
+    checked_source: &CheckedSource,
     variant_index: usize,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
 ) -> TestResult {
-    let test = checked.test;
-    let display_name = test.display_name(checked.source, variant_index, None);
+    let test = checked_source.test;
+    let display_name = test.display_name(checked_source.source, variant_index, None);
     if let Some(progress_bar) = &progress_bar {
         progress_bar.set_position(progress_bar.position() + 1);
         progress_bar.set_message(display_name.clone());
@@ -51,12 +148,12 @@ pub(super) fn run_checked_variant(
     let preview = match config.run_mode {
         RunMode::Preview(_) => Some(Preview {
             tmp_dir: config.tmp_dir,
-            tmp_file_stem: test.tmp_file_stem(checked.source, variant_index, None),
+            tmp_file_stem: test.tmp_file_stem(checked_source.source, variant_index, None),
             tmp_files_created,
         }),
         RunMode::Compare | RunMode::UpdateRefs | RunMode::CreateMissingRefs => None,
     };
-    let outcome = match run_check(runtime, checked, variant_index, preview) {
+    let outcome = match run_check(runtime, checked_source, variant_index, preview) {
         Ok(()) => TestOutcome::Passed { ssim: None },
         Err(error) => outcome_of_error(&error),
     };
@@ -68,30 +165,31 @@ pub(super) fn run_checked_variant(
 
 fn run_check(
     runtime: &mut Runtime,
-    checked: &Checked,
+    checked_source: &CheckedSource,
     variant_index: usize,
     preview: Option<Preview>,
 ) -> Result<()> {
-    let variant = &checked.test.variants[variant_index];
-    // What a check reads of the counters must not depend on the tests before.
-    runtime.clear_caches();
-    let simulation = instantiate(runtime, checked.executable, checked.authored)?;
+    let variant = &checked_source.test.variants[variant_index];
+    let simulation = instantiate(runtime, checked_source.executable, checked_source.authored)?;
+    let render_size = (checked_source.renders_an_image)
+        .then(|| variant.render_size())
+        .transpose()?;
     let inputs = TestArguments::resolve(
         &variant.inputs,
-        checked.signature,
-        Some(variant.render_size()?),
+        checked_source.signature,
+        render_size,
         variant.clock.clone(),
     )?;
     let mut run = CheckRun {
         runtime,
         simulation,
         inputs,
-        names: checked.names,
+        output_names: checked_source.output_names,
         next_frame: 0,
         counted: None,
         preview,
     };
-    (checked.check)(&mut run)
+    (checked_source.check)(&mut run)
 }
 
 /// A checked test's simulation, which its check advances frame by frame.
@@ -99,7 +197,7 @@ pub struct CheckRun<'a> {
     runtime: &'a mut Runtime,
     simulation: Simulation,
     inputs: TestArguments,
-    names: &'a [String],
+    output_names: &'a [String],
     next_frame: u32,
     /// What the runtime counted making the last frame advanced to.
     counted: Option<CounterSnapshot>,
@@ -124,18 +222,13 @@ impl CheckRun<'_> {
             )
             .fix("advance to the frames in increasing order"));
         }
-        while self.next_frame < frame {
-            let current = self.next_frame;
-            step_and_render(
-                self.runtime,
-                &mut self.simulation,
-                &self.inputs,
-                current,
-                None,
-            )
-            .with_context(|| format!("Failed on intermediate frame {current}"))?;
-            self.next_frame += 1;
-        }
+        step_frames_before(
+            self.runtime,
+            &mut self.simulation,
+            &self.inputs,
+            &mut self.next_frame,
+            frame,
+        )?;
         let before = self.runtime.counter_snapshot();
         let outputs = step_and_render(
             self.runtime,
@@ -147,15 +240,15 @@ impl CheckRun<'_> {
         .with_context(|| format!("Failed on frame {frame}"))?;
         self.counted = Some(self.runtime.counter_snapshot().since(&before));
         self.next_frame = frame + 1;
-        if outputs.len() != self.names.len() {
+        if outputs.len() != self.output_names.len() {
             return Err(internal_error!(
                 "the root gave {} values, its outputs declare {}",
                 outputs.len(),
-                self.names.len()
+                self.output_names.len()
             ));
         }
         let outputs = Outputs {
-            named: self.names.iter().cloned().zip(outputs).collect(),
+            named: self.output_names.iter().cloned().zip(outputs).collect(),
         };
         if let Some(preview) = &mut self.preview {
             preview.write(frame, &outputs)?;
@@ -180,13 +273,12 @@ impl Preview<'_> {
         if columns.is_empty() {
             return Ok(());
         }
-        let file_name = format!("{}-frame{frame}.csv", self.tmp_file_stem);
-        let csv = table_csv(&header, columns)?;
-        if let Err(error) = std::fs::write(self.tmp_dir.join(&file_name), csv) {
-            eprintln!("{}: {error}", "WARNING".yellow());
-            return Ok(());
-        }
-        self.tmp_files_created.insert(file_name.into());
+        save_preview(
+            &Produced::Table(table_csv(&header, columns)?),
+            self.tmp_dir,
+            &format!("{}-frame{frame}", self.tmp_file_stem),
+            self.tmp_files_created,
+        );
         Ok(())
     }
 }
@@ -198,21 +290,19 @@ pub struct Outputs {
 }
 
 impl Outputs {
-    pub fn get(&self, name: &str) -> Result<&Data> {
-        (self.named.iter())
+    /// The column `name` of a Table the root gives. A name the root does not
+    /// give, or gives as no column, is a bug in the check, not a failed bound.
+    pub fn column(&self, name: &str) -> Result<&BufferData> {
+        let data = (self.named.iter())
             .find(|(named, _)| named == name)
             .map(|(_, data)| data)
-            .with_context(|| {
+            .with_internal_context(|| {
                 let names: Vec<&str> = self.named.iter().map(|(name, _)| name.as_str()).collect();
                 format!("the root gives no '{name}', only {}", names.join(", "))
-            })
-    }
-
-    /// The column `name` of a Table the root gives.
-    pub fn column(&self, name: &str) -> Result<&BufferData> {
-        match self.get(name)? {
+            })?;
+        match data {
             Data::Buffer(column) => Ok(column),
-            other => Err(user_error!(
+            other => Err(internal_error!(
                 "'{name}' is no column, but a {}",
                 <&'static str>::from(other)
             )),

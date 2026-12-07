@@ -8,8 +8,9 @@
 //! numbers. In a fixed population, and in a pool - a Table spawner giving birth to the rows -
 //! whose grid sorts by `element_id` too.
 
+use super::no_rows;
 use crate::Result;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -17,7 +18,6 @@ use compiler::particles::{
     ParticleTableSpawner,
 };
 use runtime::operations::prelude::DataType;
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::fmt::Write;
@@ -51,7 +51,7 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedHirNode>> {
         graph.add_node(parse)
     };
     let counter = rule_instance(1, COUNTER)?;
-    let rows = UiNodePath::of_ui_node(NodeId::new(0, 2));
+    let rows = ui_node_path(2);
     let particles = {
         let mut sources = ParticleSources {
             rules: vec![counter.clone()],
@@ -93,7 +93,7 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedHirNode>> {
             particles_type.clone(),
             DataType::Slot(flags_table.slot_type()),
             Box::new(flags_of(&particle_table, particles_type, &flags_table)?),
-            Box::new(empty(flags_table)?),
+            Box::new(no_rows(&flags_table)?),
         );
         flags.option.connect(read_back)?;
         graph.add_node(flags)
@@ -184,10 +184,4 @@ fn flags_of(particle_table: &Table, particles_type: DataType, flags: &Table) -> 
     };
     graph.set_output(table);
     Ok(graph)
-}
-
-/// `table` with no row, which stands in until the readback lands: never in a test, which awaits
-/// it.
-fn empty(table: Table) -> Result<HirGraph> {
-    super::no_rows(&table)
 }

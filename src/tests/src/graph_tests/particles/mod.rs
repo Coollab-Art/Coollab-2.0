@@ -1,10 +1,7 @@
 //! Particle systems (`compiler::particles`): a population stepped by rules read from rule files,
 //! or a pool its spawners give birth to, drawn as sprites. The fixture rules in `rules/` are the
-//! tests' own; `attractor`, `attractor_to_disk`, `boids`, `bouncing`, `burst_on_finishing`,
-//! `collision_in_a_pool`, `color_from_image`, `constrained_to_disk`, `fireworks`, `fountain`,
-//! `particles_from_image`, `pile`, `pile_at_default_bounciness`, `pile_in_one_pass`,
-//! `pile_of_boxes`, `push_by_image`, `spawn_from_table`, `wrapping` and the checked tests of the
-//! piles (`*_settles`, `collision_in_a_pool_steady`) read the shipped ones (`res/Library`).
+//! tests' own; a test built from the shipped ones (`res/Library`) reads them through `shipped!`
+//! and [`rule_instance`].
 
 use crate::graph_tests;
 use crate::graph_tests::add_shape_drawing;
@@ -70,6 +67,34 @@ pub(crate) fn vector(x: f64, y: f64) -> Value {
     Value::Vector2(Vector2Value(DVec2::new(x, y)))
 }
 
+pub(crate) fn percentage(value: f64) -> Value {
+    Value::Percentage(PercentageValue(value))
+}
+
+/// The particle Table `build` adds to a graph, of the type it gives, drawn ([`draw`]).
+pub(crate) fn drawn(
+    shape: ParticleShape,
+    build: impl FnOnce(&mut HirGraph) -> crate::Result<(OutputPin<TypedAtConstruction>, Table)>,
+) -> crate::Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
+    let (particles, table) = build(&mut graph)?;
+    let drawn = draw(&mut graph, particles, table, shape)?;
+    graph.set_output(drawn);
+    Ok(Box::new(graph))
+}
+
+/// The particle Table `build` adds to a graph, of the type it gives, read back ([`read_back`])
+/// for a check to assert on.
+pub(crate) fn read_back_particles(
+    build: impl FnOnce(&mut HirGraph) -> crate::Result<(OutputPin<TypedAtConstruction>, Table)>,
+) -> crate::Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
+    let (particles, table) = build(&mut graph)?;
+    let read = read_back(&mut graph, particles, &table)?;
+    graph.set_output(read);
+    Ok(Box::new(graph))
+}
+
 /// `particles`, a particle Table of type `table`, drawn: each particle as `shape`, softened as
 /// a Soft Shape is by default.
 pub(crate) fn draw(
@@ -85,43 +110,40 @@ pub(crate) fn draw(
     Ok(graph.add_node(sprites))
 }
 
-/// `rows`, a Table of type `table` the GPU gives, read back whole (`HirReadBack`), its columns
-/// with their count in one readback, so the CPU knows how many rows it has, and sorted by
-/// `element_id`, since the GPU may append them in no fixed order. Nothing is read back before
-/// the readback lands, which a test, awaiting it, never shows: the match's case without a Table
-/// gives an empty one.
+/// `rows`, a Table of type `table` the GPU gives, read back whole (`HirReadBack`) and sorted by
+/// `element_id`, the GPU appending rows in no fixed order.
 pub(crate) fn read_back(
     graph: &mut HirGraph,
     rows: OutputPin<TypedAtConstruction>,
     table: &Table,
 ) -> crate::Result<OutputPin<TypedAtConstruction>> {
     let table_type = rows.pin_type().into_data_type()?;
-    let read_back = graph.add_node(HirReadBack::of(rows)?);
+    let readback = graph.add_node(HirReadBack::of(rows)?);
+    // Nothing is read back before the readback lands, which a test, awaiting it, never shows:
+    // the case without a Table gives an empty one.
     let mut sorted = HirMatchOption::new(
         table_type.clone(),
         table_type.clone(),
         Box::new(sorted_by_id(table, table_type)?),
         Box::new(no_rows(table)?),
     );
-    sorted.option.connect(read_back)?;
+    sorted.option.connect(readback)?;
     Ok(graph.add_node(sorted))
 }
 
 /// The Table it is called with, sorted by `element_id`.
 fn sorted_by_id(table: &Table, table_type: DataType) -> crate::Result<HirGraph> {
     let mut graph = HirGraph::new();
-    let read_back = graph.add_parameter_dyn("table", table_type);
-    let sorted = {
-        let mut sorted = HirSortRows::new(table.clone());
-        sorted.table.connect(read_back)?;
-        sorted
-            .key
-            .connect(graph.add_node(HirConstant::new(TextValue("element_id".to_owned()))));
-        sorted
-            .descending
-            .connect(graph.add_node(HirConstant::new(BoolValue(false))));
-        graph.add_node(sorted)
-    };
+    let mut sorted = HirSortRows::new(table.clone());
+    let table = graph.add_parameter_dyn("table", table_type);
+    sorted.table.connect(table)?;
+    sorted
+        .key
+        .connect(graph.add_node(HirConstant::new(TextValue("element_id".to_owned()))));
+    sorted
+        .descending
+        .connect(graph.add_node(HirConstant::new(BoolValue(false))));
+    let sorted = graph.add_node(sorted);
     graph.set_output(sorted);
     Ok(graph)
 }

@@ -8,19 +8,14 @@
 //! every substep would give.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
-use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
-};
+use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::plug_unwired_value_inputs_with_constants;
 use glam::DVec2;
 use runtime::operations::prelude::Comparison;
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{ClockRole, InheritedRole, SlotId};
 
@@ -58,38 +53,20 @@ fn burst() -> Result<Box<dyn ErasedHirNode>> {
                 Value::Vector2(Vector2Value(DVec2::new(0.0, 0.1))),
             ),
             (4, "speed", Value::Number(NumberValue(2.0))),
-            (
-                4,
-                "speed_variation",
-                Value::Percentage(PercentageValue(0.0)),
-            ),
+            (4, "speed_variation", percentage(0.0)),
         ] {
             system
-                .rule_input(
-                    &UiNodePath::of_ui_node(NodeId::new(0, rule)),
-                    &SlotId::new(slot)?,
-                )?
+                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
                 .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, 3)),
-                &SlotId::new("burst")?,
-            )?
+            .rule_input(&ui_node_path(3), &SlotId::new("burst")?)?
             .connect(finished)?;
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(particles)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(&mut graph, particles, particle_table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }
@@ -130,17 +107,11 @@ fn stopping_spray_finished(graph: &mut HirGraph) -> Result<OutputPin<TypedAtCons
         (2, "lifetime", Value::Number(NumberValue(0.11))),
     ] {
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, rule)),
-                &SlotId::new(slot)?,
-            )?
+            .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
             .connect(graph.add_node(HirConstantDyn::new(value)))?;
     }
     system
-        .rule_input(
-            &UiNodePath::of_ui_node(NodeId::new(0, 1)),
-            &SlotId::new("stopped")?,
-        )?
+        .rule_input(&ui_node_path(1), &SlotId::new("stopped")?)?
         .connect(stopped)?;
     graph.add_node(system).output_pin_named("finished")
 }

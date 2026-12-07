@@ -44,7 +44,7 @@ cargo run -p tests -- --verbose
 
 # On another GPU than the default, picked by a part of its adapter's name: here WARP, the
 # software GPU CI's Windows tests render on, to reproduce a failure only CI shows
-WGPU_ADAPTER_NAME="basic render" cargo run -p tests -- --test pile
+WGPU_ADAPTER_NAME="basic render" cargo run -p tests -- --test pile_settles
 
 # Each compared frame in a RenderDoc capture, one per frame (guidelines/profiling.md)
 "C:/Program Files/RenderDoc/renderdoccmd.exe" capture -c captures/state -w target/debug/tests.exe --test state_difference --capture
@@ -371,7 +371,7 @@ A frame whose right answer is a property rather than a picture gets a **checked 
 Its module exposes, beside its `test()` builder, `pub fn check(run: &mut CheckRun) -> Result<()>`, and its group lists it as `<name>(check)` in `graph_tests!`. The check drives the simulation itself: `run.advance_to(frame)` runs every frame up to that one and gives what the root output on it, each value by name - a Table's columns by their members' ids - and `run.counted()` what the runtime counted making it. The runner reads nothing back for it: what the check asserts on, the graph reads back itself (`graph_tests::particles::read_back`). A check fails through `verify!(condition, "what was measured, and what was expected", ..)`, which returns the error.
 
 - Every source and variant runs the check, in every mode: `--update-refs` writes nothing for it, `--preview` writes each frame's columns into `tmp/` as a CSV, to measure what bounds to give.
-- A variant may give inputs and a render size, never `clock.frames`, `ssim`, `counters` nor `soak`: the check chooses its frames and reads the counters itself. It runs on an empty cache store.
+- A variant may give inputs and a render size, never `clock.frames`, `ssim`, `counters` nor `soak`: the check chooses its frames and reads the counters itself. It runs on the cache store the tests before left, its frames warm from its own earlier ones.
 - Each bound says, in a comment, what it was measured at and why the margin. Measure on at least two GPUs (`WGPU_ADAPTER_NAME="basic render"` picks WARP on Windows) before settling one.
 - The image of the same scene keeps the frames that still match on every GPU, as a compared test beside it (`pile` and `pile_settles`).
 
@@ -521,7 +521,7 @@ cargo run -p tests -- --refs-override refs-gltf --group core --group _extras_wit
 
 ## Benchmark
 
-`cargo bench -p tests` times every test - the same filters as the suite - in an optimized build, phase by phase:
+`cargo bench -p tests` times every test - the same filters as the suite, the checked tests aside, whose check chooses their frames - in an optimized build, phase by phase:
 
 - **compile**: building the node, expanding it and running codegen, once per source. For a model test, where the mesh and its textures are read off disk.
 - **instantiate**: the simulation made, on an empty store.

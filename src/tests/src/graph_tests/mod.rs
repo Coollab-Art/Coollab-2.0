@@ -39,7 +39,7 @@ mod value_function;
 
 use crate::Result;
 use crate::load_variants::load_variants;
-use crate::test_definition::{Check, Source, TestDef, Variant};
+use crate::test_definition::{Check, Source, TestDef};
 use crate::test_kind::Kind;
 use compiler::CodeEnvironment;
 use compiler::gpu_helpers::HirAllInOneComputePass;
@@ -192,6 +192,15 @@ macro_rules! graph_tests_check {
     ($module:ident (check)) => {
         Some($module::check as $crate::test_definition::Check)
     };
+    ($module:ident ($other:ident)) => {
+        compile_error!(concat!(
+            "`",
+            stringify!($module),
+            "(",
+            stringify!($other),
+            ")`: the only form a graph test's entry takes in parentheses is `(check)`"
+        ))
+    };
 }
 
 /// Build the `TestDef` for one graph test, deriving `name` and
@@ -225,11 +234,6 @@ pub fn test_def(module_path: &'static str, sources: Vec<Source>, check: Option<C
     let json5_path = config_json5_path(module_path);
     let variants = load_variants(&json5_path)
         .unwrap_or_else(|e| panic!("Failed to load test config '{}': {e}", json5_path.display()));
-    if check.is_some() {
-        verify_variants_suit_a_check(&variants).unwrap_or_else(|e| {
-            panic!("Failed to load test config '{}': {e}", json5_path.display())
-        });
-    }
 
     TestDef {
         name,
@@ -239,31 +243,6 @@ pub fn test_def(module_path: &'static str, sources: Vec<Source>, check: Option<C
         variants,
         check,
     }
-}
-
-/// A checked test compares nothing and chooses its frames itself, so a variant
-/// declaring what only a comparison reads is a config error rather than
-/// something to ignore.
-fn verify_variants_suit_a_check(variants: &[Variant]) -> Result<()> {
-    for variant in variants {
-        let declared: Vec<&str> = [
-            variant.clock.frames.as_ref().map(|_| "clock.frames"),
-            variant.ssim.map(|_| "ssim"),
-            (!variant.counters.is_empty()).then_some("counters"),
-            variant.soak.as_ref().map(|_| "soak"),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        if !declared.is_empty() {
-            return Err(user_error!(
-                "a variant of a checked test declares {}, which only a compared test reads",
-                declared.join(", ")
-            )
-            .fix("remove them: the check runs the frames it asserts on, and reads what the runtime counted itself (`CheckRun::counted`)"));
-        }
-    }
-    Ok(())
 }
 
 /// A source's name, from the `test_`-prefixed builder that produces it. The

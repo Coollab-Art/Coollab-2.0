@@ -8,46 +8,30 @@
 //! each GPU sends every disk somewhere else.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, feed_inputs, number, read_back, rule_instance, vector};
+use crate::graph_tests::particles::{
+    drawn, feed_inputs, number, percentage, rule_instance, vector,
+};
 use compiler::hir_graph::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticleShape, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use slots::Table;
-use slots::prelude::*;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
-    drawn()
+    drawn(ParticleShape::Disk, particles)
 }
 
 /// The same scene again, in the same process: it draws the same images.
 pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
-    drawn()
+    drawn(ParticleShape::Disk, particles)
 }
 
 /// The box's size, centred on the origin, which keeps the disks' centres in.
 pub(crate) const BOX_SIZE: (f64, f64) = (2.4, 1.8);
 
-fn drawn() -> Result<Box<dyn ErasedHirNode>> {
-    let mut graph = HirGraph::new();
-    let (particles, table) = particles(&mut graph)?;
-    let drawn = draw(&mut graph, particles, table, ParticleShape::Disk)?;
-    graph.set_output(drawn);
-    Ok(Box::new(graph))
-}
-
-/// The pool's particle Table, read back (`read_back`) for a check to assert on.
-pub(crate) fn read_back_particles() -> Result<Box<dyn ErasedHirNode>> {
-    let mut graph = HirGraph::new();
-    let (particles, table) = particles(&mut graph)?;
-    let read = read_back(&mut graph, particles, &table)?;
-    graph.set_output(read);
-    Ok(Box::new(graph))
-}
-
 /// The system's particle Table, and its type.
-fn particles(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+pub(crate) fn particles(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let rules = vec![
         rule_instance(1, shipped!("Spray"))?,
         rule_instance(2, shipped!("Init Size"))?,
@@ -75,7 +59,7 @@ fn particles(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Ta
             (2, "size", number(0.04)),
             (4, "strength", number(3.0)),
             (5, "size", vector(BOX_SIZE.0, BOX_SIZE.1)),
-            (5, "bounciness", Value::Percentage(PercentageValue(0.0))),
+            (5, "bounciness", percentage(0.0)),
         ],
     )?;
     let particle_table = system.output_table().clone();

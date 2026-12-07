@@ -5,18 +5,16 @@
 //! is bound with was read as a row.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{draw, rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, ParticleSources, ParticleTableSpawner,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    ParticleSources, ParticleTableSpawner,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
@@ -24,7 +22,7 @@ use std::sync::Arc;
 pub fn test_spawned_from_it() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let (rows, table) = empty_table(&mut graph)?;
-    let id = UiNodePath::of_ui_node(NodeId::new(0, 2));
+    let id = ui_node_path(2);
     let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
@@ -38,7 +36,7 @@ pub fn test_spawned_from_it() -> Result<Box<dyn ErasedHirNode>> {
         MinRateFrom::Rules,
     )?;
     system.table_spawner(&id)?.connect(rows)?;
-    draw(graph, system)
+    drawn(graph, system)
 }
 
 /// A fixed population of a particle per row of the empty Table.
@@ -49,7 +47,7 @@ pub fn test_its_population() -> Result<Box<dyn ErasedHirNode>> {
         Dimension::Two,
         ParticleSources {
             populations: vec![ParticlePopulation {
-                id: UiNodePath::of_ui_node(NodeId::new(0, 2)),
+                id: ui_node_path(2),
                 table,
             }],
             ..ParticleSources::default()
@@ -57,21 +55,15 @@ pub fn test_its_population() -> Result<Box<dyn ErasedHirNode>> {
         MinRateFrom::Rules,
     )?;
     system.population()?.connect(rows)?;
-    draw(graph, system)
+    drawn(graph, system)
 }
 
 /// `system`'s particles drawn as sprites, the output of `graph`.
-fn draw(mut graph: HirGraph, mut system: HirParticleSystem) -> Result<Box<dyn ErasedHirNode>> {
+fn drawn(mut graph: HirGraph, mut system: HirParticleSystem) -> Result<Box<dyn ErasedHirNode>> {
     plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
     let particle_table = system.output_table().clone();
     let particles = graph.add_node(system).output_pin_named("particles")?;
-    let mut sprites = HirParticleSprites::new(particle_table)?;
-    sprites.particles.connect(particles)?;
-    sprites
-        .sprite
-        .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-    plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-    let sprites = graph.add_node(sprites);
+    let sprites = draw(&mut graph, particles, particle_table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }

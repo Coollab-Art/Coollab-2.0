@@ -6,14 +6,12 @@
 //! add disks at the centre of the image, where no point is.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
+use crate::graph_tests::particles::draw;
 use compiler::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use compiler::particles::HirParticleSprites;
 use compiler::particles::ParticleShape;
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::plug_unwired_value_inputs_with_constants;
 use compiler::table::HirRowCount;
 use slots::prelude::*;
 use slots::{Bundle, ElementRole, Member, Role, SlotId, SlotType, Stored};
@@ -24,15 +22,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let (points, table) = points(&mut graph)?;
     let kept = kept_in_a_circle(&mut graph, points, &table)?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(table)?;
-        sprites.particles.connect(kept)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(&mut graph, kept, table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }

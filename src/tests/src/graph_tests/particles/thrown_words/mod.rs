@@ -5,19 +5,15 @@
 //! without the Init rule, the words would fall straight down.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{draw, rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleSources,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::plug_unwired_value_inputs_with_constants;
 use glam::DVec2;
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
@@ -33,7 +29,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             ParticleSources {
                 rules: vec![gravity, init_velocity],
                 populations: vec![ParticlePopulation {
-                    id: UiNodePath::of_ui_node(NodeId::new(0, 3)),
+                    id: ui_node_path(3),
                     table,
                 }],
                 ..ParticleSources::default()
@@ -43,40 +39,23 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         system.population()?.connect(words)?;
         let strength = graph.add_node(HirConstant::new(NumberValue(2.0)));
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                &SlotId::new("strength")?,
-            )?
+            .rule_input(&ui_node_path(1), &SlotId::new("strength")?)?
             .connect(strength)?;
         let down = graph.add_node(HirConstantDyn::new(Value::Direction2D(Direction2DValue(
             DVec2::new(0.0, -1.0),
         ))));
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                &SlotId::new("direction")?,
-            )?
+            .rule_input(&ui_node_path(1), &SlotId::new("direction")?)?
             .connect(down)?;
         let speed = graph.add_node(HirConstant::new(NumberValue(0.6)));
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, 2)),
-                &SlotId::new("speed")?,
-            )?
+            .rule_input(&ui_node_path(2), &SlotId::new("speed")?)?
             .connect(speed)?;
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(particles)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(&mut graph, particles, particle_table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }

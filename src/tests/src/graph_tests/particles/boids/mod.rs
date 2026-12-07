@@ -6,18 +6,15 @@
 //! the same on every run, so every sum over neighbours is the same.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{draw, rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleSources,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use runtime::{NodeId, UiNodePath};
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::fmt::Write;
 use std::sync::Arc;
@@ -45,7 +42,7 @@ fn boids() -> Result<Box<dyn ErasedHirNode>> {
             ParticleSources {
                 rules: rules.clone(),
                 populations: vec![ParticlePopulation {
-                    id: UiNodePath::of_ui_node(NodeId::new(0, 4)),
+                    id: ui_node_path(4),
                     table,
                 }],
                 ..ParticleSources::default()
@@ -58,15 +55,7 @@ fn boids() -> Result<Box<dyn ErasedHirNode>> {
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(particles)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(&mut graph, particles, particle_table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }

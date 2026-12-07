@@ -8,15 +8,15 @@
 //! the particles 0 to 3, frame 2 all twenty, each two steps old, the sixteen born a step late aged
 //! as much, since a particle is updated in the step it is born.
 
+use super::no_rows;
 use crate::Result;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
 use compiler::table::HirSortRows;
 use glam::DVec2;
 use runtime::operations::prelude::{Comparison, DataType};
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Bundle, ClockRole, ElementRole, InheritedRole, SlotId, Table};
 use std::num::NonZeroU32;
@@ -64,17 +64,11 @@ fn burst() -> Result<Box<dyn ErasedHirNode>> {
             ("size", Value::Number(NumberValue(0.06))),
         ] {
             system
-                .rule_input(
-                    &UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                    &SlotId::new(slot)?,
-                )?
+                .rule_input(&ui_node_path(1), &SlotId::new(slot)?)?
                 .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                &SlotId::new("spraying")?,
-            )?
+            .rule_input(&ui_node_path(1), &SlotId::new("spraying")?)?
             .connect(first_frame)?;
         system
     };
@@ -98,7 +92,7 @@ fn burst() -> Result<Box<dyn ErasedHirNode>> {
                 particles_type,
                 &identified,
             )?),
-            Box::new(empty(identified)?),
+            Box::new(no_rows(&identified)?),
         );
         sorted.option.connect(read_back)?;
         graph.add_node(sorted)
@@ -139,9 +133,4 @@ fn sorted_ids_and_ages(
     };
     graph.set_output(sorted);
     Ok(graph)
-}
-
-/// `table` with no row: a CSV of its header alone.
-fn empty(table: Table) -> Result<HirGraph> {
-    super::no_rows(&table)
 }

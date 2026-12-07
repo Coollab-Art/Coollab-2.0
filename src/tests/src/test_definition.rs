@@ -226,11 +226,10 @@ pub struct TestClock {
     /// How far each frame moves time, in seconds: 1/60 s unless given.
     #[serde(default)]
     pub timestep: Option<f64>,
-    /// The frames compared, each against a reference of its own; the ones
-    /// before are run too, unseen. Frame 0 alone unless given
-    /// ([`Self::frames`]); a checked test gives none, its check choosing.
+    /// Read through [`Self::frames`]. A checked test gives none, its check
+    /// choosing.
     #[serde(default)]
-    pub frames: Option<Vec<u32>>,
+    frames: Option<Vec<u32>>,
 }
 
 /// The timestep of a test's clock unless its variant gives one: 1/60 s,
@@ -239,7 +238,9 @@ const DEFAULT_TIMESTEP: Duration = Duration::from_nanos(16_666_667);
 const DEFAULT_FRAME_RATE_IN_HERTZ: f64 = 60.0;
 
 impl TestClock {
-    /// The frames compared: frame 0 alone unless the variant gives some.
+    /// The frames a compared test compares, each against a reference of its
+    /// own, the ones before run too, unseen: frame 0 alone unless the variant
+    /// gives some.
     pub fn frames(&self) -> &[u32] {
         self.frames.as_deref().unwrap_or(&[0])
     }
@@ -295,6 +296,21 @@ impl Variant {
                 .as_ref()
                 .filter(|soak| !soak.sizes.is_empty())
                 .map(|_| "soak.sizes"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// The keys this variant declares that only a compared test reads, so a
+    /// checked test, which chooses its frames and reads the counters itself,
+    /// can reject them by name rather than ignore them.
+    pub fn compare_only_keys_declared(&self) -> Vec<&'static str> {
+        [
+            self.clock.frames.as_ref().map(|_| "clock.frames"),
+            self.ssim.map(|_| "ssim"),
+            (!self.counters.is_empty()).then_some("counters"),
+            self.soak.as_ref().map(|_| "soak"),
         ]
         .into_iter()
         .flatten()

@@ -9,7 +9,9 @@
 //! 10 at frame 3. Resolving the weight through the row a particle was born of, in the Table's
 //! current frame, would pair a weight with another row's position.
 
+use super::no_rows;
 use crate::Result;
+use crate::graph_tests::particles::ui_node_path;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -18,7 +20,6 @@ use compiler::particles::{
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::table::HirSortRows;
 use runtime::operations::prelude::DataType;
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Bundle, ElementRole, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
@@ -36,7 +37,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             table_type.clone(),
             DataType::Slot(kept.slot_type()),
             Box::new(weights_and_positions(&second_table, table_type, &kept)?),
-            Box::new(empty(&kept)?),
+            Box::new(no_rows(&kept)?),
         );
         sorted.option.connect(read_back)?;
         graph.add_node(sorted)
@@ -53,21 +54,19 @@ fn spawned(
     table_type: Table,
     counter: u64,
 ) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
-    let spawner = NodeId::new(0, counter);
+    let spawner = ui_node_path(counter);
     let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
             table_spawners: vec![ParticleTableSpawner {
-                id: UiNodePath::of_ui_node(spawner),
+                id: spawner.clone(),
                 table: table_type,
             }],
             ..ParticleSources::default()
         },
         MinRateFrom::Rules,
     )?;
-    system
-        .table_spawner(&UiNodePath::of_ui_node(spawner))?
-        .connect(table)?;
+    system.table_spawner(&spawner)?.connect(table)?;
     let particle_table = system.output_table().clone();
     let particles = graph.add_node(system).output_pin_named("particles")?;
     Ok((particles, particle_table))
@@ -113,11 +112,6 @@ fn weights_and_positions(table: &Table, table_type: DataType, kept: &Table) -> R
     let kept = graph.add_node(bundle);
     graph.set_output(kept);
     Ok(graph)
-}
-
-/// A `table` of no row.
-fn empty(table: &Table) -> Result<HirGraph> {
-    super::no_rows(table)
 }
 
 /// The CSV's rows parsed into a Table, and its type.

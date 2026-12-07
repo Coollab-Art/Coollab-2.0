@@ -11,18 +11,16 @@
 //! from where the rockets keep dying.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::{feed_inputs, number, rule_instance, vector};
+use crate::graph_tests::particles::{
+    draw, feed_inputs, number, percentage, rule_instance, ui_node_path, vector,
+};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
-    ParticleTableSpawner,
+    Dimension, HirParticleSystem, MinRateFrom, ParticleSources, ParticleTableSpawner,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::plug_unwired_value_inputs_with_constants;
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
@@ -42,52 +40,38 @@ fn fireworks() -> Result<Box<dyn ErasedHirNode>> {
     let gravity = rule_instance(13, shipped!("Gravity"))?;
     let lifetime = rule_instance(14, shipped!("Init Lifetime"))?;
     let rules = vec![velocity, color, gravity, lifetime];
-    let spawner = NodeId::new(0, 15);
+    let spawner = ui_node_path(15);
     let sparks = {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: rules.clone(),
                 table_spawners: vec![ParticleTableSpawner {
-                    id: UiNodePath::of_ui_node(spawner),
+                    id: spawner.clone(),
                     table: deaths_table,
                 }],
                 ..ParticleSources::default()
             },
             MinRateFrom::Rules,
         )?;
-        system
-            .table_spawner(&UiNodePath::of_ui_node(spawner))?
-            .connect(deaths)?;
+        system.table_spawner(&spawner)?.connect(deaths)?;
         feed_inputs(
             &mut graph,
             &mut system,
             &rules,
             &[
                 (11, "speed", number(0.5)),
-                (
-                    11,
-                    "speed_variation",
-                    Value::Percentage(PercentageValue(0.6)),
-                ),
+                (11, "speed_variation", percentage(0.6)),
                 (13, "strength", number(0.6)),
                 (14, "lifetime", number(0.5)),
-                (14, "variation", Value::Percentage(PercentageValue(0.0))),
+                (14, "variation", percentage(0.0)),
             ],
         )?;
         system
     };
     let particle_table = sparks.output_table().clone();
     let sparks = graph.add_node(sparks).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(sparks)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(&mut graph, sparks, particle_table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }
@@ -119,14 +103,10 @@ fn rockets_deaths(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction
             (1, "origin", vector(0.0, -0.95)),
             (1, "spread", number(0.4)),
             (1, "speed", number(2.4)),
-            (
-                1,
-                "speed_variation",
-                Value::Percentage(PercentageValue(0.1)),
-            ),
+            (1, "speed_variation", percentage(0.1)),
             (2, "strength", number(1.5)),
             (3, "lifetime", number(0.7)),
-            (3, "variation", Value::Percentage(PercentageValue(0.0))),
+            (3, "variation", percentage(0.0)),
         ],
     )?;
     let deaths_table = (system.readable_outputs().iter())

@@ -1,7 +1,7 @@
-//! Particle Collision, a shipped rule (`res/Library`): 120 disks of a Table, in rows above a
-//! box, falling (Gravity) into it (Bounce in Bounds, which keeps them in) and piling up at its
-//! bottom instead of passing through each other, their constraints run four times a step, as the
-//! rule asks. Their sizes differ, so the pile is uneven. Frame 45 shows them falling, the bottom
+//! Particle Collision, a shipped rule (`res/Library`): [`PARTICLE_COUNT`] disks of a Table, in
+//! rows above a box, falling (Gravity) into it (Bounce in Bounds, which keeps them in) and piling
+//! up at its bottom instead of passing through each other, their constraints run four times a
+//! step, as the rule asks. Their sizes differ, so the pile is uneven. Frame 45 shows them falling, the bottom
 //! rows landed. The second run draws the same images: the constraints' grid orders every cell's
 //! particles the same on every run, so every sum over neighbours is the same. How the pile
 //! settles is `pile_settles`'s to check: past the first landings, the float precision of each
@@ -9,8 +9,9 @@
 //!
 //! The other piles are this one with one thing changed ([`Pile`]).
 
-use crate::graph_tests::particles::{draw, feed_inputs, number, read_back, rule_instance};
-use crate::graph_tests::particles::{ui_node_path, vector};
+use crate::graph_tests::particles::{
+    drawn, feed_inputs, number, percentage, rule_instance, ui_node_path, vector,
+};
 use crate::particle_properties::Particles;
 use crate::run_tests::CheckRun;
 use crate::{Result, verify};
@@ -23,18 +24,17 @@ use compiler::particles::{
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::{read_rule_source, shipped_modules};
 use runtime::Counter;
-use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::fmt::Write;
 use std::sync::Arc;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
-    drawn(&PILE)
+    drawn(PILE.shape, |graph| particles(graph, &PILE))
 }
 
 /// The same scene again, in the same process: it draws the same images.
 pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
-    drawn(&PILE)
+    drawn(PILE.shape, |graph| particles(graph, &PILE))
 }
 
 /// What sets a pile apart from another.
@@ -42,74 +42,72 @@ pub(crate) struct Pile {
     pub(crate) shape: ParticleShape,
     /// Bounce in Bounds' bounciness, its default when `None`.
     pub(crate) bounciness: Option<f64>,
-    /// Particle Collision's constraints run once a step, rather than the four times it asks.
-    pub(crate) collision_once_a_step: bool,
+    pub(crate) collision_passes: CollisionPasses,
+}
+
+/// How many times a step Particle Collision's constraints run.
+pub(crate) enum CollisionPasses {
+    /// Four, as the rule asks.
+    AsTheRuleAsks,
+    OnceAStep,
 }
 
 /// Disks, on a floor that does not bounce.
 pub(crate) const PILE: Pile = Pile {
     shape: ParticleShape::Disk,
     bounciness: Some(0.0),
-    collision_once_a_step: false,
+    collision_passes: CollisionPasses::AsTheRuleAsks,
 };
 
 /// The box's size, centred on the origin, which keeps the particles' centres in.
 pub(crate) const BOX_SIZE: (f64, f64) = (2.4, 1.8);
 
-/// The pile drawn, each particle as its shape.
-pub(crate) fn drawn(pile: &Pile) -> Result<Box<dyn ErasedHirNode>> {
-    let mut graph = HirGraph::new();
-    let (particles, table) = particles(&mut graph, pile)?;
-    let drawn = draw(&mut graph, particles, table, pile.shape)?;
-    graph.set_output(drawn);
-    Ok(Box::new(graph))
-}
-
-/// The pile's particle Table, read back (`read_back`) for a check to assert on.
-pub(crate) fn read_back_particles(pile: &Pile) -> Result<Box<dyn ErasedHirNode>> {
-    let mut graph = HirGraph::new();
-    let (particles, table) = particles(&mut graph, pile)?;
-    let read = read_back(&mut graph, particles, &table)?;
-    graph.set_output(read);
-    Ok(Box::new(graph))
-}
-
 /// What a settled pile's check allows: what NVIDIA and WARP measured, with a margin.
-pub(crate) struct Settled {
+pub(crate) struct SettledBounds {
     /// How deep two particles overlap at most, as a fraction of the smaller one's size.
-    pub(crate) overlap: f64,
+    pub(crate) max_overlap_fraction: f64,
     /// The particles' mean height, from and to.
-    pub(crate) height: (f64, f64),
+    pub(crate) mean_height_range: (f64, f64),
     /// How far a particle moves at most in a frame.
-    pub(crate) moved: f64,
+    pub(crate) max_distance_per_frame: f64,
 }
 
-/// The pile four seconds along, frame 240: all of its particles in the box, settled - moving
-/// less than `settled.moved` in a frame - piled up rather than passing through each other, as
-/// high as `settled.height` says. Each step builds the grid of the constraints on the positions
-/// the integration predicted, and every pass of the constraints writes the attributes in place:
-/// none of them copied.
-pub(crate) fn verify_settled(run: &mut CheckRun, pile: &Pile, settled: &Settled) -> Result<()> {
+/// The pile on frame 240, four seconds along, against frame 239: all of its particles in the
+/// box, within `bounds`.
+pub(crate) fn verify_settled(
+    run: &mut CheckRun,
+    shape: ParticleShape,
+    bounds: &SettledBounds,
+) -> Result<()> {
     let before = Particles::of(&run.advance_to(239)?)?;
     let particles = Particles::of(&run.advance_to(240)?)?;
+    // Each step builds the grid of the constraints on the positions the integration predicted,
+    // and every pass of the constraints writes the attributes in place: none of them copied.
     let copies = run.counted()?.get(Counter::BufferCopies);
     verify!(copies == 0, "{copies} buffer copies, expected none");
-    particles.count_between(120, 120)?;
-    particles.all_inside(BOX_SIZE)?;
-    particles.overlap_at_most(pile.shape, settled.overlap)?;
-    particles.mean_height_between(settled.height.0, settled.height.1)?;
-    particles.moved_at_most(&before, settled.moved)
+    particles.verify_count_between(PARTICLE_COUNT, PARTICLE_COUNT)?;
+    particles.verify_all_inside(BOX_SIZE)?;
+    particles.verify_overlap_at_most(shape, bounds.max_overlap_fraction)?;
+    let (low, high) = bounds.mean_height_range;
+    particles.verify_mean_height_between(low, high)?;
+    particles.verify_moved_at_most(&before, bounds.max_distance_per_frame)
 }
 
 /// The system's particle Table, and its type.
-fn particles(graph: &mut HirGraph, pile: &Pile) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+pub(crate) fn particles(
+    graph: &mut HirGraph,
+    pile: &Pile,
+) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let (points, table) = points(graph)?;
     let collision = {
         let mut source = read_rule_source(shipped!("Particle Collision"), &shipped_modules())?;
-        if pile.collision_once_a_step {
-            for output in &mut source.outputs {
-                if let RoleOptions::Constraint { options, .. } = &mut output.options {
-                    options.iterations = None;
+        match pile.collision_passes {
+            CollisionPasses::AsTheRuleAsks => {}
+            CollisionPasses::OnceAStep => {
+                for output in &mut source.outputs {
+                    if let RoleOptions::Constraint { options, .. } = &mut output.options {
+                        options.iterations = None;
+                    }
                 }
             }
         }
@@ -139,11 +137,7 @@ fn particles(graph: &mut HirGraph, pile: &Pile) -> Result<(OutputPin<TypedAtCons
         (2, "size", vector(BOX_SIZE.0, BOX_SIZE.1)),
     ];
     if let Some(bounciness) = pile.bounciness {
-        values.push((
-            2,
-            "bounciness",
-            Value::Percentage(PercentageValue(bounciness)),
-        ));
+        values.push((2, "bounciness", percentage(bounciness)));
     }
     feed_inputs(graph, &mut system, &rules, &values)?;
     let particle_table = system.output_table().clone();
@@ -151,8 +145,13 @@ fn particles(graph: &mut HirGraph, pile: &Pile) -> Result<(OutputPin<TypedAtCons
     Ok((particles, particle_table))
 }
 
-/// 120 particles in 10 rows of 12 over the box's upper half, each moved off its lattice point by
-/// a fixed amount of its own, of sizes from 0.08 to 0.14, and their Table's type.
+const ROWS: i32 = 10;
+const COLUMNS: i32 = 12;
+const PARTICLE_COUNT: usize = ROWS as usize * COLUMNS as usize;
+
+/// [`PARTICLE_COUNT`] particles in [`ROWS`] rows of [`COLUMNS`] over the box's upper half, each
+/// moved off its lattice point by a fixed amount of its own, of sizes from 0.08 to 0.14, and their
+/// Table's type.
 fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, value_type| -> Result<Member> {
         Ok(Member::deducing_role(
@@ -168,12 +167,12 @@ fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         vec![],
     )?;
     let mut csv = String::from("position_x,position_y,size_x,size_y\n");
-    for row in 0..10 {
-        for column in 0..12 {
+    for row in 0..ROWS {
+        for column in 0..COLUMNS {
             // A wobble of a few hundredths, the same on every run.
             let wobble = |seed: i32| f64::from((row * 7 + column * 13 + seed) % 11 - 5) * 0.006;
-            let x = -1.0 + 2.0 * f64::from(column) / 11.0 + wobble(0);
-            let y = -0.1 + 0.95 * f64::from(row) / 9.0 + wobble(3);
+            let x = -1.0 + 2.0 * f64::from(column) / f64::from(COLUMNS - 1) + wobble(0);
+            let y = -0.1 + 0.95 * f64::from(row) / f64::from(ROWS - 1) + wobble(3);
             let side = 0.08 + 0.015 * f64::from((row * 3 + column * 5) % 5);
             writeln!(csv, "{x:.4},{y:.4},{side:.4},{side:.4}").expect("writing to a String");
         }

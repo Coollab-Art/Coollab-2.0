@@ -3,20 +3,25 @@
 //! the settled pile sinks into itself, its bottom rows overlapping, as `pile_in_one_pass_settles`
 //! checks. The second run draws the same images.
 
-use super::pile::{PILE, Pile, drawn};
+use super::drawn;
+use super::pile::{CollisionPasses, PILE, Pile, particles};
 use crate::Result;
 use compiler::hir_graph::*;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
-    drawn(&PILE_IN_ONE_PASS)
+    drawn(PILE_IN_ONE_PASS.shape, |graph| {
+        particles(graph, &PILE_IN_ONE_PASS)
+    })
 }
 
 /// The same scene again, in the same process: it draws the same images.
 pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
-    drawn(&PILE_IN_ONE_PASS)
+    drawn(PILE_IN_ONE_PASS.shape, |graph| {
+        particles(graph, &PILE_IN_ONE_PASS)
+    })
 }
 
 pub(crate) const PILE_IN_ONE_PASS: Pile = Pile {
-    collision_once_a_step: true,
+    collision_passes: CollisionPasses::OnceAStep,
     ..PILE
 };

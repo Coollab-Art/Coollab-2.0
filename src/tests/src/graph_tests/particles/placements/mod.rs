@@ -5,8 +5,9 @@
 //! placement's draw) and `second` (the second's) differ. A second run draws the same, the
 //! placement coming from the UiNodes' ids alone.
 
+use super::no_rows;
 use crate::Result;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{rule_instance, ui_node_path};
 use compiler::Callee;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -14,7 +15,6 @@ use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use runtime::operations::prelude::DataType;
-use runtime::{NodeId, UiNodePath};
 use slots::{
     BoundTypes, Bundle, ElementRole, InputSlot, Interface, Member, SlotId, SlotType, Table,
     ValueType,
@@ -43,7 +43,7 @@ fn placements() -> Result<Box<dyn ErasedHirNode>> {
             callee.clone(),
             UpdateRate::EveryFrame,
         )?;
-        call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, counter)));
+        call.call_site = Some(ui_node_path(counter));
         placed.push(graph.add_node(call).output_pin()?);
     }
     let lifetime = particle_table
@@ -86,7 +86,7 @@ fn placements() -> Result<Box<dyn ErasedHirNode>> {
             both_type.clone(),
             both_type.clone(),
             Box::new(passed_through(both_type)),
-            Box::new(empty(both)?),
+            Box::new(no_rows(&both)?),
         );
         drawn.option.connect(read_back)?;
         graph.add_node(drawn)
@@ -105,7 +105,7 @@ fn scene() -> Result<(HirGraph, Interface, Table)> {
         ParticleSources {
             rules: vec![rule_instance(3, DRAWS)?],
             populations: vec![ParticlePopulation {
-                id: UiNodePath::of_ui_node(NodeId::new(0, 4)),
+                id: ui_node_path(4),
                 table,
             }],
             ..ParticleSources::default()
@@ -132,12 +132,6 @@ fn passed_through(data_type: DataType) -> HirGraph {
     let table = graph.add_parameter_dyn("table", data_type);
     graph.set_output(table);
     graph
-}
-
-/// `table` with no row, which stands in until the readback lands: never in a test, which awaits
-/// it.
-fn empty(table: Table) -> Result<HirGraph> {
-    super::no_rows(&table)
 }
 
 const DRAWS: &str = r#"```md

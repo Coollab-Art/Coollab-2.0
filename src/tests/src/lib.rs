@@ -6,7 +6,8 @@
 //! output against a reference: an image via SSIM, a text or a Table's CSV
 //! exactly - or, for a checked test, asserts properties of what its graph
 //! gives. Run via `cargo run -p tests` from `src/`
-//! ([`run_snapshot_suite`]); `cargo bench -p tests` times every test instead
+//! ([`run_snapshot_suite`]); `cargo bench -p tests` times every test instead,
+//! the checked ones aside, their check choosing their frames
 //! ([`run_benchmark`]). Filter with `--test Name` or `--group dir`;
 //! see `--help` for the full flag list. Design rationale in
 //! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,

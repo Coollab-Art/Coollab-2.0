@@ -17,9 +17,9 @@ pub(super) struct TestResult {
 }
 
 pub(super) enum TestOutcome {
-    /// Comparison ran and passed. `ssim` is the score an image comparison
-    /// reached; `None` for a text snapshot, which is compared exactly and so has
-    /// no score to report.
+    /// Its comparison, or its check, ran and passed. `ssim` is the score an image comparison
+    /// reached; `None` where nothing was compared by SSIM: a text or CSV
+    /// snapshot, a checked test.
     Passed {
         ssim: Option<f64>,
     },

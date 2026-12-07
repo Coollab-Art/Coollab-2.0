@@ -7,13 +7,12 @@
 //! event fires then, and on no other frame.
 
 use crate::Result;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
 use glam::DVec2;
 use runtime::operations::prelude::Comparison;
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{ClockRole, InheritedRole, SlotId};
 use std::sync::Arc;
@@ -83,24 +82,15 @@ pub(super) fn stopping_spray(
         (1, "size", Value::Number(NumberValue(0.06))),
     ] {
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, rule)),
-                &SlotId::new(slot)?,
-            )?
+            .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
             .connect(graph.add_node(HirConstantDyn::new(value)))?;
     }
     system
-        .rule_input(
-            &UiNodePath::of_ui_node(NodeId::new(0, 1)),
-            &SlotId::new("stopped")?,
-        )?
+        .rule_input(&ui_node_path(1), &SlotId::new("stopped")?)?
         .connect(stopped)?;
     if let Death::KillRule = death {
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, 3)),
-                &SlotId::new("lifetime")?,
-            )?
+            .rule_input(&ui_node_path(3), &SlotId::new("lifetime")?)?
             .connect(graph.add_node(HirConstant::new(NumberValue(0.11))))?;
     }
     let finished = graph.add_node(system).output_pin_named("finished")?;

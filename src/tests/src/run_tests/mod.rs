@@ -27,7 +27,6 @@ use outcome::{PreviewOutcome, TestOutcome, TestResult};
 use runtime::Runtime;
 use shader_utils::NAGA_STACK_SIZE;
 use source::run_test;
-use std::any::Any;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::IsTerminal;
@@ -113,16 +112,18 @@ pub fn run_tests(
 
     // Every source renders every variant and every one of its frames, so the
     // source count is the one uniform multiplier - frame counts already vary from
-    // variant to variant.
+    // variant to variant. A checked test's variant is one step, whatever frames
+    // its check runs.
     let total = tests
         .iter()
         .map(|def| {
-            def.sources.len()
-                * def
-                    .variants
-                    .iter()
+            let steps_per_source = match def.check {
+                Some(_) => def.variants.len(),
+                None => (def.variants.iter())
                     .map(|variant| variant.clock.frames().len())
-                    .sum::<usize>()
+                    .sum::<usize>(),
+            };
+            def.sources.len() * steps_per_source
         })
         .sum::<usize>();
 
@@ -140,7 +141,8 @@ pub fn run_tests(
         }
         let label = test.label(None);
         // A panic - a bug in a builder, the compiler, the runtime, a check -
-        // fails its test alone, as libtest's do, rather than the whole run.
+        // fails its test alone, as libtest's do, rather than the whole run: the
+        // exception GENERAL.md makes to never catching a panic.
         let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
             run_test(
                 &mut machine,
@@ -160,7 +162,10 @@ pub fn run_tests(
                 machine = Machine::new()?;
                 vec![TestResult {
                     display_name: label,
-                    outcome: TestOutcome::Failed(format!("panicked: {}", panic_message(&*payload))),
+                    outcome: TestOutcome::Failed(format!(
+                        "panicked: {}",
+                        utils::panic_message(&*payload)
+                    )),
                 }]
             }
         };
@@ -182,13 +187,6 @@ pub fn run_tests(
     machine.tasks.shutdown();
 
     Ok((summary, tmp_files_created))
-}
-
-/// What a panic said, when it said it with a string.
-fn panic_message(payload: &(dyn Any + Send)) -> &str {
-    (payload.downcast_ref::<&str>().copied())
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("a payload that is no string")
 }
 
 fn format_result_line(result: &TestResult, run_mode: RunMode, verbose: bool) -> Option<String> {

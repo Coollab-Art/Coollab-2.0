@@ -7,18 +7,14 @@
 //! half: it shows each word mirrored through the centre from where it started.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{draw, rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleSources,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::plug_unwired_value_inputs_with_constants;
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
@@ -33,7 +29,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             ParticleSources {
                 rules: vec![spring],
                 populations: vec![ParticlePopulation {
-                    id: UiNodePath::of_ui_node(NodeId::new(0, 3)),
+                    id: ui_node_path(3),
                     table,
                 }],
                 ..ParticleSources::default()
@@ -45,24 +41,13 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         let stiffness = 7200.0 * (1.0 - 75_f64.to_radians().cos());
         let stiffness = graph.add_node(HirConstant::new(NumberValue(stiffness)));
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                &SlotId::new("stiffness")?,
-            )?
+            .rule_input(&ui_node_path(1), &SlotId::new("stiffness")?)?
             .connect(stiffness)?;
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(particles)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(&mut graph, particles, particle_table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }

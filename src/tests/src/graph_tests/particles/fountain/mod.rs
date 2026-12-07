@@ -6,14 +6,10 @@
 //! since without it they would fall out of the image and keep coming.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::{feed_inputs, number, rule_instance, vector};
+use crate::graph_tests::particles::{draw, feed_inputs, number, rule_instance, vector};
 use compiler::hir_graph::*;
 use compiler::particles::ParticleShape;
-use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
-};
-use compiler::plug_unwired_value_inputs_with_constants;
+use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     fountain()
@@ -58,15 +54,7 @@ fn fountain() -> Result<Box<dyn ErasedHirNode>> {
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(particles)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(&mut graph, particles, particle_table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }

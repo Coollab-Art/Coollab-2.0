@@ -8,19 +8,14 @@
 //! clamping where the hand filter mirrors would show the pattern's edge stretched instead.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
 use compiler::gpu_helpers::ImageFilter;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
-use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
-};
-use compiler::plug_unwired_value_inputs_with_constants;
+use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
 use glam::DVec2;
 use runtime::operations::prelude::{DataType, DtyOutside, Outside};
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{EnumValueBridge, SlotId};
 use std::sync::Arc;
@@ -68,15 +63,12 @@ fn colored(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
         )?;
         system.image_filter = image_filter;
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, 2)),
-                &SlotId::new("image")?,
-            )?
+            .rule_input(&ui_node_path(2), &SlotId::new("image")?)?
             .connect(image)?;
         for (rule, slot, value) in [
             (1, "rate", Value::Number(NumberValue(6000.0))),
             (3, "size", Value::Number(NumberValue(0.04))),
-            (3, "variation", Value::Percentage(PercentageValue(0.0))),
+            (3, "variation", percentage(0.0)),
             (4, "center", Value::Vector2(Vector2Value(DVec2::ZERO))),
             // The render's whole extent: 16:9, 2 units tall.
             (
@@ -86,25 +78,14 @@ fn colored(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
             ),
         ] {
             system
-                .rule_input(
-                    &UiNodePath::of_ui_node(NodeId::new(0, rule)),
-                    &SlotId::new(slot)?,
-                )?
+                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
                 .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(particles)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(&mut graph, particles, particle_table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }

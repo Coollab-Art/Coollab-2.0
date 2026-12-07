@@ -7,20 +7,16 @@
 //! not read at all.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
 use compiler::CodeEnvironment;
 use compiler::hir_graph::*;
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleSources,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::plug_unwired_value_inputs_with_constants;
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Encoding, Form, SlotId};
 use std::sync::Arc;
@@ -39,7 +35,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             ParticleSources {
                 rules: vec![attractor, drag, color, size],
                 populations: vec![ParticlePopulation {
-                    id: UiNodePath::of_ui_node(NodeId::new(0, 5)),
+                    id: ui_node_path(5),
                     table: HirImagePixels::table()?,
                 }],
                 ..ParticleSources::default()
@@ -48,38 +44,24 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         )?;
         system.population()?.connect(grid)?;
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                &SlotId::new("shape")?,
-            )?
+            .rule_input(&ui_node_path(1), &SlotId::new("shape")?)?
             .connect(disk)?;
         for (rule, slot, value) in [
             (1, "strength", Value::Number(NumberValue(4.0))),
             (2, "amount", Value::Number(NumberValue(3.0))),
             (3, "color", Value::Color(ColorValue::WHITE)),
             (4, "size", Value::Number(NumberValue(0.04))),
-            (4, "variation", Value::Percentage(PercentageValue(0.0))),
+            (4, "variation", percentage(0.0)),
         ] {
             system
-                .rule_input(
-                    &UiNodePath::of_ui_node(NodeId::new(0, rule)),
-                    &SlotId::new(slot)?,
-                )?
+                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
                 .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(particles)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(&mut graph, particles, particle_table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }

@@ -1,4 +1,4 @@
-use super::checked::{Checked, run_checked_variant};
+use super::checked::run_checked_source;
 use super::outcome::outcome_of_error;
 use super::outcome::{TestOutcome, TestResult};
 use super::variant::run_single_variant;
@@ -145,32 +145,16 @@ fn run_single_source(
     }
 
     if let Some(check) = test.check {
-        let names = output_names(root.node.as_ref());
-        let (executable, signature) = match compile(&machine.tasks, root.node, &label) {
-            Ok(compiled) => compiled,
-            Err(message) => return ended_early(outcome_of_error(&message)),
-        };
-        let checked = Checked {
+        return run_checked_source(
+            machine,
             test,
             check,
-            executable: &executable,
-            signature: &signature,
-            names: &names,
-            authored: &root.authored,
-            source: source_name.as_deref(),
-        };
-        return (0..test.variants.len())
-            .map(|variant_index| {
-                run_checked_variant(
-                    &mut machine.runtime,
-                    &checked,
-                    variant_index,
-                    config,
-                    progress_bar,
-                    tmp_files_created,
-                )
-            })
-            .collect();
+            root,
+            source_name.as_deref(),
+            config,
+            progress_bar,
+            tmp_files_created,
+        );
     }
 
     let compiled = match compile_source(&machine.tasks, test, root.node, &label) {
@@ -240,7 +224,7 @@ pub(crate) fn compile_source(
 ) -> Result<CompiledSource> {
     let (output, table_header) = test_output(hir_node.as_ref())?;
     verify_variants_suit_the_output(test, output)?;
-    let (executable, signature) = compile(tasks, hir_node, label)?;
+    let (executable, signature) = compile_with_signature(tasks, hir_node, label)?;
     Ok(CompiledSource {
         executable,
         output,
@@ -249,8 +233,9 @@ pub(crate) fn compile_source(
     })
 }
 
-/// Compiles a root, and what it takes.
-pub(super) fn compile(
+/// The root's executable, and the signature of the arguments it takes, the
+/// roles it reads included.
+pub(super) fn compile_with_signature(
     tasks: &Tasks,
     hir_node: Box<dyn ErasedHirNode>,
     label: &str,
@@ -263,14 +248,6 @@ pub(super) fn compile(
     Ok((Arc::new(executable), signature))
 }
 
-/// The name of each value the root gives, in the order a render gives them: a
-/// Table's columns by their members' ids, any other output by its own name.
-pub(super) fn output_names(node: &dyn ErasedHirNode) -> Vec<String> {
-    (node.output_pin_specs().iter())
-        .flat_map(|spec| table_header(spec).unwrap_or_else(|| vec![spec.name.clone()]))
-        .collect()
-}
-
 /// What a test's graph produces, from the data type of its root node's output
 /// pin as `compile_root` renders it, and the CSV header of a Table. Read before expanding, so nothing is
 /// compiled to find out.
@@ -280,13 +257,7 @@ fn test_output(node: &dyn ErasedHirNode) -> Result<(TestOutput, Vec<String>)> {
         .map(rendered_output_type)
         .collect::<Result<Vec<_>>>()?;
     match (data_types.as_slice(), specs.as_slice()) {
-        ([image], _)
-            if PinType::from(image.clone())
-                .connection_into(&DataType::ANY_IMAGE.into())
-                .is_some() =>
-        {
-            Ok((TestOutput::Image, Vec::new()))
-        }
+        ([image], _) if is_image(image) => Ok((TestOutput::Image, Vec::new())),
         // An Event is snapshotted as the word it reads as (`text_of`).
         ([DataType::TEXT | DataType::EVENT], _) => Ok((TestOutput::Text, Vec::new())),
         (_, [spec]) if let Some(header) = table_header(spec) => Ok((TestOutput::Table, header)),
@@ -299,9 +270,17 @@ fn test_output(node: &dyn ErasedHirNode) -> Result<(TestOutput, Vec<String>)> {
     }
 }
 
+/// Whether an output of `data_type` is an image, which a root renders at
+/// its render size.
+pub(super) fn is_image(data_type: &DataType) -> bool {
+    PinType::from(data_type.clone())
+        .connection_into(&DataType::ANY_IMAGE.into())
+        .is_some()
+}
+
 /// The CSV header of `output` when it is a Table, its members' ids, or a
 /// column, its name; `None` otherwise.
-fn table_header(output: &OutputPinSpec) -> Option<Vec<String>> {
+pub(super) fn table_header(output: &OutputPinSpec) -> Option<Vec<String>> {
     let slot_type = output.pin_type.as_data_slot()?;
     if let Some(table) = slot_type.as_table() {
         return Some(

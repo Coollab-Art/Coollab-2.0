@@ -6,8 +6,7 @@
 //! white field, both filters giving the same one.
 
 use crate::Result;
-use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{draw, percentage, rule_instance, ui_node_path};
 use compiler::gpu_helpers::{
     HirFullscreenPass, HirInitialColorAttachment, ImageFilter, TextureReads,
 };
@@ -16,12 +15,10 @@ use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleSources,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{SlotId, Stored};
 use std::sync::Arc;
@@ -69,7 +66,7 @@ fn pushed(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
             ParticleSources {
                 rules: vec![push, color, size],
                 populations: vec![ParticlePopulation {
-                    id: UiNodePath::of_ui_node(NodeId::new(0, 4)),
+                    id: ui_node_path(4),
                     table: HirImagePixels::table()?,
                 }],
                 ..ParticleSources::default()
@@ -79,21 +76,15 @@ fn pushed(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
         system.image_filter = image_filter;
         system.population()?.connect(field)?;
         system
-            .rule_input(
-                &UiNodePath::of_ui_node(NodeId::new(0, 1)),
-                &SlotId::new("image")?,
-            )?
+            .rule_input(&ui_node_path(1), &SlotId::new("image")?)?
             .connect(image)?;
         for (rule, slot, value) in [
             (2, "color", Value::Color(ColorValue::WHITE)),
             (3, "size", Value::Number(NumberValue(0.001))),
-            (3, "variation", Value::Percentage(PercentageValue(0.0))),
+            (3, "variation", percentage(0.0)),
         ] {
             system
-                .rule_input(
-                    &UiNodePath::of_ui_node(NodeId::new(0, rule)),
-                    &SlotId::new(slot)?,
-                )?
+                .rule_input(&ui_node_path(rule), &SlotId::new(slot)?)?
                 .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
         plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
@@ -101,15 +92,7 @@ fn pushed(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
-    let sprites = {
-        let mut sprites = HirParticleSprites::new(particle_table)?;
-        sprites.particles.connect(particles)?;
-        sprites
-            .sprite
-            .connect(add_shape_drawing(&mut graph, ParticleShape::Disk)?)?;
-        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
-        graph.add_node(sprites)
-    };
+    let sprites = draw(&mut graph, particles, particle_table, ParticleShape::Disk)?;
     graph.set_output(sprites);
     Ok(Box::new(graph))
 }
