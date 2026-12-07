@@ -143,8 +143,9 @@ pub fn table_at<'a>(document: &'a Document, at: &TableAt) -> Result<&'a Authored
             "node {node} holds no table for its input '{slot}', which its placement creates"
         ));
     }
-    Err(user_error!("node {node} has no input '{slot}' taking a table of its own")
-        .fix("pick an input taking keys, as a Keyframes' `keys`: its scene may have changed"))
+    let takes_none = user_error!("node {node} has no input '{slot}' taking a table of its own")
+        .fix("pick an input taking keys, as a Keyframes' `keys`: its scene may have changed");
+    Err(takes_none)
 }
 
 /// The column of the table at `at` whose member is `column`.

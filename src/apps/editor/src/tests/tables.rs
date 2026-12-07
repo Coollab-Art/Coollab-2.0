@@ -3,8 +3,8 @@
 //! recompile, an edit to a column changes the table's schema, and a CSV is
 //! only imported or exported.
 
-use super::project::{files_under, folder};
 use super::library_copies::render;
+use super::project::{files_under, folder};
 use super::{redo, reload_entry, undo};
 use crate::command::commands::graph::{AddNode, Connect, SetPinValue};
 use crate::command::commands::{canvas, preview, project, table};
@@ -902,9 +902,8 @@ fn a_placed_ui_node_holds_its_declared_keys() {
     let mut editor = TestEditor::new();
     let node = super::place(&mut editor, "Bricks/Keyed.clbbrick", Pos2::ZERO);
     let keys = keys_of(node);
-    let rows = |editor: &TestEditor| {
-        (editor.document().authored_table(&keys)).map(|held| held.rows.len())
-    };
+    let rows =
+        |editor: &TestEditor| (editor.document().authored_table(&keys)).map(|held| held.rows.len());
     assert_eq!(rows(&editor), Some(2), "the two keys it declares");
 
     undo(&mut editor);

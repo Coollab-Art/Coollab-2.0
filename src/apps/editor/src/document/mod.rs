@@ -337,7 +337,9 @@ impl Document {
                     Some(rows) => AuthoredTable::of_declared(&named, rows),
                     None => AuthoredTable::of_declared(&named, &TableRows::default()),
                 }
-                .with_context(|| format!("creating the table of the input '{slot}' of node {node}"))?;
+                .with_context(|| {
+                    format!("creating the table of the input '{slot}' of node {node}")
+                })?;
                 edits.push(Edit::AddNodeTable { node, slot, table });
             }
         }
