@@ -40,6 +40,7 @@ The node graph is our own `egui-noodle` (`src/packages/egui-noodle`, with its ow
 ## The preview
 
 - **The preview shows the output of the scene on the canvas, never what is selected** (`NodeGraphState::previewed_ui_node`): its Output UiNode picked in the Preview tab, else the first in the scene's interface order (`NodeGraphState::previewed_output`, ordered as `coollab_formats::sort_in_interface_order` orders the interface). "Preview this node" (`preview.show_node`) inspects another UiNode until "Preview the output" (`preview.show_output`). A scene with no Output UiNode, or nothing wired into it, compiles nothing and shows a hint: never a UiNode of the editor's choosing, never an error. The selection is the Inspector's and the Table tab's.
+- **The preview and an export show the same image**: the preview draws the image converted to straight alpha, through the same encoding conversion as the PNG export. A premultiplied image may hold light beyond its alpha (`rgb > a`, a glow), which composites as it should inside a graph; straight alpha cannot hold it, so converting to it raises the alpha just enough to keep that light, never dims it.
 
 ## Wires
 

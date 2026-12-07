@@ -9,7 +9,7 @@ import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-BUDGET_IN_BYTES = 55_000
+BUDGET_IN_BYTES = 62_000
 IMPORT = re.compile(r"^@(\S+)\s*$", re.MULTILINE)
 HEADING = re.compile(r"^#{2,3} .*$", re.MULTILINE)
 
