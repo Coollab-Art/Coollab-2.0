@@ -94,6 +94,22 @@ impl DefaultFunction {
         });
         Box::new(std::iter::once(&self.entry).chain(nested))
     }
+
+    /// The function it sets its entry's input `id` to, if any.
+    pub fn function_set_on(&self, id: &SlotId) -> Option<&DefaultFunction> {
+        match self.inputs.get(id)? {
+            DefaultInput::Function(function) => Some(function),
+            DefaultInput::Value(_) => None,
+        }
+    }
+
+    /// The values it sets on its entry's inputs, as written, by input.
+    pub fn values(&self) -> impl Iterator<Item = (&SlotId, &serde_json::Value)> {
+        (self.inputs.iter()).filter_map(|(id, input)| match input {
+            DefaultInput::Value(value) => Some((id, value)),
+            DefaultInput::Function(_) => None,
+        })
+    }
 }
 
 /// An output as its author declares it.

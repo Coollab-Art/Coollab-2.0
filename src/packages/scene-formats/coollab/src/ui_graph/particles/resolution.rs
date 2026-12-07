@@ -387,7 +387,6 @@ fn init() -> f32 { return 3.4028235e38; }
             rules: &rules(),
             packs,
             settings: disks(),
-            drawn_by_default: &std::collections::BTreeMap::new(),
         };
         resolve_particle_conflicts(parts, &winners)
     }
@@ -399,7 +398,6 @@ fn init() -> f32 { return 3.4028235e38; }
             rules: &rules(),
             packs: &ParticleScenes::new(),
             settings: disks(),
-            drawn_by_default: &std::collections::BTreeMap::new(),
         })
         .hints()
     }

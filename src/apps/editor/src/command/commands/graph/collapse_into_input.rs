@@ -4,11 +4,11 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Document, Edit, NodeId, input_id};
-use coollab_formats::ui_graph::Owner;
+use coollab_formats::ui_graph::{OwnedAs, Owner};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, user_error};
 
 /// Show a node wired only into one input taking a function inside that input, as a scene picked
 /// for it is: hidden from the canvas, its inputs set in the inspector of the node it feeds.
@@ -64,31 +64,26 @@ fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
         .node(id)
         .with_internal_context(|| format!("node {id} is gone"))?;
     if node.payload.owner().is_some() {
-        return Err(utils::user_error!(
-            "it is already shown inside the input it feeds"
-        ));
+        return Err(user_error!("it is already shown inside the input it feeds")
+            .fix("edit it in the inspector of the node it feeds"));
     }
     if node.payload.kind().as_placed_scene().is_none() {
-        return Err(utils::user_error!(
-            "only a node placing a scene can be shown inside an input"
-        ));
+        return Err(
+            user_error!("only a node placing a scene can be shown inside an input")
+                .fix("wire a node placing a scene into the input instead"),
+        );
     }
     let wires = document.wires_of(id);
     // What a hidden UiNode's inputs are wired from would be hidden with it.
     if wires.iter().any(|wire| wire.to.node == id) {
-        return Err(
-            utils::user_error!("something is wired into it").fix("remove the wires into it first")
-        );
+        return Err(user_error!("something is wired into it").fix("remove the wires into it first"));
     }
     let [wire] = wires[..] else {
-        return Err(utils::user_error!("it is not wired into exactly one input")
+        return Err(user_error!("it is not wired into exactly one input")
             .fix("keep a single wire out of it, into an input taking a function"));
     };
     let owner = (document.node(wire.to.node))
         .with_internal_context(|| format!("node {id} is wired into a node gone"))?;
-    if document.owned_descendants(id).contains(&wire.to.node) {
-        return Err(utils::internal_error!("node {id} owns the node it feeds"));
-    }
     let owner = &owner.payload;
     let is_this_input = |slot: &SlotId| input_id(slot.as_str()) == wire.to.input;
     let function_input =
@@ -98,13 +93,13 @@ fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
     let input = match (function_input, placing) {
         (Some((slot, _)), _) | (None, Some(slot)) => slot.contract.id.clone(),
         (None, None) => {
-            return Err(utils::user_error!(
-                "the input it is wired into takes no function"
-            ));
+            return Err(user_error!("the input it is wired into takes no function")
+                .fix("wire it into an input taking a function, then collapse it"));
         }
     };
-    Ok(Owner {
+    Ok(Owner::Input {
         node: wire.to.node,
         input,
+        kind: OwnedAs::Picked,
     })
 }

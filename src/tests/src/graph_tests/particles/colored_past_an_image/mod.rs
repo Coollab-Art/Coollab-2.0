@@ -8,7 +8,7 @@
 //! clamping where the hand filter mirrors would show the pattern's edge stretched instead.
 
 use crate::Result;
-use crate::graph_tests::particles::add_shape_drawing;
+use crate::graph_tests::add_shape_drawing;
 use crate::graph_tests::particles::rule_instance;
 use compiler::gpu_helpers::ImageFilter;
 use compiler::hir_graph::*;

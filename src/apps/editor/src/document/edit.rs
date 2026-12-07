@@ -602,6 +602,13 @@ impl Edit {
                 values_set_by_owner,
             } => {
                 let scene = scene_of(id, "setting the owner of")?;
+                if let Some(owner) = owner.as_ref().and_then(Owner::node)
+                    && document.makes_a_cycle_of_owners(id, owner)
+                {
+                    return Err(internal_error!(
+                        "node {owner} would own node {id}, which owns it in turn"
+                    ));
+                }
                 store::set_owner(loro, scene, id, owner.as_ref(), &values_set_by_owner)?;
             }
             Edit::SetSplit { id, pin, split } => {

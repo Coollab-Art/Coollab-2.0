@@ -240,7 +240,10 @@ impl EditorState {
                 self.document.apply_unrecorded(edits)
             })
             // A Table input it gained.
-            .and_then(|()| self.document.hold_node_tables_unrecorded());
+            .and_then(|()| {
+                (self.document)
+                    .converge_owned_nodes_and_tables_unrecorded(Some(&self.scene_library))
+            });
         if let Err(error) = applied {
             self.failed_automatic_updates.extend(tried);
             self.errors.report(

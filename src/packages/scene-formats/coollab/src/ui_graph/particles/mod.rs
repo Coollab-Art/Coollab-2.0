@@ -5,7 +5,7 @@
 //! pack's too - fed the system's particle Table - or a filtered renderer, its
 //! Table of the particles passing its filter - their renderer input left
 //! unwired and filled implicitly, their images added; or with no renderer
-//! placed, the sprite renderer at its defaults, which no UiNode places.
+//! placed, the renderer the scene owns (`Owner::Scene`), placed by its document.
 
 mod interface;
 mod lowering;
@@ -31,9 +31,8 @@ pub(crate) use system_ui_nodes::ParticleSystemUiNodes;
 use crate::UiNodeKind;
 use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 use crate::ui_graph::UiGraph;
-use scene_format::{SceneId, Scenes};
-use slots::{LibraryEntryId, SlotId};
-use std::collections::BTreeMap;
+use scene_format::Scenes;
+use slots::SlotId;
 
 /// The id of every particle scene's input of its minimum rate.
 // TODO(Particles) its value overridden in the particle scene's own preview, and mapped to MIDI
@@ -68,10 +67,6 @@ pub struct ParticleSceneParts<'a> {
     /// A pack's shape is its host's: its rules read it through their `particle_shape`
     /// parameters, and its Sprites draw it by default.
     pub settings: ParticleSceneSettings,
-    /// The scene each library entry the default functions of its implicit renderer name resolves
-    /// to - what draws its particles while no renderer is placed: its holder's copies of them
-    /// (`309-Default Functions.md`).
-    pub drawn_by_default: &'a BTreeMap<LibraryEntryId, SceneId>,
 }
 
 impl<'a> ParticleSceneParts<'a> {

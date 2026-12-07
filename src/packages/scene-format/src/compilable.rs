@@ -37,7 +37,7 @@ pub struct Scene {
     /// The scene each library entry its default functions name - those of its function inputs
     /// and the functions nested in them (`slots::DefaultFunction::entries`) - resolves to: what
     /// its holder resolved them to.
-    default_functions: BTreeMap<LibraryEntryId, SceneId>,
+    resolved_entries: BTreeMap<LibraryEntryId, SceneId>,
 }
 
 /// The compiles of a scene.
@@ -119,7 +119,7 @@ impl Scene {
             interface_warnings: warnings,
             hashes,
             callees,
-            default_functions: BTreeMap::new(),
+            resolved_entries: BTreeMap::new(),
         }
     }
 
@@ -215,17 +215,17 @@ impl Scene {
                 by_bound_slots: Arc::default(),
                 new_callee: Arc::new(new_callee),
             },
-            default_functions: BTreeMap::new(),
+            resolved_entries: BTreeMap::new(),
         }
     }
 
     /// It, each library entry its default functions name resolving to the scene
-    /// `default_functions` gives it: what its holder resolved them to.
-    pub fn resolving_defaults_to(
+    /// `resolved_entries` gives it: what its holder resolved them to.
+    pub fn with_resolved_entries(
         mut self,
-        default_functions: BTreeMap<LibraryEntryId, SceneId>,
+        resolved_entries: BTreeMap<LibraryEntryId, SceneId>,
     ) -> Self {
-        self.default_functions = default_functions;
+        self.resolved_entries = resolved_entries;
         self
     }
 
@@ -239,12 +239,12 @@ impl Scene {
     /// The scene `entry`, which one of its default functions names, resolves to; `None` when its
     /// holder resolved none.
     pub fn resolved_entry(&self, entry: &LibraryEntryId) -> Option<SceneId> {
-        self.default_functions.get(entry).copied()
+        self.resolved_entries.get(entry).copied()
     }
 
     /// The scene each library entry its default functions name resolves to.
-    pub fn default_functions(&self) -> &BTreeMap<LibraryEntryId, SceneId> {
-        &self.default_functions
+    pub fn resolved_entries(&self) -> &BTreeMap<LibraryEntryId, SceneId> {
+        &self.resolved_entries
     }
 
     pub fn id(&self) -> SceneId {

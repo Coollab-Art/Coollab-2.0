@@ -398,11 +398,9 @@ fn a_rule_file_dropped_on_a_particle_scene_places_a_rule() {
     let particles = add_particle_scene(&mut editor);
     drop_spray_file(&mut editor, particles);
     let document = editor.document();
-    let (rule, node) = document
-        .scene_graph(particles)
-        .unwrap()
-        .nodes()
-        .next()
+    // Beside the renderer the scene places while it places none, hidden.
+    let (rule, node) = (document.scene_graph(particles).unwrap().nodes())
+        .find(|(_, node)| node.payload.owner().is_none())
         .unwrap();
     assert!(matches!(node.payload.kind(), UiNodeKind::Rule(_)));
     assert_eq!(input_names(&editor, rule), ["speed", "drive_velocity"]);
@@ -733,9 +731,9 @@ fn an_exported_particle_scene_is_imported_as_one() {
     let (imported, _, _) = (document.authored_scenes())
         .find(|(_, scene, _)| scene.authored_kind() == Some(AuthoredSceneKind::Particles))
         .unwrap();
-    let held = document
-        .nodes()
-        .find(|(id, _)| document.scene_of(*id) == Some(imported));
+    let held = (document.nodes()).find(|(id, node)| {
+        document.scene_of(*id) == Some(imported) && node.payload.owner().is_none()
+    });
     assert!(matches!(
         held.map(|(_, node)| node.payload.kind()),
         Some(UiNodeKind::Rule(_))

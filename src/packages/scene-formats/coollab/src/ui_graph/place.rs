@@ -2,7 +2,7 @@ use super::wiring::{
     NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
 };
 use super::{
-    InputsFrom, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at, owned_by,
+    InputsFrom, Owner, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at, owned_by,
     renderer_table_input,
 };
 use crate::default_function::places_a_function;
@@ -13,7 +13,6 @@ use crate::{
     VALUE_INPUT, own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
-use compiler::ir::UpdateRate;
 use compiler::ir::{HirAsImage, HirConstant, HirForEachRow, ValueFunctionType};
 use compiler::particles::{carried_shape, shape_member_contract};
 use compiler::pin::{
@@ -23,11 +22,10 @@ use compiler::pin::{
 use compiler::{BoundFunction, BoundSlots, OutputsAs, convert_implicitly};
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
-use scene_format::{Scene, SceneId, Scenes};
+use scene_format::{Scene, Scenes};
 use slots::{
-    AcceptedEncodings, BoundTypes, DefaultFunction, DefaultInput, Dimension, FunctionSignature,
-    InputKind, InputSlotContract, Interface, LibraryEntryId, OutputSlotContract, Passability,
-    PassedAsFunction, Placement, Role, SlotId, SlotPath,
+    AcceptedEncodings, BoundTypes, Dimension, Form, FunctionSignature, InputKind, Interface,
+    Passability, PassedAsFunction, Placement, Role, SlotId, SlotPath,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -366,19 +364,36 @@ impl<'a> SceneLowering<'a> {
         let scene = self.scenes.get(placed_scene.scene)?;
         let interface = scene.interface().ready_or_error()?;
         let owned = owned_by(self.ui_graph, ui_node.id);
-        let is_owned = |from: UiNodeIndex| owned.iter().any(|(index, _)| *index == from);
-        // The user's wires, which alone decide whether it is passed as a function: its role
-        // inputs' defaults are only for what reads its value, which a wire passing the Brick as
-        // a function does not.
-        let user_wired =
-            self.wires_into_from(graph, index, Some(interface), |from| !is_owned(from))?;
-        let particles = drawn_particles(interface, &user_wired, implicit.as_ref())
-            .or_else(|| inherited.and_then(|inherited| inherited.particles.clone()));
-        let mut warnings = self.place_owned(graph, &owned, &Inherited { particles })?;
-        let mut wired = user_wired.clone();
-        wired.extend(self.wires_into_from(graph, index, Some(interface), is_owned)?);
+        let ui_graph = self.ui_graph;
+        let owned_as = |from: UiNodeIndex| {
+            let is_owned = owned.iter().any(|(index, _)| *index == from);
+            (node_at(ui_graph, from).ok())
+                .and_then(|node| node.owner.as_ref())
+                .filter(|_| is_owned)
+                .map(Owner::is_picked)
+        };
+        // The wires of UiNodes it does not own, which it places after: a renderer's Table of
+        // particles is one, which what it owns reads the shape of.
+        let mut wired = self.wires_into_from(graph, index, Some(interface), |from| {
+            owned_as(from).is_none()
+        })?;
         let particles = drawn_particles(interface, &wired, implicit.as_ref())
             .or_else(|| inherited.and_then(|inherited| inherited.particles.clone()));
+        let inherited_by_owned = Inherited {
+            particles: particles.clone(),
+        };
+        let mut warnings = self.place_owned(graph, &owned, &inherited_by_owned)?;
+        // The user's wires, picks included, alone decide whether it is passed as a function: its
+        // role inputs' defaults are only for what reads its value, which a wire passing the Brick
+        // as a function does not.
+        let is_picked = |from| owned_as(from) == Some(true);
+        wired.extend(self.wires_into_from(graph, index, Some(interface), is_picked)?);
+        let wired_type = |input: &SlotId| wired_slot_type(&wired, input);
+        let dimension = (interface.bound_dimension(None, wired_type)?).unwrap_or_default();
+        let passed_as_function =
+            interface.passed_as_function(&ui_node.instance_label, dimension, wired_type);
+        let is_a_default = |from| owned_as(from) == Some(false);
+        wired.extend(self.wires_into_from(graph, index, Some(interface), is_a_default)?);
         if let Some(particles) = &particles {
             let unset = |id: &SlotId| {
                 !ui_node.values_set_by_owner.contains_key(id)
@@ -387,12 +402,8 @@ impl<'a> SceneLowering<'a> {
             let shapes = particle_shapes(graph, interface, particles, unset)?;
             wired.extend(shapes);
         }
-        let wired_type = |input: &SlotId| wired_slot_type(&user_wired, input);
-        let dimension = (interface.bound_dimension(None, wired_type)?).unwrap_or_default();
-        let passed_as_function =
-            interface.passed_as_function(&ui_node.instance_label, dimension, wired_type);
         // A renderer draws its particle scene's particles while nothing is wired into it - here,
-        // in a graph, it draws nothing, nor has the defaults its particle scene gives it.
+        // in a graph, it draws nothing.
         let draws_nothing = self.kind == AuthoredSceneKind::Graph
             && renderer_table_input(interface)
                 .is_some_and(|table| !is_wired(self.ui_graph, index, &table.contract.id));
@@ -513,229 +524,6 @@ impl<'a> SceneLowering<'a> {
         }
         Ok(warnings)
     }
-
-    /// What each input of a scene of `interface` placing a function while nothing is wired into
-    /// it ([`places_a_function`]) and `wired` wires nothing into is fed, as a wire into it: its
-    /// default function ([`slots::InputSlot::default_function`]), nested defaults included, each
-    /// entry the scene `resolver` resolves it to - what its holder resolved it to
-    /// ([`Scene::resolved_entry`]) -, placed in `graph`. A user error where none stands in for
-    /// its type. `particles` is the Table a renderer placing them draws, whose shape an input of
-    /// theirs playing `particle_shape` reads (`Role::ParticleShape`). What places the defaults
-    /// no UiNode owns: the implicit renderer's.
-    pub(super) fn wired_default_functions(
-        &self,
-        graph: &mut HirGraph,
-        (interface, resolver): (&Interface, Resolver),
-        wired: &BTreeMap<SlotPath, Wire>,
-        particles: Option<&OutputPin<TypedAtConstruction>>,
-    ) -> Result<Vec<(SlotPath, Wire)>> {
-        let mut placing = DefaultPlacing {
-            particles,
-            placing: Vec::new(),
-        };
-        let nested = NestedDefaults::none(resolver);
-        let scene = (interface, resolver);
-        self.placed_defaults(graph, scene, wired, &nested, &mut placing)
-    }
-
-    /// [`Self::wired_default_functions`] of a scene of `interface`, those `nested` sets placed in
-    /// place of its own defaults.
-    fn placed_defaults(
-        &self,
-        graph: &mut HirGraph,
-        (interface, resolver): (&Interface, Resolver),
-        wired: &BTreeMap<SlotPath, Wire>,
-        nested: &NestedDefaults,
-        placing: &mut DefaultPlacing,
-    ) -> Result<Vec<(SlotPath, Wire)>> {
-        let mut defaults = Vec::new();
-        for slot in (interface.inputs.iter()).filter(|slot| places_a_function(slot)) {
-            let id = &slot.contract.id;
-            let path = SlotPath::of_slot(id.clone());
-            if wired.keys().any(|wired| wired.is_at_or_within(&path)) {
-                continue;
-            }
-            let (declared, resolver) = match nested.set_function(id) {
-                Some(set) => (set, nested.resolver),
-                None => match &slot.default_function {
-                    Some(declared) => (declared, resolver),
-                    // An image of colours reads transparent, as one stored does
-                    // (`plug_unwired`).
-                    None if (slot.contract.leaf())
-                        .is_some_and(|leaf| leaf.slot_type.is_color_image()) =>
-                    {
-                        continue;
-                    }
-                    None => {
-                        return Err(user_error!(
-                            "nothing is wired into '{}', a {} no function stands in for",
-                            slot.label(Dimension::Two),
-                            slot.contract.slot_type()
-                        )
-                        .fix("wire a function into it"));
-                    }
-                },
-            };
-            let default = resolver(&declared.entry).ok_or_else(|| {
-                user_error!(
-                    "the project holds no copy of '{}', its default function",
-                    declared.entry
-                )
-                .fix("wire a function into it, or place it from the library again")
-            });
-            let (producer, contract) = default
-                .and_then(|default| {
-                    self.placed_default_function(
-                        graph,
-                        default,
-                        &slot.contract,
-                        &NestedDefaults::of(declared, resolver),
-                        placing,
-                    )
-                })
-                .with_context(|| format!("placing the default of the input '{id}'"))?;
-            defaults.push((path, Wire::of_default(producer, contract)));
-        }
-        Ok(defaults)
-    }
-
-    /// The scene `id` placed in `graph` as a default function of the input `reader`, its inputs
-    /// at what `set` sets them to - a value, or a function nested in it -, else at their
-    /// defaults, an input playing `particle_shape` reading the shape of the particles drawn: its
-    /// output - or the function of its role inputs, where `reader` takes that function, as a wire
-    /// passes it (a Keyframes into a function of the age) - and what its scene declares of it.
-    fn placed_default_function(
-        &self,
-        graph: &mut HirGraph,
-        id: SceneId,
-        reader: &InputSlotContract,
-        set: &NestedDefaults,
-        placing: &mut DefaultPlacing,
-    ) -> Result<(OutputPin<TypedAtConstruction>, Option<OutputSlotContract>)> {
-        let scene = self.scenes.get(id)?;
-        let interface = scene.interface().ready_or_error()?;
-        if let Some(unknown) =
-            (set.inputs.keys()).find(|input| interface.input(input.as_str()).is_none())
-        {
-            return Err(user_error!(
-                "the default function '{}' has no input '{unknown}' to set",
-                scene.name()
-            )
-            .fix("set one of its inputs, or none"));
-        }
-        if placing.placing.contains(&id) {
-            let names: Vec<&str> = (placing.placing.iter())
-                .filter_map(|outer| Some(self.scenes.get(*outer).ok()?.name()))
-                .collect();
-            return Err(user_error!(
-                "the default function '{}' places itself, through {}",
-                scene.name(),
-                names.join(", then ")
-            )
-            .fix(format!(
-                "declare another default in '{}', or none",
-                scene.name()
-            )));
-        }
-        placing.placing.push(id);
-        let mut wired: BTreeMap<SlotPath, Wire> = placing.particle_shapes(graph, interface, set)?;
-        let own = |entry: &LibraryEntryId| scene.resolved_entry(entry);
-        let defaults = self.placed_defaults(graph, (interface, &own), &wired, set, placing);
-        placing.placing.pop();
-        wired.extend(defaults?);
-        let bound = BoundSlots::of_types(placement_of(interface, &wired, None)?.bound_types);
-        let contract = (interface.outputs.first()).map(|output| output.contract.clone());
-        let wired_type = |input: &SlotId| wired_slot_type(&wired, input);
-        let dimension = (interface.bound_dimension(None, wired_type)?).unwrap_or_default();
-        let passed = interface.passed_as_function(scene.name(), dimension, wired_type);
-        let values = set.values();
-        let wiring = NodeWires::of_default_function(interface, &wired, &values);
-        if let Some(passed) = passed
-            && matches!(passed.function_read_by(reader), Ok(Some(_)))
-            && let Passability::Passable(function_type) = &passed.passability
-        {
-            let mut function =
-                scene.place_as_function_of_role_inputs(scene.name(), &bound, function_type)?;
-            connect_and_plug(graph, &mut function, &wiring)?;
-            return Ok((graph.add_node(function).output_pin()?, contract));
-        }
-        let (mut call, _) = scene.place(scene.name(), &bound, UpdateRate::EveryFrame)?;
-        connect_and_plug(graph, &mut call, &wiring)?;
-        Ok((graph.add_node(call).output_pin()?, contract))
-    }
-}
-
-/// What a default function sets of its entry's inputs ([`slots::DefaultFunction::inputs`]), and
-/// the scene resolving the entries the functions nested in it name: the one declaring it.
-pub(super) struct NestedDefaults<'a> {
-    inputs: &'a BTreeMap<SlotId, DefaultInput>,
-    resolver: Resolver<'a>,
-}
-
-/// The scene a library entry a default function names resolves to, as its holder resolved it.
-pub(super) type Resolver<'a> = &'a dyn Fn(&LibraryEntryId) -> Option<SceneId>;
-
-impl<'a> NestedDefaults<'a> {
-    /// Nothing set, for a scene placed as its own defaults say.
-    fn none(resolver: Resolver<'a>) -> Self {
-        static NONE: BTreeMap<SlotId, DefaultInput> = BTreeMap::new();
-        Self {
-            inputs: &NONE,
-            resolver,
-        }
-    }
-
-    /// What `declared`, which `resolver` declares, sets.
-    fn of(declared: &'a DefaultFunction, resolver: Resolver<'a>) -> Self {
-        Self {
-            inputs: &declared.inputs,
-            resolver,
-        }
-    }
-
-    /// The function it sets its input `id` to, if any.
-    fn set_function(&self, id: &SlotId) -> Option<&'a DefaultFunction> {
-        match self.inputs.get(id)? {
-            DefaultInput::Function(function) => Some(function),
-            DefaultInput::Value(_) => None,
-        }
-    }
-
-    /// The values it sets, by input.
-    fn values(&self) -> BTreeMap<SlotId, serde_json::Value> {
-        (self.inputs.iter())
-            .filter_map(|(id, input)| match input {
-                DefaultInput::Value(value) => Some((id.clone(), value.clone())),
-                DefaultInput::Function(_) => None,
-            })
-            .collect()
-    }
-}
-
-/// Where a tree of default functions is being placed: the Table of particles the renderer placing
-/// it draws, if any, and the defaults being placed, the outermost first, to refuse one placing
-/// itself.
-pub(super) struct DefaultPlacing<'a> {
-    particles: Option<&'a OutputPin<TypedAtConstruction>>,
-    placing: Vec<SceneId>,
-}
-
-impl DefaultPlacing<'_> {
-    /// [`particle_shapes`] of `interface`, into each input `set` sets no value on: none while no
-    /// Table of particles is drawn, the input keeping its own default, a Disk.
-    fn particle_shapes(
-        &self,
-        graph: &mut HirGraph,
-        interface: &Interface,
-        set: &NestedDefaults,
-    ) -> Result<BTreeMap<SlotPath, Wire>> {
-        let Some(particles) = self.particles else {
-            return Ok(BTreeMap::new());
-        };
-        particle_shapes(graph, interface, particles, |id| {
-            !set.inputs.contains_key(id)
-        })
-    }
 }
 
 /// What a UiNode's role inputs inherit from the UiNode owning it ([`UiNode::owner`]), as a
@@ -754,19 +542,22 @@ fn particle_shapes(
     particles: &OutputPin<TypedAtConstruction>,
     unset: impl Fn(&SlotId) -> bool,
 ) -> Result<BTreeMap<SlotPath, Wire>> {
-    let mut wired = BTreeMap::new();
-    for input in &interface.inputs {
-        let id = &input.contract.id;
-        if input.contract.role != Some(Role::ParticleShape) || !unset(id) {
-            continue;
-        }
-        let Some(shape) = carried_shape(graph, particles) else {
-            continue;
-        };
-        let wire = Wire::of_default(shape?, Some(shape_member_contract()?));
-        wired.insert(SlotPath::of_slot(id.clone()), wire);
+    let reading: Vec<&SlotId> = (interface.inputs.iter())
+        .filter(|input| {
+            input.contract.role == Some(Role::ParticleShape) && unset(&input.contract.id)
+        })
+        .map(|input| &input.contract.id)
+        .collect();
+    if reading.is_empty() {
+        return Ok(BTreeMap::new());
     }
-    Ok(wired)
+    let Some(shape) = carried_shape(graph, particles) else {
+        return Ok(BTreeMap::new());
+    };
+    let wire = Wire::of_default(shape?, Some(shape_member_contract()?));
+    Ok((reading.into_iter())
+        .map(|id| (SlotPath::of_slot(id.clone()), wire.clone()))
+        .collect())
 }
 
 /// A user error where an input of `interface`, `scene`'s, reading a function `wired` wires
@@ -794,7 +585,7 @@ pub(super) fn verify_functions_wired(
             )
             .fix("wire a function into it, or place it from the library again"));
         }
-        if leaf.slot_type.is_color_image() || leaf.slot_type.form() == &slots::Form::Value {
+        if leaf.slot_type.is_color_image() || leaf.slot_type.form() == &Form::Value {
             continue;
         }
         return Err(user_error!(
@@ -907,7 +698,8 @@ impl SceneLowering<'_> {
             return Err(user_error!(
                 "'{}' places no scene to call as a function",
                 ui_node.instance_label
-            ));
+            )
+            .fix("wire a node placing a scene into the input instead"));
         };
         if self.scenes.name(placed_scene.scene).is_none() {
             return Err(

@@ -5,17 +5,18 @@
 //! alpha, never grey. Frame 60, a second in, shows the young particles near the Spray's origin
 //! nearly opaque white, fading out higher up, those a second old half transparent.
 
-use super::add_sprite_defaults;
+use super::{SPRITES, particle_scene};
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::add_sprites;
 use crate::coollab_tests::as_the_document_holds;
 use crate::test_definition::Authored;
 use compiler::particles::{Dimension, ParticleShape};
 use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene,
-    ParticleSceneSettings, ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
+    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings,
+    ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
 use runtime::{AuthoredTables, NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
@@ -103,7 +104,7 @@ fn scenes(mut particles: UiGraph, tables: &mut AuthoredTables) -> Result<Scenes>
     let modules = shipped_modules();
     let mut rules = ParticleRules::new();
     let mut scenes = Scenes::new();
-    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
+    add_sprites(&mut scenes, SPRITES)?;
     for (id, name) in [
         (SPRAY, "Spray"),
         (LIFETIME, "Init Lifetime"),
@@ -117,24 +118,23 @@ fn scenes(mut particles: UiGraph, tables: &mut AuthoredTables) -> Result<Scenes>
             _ => BTreeMap::new(),
         };
         scenes.insert_keeping_compiles(
-            brick_scene(id.entry(), name, text, &modules).resolving_defaults_to(defaults),
+            brick_scene(id.entry(), name, text, &modules).with_resolved_entries(defaults),
         );
     }
     let keyframes = BrickText::read(&shipped("Bricks/Keyframes"))?;
     scenes.insert_keeping_compiles(brick_scene(KEYFRAMES, "Keyframes", keyframes, &modules));
     // As the document holds it: the rules' defaults placed into their inputs.
     as_the_document_holds(&mut particles, &scenes, tables)?;
-    let particles = ParticleScene::new(
+    let particles = particle_scene(
         particles,
         ParticleSceneSettings {
             dimension: Dimension::Two,
             shape: ParticleShape::Disk,
         },
-        scenes.clone(),
+        &scenes,
         rules,
         ParticleScenes::new(),
-    )
-    .drawing_by_default_with(drawn_by_default.clone());
+    )?;
     scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",

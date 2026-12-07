@@ -1,4 +1,3 @@
-use super::super::ensure_implicit_renderer;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -75,9 +74,6 @@ impl Command for Add {
         };
         for edit in edits {
             ctx.apply(edit)?;
-        }
-        if let NewScene::Particles { .. } = self.scene {
-            ensure_implicit_renderer(ctx)?;
         }
         ctx.node_graph.show_scene(id);
         Ok(CommandOutput::Json(serde_json::json!({ "scene": id })).into())

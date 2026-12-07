@@ -3,7 +3,7 @@ use super::role::{ParticleRole, draws_particles};
 use super::{ParticleSceneParts, include_renderers_id};
 use crate::graph_scene::wired_type;
 use crate::particle_scene::{ParticleScene, RuleReflection, reflected_in_scene_of};
-use crate::ui_graph::{UiGraph, UiNode, UiNodeIndex, at_node};
+use crate::ui_graph::{Owner, UiGraph, UiNode, UiNodeIndex, at_node};
 use crate::{RuleId, TableUse};
 use compiler::particles::{
     Conflict, DeclaredInstance, DeclaredSources, HirParticleSystem, ParticleFilter,
@@ -229,8 +229,9 @@ impl<'a> ParticleSystemUiNodes<'a> {
         let mut authored: Vec<(usize, ParticleFilter<NodeId>)> = Vec::new();
         let mut packs: Vec<(usize, usize, ParticleFilter<NodeId>)> = Vec::new();
         for (index, node) in parts.ui_graph.nodes.iter().enumerate() {
-            // Left out, kept with its wiring, whatever it is.
-            if !node.enabled {
+            // Left out, kept with its wiring, whatever it is. The renderer the scene owns draws
+            // only when no other does, which the lowering decides.
+            if !node.enabled || node.owner == Some(Owner::Scene) {
                 continue;
             }
             let index = UiNodeIndex(index);

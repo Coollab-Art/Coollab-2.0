@@ -9,8 +9,7 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
-use crate::coollab_tests::particles::{add_sprite_defaults, sprites};
-use crate::coollab_tests::{ui_node, wire};
+use crate::coollab_tests::{add_sprites, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use compiler::image::KeepPixelsBy;
@@ -68,8 +67,7 @@ fn scenes() -> Result<Scenes> {
     let pattern = SceneCopySource::read(&path)?;
     let built_in = |id: &str| SceneCopySource::BuiltIn(BuiltInSource { id: id.to_owned() });
     let mut scenes = Scenes::new();
-    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
-    scenes.insert_keeping_compiles(sprites(SPRITES, &drawn_by_default)?);
+    add_sprites(&mut scenes, SPRITES)?;
     for (id, name, source) in [
         (PATTERN, "pattern", pattern),
         (IMAGE_PIXELS, "Image pixels", built_in("table.image_pixels")),

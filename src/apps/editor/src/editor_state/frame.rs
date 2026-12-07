@@ -201,6 +201,7 @@ impl EditorState {
         self.refresh_origins();
         self.bring_in_asset_files();
         self.show_interface_failures();
+        self.show_default_failures();
         let previewed = self.previewed();
         let compile_key = self.compile_key(previewed);
         self.bringing_in_assets

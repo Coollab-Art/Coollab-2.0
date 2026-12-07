@@ -70,6 +70,9 @@ pub enum StatusKey {
     /// The UiNode has no pins: its scene or its rule does not load, its rule does not compile in
     /// its particle scene's dimension, a pack's Inputs collide (`InterfaceState::Failed`).
     Interface(NodeId),
+    /// The defaults of the UiNode's inputs cannot be placed: one places the UiNode's own scene,
+    /// or sets an input its function has not (`ui_graph::plan_owned_nodes`).
+    DefaultFunctions(NodeId),
     /// The UiNode's scene loaded or compiled degraded: an ISF of an unsupported
     /// version read as V2, a pass reading a buffer no pass wrote yet.
     SceneWarning(NodeId),

@@ -10,9 +10,10 @@
 //! test `particles/falling_words` without its drag, through the lowering of
 //! the particle scene instead of a hand-built system.
 
-use super::add_sprite_defaults;
+use super::{SPRITES, particle_scene};
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::add_sprites;
 use crate::coollab_tests::wire;
 use crate::test_definition::Authored;
 use compiler::particles::Dimension;
@@ -21,8 +22,8 @@ use coollab_formats::ParticleSceneSettings;
 use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleScenes,
-    PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind,
+    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
+    RuleCall, RuleId, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
@@ -79,7 +80,7 @@ pub fn test() -> Result<Project> {
 /// the library, and the particle scene using them.
 fn scenes(particles: UiGraph) -> Result<Scenes> {
     let mut scenes = Scenes::new();
-    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
+    add_sprites(&mut scenes, SPRITES)?;
     let words = SceneCopySource::read(&beside_the_test("words.csv"))?;
     let hashes = SceneHashes::of_whole_source(words.version_hash());
     scenes.insert_keeping_compiles(Scene::from_source(
@@ -93,17 +94,16 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         GRAVITY,
         Ok(Arc::new(gravity.reflect_rule(&shipped_modules())?).into()),
     )]);
-    let particles = ParticleScene::new(
+    let particles = particle_scene(
         particles,
         ParticleSceneSettings {
             dimension: Dimension::Two,
             shape: ParticleShape::Disk,
         },
-        scenes.clone(),
+        &scenes,
         rules,
         ParticleScenes::new(),
-    )
-    .drawing_by_default_with(drawn_by_default.clone());
+    )?;
     scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",

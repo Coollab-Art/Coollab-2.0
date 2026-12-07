@@ -13,7 +13,7 @@ use crate::coollab_tests::Project;
 use crate::coollab_tests::{ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
-use coollab_formats::ui_graph::{Owner, UiGraph, UiNodeIndex};
+use coollab_formats::ui_graph::{OwnedAs, Owner, UiGraph, UiNodeIndex};
 use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, PlacedScene,
     UiNodeKind, ValueDeclaration, own_ui_node_value_key,
@@ -60,9 +60,10 @@ pub fn test() -> Result<Project> {
         "predicate",
         UiNodeKind::Scene(PlacedScene::new(PAST_A_HALF)),
     );
-    predicate.owner = Some(Owner {
+    predicate.owner = Some(Owner::Input {
         node: filtered.id,
         input: SlotId::new("predicate")?,
+        kind: OwnedAs::Picked,
     });
     Ok(Project {
         graph: UiGraph {

@@ -68,7 +68,7 @@ fn derive_scene(
         let on_disk = on_disk.with_modules(resolver_of(modules, &dependencies.modules));
         let scene =
             Scene::from_source(id, name, SceneHashes::of_whole_source(source_hash), on_disk);
-        scene.resolving_defaults_to(dependencies.default_functions.clone())
+        scene.with_resolved_entries(dependencies.default_functions.clone())
     });
     loaded.unwrap_or_else(|error| {
         let error = error
@@ -223,7 +223,7 @@ impl Document {
         self.revision += 1;
         self.refresh_ui_nodes_placing_rule(id)?;
         // Its UiNodes' Table inputs are known from now on.
-        self.hold_node_tables_unrecorded()?;
+        self.converge_owned_nodes_and_tables_unrecorded(None)?;
         Ok(ReflectionLanded::Current)
     }
 

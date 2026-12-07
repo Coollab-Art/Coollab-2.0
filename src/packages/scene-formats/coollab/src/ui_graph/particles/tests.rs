@@ -2,7 +2,7 @@ use super::*;
 use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 use crate::ui_graph::UiConnection;
 use crate::ui_graph::tests::{PACK, particle_rule, with_pack, with_pack_of};
-use crate::ui_graph::{UiGraph, UiNodeIndex};
+use crate::ui_graph::{ImplicitRenderer, UiGraph, UiNodeIndex, place_owned_defaults};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{BrickText, BuiltInScene, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind};
 use crate::{built_in_scenes, shipped_modules};
@@ -17,7 +17,7 @@ use runtime::{NodeId, UiNodePath, ValueKey};
 use scene_format::{FileOnDisk, Scene, SceneHashes, SceneId, Scenes};
 use shader_utils::NAGA_STACK_SIZE;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
-use slots::{ElementRole, Interface, Role, SlotId, SlotPath, SlotType, ValueType};
+use slots::{ElementRole, Interface, LibraryEntryId, Role, SlotId, SlotPath, SlotType, ValueType};
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 use table::{ColumnDeclaration, RowsLocation, TableSource};
@@ -68,7 +68,7 @@ fn scenes() -> Scenes {
             SceneHashes::of_whole_source(0),
             sprites.source(),
         )
-        .resolving_defaults_to(DRAWN_BY_DEFAULT.clone()),
+        .with_resolved_entries(DRAWN_BY_DEFAULT.clone()),
     );
     for (id, name, text) in [
         (
@@ -126,6 +126,24 @@ fn graph(nodes: Vec<UiNodeKind>) -> UiGraph {
     UiGraph::of_kinds(SCENE, nodes)
 }
 
+/// The preview of `parts`, its graph holding what its document would own: the defaults of its
+/// UiNodes' inputs, and the renderer drawing it while it places none, [`SPRITES`] when its scenes
+/// hold it.
+fn build_particle_preview_graph(
+    parts: ParticleSceneParts,
+) -> Result<(HirGraph, Vec<utils::Error>)> {
+    let mut ui_graph = parts.ui_graph.clone();
+    let implicit = (parts.scenes.name(SPRITES).is_some()).then_some(ImplicitRenderer {
+        particle_scene: ui_graph.scene,
+        renderer: SPRITES,
+    });
+    place_owned_defaults(&mut ui_graph, parts.scenes, implicit)?;
+    super::build_particle_preview_graph(ParticleSceneParts {
+        ui_graph: &ui_graph,
+        ..parts
+    })
+}
+
 fn interface(ui_graph: &UiGraph) -> Result<Interface> {
     scene_interface(parts(ui_graph, &scenes(), &rules(), &ParticleScenes::new()))
 }
@@ -156,7 +174,6 @@ fn parts<'a>(
         rules,
         packs,
         settings: disks(),
-        drawn_by_default: &DRAWN_BY_DEFAULT,
     }
 }
 
@@ -912,6 +929,8 @@ fn two_placements_of_a_pack_place_the_scene_it_reads_twice() {
     let sites: Vec<UiNodePath> = (graph.nodes().iter())
         .filter_map(|node| node.as_any().downcast_ref::<compiler::ir::HirCall>())
         .filter_map(|call| call.call_site.clone())
+        // The calls of the renderer drawing the scene, its own, are none of its packs'.
+        .filter(|site| !site.enclosing().is_empty())
         .collect();
     let pack_site = |pack| UiNodePath::inside(&[NodeId::new(0, pack)], NodeId::new(0, 1));
     assert_eq!(sites, [pack_site(1), pack_site(2)]);
@@ -1029,11 +1048,10 @@ fn an_unwired_function_input_of_a_rule_places_its_default() {
     let mut rules = rules();
     rules.insert(ATTRACTOR, Ok(particle_rule(ATTRACTOR_RULE).into()));
     let built = |scenes: &Scenes| {
-        let mut ui_graph = graph(vec![
+        let ui_graph = graph(vec![
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
             UiNodeKind::Rule(RuleCall { entry: ATTRACTOR }),
         ]);
-        crate::ui_graph::place_owned_defaults(&mut ui_graph, scenes)?;
         build_particle_preview_graph(parts(&ui_graph, scenes, &rules, &ParticleScenes::new()))
     };
 
@@ -1044,7 +1062,7 @@ fn an_unwired_function_input_of_a_rule_places_its_default() {
     scenes.insert_keeping_compiles(brick_scene(DISK, "Disk", DISK_BRICK));
     let defaults = BTreeMap::from([("coollab::Disk".parse().unwrap(), DISK)]);
     scenes.insert_keeping_compiles(
-        brick_scene(ATTRACTOR.entry(), "Attractor", ATTRACTOR_RULE).resolving_defaults_to(defaults),
+        brick_scene(ATTRACTOR.entry(), "Attractor", ATTRACTOR_RULE).with_resolved_entries(defaults),
     );
     let (graph, warnings) = built(&scenes).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");

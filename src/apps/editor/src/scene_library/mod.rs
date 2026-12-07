@@ -357,8 +357,8 @@ void main() { gl_FragColor = vec4(1.0); }
                         connections: vec![],
                     };
                     // As the document holds it: its defaults placed into its inputs.
-                    let built = place_owned_defaults(&mut ui_graph, &scenes)
-                        .and_then(|()| build_preview_graph(&ui_graph, UiNodeIndex(0), &scenes));
+                    let built = place_owned_defaults(&mut ui_graph, &scenes, None)
+                        .and_then(|_| build_preview_graph(&ui_graph, UiNodeIndex(0), &scenes));
                     let compiled = match built {
                         Ok((graph, _)) => compiler::compile_root(Box::new(graph), &task).await,
                         Err(error) => Err(error),

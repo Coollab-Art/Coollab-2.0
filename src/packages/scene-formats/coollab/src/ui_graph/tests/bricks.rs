@@ -64,7 +64,7 @@ fn brick_scenes_with_outline_default(default: SceneId) -> Scenes {
     let mut scenes = brick_scenes();
     let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), default)]);
     scenes.insert_keeping_compiles(
-        brick_scene(OUTLINE_ID, "Outline", OUTLINE).resolving_defaults_to(defaults),
+        brick_scene(OUTLINE_ID, "Outline", OUTLINE).with_resolved_entries(defaults),
     );
     scenes
 }
@@ -563,7 +563,7 @@ fn an_unwired_point_places_its_default_read_by_the_domain_rule() {
     let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), DISK_ID)]);
     let mut scenes = lifting_scenes();
     scenes.insert_keeping_compiles(
-        brick_scene(ROTATE_ID, "Rotate", ROTATE).resolving_defaults_to(defaults),
+        brick_scene(ROTATE_ID, "Rotate", ROTATE).with_resolved_entries(defaults),
     );
     let previewed = shown_last(vec![ui_node(ROTATE_ID, "rotate")], vec![]);
     compile_against(&previewed, &scenes).unwrap();
@@ -638,7 +638,7 @@ fn passing_a_brick_as_a_function_wins_over_its_role_default() {
     let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), DISK_ID)]);
     let mut scenes = lifting_scenes();
     scenes.insert_keeping_compiles(
-        brick_scene(OUTLINE_ID, "Outline", OUTLINE).resolving_defaults_to(defaults),
+        brick_scene(OUTLINE_ID, "Outline", OUTLINE).with_resolved_entries(defaults),
     );
     scenes.insert_keeping_compiles(brick_scene(BANDS_ID, "Bands", BANDS));
     let passed = shown_last(
@@ -842,11 +842,11 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     scenes.insert_keeping_compiles(brick_scene(KEYED_DISK_ID, "Keyed Disk", KEYED_DISK));
     let defaults = BTreeMap::from([("coollab::KeyedDisk".parse().unwrap(), KEYED_DISK_ID)]);
     scenes.insert_keeping_compiles(
-        brick_scene(RING_ID, "Ring", RING).resolving_defaults_to(defaults.clone()),
+        brick_scene(RING_ID, "Ring", RING).with_resolved_entries(defaults.clone()),
     );
     let keys = SlotId::new("keys").unwrap();
     let mut owning = previewed.graph.clone();
-    place_owned_defaults(&mut owning, &scenes).unwrap();
+    place_owned_defaults(&mut owning, &scenes, None).unwrap();
     let keyed = &owning.nodes[1];
     let declared = keyed
         .values_set_by_owner
@@ -864,7 +864,7 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
 
     let setting_no_input = RING.replace("inputs: {keys", "inputs: {knots");
     scenes.insert_keeping_compiles(
-        brick_scene(RING_ID, "Ring", &setting_no_input).resolving_defaults_to(defaults),
+        brick_scene(RING_ID, "Ring", &setting_no_input).with_resolved_entries(defaults),
     );
     assert!(compile_against(&previewed, &scenes).is_err());
 }
@@ -924,7 +924,7 @@ fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
     scenes.insert_keeping_compiles(brick_scene(KEYED_CURVE_ID, "Keyed Curve", KEYED_CURVE));
     let defaults = BTreeMap::from([("coollab::KeyedCurve".parse().unwrap(), KEYED_CURVE_ID)]);
     scenes.insert_keeping_compiles(
-        brick_scene(SIZED_ID, "Sized", SIZED).resolving_defaults_to(defaults),
+        brick_scene(SIZED_ID, "Sized", SIZED).with_resolved_entries(defaults),
     );
     let executable = compile_against(&previewed, &scenes).unwrap();
     let reads = table_reads(&executable);
@@ -975,7 +975,7 @@ fn a_default_function_of_another_value_type_is_converted() {
     scenes.insert_keeping_compiles(brick_scene(KEYED_CURVE_ID, "Keyed Curve", KEYED_CURVE));
     let defaults = BTreeMap::from([("coollab::KeyedCurve".parse().unwrap(), KEYED_CURVE_ID)]);
     scenes.insert_keeping_compiles(
-        brick_scene(FADED_ID, "Faded", FADED).resolving_defaults_to(defaults),
+        brick_scene(FADED_ID, "Faded", FADED).with_resolved_entries(defaults),
     );
     compile_against(&previewed, &scenes).unwrap();
 }
@@ -990,7 +990,7 @@ fn a_value_set_on_an_input_nothing_plugs_is_an_error() {
     let defaults = BTreeMap::from([("coollab::KeyedCurve".parse().unwrap(), KEYED_CURVE_ID)]);
     let setting_the_role_input = SIZED.replace("inputs: {keys", "inputs: {t: 0.3, keys");
     scenes.insert_keeping_compiles(
-        brick_scene(SIZED_ID, "Sized", &setting_the_role_input).resolving_defaults_to(defaults),
+        brick_scene(SIZED_ID, "Sized", &setting_the_role_input).with_resolved_entries(defaults),
     );
     assert!(compile_against(&previewed, &scenes).is_err());
 }

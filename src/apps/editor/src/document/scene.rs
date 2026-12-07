@@ -130,6 +130,10 @@ pub struct GraphSource {
     /// What each wire shown takes to plug, by its input: derived with the
     /// UiNodes' placements.
     pub(super) plugs: BTreeMap<InPin<NodeId>, ProjectedPlug>,
+    /// The UiNodes each UiNode owns (`ui_graph::UiNode::owner`), derived with the graph.
+    pub(super) owned_by: BTreeMap<NodeId, Vec<NodeId>>,
+    /// The UiNode wired into each input, by [`Self::stored_wires`], derived with them.
+    pub(super) wired_into: BTreeMap<InPin<NodeId>, NodeId>,
 }
 
 /// A copy, as it travels: what an edit adds, what the clipboard
@@ -323,7 +327,23 @@ impl GraphSource {
             stored_wires: BTreeSet::new(),
             conversions: BTreeMap::new(),
             plugs: BTreeMap::new(),
+            owned_by: BTreeMap::new(),
+            wired_into: BTreeMap::new(),
         }
+    }
+
+    /// Its indexes ([`Self::owned_by`], [`Self::wired_into`]) derived again from its graph and
+    /// its wires.
+    pub(super) fn refresh_indexes(&mut self) {
+        self.owned_by.clear();
+        for (id, node) in self.graph.nodes() {
+            if let Some(owner) = node.payload.owner().and_then(|owner| owner.node()) {
+                self.owned_by.entry(owner).or_default().push(id);
+            }
+        }
+        self.wired_into = (self.stored_wires.iter())
+            .map(|wire| (wire.to, wire.from.node))
+            .collect();
     }
 
     /// Read-only. Every change goes through an [`Edit`](super::Edit).

@@ -4,6 +4,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Edit, NodeId};
+use coollab_formats::ui_graph::Owner;
 use egui::Vec2;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -25,10 +26,10 @@ impl Command for ExpandIntoNode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let node = (ctx.document.node(self.node))
             .with_internal_context(|| format!("expanding node {}", self.node))?;
-        let owner = (node.payload.owner()).with_internal_context(|| {
+        let owner = (node.payload.owner().and_then(Owner::node)).with_internal_context(|| {
             format!("expanding node {}, which no node owns", self.node)
         })?;
-        let owner_pos = (ctx.document.node(owner.node))
+        let owner_pos = (ctx.document.node(owner))
             .with_internal_context(|| format!("node {} is owned by a node gone", self.node))?
             .pos;
         let values_set_by_owner = node.payload.values_set_by_owner().clone();
@@ -48,13 +49,13 @@ impl Command for ExpandIntoNode {
         let Some(node) = ctx.document.node(self.node) else {
             return require_nodes(ctx, [&self.node]);
         };
-        let Some(owner) = node.payload.owner() else {
+        let Some(owner) = node.payload.owner().and_then(Owner::node) else {
             return Availability::unavailable(format!(
                 "node {} is already a node of its own",
                 self.node
             ));
         };
-        if (ctx.document.node(owner.node)).is_some_and(|owner| owner.payload.owner().is_some()) {
+        if (ctx.document.node(owner)).is_some_and(|owner| owner.payload.owner().is_some()) {
             return Availability::unavailable(
                 "the node it feeds is shown inside another: expand that one first",
             );

@@ -41,13 +41,16 @@ use crate::Result;
 use crate::load_variants::load_variants;
 use crate::test_definition::{Source, TestDef};
 use crate::test_kind::Kind;
+use compiler::CodeEnvironment;
 use compiler::gpu_helpers::HirAllInOneComputePass;
 use compiler::hir_graph::*;
 use compiler::image::HirLoadImage;
 use compiler::ir::*;
+use compiler::particles::ParticleShape;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::DtyImageSize;
 use slots::prelude::*;
+use slots::{Encoding, Form, InputKind, SlotId};
 use std::path::{Path, PathBuf};
 use utils::user_error;
 
@@ -274,6 +277,65 @@ pub(crate) fn one_invocation_per_pixel(
     pass.invocation_count_x.connect(size.width);
     pass.set_invocation_count_y(size.height);
 }
+
+/// What the particle tests draw each particle as: `shape` of radius 1, filling its sprite,
+/// softened inward by its `hardness` input - the look of a particle scene's Sprites by default, a
+/// Soft Shape aligned inside of a Particle Shape. A mirror of the shipped Soft Shape kept by hand:
+/// a change to it changes these tests only once copied here.
+pub(crate) fn soft_shape_sprite(shape: ParticleShape) -> crate::Result<HirValueFunction> {
+    let distance = match shape {
+        ParticleShape::Disk => "return length(position) - 1.0;",
+        ParticleShape::Square => {
+            r"let q = abs(position) - vec2f(1.0);
+    return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0);"
+        }
+    };
+    let code = format!(
+        r"
+fn shape_distance(position: vec2f) -> f32 {{
+    {distance}
+}}
+
+fn main(position: vec2f) -> f32 {{
+    let band = 1.0 - hardness() * max(1.0 - footprint(), 0.0);
+    return 1.0 - smoothstep(-band, 0.0, shape_distance(position));
+}}
+"
+    );
+    let hardness = (
+        SlotId::new("hardness")?,
+        ValueFunctionType {
+            encoding: Encoding::Percentage,
+            form: Form::Value,
+        },
+        InputKind::Ordinary,
+    );
+    let opacity = ValueFunctionType {
+        encoding: Encoding::Opacity,
+        form: Form::IMAGE,
+    };
+    HirValueFunction::new(
+        code,
+        "main",
+        opacity,
+        vec![hardness],
+        CodeEnvironment::none(),
+    )
+}
+
+/// [`soft_shape_sprite`] of `shape` added to `graph`, at the hardness a Soft Shape defaults to.
+pub(crate) fn add_shape_drawing(
+    graph: &mut HirGraph,
+    shape: ParticleShape,
+) -> crate::Result<OutputPin<TypedAtConstruction>> {
+    let mut sprite = soft_shape_sprite(shape)?;
+    (sprite.input_pin("hardness")?)
+        .connect(graph.add_node(HirConstant::new(SOFT_SHAPE_HARDNESS)))?;
+    Ok(graph.add_node(sprite))
+}
+
+/// The hardness the shipped Soft Shape defaults to, kept by hand ([`soft_shape_sprite`]).
+pub(crate) const SOFT_SHAPE_HARDNESS: PercentageValue = PercentageValue(0.9);
 
 /// Every non-`mod.rs` file stem under `src/<kind_folder>/`. `tests()` compares
 /// this against the registered tests to catch a test file that was never added

@@ -491,8 +491,8 @@ impl UiNode {
         (self.pin_value(input_id(pin.contract.id.as_str()))).filter(|value| pin_takes(pin, value))
     }
 
-    /// The value `pin` takes: the one set on it, or its default; `None` for
-    /// an input only a wire feeds. A value that no longer fits the pin comes
+    /// The value `pin` takes: the one set on it, else the one its owner's default function sets
+    /// on it, else its default; `None` for an input only a wire feeds. A value that no longer fits the pin comes
     /// back with the error saying why: of another type (its shader changed
     /// the pin's type since it was set), the pin takes its default; outside
     /// the pin's domain (a scene update narrowed it), it is brought into it.
@@ -502,14 +502,21 @@ impl UiNode {
     ) -> Option<(Cow<'a, Value>, Option<Error>)> {
         let dimension = self.dimension();
         let default = pin.fields(dimension).default.as_ref()?;
-        // What its owner's default declares, read as the scene's default is - one that no longer
-        // reads leaves the scene's.
-        let declared = (self.values_set_by_owner.get(&pin.contract.id))
-            .and_then(|written| pin.value_from_written(written).ok());
         Some(match self.pin_value(input_id(pin.contract.id.as_str())) {
-            None => match declared {
-                Some(declared) => (Cow::Owned(declared), None),
+            // What its owner's default declares, read as the scene's default is - one that no
+            // longer reads leaves the scene's, and says so.
+            None => match self.values_set_by_owner.get(&pin.contract.id) {
                 None => (Cow::Borrowed(default), None),
+                Some(written) => match pin.value_from_written(written) {
+                    Ok(declared) => (Cow::Owned(declared), None),
+                    Err(error) => {
+                        let misfit = error.context(format!(
+                            "the value its default function sets on pin \"{}\" no longer fits it",
+                            pin.label(dimension)
+                        ));
+                        (Cow::Borrowed(default), Some(misfit))
+                    }
+                },
             },
             Some(value) if !pin_takes(pin, value) => {
                 let of_another_type = user_error!(

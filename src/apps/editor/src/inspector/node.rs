@@ -499,7 +499,7 @@ fn show_picks(
         let pick = Pick {
             slot,
             label: &label,
-            picked: picked_for(slot).or_else(|| document.default_function_of(id, input)),
+            picked: picked_for(slot),
             enabled: Enabled::when(!node.is_function_argument(input), ARGUMENT_HINT),
         };
         pick_dropdown(ui, document, library, id, pick, commands, || {
@@ -511,7 +511,7 @@ fn show_picks(
 }
 
 /// How deep [`nested_inspector`]s nest: past it, a UiNode owned that deep is set expanded.
-/// Arbitrary, and a guard against a cycle of owners, which only a bug makes.
+/// Arbitrary.
 const MAX_NESTED_DEPTH: usize = 8;
 
 /// The inputs of the UiNode `owner` owns for its input `slot`, collapsible, one deeper than

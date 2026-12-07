@@ -40,7 +40,7 @@ use crate::document::{
     PortableNode, PortableNodes, PortableScene, PortableWire, SceneId, UiNodeKind, new_scene_id,
 };
 use coollab_formats::ui_graph::{Owner, owned_id};
-use coollab_formats::{PlacedAs, default_particle_renderer, intrinsic_ui_node_entry};
+use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};
 use coollab_scenes::MainTab;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
@@ -372,13 +372,6 @@ fn ensure_copy(ctx: &mut CommandContext, entry_id: &LibraryEntryId) -> Result<Sc
     Ok(id)
 }
 
-/// The project's copy of what draws a particle scene's particles while it places no renderer
-/// (`coollab_formats::default_particle_renderer`), copied along with what its defaults name when
-/// a particle scene is added (`Document::implicit_renderer_copy`).
-fn ensure_implicit_renderer(ctx: &mut CommandContext) -> Result<SceneId> {
-    ensure_copy(ctx, &default_particle_renderer().entry_id()?)
-}
-
 /// Adds `scene`, renamed when a scene of the project already has its name
 /// (`Document::unused_copy_name`), answering its new id.
 fn add_copy(ctx: &mut CommandContext, scene: PortableScene) -> Result<SceneId> {
@@ -510,9 +503,7 @@ fn add_portable_nodes(
     let mut filters = Vec::new();
     for node in nodes.nodes {
         let id = *(added.get(&node.id)).internal_context("a pasted node given no id")?;
-        let mut kind = node
-            .kind
-            .with_scenes_renamed(|old| scenes.get(&old).copied().unwrap_or(old));
+        let mut kind = node.kind.with_scenes_renamed(rename_scene);
         match parts {
             ArchetypeParts::Keep => {}
             ArchetypeParts::Strip => kind.clear_archetype_part(),
@@ -550,11 +541,13 @@ fn add_portable_nodes(
             ctx.apply(Edit::SetEnabled { id, enabled: false })?;
         }
         // Owned by its owner's copy; one whose owner stays behind is a UiNode of its own.
-        let owner = (node.owner).and_then(|owner| {
-            Some(Owner {
-                node: *added.get(&owner.node)?,
-                input: owner.input,
-            })
+        let owner = (node.owner).and_then(|owner| match owner {
+            Owner::Input { node, input, kind } => Some(Owner::Input {
+                node: *added.get(&node)?,
+                input,
+                kind,
+            }),
+            Owner::Scene => Some(Owner::Scene),
         });
         if owner.is_some() || !node.values_set_by_owner.is_empty() {
             ctx.apply(Edit::SetOwner {
@@ -619,7 +612,14 @@ fn pasted_ids(
     let mut owned = Vec::new();
     for node in nodes {
         match (&node.owner, node.kind.scene()) {
-            (Some(owner), Some(scene)) if is_pasted(owner.node) => owned.push((node, owner, scene)),
+            (
+                Some(Owner::Input {
+                    node: owner, input, ..
+                }),
+                Some(scene),
+            ) if is_pasted(*owner) => {
+                owned.push((node, (*owner, input), scene));
+            }
             _ => {
                 added.insert(node.id, minter.mint());
             }
@@ -628,14 +628,11 @@ fn pasted_ids(
     // Owners first: each round derives the ids of the UiNodes whose owner has one.
     while !owned.is_empty() {
         let before = owned.len();
-        owned.retain(|(node, owner, scene)| {
-            let Some(&owner_id) = added.get(&owner.node) else {
+        owned.retain(|(node, (owner, input), scene)| {
+            let Some(&owner_id) = added.get(owner) else {
                 return true;
             };
-            added.insert(
-                node.id,
-                owned_id(owner_id, &owner.input, rename_scene(*scene)),
-            );
+            added.insert(node.id, owned_id(owner_id, input, rename_scene(*scene)));
             false
         });
         if owned.len() == before {

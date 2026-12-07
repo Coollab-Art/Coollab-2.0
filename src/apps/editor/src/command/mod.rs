@@ -28,10 +28,7 @@ pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
 use crate::command::commands::table::RowAt;
-use crate::document::{
-    Changes, Document, Edit, MAX_CONVERGING_ROUNDS, NodeId, NodeIdMinter, ParticleChanges, TableAt,
-    not_converging_error,
-};
+use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter, ParticleChanges, TableAt};
 use crate::errors::Errors;
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -609,29 +606,16 @@ impl<'a> CommandContext<'a> {
         edit.apply(self.document)
     }
 
-    /// Makes each UiNode the command placed, or whose scene it gave an input placing a function
-    /// or a Table input, hold the UiNodes it owns (`Document::edits_converging_owned_nodes`) and
-    /// the table of each, in its undo entry (`Document::edits_holding_node_tables`), whichever
-    /// command made it.
-    fn hold_node_tables(&mut self) -> Result<()> {
-        let mut converged = false;
-        for _ in 0..MAX_CONVERGING_ROUNDS {
-            let edits = self.document.edits_converging_owned_nodes()?;
-            if edits.is_empty() {
-                converged = true;
-                break;
-            }
-            for edit in edits {
-                self.apply(edit)?;
-            }
-        }
-        if !converged {
-            return Err(not_converging_error());
-        }
-        for edit in self.document.edits_holding_node_tables()? {
-            self.apply(edit)?;
-        }
-        Ok(())
+    /// Makes the document hold the UiNodes each graph owns and the tables of its UiNodes' inputs
+    /// (`Document::converge_owned_nodes_and_tables`), in the command's undo entry, whichever
+    /// command changed what they depend on.
+    fn converge_owned_nodes_and_tables(&mut self) -> Result<()> {
+        let changes = &mut self.particle_changes;
+        let mut apply = |document: &mut Document, edit: Edit| {
+            document.note_particle_change(&edit, changes);
+            edit.apply(document)
+        };
+        (self.document).converge_owned_nodes_and_tables(Some(self.library), &mut apply)
     }
 
     /// Settles what the command's edits leave the particle scenes, once
@@ -753,22 +737,23 @@ impl<'a> CommandContext<'a> {
     /// Not an entry of its own: the entry moves to the redo stack.
     pub fn undo(&mut self) -> Result<Changes> {
         let changes = self.history.undo(self.document)?;
-        self.hold_node_tables_after_a_step()?;
+        self.converge_after_a_step()?;
         Ok(changes)
     }
 
     pub fn redo(&mut self) -> Result<Changes> {
         let changes = self.history.redo(self.document)?;
-        self.hold_node_tables_after_a_step()?;
+        self.converge_after_a_step()?;
         Ok(changes)
     }
 
-    /// A redo brings a UiNode back as its entry left it: without a table made off the history
-    /// since (`Document::hold_node_tables_unrecorded`), its interface ready only later.
-    fn hold_node_tables_after_a_step(&mut self) -> Result<()> {
-        self.document
-            .hold_node_tables_unrecorded()
-            .context("creating the tables of the nodes the step brought back")
+    /// An undo or redo step brings a UiNode back as its entry left it: without what was made
+    /// off the history since - a table, a UiNode it owns -, its interface ready only later
+    /// (`Document::converge_owned_nodes_and_tables_unrecorded`).
+    fn converge_after_a_step(&mut self) -> Result<()> {
+        (self.document)
+            .converge_owned_nodes_and_tables_unrecorded(Some(self.library))
+            .context("placing what the nodes the step brought back own")
     }
 
     /// The edit-done signal: the next command with this key starts a new
@@ -810,8 +795,9 @@ pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<Co
     let executed = ctx
         .execute_in_current_history_entry(command)
         .and_then(|outcome| {
+            // First, so the owned UiNodes it places in particle scenes are settled with it.
+            ctx.converge_owned_nodes_and_tables()?;
             ctx.settle_particle_changes()?;
-            ctx.hold_node_tables()?;
             Ok(outcome)
         });
     match executed {

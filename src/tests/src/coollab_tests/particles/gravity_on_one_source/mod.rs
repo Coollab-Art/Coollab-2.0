@@ -3,9 +3,10 @@
 //! while the left one keeps rising in straight lines, the force skipped for its particles. The
 //! source each particle was born of is kept for the filter to test. Frame 60 is a second in.
 
-use super::add_sprite_defaults;
+use super::{SPRITES, particle_scene};
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::add_sprites;
 use crate::test_definition::Authored;
 use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, ParticleFilter};
@@ -13,8 +14,8 @@ use coollab_formats::ParticleSceneSettings;
 use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleScenes,
-    PlacedScene, RuleCall, RuleId, UiNodeKind,
+    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
+    RuleCall, RuleId, UiNodeKind,
 };
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
@@ -108,18 +109,17 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         );
     }
     let mut scenes = Scenes::new();
-    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
-    let particles = ParticleScene::new(
+    add_sprites(&mut scenes, SPRITES)?;
+    let particles = particle_scene(
         particles,
         ParticleSceneSettings {
             dimension: Dimension::Two,
             shape: ParticleShape::Disk,
         },
-        scenes.clone(),
+        &scenes,
         rules,
         ParticleScenes::new(),
-    )
-    .drawing_by_default_with(drawn_by_default.clone());
+    )?;
     scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",

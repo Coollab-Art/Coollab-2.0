@@ -6,7 +6,7 @@
 //! smallest and the largest show the difference; the two overlapping ones add up their light.
 
 use crate::Result;
-use crate::graph_tests::particles::{SOFT_SHAPE_HARDNESS, soft_shape_sprite};
+use crate::graph_tests::{SOFT_SHAPE_HARDNESS, soft_shape_sprite};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{HirParticleSprites, ParticleShape};

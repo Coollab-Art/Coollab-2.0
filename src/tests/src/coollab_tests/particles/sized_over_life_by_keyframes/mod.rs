@@ -5,16 +5,17 @@
 //! the Spray's origin at their full size, and the older ones higher up all at 0.4 of it, none in
 //! between.
 
-use super::add_sprite_defaults;
+use super::{SPRITES, particle_scene};
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::add_sprites;
 use crate::test_definition::Authored;
 use compiler::particles::{Dimension, ParticleShape};
 use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene,
-    ParticleSceneSettings, ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
+    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings,
+    ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
 use runtime::{AuthoredTables, NodeId, TableId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
@@ -129,7 +130,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
     let modules = shipped_modules();
     let mut rules = ParticleRules::new();
     let mut scenes = Scenes::new();
-    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
+    add_sprites(&mut scenes, SPRITES)?;
     for (id, path) in [
         (SPRAY, beside_the_test("spray.clbbrick")),
         (LIFETIME, shipped("Particles/Init Lifetime")),
@@ -142,17 +143,16 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
     }
     let keyframes = BrickText::read(&shipped("Bricks/Keyframes"))?;
     scenes.insert_keeping_compiles(brick_scene(KEYFRAMES, "Keyframes", keyframes, &modules));
-    let particles = ParticleScene::new(
+    let particles = particle_scene(
         particles,
         ParticleSceneSettings {
             dimension: Dimension::Two,
             shape: ParticleShape::Disk,
         },
-        scenes.clone(),
+        &scenes,
         rules,
         ParticleScenes::new(),
-    )
-    .drawing_by_default_with(drawn_by_default.clone());
+    )?;
     scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",

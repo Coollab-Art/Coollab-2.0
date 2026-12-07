@@ -8,7 +8,7 @@
 //! the shape wrong; a grid left out of the disk, the shape not read at all.
 
 use crate::Result;
-use crate::graph_tests::particles::add_shape_drawing;
+use crate::graph_tests::add_shape_drawing;
 use crate::graph_tests::particles::rule_instance;
 use compiler::CodeEnvironment;
 use compiler::hir_graph::*;

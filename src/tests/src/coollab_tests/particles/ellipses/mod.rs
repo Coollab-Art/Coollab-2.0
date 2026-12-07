@@ -4,9 +4,10 @@
 //! wide, tall, a round one, a thin one, one a few pixels across - their edges crisp all around,
 //! where an ellipse's distance scaled by one side would blur its narrow ends.
 
-use super::add_sprite_defaults;
+use super::{SPRITES, particle_scene};
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::add_sprites;
 use crate::coollab_tests::wire;
 use crate::test_definition::Authored;
 use compiler::particles::Dimension;
@@ -14,8 +15,8 @@ use compiler::particles::ParticleShape;
 use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleSceneSettings,
-    ParticleScenes, PlacedScene, TableUse, UiNodeKind,
+    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings, ParticleScenes,
+    PlacedScene, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
@@ -70,7 +71,7 @@ pub fn test() -> Result<Project> {
 /// disks using it.
 fn scenes(particles: UiGraph) -> Result<Scenes> {
     let mut scenes = Scenes::new();
-    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
+    add_sprites(&mut scenes, SPRITES)?;
     let sizes = SceneCopySource::read(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src/coollab_tests/particles/ellipses/sizes.csv"),
@@ -82,17 +83,16 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         hashes,
         sizes.with_modules(shipped_modules()),
     ));
-    let particles = ParticleScene::new(
+    let particles = particle_scene(
         particles,
         ParticleSceneSettings {
             dimension: Dimension::Two,
             shape: ParticleShape::Disk,
         },
-        scenes.clone(),
+        &scenes,
         ParticleRules::new(),
         ParticleScenes::new(),
-    )
-    .drawing_by_default_with(drawn_by_default.clone());
+    )?;
     scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",

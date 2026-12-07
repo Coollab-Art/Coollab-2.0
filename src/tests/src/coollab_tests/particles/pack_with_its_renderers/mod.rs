@@ -7,9 +7,10 @@
 //! `pack_without_its_renderers` is the same with neither bringing its renderer.
 
 use super::SoftDisk;
-use super::{add_sprite_defaults, sprites};
+use super::{SPRITES, particle_scene};
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::add_sprites;
 use crate::test_definition::Authored;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
@@ -18,7 +19,7 @@ use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, include_renderers_id};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, ParticleRules,
-    ParticleScene, ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
+    ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
@@ -31,7 +32,6 @@ use std::sync::Arc;
 const ROOT: SceneId = SceneId::from_raw(0);
 const HOST: SceneId = SceneId::from_raw(1);
 const FOUNTAIN: SceneId = SceneId::from_raw(2);
-const SPRITES: SceneId = SceneId::from_raw(3);
 const SPRAY: RuleId = RuleId::from_raw(4);
 const GRAVITY: RuleId = RuleId::from_raw(5);
 const INIT_SIZE: RuleId = RuleId::from_raw(6);
@@ -170,22 +170,18 @@ fn scenes(host: UiGraph) -> Result<Scenes> {
         );
     }
     let mut scenes = Scenes::new();
-    let drawn_by_default = add_sprite_defaults(&mut scenes)?;
+    add_sprites(&mut scenes, SPRITES)?;
     SoftDisk::add_scenes(&mut scenes)?;
-    scenes.insert_keeping_compiles(sprites(SPRITES, &drawn_by_default)?);
-    let fountain = Arc::new(
-        ParticleScene::new(
-            fountain_graph()?,
-            ParticleSceneSettings {
-                dimension: Dimension::Two,
-                shape: ParticleShape::Disk,
-            },
-            scenes.clone(),
-            rules.clone(),
-            ParticleScenes::new(),
-        )
-        .drawing_by_default_with(drawn_by_default.clone()),
-    );
+    let fountain = Arc::new(particle_scene(
+        fountain_graph()?,
+        ParticleSceneSettings {
+            dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
+        },
+        &scenes,
+        rules.clone(),
+        ParticleScenes::new(),
+    )?);
     scenes.insert_keeping_compiles(Scene::from_shared_source(
         FOUNTAIN,
         "fountain",
@@ -194,17 +190,16 @@ fn scenes(host: UiGraph) -> Result<Scenes> {
     ));
     let packs = ParticleScenes::from([(FOUNTAIN, fountain)]);
     // The host places no rule of its own.
-    let host = ParticleScene::new(
+    let host = particle_scene(
         host,
         ParticleSceneSettings {
             dimension: Dimension::Two,
             shape: ParticleShape::Disk,
         },
-        scenes.clone(),
+        &scenes,
         ParticleRules::new(),
         packs,
-    )
-    .drawing_by_default_with(drawn_by_default.clone());
+    )?;
     scenes.insert_keeping_compiles(Scene::from_source(
         HOST,
         "host",

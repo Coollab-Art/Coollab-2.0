@@ -1,34 +1,42 @@
-//! The UiNodes a UiNode owns (`ui_graph::UiNode::owner`): the functions placed into its inputs
-//! nothing else is wired into - their defaults, or the scenes the user picks -, which the canvas
-//! hides. The document converges to holding them after each command, and after what changes it
-//! off the history ([`Document::edits_converging_owned_nodes`]).
+//! The UiNodes a graph owns (`ui_graph::UiNode::owner`), which the canvas hides: the functions
+//! placed into inputs nothing else is wired into - their defaults, or the scenes the user picks -,
+//! and the renderer of a particle scene placing none. The document converges to holding them, and
+//! the tables of its UiNodes' inputs, after each command, and after what changes it off the
+//! history ([`Document::converge_owned_nodes_and_tables`]).
 
+use super::scene::GraphSource;
 use super::{Document, Edit, NodeId, PlacedScene, UiNodeKind, input_id, output_id};
+use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
-use coollab_formats::ui_graph::{DefaultToPlace, Owner, defaults_to_place, owned_id};
+use coollab_formats::ui_graph::{
+    ImplicitRenderer, OwnedNode, OwnedNodesView, OwnedPlan, UiNodeView, places_a_renderer,
+    plan_owned_nodes,
+};
+use coollab_scenes::SceneLibrary;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::SceneId;
-use slots::{InputSlot, Interface, SlotId};
+use slots::{InputSlot, Interface, SlotId, SlotPath};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use utils::{OptionExt, Result};
+use utils::{Error, OptionExt, Result, internal_error};
 
 impl Document {
     /// The UiNode `owner` owns for its input `input`.
     pub fn owned_at(&self, owner: NodeId, input: &SlotId) -> Option<NodeId> {
-        let owned = Owner {
-            node: owner,
-            input: input.clone(),
-        };
-        (self.graph_of(owner)?.nodes())
-            .find(|(_, node)| node.payload.owner() == Some(&owned))
-            .map(|(id, _)| id)
+        let source = self.graph_source_of(owner)?;
+        let owned = *source.owned_by.get(&owner)?.iter().find(|owned| {
+            (source.graph.node(**owned))
+                .and_then(|node| node.payload.owner()?.fed())
+                .is_some_and(|(_, fed)| fed == input)
+        })?;
+        Some(owned)
     }
 
-    /// The interface of the entry `node` places, as a scene ([`UiNodeKind::scene_or_rule_entry`]): what
-    /// says which of its inputs place a function. A rule's own pins, reflected for its kernels,
-    /// keep none of its Brick's carriers. `None` for an intrinsic UiNode, or one not ready.
+    /// The interface of the entry `node` places, as a scene ([`UiNodeKind::scene_or_rule_entry`]):
+    /// what says which of its inputs place a function. A rule's own pins, reflected for its
+    /// kernels, keep none of its Brick's carriers. `None` for an intrinsic UiNode, or one not
+    /// ready.
     pub fn entry_interface(&self, node: NodeId) -> Option<&Arc<Interface>> {
         let entry = self.node(node)?.payload.kind().scene_or_rule_entry()?;
         self.compilable_scenes().interface(entry)
@@ -46,179 +54,223 @@ impl Document {
             .collect()
     }
 
-    /// The UiNodes `owner` owns, and those they own in turn, outermost first.
+    /// The UiNodes `owner` owns, and those they own in turn, outermost first. A cycle of owners
+    /// is refused where an owner is set (`Edit::SetOwner`), so the walk ends.
     pub fn owned_descendants(&self, owner: NodeId) -> Vec<NodeId> {
-        let Some(graph) = self.graph_of(owner) else {
+        let Some(source) = self.graph_source_of(owner) else {
             return Vec::new();
         };
         let mut descendants = Vec::new();
         let mut owners = vec![owner];
         while let Some(owner) = owners.pop() {
-            let owned = (graph.nodes())
-                .filter(|(_, node)| node.payload.owner().is_some_and(|it| it.node == owner))
-                .map(|(id, _)| id);
-            for id in owned {
-                // A cycle of owners, which only a bug makes, ends here.
-                if id != owner && !descendants.contains(&id) {
-                    descendants.push(id);
-                    owners.push(id);
-                }
+            for owned in source.owned_by.get(&owner).into_iter().flatten() {
+                descendants.push(*owned);
+                owners.push(*owned);
             }
         }
         descendants
     }
 
     /// The UiNode the canvas shows `node` inside: the owner of its owner, up to one no UiNode
-    /// owns; `node` itself when none owns it.
+    /// owns; `node` itself when none owns it, or its scene does (a renderer it places).
     pub fn outermost_owner(&self, node: NodeId) -> NodeId {
         let mut outermost = node;
-        let mut visited = vec![node];
-        while let Some(owner) = (self.node(outermost)).and_then(|it| it.payload.owner()) {
-            if visited.contains(&owner.node) {
-                break;
-            }
-            visited.push(owner.node);
-            outermost = owner.node;
+        while let Some(owner) = (self.node(outermost))
+            .and_then(|it| it.payload.owner())
+            .and_then(|owner| owner.node())
+        {
+            outermost = owner;
         }
         outermost
     }
 
-    /// What makes the document hold the UiNodes each UiNode owns, and no other: each one whose
-    /// owner is gone, or no longer reads it, or whose scene is gone, removed - its owner then
-    /// places its default, or says nothing is picked; and for each input of a UiNode placing a scene or a rule
-    /// nothing is wired into that places a function, the UiNodes its default places
-    /// (`ui_graph::defaults_to_place`), each owned by the one it feeds and wired into it. Applied
-    /// until it makes none: removing an owned UiNode orphans the ones it owns. A UiNode whose
-    /// interface is not ready yet gets them once it is.
-    pub fn edits_converging_owned_nodes(&self) -> Result<Vec<Edit>> {
-        let orphans: Vec<Edit> = (self.nodes())
-            .filter(|(id, node)| {
-                let scene_gone =
-                    (node.payload.scene()).is_some_and(|scene| !self.contains_scene(scene));
-                node.payload
-                    .owner()
-                    .is_some_and(|owner| scene_gone || !self.is_wired_into_its_owner(*id, owner))
-            })
-            .map(|(id, _)| Edit::RemoveNode(id))
-            .collect();
-        if !orphans.is_empty() {
-            return Ok(orphans);
-        }
-        let mut edits = Vec::new();
-        for (id, node) in self.nodes() {
-            let Some(placed) = node.payload.kind().scene_or_rule_entry() else {
-                continue;
-            };
-            if node.payload.interface().is_none() {
-                continue;
-            }
-            // A value its owner's default sets on an input feeds it, as a wire does.
-            // A wire the graph hides counts too: the document holds it.
-            let is_fed = |input: &SlotId| {
-                let into = InPin {
-                    node: id,
-                    input: input_id(input.as_str()),
-                };
-                self.holds_wire_into(into) || node.payload.values_set_by_owner().contains_key(input)
-            };
-            // TODO(Editor) the error of a default that cannot be placed (one placing itself) shown
-            // on its UiNode; until then the compile says nothing is wired into its input.
-            let Ok(defaults) = defaults_to_place(self.compilable_scenes(), placed, is_fed) else {
-                continue;
-            };
-            let scene = self.scene_of(id).internal_context("a node in no scene")?;
-            for default in &defaults {
-                self.push_owned_tree(&mut edits, (scene, node.pos), id, default)?;
-            }
-        }
-        Ok(edits)
+    /// Whether setting `owner` as the UiNode owning `owned` would make a cycle of owners.
+    pub(super) fn makes_a_cycle_of_owners(&self, owned: NodeId, owner: NodeId) -> bool {
+        owner == owned || self.owned_descendants(owned).contains(&owner)
     }
 
-    /// Whether `owner` holds a UiNode wired from `owned` into the input it owns it for.
-    fn is_wired_into_its_owner(&self, owned: NodeId, owner: &Owner) -> bool {
-        let into = InPin {
-            node: owner.node,
-            input: input_id(owner.input.as_str()),
-        };
-        // Hidden or not: one whose owner's pins are not read yet is hidden.
-        self.wire_into(into)
-            .is_some_and(|wire| wire.from.node == owned)
+    /// Why each UiNode's defaults cannot be placed, as the convergence found since the last
+    /// call: each shown as a status on it. `None` when none ran since.
+    pub fn take_default_failures(&mut self) -> Option<BTreeMap<NodeId, Error>> {
+        self.default_failures.take()
     }
 
-    /// Onto `edits`, the edits adding `default` as a UiNode of the scene `scene`, at `pos`, owned
-    /// by `owner` and wired into it, then its own.
-    fn push_owned_tree(
-        &self,
-        edits: &mut Vec<Edit>,
-        (scene, pos): (SceneId, Pos2),
-        owner: NodeId,
-        default: &DefaultToPlace,
+    /// Makes the document hold the UiNodes each graph owns, and no other, and the table of each
+    /// Table input of its UiNodes, through `apply`: each owned UiNode whose owner is gone or no
+    /// longer reads it, or whose scene is gone, removed with those it owns - its owner then
+    /// places its default, or says nothing is picked -, then the defaults of each input nothing
+    /// feeds, and a particle scene's renderer while it places none
+    /// (`ui_graph::plan_owned_nodes`). With `library`, a project lacking the renderer's copy gets
+    /// it first. Run after every command, in its undo entry, and after what changes the document
+    /// off the history. A UiNode whose interface is not ready yet gets them once it is. An
+    /// internal error where a second plan would still change something.
+    pub(crate) fn converge_owned_nodes_and_tables(
+        &mut self,
+        library: Option<&SceneLibrary>,
+        apply: &mut dyn FnMut(&mut Document, Edit) -> Result<()>,
     ) -> Result<()> {
-        let id = owned_id(owner, &default.input, default.scene);
-        push_owned_node_edits(
-            edits,
-            self.compilable_scenes(),
-            (scene, pos),
-            (owner, &default.input),
-            (id, default.scene),
-            default.values.clone(),
-        )?;
-        for nested in &default.placed {
-            self.push_owned_tree(edits, (scene, pos), id, nested)?;
+        if let Some(library) = library {
+            for edit in self.implicit_renderer_copy_edits(library)? {
+                apply(self, edit)?;
+            }
+        }
+        let (edits, failures) = self.edits_converging_owned_nodes()?;
+        for edit in edits {
+            apply(self, edit)?;
+        }
+        self.default_failures = Some(failures);
+        let (edits, _) = self.edits_converging_owned_nodes()?;
+        if !edits.is_empty() {
+            return Err(internal_error!(
+                "the nodes placed for the inputs of others do not settle: {} edits left",
+                edits.len()
+            ));
         }
         Ok(())
     }
+
+    /// The edits copying the renderer a particle scene draws with while it places none
+    /// ([`default_particle_renderer`]) from `library`, where the project holds a particle scene
+    /// placing no renderer of its own and no copy of it.
+    fn implicit_renderer_copy_edits(&self, library: &SceneLibrary) -> Result<Vec<Edit>> {
+        let draws_implicitly = (self.authored_scenes()).any(|(_, in_project, source)| {
+            in_project.particle_settings().is_some()
+                && !places_a_renderer(source, self.compilable_scenes())
+        });
+        if !draws_implicitly || self.implicit_renderer_copy().is_some() {
+            return Ok(Vec::new());
+        }
+        let renderer = default_particle_renderer().entry_id()?;
+        let entry = (library.find(&renderer))
+            .with_internal_context(|| format!("copying {renderer}, which the library lacks"))?;
+        let version = super::NewVersion::of_entry(entry);
+        let (_, edits) = self.copy_edits(entry.display_name(), version, library)?;
+        Ok(edits)
+    }
+
+    /// The edits [`Self::converge_owned_nodes_and_tables`] applies, of every graph, and why the
+    /// defaults of each UiNode it names cannot be placed.
+    fn edits_converging_owned_nodes(&self) -> Result<(Vec<Edit>, BTreeMap<NodeId, Error>)> {
+        let mut edits = Vec::new();
+        let mut failures = BTreeMap::new();
+        let renderer = self.implicit_renderer_copy();
+        for (scene, in_project, source) in self.authored_scenes() {
+            let implicit =
+                (in_project.particle_settings().and(renderer)).map(|renderer| ImplicitRenderer {
+                    particle_scene: scene,
+                    renderer,
+                });
+            let plan = plan_owned_nodes(source, self.compilable_scenes(), implicit)?;
+            failures.extend(plan.errors.iter().cloned());
+            edits.extend(plan_edits(source, scene, plan)?);
+        }
+        Ok((edits, failures))
+    }
 }
 
-/// Onto `edits`, the edits adding the UiNode `id`, placing `placed`, to the scene `scene` at
-/// `pos`, owned by `owner` for its input `input` - wired into it from its first output -, its
-/// inputs at `values_set_by_owner` where nothing sets them.
-pub(crate) fn push_owned_node_edits(
-    edits: &mut Vec<Edit>,
-    scenes: &scene_format::Scenes,
-    (scene, pos): (SceneId, Pos2),
-    (owner, input): (NodeId, &SlotId),
-    (id, placed): (NodeId, SceneId),
-    values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
-) -> Result<()> {
-    let interface = scenes.get(placed)?.interface().ready_or_error()?;
-    let output = (interface.outputs.first())
-        .internal_context("a function placed into an input gives nothing")?;
-    edits.push(Edit::AddNode {
-        id,
-        scene,
-        kind: UiNodeKind::Scene(PlacedScene::new(placed)),
-        pos,
-    });
-    edits.push(Edit::SetOwner {
-        id,
-        owner: Some(Owner {
-            node: owner,
-            input: input.clone(),
-        }),
-        values_set_by_owner,
-    });
-    edits.push(Edit::AddWire {
-        wire: Wire {
-            from: OutPin {
-                node: id,
-                output: output_id(output.contract.id.as_str()),
-            },
-            to: InPin {
-                node: owner,
-                input: input_id(input.as_str()),
-            },
-        },
-        conversion: None,
-    });
-    Ok(())
+impl Document {
+    /// What places `owned`, wired into the input of its owner it is placed into: a scene the user
+    /// picks there.
+    pub(crate) fn edits_placing_owned(&self, owned: OwnedNode) -> Result<Vec<Edit>> {
+        let owner = (owned.owner.node()).internal_context("placing a node no node owns")?;
+        let source = (self.graph_source_of(owner))
+            .with_internal_context(|| format!("placing a node for node {owner}, gone"))?;
+        let scene = (self.scene_of(owner))
+            .with_internal_context(|| format!("node {owner} is in no scene"))?;
+        let plan = OwnedPlan {
+            placed: vec![owned],
+            ..OwnedPlan::default()
+        };
+        plan_edits(source, scene, plan)
+    }
 }
 
-/// How many rounds of [`Document::edits_converging_owned_nodes`] converge any document: one
-/// removing each depth of orphans, one placing the defaults. More is a bug.
-pub(crate) const MAX_CONVERGING_ROUNDS: usize = 64;
+/// What applies `plan`, of the graph `source` of the scene `scene`: each owned UiNode placed at
+/// its owner, wired into it.
+fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<Vec<Edit>> {
+    let mut edits: Vec<Edit> = plan.removed.into_iter().map(Edit::RemoveNode).collect();
+    let mut positions = BTreeMap::new();
+    for owned in plan.placed {
+        let pos = match owned.owner.node() {
+            Some(owner) => (positions.get(&owner).copied())
+                .or_else(|| Some(source.graph.node(owner)?.pos))
+                .with_internal_context(|| format!("placing a node for node {owner}, gone"))?,
+            None => Pos2::ZERO,
+        };
+        positions.insert(owned.id, pos);
+        let wire = match (owned.owner.fed(), &owned.output) {
+            (Some((owner, input)), Some(output)) => Some(Wire {
+                from: OutPin {
+                    node: owned.id,
+                    output: output_id(output.as_str()),
+                },
+                to: InPin {
+                    node: owner,
+                    input: input_id(input.as_str()),
+                },
+            }),
+            _ => None,
+        };
+        edits.push(Edit::AddNode {
+            id: owned.id,
+            scene,
+            kind: UiNodeKind::Scene(PlacedScene::new(owned.scene)),
+            pos,
+        });
+        edits.push(Edit::SetOwner {
+            id: owned.id,
+            owner: Some(owned.owner),
+            values_set_by_owner: owned.values_set_by_owner,
+        });
+        if let Some(wire) = wire {
+            edits.push(Edit::AddWire {
+                wire,
+                conversion: None,
+            });
+        }
+    }
+    for (node, slot, table) in plan.tables {
+        edits.push(Edit::AddNodeTable { node, slot, table });
+    }
+    Ok(edits)
+}
 
-/// The bug of a document whose owned UiNodes do not converge.
-pub(crate) fn not_converging_error() -> utils::Error {
-    utils::internal_error!("the nodes placed for the inputs of others do not settle")
+impl OwnedNodesView for GraphSource {
+    fn ui_nodes(&self) -> Vec<UiNodeView<'_>> {
+        (self.graph.nodes())
+            .map(|(id, node)| UiNodeView {
+                id,
+                kind: node.payload.kind(),
+                owner: node.payload.owner(),
+                enabled: node.payload.enabled(),
+                values_set_by_owner: node.payload.values_set_by_owner(),
+            })
+            .collect()
+    }
+
+    fn wired_into(&self, node: NodeId, input: &SlotId) -> Option<NodeId> {
+        let to = InPin {
+            node,
+            input: input_id(input.as_str()),
+        };
+        self.wired_into.get(&to).copied()
+    }
+
+    fn holds_table(&self, node: NodeId, slot: &SlotPath) -> bool {
+        (self.graph.node(node)).is_some_and(|node| node.payload.tables().contains_key(slot))
+    }
+}
+
+impl Document {
+    /// [`Self::converge_owned_nodes_and_tables`] off the undo history: after what changes an
+    /// interface outside of a command - a rule reflected, another session's edits merged, a
+    /// project opened, an undo or a redo.
+    pub(crate) fn converge_owned_nodes_and_tables_unrecorded(
+        &mut self,
+        library: Option<&SceneLibrary>,
+    ) -> Result<()> {
+        self.converge_owned_nodes_and_tables(library, &mut |document, edit| {
+            document.apply_unrecorded(vec![edit])
+        })
+    }
 }

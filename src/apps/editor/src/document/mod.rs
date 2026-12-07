@@ -19,7 +19,6 @@ mod events;
 mod node;
 mod node_id;
 mod owned;
-pub(crate) use owned::{MAX_CONVERGING_ROUNDS, not_converging_error, push_owned_node_edits};
 mod particles;
 mod person;
 mod plugging;
@@ -57,7 +56,7 @@ pub use scene::*;
 pub use scene_file::*;
 pub use table_at::{TableAt, TableAtRef};
 
-use coollab_formats::ui_graph::{MIN_RATE_INPUT, placed_table};
+use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
     AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId,
     rule_wired_by_no_graph_error,
@@ -74,7 +73,7 @@ use slots::{InputSlot, Interface, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// What a commit under an origin starting with this is: off the undo
 /// history, which excludes it (`command::History`).
@@ -112,6 +111,9 @@ pub struct Document {
     /// The UiNodes whose interface was read again, or that are gone, since the last
     /// [`Self::take_interfaces_read`]: whose interface status is to show again.
     interfaces_read: BTreeSet<NodeId>,
+    /// Why the defaults of each UiNode could not be placed, as the last convergence found, until
+    /// [`Self::take_default_failures`].
+    default_failures: Option<BTreeMap<NodeId, Error>>,
     /// Run right before the next edit's commit, once: what opens the undo
     /// entry of the command being executed, only if it changes something
     /// (`History::begin_entry`).
@@ -196,6 +198,7 @@ impl Document {
             missing: BTreeMap::new(),
             revision: 0,
             interfaces_read: BTreeSet::new(),
+            default_failures: None,
             before_first_commit: None,
             edit_origin: None,
             #[cfg(any(test, feature = "test-support"))]
@@ -247,17 +250,10 @@ impl Document {
     }
 
     /// What the project holds and nothing uses, for a cleanup. What an entry a UiNode places
-    /// depends on - a default function, a module - is used, though no UiNode shows it, and so is
-    /// the renderer drawing a particle scene placing none ([`Self::implicit_renderer_copy`]).
+    /// depends on - a default function, a module - is used, though no UiNode shows it.
     pub fn unused(&self) -> Unused {
-        let has_particle_scenes =
-            (self.scenes.values()).any(|scene| scene.particle_settings().is_some());
-        let implicit_renderer = has_particle_scenes
-            .then(|| self.implicit_renderer_copy())
-            .flatten();
-        let used_scenes: BTreeSet<SceneId> = self.with_dependencies(
-            (self.nodes().flat_map(|(_, node)| node.payload.entries())).chain(implicit_renderer),
-        );
+        let used_scenes: BTreeSet<SceneId> =
+            self.with_dependencies(self.nodes().flat_map(|(_, node)| node.payload.entries()));
         let mut unused = Unused {
             imported: Vec::new(),
             library: Vec::new(),
@@ -323,46 +319,6 @@ impl Document {
                 (ui_node.payload.tables().iter())
                     .map(move |(slot, table)| (scene, node, slot, table))
             })
-    }
-
-    /// What makes each UiNode hold a table for each Table input of its scene it holds none of,
-    /// holding the rows the input declares (`AuthoredTable::of_declared`): a UiNode holds them
-    /// from the moment it is placed, or its scene gains such an input, so what reads one always
-    /// finds it. Made once a command's edits are, in its undo entry, and after what changes an
-    /// interface outside of one, off the history ([`Self::hold_node_tables_unrecorded`]). A
-    /// UiNode whose interface is not ready yet gets its tables once it is.
-    pub fn edits_holding_node_tables(&self) -> Result<Vec<Edit>> {
-        let mut edits = Vec::new();
-        for (node, placed) in self.nodes() {
-            for input in placed.payload.scene_inputs() {
-                let slot = SlotPath::of_slot(input.contract.id.clone());
-                if placed.payload.tables().contains_key(&slot) {
-                    continue;
-                }
-                let declared = placed.payload.values_set_by_owner().get(&input.contract.id);
-                let table = placed_table(input, declared)
-                    .with_context(|| format!("node {node}"))?;
-                if let Some(table) = table {
-                    edits.push(Edit::AddNodeTable { node, slot, table });
-                }
-            }
-        }
-        Ok(edits)
-    }
-
-    /// Applies [`Self::edits_converging_owned_nodes`], then [`Self::edits_holding_node_tables`],
-    /// off the undo history: after what changes an interface outside of a command - a rule
-    /// reflected, another session's edits merged, a project opened.
-    pub(crate) fn hold_node_tables_unrecorded(&mut self) -> Result<()> {
-        for _ in 0..MAX_CONVERGING_ROUNDS {
-            let edits = self.edits_converging_owned_nodes()?;
-            if edits.is_empty() {
-                let edits = self.edits_holding_node_tables()?;
-                return self.apply_unrecorded(edits);
-            }
-            self.apply_unrecorded(edits)?;
-        }
-        Err(not_converging_error())
     }
 
     /// The authored table at `table`; `None` once it is not there.

@@ -6,7 +6,7 @@
 //! white field, both filters giving the same one.
 
 use crate::Result;
-use crate::graph_tests::particles::add_shape_drawing;
+use crate::graph_tests::add_shape_drawing;
 use crate::graph_tests::particles::rule_instance;
 use compiler::gpu_helpers::{
     HirFullscreenPass, HirInitialColorAttachment, ImageFilter, TextureReads,

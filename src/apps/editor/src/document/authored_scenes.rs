@@ -172,15 +172,9 @@ impl Document {
         }
         let ui_graph = self.to_ui_graph(id)?;
         // What they depend on too - the default functions their unwired inputs may place: a copy
-        // of one derived again derives it again. A particle scene's, those of the renderer drawing
-        // it while it places none.
-        let implicit_renderer =
-            (entry.particle_settings()).and_then(|_| self.implicit_renderer_copy());
-        let runs: BTreeSet<SceneId> = self.with_dependencies(
-            (ui_graph.nodes.iter())
-                .flat_map(|node| node.kind.scene())
-                .chain(implicit_renderer),
-        );
+        // of one derived again derives it again.
+        let runs: BTreeSet<SceneId> =
+            self.with_dependencies((ui_graph.nodes.iter()).flat_map(|node| node.kind.scene()));
         // The rules its UiNodes place too: a changed rule derives it again.
         let places: BTreeSet<RuleId> = (ui_graph.nodes.iter())
             .filter_map(|node| node.kind.rule())
@@ -227,10 +221,9 @@ impl Document {
             EntrySource::Particles { settings, .. } => {
                 let rules = self.entries.particle_rules(places);
                 let packs = self.entries.particle_scenes_among(runs);
-                let source = Arc::new(
-                    ParticleScene::new(ui_graph, *settings, scenes, rules, packs)
-                        .drawing_by_default_with(self.implicit_renderer_defaults()),
-                );
+                let source = Arc::new(ParticleScene::new(
+                    ui_graph, *settings, scenes, rules, packs,
+                ));
                 // Still held while pending: the scenes packing it read its pack pins.
                 let scene = match source.interface_state() {
                     InterfaceState::Pending => Scene::pending(id, name, hashes),

@@ -7,7 +7,7 @@
 //! `weight` column is copied into each particle at its birth, unread by the sprites.
 
 use crate::Result;
-use crate::graph_tests::particles::add_shape_drawing;
+use crate::graph_tests::add_shape_drawing;
 use crate::graph_tests::particles::rule_instance;
 use compiler::hir_graph::*;
 use compiler::ir::*;

@@ -136,7 +136,7 @@ fn picked(editor: &TestEditor, node: NodeId) -> SceneId {
             owned
                 .payload
                 .owner()
-                .is_some_and(|owner| owner.node == node)
+                .is_some_and(|owner| owner.node() == Some(node))
         })
         .unwrap();
     owned.payload.scene().unwrap()

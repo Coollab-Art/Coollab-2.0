@@ -4,20 +4,21 @@
 
 use crate::Result;
 use crate::coollab_tests;
-use crate::coollab_tests::{Project, shipped_brick, shipped_brick_in};
+use crate::coollab_tests::{Project, add_sprites, shipped_brick};
 use crate::test_definition::Authored;
 use compiler::particles::{Dimension, ParticleShape};
-use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use coollab_formats::ui_graph::{
+    ImplicitRenderer, UiConnection, UiGraph, UiNode, UiNodeIndex, place_owned_defaults,
+};
 use coollab_formats::{
-    BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene,
-    ParticleSceneSettings, ParticleScenes, PlacedScene, TableUse, UiNodeKind, shipped_modules,
+    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleSceneSettings,
+    ParticleScenes, PlacedScene, TableUse, UiNodeKind, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, PercentageValue, Value};
-use slots::{LibraryEntryId, SlotId, SlotPath, SlotType};
-use std::collections::BTreeMap;
+use slots::{SlotId, SlotPath, SlotType};
 use std::path::Path;
 
 coollab_tests!(
@@ -44,7 +45,9 @@ coollab_tests!(
 const ROOT: SceneId = SceneId::from_raw(0);
 pub(super) const PARTICLES: SceneId = SceneId::from_raw(1);
 const SIZES: SceneId = SceneId::from_raw(2);
-pub(super) const SPRITES: SceneId = SceneId::from_raw(3);
+/// Beside the scenes and the rules of every test, as the one drawing a particle scene placing no
+/// renderer ([`particle_scene`]).
+pub(super) const SPRITES: SceneId = SceneId::from_raw(54);
 
 /// A particle scene whose particles are the rows of a Table beside a test - its `position` and
 /// `size` columns playing their roles, as `sizes.csv` in `ellipses` - placed in a graph scene
@@ -105,19 +108,17 @@ impl TableParticles {
             hashes,
             table.with_modules(shipped_modules()),
         ));
-        let drawn_by_default = add_sprite_defaults(&mut scenes)?;
-        scenes.insert_keeping_compiles(sprites(SPRITES, &drawn_by_default)?);
-        let particles = ParticleScene::new(
+        add_sprites(&mut scenes, SPRITES)?;
+        let particles = particle_scene(
             particles,
             ParticleSceneSettings {
                 dimension: Dimension::Two,
                 shape,
             },
-            scenes.clone(),
+            &scenes,
             ParticleRules::new(),
             ParticleScenes::new(),
-        )
-        .drawing_by_default_with(drawn_by_default);
+        )?;
         scenes.insert_keeping_compiles(Scene::from_source(
             PARTICLES,
             "particles",
@@ -162,46 +163,29 @@ impl TableParticles {
     }
 }
 
-// The copies of the shipped Soft Shape and Particle Shape a Sprites draws by default.
-const DEFAULT_SOFT_SHAPE: SceneId = SceneId::from_raw(52);
-const DEFAULT_PARTICLE_SHAPE: SceneId = SceneId::from_raw(53);
-
-/// Adds to `scenes` the copies of what a Sprites draws by default, a Soft Shape of a Particle
-/// Shape, as a project copies them along with it, answering the scene each entry its default
-/// names resolves to: a Sprites' ([`sprites`]), and a particle scene's implicit renderer's
-/// (`ParticleScene::drawing_by_default_with`).
-pub(super) fn add_sprite_defaults(
-    scenes: &mut Scenes,
-) -> Result<BTreeMap<LibraryEntryId, SceneId>> {
-    scenes.insert_keeping_compiles(shipped_brick(DEFAULT_SOFT_SHAPE, "Soft Shape")?);
-    scenes.insert_keeping_compiles(shipped_brick_in(
-        DEFAULT_PARTICLE_SHAPE,
-        "Particles",
-        "Particle Shape",
-    )?);
-    Ok(BTreeMap::from([
-        ("coollab::Soft Shape".parse()?, DEFAULT_SOFT_SHAPE),
-        ("coollab::Particle Shape".parse()?, DEFAULT_PARTICLE_SHAPE),
-    ]))
-}
-
-/// The built-in Sprites as the scene `id`, the entries its default sprite names resolving as
-/// `drawn_by_default` says ([`add_sprite_defaults`]).
-pub(super) fn sprites(
-    id: SceneId,
-    drawn_by_default: &BTreeMap<LibraryEntryId, SceneId>,
-) -> Result<Scene> {
-    let source = SceneCopySource::BuiltIn(BuiltInSource {
-        id: "particles.sprites".to_owned(),
-    });
-    let hashes = SceneHashes::of_whole_source(source.version_hash());
-    let scene = Scene::from_source(
-        id,
-        "Sprites",
-        hashes,
-        source.with_modules(shipped_modules()),
-    );
-    Ok(scene.resolving_defaults_to(drawn_by_default.clone()))
+/// The particle scene of `graph`, the scenes of `scenes` placed, as the editor's document holds
+/// it: the defaults of its UiNodes placed into their inputs, and while it places no renderer, the
+/// Sprites at [`SPRITES`] drawing its particles ([`add_sprites`]). The tables its UiNodes hold as
+/// placed are the test's to set ([`as_the_document_holds`]).
+pub(super) fn particle_scene(
+    mut graph: UiGraph,
+    settings: ParticleSceneSettings,
+    scenes: &Scenes,
+    rules: ParticleRules,
+    packs: ParticleScenes,
+) -> Result<ParticleScene> {
+    let implicit = ImplicitRenderer {
+        particle_scene: graph.scene,
+        renderer: SPRITES,
+    };
+    place_owned_defaults(&mut graph, scenes, Some(implicit))?;
+    Ok(ParticleScene::new(
+        graph,
+        settings,
+        scenes.clone(),
+        rules,
+        packs,
+    ))
 }
 
 // The shipped Disk and Soft Shape, which `SoftDisk` places.

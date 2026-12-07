@@ -3,16 +3,16 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, Edit, NodeId, push_owned_node_edits};
+use crate::document::{Document, Edit, NodeId};
 use crate::placeable;
-use coollab_formats::ui_graph::owned_id;
+use coollab_formats::ui_graph::{OwnedAs, OwnedNode, Owner, output_feeding, owned_id};
 use coollab_formats::{DefaultFunctions, fits_in_place_of_default};
 use coollab_scenes::SceneLibrary;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{FunctionSignature, InputSlot, Interface, LibraryEntryId, SlotId};
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Pick the scene a node calls for one of its inputs taking a scene as a function, or places into
 /// one of its inputs placing a function while nothing is wired into it (an
@@ -45,23 +45,39 @@ impl Command for PickScene {
                 self.node
             ));
         }
-        let pos = owner.pos;
-        let in_scene = (ctx.document.scene_of(self.node))
-            .with_internal_context(|| format!("node {} is in no scene", self.node))?;
+        let output = {
+            let holder = (ctx.document.entry_interface(self.node))
+                .with_internal_context(|| format!("node {} is not ready", self.node))?;
+            let input = (holder.positional_inputs())
+                .find(|input| input.contract.id == slot)
+                .with_internal_context(|| format!("node {} has no input '{slot}'", self.node))?;
+            let candidate =
+                (ctx.document.compilable_scenes().get(scene)?.interface()).ready_or_error()?;
+            output_feeding(input, holder, candidate)?
+        };
+        let name = ctx
+            .document
+            .compilable_scenes()
+            .get(scene)?
+            .name()
+            .to_owned();
         // The UiNode it replaces goes with the ones it owns, which the document's convergence
         // removes once they are orphans; the scene picked comes with its own defaults.
         if let Some(replaced) = replaced {
             ctx.apply(Edit::RemoveNode(replaced))?;
         }
-        let mut edits = Vec::new();
-        push_owned_node_edits(
-            &mut edits,
-            ctx.document.compilable_scenes(),
-            (in_scene, pos),
-            (self.node, &slot),
-            (picked, scene),
-            BTreeMap::new(),
-        )?;
+        let edits = ctx.document.edits_placing_owned(OwnedNode {
+            id: picked,
+            name,
+            scene,
+            owner: Owner::Input {
+                node: self.node,
+                input: slot,
+                kind: OwnedAs::Picked,
+            },
+            values_set_by_owner: BTreeMap::new(),
+            output: Some(output),
+        })?;
         for edit in edits {
             ctx.apply(edit)?;
         }
@@ -138,7 +154,7 @@ impl StaticRisk for PickScene {
 pub struct FittingScene {
     pub name: String,
     pub scene: SceneToRun,
-    pub refused: Option<utils::Error>,
+    pub refused: Option<Error>,
 }
 
 /// The scenes an input of the UiNode `id` calling them as functions of `signature` may be given,

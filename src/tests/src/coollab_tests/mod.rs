@@ -13,16 +13,17 @@ use crate::graph_tests::verify_all_files_registered;
 use crate::test_definition::{Authored, IntoRoot, Root, TestDef};
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{
-    UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, placed_node_tables,
-    place_owned_defaults,
+    UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
 };
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind, shipped_modules,
+    BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind,
+    shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::{AuthoredTables, NodeId, TableId};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{LeafType, SlotId, SlotType};
+use std::collections::BTreeMap;
 use std::path::Path;
 use utils::ResultExt;
 
@@ -87,14 +88,43 @@ pub(super) fn as_the_document_holds(
     scenes: &Scenes,
     tables: &mut AuthoredTables,
 ) -> Result<()> {
-    place_owned_defaults(graph, scenes)?;
     let set: Vec<TableId> = tables.ids().collect();
-    for (node, slot, table) in placed_node_tables(graph, scenes)? {
+    for (node, slot, table) in place_owned_defaults(graph, scenes, None)? {
         let id = TableId::of_unwired_input(graph.scene, node, &slot);
         if !set.contains(&id) {
             tables.set(id, table.cells()?);
         }
     }
+    Ok(())
+}
+
+// The copies of the shipped Soft Shape and Particle Shape a Sprites draws by default.
+const DEFAULT_SOFT_SHAPE: SceneId = SceneId::from_raw(52);
+const DEFAULT_PARTICLE_SHAPE: SceneId = SceneId::from_raw(53);
+
+/// Adds to `scenes` the built-in Sprites as the scene `id`, and the copies of what it draws by
+/// default, a Soft Shape of a Particle Shape, as a project copies them along with it.
+fn add_sprites(scenes: &mut Scenes, id: SceneId) -> Result<()> {
+    scenes.insert_keeping_compiles(shipped_brick(DEFAULT_SOFT_SHAPE, "Soft Shape")?);
+    scenes.insert_keeping_compiles(shipped_brick_in(
+        DEFAULT_PARTICLE_SHAPE,
+        "Particles",
+        "Particle Shape",
+    )?);
+    let source = SceneCopySource::BuiltIn(BuiltInSource {
+        id: "particles.sprites".to_owned(),
+    });
+    let hashes = SceneHashes::of_whole_source(source.version_hash());
+    let sprites = Scene::from_source(
+        id,
+        "Sprites",
+        hashes,
+        source.with_modules(shipped_modules()),
+    );
+    scenes.insert_keeping_compiles(sprites.with_resolved_entries(BTreeMap::from([
+        ("coollab::Soft Shape".parse()?, DEFAULT_SOFT_SHAPE),
+        ("coollab::Particle Shape".parse()?, DEFAULT_PARTICLE_SHAPE),
+    ])));
     Ok(())
 }
 

@@ -197,7 +197,7 @@ struct Previewed {
 /// defaults place, as the editor's document holds them ([`place_owned_defaults`]).
 fn build_preview(previewed: &Previewed, scenes: &Scenes) -> Result<(HirGraph, Vec<Error>)> {
     let mut graph = previewed.graph.clone();
-    place_owned_defaults(&mut graph, scenes)?;
+    place_owned_defaults(&mut graph, scenes, None)?;
     build_preview_graph(&graph, previewed.shown, scenes)
 }
 
@@ -225,9 +225,10 @@ fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
 /// `input`: picked for it.
 fn owned_by(owner: &UiNode, input: &str, scene: SceneId, instance_label: &str) -> UiNode {
     let mut owned = ui_node(scene, instance_label);
-    owned.owner = Some(Owner {
+    owned.owner = Some(Owner::Input {
         node: owner.id,
         input: SlotId::new(input).unwrap(),
+        kind: OwnedAs::Picked,
     });
     owned
 }

@@ -10,7 +10,7 @@
 //! up against the others.
 
 use crate::Result;
-use crate::graph_tests::particles::add_shape_drawing;
+use crate::graph_tests::add_shape_drawing;
 use crate::graph_tests::particles::rule_instance;
 use compiler::CodeEnvironment;
 use compiler::hir_graph::*;

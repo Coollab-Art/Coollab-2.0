@@ -5,8 +5,8 @@
 //! again.
 
 use crate::Result;
+use crate::graph_tests::add_shape_drawing;
 use crate::graph_tests::load_horizontal_pattern;
-use crate::graph_tests::particles::add_shape_drawing;
 use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, TextureReads};
 use compiler::hir_graph::*;
 use compiler::image::ADDED_LIGHT;

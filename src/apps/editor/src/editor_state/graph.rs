@@ -28,7 +28,6 @@ use runtime::{
     WriteOrigin,
 };
 use scene_format::Scenes;
-use slots::LibraryEntryId;
 use slots::prelude::{EventValue, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -102,7 +101,6 @@ pub(super) enum ShownPart {
         settings: ParticleSceneSettings,
         rules: ParticleRules,
         packs: ParticleScenes,
-        drawn_by_default: BTreeMap<LibraryEntryId, SceneId>,
     },
 }
 
@@ -186,14 +184,12 @@ impl Task for GraphCompile {
                     settings,
                     rules,
                     packs,
-                    drawn_by_default,
                 } => build_particle_preview_graph(ParticleSceneParts {
                     ui_graph: &self.ui_graph,
                     scenes: &self.compilable_scenes,
                     rules,
                     packs,
                     settings: *settings,
-                    drawn_by_default,
                 })?,
             }
         };
@@ -301,7 +297,6 @@ impl EditorState {
             ui_graph,
             rules,
             settings,
-            drawn_by_default,
         } = translated;
         let roles = (ui_graph.nodes.iter())
             .filter_map(|node| self.document.node(node.id))
@@ -319,7 +314,6 @@ impl EditorState {
                 settings,
                 rules,
                 packs,
-                drawn_by_default,
             },
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
@@ -356,6 +350,24 @@ impl EditorState {
                 None => self.errors.clear_status(&StatusKey::Interface(id)),
             }
         }
+    }
+
+    /// Why the defaults of each UiNode cannot be placed, as a status on it, once a convergence of
+    /// the document ran ([`Document::take_default_failures`]).
+    pub(super) fn show_default_failures(&mut self) {
+        let Some(failures) = self.document.take_default_failures() else {
+            return;
+        };
+        let statuses: Vec<_> = (failures.into_iter())
+            .map(|(id, error)| {
+                let key = StatusKey::DefaultFunctions(id);
+                (key, error, Some(Location::Nodes(vec![id])))
+            })
+            .collect();
+        (self.errors).replace_statuses(
+            |key| matches!(key, StatusKey::DefaultFunctions(_)),
+            statuses,
+        );
     }
 
     /// [`Self::show_interface_failures`] for every UiNode of the document, the statuses of

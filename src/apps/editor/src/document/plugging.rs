@@ -252,7 +252,7 @@ impl Document {
         }
     }
 
-    fn graph_source_of(&self, node: NodeId) -> Option<&GraphSource> {
+    pub(super) fn graph_source_of(&self, node: NodeId) -> Option<&GraphSource> {
         self.scene(self.scene_of(node)?)?.graph_source()
     }
 }

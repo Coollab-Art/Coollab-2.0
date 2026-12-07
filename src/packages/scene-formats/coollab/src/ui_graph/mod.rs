@@ -58,8 +58,9 @@ mod wiring;
 
 pub use compiler::particles::ColumnOverride;
 pub use owned::{
-    DefaultToPlace, placed_node_tables, placed_table, defaults_to_place, owned_id,
-    place_owned_defaults,
+    DefaultToPlace, ImplicitRenderer, OwnedNode, OwnedNodesView, OwnedPlan, UiNodeView,
+    defaults_to_place, implicit_renderer_id, output_feeding, owned_id, place_owned_defaults,
+    placed_table, places_a_renderer, plan_owned_nodes,
 };
 pub use particles::{
     INCLUDE_RENDERERS, MIN_RATE_INPUT, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff,
@@ -144,13 +145,61 @@ pub struct UiNode {
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
 }
 
-/// The input of a UiNode an owned UiNode feeds ([`UiNode::owner`]).
+/// What placed an owned UiNode ([`UiNode::owner`]).
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
-pub struct Owner {
-    pub node: NodeId,
-    pub input: SlotId,
+#[serde(rename_all = "snake_case")]
+pub enum Owner {
+    /// The UiNode `node`, whose input `input` it feeds.
+    Input {
+        node: NodeId,
+        input: SlotId,
+        kind: OwnedAs,
+    },
+    /// The particle scene holding it: the renderer drawing its particles while it places none
+    /// of its own ([`implicit_renderer_id`]).
+    Scene,
+}
+
+/// How an owned UiNode came to feed its owner's input.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnedAs {
+    /// The input's default function, placed by the document converging: read as a function only
+    /// where its reader reads one, never deciding whether its owner is passed as a function.
+    Default,
+    /// A scene the user picked, or a UiNode they collapsed into the input: a choice of theirs,
+    /// which counts as a wire of theirs.
+    Picked,
+}
+
+impl Owner {
+    /// The UiNode whose input it feeds, and that input; `None` for the scene's own.
+    pub fn fed(&self) -> Option<(NodeId, &SlotId)> {
+        match self {
+            Owner::Input { node, input, .. } => Some((*node, input)),
+            Owner::Scene => None,
+        }
+    }
+
+    /// The UiNode owning it; `None` for the scene's own.
+    pub fn node(&self) -> Option<NodeId> {
+        self.fed().map(|(node, _)| node)
+    }
+
+    /// Whether it is a pick of the user's ([`OwnedAs::Picked`]).
+    pub fn is_picked(&self) -> bool {
+        matches!(
+            self,
+            Owner::Input {
+                kind: OwnedAs::Picked,
+                ..
+            }
+        )
+    }
 }
 
 impl UiNode {
@@ -487,8 +536,8 @@ pub(crate) fn at_node(node: &UiNode) -> impl Fn(Error) -> Error + '_ {
 pub(crate) fn owned_by(ui_graph: &UiGraph, owner: NodeId) -> Vec<(UiNodeIndex, &SlotId)> {
     (ui_graph.nodes.iter().enumerate())
         .filter_map(|(index, node)| {
-            let owned = node.owner.as_ref()?;
-            (owned.node == owner).then_some((UiNodeIndex(index), &owned.input))
+            let (node, input) = node.owner.as_ref()?.fed()?;
+            (node == owner).then_some((UiNodeIndex(index), input))
         })
         .collect()
 }
@@ -503,13 +552,13 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
 /// The UiNodes `wanted` depend on, dependency-first (a post-order walk up
 /// the wires). Errors on a cycle, which a `HirGraph` cannot express. An owned
 /// UiNode ([`UiNode::owner`]) is left out, unless wanted: its owner places it,
-/// what it depends on in its place.
+/// and an owned UiNode's producers count as its owner's.
 pub(crate) fn upstream_of(ui_graph: &UiGraph, wanted: &[UiNodeIndex]) -> Result<Vec<UiNodeIndex>> {
     let (order, cycle_at) = utils::producers_first(wanted.iter().copied(), |index| {
         let mut producers = Vec::new();
-        let mut owned = vec![index];
+        let mut to_visit = vec![index];
         let mut visited = BTreeSet::new();
-        while let Some(reader) = owned.pop() {
+        while let Some(reader) = to_visit.pop() {
             if !visited.insert(reader) {
                 continue;
             }
@@ -517,7 +566,7 @@ pub(crate) fn upstream_of(ui_graph: &UiGraph, wanted: &[UiNodeIndex]) -> Result<
                 let is_owned = node_at(ui_graph, connection.from)
                     .is_ok_and(|producer| producer.owner.is_some());
                 if is_owned {
-                    owned.push(connection.from);
+                    to_visit.push(connection.from);
                 } else {
                     producers.push(connection.from);
                 }

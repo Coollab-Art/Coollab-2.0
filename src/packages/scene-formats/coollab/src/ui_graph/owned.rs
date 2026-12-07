@@ -1,36 +1,278 @@
-//! The functions a UiNode places into its inputs left unwired, as UiNodes it owns
-//! ([`UiNode::owner`]): an input's default function, the functions nested in it, and the scene
-//! the user picks in its place. What the editor keeps its document converged to, after each
-//! command, and what [`place_owned_defaults`] does to a [`UiGraph`] built without an editor. See
+//! The UiNodes a graph places itself, as UiNodes it hides ([`UiNode::owner`]): each function an
+//! input left unwired places - its default, the functions nested in it, or the scene the user
+//! picks in its place -, and the renderer a particle scene placing none draws with. One pure
+//! planner, [`plan_owned_nodes`], says which a graph should hold and the tables each of its
+//! UiNodes holds as placed: what the editor keeps its document converged to after each command,
+//! and what [`place_owned_defaults`] does to a [`UiGraph`] built without an editor. See
 //! `333-Function Inputs and Owned Picks.md`.
 
-use super::{Owner, UiConnection, UiGraph, UiNode, UiNodeIndex};
+use super::{OwnedAs, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, renderer_table_input};
 use crate::default_function::places_a_function;
-use crate::{PlacedScene, UiNodeKind};
+use crate::{PlacedAs, PlacedScene, UiNodeKind};
 use runtime::NodeId;
 use scene_format::{Scene, SceneId, Scenes};
-use slots::{DefaultInput, InputSlot, SlotId, SlotPath, TableRows};
-use std::collections::BTreeMap;
+use slots::{DefaultFunction, InputSlot, Interface, SlotId, SlotPath, TableRows};
+use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
-use utils::{Result, ResultExt, user_error};
+use utils::{Error, Result, ResultExt, internal_error, user_error};
+
+/// What [`plan_owned_nodes`] reads of a graph: the editor's document, or a [`UiGraph`].
+pub trait OwnedNodesView {
+    /// Its UiNodes.
+    fn ui_nodes(&self) -> Vec<UiNodeView<'_>>;
+
+    /// The UiNode wired into the input `input` of `node`, hidden wires included.
+    fn wired_into(&self, node: NodeId, input: &SlotId) -> Option<NodeId>;
+
+    /// Whether `node` holds a table for its input `slot`.
+    fn holds_table(&self, node: NodeId, slot: &SlotPath) -> bool;
+}
+
+/// What [`plan_owned_nodes`] reads of a UiNode.
+pub struct UiNodeView<'a> {
+    pub id: NodeId,
+    pub kind: &'a UiNodeKind,
+    pub owner: Option<&'a Owner>,
+    pub enabled: bool,
+    pub values_set_by_owner: &'a BTreeMap<SlotId, serde_json::Value>,
+}
+
+/// The renderer a particle scene placing none of its own draws its particles with: the scene
+/// holding the graph, and the project's copy of the renderer.
+#[derive(Clone, Copy, Debug)]
+pub struct ImplicitRenderer {
+    pub particle_scene: SceneId,
+    pub renderer: SceneId,
+}
+
+/// What a graph should hold of the UiNodes it owns, against what it holds ([`plan_owned_nodes`]).
+#[derive(Debug, Default)]
+pub struct OwnedPlan {
+    /// Owned UiNodes to remove: those whose owner is gone, no longer reads them, or whose scene
+    /// is gone, and every UiNode they own in turn.
+    pub removed: Vec<NodeId>,
+    /// Owned UiNodes to place, each after its owner.
+    pub placed: Vec<OwnedNode>,
+    /// The tables to add for Table inputs of its UiNodes holding none, as placed ([`placed_table`]).
+    pub tables: Vec<(NodeId, SlotPath, AuthoredTable)>,
+    /// Why a UiNode's defaults cannot be placed (one placing itself, or setting an input its
+    /// function has not), by the UiNode: its inputs then stay unfed, for the compile to say so.
+    pub errors: Vec<(NodeId, Error)>,
+}
+
+impl OwnedPlan {
+    /// Whether it changes nothing.
+    pub fn changes_nothing(&self) -> bool {
+        self.removed.is_empty() && self.placed.is_empty() && self.tables.is_empty()
+    }
+}
+
+/// An owned UiNode to place.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnedNode {
+    pub id: NodeId,
+    pub name: String,
+    pub scene: SceneId,
+    pub owner: Owner,
+    pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
+    /// The output wired into its owner's input; `None` for the scene's own.
+    pub output: Option<SlotId>,
+}
 
 /// A function to place into the input `input`, as a UiNode owned by the UiNode holding it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DefaultToPlace {
     pub input: SlotId,
     pub scene: SceneId,
+    /// The output it is wired from into `input`.
+    pub output: SlotId,
     /// The values its default sets on its inputs ([`UiNode::values_set_by_owner`]).
     pub values: BTreeMap<SlotId, serde_json::Value>,
     /// The functions placed into its own inputs, each owned by it.
-    pub placed: Vec<DefaultToPlace>,
+    pub nested: Vec<DefaultToPlace>,
+}
+
+/// What `graph` should hold of the UiNodes it owns: first each owned UiNode to remove, with
+/// those it owns, then, on the graph without them, the defaults of each input of a UiNode placing
+/// a scene or a rule nothing feeds ([`defaults_to_place`]), and with `implicit` the renderer of a
+/// particle scene placing none, with its own defaults; and the table each Table input holding
+/// none holds as placed. A UiNode whose interface is not ready yet gets its own once it is.
+/// Applied, a second plan of the same graph changes nothing.
+// TODO(Performance) plans the whole graph after every command; scope it to the UiNodes a command
+// changed once projects grow enough to measure it.
+pub fn plan_owned_nodes(
+    graph: &impl OwnedNodesView,
+    scenes: &Scenes,
+    implicit: Option<ImplicitRenderer>,
+) -> Result<OwnedPlan> {
+    let ui_nodes = graph.ui_nodes();
+    let mut plan = OwnedPlan::default();
+    let has_renderer = places_a_renderer(graph, scenes);
+    let implicit_id = implicit.map(|implicit| implicit_renderer_id(implicit.particle_scene));
+    let is_orphan = |node: &UiNodeView| {
+        let Some(owner) = node.owner else {
+            return false;
+        };
+        let scene_gone = (node.kind.scene()).is_some_and(|scene| scenes.name(scene).is_none());
+        scene_gone
+            || match owner.fed() {
+                Some((owner, input)) => graph.wired_into(owner, input) != Some(node.id),
+                None => {
+                    has_renderer
+                        || implicit_id != Some(node.id)
+                        || node.kind.scene() != implicit.map(|implicit| implicit.renderer)
+                }
+            }
+    };
+    let mut owned_by: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+    for node in &ui_nodes {
+        if let Some(owner) = node.owner.and_then(Owner::node) {
+            owned_by.entry(owner).or_default().push(node.id);
+        }
+    }
+    let mut removed = BTreeSet::new();
+    let mut to_remove: Vec<NodeId> = (ui_nodes.iter())
+        .filter(|node| is_orphan(node))
+        .map(|node| node.id)
+        .collect();
+    while let Some(id) = to_remove.pop() {
+        if removed.insert(id) {
+            to_remove.extend(owned_by.get(&id).into_iter().flatten());
+        }
+    }
+    plan.removed = removed.iter().copied().collect();
+    let kept = || (ui_nodes.iter()).filter(|node| !removed.contains(&node.id));
+
+    if let Some(implicit) = implicit
+        && !has_renderer
+        && !kept().any(|node| node.owner == Some(&Owner::Scene))
+    {
+        let id = implicit_renderer_id(implicit.particle_scene);
+        let scene = scenes.get(implicit.renderer)?;
+        plan.placed.push(OwnedNode {
+            id,
+            name: scene.name().to_owned(),
+            scene: implicit.renderer,
+            owner: Owner::Scene,
+            values_set_by_owner: BTreeMap::new(),
+            output: None,
+        });
+        match defaults_to_place(scenes, implicit.renderer, |_| false) {
+            Ok(defaults) => push_owned_tree(&mut plan, scenes, id, &defaults)?,
+            Err(error) => plan.errors.push((id, error)),
+        }
+    }
+    for node in kept() {
+        let Some(entry) = node.kind.scene_or_rule_entry() else {
+            continue;
+        };
+        let Some(interface) = scenes.interface(entry) else {
+            continue;
+        };
+        let is_fed = |input: &SlotId| {
+            node.values_set_by_owner.contains_key(input)
+                || (graph.wired_into(node.id, input)).is_some_and(|from| !removed.contains(&from))
+        };
+        match defaults_to_place(scenes, entry, is_fed) {
+            Ok(defaults) => push_owned_tree(&mut plan, scenes, node.id, &defaults)?,
+            Err(error) => plan.errors.push((node.id, error)),
+        }
+        for input in interface.positional_inputs() {
+            let slot = SlotPath::of_slot(input.contract.id.clone());
+            if graph.holds_table(node.id, &slot) {
+                continue;
+            }
+            let set = node.values_set_by_owner.get(&input.contract.id);
+            if let Some(table) = placed_table(input, set).with_context(|| at(node.id))? {
+                plan.tables.push((node.id, slot, table));
+            }
+        }
+    }
+    let placed_tables = (plan.placed.iter())
+        .map(|placed| {
+            let interface = scenes.get(placed.scene)?.interface().ready_or_error()?;
+            let mut tables = Vec::new();
+            for input in interface.positional_inputs() {
+                let set = placed.values_set_by_owner.get(&input.contract.id);
+                if let Some(table) = placed_table(input, set).with_context(|| at(placed.id))? {
+                    let slot = SlotPath::of_slot(input.contract.id.clone());
+                    tables.push((placed.id, slot, table));
+                }
+            }
+            Ok(tables)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    plan.tables.extend(placed_tables.into_iter().flatten());
+    Ok(plan)
+}
+
+fn at(node: NodeId) -> String {
+    format!("node {node}")
+}
+
+/// Whether `node` of `graph` is a renderer drawing the particles of the scene holding it: one
+/// enabled, placing a scene with a Table of particles nothing is wired into.
+/// Whether the particle scene of `graph` places a renderer of its own, drawing its particles: else
+/// it draws with its implicit one ([`ImplicitRenderer`]).
+pub fn places_a_renderer(graph: &impl OwnedNodesView, scenes: &Scenes) -> bool {
+    (graph.ui_nodes().iter()).any(|node| node.owner.is_none() && is_renderer(graph, node, scenes))
+}
+
+fn is_renderer(graph: &impl OwnedNodesView, node: &UiNodeView, scenes: &Scenes) -> bool {
+    let Some(placed) = node.kind.as_placed_scene() else {
+        return false;
+    };
+    let table = (scenes.interface(placed.scene)).and_then(|it| renderer_table_input(it));
+    node.enabled
+        && placed.placed_as == PlacedAs::Scene
+        && table.is_some_and(|table| graph.wired_into(node.id, &table.contract.id).is_none())
+}
+
+/// The id of the renderer the particle scene `scene` draws with while it places none: derived,
+/// so two peers placing it make one UiNode.
+pub fn implicit_renderer_id(scene: SceneId) -> NodeId {
+    NodeId::new(0, 0).derived(&format!("the implicit renderer of {scene}"))
+}
+
+/// The id of the UiNode `owner` owns for its input `input`, placing `scene`: derived, so two
+/// peers placing it make one UiNode.
+pub fn owned_id(owner: NodeId, input: &SlotId, scene: SceneId) -> NodeId {
+    owner.derived(&format!("{input}/{scene}"))
+}
+
+/// Onto `plan`, each of `defaults` as a UiNode owned by `owner`, then those it owns.
+fn push_owned_tree(
+    plan: &mut OwnedPlan,
+    scenes: &Scenes,
+    owner: NodeId,
+    defaults: &[DefaultToPlace],
+) -> Result<()> {
+    for default in defaults {
+        let id = owned_id(owner, &default.input, default.scene);
+        plan.placed.push(OwnedNode {
+            id,
+            name: scenes.get(default.scene)?.name().to_owned(),
+            scene: default.scene,
+            owner: Owner::Input {
+                node: owner,
+                input: default.input.clone(),
+                kind: OwnedAs::Default,
+            },
+            values_set_by_owner: default.values.clone(),
+            output: Some(default.output.clone()),
+        });
+        push_owned_tree(plan, scenes, id, &default.nested)?;
+    }
+    Ok(())
 }
 
 /// What a UiNode placing the scene `holder` places into each of its inputs that `is_fed` says
-/// nothing feeds - no wire, nor UiNode it owns - and that places a function
-/// ([`places_a_function`]): its default function, nested defaults included, each entry the scene
-/// its holder resolved it to ([`Scene::resolved_entry`]). An input no function stands in for,
-/// or whose default the project holds no copy of, is left out, for the compile to say so. A user
-/// error where a default sets an input its function has not, or places itself.
+/// nothing feeds - no wire, nor UiNode it owns, nor value its owner sets - and that places a
+/// function ([`places_a_function`]): its default function, nested defaults included, each entry
+/// the scene its holder resolved it to ([`Scene::resolved_entry`]). An input no function stands
+/// in for, or whose default the project holds no copy of, is left out, for the compile to say
+/// so. A user error where a default sets an input its function has not, places itself, sets a
+/// function on an input placing none, or gives nothing to feed an input with.
 pub fn defaults_to_place(
     scenes: &Scenes,
     holder: SceneId,
@@ -45,28 +287,35 @@ pub fn defaults_to_place(
 fn defaults_of(
     scenes: &Scenes,
     holder: &Scene,
-    set: Option<(&BTreeMap<SlotId, DefaultInput>, &Scene)>,
+    set: Option<(&DefaultFunction, &Scene)>,
     is_fed: &dyn Fn(&SlotId) -> bool,
     placing: &mut Vec<SceneId>,
 ) -> Result<Vec<DefaultToPlace>> {
     let interface = holder.interface().ready_or_error()?;
     let mut placed = Vec::new();
-    for slot in (interface.inputs.iter()).filter(|slot| places_a_function(slot)) {
+    for slot in &interface.inputs {
         let id = &slot.contract.id;
+        let set_here = set.and_then(|(set, resolver)| Some((set.function_set_on(id)?, resolver)));
+        if !places_a_function(slot) {
+            if set_here.is_some() {
+                return Err(user_error!(
+                    "a default sets a function on '{id}' of '{}', which places none",
+                    holder.name()
+                )
+                .fix(format!("set a value on '{id}', or nothing")));
+            }
+            continue;
+        }
         if is_fed(id) {
             continue;
         }
-        let set_here = set.and_then(|(inputs, resolver)| match inputs.get(id)? {
-            DefaultInput::Function(function) => Some((function, resolver)),
-            DefaultInput::Value(_) => None,
-        });
-        let (declared, resolver) = match (set_here, &slot.default_function) {
+        let (function, resolver) = match (set_here, &slot.default_function) {
             (Some(set), _) => set,
             (None, Some(declared)) => (declared, holder),
             (None, None) => continue,
         };
         let in_its_default = || format!("placing the default of the input '{id}'");
-        let Some(default) = resolver.resolved_entry(&declared.entry) else {
+        let Some(default) = resolver.resolved_entry(&function.entry) else {
             continue;
         };
         let scene = scenes.get(default)?;
@@ -86,7 +335,7 @@ fn defaults_of(
         }
         let its_interface = scene.interface().ready_or_error()?;
         if let Some(unknown) =
-            (declared.inputs.keys()).find(|input| its_interface.input(input.as_str()).is_none())
+            (function.inputs.keys()).find(|input| its_interface.input(input.as_str()).is_none())
         {
             return Err(user_error!(
                 "the default function '{}' has no input '{unknown}' to set",
@@ -95,103 +344,144 @@ fn defaults_of(
             .fix("set one of its inputs, or none"))
             .with_context(in_its_default);
         }
-        let value_set =
-            |input: &SlotId| matches!(declared.inputs.get(input), Some(DefaultInput::Value(_)));
+        let output = output_feeding(slot, interface, its_interface)
+            .with_context(|| format!("'{}'", scene.name()))
+            .with_context(in_its_default)?;
+        let is_set_to_a_value = |input: &SlotId| function.values().any(|(set, _)| set == input);
         placing.push(default);
         let nested = defaults_of(
             scenes,
             scene,
-            Some((&declared.inputs, resolver)),
-            &value_set,
+            Some((function, resolver)),
+            &is_set_to_a_value,
             placing,
         );
         placing.pop();
-        let values = (declared.inputs.iter())
-            .filter_map(|(input, set)| match set {
-                DefaultInput::Value(value) => Some((input.clone(), value.clone())),
-                DefaultInput::Function(_) => None,
-            })
+        let values = (function.values())
+            .map(|(input, value)| (input.clone(), value.clone()))
             .collect();
         placed.push(DefaultToPlace {
             input: id.clone(),
             scene: default,
+            output,
             values,
-            placed: nested.with_context(in_its_default)?,
+            nested: nested.with_context(in_its_default)?,
         });
     }
     Ok(placed)
 }
 
-/// The id of the UiNode `owner` owns for its input `input`, placing `scene`: derived, so two
-/// peers placing it make one UiNode.
-pub fn owned_id(owner: NodeId, input: &SlotId, scene: SceneId) -> NodeId {
-    owner.derived(&format!("{input}/{scene}"))
-}
-
-/// Each UiNode of `ui_graph` placing a scene or a rule given, for each input nothing is wired
-/// into, the UiNodes its defaults place there ([`defaults_to_place`]), owned by it and wired into
-/// it ([`owned_id`]): what the editor's document holds of every UiNode it shows, for a graph
-/// built without one.
-pub fn place_owned_defaults(ui_graph: &mut UiGraph, scenes: &Scenes) -> Result<()> {
-    for index in 0..ui_graph.nodes.len() {
-        let owner = &ui_graph.nodes[index];
-        // A scene gone or not loaded has no inputs to feed, which the compile says.
-        let Some(placed) =
-            (owner.kind.scene_or_rule_entry()).filter(|placed| scenes.interface(*placed).is_some())
-        else {
-            continue;
-        };
-        // A value its owner's default sets on an input feeds it, as a wire does.
-        let is_fed = |input: &SlotId| {
-            owner.values_set_by_owner.contains_key(input)
-                || (ui_graph.connections.iter())
-                    .any(|wire| wire.to == UiNodeIndex(index) && wire.to_input.slot == *input)
-        };
-        let defaults = defaults_to_place(scenes, placed, is_fed)
-            .with_context(|| format!("the node '{}'", owner.instance_label))?;
-        let owner = owner.id;
-        for default in &defaults {
-            add_owned(ui_graph, scenes, (owner, UiNodeIndex(index)), default)?;
+/// The output of a function of `candidate` wired into the input `slot` of a scene of `holder`:
+/// the one its signature matches, for an input taking a scene as a function; else its only one.
+/// A user error where it gives none, or does not fit the signature.
+pub fn output_feeding(
+    slot: &InputSlot,
+    holder: &Interface,
+    candidate: &Interface,
+) -> Result<SlotId> {
+    let index = match slot.contract.function_signature() {
+        Some(signature) => {
+            let bound = holder.unbound_placement().bound_types;
+            let (index, _) = signature.fit(candidate, &bound)?;
+            index
         }
-    }
-    Ok(())
+        None => 0,
+    };
+    let output = (candidate.outputs.get(index)).ok_or_else(|| {
+        user_error!("it gives nothing to feed an input with")
+            .fix("declare another default function, or none")
+    })?;
+    Ok(output.contract.id.clone())
 }
 
-/// The table each Table input of each UiNode of `ui_graph` placing a scene or a rule holds as
-/// placed ([`placed_table`]), by its UiNode and its input: what the editor's document holds of
-/// each, for a graph built without one, whose driver fills its tables store with them.
-pub fn placed_node_tables(
-    ui_graph: &UiGraph,
+/// Each UiNode of `ui_graph` given the UiNodes it owns, and the scene with `implicit` its
+/// renderer ([`plan_owned_nodes`]): what the editor's document holds of every UiNode it shows, for
+/// a graph built without one. Also the table each Table input of its UiNodes holds as placed, by
+/// its UiNode and its input, for its driver to fill its tables store with. A user error where a
+/// default cannot be placed.
+pub fn place_owned_defaults(
+    ui_graph: &mut UiGraph,
     scenes: &Scenes,
+    implicit: Option<ImplicitRenderer>,
 ) -> Result<Vec<(NodeId, SlotPath, AuthoredTable)>> {
-    let mut tables = Vec::new();
-    for node in &ui_graph.nodes {
-        let Some(interface) = (node.kind.scene_or_rule_entry()).and_then(|entry| scenes.interface(entry))
-        else {
-            continue;
+    let OwnedPlan {
+        removed,
+        placed,
+        tables,
+        errors,
+    } = plan_owned_nodes(ui_graph, scenes, implicit)?;
+    if let Some((node, error)) = errors.into_iter().next() {
+        let label = (ui_graph.nodes.iter())
+            .find(|ui_node| ui_node.id == node)
+            .map_or("?", |ui_node| ui_node.instance_label.as_str());
+        return Err(error.context(format!("the node '{label}'")));
+    }
+    remove_nodes(ui_graph, &removed);
+    for owned in placed {
+        let mut ui_node = UiNode::new(
+            owned.id,
+            owned.name,
+            UiNodeKind::Scene(PlacedScene::new(owned.scene)),
+        );
+        ui_node.values_set_by_owner = owned.values_set_by_owner;
+        let wire = match (owned.owner.fed(), owned.output) {
+            (Some((owner, input)), Some(output)) => Some((owner, input.clone(), output)),
+            _ => None,
         };
-        for input in interface.positional_inputs() {
-            let declared = node.values_set_by_owner.get(&input.contract.id);
-            if let Some(table) = placed_table(input, declared)? {
-                let slot = SlotPath::of_slot(input.contract.id.clone());
-                tables.push((node.id, slot, table));
-            }
+        ui_node.owner = Some(owned.owner);
+        let index = UiNodeIndex(ui_graph.nodes.len());
+        ui_graph.nodes.push(ui_node);
+        if let Some((owner, input, output)) = wire {
+            let to = (ui_graph.nodes.iter().position(|node| node.id == owner))
+                .ok_or_else(|| internal_error!("an owned node placed before its owner"))?;
+            ui_graph.connections.push(UiConnection {
+                from: index,
+                from_output: SlotPath::of_slot(output),
+                to: UiNodeIndex(to),
+                to_input: SlotPath::of_slot(input),
+                conversion: None,
+            });
         }
     }
     Ok(tables)
 }
 
-/// The table the Table input `input` of a UiNode holds as placed: the rows `declared` - its
-/// owner's default sets them ([`UiNode::values_set_by_owner`]) -, else those its input declares, else
+impl OwnedNodesView for UiGraph {
+    fn ui_nodes(&self) -> Vec<UiNodeView<'_>> {
+        (self.nodes.iter())
+            .map(|node| UiNodeView {
+                id: node.id,
+                kind: &node.kind,
+                owner: node.owner.as_ref(),
+                enabled: node.enabled,
+                values_set_by_owner: &node.values_set_by_owner,
+            })
+            .collect()
+    }
+
+    fn wired_into(&self, node: NodeId, input: &SlotId) -> Option<NodeId> {
+        let to = self.nodes.iter().position(|ui_node| ui_node.id == node)?;
+        let wire = (self.connections.iter())
+            .find(|wire| wire.to == UiNodeIndex(to) && wire.to_input.slot == *input)?;
+        Some(self.nodes.get(wire.from.0)?.id)
+    }
+
+    fn holds_table(&self, _: NodeId, _: &SlotPath) -> bool {
+        false
+    }
+}
+
+/// The table the Table input `input` of a UiNode holds as placed: the rows `set` - its owner's
+/// default sets them ([`UiNode::values_set_by_owner`]) -, else those its input declares, else
 /// none (`AuthoredTable::of_declared`). `None` for an input taking no Table.
 pub fn placed_table(
     input: &InputSlot,
-    declared: Option<&serde_json::Value>,
+    set: Option<&serde_json::Value>,
 ) -> Result<Option<AuthoredTable>> {
     let Some(named) = input.contract.slot_type().named_table() else {
         return Ok(None);
     };
-    let rows = match declared {
+    let rows = match set {
         Some(written) => TableRows::read(&named, written)?,
         None => input.default_rows.clone().unwrap_or_default(),
     };
@@ -200,42 +490,30 @@ pub fn placed_table(
     Ok(Some(table))
 }
 
-/// `default` into `ui_graph` as a UiNode owned by `owner`, at its index, wired into it, and its
-/// nested defaults owned by it.
-fn add_owned(
-    ui_graph: &mut UiGraph,
-    scenes: &Scenes,
-    owner: (NodeId, UiNodeIndex),
-    default: &DefaultToPlace,
-) -> Result<()> {
-    let scene = scenes.get(default.scene)?;
-    let interface = scene.interface().ready_or_error()?;
-    let output = (interface.outputs.first()).ok_or_else(|| {
-        user_error!("'{}' gives nothing to feed an input with", scene.name())
-            .fix("declare another default function, or none")
-    })?;
-    let id = owned_id(owner.0, &default.input, default.scene);
-    let mut ui_node = UiNode::new(
-        id,
-        scene.name(),
-        UiNodeKind::Scene(PlacedScene::new(default.scene)),
-    );
-    ui_node.owner = Some(Owner {
-        node: owner.0,
-        input: default.input.clone(),
-    });
-    ui_node.values_set_by_owner = default.values.clone();
-    let index = UiNodeIndex(ui_graph.nodes.len());
-    ui_graph.nodes.push(ui_node);
-    ui_graph.connections.push(UiConnection {
-        from: index,
-        from_output: SlotPath::of_slot(output.contract.id.clone()),
-        to: owner.1,
-        to_input: SlotPath::of_slot(default.input.clone()),
-        conversion: None,
-    });
-    for nested in &default.placed {
-        add_owned(ui_graph, scenes, (id, index), nested)?;
+/// `ui_graph` without the UiNodes `removed`, nor the wires into or out of them.
+fn remove_nodes(ui_graph: &mut UiGraph, removed: &[NodeId]) {
+    if removed.is_empty() {
+        return;
     }
-    Ok(())
+    let mut new_index = Vec::with_capacity(ui_graph.nodes.len());
+    let mut kept = 0;
+    for node in &ui_graph.nodes {
+        if removed.contains(&node.id) {
+            new_index.push(None);
+        } else {
+            new_index.push(Some(UiNodeIndex(kept)));
+            kept += 1;
+        }
+    }
+    ui_graph.nodes.retain(|node| !removed.contains(&node.id));
+    ui_graph.connections = std::mem::take(&mut ui_graph.connections)
+        .into_iter()
+        .filter_map(|wire| {
+            Some(UiConnection {
+                from: (*new_index.get(wire.from.0)?)?,
+                to: (*new_index.get(wire.to.0)?)?,
+                ..wire
+            })
+        })
+        .collect();
 }

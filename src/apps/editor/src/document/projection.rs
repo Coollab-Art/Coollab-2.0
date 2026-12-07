@@ -114,6 +114,11 @@ impl Document {
         for &scene in &scenes_to_rewire {
             self.graph_source_mut(scene)?.project_wires_and_bindings()?;
         }
+        for scene in (touched.nodes.keys()).chain(touched.wires.keys()) {
+            if let Ok(source) = self.graph_source_mut(*scene) {
+                source.refresh_indexes();
+            }
+        }
         // TODO(Editor) builds the whole `UiGraph` of each scene rewired, to
         // hash it: O(UiNodes + wires) a commit, as the rewiring above.
         scenes_to_derive.extend(scenes_to_rewire);
@@ -327,6 +332,11 @@ impl Document {
                     source,
                 },
             );
+        }
+        for scene in self.scenes.values_mut() {
+            if let Some(source) = scene.source.graph_source_mut() {
+                source.refresh_indexes();
+            }
         }
         self.refresh_authored_scenes(None)?;
         self.refresh_spots(None);

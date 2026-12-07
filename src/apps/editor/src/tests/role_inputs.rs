@@ -76,14 +76,12 @@ fn pick_brick(node: NodeId, slot: &str, name: &str) -> PickScene {
     }
 }
 
-/// The name of what the input `slot` of `node` places: the scene picked, else its default.
+/// The name of what the input `slot` of `node` places: the scene picked, else its default - both
+/// a UiNode it owns.
 fn placed_into(editor: &TestEditor, node: NodeId, slot: &str) -> Option<String> {
     let document = editor.document();
-    let payload = &document.node(node)?.payload;
-    let input = payload.scene_input(input_id(slot))?;
-    let picked = (document.owned_at(node, &id(slot)))
-        .and_then(|owned| document.node(owned)?.payload.scene());
-    let scene = picked.or_else(|| document.default_function_of(node, input))?;
+    let owned = document.owned_at(node, &id(slot))?;
+    let scene = document.node(owned)?.payload.scene()?;
     Some(document.scene(scene)?.name().to_owned())
 }
 

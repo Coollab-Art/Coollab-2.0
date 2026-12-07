@@ -27,7 +27,7 @@ use runtime::NodeId;
 use scene_format::{InterfaceState, SceneFormat, SceneId, Scenes};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
-use slots::{ElementRole, Interface, LibraryEntryId};
+use slots::{ElementRole, Interface};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -140,9 +140,6 @@ pub struct ParticleScene {
     scenes: Scenes,
     rules: ParticleRules,
     packs: ParticleScenes,
-    /// What the default functions of its implicit renderer resolve to
-    /// ([`ParticleSceneParts::drawn_by_default`]).
-    drawn_by_default: BTreeMap<LibraryEntryId, SceneId>,
     /// Read once: what its graph is built against; pending while a rule it places, directly or
     /// through its packs, or a scene it runs is.
     interface: InterfaceState,
@@ -170,14 +167,12 @@ impl ParticleScene {
         rules: ParticleRules,
         packs: ParticleScenes,
     ) -> Self {
-        let drawn_by_default = BTreeMap::new();
         let parts = ParticleSceneParts {
             ui_graph: &graph,
             scenes: &scenes,
             rules: &rules,
             packs: &packs,
             settings,
-            drawn_by_default: &drawn_by_default,
         };
         let system = ParticleSystemUiNodes::of(parts);
         let is_pending = (rules.values())
@@ -202,7 +197,6 @@ impl ParticleScene {
             scenes,
             rules,
             packs,
-            drawn_by_default,
             interface,
             pack_pins,
             driven_roles,
@@ -212,16 +206,6 @@ impl ParticleScene {
             overridden_columns,
             sources,
         }
-    }
-
-    /// It, the default functions of its implicit renderer resolving as `drawn_by_default` says
-    /// ([`ParticleSceneParts::drawn_by_default`]): its holder's copies of the entries they name.
-    pub fn drawing_by_default_with(
-        mut self,
-        drawn_by_default: BTreeMap<LibraryEntryId, SceneId>,
-    ) -> Self {
-        self.drawn_by_default = drawn_by_default;
-        self
     }
 
     /// What its graph is built against ([`SceneFormat::interface`]), why it has none, or that a
@@ -281,7 +265,6 @@ impl ParticleScene {
             rules: &self.rules,
             packs: &self.packs,
             settings: self.settings,
-            drawn_by_default: &self.drawn_by_default,
         }
     }
 }

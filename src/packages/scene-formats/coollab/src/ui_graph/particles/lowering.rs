@@ -3,10 +3,9 @@ use super::role::renderer_table_input;
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
-use crate::built_in::default_particle_renderer;
 use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of, verify_functions_wired};
 use crate::ui_graph::wiring::{NodeWires, Target, Wire, connect_and_plug, converted_producer};
-use crate::ui_graph::{InputsFrom, UiNodeIndex, interface_of};
+use crate::ui_graph::{InputsFrom, Owner, UiConnection, UiNodeIndex, at_node, interface_of};
 use crate::ui_node_kind::{UiNodeKind, graph_ui_node_pin_id};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
@@ -21,9 +20,8 @@ use compiler::pin::{
 use compiler::plug_unwired_value_inputs_with_stored_reads;
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
 use runtime::{NodeId, UiNodePath, ValueKey};
-use scene_format::SceneId;
 use slots::prelude::Value;
-use slots::{Dimension, Interface, LibraryEntryId, SlotId, SlotPath, refused_wire_into_value_only};
+use slots::{Dimension, Interface, SlotId, SlotPath, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
@@ -184,8 +182,19 @@ fn renderers_image(
         images.push(image);
     }
     let image = if images.is_empty() {
-        let root = lowered_scene(scenes, &[])?;
-        place_implicit_renderer(root, system_nodes.parts.drawn_by_default, graph, particles)?
+        let index = (compiled.nodes.iter())
+            .position(|node| node.owner == Some(Owner::Scene))
+            .ok_or_else(|| {
+                user_error!("nothing draws the particles")
+                    .fix("place a renderer, such as Sprites, in the particle scene")
+            })?;
+        let root = (scenes.get_mut(&[][..]))
+            .internal_context("the particle scene compiled was not lowered")?;
+        let located = at_node(&compiled.nodes[index]);
+        let (image, warned) =
+            place_renderer(root, UiNodeIndex(index), graph, particles).map_err(&located)?;
+        warnings.extend(warned.into_iter().map(&located));
+        image
     } else {
         added_images(graph, images)?
     };
@@ -248,8 +257,15 @@ fn lower_scene<'a>(
     inputs: InputsFrom,
 ) -> Result<(SceneLowering<'a>, Vec<Error>)> {
     let read: HashSet<UiNodeIndex> = (system_nodes.ui_nodes_read(&enclosing).into_iter()).collect();
+    // A UiNode owned by a scene is placed by it, inheriting from it: a renderer's sprite the
+    // shape of the particles it draws. A rule's are lowered for its kernels to read.
+    let node = |index: UiNodeIndex| parts.ui_graph.nodes.get(index.0);
+    let placed_by_its_owner = |wire: &&UiConnection| {
+        node(wire.from).is_some_and(|from| from.owner.is_some())
+            && node(wire.to).is_some_and(|to| to.kind.as_placed_scene().is_some())
+    };
     let wanted: Vec<UiNodeIndex> = (parts.ui_graph.connections.iter())
-        .filter(|wire| read.contains(&wire.to))
+        .filter(|wire| read.contains(&wire.to) && !placed_by_its_owner(wire))
         .map(|wire| wire.from)
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -544,50 +560,4 @@ fn added_images(
         added.b.connect(image.try_typed::<DtyColorImage>()?);
         Ok(graph.add_node(added).into_output_pin())
     })
-}
-
-/// [`default_particle_renderer`] into the graph at all its defaults, drawing `particles`, each
-/// particle drawn as its default sprite draws it, the entries it names resolving as
-/// `drawn_by_default` says, placed as `root` places a default function: its image.
-fn place_implicit_renderer(
-    root: &SceneLowering,
-    drawn_by_default: &BTreeMap<LibraryEntryId, SceneId>,
-    graph: &mut HirGraph,
-    particles: OutputPin<TypedAtConstruction>,
-) -> Result<OutputPin<TypedAtConstruction>> {
-    let renderer = default_particle_renderer();
-    let interface = renderer.interface()?;
-    let particles_id = &renderer_table_input(&interface)
-        .internal_context("a renderer draws no particles")?
-        .contract
-        .id;
-    let particles_type = particles.pin_type().as_data_slot().cloned();
-    let placement = interface.placement(None, |input| {
-        if input == particles_id {
-            particles_type.clone()
-        } else {
-            None
-        }
-    })?;
-    // Its render size, playing an inherited role, it asks its graph for.
-    let mut node = renderer.hir_node(&BoundSlots::of_types(placement.bound_types))?;
-    let resolver = |entry: &LibraryEntryId| drawn_by_default.get(entry).copied();
-    let wired: BTreeMap<SlotPath, Wire> = (root.wired_default_functions(
-        graph,
-        (&interface, &resolver),
-        &BTreeMap::new(),
-        Some(&particles),
-    )?)
-    .into_iter()
-    .collect();
-    node.input_pin(particles_id.as_str())?.connect(particles)?;
-    // Nothing edits them: each other input is its default, a constant.
-    let set = BTreeMap::new();
-    connect_and_plug(
-        graph,
-        &mut *node,
-        &NodeWires::of_default_function(&interface, &wired, &set),
-    )?;
-    let (index, _) = image_output(&interface).internal_context("a renderer outputs no image")?;
-    graph.add_erased_node(node).at(index)
 }
