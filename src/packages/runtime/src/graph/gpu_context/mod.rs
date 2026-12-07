@@ -414,7 +414,8 @@ impl<'a> GpuContext<'a> {
 }
 
 /// `work` recorded in one frame of pull `pull`, a step of its own, then
-/// submitted.
+/// submitted. A call the GPU refused fails the test with what it said, even
+/// when `work` failed first on the wrong data the refusal left.
 #[cfg(test)]
 pub(crate) fn in_frame<T>(
     runtime: &crate::Runtime,
@@ -426,11 +427,17 @@ pub(crate) fn in_frame<T>(
     store.begin_pull(PullId(pull));
     let gpu = runtime.gpu();
     let mut frame = FrameEncoder::with_new_belt(gpu.clone(), store.clone());
-    let result = work(&mut FrameContext {
-        gpu,
-        store,
-        frame: &mut frame,
-    });
-    frame.flush().unwrap();
-    result
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        work(&mut FrameContext {
+            gpu,
+            store,
+            frame: &mut frame,
+        })
+    }));
+    let flushed = frame.flush();
+    if let Some(error) = runtime.take_uncaptured_error() {
+        panic!("the GPU refused a call of the frame: {error:?}");
+    }
+    flushed.unwrap();
+    result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }

@@ -250,6 +250,12 @@ impl Runtime {
         &self.wgpu.gpu
     }
 
+    /// What the GPU refused outside any error scope since the last time it was taken.
+    #[cfg(test)]
+    pub(crate) fn take_uncaptured_error(&self) -> Option<Error> {
+        self.wgpu.take_uncaptured_error()
+    }
+
     /// A texture from the store's free list, for use outside any pull.
     pub fn acquire_texture(&self, spec: &TextureSpec) -> Result<PooledTexture> {
         self.store.acquire_texture(&self.wgpu.gpu, spec)
