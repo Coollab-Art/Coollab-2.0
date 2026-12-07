@@ -99,8 +99,11 @@ fn the_resource_report_counts_what_a_frame_holds() {
     let image = step_and_render(&mut runtime, &mut simulation);
     runtime.to_gpu_texture(&image).unwrap();
     let report = runtime.gpu_resource_report();
-    // Not `textures`: some backends leave that count at zero.
-    assert!(report.texture_bytes > 0 && report.buffers > 0, "{report:?}");
+    // Either count of the texture: some backends leave `textures` at zero, Metal the bytes.
+    assert!(
+        report.buffers > 0 && (report.textures > 0 || report.texture_bytes > 0),
+        "{report:?}"
+    );
 }
 
 /// A benchmark's warm first frame: the shader is found, the image made again.

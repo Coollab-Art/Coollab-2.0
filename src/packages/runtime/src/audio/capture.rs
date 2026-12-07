@@ -502,6 +502,8 @@ mod tests {
             allocations_on_this_thread() > before,
             "the counting allocator is installed, so a pass is not for nothing"
         );
+        // A first call may set up what lasts, once: on macOS, it allocated once.
+        store_samples(&buffer, &version, &samples);
         let before = allocations_on_this_thread();
         for _ in 0..10 {
             store_samples(&buffer, &version, &samples);
