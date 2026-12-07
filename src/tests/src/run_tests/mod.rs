@@ -1,6 +1,7 @@
 //! Executes discovered tests: compiles each of a test's sources once, renders
 //! every variant's frames headlessly with it, and either compares against a
-//! reference, writes one, or dumps a preview to `tmp/` (per `RunMode`). Entry
+//! reference, writes one, or dumps a preview to `tmp/` (per `RunMode`) - or,
+//! for a checked test, hands its simulation to its check (`checked`). Entry
 //! point: [`run_tests`], configured by [`TestRunConfig`]. The test vocabulary it
 //! operates on lives in `test_definition`.
 

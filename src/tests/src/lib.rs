@@ -4,7 +4,8 @@
 //! for `coollab_tests`, a project of Coollab's own formats built as the
 //! editor's preview builds it), renders them headlessly and compares the
 //! output against a reference: an image via SSIM, a text or a Table's CSV
-//! exactly. Run via `cargo run -p tests` from `src/`
+//! exactly - or, for a checked test, asserts properties of what its graph
+//! gives. Run via `cargo run -p tests` from `src/`
 //! ([`run_snapshot_suite`]); `cargo bench -p tests` times every test instead
 //! ([`run_benchmark`]). Filter with `--test Name` or `--group dir`;
 //! see `--help` for the full flag list. Design rationale in
