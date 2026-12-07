@@ -261,7 +261,10 @@ fn a_part_calls_the_function_bound_to_a_name() {
     let outline = composer
         .add_part(
             OUTLINE,
-            &[("shape", disk.function("distance").unwrap().into())],
+            &[(
+                "shape".to_owned(),
+                disk.function("distance").unwrap().into(),
+            )],
             &CodeEnvironment::none(),
         )
         .unwrap();
@@ -290,7 +293,10 @@ fn a_part_with_the_same_bindings_is_shared_and_with_others_copied() {
         composer
             .add_part(
                 OUTLINE,
-                &[("shape", shape.function("distance").unwrap().into())],
+                &[(
+                    "shape".to_owned(),
+                    shape.function("distance").unwrap().into(),
+                )],
                 &CodeEnvironment::none(),
             )
             .unwrap()
@@ -316,7 +322,10 @@ fn a_call_of_the_wrong_type_is_refused() {
         composer
             .add_part(
                 part,
-                &[("shape", disk.function("distance").unwrap().into())],
+                &[(
+                    "shape".to_owned(),
+                    disk.function("distance").unwrap().into()
+                )],
                 &CodeEnvironment::none()
             )
             .is_err()
@@ -339,7 +348,7 @@ fn force(p: In) -> Out { return Out(vec2f(shape(p.position).distance, 0.)); }
     let outline = composer
         .add_part(
             part,
-            &[("shape", hit.function("hit").unwrap().into())],
+            &[("shape".to_owned(), hit.function("hit").unwrap().into())],
             &CodeEnvironment::none(),
         )
         .unwrap();
@@ -568,7 +577,10 @@ fn an_import_the_shader_already_declares_is_refused() {
     let disk = composer
         .add_part(DISK, &[], &CodeEnvironment::none())
         .unwrap();
-    let bound = [("shape", disk.function("distance").unwrap().into())];
+    let bound = [(
+        "shape".to_owned(),
+        disk.function("distance").unwrap().into(),
+    )];
     for part in [
         "import user::m::scaled;\nfn f() -> f32 { return scaled(); }",
         "import user::m::shape;\nfn f() -> f32 { return shape(vec2f(1.)); }",
@@ -831,7 +843,7 @@ fn a_module_part_calls_the_function_bound_to_its_stub() {
         .unwrap())
     .function("sample")
     .unwrap();
-    let bound = [("read", PartItem::from(sample))];
+    let bound = [("read".to_owned(), PartItem::from(sample))];
     let first = composer
         .add_module_part(&foreign_module(false), &bound)
         .unwrap();
@@ -866,7 +878,7 @@ fn a_module_part_declaring_a_binding_is_refused() {
     module.entry_points.clear();
     assert!(
         composer
-            .add_module_part(&module, &[("read", sample.into())])
+            .add_module_part(&module, &[("read".to_owned(), sample.into())])
             .is_err()
     );
 }
@@ -886,7 +898,7 @@ fn a_module_entry_keeps_its_bindings_beside_the_preludes() {
     .function("sample")
     .unwrap();
     let shader = composer
-        .finish_with_entry(&foreign_module(true), &[("read", sample.into())])
+        .finish_with_entry(&foreign_module(true), &[("read".to_owned(), sample.into())])
         .unwrap();
     assert_eq!(shader.names().binding("scale").unwrap(), "scale");
     let parsed = naga::front::wgsl::parse_str(&shader.wgsl).unwrap();

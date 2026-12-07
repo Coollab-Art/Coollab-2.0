@@ -52,49 +52,75 @@ pub(crate) enum ImageLevels {
     ByFootprint,
 }
 
-/// What a function filters the texels of an image it samples as, and what it reads outside it.
+/// What a function reads past the edge of an image it samples.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum FilteredAs {
-    /// A colour premultiplied, so a texel's colour weighs as much as it covers, and what the
-    /// image is outside it: what the image is to the scene.
+pub(crate) enum ImageEdge {
+    /// What the image is outside its region, as its span says: what it is to the scene.
+    AsItsSpanSays,
+    /// Its edge texels, at every level, as a foreign host samples a texture.
+    Clamped,
+}
+
+/// What a function filters the texels of an image it samples as.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum TexelsFiltered {
+    /// A colour premultiplied, so a texel's colour weighs as much as it covers.
     Premultiplied,
-    /// A colour premultiplied, clamped to its edge texels at every level, as a foreign host
-    /// samples a texture: what foreign code picking its levels reads, its levels filtered so.
-    ClampedPremultiplied,
-    /// What it stores, as it stores it, clamped to its edge texels, as a foreign host samples a
-    /// texture: what a foreign shader keeps in a buffer, its colour where its alpha is 0 included.
-    // TODO(ISF) foreign code reading a buffer at a level it picks reads it premultiplied, so a
-    // colour kept where the alpha is 0 is lost there.
-    Stored,
+    /// What it stores, as it stores it: a colour kept where its alpha is 0 included.
+    AsStored,
+}
+
+/// How a function reads an image it samples.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct ImageReading {
+    pub(crate) levels: ImageLevels,
+    pub(crate) edge: ImageEdge,
+    pub(crate) texels: TexelsFiltered,
+}
+
+impl ImageReading {
+    /// An image read as it is to the scene, at its base level.
+    pub(crate) const OF_THE_SCENE: Self = Self {
+        levels: ImageLevels::Base,
+        edge: ImageEdge::AsItsSpanSays,
+        texels: TexelsFiltered::Premultiplied,
+    };
+
+    /// It, at its footprint's level where `levels` says so.
+    pub(crate) fn with_levels_at_least(self, levels: ImageLevels) -> Self {
+        match levels {
+            ImageLevels::ByFootprint => Self { levels, ..self },
+            ImageLevels::Base => self,
+        }
+    }
 }
 
 /// The body of a function of the point `argument_0` reading the texture `texture` there, the
 /// texture spanning the frame as the fields `span` names say - fields of `uniform_variable` -
-/// filtered by its sampler where `span` names one, else by hand - past its region as `span` says
-/// too, so its edge is filtered, never cut - in premultiplied light, and returning it in
-/// `encoding`: what the texture holds, premultiplied for a hardware sampler (`ImageFilter`); and
-/// the WGSL constants it compares what the image is outside its region with. A hardware sampler
-/// wraps as its address modes say, read from the same span, and fades out past the edge of an
-/// image transparent outside it as the hand filter does. It reads the level `levels` says,
-/// filtering its texels as `filtered` says: what it stores, the texture holding `encoding` itself.
+/// filtered by its sampler where `span` names one, else by hand - past its region as `reading`'s
+/// edge says, so its edge is filtered, never cut - and returning it in `encoding`: what the
+/// texture holds, premultiplied for a hardware sampler (`ImageFilter`) filtering it premultiplied;
+/// and the WGSL constants it compares what the image is outside its region with. A hardware
+/// sampler wraps as its address modes say, read from the same span, and fades out past the edge
+/// of an image transparent outside it as the hand filter does. It reads the level `reading` says,
+/// filtering its texels as it says.
 pub(crate) fn sample_body_wgsl(
     texture: &str,
     span: &ImageSpanNames,
     uniform_variable: &str,
     encoding: &Encoding,
-    (levels, filtered): (ImageLevels, FilteredAs),
+    reading: ImageReading,
 ) -> Result<(String, String)> {
     let point = argument_name(0);
     let shader_type = shader_type_of(encoding)?;
-    let is_straight_colour = filtered != FilteredAs::Stored
+    let is_straight_colour = reading.texels == TexelsFiltered::Premultiplied
         && shader_type == ShaderType::Vec4F32
         && encoding.alpha() == Some(AlphaEncoding::Straight);
     let field = |name: &str| format!("{uniform_variable}.{name}");
     let constant = |option: Outside| option_constant(OUTSIDE_PREFIX, option.label());
-    let outside = match filtered {
-        FilteredAs::Premultiplied => field(&span.outside),
-        // A host samples a texture clamped to its edge texels, at every level.
-        FilteredAs::ClampedPremultiplied | FilteredAs::Stored => constant(Outside::Clamp),
+    let outside = match reading.edge {
+        ImageEdge::AsItsSpanSays => field(&span.outside),
+        ImageEdge::Clamped => constant(Outside::Clamp),
     };
     let read_outside = FilterOutside::Read {
         position: &outside,
@@ -102,7 +128,7 @@ pub(crate) fn sample_body_wgsl(
     };
     let (min, max) = (field(&span.region_min), field(&span.region_max));
     // The level, a WGSL expression, and the statements binding what it reads.
-    let (level_statements, level_expression) = match levels {
+    let (level_statements, level_expression) = match reading.levels {
         ImageLevels::Base => (
             String::new(),
             match span.sampler {

@@ -225,12 +225,14 @@ pub trait StaticOutputs: ErasedOutputs + Sized {
 pub use ir_derive::StaticOutputs;
 
 /// The HirNode-insertion surface `IrGraph` and `HirGraph` share: adding a HirNode
-/// whose output is a single pin, or an atomic of a fixed set of them - all a helper that only builds atomics needs. Lets one such helper serve both a composite's `expand_into`
+/// whose output is a single pin, or an atomic of a fixed set of them - all a helper that only
+/// builds atomics needs. Lets one such helper serve both a composite's `expand_into`
 /// (which holds an `IrGraph`) and a caller authoring a `HirGraph`.
 ///
 /// Deliberately narrow: the two `add_node`s differ for a *composite*, whose
 /// `IrGraph` insertion expands (and so can fail) while its `HirGraph` insertion
-/// defers, so there is no honest shared signature for that case.
+/// defers; the one composite shared is a ValueFunction's (`add_fallible_dyn_node`), which may
+/// fail on an `IrGraph` only.
 /// See `138-Variable Declarations on Nodes.md`.
 pub trait GraphBuilder {
     fn add_node<N, K>(&mut self, node: N) -> OutputPin<K>
@@ -243,6 +245,15 @@ pub trait GraphBuilder {
     fn add_dyn_node<N>(&mut self, node: N) -> OutputPin<TypedAtConstruction>
     where
         N: TypedHirNode<Outputs = OutputPin<TypedAtConstruction>> + DynOutputNode + Clone + 'static;
+
+    /// `add_dyn_node` for a HirNode whose expansion may fail, which only an `IrGraph`
+    /// expands as it adds it.
+    fn add_fallible_dyn_node<N>(&mut self, node: N) -> Result<OutputPin<TypedAtConstruction>>
+    where
+        N: TypedHirNode<Outputs = Result<OutputPin<TypedAtConstruction>>>
+            + DynOutputNode
+            + Clone
+            + 'static;
 
     /// `add_node` for an atomic HirNode of a fixed set of outputs (`StaticOutputs`).
     fn add_node_with_outputs<N, O>(&mut self, node: N) -> O
@@ -263,6 +274,16 @@ impl GraphBuilder for IrGraph {
     fn add_dyn_node<N>(&mut self, node: N) -> OutputPin<TypedAtConstruction>
     where
         N: TypedHirNode<Outputs = OutputPin<TypedAtConstruction>> + DynOutputNode + Clone + 'static,
+    {
+        IrGraph::add_node(self, node)
+    }
+
+    fn add_fallible_dyn_node<N>(&mut self, node: N) -> Result<OutputPin<TypedAtConstruction>>
+    where
+        N: TypedHirNode<Outputs = Result<OutputPin<TypedAtConstruction>>>
+            + DynOutputNode
+            + Clone
+            + 'static,
     {
         IrGraph::add_node(self, node)
     }
@@ -290,6 +311,16 @@ impl GraphBuilder for HirGraph {
         N: TypedHirNode<Outputs = OutputPin<TypedAtConstruction>> + DynOutputNode + Clone + 'static,
     {
         HirGraph::add_node(self, node)
+    }
+
+    fn add_fallible_dyn_node<N>(&mut self, node: N) -> Result<OutputPin<TypedAtConstruction>>
+    where
+        N: TypedHirNode<Outputs = Result<OutputPin<TypedAtConstruction>>>
+            + DynOutputNode
+            + Clone
+            + 'static,
+    {
+        Ok(HirGraph::add_node(self, node))
     }
 
     fn add_node_with_outputs<N, O>(&mut self, node: N) -> O

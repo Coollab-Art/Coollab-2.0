@@ -396,11 +396,11 @@ impl Callee {
                 }
                 let (executable, compile_warnings) = compiled?;
                 // What building the callee it specializes degraded, which it compiles.
-                let built_warnings = (self.0.specialized_from.as_ref())
-                    .and_then(Callee::built)
-                    .and_then(|built| built.ok())
-                    .map(|built| built.warnings.clone())
-                    .unwrap_or_default();
+                let built_warnings =
+                    match (self.0.specialized_from.as_ref()).and_then(Callee::built) {
+                        Some(built) => built?.warnings.clone(),
+                        None => Vec::new(),
+                    };
                 Ok((executable, [built_warnings, compile_warnings].concat()))
             }
             Unit::ToBuild(_) => {

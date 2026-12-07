@@ -2,9 +2,10 @@
 //! their own - for a test, which runs outside any; and WGSL run on a device.
 
 use crate::compile::compile_expanded;
-use crate::hir_graph::{ErasedHirNode, TypedHirNode};
-use crate::ir::{HirParameterDyn, HirValueFunction, IrGraph, ValueFunctionType};
-use crate::pin::OutputPin;
+use crate::hir_graph::{ErasedHirNode, HirGraph, TypedHirNode};
+use crate::image::HirLoadImage;
+use crate::ir::{HirConstant, HirParameterDyn, HirValueFunction, IrGraph, ValueFunctionType};
+use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::CodeEnvironment;
 use crate::{RoleProducers, compile_root, compile_unit, connect_role_inputs};
 use runtime::gpu::wgpu_context::WgpuContext;
@@ -12,7 +13,8 @@ use runtime::operations::Executable;
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::operations::wgpu;
 use runtime::operations::wgpu::util::DeviceExt;
-use slots::{Encoding, Form, InheritedRole, Parameter, Parameters, Role, ValueType};
+use slots::prelude::PathValue;
+use slots::{AlphaEncoding, Encoding, Form, InheritedRole, Parameter, Parameters, Role, ValueType};
 use std::sync::LazyLock;
 use tasks::{Config, Tasks};
 use utils::{Error, Result};
@@ -98,6 +100,30 @@ pub(crate) fn image_function(wgsl: &str, encoding: Encoding) -> HirValueFunction
         CodeEnvironment::none(),
     )
     .unwrap()
+}
+
+/// A disk ignoring the footprint it is read over: sharp at every level.
+pub(crate) const SHARP_DISK: &str =
+    "fn main(position: vec2f) -> vec4f { return vec4f(step(length(position), 0.5)); }";
+/// A disk filtering itself at the footprint it is read over.
+pub(crate) const FILTERED_DISK: &str = "fn main(position: vec2f) -> vec4f { return vec4f(smoothstep(0.5 + footprint(), 0.5, length(position))); }";
+
+/// The function of a disk, `wgsl`, in linear light premultiplied, added to `graph`.
+pub(crate) fn disk(graph: &mut HirGraph, wgsl: &str) -> OutputPin<TypedAtConstruction> {
+    graph
+        .add_node(image_function(
+            wgsl,
+            Encoding::linear_color(AlphaEncoding::Premultiplied),
+        ))
+        .into_output_pin()
+}
+
+/// An image loaded from a file, added to `graph`.
+pub(crate) fn loaded_image(graph: &mut HirGraph) -> OutputPin<TypedAtConstruction> {
+    let mut load = HirLoadImage::new();
+    load.path
+        .connect(graph.add_node(HirConstant::new(PathValue::new("dummy.png"))));
+    graph.add_node(load).into_output_pin()
 }
 
 impl IrGraph {

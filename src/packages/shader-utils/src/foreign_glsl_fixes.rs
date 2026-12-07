@@ -1,44 +1,26 @@
-//! Opt-in compatibility fixes for foreign GLSL (ISF, Shadertoy) - shaders authored in
-//! another tool's conventions, not as Coollab's own shaders. Coollab-authored GLSL must NOT route
-//! through `apply_foreign_glsl_fixes`: we can fix the strict naga errors at dev time.
+//! Opt-in compatibility fixes for foreign GLSL (ISF) - shaders authored in another tool's
+//! conventions, not as Coollab's own shaders. Coollab-authored GLSL must NOT route through
+//! `apply_foreign_glsl_fixes`: we can fix the strict naga errors at dev time.
 
 use crate::ast::{self, HostMut as _, Visit, VisitorMut, ast as glsl_ast};
 use crate::ast_helpers::is_varying_storage;
 use utils::{Result, ResultExt as _, internal_error};
 
-/// Which foreign-GLSL fixes to apply, passed to [`apply_foreign_glsl_fixes`]. No
-/// `Default` is deliberate: each field is an explicit choice (see `79-GLSL AST.md`).
-pub struct ForeignGlslFixes {
-    /// See `opengl_to_vulkan`.
-    pub opengl_to_vulkan: bool,
-    /// See `rewrite_varyings`.
-    pub rewrite_varyings: VaryingRewrite,
-    /// See `strip_unknown_uniforms`.
-    pub strip_unknown_uniforms: bool,
-    /// See `flip_y`.
-    pub flip_y: bool,
-}
-
-/// Apply the selected `fixes` to an already-parsed AST. Errors only if a fix is requested
-/// that doesn't fit the `stage` (e.g. a varying rewrite on a compute shader).
+/// Applies every fix to an already-parsed AST: OpenGL spellings made Vulkan's
+/// ([`opengl_to_vulkan`]), varyings given locations from `first_varying_location` on - a host
+/// reserves the ones below for its own ([`rewrite_varyings`]) -, the uniforms it never feeds
+/// zeroed ([`strip_unknown_uniforms`]), and OpenGL's bottom-left Y origin flipped ([`flip_y`]).
+/// Errors only on a `stage` with no varyings (a compute shader).
 pub fn apply_foreign_glsl_fixes(
     translation_unit: &mut ast::TranslationUnit,
     stage: naga::ShaderStage,
-    fixes: ForeignGlslFixes,
+    first_varying_location: u32,
 ) -> Result<()> {
-    if fixes.opengl_to_vulkan {
-        opengl_to_vulkan(translation_unit, stage);
-    }
-    if let VaryingRewrite::FromLocation(start_location) = fixes.rewrite_varyings {
-        rewrite_varyings(translation_unit, stage, start_location)?;
-    }
-    if fixes.strip_unknown_uniforms {
-        strip_unknown_uniforms(translation_unit);
-    }
+    opengl_to_vulkan(translation_unit, stage);
+    rewrite_varyings(translation_unit, stage, first_varying_location)?;
+    strip_unknown_uniforms(translation_unit);
     // Must run after the texture2D->texture rename (flip_y only targets `texture`).
-    if fixes.flip_y {
-        flip_y(translation_unit)?;
-    }
+    flip_y(translation_unit)?;
     Ok(())
 }
 
@@ -57,17 +39,7 @@ fn opengl_to_vulkan(translation_unit: &mut ast::TranslationUnit, stage: naga::Sh
     ast::rename_identifiers(translation_unit, &renames);
 }
 
-/// Whether [`apply_foreign_glsl_fixes`] rewrites varyings, and from which location.
-pub enum VaryingRewrite {
-    /// Leave `varying` declarations untouched (Shadertoy).
-    Skip,
-    /// Rewrite `varying` -> in/out and assign `layout(location)`s starting at this location.
-    /// A host may reserve low locations (ISF reserves 0 for `isf_FragNormCoord`,
-    /// so passes `FromLocation(1)`).
-    FromLocation(u32),
-}
-
-/// Swap the legacy `varying` storage qualifier to `in` (fragment) / `out` (vertex), and
+// Swap the legacy `varying` storage qualifier to `in` (fragment) / `out` (vertex), and
 /// give each varying an explicit `layout(location = N)` (Vulkan requires it). Matrix
 /// varyings consume one location per column; arrays multiply by their length.
 /// Declarations that already carry a `layout(location ...)` are left untouched.
@@ -203,7 +175,7 @@ fn rewrite_varyings(
 
 /// Neutralize uniforms the host doesn't provide - ones the source declares but that the
 /// host never feeds - by turning them into zero-initialized globals. Only correct when the
-/// host ignores such uniforms (ISF, Shadertoy); a source that feeds its own uniforms must
+/// host ignores such uniforms (ISF); a source that feeds its own uniforms must
 /// NOT run this. See `39-Bare Uniform Stripping.md`, `79-GLSL AST.md`.
 fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
     struct StripUniform;
@@ -213,7 +185,7 @@ fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
             // (`uniform Name { ... };`, a separate `DeclarationData::Block` node) is left
             // untouched, so it would still need a binding. We don't neutralize it because
             // (1) it would mean converting the block's members into globals, not just
-            // dropping a qualifier, and (2) ISF/Shadertoy sources don't declare their own
+            // dropping a qualifier, and (2) ISF sources don't declare their own
             // blocks - and if one ever did, naga errors loudly rather than mis-rendering.
             if let glsl_ast::DeclarationData::InitDeclaratorList(list) = &mut declaration.content {
                 let specified_type = &mut list.content.head.content.ty.content;

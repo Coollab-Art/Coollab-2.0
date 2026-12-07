@@ -574,14 +574,14 @@ fn compose_kernel(
                     lifted
                 }
             };
-            composed.push((function.slot.as_str(), PartItem::from(bound)));
+            composed.push((function.slot.to_string(), PartItem::from(bound)));
         }
         if !lifted_parts.is_empty() {
             lifts.insert(rule.id.clone(), lifted_parts);
         }
         let slot_functions = slot_bound_functions_wgsl(&inputs, source.dimension, |input| {
             let slot = &input.contract.id;
-            if composed.iter().any(|(bound, _)| *bound == slot.as_str()) {
+            if composed.iter().any(|(bound, _)| bound == slot.as_str()) {
                 return SlotBinding::Composed;
             }
             let owner = RuleArgumentOwner {
@@ -751,7 +751,11 @@ fn lifted() -> {value} {{ return lifted_value; }}
         position = parameter_wgsl_type(position)?,
         value = wgsl_type_of(&function.read.encoding)?,
     );
-    let part = composer.add_part(&wgsl, &[("wired", root.into())], &CodeEnvironment::none())?;
+    let part = composer.add_part(
+        &wgsl,
+        &[("wired".to_owned(), root.into())],
+        &CodeEnvironment::none(),
+    )?;
     let lifted = part.function("lifted")?;
     Ok((part, lifted))
 }

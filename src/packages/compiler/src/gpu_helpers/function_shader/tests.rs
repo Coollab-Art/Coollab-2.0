@@ -42,7 +42,7 @@ fn sum_of_twice(
     .unwrap();
     sum.input_pin("a").unwrap().connect(wired.clone()).unwrap();
     sum.input_pin("b").unwrap().connect(wired).unwrap();
-    graph.add_node(sum)
+    graph.add_node(sum).unwrap()
 }
 
 fn shader_of(graph: &mut IrGraph, root: OutputPin<TypedAtConstruction>) -> FunctionShader {
@@ -70,16 +70,18 @@ fn a_value_wired_into_two_inputs_is_one_field() {
 #[test]
 fn a_function_read_twice_is_resolved_once() {
     let mut graph = IrGraph::new();
-    let half = graph.add_node(
-        HirValueFunction::new(
-            "fn main() -> f32 { return 0.5; }",
-            "main",
-            single(),
-            vec![],
-            CodeEnvironment::none(),
+    let half = graph
+        .add_node(
+            HirValueFunction::new(
+                "fn main() -> f32 { return 0.5; }",
+                "main",
+                single(),
+                vec![],
+                CodeEnvironment::none(),
+            )
+            .unwrap(),
         )
-        .unwrap(),
-    );
+        .unwrap();
     let sum = sum_of_twice(&mut graph, half, single());
     let shader = shader_of(&mut graph, sum);
     assert_eq!(shader.calls.len(), 2);
@@ -96,16 +98,18 @@ fn function_of_a_position(
     wgsl: &str,
     encoding: Encoding,
 ) -> OutputPin<TypedAtConstruction> {
-    graph.add_node(
-        HirValueFunction::new(
-            wgsl,
-            "main",
-            image_function_type(encoding),
-            vec![],
-            CodeEnvironment::none(),
+    graph
+        .add_node(
+            HirValueFunction::new(
+                wgsl,
+                "main",
+                image_function_type(encoding),
+                vec![],
+                CodeEnvironment::none(),
+            )
+            .unwrap(),
         )
-        .unwrap(),
-    )
+        .unwrap()
 }
 
 const COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
@@ -206,8 +210,11 @@ fn every_image_a_function_pin_takes_is_read() {
                 } else {
                     ImageLevels::Base
                 };
-                let reading = (levels, FilteredAs::Premultiplied);
-                let composed = FunctionShader::of_at_levels(&graph, &pin, &read, filter, reading)
+                let reading = ImageReading {
+                    levels,
+                    ..ImageReading::OF_THE_SCENE
+                };
+                let composed = FunctionShader::read_as(&graph, &pin, &read, filter, reading)
                         .and_then(|shader| {
                             shader.compose(&[], |written, root| {
                                 Ok(format!(
@@ -284,7 +291,7 @@ fn reading_keys(
         .add_table(SlotId::new("keys").unwrap(), layout)
         .unwrap();
     function.input_pin("keys").unwrap().connect(table).unwrap();
-    graph.add_node(function)
+    graph.add_node(function).unwrap()
 }
 
 fn keyframe_table(graph: &mut IrGraph, index: usize) -> OutputPin<TypedAtConstruction> {
@@ -347,7 +354,7 @@ fn two_functions_reading_two_tables_bind_both() {
     .unwrap();
     sum.input_pin("a").unwrap().connect(first).unwrap();
     sum.input_pin("b").unwrap().connect(second).unwrap();
-    let sum = graph.add_node(sum);
+    let sum = graph.add_node(sum).unwrap();
     let shader = shader_of(&mut graph, sum);
     assert_eq!(rows_bindings(&shader), 2);
     verify_composes(&shader);
@@ -378,7 +385,7 @@ fn a_function_crossing_a_call_composes_as_it_did_where_it_was_composed() {
         .unwrap();
         sum.input_pin("a").unwrap().connect(value).unwrap();
         sum.input_pin("b").unwrap().connect(image).unwrap();
-        graph.add_node(sum)
+        graph.add_node(sum).unwrap()
     };
     let direct = shader_of(&mut graph, sum.clone());
     let entry = |root: &str| {

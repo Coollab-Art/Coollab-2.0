@@ -5,9 +5,11 @@
 //! graph placing it. [`ParsedIsf`] is its
 //! header and code once parsed, derived and never stored. See
 //! `214-Scene Formats.md` and `224-Scenes as Called Functions.md`. What each
-//! pass renders into is `compile::pass_target`'s. A single-pass ISF reading no
-//! image is a function of a position instead (`function`), returned as its
-//! code, which its reader composes.
+//! pass renders into is `compile::pass_target`'s. An ISF with no vertex shader
+//! of its own, reading no audio and each of its images through its read
+//! functions, is a function of a position instead, every pass of it
+//! (`function`): its last pass's function, which its reader composes, or the
+//! buffer it renders into.
 
 mod buffer_reads;
 mod compile;

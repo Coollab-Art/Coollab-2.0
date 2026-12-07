@@ -25,7 +25,7 @@ pub(super) fn read_as(
         composer
             .add_part(
                 &wrapper,
-                &[("computed", main.into())],
+                &[("computed".to_owned(), main.into())],
                 &CodeEnvironment::none(),
             )?
             .function("constant")?
@@ -42,7 +42,7 @@ pub(super) fn read_as(
     composer
         .add_part(
             &read.wgsl_function_returning("converted", &converted)?,
-            &[("computed", called.into())],
+            &[("computed".to_owned(), called.into())],
             &CodeEnvironment::none(),
         )?
         .function("converted")
@@ -144,7 +144,7 @@ fn read_as_value_type(
     let as_colour = composer
         .add_part(
             &format!("{helpers}\n{wgsl}"),
-            &[("computed", called.into())],
+            &[("computed".to_owned(), called.into())],
             &CodeEnvironment::none(),
         )?
         .function("as_colour")?;

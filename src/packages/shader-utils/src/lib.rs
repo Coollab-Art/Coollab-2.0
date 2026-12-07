@@ -1,11 +1,11 @@
-//! Shader plumbing shared by the compiler and the shader scene formats (ISF,
-//! Shadertoy): GLSL parsed to an AST, its compat fixes and its lowering to a
+//! Shader plumbing shared by the compiler and the shader scene formats (ISF):
+//! GLSL parsed to an AST, its compat fixes and its lowering to a
 //! `naga::Module`, how a foreign shader reads the images its host binds, and
 //! the validator for shader code a user wrote, GLSL or
 //! WGSL. Anything in this crate is safe to use on GLSL from any source. The exception is
 //! [`apply_foreign_glsl_fixes`] in `foreign_glsl_fixes`: it applies leniency
-//! that we deliberately only enable for shaders we don't author (ISF imports,
-//! Shadertoy imports). Coollab-authored GLSL must NOT route through it: the
+//! that we deliberately only enable for shaders we do not author (ISF imports).
+//! Coollab-authored GLSL must NOT route through it: the
 //! strict naga errors are what helps the shader's author find their mistake.
 //!
 //! [`apply_foreign_glsl_fixes`]: foreign_glsl_fixes::apply_foreign_glsl_fixes

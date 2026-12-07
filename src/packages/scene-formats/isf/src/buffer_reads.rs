@@ -7,14 +7,38 @@ use std::collections::HashSet;
 /// to a constant and only the branches of that pass count.
 pub(super) fn textures_reached(module: &Module) -> HashSet<String> {
     let mut names = HashSet::new();
+    let entry_points = (module.entry_points.iter()).map(|entry_point| &entry_point.function);
+    visit_reached(module, entry_points, |function, _| {
+        add_textures_of(module, function, &mut names);
+    });
+    names
+}
+
+/// The names of the functions `module`'s function `from` can call, directly or not, skipping a
+/// branch its constant condition rules out, as [`textures_reached`] does.
+pub(super) fn functions_reached(module: &Module, from: Handle<Function>) -> HashSet<String> {
+    let mut names = HashSet::new();
+    visit_reached(module, [&module.functions[from]], |function, handle| {
+        if handle.is_some_and(|handle| handle != from)
+            && let Some(name) = &function.name
+        {
+            names.insert(name.clone());
+        }
+    });
+    names
+}
+
+/// Calls `visit` on each of `roots`, then once on each function of `module` they can call,
+/// directly or not, with its handle, skipping a branch its constant condition rules out.
+fn visit_reached<'m>(
+    module: &'m Module,
+    roots: impl IntoIterator<Item = &'m Function>,
+    mut visit: impl FnMut(&'m Function, Option<Handle<Function>>),
+) {
     let mut to_visit = Vec::new();
-    for entry_point in &module.entry_points {
-        add_textures_of(module, &entry_point.function, &mut names);
-        add_calls_reached(
-            &entry_point.function,
-            &entry_point.function.body,
-            &mut to_visit,
-        );
+    for root in roots {
+        visit(root, None);
+        add_calls_reached(root, &root.body, &mut to_visit);
     }
     let mut visited = HashSet::new();
     while let Some(handle) = to_visit.pop() {
@@ -22,33 +46,14 @@ pub(super) fn textures_reached(module: &Module) -> HashSet<String> {
             continue;
         }
         let function = &module.functions[handle];
-        add_textures_of(module, function, &mut names);
+        visit(function, Some(handle));
         add_calls_reached(function, &function.body, &mut to_visit);
     }
-    names
 }
 
 /// Every global texture an image operation of `function` reads, reached or
 /// not: only the calls are pruned, which is where an ISF reads an image
 /// (`IMG_PIXEL` becomes a call of the image's sampling function).
-/// The names of the functions `module`'s function `from` can call, directly or not, skipping a
-/// branch its constant condition rules out, as [`textures_reached`] does.
-pub(super) fn functions_reached(module: &Module, from: Handle<Function>) -> HashSet<String> {
-    let mut to_visit = vec![from];
-    let mut visited = HashSet::new();
-    while let Some(handle) = to_visit.pop() {
-        if !visited.insert(handle) {
-            continue;
-        }
-        let function = &module.functions[handle];
-        add_calls_reached(function, &function.body, &mut to_visit);
-    }
-    (visited.into_iter())
-        .filter(|handle| *handle != from)
-        .filter_map(|handle| module.functions[handle].name.clone())
-        .collect()
-}
-
 fn add_textures_of(module: &Module, function: &Function, names: &mut HashSet<String>) {
     for (_, expression) in function.expressions.iter() {
         let image = match expression {

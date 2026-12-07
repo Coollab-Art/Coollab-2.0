@@ -3,7 +3,6 @@
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
 use super::compile::{ParsedStages, PassTarget, determine_passes, output_target};
-use super::function::output_buffer_format;
 use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
@@ -58,29 +57,17 @@ pub(crate) fn interface_of(
     }
     input_slots.extend(role_inputs);
     let output = {
-        let target = output_target(isf, stages.reads_functions(), &determine_passes(isf))
-            .with_internal_context(|| "an ISF has at least one pass".to_owned())?;
+        let passes = determine_passes(isf);
+        let target = output_target(isf, stages.reads_functions(), &passes)
+            .with_internal_context(|| "an ISF's last pass renders into its TARGET".to_owned())?;
+        let outputs_a_buffer = (passes.last()).is_some_and(|last| last.TARGET.is_some());
         // ISF shaders output `Color`s, stored as they come: past 1 in a FLOAT
-        // or PERSISTENT pass, in [0, 1] in a generator's 8 bits, else in the
+        // pass, in [0, 1] in a buffer's or a generator's 8 bits, else in the
         // join of what its image inputs received.
-        let output = if stages.is_a_function() {
-            match output_buffer_format(isf) {
-                // Its last pass renders into a buffer, stored as its host stores one.
-                Some(format) => OutputSlotContract::stored(
-                    output_id,
-                    LeafType::COLOR_IMAGE,
-                    foreign_color_convention(format)?,
-                ),
-                // A function of a position returns its code, which its reader composes.
-                None => {
-                    let function = foreign_read_type();
-                    OutputSlotContract::computed_by_code(
-                        output_id,
-                        function.leaf_type(),
-                        function.encoding,
-                    )
-                }
-            }
+        let output = if stages.is_a_function() && !outputs_a_buffer {
+            // A function of a position returns its code, which its reader composes.
+            let function = foreign_read_type();
+            OutputSlotContract::computed_by_code(output_id, function.leaf_type(), function.encoding)
         } else {
             match target {
                 PassTarget::Format(format) => OutputSlotContract::stored(
@@ -353,7 +340,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
         assert_eq!(output.carrier, slots::Carrier::Code);
     }
 
-    /// A user function taking a sampler is specialised for the image passed to it, its reads
+    /// A user function taking a sampler is specialized for the image passed to it, its reads
     /// rewritten: the ISF stays a function. One reading an image in a way no read function
     /// stands for (`textureGather`), or with a vertex shader of its own, renders an image.
     #[test]
@@ -439,7 +426,8 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
     }
 
     /// A last pass into a TARGET renders in the buffer's format, which the
-    /// first pass into it decides.
+    /// first pass into it decides: 8 bits unless it is FLOAT, whatever the
+    /// image inputs are, as its host stores a buffer.
     #[test]
     fn a_last_pass_into_a_buffer_outputs_its_buffer_s_encoding() {
         let inputs = r#"{ "NAME": "inputImage", "TYPE": "image" },
@@ -451,13 +439,13 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
             panic!("a FLOAT buffer's encoding is fixed");
         };
         assert!(!floats.encoding().is_in_range());
-        assert!(matches!(
-            produced_reading_textures(
-                inputs,
-                r#"{ "TARGET": "a" }, { "TARGET": "a", "FLOAT": true }"#
-            ),
-            ProducedEncoding::Join(_)
-        ));
+        let ProducedEncoding::Fixed(eight_bits) = produced_reading_textures(
+            inputs,
+            r#"{ "TARGET": "a" }, { "TARGET": "a", "FLOAT": true }"#,
+        ) else {
+            panic!("a buffer's encoding is fixed");
+        };
+        assert_eq!(eight_bits.format(), Some(Format::UNORM8));
     }
 
     #[test]

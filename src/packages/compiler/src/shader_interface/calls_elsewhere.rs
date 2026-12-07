@@ -157,7 +157,11 @@ mod tests {
             .function("stub")
             .unwrap();
         let part = composer
-            .add_part(wgsl, &[("image", stub.into())], &CodeEnvironment::none())
+            .add_part(
+                wgsl,
+                &[("image".to_owned(), stub.into())],
+                &CodeEnvironment::none(),
+            )
             .unwrap();
         let main = part.function("main").unwrap().handle();
         let inputs = HashMap::from([(stub.handle(), "image".to_owned())]);

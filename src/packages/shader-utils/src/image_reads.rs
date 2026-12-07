@@ -9,7 +9,7 @@ use crate::ast::{
 };
 use crate::{InitializerScope, rewrite_unshadowed_variables};
 use std::collections::{HashMap, HashSet, VecDeque};
-use utils::{Result, ResultExt as _};
+use utils::{Error, OptionExt as _, Result, ResultExt as _};
 
 /// How [`rewrite_image_reads`] left the reads of one image input.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,7 +90,7 @@ pub fn image_read_stubs_glsl(image: &str) -> String {
 /// Rewrites every read of each of `image_names` into calls to its read functions, as an
 /// unshadowed name used as the sampler of a builtin read (`texture`, `textureLod`, `texelFetch`,
 /// ...), in GL or Vulkan spelling. A function of the shader an input is passed to as a sampler is
-/// specialised to it - `blur(img, uv)` becomes `_coollab_blur_of_img(uv)`, a copy of `blur` whose
+/// specialized to it - `blur(img, uv)` becomes `_coollab_blur_of_img(uv)`, a copy of `blur` whose
 /// sampler parameter is `img` - so its reads are the input's too. An input with a use those
 /// functions cannot express (`textureGather`, passed to an overloaded or a builtin function,
 /// assigned, ...) keeps all its reads untouched. Runs before the Y-flip of the reads left as
@@ -122,7 +122,7 @@ pub fn rewrite_image_reads(
             .then(|| ast::variable(&marker_name(name)))
     });
 
-    let refusals = specialise_sampler_parameters(translation_unit, image_names, &markers);
+    let refusals = specialize_sampler_parameters(translation_unit, image_names, &markers)?;
 
     let mut classify = Classify {
         image_names,
@@ -181,39 +181,57 @@ fn marker_of(markers: &HashMap<String, usize>, expr: &glsl_ast::Expr) -> Option<
 /// `blur(img, uv)` becomes `_coollab_blur_of_img(uv)`, `blend(a, b, uv)` `_coollab_blend_of_a_b(uv)`
 /// (suffixed `_2`, ... when the shader already has that name). One copy per function and images
 /// passed to it, placed after the function it copies; a copy passing its image on to another
-/// function specialises that one too. The original is kept, called by what is left.
+/// function specializes that one too. The original is kept, called by what is left.
 ///
-/// Returns, for each image, why a call passing it could not be specialised: its function is
+/// Returns, for each image, why a call passing it could not be specialized: its function is
 /// overloaded, and which overload it calls depends on types the AST does not know.
-fn specialise_sampler_parameters(
+fn specialize_sampler_parameters(
     translation_unit: &mut ast::TranslationUnit,
     image_names: &[String],
     markers: &HashMap<String, usize>,
-) -> Vec<Option<String>> {
-    let definitions = (translation_unit.0.iter().enumerate())
-        .filter_map(|(index, declaration)| match &declaration.content {
-            glsl_ast::ExternalDeclarationData::FunctionDefinition(function) => {
-                Some((index, function.clone()))
-            }
-            _ => None,
-        })
-        .collect();
+) -> Result<Vec<Option<String>>> {
+    let mut passing = CalledWithAnImage {
+        markers,
+        functions: HashSet::new(),
+    };
+    translation_unit.visit(&mut passing);
+    let definitions: Vec<(usize, glsl_ast::FunctionDefinition)> =
+        (translation_unit.0.iter().enumerate())
+            .filter_map(|(index, declaration)| match &declaration.content {
+                glsl_ast::ExternalDeclarationData::FunctionDefinition(function) => {
+                    Some((index, function.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+    // A copy only ever starts from a call passing an image itself.
+    let is_called_with_an_image = |(_, definition): &(usize, glsl_ast::FunctionDefinition)| {
+        let name = &definition.content.prototype.content.name.content.0;
+        passing.functions.contains(name.as_str())
+    };
+    if !definitions.iter().any(is_called_with_an_image) {
+        return Ok(vec![None; image_names.len()]);
+    }
     let mut names = CollectNames::default();
     translation_unit.visit(&mut names);
-    let mut specialise = Specialise {
+    let mut specialize = Specialize {
         image_names,
         markers,
         definitions,
         copy_names: HashMap::new(),
         to_copy: VecDeque::new(),
         taken_names: names.names,
-        refusals: vec![None; image_names.len()],
+        refusals: HashMap::new(),
+        error: None,
     };
-    translation_unit.visit_mut(&mut specialise);
+    translation_unit.visit_mut(&mut specialize);
 
     let mut copies = Vec::new();
-    while let Some(specialisation) = specialise.to_copy.pop_front() {
-        copies.push(specialise.copy(&specialisation));
+    while let Some(specialization) = specialize.to_copy.pop_front() {
+        copies.push(specialize.copy(&specialization)?);
+    }
+    if let Some(error) = specialize.error {
+        return Err(error);
     }
     copies.sort_by_key(|(copied, _)| *copied);
     let mut copies = copies.into_iter().peekable();
@@ -226,72 +244,117 @@ fn specialise_sampler_parameters(
             translation_unit.0.extend(copy);
         }
     }
-    specialise.refusals
+    let mut refusals = specialize.refusals;
+    Ok((0..image_names.len())
+        .map(|image| refusals.remove(&image))
+        .collect())
+}
+
+/// The names of the functions some call passes an image (its marker) to.
+struct CalledWithAnImage<'a> {
+    markers: &'a HashMap<String, usize>,
+    functions: HashSet<String>,
+}
+
+impl Visitor for CalledWithAnImage<'_> {
+    fn visit_expr(&mut self, expr: &glsl_ast::Expr) -> Visit {
+        if let glsl_ast::ExprData::FunCall(fun_identifier, arguments) = &expr.content
+            && let Some(function) = function_name(fun_identifier)
+            && (arguments.iter()).any(|argument| marker_of(self.markers, argument).is_some())
+        {
+            self.functions.insert(function.to_owned());
+        }
+        Visit::Children
+    }
 }
 
 /// A function of the shader with an image passed for some of its sampler parameters.
 #[derive(Clone, PartialEq, Eq, Hash)]
-struct Specialisation {
-    /// Into `Specialise::definitions`.
+struct Specialization {
+    /// Into `Specialize::definitions`.
     definition: usize,
-    /// The image passed for each sampler parameter passed one, by position, in order.
-    images: Vec<(usize, usize)>,
+    /// In the order of the parameters.
+    images: Vec<PassedImage>,
+}
+
+/// An image passed for a sampler parameter.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct PassedImage {
+    /// The parameter's position.
+    parameter: usize,
+    /// Into the image names.
+    image: usize,
 }
 
 /// What a call of a function, by its name and its number of arguments, calls.
-enum Callee {
+enum CallTarget {
     /// A builtin, or a function the shader only declares.
     NotDefined,
-    /// The function of the shader at this index of `Specialise::definitions`.
+    /// The function of the shader at this index of `Specialize::definitions`.
     Defined(usize),
     /// One of several functions of the shader, picked by types the AST does not know.
     Overloaded,
 }
 
-struct Specialise<'a> {
+struct Specialize<'a> {
     image_names: &'a [String],
     markers: &'a HashMap<String, usize>,
     /// The function definitions of the shader as it wrote them, each with its index in the
     /// translation unit.
     definitions: Vec<(usize, glsl_ast::FunctionDefinition)>,
-    copy_names: HashMap<Specialisation, String>,
+    copy_names: HashMap<Specialization, String>,
     /// The copies named whose definition is not made yet.
-    to_copy: VecDeque<Specialisation>,
+    to_copy: VecDeque<Specialization>,
     /// Every identifier of the shader and every copy's name, which a new copy's name must not be.
     taken_names: HashSet<String>,
-    refusals: Vec<Option<String>>,
+    /// By image.
+    refusals: HashMap<usize, String>,
+    /// The first error met while visiting, which a visitor cannot return.
+    error: Option<Error>,
 }
 
-impl Specialise<'_> {
+impl Specialize<'_> {
     /// What a call of `function` with `arity` arguments calls.
-    fn callee(&self, function: &str, arity: usize) -> Callee {
+    fn call_target(&self, function: &str, arity: usize) -> CallTarget {
         let mut candidates =
             (self.definitions.iter().enumerate()).filter(|(_, (_, definition))| {
                 let prototype = &definition.content.prototype.content;
                 prototype.name.content.0 == function && prototype.parameters.len() == arity
             });
         match (candidates.next(), candidates.next()) {
-            (None, _) => Callee::NotDefined,
-            (Some((definition, _)), None) => Callee::Defined(definition),
-            (Some(_), Some(_)) => Callee::Overloaded,
+            (None, _) => CallTarget::NotDefined,
+            (Some((definition, _)), None) => CallTarget::Defined(definition),
+            (Some(_), Some(_)) => CallTarget::Overloaded,
         }
     }
 
-    fn copy_name(&mut self, specialisation: Specialisation) -> String {
-        if let Some(name) = self.copy_names.get(&specialisation) {
-            return name.clone();
+    fn definition(&self, index: usize) -> Result<&(usize, glsl_ast::FunctionDefinition)> {
+        (self.definitions.get(index))
+            .with_internal_context(|| format!("no function definition {index}"))
+    }
+
+    fn image_name(&self, image: usize) -> Result<&str> {
+        (self.image_names.get(image).map(String::as_str))
+            .with_internal_context(|| format!("no image {image}"))
+    }
+
+    /// The name of the copy `specialization` names, queued to be made where it is new.
+    fn name_and_queue_copy(&mut self, specialization: Specialization) -> Result<String> {
+        if let Some(name) = self.copy_names.get(&specialization) {
+            return Ok(name.clone());
         }
-        let function = &self.definitions[specialisation.definition]
-            .1
+        let (_, definition) = self.definition(specialization.definition)?;
+        let function = definition
             .content
             .prototype
             .content
             .name
             .content
-            .0;
-        let images: Vec<&str> = (specialisation.images.iter())
-            .map(|(_, image)| self.image_names[*image].as_str())
-            .collect();
+            .0
+            .to_string();
+        let images = (specialization.images.iter())
+            .map(|passed| self.image_name(passed.image))
+            .collect::<Result<Vec<_>>>()?;
         let base = format!("_coollab_{function}_of_{}", images.join("_"));
         let mut name = base.clone();
         let mut suffix = 2;
@@ -300,40 +363,36 @@ impl Specialise<'_> {
             suffix += 1;
         }
         self.taken_names.insert(name.clone());
-        self.copy_names.insert(specialisation.clone(), name.clone());
-        self.to_copy.push_back(specialisation);
-        name
+        self.copy_names.insert(specialization.clone(), name.clone());
+        self.to_copy.push_back(specialization);
+        Ok(name)
     }
 
-    /// The copy `specialisation` names, with the index of the function it copies, its own calls
-    /// passing an image specialised in turn.
+    /// The copy `specialization` names, with the index of the function it copies, its own calls
+    /// passing an image specialized in turn.
     fn copy(
         &mut self,
-        specialisation: &Specialisation,
-    ) -> (usize, Vec<glsl_ast::ExternalDeclaration>) {
-        let (copied, mut function) = self.definitions[specialisation.definition].clone();
+        specialization: &Specialization,
+    ) -> Result<(usize, Vec<glsl_ast::ExternalDeclaration>)> {
+        let (copied, mut function) = self.definition(specialization.definition)?.clone();
         let prototype = &mut function.content.prototype.content;
-        if let Some(name) = self.copy_names.get(specialisation) {
-            prototype.name.content.0 = name.as_str().into();
-        }
-        let mut image_of_parameter = HashMap::new();
+        let name = (self.copy_names.get(specialization))
+            .internal_context("a copy made before it is named")?;
+        prototype.name.content.0 = name.as_str().into();
+        let mut marker_of_parameter = HashMap::new();
         for (position, parameter) in std::mem::take(&mut prototype.parameters)
             .into_iter()
             .enumerate()
         {
-            match specialisation
-                .images
-                .iter()
-                .find(|(passed, _)| *passed == position)
-            {
-                Some((_, image)) => {
+            match (specialization.images.iter()).find(|passed| passed.parameter == position) {
+                Some(passed) => {
                     // An unnamed parameter is never used: there is nothing to replace.
                     if let glsl_ast::FunctionParameterDeclarationData::Named(_, declarator) =
                         &parameter.content
                     {
-                        image_of_parameter.insert(
+                        marker_of_parameter.insert(
                             declarator.content.ident.content.ident.content.0.to_string(),
-                            *image,
+                            marker_name(self.image_name(passed.image)?),
                         );
                     }
                 }
@@ -343,18 +402,16 @@ impl Specialise<'_> {
         let mut copy = ast::TranslationUnit(vec![
             glsl_ast::ExternalDeclarationData::FunctionDefinition(function).into(),
         ]);
-        let image_names = self.image_names;
         // Strict GLSL scoping: the parameter is a name of the shader's own.
         rewrite_unshadowed_variables(&mut copy, InitializerScope::IncludesDeclaredNames, |name| {
-            (image_of_parameter.get(name))
-                .map(|image| ast::variable(&marker_name(&image_names[*image])))
+            (marker_of_parameter.get(name)).map(|marker: &String| ast::variable(marker))
         });
         copy.visit_mut(self);
-        (copied, copy.0)
+        Ok((copied, copy.0))
     }
 }
 
-impl VisitorMut for Specialise<'_> {
+impl VisitorMut for Specialize<'_> {
     fn visit_expr(&mut self, expr: &mut glsl_ast::Expr) -> Visit {
         let glsl_ast::ExprData::FunCall(fun_identifier, arguments) = &expr.content else {
             return Visit::Children;
@@ -362,21 +419,21 @@ impl VisitorMut for Specialise<'_> {
         let Some(function) = function_name(fun_identifier) else {
             return Visit::Children;
         };
-        let images: Vec<(usize, usize)> = (arguments.iter().enumerate())
-            .filter_map(|(position, argument)| {
-                marker_of(self.markers, argument).map(|image| (position, image))
+        let images: Vec<PassedImage> = (arguments.iter().enumerate())
+            .filter_map(|(parameter, argument)| {
+                (marker_of(self.markers, argument)).map(|image| PassedImage { parameter, image })
             })
             .collect();
         if images.is_empty() {
             return Visit::Children;
         }
-        let definition = match self.callee(function, arguments.len()) {
-            Callee::Defined(definition) => definition,
+        let definition = match self.call_target(function, arguments.len()) {
+            CallTarget::Defined(definition) => definition,
             // A builtin read, or a use `Classify` refuses.
-            Callee::NotDefined => return Visit::Children,
-            Callee::Overloaded => {
-                for (_, image) in &images {
-                    self.refusals[*image].get_or_insert_with(|| {
+            CallTarget::NotDefined => return Visit::Children,
+            CallTarget::Overloaded => {
+                for passed in &images {
+                    (self.refusals.entry(passed.image)).or_insert_with(|| {
                         format!("passed to the function `{function}`, which is overloaded")
                     });
                 }
@@ -384,12 +441,16 @@ impl VisitorMut for Specialise<'_> {
             }
         };
         let arguments_left = (arguments.iter().enumerate())
-            .filter(|(position, _)| !images.iter().any(|(passed, _)| passed == position))
+            .filter(|(position, _)| !images.iter().any(|passed| passed.parameter == *position))
             .map(|(_, argument)| argument.clone())
             .collect();
-        let name = self.copy_name(Specialisation { definition, images });
-        *expr = ast::function_call(&name, arguments_left);
-        // Into the arguments left, which may hold calls to specialise too.
+        match self.name_and_queue_copy(Specialization { definition, images }) {
+            Ok(name) => *expr = ast::function_call(&name, arguments_left),
+            Err(error) => {
+                self.error.get_or_insert(error);
+            }
+        }
+        // Into the arguments left, which may hold calls to specialize too.
         Visit::Children
     }
 }
@@ -457,21 +518,27 @@ impl Visitor for Classify<'_> {
     fn visit_expr(&mut self, expr: &glsl_ast::Expr) -> Visit {
         match &expr.content {
             glsl_ast::ExprData::Variable(_) => {
-                if let Some(image) = marker_of(self.markers, expr) {
-                    self.usages[image].uses += 1;
+                if let Some(usage) =
+                    (marker_of(self.markers, expr)).and_then(|image| self.usages.get_mut(image))
+                {
+                    usage.uses += 1;
                 }
             }
             glsl_ast::ExprData::FunCall(fun_identifier, arguments) => {
                 let function = function_name(fun_identifier);
                 for (index, argument) in arguments.iter().enumerate() {
-                    let Some(image) = marker_of(self.markers, argument) else {
+                    // Every marker is of an image, which has its usage.
+                    let Some((image_name, usage)) =
+                        (marker_of(self.markers, argument)).and_then(|image| {
+                            Some((self.image_names.get(image)?, self.usages.get_mut(image)?))
+                        })
+                    else {
                         continue;
                     };
-                    let usage = &mut self.usages[image];
                     usage.call_arguments += 1;
-                    let read = function.filter(|_| index == 0).and_then(|function| {
-                        rewritten_read(function, &self.image_names[image], &arguments[1..])
-                    });
+                    let read = function
+                        .filter(|_| index == 0)
+                        .and_then(|function| rewritten_read(function, image_name, &arguments[1..]));
                     match (read, function) {
                         (Some((_, ReadLevels::Explicit)), _) => {
                             usage.levels = ReadLevels::Explicit;
@@ -511,18 +578,20 @@ impl VisitorMut for Rewrite<'_> {
             glsl_ast::ExprData::FunCall(fun_identifier, arguments) => arguments
                 .first()
                 .and_then(|sampler| marker_of(self.markers, sampler))
-                .filter(|image| matches!(self.reads[*image], ImageReads::Rewritten { .. }))
+                .filter(|image| {
+                    matches!(self.reads.get(*image), Some(ImageReads::Rewritten { .. }))
+                })
                 .zip(function_name(fun_identifier))
                 .and_then(|(image, function)| {
-                    let (read, _) =
-                        rewritten_read(function, &self.image_names[image], &arguments[1..])?;
+                    let image_name = self.image_names.get(image)?;
+                    let (read, _) = rewritten_read(function, image_name, &arguments[1..])?;
                     self.needs_projected_uv_helper |= is_projective(function);
                     Some(read)
                 }),
             // A use of an input kept as a texture, given its name back.
-            glsl_ast::ExprData::Variable(_) => {
-                marker_of(self.markers, expr).map(|image| ast::variable(&self.image_names[image]))
-            }
+            glsl_ast::ExprData::Variable(_) => (marker_of(self.markers, expr))
+                .and_then(|image| self.image_names.get(image))
+                .map(|name| ast::variable(name)),
             _ => None,
         };
         if let Some(replacement) = replacement {
@@ -908,7 +977,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sampler_passed_to_a_function_is_specialised_to_the_image_its_reads_rewritten() {
+    fn a_sampler_passed_to_a_function_is_specialized_to_the_image_its_reads_rewritten() {
         let (code, reads) = rewrite(
             r"vec4 blur(sampler2D s, vec2 p) { return texture(s, p) + textureLod(s, p, 1.); }
               void main() { vec4 c = texture(img, uv) + blur(img, uv); }",
@@ -932,7 +1001,7 @@ mod tests {
     }
 
     #[test]
-    fn a_function_called_twice_with_one_image_is_specialised_once() {
+    fn a_function_called_twice_with_one_image_is_specialized_once() {
         let (code, reads) = rewrite(
             r"vec4 blur(sampler2D s, vec2 p) { return texture(s, p); }
               void main() { vec4 c = blur(img, uv) + blur(img, uv * 2.); }",
@@ -944,7 +1013,7 @@ mod tests {
     }
 
     #[test]
-    fn a_function_called_with_two_images_is_specialised_once_for_each() {
+    fn a_function_called_with_two_images_is_specialized_once_for_each() {
         let (code, reads) = rewrite(
             r"vec4 blur(sampler2D s, vec2 p) { return texture(s, p); }
               void main() { vec4 c = blur(img, uv) + blur(other, uv); }",
@@ -961,7 +1030,7 @@ mod tests {
     }
 
     #[test]
-    fn a_function_taking_two_samplers_is_specialised_per_pair_of_images() {
+    fn a_function_taking_two_samplers_is_specialized_per_pair_of_images() {
         let (code, reads) = rewrite(
             r"vec4 blend(sampler2D a, sampler2D b, vec2 p) { return texture(a, p) - texture(b, p); }
               void main() { vec4 c = blend(img, other, uv) + blend(other, img, uv); }",
@@ -978,7 +1047,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sampler_passed_on_to_another_function_specialises_it_too() {
+    fn a_sampler_passed_on_to_another_function_specializes_it_too() {
         let (code, reads) = rewrite(
             r"vec4 tap(sampler2D t, vec2 p) { return texture(t, p); }
               vec4 blur(sampler2D s, vec2 p) { return tap(s, p) + tap(s, p + 0.1); }
@@ -1032,7 +1101,7 @@ mod tests {
     }
 
     #[test]
-    fn a_read_not_expressible_in_a_specialised_function_keeps_every_read_a_texture() {
+    fn a_read_not_expressible_in_a_specialized_function_keeps_every_read_a_texture() {
         let (code, mut reads) = rewrite(
             r"vec4 gather(sampler2D s, vec2 p) { return textureGather(s, p); }
               void main() { vec4 c = texture(img, uv) + gather(img, uv); }",

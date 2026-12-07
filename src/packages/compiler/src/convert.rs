@@ -127,7 +127,7 @@ pub fn convert_function_with(
     };
     let mut converting = HirValueFunction::converting(from, to, conversion)?;
     converting.input_pin(CONVERTED_INPUT)?.connect(producer)?;
-    Ok(graph.add_dyn_node(converting))
+    graph.add_fallible_dyn_node(converting)
 }
 
 /// Inserts a `HirConvertImage` converting the image `producer` per pixel as

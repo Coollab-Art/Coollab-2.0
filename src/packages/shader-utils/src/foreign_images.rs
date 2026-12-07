@@ -1,4 +1,4 @@
-//! How a foreign shader (ISF, Shadertoy) reads an image its host binds: what
+//! How a foreign shader (ISF) reads an image its host binds: what
 //! it accepts of it, the texture and sampler it is declared as, and its bare
 //! name in the shader's code made the `sampler2D` those two combine into.
 

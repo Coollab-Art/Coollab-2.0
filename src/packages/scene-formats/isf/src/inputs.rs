@@ -1,7 +1,7 @@
 //! Turns `isf.header.INPUTS` and `isf.header.IMPORTED` into HirNodes and
 //! the declarations of the shared UBO and the ShaderCodeBuilder.
 
-use super::compile::{FunctionRead, ParsedStages, SHARED_BIND_GROUP, SharedImageEntry};
+use super::compile::{ParsedStages, SHARED_BIND_GROUP, SharedImageEntry, WiredRead};
 use super::interface::value_encoding;
 use super::parse as isf;
 use super::shader_code::{AudioRange, ShaderCodeBuilder, ValueGlobal};
@@ -11,6 +11,7 @@ use compiler::ir::*;
 use compiler::pin::*;
 use compiler::table::HirForEachColumn;
 use compiler::{BuiltinUniform, GlslUniformBlock, glsl_type_of_encoding};
+use runtime::operations::prelude::SamplerFilter;
 use scene_format::FileOnDisk;
 use shader_utils::foreign_image_accepts;
 use shader_utils::logical_override;
@@ -56,7 +57,7 @@ pub(super) fn add_isf_image_inputs(
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-) -> Result<(Vec<OutputPin<TypedAtConstruction>>, Vec<FunctionRead>)> {
+) -> Result<(Vec<OutputPin<TypedAtConstruction>>, Vec<WiredRead>)> {
     let mut textures = Vec::new();
     let mut function_reads = Vec::new();
     for input in isf.header.INPUTS.iter() {
@@ -66,11 +67,12 @@ pub(super) fn add_isf_image_inputs(
         let producer = producer_of_input(input_producers, &input.NAME)?;
         if let Some(levels) = stages.function_read_levels(&input.NAME) {
             code_builder.add_function_read(&input.NAME);
-            function_reads.push(FunctionRead {
-                name: input.NAME.clone(),
+            let read = ForeignImageRead {
+                image: input.NAME.clone(),
                 levels,
-                producer,
-            });
+                filter: SamplerFilter::Linear,
+            };
+            function_reads.push((read, producer));
             continue;
         }
         shared_image_entries.push(SharedImageEntry {

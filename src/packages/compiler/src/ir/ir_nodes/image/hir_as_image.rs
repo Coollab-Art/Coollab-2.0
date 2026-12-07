@@ -34,6 +34,8 @@ pub struct HirAsImage {
     #[hir_node(no_setter)]
     pub dilation: Option<InputPin<DtyNumber>>,
     image_type: DataType,
+    /// What it holds whatever it is given, where it is made to store it ([`Self::stored_as`]).
+    stored: Option<Stored>,
 }
 
 impl HirAsImage {
@@ -70,6 +72,18 @@ impl HirAsImage {
             resolution,
             dilation,
             image_type,
+            stored: None,
+        })
+    }
+
+    /// A colour image holding `stored`: a function baked into it, an image converted to it, at
+    /// `resolution`, as `new` takes it.
+    pub fn stored_as(stored: Stored, resolution: ResolutionSource) -> Result<Self> {
+        let storage = StorageRequirement::new(StorageFormats::One(stored.format()), resolution);
+        let accepts = AcceptedEncodings::only(stored.encoding());
+        Ok(Self {
+            stored: Some(stored),
+            ..Self::new(DataType::COLOR_IMAGE, accepts, storage)?
         })
     }
 
@@ -82,18 +96,12 @@ impl HirAsImage {
         Self::new(image_type, AcceptedEncodings::Any, storage)
     }
 
-    /// What it is given, as it is; known whatever it is given where its reader stores one
-    /// encoding in one format: a function baked into it, an image converted to it.
+    /// What it is given, as it is; what it stores where it is made to store one thing.
     fn produces(&self) -> ProducedEncoding {
-        let root = (self.image.accepts.iter()).find(|(path, ..)| path.is_root());
-        if let Some((_, AcceptedEncodings::List(encodings), Some(storage))) = root
-            && let ([encoding], StorageFormats::One(format)) =
-                (encodings.as_slice(), &storage.formats)
-            && let Ok(stored) = Stored::new(*encoding, *format)
-        {
-            return ProducedEncoding::Fixed(Held::Stored(stored));
+        match self.stored {
+            Some(stored) => ProducedEncoding::Fixed(Held::Stored(stored)),
+            None => same_as_pin(&self.image.name),
         }
-        same_as_pin(&self.image.name)
     }
 }
 

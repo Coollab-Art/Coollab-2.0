@@ -404,7 +404,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
         });
         graph.set_output(image);
         let mut expanded = expand(Box::new(graph)).unwrap();
-        let other = expanded.add_node(super::tests::red());
+        let other = expanded.add_node(super::tests::red()).unwrap();
         for reading in readings_of_functions(&expanded).unwrap() {
             (expanded.nodes[reading.node.0].input_pins_mut())
                 .into_iter()
@@ -443,7 +443,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     #[test]
     fn a_resolution_from_an_unplugged_input_is_refused() {
         let mut graph = IrGraph::new();
-        let red = graph.add_node(red());
+        let red = graph.add_node(red()).unwrap();
         let storage = StorageRequirement::new(
             StorageFormats::Sampled(SampleType::Float { filterable: true }),
             ResolutionSource::FromInput(SlotId::new("resolution").unwrap()),
@@ -461,7 +461,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     #[test]
     fn a_resolution_from_an_input_is_the_size_it_receives() {
         let mut graph = IrGraph::new();
-        let red = graph.add_node(red());
+        let red = graph.add_node(red()).unwrap();
         let size = graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new_clamped(
             8, 4,
         ))));
@@ -550,7 +550,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     #[test]
     fn a_bake_read_at_its_points_covers_the_frame() {
         let mut graph = IrGraph::new();
-        let red = graph.add_node(red());
+        let red = graph.add_node(red()).unwrap();
         let size = eight_by_four(&mut graph);
         let image = image_read_beyond_its_points(&mut graph, red, size, Reach::AtItsPoints);
         graph.set_output(image);
@@ -563,7 +563,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     #[test]
     fn a_bake_read_away_from_its_points_covers_the_union_of_its_readings() {
         let mut graph = IrGraph::new();
-        let red = graph.add_node(red());
+        let red = graph.add_node(red()).unwrap();
         let size = eight_by_four(&mut graph);
         let near = image_read_beyond_its_points(&mut graph, red.clone(), size, Reach::By(0.1));
         let far = image_read_beyond_its_points(&mut graph, red.clone(), size, Reach::By(0.5));
@@ -579,7 +579,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     #[test]
     fn a_bake_read_anywhere_covers_the_frame_and_warns() {
         let mut graph = IrGraph::new();
-        let red = graph.add_node(red());
+        let red = graph.add_node(red()).unwrap();
         let size = eight_by_four(&mut graph);
         let image = image_read_beyond_its_points(&mut graph, red, size, Reach::Anywhere);
         graph.set_output(image);
@@ -592,7 +592,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     #[test]
     fn a_bake_read_at_its_points_is_apart_from_one_over_a_region() {
         let mut graph = IrGraph::new();
-        let red = graph.add_node(red());
+        let red = graph.add_node(red()).unwrap();
         let size = eight_by_four(&mut graph);
         let at = image_read_beyond_its_points(&mut graph, red.clone(), size, Reach::AtItsPoints);
         let beyond = image_read_beyond_its_points(&mut graph, red, size, Reach::By(0.5));

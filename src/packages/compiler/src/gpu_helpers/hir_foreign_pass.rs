@@ -1,15 +1,16 @@
-//! A pass of foreign code no function can be - an ISF with a vertex shader of its own, or reading
-//! an image as a texture - reading each of its image inputs it can as a function of a position:
-//! what is wired into the input is composed where the code calls the input's read functions
-//! (`foreign_reads.rs`), in the one shader the foreign code is the entry of, so a shape wired into
-//! it is read as code, never baked, at any resolution the code asks for.
+//! A pass of foreign code no function can be - an ISF with a vertex shader of its own, or one
+//! reading an image as a texture or audio - which reads each image input it can as a function of
+//! a position: what is wired into the input is composed where the code calls the input's read
+//! functions (`foreign_reads.rs`), in the one shader the foreign code is the entry of, so a shape
+//! wired into it is read as code, never baked, at any resolution the code asks for.
 
 use super::foreign_reads::{
-    SampledImage, add_read_functions, filtered_at_levels, foreign_read_type,
+    ReadAdapters, SampledImage, add_read_functions, foreign_read_type, foreign_reading,
+    wire_foreign_read,
 };
 use super::function_shader::{
-    FilteredAs, FunctionShader, ImageFilter, ImageLevels, LeafNames, UNIFORM_STRUCT,
-    UNIFORM_VARIABLE, shared_prelude_wgsl,
+    FunctionShader, ImageFilter, ImageLevels, LeafNames, UNIFORM_STRUCT, UNIFORM_VARIABLE,
+    prelude_wgsl_of,
 };
 use super::{HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields};
 use crate::glsl_uniform_block::GlslUniformBlock;
@@ -17,19 +18,17 @@ use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::ShaderInterface;
-use crate::wgsl_composer::{CodeEnvironment, ComposedShader, PartItem, WgslComposer};
+use crate::wgsl_composer::{CodeEnvironment, ComposedShader, WgslComposer};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use shader_utils::{ReadLevels, naga_module_to_wgsl};
+use shader_utils::naga_module_to_wgsl;
 use slots::{Encoding, Role, ValueType};
 use utils::{Result, ResultExt};
 
-/// An image input a foreign shader reads through its read functions.
+/// A [`ForeignImageRead`] of the pass, and its pin, named after the image.
 #[derive(Debug, Clone)]
-struct ForeignRead {
-    /// The input's name in the code, which its read functions are named after.
-    image: String,
-    levels: ReadLevels,
+struct PassRead {
+    read: ForeignImageRead,
     function: InputPin<TypedAtConstruction>,
 }
 
@@ -45,8 +44,7 @@ struct DeclaredField {
 /// One render pass of foreign code into an image of `size`, through the vertex stage given, which
 /// reads none of the images read as functions. Its pins are the foreign shader's own bindings and
 /// uniform fields, reflected, then one per image it reads as a function ([`Self::add_read`]),
-/// named after the image. An image read at the level it picks (`ReadLevels::Explicit`) is read at
-/// the level its footprint gives, from what `HirFilteredAtLevels` reads. Code read with no
+/// named after the image, wired as any foreign read is (`wire_foreign_read`). Code read with no
 /// resolution of its own reads the unit's render size, which the unit then takes
 /// (`IrGraph::render_size`).
 #[derive(Debug, Clone, HirNode)]
@@ -66,16 +64,16 @@ pub struct HirForeignPass {
     inputs: Vec<InputPin<TypedAtConstruction>>,
     declared_fields: Vec<DeclaredField>,
     #[hir_node(pin_in = "function")]
-    reads: Vec<ForeignRead>,
+    reads: Vec<PassRead>,
     #[hir_node(pin_group)]
     target: ColorTarget,
 }
 
-/// A read's function, resolved in the graph, how the shader names its leaves, and what gives its
-/// resolution: the image it samples, or the render size for code.
+/// A read's function, resolved in the graph, how the shader names its leaves, and the resolution
+/// it is read over.
 struct ResolvedRead {
     function: FunctionShader,
-    names: LeafNames,
+    leaf_names: LeafNames,
     size: OutputPin<DtyImageSize>,
 }
 
@@ -127,21 +125,16 @@ impl HirForeignPass {
         }))
     }
 
-    /// Reads the image `image` through its read functions, at the levels `levels` says, from
-    /// `producer`, a function of a position or an image: adds its pin, named after it.
+    /// Reads the image `read` names through its read functions from `producer`, a function of a
+    /// position or an image: adds its pin, named after it.
     pub fn add_read(
         &mut self,
-        image: &str,
-        levels: ReadLevels,
+        read: ForeignImageRead,
         producer: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
-        let mut function = InputPin::new_typed(image, foreign_read_type().pin_type());
+        let mut function = InputPin::new_typed(read.image.clone(), foreign_read_type().pin_type());
         function.connect(producer)?;
-        self.reads.push(ForeignRead {
-            image: image.to_owned(),
-            levels,
-            function,
-        });
+        self.reads.push(PassRead { read, function });
         Ok(())
     }
 
@@ -201,9 +194,9 @@ impl UniformFields for HirForeignPass {
 
 impl TypedHirNode for HirForeignPass {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
-    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+    fn expand_into(mut self, graph: &mut IrGraph) -> Self::Outputs {
         let pass_size = self.size.require_producer()?;
-        let reads = self.read_functions(graph)?;
+        let reads = self.resolved_reads(graph)?;
         let fragment = self.composed_fragment(&reads)?;
         let target = self.target.clone();
         let mut pass = self.mesh_pass(graph, &reads, &fragment)?;
@@ -219,44 +212,26 @@ impl TypedHirNode for HirForeignPass {
 }
 
 impl HirForeignPass {
-    /// Each read's function, resolved in `graph`, its leaves named apart from the other reads'.
+    /// Each read, wired (`wire_foreign_read`), its function resolved in `graph`, its leaves named
+    /// apart from the other reads'.
     // TODO(Compiler) a heavy function read at many taps (a blur reading code) is composed and run
     // at each: baking it once may cost less, which step 7's cost model decides.
-    fn read_functions(&self, graph: &mut IrGraph) -> Result<Vec<ResolvedRead>> {
-        let read_type = foreign_read_type();
+    fn resolved_reads(&mut self, graph: &mut IrGraph) -> Result<Vec<ResolvedRead>> {
         let mut resolved = Vec::with_capacity(self.reads.len());
-        for (index, read) in self.reads.iter().enumerate() {
-            // Read as its host reads an image (`FilteredAs`).
-            let (pin, reading) = match read.levels {
-                ReadLevels::Implicit => (
-                    read.function.clone(),
-                    (ImageLevels::Base, FilteredAs::Stored),
-                ),
-                ReadLevels::Explicit => {
-                    let label = format!("'{}'", read.image);
-                    let filtered = filtered_at_levels(graph, &read.function, Some(&label))?;
-                    let mut pin = InputPin::new_typed(read.image.clone(), read_type.pin_type());
-                    pin.connect(filtered)?;
-                    (
-                        pin,
-                        (ImageLevels::ByFootprint, FilteredAs::ClampedPremultiplied),
-                    )
-                }
-            };
-            let function = FunctionShader::of_at_levels(
+        for (index, PassRead { read, function }) in self.reads.iter_mut().enumerate() {
+            let label = format!("'{}'", read.image);
+            let size = wire_foreign_read(graph, function, read.levels, &label)?;
+            let function = FunctionShader::read_as(
                 graph,
-                &pin,
-                &read_type,
+                function,
+                &foreign_read_type(),
                 ImageFilter::Hardware,
-                reading,
+                // Read by a root, at the levels of the pixel it is drawn at.
+                foreign_reading(read.levels, ImageLevels::Base),
             )?;
-            let size = match function.sampled_image() {
-                Some(image) => graph.add_node(HirImageSize::new(image)),
-                None => graph.render_size(),
-            };
             resolved.push(ResolvedRead {
                 function,
-                names: LeafNames {
+                leaf_names: LeafNames {
                     uniform_variable: UNIFORM_VARIABLE,
                     prefix: format!("read{index}_"),
                 },
@@ -275,35 +250,33 @@ impl HirForeignPass {
             .map(|field| (field.as_str(), "vec2f"))
             .collect();
         let shaders: Vec<(&FunctionShader, &LeafNames)> = (reads.iter())
-            .map(|read| (&read.function, &read.names))
+            .map(|read| (&read.function, &read.leaf_names))
             .collect();
-        let prelude = shared_prelude_wgsl(&shaders, &consumer_fields, &[], self.free_group)?;
+        let prelude = prelude_wgsl_of(&shaders, &consumer_fields, &[], self.free_group)?;
         let mut composer = WgslComposer::new(&prelude)?;
         let mut implementations = Vec::new();
-        for ((read, resolved), field) in self.reads.iter().zip(reads).zip(&size_fields) {
-            let root = resolved.function.add_to(&mut composer, &resolved.names)?;
-            let size = composer
-                .add_part(
-                    &format!("fn size() -> vec2f {{ return {UNIFORM_VARIABLE}.{field}; }}"),
-                    &[],
-                    &CodeEnvironment::none(),
-                )?
-                .function("size")?;
-            let sampled = (resolved.function.sampled_image_binding(&resolved.names))
-                .map(|texture| SampledImage::of(texture, UNIFORM_VARIABLE, ImageFilter::Hardware));
-            implementations.extend(add_read_functions(
-                &mut composer,
-                &read.image,
-                root,
-                size,
-                sampled.as_ref(),
-                (read.levels, SamplerFilter::Linear),
-            )?);
+        for ((PassRead { read, .. }, resolved), field) in
+            self.reads.iter().zip(reads).zip(&size_fields)
+        {
+            let adapters = ReadAdapters {
+                root: resolved
+                    .function
+                    .add_to(&mut composer, &resolved.leaf_names)?,
+                size: composer
+                    .add_part(
+                        &format!("fn size() -> vec2f {{ return {UNIFORM_VARIABLE}.{field}; }}"),
+                        &[],
+                        &CodeEnvironment::none(),
+                    )?
+                    .function("size")?,
+                sampled: (resolved
+                    .function
+                    .sampled_image_binding(&resolved.leaf_names))
+                .map(|texture| SampledImage::of(texture, UNIFORM_VARIABLE, ImageFilter::Hardware)),
+            };
+            implementations.extend(add_read_functions(&mut composer, read, adapters)?);
         }
-        let bound: Vec<(&str, PartItem)> = (implementations.iter())
-            .map(|(name, item)| (name.as_str(), *item))
-            .collect();
-        composer.finish_with_entry(&self.fragment, &bound)
+        composer.finish_with_entry(&self.fragment, &implementations)
     }
 
     /// The mesh pass running the vertex stage and `fragment`, its own pins plugged as they are
@@ -318,7 +291,7 @@ impl HirForeignPass {
         let mut texture_reads = self.texture_reads;
         for read in reads {
             texture_reads =
-                texture_reads.joined(read.function.texture_reads(&read.names, names)?)?;
+                texture_reads.joined(read.function.texture_reads(&read.leaf_names, names)?)?;
         }
         let mut pass = HirMeshPass::new(&self.vertex_wgsl, &fragment.wgsl, texture_reads)?;
         pass.label = self.label;
@@ -337,7 +310,7 @@ impl HirForeignPass {
         }
         for (index, read) in reads.iter().enumerate() {
             // One stage, the fragment's, declares both its fields and its bindings.
-            (read.function).plug_bindings(&mut pass, graph, &read.names, names, names)?;
+            (read.function).plug_bindings(&mut pass, graph, &read.leaf_names, names, names)?;
             let field = names.member(UNIFORM_STRUCT, &size_field(index))?;
             pass.declare_uniform_field(field, Encoding::Vector2, None)?;
             pass.input_pin(field)?
@@ -348,19 +321,19 @@ impl HirForeignPass {
     }
 }
 
-/// The uniform field holding the resolution the read of this index reads, in pixels.
-fn size_field(read: usize) -> String {
-    format!("read{read}_size")
+/// The uniform field holding the resolution the read of `read_index` reads, in pixels.
+fn size_field(read_index: usize) -> String {
+    format!("read{read_index}_size")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::image::HirLoadImage;
-    use crate::test_utils::{compile_blocking, image_function};
+    use crate::test_utils::{FILTERED_DISK, SHARP_DISK, compile_blocking, disk, loaded_image};
     use runtime::operations::prelude::Operation;
-    use slots::prelude::{IntegerValue, PathValue};
-    use slots::{AlphaEncoding, Stored};
+    use shader_utils::ReadLevels;
+    use slots::Stored;
+    use slots::prelude::IntegerValue;
 
     const VERTEX: &str = r"
 @vertex
@@ -390,6 +363,15 @@ void main() {{
         .expect("test fixture should compile")
     }
 
+    /// The read of `image` at `levels`, filtered linearly.
+    fn read(image: &str, levels: ReadLevels) -> ForeignImageRead {
+        ForeignImageRead {
+            image: image.to_owned(),
+            levels,
+            filter: SamplerFilter::Linear,
+        }
+    }
+
     /// The pass reading `wired` through `img` at `levels`, codegened; how many mip chains it
     /// builds.
     fn mip_chains_reading(
@@ -406,7 +388,7 @@ void main() {{
         )
         .unwrap();
         let wired = wired(&mut graph);
-        pass.add_read("img", levels, wired).unwrap();
+        pass.add_read(read("img", levels), wired).unwrap();
         pass.size.connect(render_size);
         pass.vertex_end
             .connect(graph.add_node(HirConstant::new(IntegerValue(3))));
@@ -417,26 +399,6 @@ void main() {{
             .filter(|operation| matches!(operation, Operation::Mipmapped(_)))
             .count()
     }
-
-    fn disk(graph: &mut HirGraph, wgsl: &str) -> OutputPin<TypedAtConstruction> {
-        graph
-            .add_node(image_function(
-                wgsl,
-                Encoding::linear_color(AlphaEncoding::Premultiplied),
-            ))
-            .into_output_pin()
-    }
-
-    fn image(graph: &mut HirGraph) -> OutputPin<TypedAtConstruction> {
-        let mut load = HirLoadImage::new();
-        load.path
-            .connect(graph.add_node(HirConstant::new(PathValue::new("dummy.png"))));
-        graph.add_node(load).into_output_pin()
-    }
-
-    const SHARP_DISK: &str =
-        "fn main(position: vec2f) -> vec4f { return vec4f(step(length(position), 0.5)); }";
-    const FILTERED_DISK: &str = "fn main(position: vec2f) -> vec4f { return vec4f(smoothstep(0.5 + footprint(), 0.5, length(position))); }";
 
     /// Code is composed where the shader reads: nothing is baked, unless the shader picks a
     /// coarser level than code ignoring its footprint can give, which is then baked with levels.
@@ -459,8 +421,8 @@ void main() {{
     /// An image wired in is sampled; read at the levels its reads pick, it has them.
     #[test]
     fn a_foreign_shader_reads_an_image_wired_in_at_the_levels_it_picks() {
-        assert_eq!(mip_chains_reading(image, ReadLevels::Implicit), 0);
-        assert_eq!(mip_chains_reading(image, ReadLevels::Explicit), 1);
+        assert_eq!(mip_chains_reading(loaded_image, ReadLevels::Implicit), 0);
+        assert_eq!(mip_chains_reading(loaded_image, ReadLevels::Explicit), 1);
     }
 
     /// Each read composes a shader of its own, uniforms of the same names included: linked into
@@ -495,9 +457,9 @@ void main() {{
         )
         .unwrap();
         let a = disk(&mut graph, SHARP_DISK);
-        let b = image(&mut graph);
-        pass.add_read("a", ReadLevels::Implicit, a).unwrap();
-        pass.add_read("b", ReadLevels::Implicit, b).unwrap();
+        let b = loaded_image(&mut graph);
+        pass.add_read(read("a", ReadLevels::Implicit), a).unwrap();
+        pass.add_read(read("b", ReadLevels::Implicit), b).unwrap();
         pass.size.connect(render_size);
         pass.vertex_end
             .connect(graph.add_node(HirConstant::new(IntegerValue(3))));

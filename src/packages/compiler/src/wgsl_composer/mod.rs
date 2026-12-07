@@ -88,8 +88,8 @@ impl WgslComposer {
     }
 
     /// A part may use the prelude's items, name each item of `bound_items` - a function, a
-    /// constant - under its name there, which it does not declare, and import items of the modules `environment` resolves,
-    /// at its top. It declares no binding, override or entry point: the shader's interface is the
+    /// constant - under its name there, which it does not declare, and import items of the
+    /// modules `environment` resolves, at its top. It declares no binding, override or entry point: the shader's interface is the
     /// prelude's and the entry point's. Its errors name its own lines: its imports are blanked and
     /// the prelude is parsed after it. In `environment`'s dimension, it may name the ValueType
     /// families (`family_aliases_wgsl`), and its imports resolve in it.
@@ -101,19 +101,14 @@ impl WgslComposer {
     pub fn add_part(
         &mut self,
         part_wgsl: &str,
-        bound_items: &[(&str, PartItem)],
+        bound_items: &[(String, PartItem)],
         environment: &CodeEnvironment,
     ) -> Result<PartNames> {
         let (modules, bindings) = (&environment.modules, &environment.bindings);
-        if let Some(name) = first_duplicate(bound_items.iter().map(|(name, _)| name)) {
-            return Err(internal_error!(
-                "two functions bound to `{name}` in one part"
-            ));
-        }
+        let bound_by_name = bound_map(bound_items)?;
         let (body, imports) = read_imports(part_wgsl)?;
         let taken = |name: &str| {
-            self.prelude_items.item(name).is_some()
-                || bound_items.iter().any(|(bound, _)| *bound == name)
+            self.prelude_items.item(name).is_some() || bound_by_name.contains_key(name)
         };
         if let Some(import) = imports.iter().find(|import| taken(&import.name)) {
             return Err(user_error!(
@@ -127,7 +122,7 @@ impl WgslComposer {
             )));
         }
         let mut bound: Vec<(String, Item)> = (bound_items.iter())
-            .map(|(name, PartItem(item))| ((*name).to_owned(), *item))
+            .map(|(name, PartItem(item))| (name.clone(), *item))
             .collect();
         bound.extend(self.resolve_imports(&imports, modules, bindings, &mut Vec::new())?);
         let key = PartKey {
@@ -157,8 +152,7 @@ impl WgslComposer {
             .chain(key.bound.iter().cloned())
             .chain(bound_by_stubs)
             .collect();
-        let prefix = format!("p{}_", self.part_count);
-        self.part_count += 1;
+        let prefix = self.next_part_prefix();
         let items = copy_items(&part, &mut self.composed, &bound, &prefix)?;
         let names = PartNames { items, prefix };
         let holds_state = (names.items.values()).any(|item| matches!(item, Item::Global(_)));
@@ -175,14 +169,20 @@ impl WgslComposer {
     pub fn add_module_part(
         &mut self,
         module: &Module,
-        bound_items: &[(&str, PartItem)],
+        bound_items: &[(String, PartItem)],
     ) -> Result<PartNames> {
         let bound = bound_map(bound_items)?;
         verify_declares_no_interface(module, "the foreign code", &bound)?;
-        let prefix = format!("p{}_", self.part_count);
-        self.part_count += 1;
+        let prefix = self.next_part_prefix();
         let items = copy_items(module, &mut self.composed, &bound, &prefix)?;
         Ok(PartNames { items, prefix })
+    }
+
+    /// The prefix naming the items of the next part apart from the others'.
+    fn next_part_prefix(&mut self) -> String {
+        let prefix = format!("p{}_", self.part_count);
+        self.part_count += 1;
+        prefix
     }
 
     /// The module composed so far: the prelude and the parts, each part's items named apart.
@@ -250,16 +250,14 @@ impl WgslComposer {
             names,
         })
     }
-}
 
-impl WgslComposer {
     /// The composed shader whose entry is `entry`, a whole shader of foreign code - its entry
     /// points, its bindings, which must leave the prelude's free - each function of `bound_items`
     /// it declares a stub, whose calls are calls of the item bound to its name; compacted.
     pub fn finish_with_entry(
         mut self,
         entry: &Module,
-        bound_items: &[(&str, PartItem)],
+        bound_items: &[(String, PartItem)],
     ) -> Result<ComposedShader> {
         copy_shader(entry, &mut self.composed, &bound_map(bound_items)?, "")?;
         // Nothing is written yet: the module holds them by the names the prelude declares.
@@ -317,12 +315,12 @@ impl WgslComposer {
 }
 
 /// `bound_items` by name: an internal error on a name bound twice.
-fn bound_map(bound_items: &[(&str, PartItem)]) -> Result<HashMap<String, Item>> {
+fn bound_map(bound_items: &[(String, PartItem)]) -> Result<HashMap<String, Item>> {
     if let Some(name) = first_duplicate(bound_items.iter().map(|(name, _)| name)) {
         return Err(internal_error!("two items bound to `{name}`"));
     }
     Ok((bound_items.iter())
-        .map(|(name, PartItem(item))| ((*name).to_owned(), *item))
+        .map(|(name, PartItem(item))| (name.clone(), *item))
         .collect())
 }
 
@@ -419,13 +417,13 @@ impl ComposedShader {
 impl BindingNames {
     /// The name the shader gives the prelude's binding `name`: an error once compacted away.
     pub fn binding(&self, name: &str) -> Result<&str> {
-        (self.bound(name))
+        (self.binding_if_kept(name))
             .with_internal_context(|| format!("the composed shader binds no `{name}`"))
     }
 
     /// The name the shader gives the prelude's binding `name`; `None` once compacted away, for
     /// a binding nothing the shader calls reads.
-    pub fn bound(&self, name: &str) -> Option<&str> {
+    pub fn binding_if_kept(&self, name: &str) -> Option<&str> {
         self.bindings.get(name).map(String::as_str)
     }
 

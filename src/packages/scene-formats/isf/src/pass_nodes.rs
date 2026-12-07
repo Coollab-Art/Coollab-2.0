@@ -27,7 +27,7 @@ pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 /// render-size expression.
 pub(super) type RenderSizeKey = (Option<String>, Option<String>);
 /// The deduplicated `HirIsfRenderSizeExpression` producer per distinct size.
-pub(super) type RenderSizeExpressions = HashMap<RenderSizeKey, OutputPin<DtyImageSize>>;
+type RenderSizeExpressions = HashMap<RenderSizeKey, OutputPin<DtyImageSize>>;
 
 pub(super) fn render_size_key(pass: &isf::Pass) -> RenderSizeKey {
     (pass.WIDTH.clone(), pass.HEIGHT.clone())
@@ -284,10 +284,8 @@ impl IsfExpansion<'_> {
             .zip(vertex_shaders)
             .enumerate()
         {
-            let target = match &pass.TARGET {
-                Some(target) => buffers.named(target)?.target,
-                None => pass_target(isf, reads_functions, pass),
-            };
+            let target = pass_target(isf, reads_functions, passes, pass)
+                .internal_context("a pass renders into its TARGET")?;
             let target = match target {
                 PassTarget::Format(format) => foreign_color_convention(format)?.into(),
                 PassTarget::JoinOfImageInputs => match &joined_target {
@@ -363,8 +361,8 @@ fn add_pass(
             pass.input_pin(&name)?.connect(producer)?;
         }
     }
-    for read in &shared.shared_images.function_reads {
-        pass.add_read(&read.name, read.levels, read.producer.clone())?;
+    for (read, producer) in &shared.shared_images.function_reads {
+        pass.add_read(read.clone(), producer.clone())?;
     }
     graph.add_node(pass).try_typed::<DtyColorImage>()
 }
@@ -449,7 +447,7 @@ impl<'b> NamedBufferReads<'b> {
         })
     }
 
-    pub(super) fn named(&self, name: &str) -> Result<&'b NamedBuffer> {
+    fn named(&self, name: &str) -> Result<&'b NamedBuffer> {
         self.read_of(name).map(|read| read.buffer)
     }
 
@@ -464,21 +462,20 @@ impl<'b> NamedBufferReads<'b> {
             .with_internal_context(|| format!("no named buffer for the pass TARGET '{name}'"))
     }
 
-    /// What the pass `pass_index` reads of the buffer `name`: what a pass wrote into it this
-    /// frame, else a persistent buffer's last frame, else transparent, which is warned about
-    /// where `is_read`.
+    /// What a pass reads of the buffer `name`: what a pass wrote into it this frame, else a
+    /// persistent buffer's last frame, else transparent, which `if_unwritten` says whether to
+    /// warn about.
     pub(super) fn source_of(
         &mut self,
         graph: &mut HirGraph,
-        (passes, pass_index): (&[isf::Pass], usize),
         name: &str,
-        is_read: bool,
+        if_unwritten: IfUnwritten,
         warnings: &mut Vec<Error>,
     ) -> Result<OutputPin<DtyColorImage>> {
         if let Some(source) = self.sources.get(name) {
             return Ok(*source);
         }
-        if is_read {
+        if let IfUnwritten::Warn { passes, pass_index } = if_unwritten {
             warnings.push(read_before_written(passes, pass_index, name));
         }
         let read = self.read_of(name)?;
@@ -504,8 +501,9 @@ impl<'b> NamedBufferReads<'b> {
             .collect();
         for (name, sampler) in buffers {
             let texture_name = texture_binding_name(&name);
-            let is_read = reads.contains(&texture_name);
-            let producer = self.source_of(graph, (passes, pass_index), &name, is_read, warnings)?;
+            let if_unwritten =
+                IfUnwritten::warn_if(reads.contains(&texture_name), passes, pass_index);
+            let producer = self.source_of(graph, &name, if_unwritten, warnings)?;
             entries.push((texture_name, producer.into_output_pin()));
             entries.push((sampler_binding_name(&name), sampler.into_output_pin()));
         }
@@ -543,9 +541,32 @@ impl<'b> NamedBufferReads<'b> {
     }
 }
 
+/// What a pass reading a buffer no pass wrote yet this frame tells the user.
+#[derive(Clone, Copy)]
+pub(super) enum IfUnwritten<'p> {
+    /// It reads it: the pass `pass_index` of `passes` is warned about.
+    Warn {
+        passes: &'p [isf::Pass],
+        pass_index: usize,
+    },
+    /// It binds it but never reads it.
+    Nothing,
+}
+
+impl<'p> IfUnwritten<'p> {
+    /// [`Self::Warn`] where `is_read`, else [`Self::Nothing`].
+    pub(super) fn warn_if(is_read: bool, passes: &'p [isf::Pass], pass_index: usize) -> Self {
+        if is_read {
+            Self::Warn { passes, pass_index }
+        } else {
+            Self::Nothing
+        }
+    }
+}
+
 /// A pass reading `buffer`, which no pass wrote yet this frame, reads it
 /// transparent: what it tells the user.
-pub(super) fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) -> Error {
+fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) -> Error {
     let writer = passes
         .iter()
         .position(|pass| pass.TARGET.as_deref() == Some(buffer));
@@ -579,7 +600,7 @@ fn vertex_shaders_wgsl(
 /// A sampler filtering both ways with `filter` and never reading the mip chain -
 /// the reference ISF implementation has no mipmaps, so a shader's LOD bias is a
 /// no-op there. See `132-Texture Sampling and VVISF Parity.md`.
-pub(super) fn isf_sampler(filter: SamplerFilter) -> HirConstantSampler {
+fn isf_sampler(filter: SamplerFilter) -> HirConstantSampler {
     HirConstantSampler::new(
         filter,
         MipmapMode::Off,
