@@ -24,6 +24,7 @@ pub use widget::{highlight_nodes, show_error_body, show_location_link, take_high
 pub use window::{show_errors_menu, show_errors_window};
 
 use crate::document::{AssetId, Document, NodeId};
+use crate::node_graph::shown_nodes;
 use coollab_formats::ui_graph::ParticleHint;
 use coollab_scenes::EntryLocation;
 use std::collections::{BTreeMap, VecDeque};
@@ -33,33 +34,14 @@ use utils::{Error, ErrorKind, session_hash};
 /// Where the user fixes it, when the error knows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Location {
-    /// Those using what is wrong: the image file missing.
+    /// Those using what is wrong: the image file missing. The UiNodes themselves, a hidden one
+    /// included, which whoever shows them shows as its outermost owner
+    /// ([`shown_nodes`]).
     Nodes(Vec<NodeId>),
     ExportDialog,
     /// The few UiNodes that cost the preview the most: its link turns the
     /// performance badges on, and shows them.
     CostliestNodes(Vec<NodeId>),
-}
-
-impl Location {
-    /// The UiNodes `nodes` of `document`, each shown as the UiNode the canvas shows it inside: a
-    /// UiNode another owns - a function picked for its input - as its outermost owner
-    /// (`Document::outermost_owner`).
-    pub fn shown_nodes(document: &Document, nodes: impl IntoIterator<Item = NodeId>) -> Self {
-        let mut shown: Vec<NodeId> = Vec::new();
-        for node in nodes {
-            let node = document.outermost_owner(node);
-            if !shown.contains(&node) {
-                shown.push(node);
-            }
-        }
-        Location::Nodes(shown)
-    }
-
-    /// [`Self::shown_nodes`] of one UiNode.
-    pub fn shown_node(document: &Document, node: NodeId) -> Self {
-        Self::shown_nodes(document, [node])
-    }
 }
 
 /// An ongoing condition, one at a time per key.
@@ -307,15 +289,14 @@ impl Errors {
         self.history.iter()
     }
 
-    /// The UiNodes an active status points at, with what is wrong there.
-    pub fn node_errors(&self) -> BTreeMap<NodeId, String> {
+    /// The UiNodes of `document` an active status points at, as the canvas shows them
+    /// ([`shown_nodes`]), with what is wrong there.
+    pub fn node_errors(&self, document: &Document) -> BTreeMap<NodeId, String> {
         self.statuses
             .iter()
             .flat_map(|(_, report)| {
-                report
-                    .nodes()
-                    .iter()
-                    .map(|node| (*node, report.error.to_string()))
+                (shown_nodes(document, report.nodes()).into_iter())
+                    .map(|node| (node, report.error.to_string()))
             })
             .collect()
     }
@@ -476,14 +457,15 @@ mod tests {
         let mut errors = Errors::default();
         let node = crate::document::NodeIdMinter::new().unwrap().mint();
         errors.report(user_error!("once"), Some(Location::Nodes(vec![node])));
-        assert!(errors.node_errors().is_empty());
+        let document = Document::new();
+        assert!(errors.node_errors(&document).is_empty());
         errors.set_status(
             StatusKey::Compile,
             user_error!("broken"),
             Some(Location::Nodes(vec![node])),
         );
-        assert_eq!(errors.node_errors().len(), 1);
+        assert_eq!(errors.node_errors(&document).len(), 1);
         errors.clear_status(&StatusKey::Compile);
-        assert!(errors.node_errors().is_empty());
+        assert!(errors.node_errors(&document).is_empty());
     }
 }

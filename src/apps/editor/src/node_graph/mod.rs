@@ -114,6 +114,19 @@ struct NodeMenu {
     opening: bool,
 }
 
+/// `nodes` of `document` as the canvas shows them: a UiNode another owns - a function picked for
+/// its input - as its outermost owner (`Document::outermost_owner`), each once.
+pub fn shown_nodes(document: &Document, nodes: &[NodeId]) -> Vec<NodeId> {
+    let mut shown: Vec<NodeId> = Vec::new();
+    for node in nodes {
+        let node = document.outermost_owner(*node);
+        if !shown.contains(&node) {
+            shown.push(node);
+        }
+    }
+    shown
+}
+
 /// How the canvas looks in `theme`.
 pub fn canvas_style(theme: Theme) -> CanvasStyle {
     let palette = theme.palette();
@@ -282,8 +295,8 @@ impl NodeGraphState {
             document,
             &origins.updates,
             commands,
-            errors.node_errors(),
-            take_highlighted_nodes(ui.ctx()),
+            errors.node_errors(document),
+            shown_nodes(document, &take_highlighted_nodes(ui.ctx())),
             performance_badges,
             self.theme,
         );

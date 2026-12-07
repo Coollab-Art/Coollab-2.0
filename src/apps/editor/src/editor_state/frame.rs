@@ -229,7 +229,7 @@ impl EditorState {
             Ok(()) => self.errors.clear_status(&StatusKey::Render),
             Err(error) => {
                 let location = node_of(&error, &self.simulated_node_ids)
-                    .map(|node| Location::shown_node(&self.document, node));
+                    .map(|node| Location::Nodes(vec![node]));
                 self.errors.set_status(StatusKey::Render, error, location);
             }
         }
@@ -251,8 +251,7 @@ impl EditorState {
         match warning {
             Ok(()) => self.errors.clear_status(&StatusKey::RenderWarning),
             Err(warning) => {
-                let location =
-                    (!located.is_empty()).then(|| Location::shown_nodes(&self.document, located));
+                let location = (!located.is_empty()).then(|| Location::Nodes(located));
                 self.errors
                     .set_status(StatusKey::RenderWarning, warning, location);
             }
@@ -933,9 +932,7 @@ impl EditorState {
             // TODO(Profiling) a UiNode another owns is timed apart from its owner, whose badge shows
             // its own cost alone: the owner's badge to add up the UiNodes it owns.
             Some(Location::CostliestNodes(
-                (costliest.into_iter())
-                    .map(|(node, _, _)| self.document.outermost_owner(node))
-                    .collect(),
+                (costliest.into_iter()).map(|(node, _, _)| node).collect(),
             )),
         )
     }

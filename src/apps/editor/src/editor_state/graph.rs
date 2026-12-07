@@ -239,10 +239,7 @@ impl EditorState {
         if FAULT_COMPILE.is_on() {
             let error = user_error!("a pretend compile error, from the Debug menu")
                 .fix("turn off Fault: Compile error in the Debug menu");
-            return self.fail_to_start_compile(
-                error,
-                Some(Location::shown_node(&self.document, previewed)),
-            );
+            return self.fail_to_start_compile(error, Some(Location::Nodes(vec![previewed])));
         }
         let started = self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Preview,
@@ -354,7 +351,7 @@ impl EditorState {
                 Some(error) => self.errors.set_status(
                     StatusKey::Interface(id),
                     error.clone(),
-                    Some(Location::shown_node(&self.document, id)),
+                    Some(Location::Nodes(vec![id])),
                 ),
                 None => self.errors.clear_status(&StatusKey::Interface(id)),
             }
@@ -371,7 +368,7 @@ impl EditorState {
                 Some((
                     StatusKey::Interface(id),
                     error,
-                    Some(Location::shown_node(&self.document, id)),
+                    Some(Location::Nodes(vec![id])),
                 ))
             })
             .collect();
@@ -437,7 +434,7 @@ impl EditorState {
                     self.errors.set_status(
                         StatusKey::Compile,
                         error,
-                        node.map(|node| Location::shown_node(&self.document, node)),
+                        node.map(|node| Location::Nodes(vec![node])),
                     );
                 }
             }
@@ -459,7 +456,7 @@ impl EditorState {
             Some((
                 StatusKey::SceneWarning(node),
                 warning,
-                Some(Location::shown_node(&self.document, node)),
+                Some(Location::Nodes(vec![node])),
             ))
         });
         self.errors
@@ -515,7 +512,7 @@ impl EditorState {
                 (
                     StatusKey::PinValue(node),
                     error,
-                    Some(Location::shown_node(&self.document, node)),
+                    Some(Location::Nodes(vec![node])),
                 )
             }),
         );

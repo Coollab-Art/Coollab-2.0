@@ -13,7 +13,9 @@ use utils::Result;
 /// (`history`, oldest first, with `cleared` on a condition since fixed).
 /// Each error says its `kind` - `user` can be fixed by the user, `internal`
 /// is a bug on our side, `unsupported` a feature we lack - its `fixes`, and
-/// the `node` it points at when it knows. A blank or stale preview is
+/// the `nodes` it points at when it knows - a node hidden inside another (a
+/// function picked for its input) itself, not the one showing it, which
+/// `canvas.select` and `canvas.focus` show it as. A blank or stale preview is
 /// otherwise indistinguishable from a graph that renders black.
 #[derive(Deserialize, JsonSchema)]
 pub struct List;

@@ -3,12 +3,14 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::NodeId;
+use crate::node_graph::shown_nodes;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{Result, user_error};
 
 /// Brings nodes into view, moving the canvas there smoothly: every node,
-/// the selection, or the nodes named. The zoom changes only when it must -
+/// the selection, or the nodes named, one hidden inside another as the one
+/// showing it. The zoom changes only when it must -
 /// the nodes do not fit, or are too small to read.
 #[derive(Deserialize, JsonSchema)]
 pub struct Focus {
@@ -47,7 +49,7 @@ impl Focus {
                 .iter()
                 .copied()
                 .collect(),
-            FocusTarget::Nodes(nodes) => nodes.clone(),
+            FocusTarget::Nodes(nodes) => shown_nodes(ctx.document, nodes),
         }
     }
 }

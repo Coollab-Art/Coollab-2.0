@@ -420,7 +420,7 @@ fn what_fails_in_a_pick_is_shown_on_its_owner() {
     let plot = owned(&editor, outline, "shape");
     assert!(editor.take_error().is_some());
     while editor.take_error().is_some() {}
-    let shown_on = editor.errors.node_errors();
+    let shown_on = editor.errors.node_errors(editor.document());
     assert!(shown_on.contains_key(&outline), "{shown_on:?}");
     assert!(!shown_on.contains_key(&plot), "{shown_on:?}");
 }
