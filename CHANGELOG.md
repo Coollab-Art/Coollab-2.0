@@ -15,6 +15,10 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- 🐛 On Linux, an image or shader linked from outside the project folder updates its nodes again when you edit it in another app.
+- 🐛 On macOS, a project or library folder reached through a symbolic link picks up your edits to its files again.
+- 🐛 The performance badges and the op profile no longer read zero for a preview with feedback or particles.
+
 ## 2.0.0-alpha.1
 
 ### Highlights
