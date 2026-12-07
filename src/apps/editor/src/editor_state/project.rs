@@ -80,6 +80,7 @@ impl EditorState {
             ));
         }
         document.apply_unrecorded(first)?;
+        document.hold_node_tables_unrecorded()?;
         let mut session = Session::new(session_name, heartbeats, consolidation);
         let folder_state = if on_disk {
             session.start(&self.tasks, &folder)?;

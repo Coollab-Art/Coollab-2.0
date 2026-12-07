@@ -1,13 +1,13 @@
 //! The table a UiNode holds for each of its Table inputs nothing is wired into (a Keyframes'
 //! keys), edited by the widget its type calls for: the keyframe editor for the keys of a number,
 //! the colour ramp for a colour's, a list of rows for any other. Every edit goes through the
-//! table commands; the first makes the UiNode hold its declared rows, in the same undo entry.
+//! table commands.
 
 use super::color_ramp::color_ramp;
 use super::hint;
 use super::keyframe_editor::keyframe_editor;
 use crate::command::CommandQueue;
-use crate::command::commands::table::{AddRow, RemoveRow, RowAt, table_at_or_declared};
+use crate::command::commands::table::{AddRow, RemoveRow, RowAt, table_at};
 use crate::document::{Document, NodeId, TableAt, UiNode, input_id};
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
@@ -45,8 +45,8 @@ pub(super) fn table_inputs(
             slot: SlotPath::of_slot(slot.contract.id.clone()),
         };
         let revision = document.revision();
-        let shown_table = table_at_or_declared(document, &at).and_then(|table| {
-            table_widget(ui, &at, named, &table, revision, widget_renders, commands)
+        let shown_table = table_at(document, &at).and_then(|table| {
+            table_widget(ui, &at, named, table, revision, widget_renders, commands)
         });
         if let Err(error) = shown_table {
             ui.vertical(|ui| show_error_body(ui, &error));

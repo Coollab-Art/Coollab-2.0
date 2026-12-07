@@ -228,6 +228,8 @@ impl Document {
         }
         self.revision += 1;
         self.refresh_ui_nodes_placing_rule(id)?;
+        // Its UiNodes' Table inputs are known from now on.
+        self.hold_node_tables_unrecorded()?;
         Ok(ReflectionLanded::Current)
     }
 

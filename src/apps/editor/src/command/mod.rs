@@ -62,7 +62,7 @@ use tasks::{
     UserCancel, Visibility, WhenUnwanted,
 };
 use tokio::sync::oneshot;
-use utils::{Error, Result, internal_error};
+use utils::{Error, Result, ResultExt, internal_error};
 use winit::window::Window;
 
 /// One thing the user can do. Implemented once per action, one file each, in
@@ -606,6 +606,16 @@ impl<'a> CommandContext<'a> {
         edit.apply(self.document)
     }
 
+    /// Makes each UiNode the command placed, or whose scene it gave a Table input, hold the table
+    /// of each, in its undo entry (`Document::edits_holding_node_tables`), whichever command made
+    /// it.
+    fn hold_node_tables(&mut self) -> Result<()> {
+        for edit in self.document.edits_holding_node_tables()? {
+            self.apply(edit)?;
+        }
+        Ok(())
+    }
+
     /// Settles what the command's edits leave the particle scenes, once
     /// they are all made, in its undo entry: the filters UiNodes hold and do
     /// not take cleared, and the conflicts resolved - the UiNodes it placed,
@@ -724,11 +734,23 @@ impl<'a> CommandContext<'a> {
     /// Steps the document back one entry, and returns the UiNodes it touched.
     /// Not an entry of its own: the entry moves to the redo stack.
     pub fn undo(&mut self) -> Result<Changes> {
-        self.history.undo(self.document)
+        let changes = self.history.undo(self.document)?;
+        self.hold_node_tables_after_a_step()?;
+        Ok(changes)
     }
 
     pub fn redo(&mut self) -> Result<Changes> {
-        self.history.redo(self.document)
+        let changes = self.history.redo(self.document)?;
+        self.hold_node_tables_after_a_step()?;
+        Ok(changes)
+    }
+
+    /// A redo brings a UiNode back as its entry left it: without a table made off the history
+    /// since (`Document::hold_node_tables_unrecorded`), its interface ready only later.
+    fn hold_node_tables_after_a_step(&mut self) -> Result<()> {
+        self.document
+            .hold_node_tables_unrecorded()
+            .context("creating the tables of the nodes the step brought back")
     }
 
     /// The edit-done signal: the next command with this key starts a new
@@ -771,6 +793,7 @@ pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<Co
         .execute_in_current_history_entry(command)
         .and_then(|outcome| {
             ctx.settle_particle_changes()?;
+            ctx.hold_node_tables()?;
             Ok(outcome)
         });
     match executed {

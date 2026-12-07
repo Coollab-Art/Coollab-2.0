@@ -1,4 +1,4 @@
-use super::{RowAt, hold_table, require_row, row_id};
+use super::{RowAt, require_row, row_id};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -18,7 +18,6 @@ pub struct RemoveRow {
 
 impl Command for RemoveRow {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        hold_table(ctx, &self.table)?;
         let row = row_id(ctx.document, &self.table, self.row)?;
         ctx.apply(Edit::RemoveRow {
             table: self.table,

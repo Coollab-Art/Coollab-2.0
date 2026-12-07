@@ -123,7 +123,7 @@ fn editing_a_key_in_the_keyframe_editor_recompiles_nothing() {
 }
 
 /// A key of a Keyframes is a row of the table its UiNode holds, read by its version: adding and
-/// editing keys recompiles nothing, the first edit making it hold its keys included.
+/// editing keys recompiles nothing.
 #[test]
 fn editing_a_keyframes_key_recompiles_nothing() {
     let mut editor = TestEditor::new();

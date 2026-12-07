@@ -99,8 +99,9 @@ pub enum Edit {
         scene: SceneId,
         column: ColumnId,
     },
-    /// The table the UiNode `node` holds for its input `slot` while nothing is wired into it,
-    /// holding `table`: what its first edit makes of the rows it declares. Recompiles nothing.
+    /// The table the UiNode `node` holds for its Table input `slot`, read while nothing is wired
+    /// into it, holding `table`: the rows the input declares, made when the UiNode is placed
+    /// (`Document::edits_holding_node_tables`), or a pasted UiNode's. Recompiles nothing.
     AddNodeTable {
         node: NodeId,
         slot: SlotPath,

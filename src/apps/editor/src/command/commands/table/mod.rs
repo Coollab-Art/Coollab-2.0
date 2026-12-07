@@ -3,9 +3,9 @@
 //! a CSV. An authored table's cells are the document's
 //! (`document::store`): a cell or row edit is a data change the module reads
 //! again by the table's version, with no recompile; a column edit changes
-//! its scene's interface, and recompiles. The rows and cells of a table a UiNode holds for one
-//! of its Table inputs (`TableAt::NodeInput`, a Keyframes' keys) are edited alike, its columns
-//! never: they are its input's.
+//! its scene's interface, and recompiles. The rows and cells of the table a UiNode holds for one
+//! of its Table inputs (`TableAt::NodeInput`, a Keyframes' keys), created when it is placed, are
+//! edited alike, its columns never: they are its input's.
 
 pub(in crate::command) mod add_column;
 pub(in crate::command) mod add_row;
@@ -34,22 +34,21 @@ pub use set_cell::SetCell;
 pub use set_column::SetColumn;
 
 use crate::command::{Availability, CommandCompletion, CommandContext};
-use crate::document::{AssetId, Document, Edit, NodeId, SceneId, TableAt};
+use crate::document::{AssetId, Document, SceneId, TableAt};
 use crate::node_graph::NodeGraphState;
 use crate::preview_png::WriteMode;
 use crate::random::random_u64;
 use coollab_scenes::{CopySource, SceneCopySource};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::{SlotId, SlotPath, TableRows, ValueType};
-use std::borrow::Cow;
+use slots::{SlotId, ValueType};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use table::{
     AuthoredTable, COLUMN_VALUE_TYPES, Column, ColumnAlpha, RowId, RowsLocation, TableSource,
     column_type,
 };
-use utils::{Result, ResultExt, user_error};
+use utils::{Result, ResultExt, internal_error, user_error};
 
 // Why a command acting on a table defaults to the one shown:
 // `191-Command Buttons and Key Bindings.md`.
@@ -122,66 +121,35 @@ impl fmt::Display for RowAt {
     }
 }
 
-/// The table at `at` as an edit of it finds it: a UiNode's input holding none yet reads the rows
-/// its input declares, under the ids [`hold_table`] keeps.
-pub fn table_at_or_declared<'a>(
-    document: &'a Document,
-    at: &TableAt,
-) -> Result<Cow<'a, AuthoredTable>> {
-    match at {
-        TableAt::Scene(scene) => table_of(document, *scene).map(Cow::Borrowed),
-        TableAt::NodeInput { node, slot } => match document.authored_table(at) {
-            Some(table) => Ok(Cow::Borrowed(table)),
-            None => declared_table(document, *node, slot).map(Cow::Owned),
-        },
+/// The authored table at `at`: a table scene's, or the one a UiNode holds of one of its Table
+/// inputs, which its placement created.
+pub fn table_at<'a>(document: &'a Document, at: &TableAt) -> Result<&'a AuthoredTable> {
+    let (node, slot) = match at {
+        TableAt::Scene(scene) => return table_of(document, *scene),
+        TableAt::NodeInput { node, slot } => (node, slot),
+    };
+    if let Some(table) = document.authored_table(at) {
+        return Ok(table);
     }
-}
-
-/// The table the input `slot` of the UiNode `node` reads while it holds none: the rows its input
-/// declares ([`AuthoredTable::of_declared`]).
-fn declared_table(document: &Document, node: NodeId, slot: &SlotPath) -> Result<AuthoredTable> {
-    let ui_node = document.node(node).ok_or_else(|| {
+    let ui_node = document.node(*node).ok_or_else(|| {
         user_error!("node {node} is no longer in the project")
             .fix("pick another node: someone may have removed this one")
     })?;
-    let input = (ui_node.payload.interface())
+    let takes_a_table = (ui_node.payload.interface())
         .and_then(|interface| interface.input(slot.slot.as_str()))
-        .ok_or_else(|| {
-            user_error!("node {node} has no input '{slot}'")
-                .fix("pick one of its inputs: its scene may have changed")
-        })?;
-    let named = (input.contract.slot_type().named_table()).ok_or_else(|| {
-        user_error!("the input '{slot}' of node {node} takes no table of its own")
-            .fix("pick an input taking keys, as a Keyframes' `keys`")
-    })?;
-    match &input.default_rows {
-        Some(rows) => AuthoredTable::of_declared(&named, rows),
-        None => AuthoredTable::of_declared(&named, &TableRows::default()),
+        .is_some_and(|input| input.contract.slot_type().named_table().is_some());
+    if takes_a_table {
+        return Err(internal_error!(
+            "node {node} holds no table for its input '{slot}', which its placement creates"
+        ));
     }
-}
-
-/// Makes the UiNode's input `at` hold the table it reads, its declared rows, where it holds none
-/// yet: what a first edit of it does, in its undo entry. Nothing for any other table. Its rows
-/// keep the ids they are read under before ([`table_at_or_declared`]): a widget knows a key by
-/// its id, the same across the edit making its UiNode hold it.
-fn hold_table(ctx: &mut CommandContext, at: &TableAt) -> Result<()> {
-    let TableAt::NodeInput { node, slot } = at else {
-        return Ok(());
-    };
-    if ctx.document.authored_table(at).is_some() {
-        return Ok(());
-    }
-    let table = declared_table(ctx.document, *node, slot)?;
-    ctx.apply(Edit::AddNodeTable {
-        node: *node,
-        slot: slot.clone(),
-        table,
-    })
+    Err(user_error!("node {node} has no input '{slot}' taking a table of its own")
+        .fix("pick an input taking keys, as a Keyframes' `keys`: its scene may have changed"))
 }
 
 /// The column of the table at `at` whose member is `column`.
 fn column_of(document: &Document, at: &TableAt, column: &SlotId) -> Result<Column> {
-    let found = table_at_or_declared(document, at)?
+    let found = table_at(document, at)?
         .columns_by_slot_id()
         .remove(column)
         .cloned();
@@ -191,10 +159,9 @@ fn column_of(document: &Document, at: &TableAt, column: &SlotId) -> Result<Colum
     })
 }
 
-/// The id of the row `row` of the table at `at`: once a UiNode's input holds its table
-/// ([`hold_table`]), the one it holds.
+/// The id of the row `row` of the table at `at`.
 fn row_id(document: &Document, at: &TableAt, row: RowAt) -> Result<RowId> {
-    let table = table_at_or_declared(document, at)?;
+    let table = table_at(document, at)?;
     let found = match row {
         RowAt::Index(index) => table.rows.get(index),
         RowAt::Id(id) => table.rows.iter().find(|row| row.id == id),

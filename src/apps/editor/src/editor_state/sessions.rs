@@ -68,6 +68,13 @@ impl EditorState {
                     None,
                 ),
             }
+            // A scene given a Table input by another session, which this one places.
+            if let Err(error) = self.document.hold_node_tables_unrecorded() {
+                self.errors.report(
+                    error.context("could not create the tables of the nodes merged in"),
+                    None,
+                );
+            }
             self.share_missing_files();
         }
         self.update_session();

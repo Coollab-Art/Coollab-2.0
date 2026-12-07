@@ -68,7 +68,7 @@ use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use runtime::{TableId, ValueKey};
 use scene_format::{InterfaceState, Scenes};
 use slots::prelude::Value;
-use slots::{InputSlot, Interface, SlotId, SlotPath};
+use slots::{InputSlot, Interface, SlotId, SlotPath, TableRows};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
@@ -316,8 +316,43 @@ impl Document {
             })
     }
 
-    /// The authored table at `table`; `None` once it is not there, or for a UiNode's input
-    /// holding none yet.
+    /// What makes each UiNode hold a table for each Table input of its scene it holds none of,
+    /// holding the rows the input declares (`AuthoredTable::of_declared`): a UiNode holds them
+    /// from the moment it is placed, or its scene gains such an input, so what reads one always
+    /// finds it. Made once a command's edits are, in its undo entry, and after what changes an
+    /// interface outside of one, off the history ([`Self::hold_node_tables_unrecorded`]). A
+    /// UiNode whose interface is not ready yet gets its tables once it is.
+    pub fn edits_holding_node_tables(&self) -> Result<Vec<Edit>> {
+        let mut edits = Vec::new();
+        for (node, placed) in self.nodes() {
+            for input in placed.payload.scene_inputs() {
+                let Some(named) = input.contract.slot_type().named_table() else {
+                    continue;
+                };
+                let slot = SlotPath::of_slot(input.contract.id.clone());
+                if placed.payload.tables().contains_key(&slot) {
+                    continue;
+                }
+                let table = match &input.default_rows {
+                    Some(rows) => AuthoredTable::of_declared(&named, rows),
+                    None => AuthoredTable::of_declared(&named, &TableRows::default()),
+                }
+                .with_context(|| format!("creating the table of the input '{slot}' of node {node}"))?;
+                edits.push(Edit::AddNodeTable { node, slot, table });
+            }
+        }
+        Ok(edits)
+    }
+
+    /// Applies [`Self::edits_holding_node_tables`] off the undo history: after what changes an
+    /// interface outside of a command - a rule reflected, another session's edits merged, a
+    /// project opened.
+    pub(crate) fn hold_node_tables_unrecorded(&mut self) -> Result<()> {
+        let edits = self.edits_holding_node_tables()?;
+        self.apply_unrecorded(edits)
+    }
+
+    /// The authored table at `table`; `None` once it is not there.
     pub fn authored_table(&self, table: &TableAt) -> Option<&AuthoredTable> {
         match table {
             TableAt::Scene(scene) => self.scene(*scene)?.table(),

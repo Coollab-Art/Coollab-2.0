@@ -238,7 +238,9 @@ impl EditorState {
                     self.document.note_particle_change(edit, &mut changes);
                 }
                 self.document.apply_unrecorded(edits)
-            });
+            })
+            // A Table input it gained.
+            .and_then(|()| self.document.hold_node_tables_unrecorded());
         if let Err(error) = applied {
             self.failed_automatic_updates.extend(tried);
             self.errors.report(

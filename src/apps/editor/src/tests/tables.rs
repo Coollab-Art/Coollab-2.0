@@ -4,11 +4,12 @@
 //! only imported or exported.
 
 use super::project::{files_under, folder};
-use super::undo;
+use super::library_copies::render;
+use super::{redo, reload_entry, undo};
 use crate::command::commands::graph::{AddNode, Connect, SetPinValue};
 use crate::command::commands::{canvas, preview, project, table};
 use crate::command::{Command, CommandCompletion, CommandOutput};
-use crate::document::test_support::input;
+use crate::document::test_support::{DISK_BRICK, KEYED_BRICK, brick_entry, input};
 use crate::document::{NodeId, SceneId, TableAt, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
@@ -894,37 +895,49 @@ fn a_table_into_an_input_of_a_table_draws_its_wire_single() {
     assert_eq!(line, egui_noodle::WireLine::Single);
 }
 
-/// A UiNode of keys (a Keyframes) holds none of its own until the first edit of one, which makes
-/// it hold the keys its input declares, that one edited, in one undo entry: undoing it gives back
-/// the declared keys.
+/// A UiNode of keys (a Keyframes) holds the keys its input declares from the moment it is placed,
+/// in the undo entry placing it: undoing takes them away with it, redoing brings both back.
 #[test]
-fn a_ui_node_holds_its_keys_once_one_is_edited() {
+fn a_placed_ui_node_holds_its_declared_keys() {
     let mut editor = TestEditor::new();
     let node = super::place(&mut editor, "Bricks/Keyed.clbbrick", Pos2::ZERO);
+    let keys = keys_of(node);
+    let rows = |editor: &TestEditor| {
+        (editor.document().authored_table(&keys)).map(|held| held.rows.len())
+    };
+    assert_eq!(rows(&editor), Some(2), "the two keys it declares");
+
+    undo(&mut editor);
+    assert!(editor.document().node(node).is_none());
+    assert_eq!(rows(&editor), None);
+    redo(&mut editor);
+    assert_eq!(rows(&editor), Some(2));
     editor.settle();
+    assert!(editor.take_error().is_none());
+}
+
+/// A UiNode whose scene gains a Table input - its Brick hot reloaded to a version declaring keys -
+/// holds the table of it at once, which its preview reads.
+#[test]
+fn a_ui_node_whose_scene_gains_a_table_input_holds_its_table() {
+    let mut editor = TestEditor::new();
+    let reload = |editor: &mut TestEditor, text: &str| {
+        reload_entry(
+            editor,
+            (brick_entry("Bricks/Gaining.clbbrick", text), Vec::new()),
+        );
+    };
+    reload(&mut editor, DISK_BRICK);
+    let node = super::place(&mut editor, "Bricks/Gaining.clbbrick", Pos2::ZERO);
     let keys = keys_of(node);
     assert!(editor.document().authored_table(&keys).is_none());
 
-    editor
-        .run_command(table::SetCell {
-            table: keys.clone(),
-            row: table::RowAt::Index(1),
-            column: SlotId::new("value").unwrap(),
-            text: "0.5 0.5 0.5 1".to_owned(),
-        })
-        .unwrap();
+    reload(&mut editor, KEYED_BRICK);
     editor.settle();
     let held = editor.document().authored_table(&keys).unwrap();
     assert_eq!(held.rows.len(), 2, "the two keys it declares");
-    let value = held.columns_by_slot_id()[&SlotId::new("value").unwrap()];
-    assert_eq!(
-        AuthoredTable::cell(&held.rows[1], value).unwrap(),
-        "0.5 0.5 0.5 1"
-    );
-
-    undo(&mut editor);
-    editor.settle();
-    assert!(editor.document().authored_table(&keys).is_none());
+    render(&mut editor, node);
+    assert!(editor.take_error().is_none());
 }
 
 /// Where the keys of the Keyframes UiNode `node` are.

@@ -1,4 +1,4 @@
-use super::{column_of, hold_table, new_id, scene_or_shown, table_at_or_declared};
+use super::{column_of, new_id, scene_or_shown, table_at};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -38,8 +38,7 @@ impl AddRow {
 impl Command for AddRow {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let table = self.table_or_shown(ctx)?;
-        hold_table(ctx, &table)?;
-        let count = table_at_or_declared(ctx.document, &table)?.rows.len();
+        let count = table_at(ctx.document, &table)?.rows.len();
         let cells = (self.cells.into_iter())
             .map(|(column, text)| Ok((column_of(ctx.document, &table, &column)?.id, text)))
             .collect::<Result<_>>()?;
@@ -57,7 +56,7 @@ impl Command for AddRow {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         let table = self.table_or_shown(ctx).and_then(|at| {
-            let rows = table_at_or_declared(ctx.document, &at)?.rows.len();
+            let rows = table_at(ctx.document, &at)?.rows.len();
             for column in self.cells.keys() {
                 column_of(ctx.document, &at, column)?;
             }

@@ -52,10 +52,10 @@ pub struct UiNode {
     /// two people splitting two pins both keep theirs. A split whose pin is
     /// gone after a reload stays, like a wire into a missing input.
     pub(super) split_pins: BTreeSet<PinAddress>,
-    /// The tables it holds for its Table inputs while nothing is wired into them (a Keyframes'
-    /// keys), by input: one only once the user edits it, its input reading its declared rows
-    /// until then. Beside `kind`, like `pin_values`: editing one never recompiles, the
-    /// executable reads it by its version (`TableAt::NodeInput`).
+    /// The tables it holds for its Table inputs, read while nothing is wired into them (a
+    /// Keyframes' keys), by input: one for each, from the moment it is placed
+    /// (`Document::edits_holding_node_tables`). Beside `kind`, like `pin_values`: editing one never
+    /// recompiles, the executable reads it by its version (`TableAt::NodeInput`).
     pub(super) tables: BTreeMap<SlotPath, AuthoredTable>,
     /// Whether it takes part in its scene: a disabled rule or Table of
     /// particles is left out of its particle system, kept with its wiring

@@ -93,7 +93,7 @@ impl DrivenSimulation {
 
     /// Writes into the simulation what `document` says of what it reads: each value
     /// (`write_authored_values`) and each authored table whose cells or columns changed since it
-    /// was last filled in, and none the document no longer holds (`fill_authored_tables`). `None`
+    /// was last filled in, and none its executable no longer reads (`fill_authored_tables`). `None`
     /// when there was nothing to write - nothing compiled, or written at this revision already.
     pub(super) fn project(&mut self, document: &Document) -> Option<Projected> {
         let simulation = self.simulation.as_mut()?;
@@ -145,8 +145,10 @@ type TablesFilledAt = BTreeMap<TableAt, (TableId, Option<u64>)>;
 
 /// Fills the tables store of `simulation` from `document`: each authored table its executable
 /// reads whose cells or columns changed since `tables_filled_at` says it was filled in, and none
-/// the document no longer holds or the executable no longer reads. Returns the tables whose cells
-/// could not be read.
+/// the executable no longer reads. One the document no longer holds - its UiNode or its scene
+/// removed - stays as it was while the executable reads it: one compiled before reads it until
+/// the recompile lands, the store lacking none it reads. Returns the tables whose cells could not
+/// be read.
 fn fill_authored_tables(
     document: &Document,
     simulation: &mut Simulation,
@@ -172,13 +174,12 @@ fn fill_authored_tables(
             tables_filled_at.insert(at, (id, changed_at));
         }
     }
-    // A UiNode's input whose table is gone reads its declared rows again.
-    tables_filled_at.retain(|at, (id, _)| {
-        let is_held = read.contains(id) && document.authored_table(at).is_some();
-        if !is_held {
+    tables_filled_at.retain(|_, (id, _)| {
+        let is_read = read.contains(id);
+        if !is_read {
             store.remove(*id);
         }
-        is_held
+        is_read
     });
     failures
 }

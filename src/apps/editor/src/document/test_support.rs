@@ -342,7 +342,7 @@ fn main() -> f32 {
 "#;
 
 /// A stand-in for the shipped `Bricks/Color Gradient.clbbrick`, importing no module: the colour of
-/// the key a pixel's x falls on, its keys a table its UiNode holds once edited.
+/// the key a pixel's x falls on, its keys a table its UiNode holds.
 pub const KEYED_BRICK: &str = r#"
 ```json5
 {
