@@ -1,18 +1,17 @@
 //! Defines a test to run
 
+mod variant;
+
+pub use variant::*;
+
 use crate::Result;
 use crate::run_tests::CheckRun;
-use crate::test_inputs::read_image_size;
 use crate::test_kind::Kind;
 use compiler::hir_graph::ErasedHirNode;
-use runtime::{AuthoredTables, Clock, Counter, ValueKey};
-use serde::Deserialize;
-use slots::InheritedRole;
-use slots::prelude::{TimePointValue, Value};
-use std::collections::BTreeMap;
+use runtime::{AuthoredTables, ValueKey};
+use slots::prelude::Value;
 use std::path::PathBuf;
-use std::time::Duration;
-use utils::{ImageSize, ResultExt, number_of_digits, user_error};
+use utils::number_of_digits;
 
 /// What a test's graph produces, and so what its reference file is. Not declared
 /// by the test: it is read off the root HirNode's output pin before compiling
@@ -170,226 +169,6 @@ impl IntoRoot for Box<dyn ErasedHirNode> {
             node: self,
             authored: Authored::default(),
         })
-    }
-}
-
-/// What every variant gives, compared or checked - all a checked test's
-/// variant is, so its `config.json5` refuses by name a key only a compared
-/// test reads (`clock.frames`, `ssim`, `counters`, `soak`).
-#[derive(Deserialize, Debug, Clone, Default)]
-#[serde(deny_unknown_fields)]
-pub struct Variant {
-    /// Goes into the reference image filename (`{test_name}-{variant_name}.png`
-    /// when present; falls back to `{test_name}-variant{idx}.png` otherwise).
-    #[serde(default)]
-    pub name: Option<String>,
-    /// What the test's driver gives its root instead of what it would, by
-    /// slot id: the root's own inputs (an ISF's), and the inherited roles it
-    /// reads - `render_size` (`[width, height]`, read through
-    /// `render_size()`), `current_date`, even `current_time`, which then holds
-    /// on every frame. See `TestArguments::resolve`.
-    #[serde(default)]
-    pub inputs: BTreeMap<String, serde_json::Value>,
-    /// How the driver runs time.
-    #[serde(default)]
-    pub clock: TestClock,
-}
-
-/// A compared test's variant: what every variant gives, and the frames it
-/// compares and how.
-#[derive(Deserialize, Debug, Clone)]
-#[serde(from = "ComparedVariantConfig")]
-pub struct ComparedVariant {
-    pub variant: Variant,
-    /// The frames compared, each against a reference of its own, the ones
-    /// before run too, unseen: frame 0 alone unless the variant gives some.
-    pub frames: Vec<u32>,
-    /// Minimum SSIM this variant must reach to pass. `None` falls back to
-    /// `DEFAULT_SSIM`. Loosen it for a variant whose render legitimately drifts
-    /// across platforms in a way SSIM over-penalizes while the visual difference is still imperceptible (e.g. gaussian blur).
-    pub ssim: Option<f64>,
-    /// What the runtime must count while it makes a frame, by frame: the
-    /// contract of an optimization (`guidelines/testing.md`). A variant
-    /// declaring any, or a soak, runs on an empty cache store, so what it
-    /// measures never depends on the tests before it.
-    pub counters: BTreeMap<u32, BTreeMap<Counter, u64>>,
-    /// Makes the frames before each of `frames` a soak (`run_tests/soak.rs`).
-    pub soak: Option<Soak>,
-}
-
-impl Default for ComparedVariant {
-    fn default() -> Self {
-        ComparedVariantConfig::default().into()
-    }
-}
-
-/// A compared variant as its `config.json5` spells it: its frames in its
-/// `clock`.
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct ComparedVariantConfig {
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    inputs: BTreeMap<String, serde_json::Value>,
-    #[serde(default)]
-    clock: ComparedClockConfig,
-    #[serde(default)]
-    ssim: Option<f64>,
-    #[serde(default)]
-    counters: BTreeMap<u32, BTreeMap<Counter, u64>>,
-    #[serde(default)]
-    soak: Option<Soak>,
-}
-
-/// A compared variant's `clock`: a [`TestClock`], and the frames it compares.
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct ComparedClockConfig {
-    #[serde(default)]
-    start_time: f64,
-    #[serde(default)]
-    timestep: Option<f64>,
-    #[serde(default)]
-    frames: Option<Vec<u32>>,
-}
-
-impl From<ComparedVariantConfig> for ComparedVariant {
-    fn from(config: ComparedVariantConfig) -> Self {
-        let ComparedVariantConfig {
-            name,
-            inputs,
-            clock:
-                ComparedClockConfig {
-                    start_time,
-                    timestep,
-                    frames,
-                },
-            ssim,
-            counters,
-            soak,
-        } = config;
-        Self {
-            variant: Variant {
-                name,
-                inputs,
-                clock: TestClock {
-                    start_time,
-                    timestep,
-                },
-            },
-            frames: frames.unwrap_or_else(|| vec![0]),
-            ssim,
-            counters,
-            soak,
-        }
-    }
-}
-
-/// What changes during a soak, cycle after cycle.
-#[derive(Deserialize, Debug, Clone)]
-#[serde(deny_unknown_fields)]
-pub struct Soak {
-    /// A cycle's length, in frames.
-    pub every: u32,
-    /// The inputs each cycle gives, in turn, over the variant's own: no
-    /// render size, which `sizes` cycles.
-    #[serde(default)]
-    pub inputs: Vec<BTreeMap<String, serde_json::Value>>,
-    /// The render sizes of an image test's cycles, in turn.
-    #[serde(default)]
-    pub sizes: Vec<ImageSize>,
-    /// Whether each cycle restarts the simulation, its states reset.
-    #[serde(default)]
-    pub restart: bool,
-}
-
-/// How a test's driver runs time: from `start_time`, `timestep` a frame,
-/// whatever the frame took to make, so every machine renders the same
-/// frames. Not an input of the root: `current_time`, `frame_delta`,
-/// `frame_index` and `frame_rate` all follow from it, consistently.
-#[derive(Deserialize, Debug, Clone, Default)]
-#[serde(deny_unknown_fields)]
-pub struct TestClock {
-    /// The time of frame 0, in seconds.
-    #[serde(default)]
-    pub start_time: f64,
-    /// How far each frame moves time, in seconds: 1/60 s unless given.
-    #[serde(default)]
-    pub timestep: Option<f64>,
-}
-
-/// The timestep of a test's clock unless its variant gives one: 1/60 s,
-/// rounded to the nearest nanosecond.
-const DEFAULT_TIMESTEP: Duration = Duration::from_nanos(16_666_667);
-const DEFAULT_FRAME_RATE_IN_HERTZ: f64 = 60.0;
-
-impl TestClock {
-    /// The clock of frame `frame`: `start_time`, plus `frame` timesteps.
-    pub fn of_frame(&self, frame: u32) -> utils::Result<Clock> {
-        let (timestep, frame_rate_in_hertz) = match self.timestep {
-            None => (DEFAULT_TIMESTEP, DEFAULT_FRAME_RATE_IN_HERTZ),
-            Some(seconds) => (
-                Duration::try_from_secs_f64(seconds)
-                    .ok()
-                    .filter(|timestep| !timestep.is_zero())
-                    .ok_or_else(|| {
-                        user_error!("a clock's timestep of {seconds} s is no duration")
-                            .fix("give it a positive number of seconds")
-                    })?,
-                1.0 / seconds,
-            ),
-        };
-        Ok(Clock::of_fixed_step(
-            TimePointValue::from_seconds_f64(self.start_time).0,
-            u64::from(frame),
-            timestep,
-            frame_rate_in_hertz,
-        ))
-    }
-}
-
-impl Variant {
-    /// The size its root renders at when it reads the render size: its
-    /// `inputs.render_size`. 128x96 is right for almost every test, so
-    /// declaring one is the exception - see `guidelines/testing.md`.
-    pub fn render_size(&self) -> utils::Result<ImageSize> {
-        match self
-            .inputs
-            .get(InheritedRole::render_size().slot_id().as_str())
-        {
-            Some(size) => read_image_size(size).context("reading the variant's render size"),
-            None => ImageSize::new(128, 96),
-        }
-    }
-}
-
-/// A variant of either judgement, as its test names it: what every variant
-/// gives, and the frames a compared one compares, which the names of its
-/// frames are padded to.
-pub trait NamedVariant {
-    fn variant(&self) -> &Variant;
-    /// `None` for a checked test's, whose frames its check chooses.
-    fn compared_frames(&self) -> Option<&[u32]>;
-}
-
-impl NamedVariant for Variant {
-    fn variant(&self) -> &Variant {
-        self
-    }
-
-    fn compared_frames(&self) -> Option<&[u32]> {
-        None
-    }
-}
-
-impl NamedVariant for ComparedVariant {
-    fn variant(&self) -> &Variant {
-        &self.variant
-    }
-
-    fn compared_frames(&self) -> Option<&[u32]> {
-        Some(&self.frames)
     }
 }
 
@@ -662,37 +441,6 @@ mod tests {
         assert_eq!(
             test.tmp_file_stem(&variants, None, 0, Some(0)),
             "graph-atomic-load_image"
-        );
-    }
-
-    #[test]
-    fn a_compared_variant_reads_its_frames_from_its_clock() {
-        let variant: ComparedVariant =
-            json5::from_str("{ clock: { start_time: 2.5, frames: [3, 10] }, ssim: 0.9 }").unwrap();
-        assert_eq!(variant.frames, [3, 10]);
-        assert_eq!(variant.variant.clock.start_time, 2.5);
-        // Frame 0 alone unless it names some.
-        let unnamed: ComparedVariant = json5::from_str("{}").unwrap();
-        assert_eq!(unnamed.frames, [0]);
-    }
-
-    #[test]
-    fn a_checked_variant_refuses_what_only_a_compared_one_reads() {
-        assert!(json5::from_str::<Variant>("{ name: \"big\", inputs: { speed: 2 } }").is_ok());
-        for compare_only in [
-            "{ clock: { frames: [10] } }",
-            "{ ssim: 0.9 }",
-            "{ counters: { \"5\": { OpsExecuted: 0 } } }",
-            "{ soak: { every: 10 } }",
-        ] {
-            assert!(
-                json5::from_str::<Variant>(compare_only).is_err(),
-                "{compare_only}"
-            );
-        }
-        // The same keys are a compared variant's.
-        assert!(
-            json5::from_str::<ComparedVariant>("{ clock: { frames: [10] }, ssim: 0.9 }").is_ok()
         );
     }
 }
