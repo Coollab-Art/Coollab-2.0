@@ -135,6 +135,10 @@ impl Bench {
     /// Every source and variant of `test`, by the label its row and its JSON
     /// entry go by.
     fn measure_test(&mut self, mut test: TestDef) -> Vec<(String, Result<TestMeasurements>)> {
+        // Its frames are its check's to choose, so there is no frame to time.
+        if test.check.is_some() {
+            return Vec::new();
+        }
         let sources = std::mem::take(&mut test.sources);
         let mut measured = Vec::new();
         for source in sources {

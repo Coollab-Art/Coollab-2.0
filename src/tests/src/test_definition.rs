@@ -1,6 +1,7 @@
 //! Defines a test to run
 
 use crate::Result;
+use crate::run_tests::CheckRun;
 use crate::test_inputs::read_image_size;
 use crate::test_kind::Kind;
 use compiler::hir_graph::ErasedHirNode;
@@ -73,7 +74,15 @@ pub struct TestDef {
     /// makes a multi-source test coherent, not just a typo catcher
     /// (`158-Test Sources.md`).
     pub variants: Vec<Variant>,
+    /// What a checked test asserts, instead of comparing an output against a
+    /// reference: run on every source and variant, it drives the frames
+    /// itself (`src/tests/README.md`, "Checked tests"). `None` for a
+    /// compared test.
+    pub check: Option<Check>,
 }
+
+/// A checked test's assertions, `Err` for a failed one (`verify!`).
+pub type Check = fn(&mut CheckRun) -> Result<()>;
 
 /// One way of producing a test's image. A test with several sources renders each
 /// of them against the *same* reference - that is how "these must look identical"
@@ -204,15 +213,11 @@ pub struct Soak {
     pub restart: bool,
 }
 
-fn default_frames() -> Vec<u32> {
-    vec![0]
-}
-
 /// How a test's driver runs time: from `start_time`, `timestep` a frame,
 /// whatever the frame took to make, so every machine renders the same
 /// frames. Not an input of the root: `current_time`, `frame_delta`,
 /// `frame_index` and `frame_rate` all follow from it, consistently.
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct TestClock {
     /// The time of frame 0, in seconds.
@@ -222,19 +227,10 @@ pub struct TestClock {
     #[serde(default)]
     pub timestep: Option<f64>,
     /// The frames compared, each against a reference of its own; the ones
-    /// before are run too, unseen.
-    #[serde(default = "default_frames")]
-    pub frames: Vec<u32>,
-}
-
-impl Default for TestClock {
-    fn default() -> Self {
-        Self {
-            start_time: 0.0,
-            timestep: None,
-            frames: default_frames(),
-        }
-    }
+    /// before are run too, unseen. Frame 0 alone unless given
+    /// ([`Self::frames`]); a checked test gives none, its check choosing.
+    #[serde(default)]
+    pub frames: Option<Vec<u32>>,
 }
 
 /// The timestep of a test's clock unless its variant gives one: 1/60 s,
@@ -243,6 +239,11 @@ const DEFAULT_TIMESTEP: Duration = Duration::from_nanos(16_666_667);
 const DEFAULT_FRAME_RATE_IN_HERTZ: f64 = 60.0;
 
 impl TestClock {
+    /// The frames compared: frame 0 alone unless the variant gives some.
+    pub fn frames(&self) -> &[u32] {
+        self.frames.as_deref().unwrap_or(&[0])
+    }
+
     /// The clock of frame `frame`: `start_time`, plus `frame` timesteps.
     pub fn of_frame(&self, frame: u32) -> utils::Result<Clock> {
         let (timestep, frame_rate_in_hertz) = match self.timestep {
@@ -365,10 +366,11 @@ impl TestDef {
             }
         }
         if let Some(frame) = frame
-            && variant.clock.frames.as_slice() != [0]
+            && variant.clock.frames() != [0]
         {
             // Left-pad so all the refs of a given variant have the same number of digits and properly sort alphabetically
-            let digits = number_of_digits(variant.clock.frames.iter().max().copied().unwrap_or(0));
+            let digits =
+                number_of_digits(variant.clock.frames().iter().max().copied().unwrap_or(0));
             res.push_str(&format!("-frame{frame:0digits$}"));
         }
         res
@@ -466,6 +468,7 @@ mod tests {
             kind: Kind::Graph,
             sources: Vec::new(),
             variants: Vec::new(),
+            check: None,
         }
     }
 

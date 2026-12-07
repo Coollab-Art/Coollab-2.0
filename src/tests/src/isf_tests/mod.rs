@@ -40,6 +40,7 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
         kind: Kind::Isf,
         sources: sources_from_entries(test.entries, build_isf_graph),
         variants,
+        check: None,
     })
 }
 

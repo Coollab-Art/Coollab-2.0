@@ -142,20 +142,10 @@ pub(crate) fn advance(
     simulation: &mut Simulation,
     inputs: &TestArguments,
     frame: u32,
-    mut profiler: Option<&mut OpProfiler>,
+    profiler: Option<&mut OpProfiler>,
 ) -> Result<Frame> {
-    let render_size = inputs.render_size;
-    let clock = inputs.clock_of(frame)?;
-    let arguments = |parameter: EntryParameter<'_>| inputs.argument(parameter, &clock);
-    runtime
-        .step::<Await>(simulation, &arguments, profiler.as_deref_mut())
-        .and_then(|step| step.into_done())
-        .context("Failed to step")?;
-    let outputs = runtime
-        .render::<Await>(simulation, &arguments, profiler)
-        .and_then(|render| render.into_done())
-        .context("Failed to render")?;
-    let Some(render_size) = render_size else {
+    let outputs = step_and_render(runtime, simulation, inputs, frame, profiler)?;
+    let Some(render_size) = inputs.render_size else {
         return Ok(Frame::Values(outputs));
     };
     let image = match single_output(outputs)? {
@@ -170,6 +160,27 @@ pub(crate) fn advance(
         image,
         rendered_size: render_size,
     })
+}
+
+/// Steps the simulation on its `frame`th frame, then renders it, and gives
+/// every output of the root as it is, a Table's as its columns.
+pub(super) fn step_and_render(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    inputs: &TestArguments,
+    frame: u32,
+    mut profiler: Option<&mut OpProfiler>,
+) -> Result<Vec<Data>> {
+    let clock = inputs.clock_of(frame)?;
+    let arguments = |parameter: EntryParameter<'_>| inputs.argument(parameter, &clock);
+    runtime
+        .step::<Await>(simulation, &arguments, profiler.as_deref_mut())
+        .and_then(|step| step.into_done())
+        .context("Failed to step")?;
+    runtime
+        .render::<Await>(simulation, &arguments, profiler)
+        .and_then(|render| render.into_done())
+        .context("Failed to render")
 }
 
 /// The root's image is the size its driver asked for: what its fit to the

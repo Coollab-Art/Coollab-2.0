@@ -1,3 +1,4 @@
+use super::checked::{Checked, run_checked_variant};
 use super::outcome::outcome_of_error;
 use super::outcome::{TestOutcome, TestResult};
 use super::variant::run_single_variant;
@@ -143,6 +144,35 @@ fn run_single_source(
         }
     }
 
+    if let Some(check) = test.check {
+        let names = output_names(root.node.as_ref());
+        let (executable, signature) = match compile(&machine.tasks, root.node, &label) {
+            Ok(compiled) => compiled,
+            Err(message) => return ended_early(outcome_of_error(&message)),
+        };
+        let checked = Checked {
+            test,
+            check,
+            executable: &executable,
+            signature: &signature,
+            names: &names,
+            authored: &root.authored,
+            source: source_name.as_deref(),
+        };
+        return (0..test.variants.len())
+            .map(|variant_index| {
+                run_checked_variant(
+                    &mut machine.runtime,
+                    &checked,
+                    variant_index,
+                    config,
+                    progress_bar,
+                    tmp_files_created,
+                )
+            })
+            .collect();
+    }
+
     let compiled = match compile_source(&machine.tasks, test, root.node, &label) {
         Ok(compiled) => compiled,
         Err(message) => return ended_early(outcome_of_error(&message)),
@@ -210,17 +240,35 @@ pub(crate) fn compile_source(
 ) -> Result<CompiledSource> {
     let (output, table_header) = test_output(hir_node.as_ref())?;
     verify_variants_suit_the_output(test, output)?;
+    let (executable, signature) = compile(tasks, hir_node, label)?;
+    Ok(CompiledSource {
+        executable,
+        output,
+        table_header,
+        signature,
+    })
+}
+
+/// Compiles a root, and what it takes.
+pub(super) fn compile(
+    tasks: &Tasks,
+    hir_node: Box<dyn ErasedHirNode>,
+    label: &str,
+) -> Result<(Arc<Executable>, RootSignature)> {
     let signature = RootSignature::of_root(hir_node.as_ref())?;
     let executable = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
         Ok(compile_root(hir_node, &task).await?.0)
     })?;
     let signature = signature.with_roles_read_by(&executable);
-    Ok(CompiledSource {
-        executable: Arc::new(executable),
-        output,
-        table_header,
-        signature,
-    })
+    Ok((Arc::new(executable), signature))
+}
+
+/// The name of each value the root gives, in the order a render gives them: a
+/// Table's columns by their members' ids, any other output by its own name.
+pub(super) fn output_names(node: &dyn ErasedHirNode) -> Vec<String> {
+    (node.output_pin_specs().iter())
+        .flat_map(|spec| table_header(spec).unwrap_or_else(|| vec![spec.name.clone()]))
+        .collect()
 }
 
 /// What a test's graph produces, from the data type of its root node's output

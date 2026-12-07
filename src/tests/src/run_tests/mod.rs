@@ -4,6 +4,7 @@
 //! point: [`run_tests`], configured by [`TestRunConfig`]. The test vocabulary it
 //! operates on lives in `test_definition`.
 
+mod checked;
 mod outcome;
 mod produced;
 mod soak;
@@ -11,6 +12,7 @@ mod source;
 mod table_csv;
 mod variant;
 
+pub use checked::{CheckRun, Outputs};
 pub use outcome::TestsSummary;
 pub(crate) use produced::advance;
 pub(crate) use source::{CompiledSource, compile_source};
@@ -24,9 +26,11 @@ use outcome::{PreviewOutcome, TestOutcome, TestResult};
 use runtime::Runtime;
 use shader_utils::NAGA_STACK_SIZE;
 use source::run_test;
+use std::any::Any;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::IsTerminal;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use tasks::Tasks;
 use utils::{Result, in_mebibytes};
@@ -116,7 +120,7 @@ pub fn run_tests(
                 * def
                     .variants
                     .iter()
-                    .map(|variant| variant.clock.frames.len())
+                    .map(|variant| variant.clock.frames().len())
                     .sum::<usize>()
         })
         .sum::<usize>();
@@ -133,13 +137,32 @@ pub fn run_tests(
         if config.isolated {
             machine.runtime.clear_caches();
         }
-        let results = run_test(
-            &mut machine,
-            test,
-            config,
-            &progress_bar,
-            &mut tmp_files_created,
-        );
+        let label = test.label(None);
+        // A panic - a bug in a builder, the compiler, the runtime, a check -
+        // fails its test alone, as libtest's do, rather than the whole run.
+        let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            run_test(
+                &mut machine,
+                test,
+                config,
+                &progress_bar,
+                &mut tmp_files_created,
+            )
+        }));
+        let results = match ran {
+            Ok(results) => results,
+            Err(payload) => {
+                // Nothing the panic left half-done - an encoder recording, a
+                // cache entry half-written, a worker mid-compile - reaches the
+                // next test.
+                machine.tasks.shutdown();
+                machine = Machine::new()?;
+                vec![TestResult {
+                    display_name: label,
+                    outcome: TestOutcome::Failed(format!("panicked: {}", panic_message(&*payload))),
+                }]
+            }
+        };
 
         for result in &results {
             summary.record(result);
@@ -158,6 +181,13 @@ pub fn run_tests(
     machine.tasks.shutdown();
 
     Ok((summary, tmp_files_created))
+}
+
+/// What a panic said, when it said it with a string.
+fn panic_message(payload: &(dyn Any + Send)) -> &str {
+    (payload.downcast_ref::<&str>().copied())
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("a payload that is no string")
 }
 
 fn format_result_line(result: &TestResult, run_mode: RunMode, verbose: bool) -> Option<String> {

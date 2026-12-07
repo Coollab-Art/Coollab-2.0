@@ -46,12 +46,12 @@ pub fn load_variants(json_path: &Path) -> Result<Vec<Variant>> {
         if let Some(frame) = variant
             .counters
             .keys()
-            .find(|frame| !variant.clock.frames.contains(frame))
+            .find(|frame| !variant.clock.frames().contains(frame))
         {
             return Err(user_error!(
                 "a variant in '{}' expects counters on frame {frame}, which it doesn't make (its frames: {:?})",
                 json_path.display(),
-                variant.clock.frames
+                variant.clock.frames()
             )
             .fix("add the frame to its `clock.frames`, or move the expectation to one of them"));
         }

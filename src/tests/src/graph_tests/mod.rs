@@ -39,7 +39,7 @@ mod value_function;
 
 use crate::Result;
 use crate::load_variants::load_variants;
-use crate::test_definition::{Source, TestDef};
+use crate::test_definition::{Check, Source, TestDef, Variant};
 use crate::test_kind::Kind;
 use compiler::CodeEnvironment;
 use compiler::gpu_helpers::HirAllInOneComputePass;
@@ -117,9 +117,16 @@ pub(crate) fn verify_all_files_registered(tests: &[TestDef], kind_folder: &str) 
 /// keeps every graph-test entry point findable by one pattern, and the source
 /// name is that suffix.
 ///
+/// An entry followed by `(check)` is a checked test: its module also exposes
+/// `pub fn check(run: &mut CheckRun) -> Result<()>`, which asserts what the
+/// graph gives instead of comparing it against a reference (`TestDef::check`).
+///
 /// ```ignore
 /// // atomic/mod.rs
 /// graph_tests!(resize_image, load_image { test_load_file, test_embedded_file });
+///
+/// // particles/mod.rs
+/// graph_tests!(pile_settles(check));
 ///
 /// // atomic/resize_image.rs
 /// pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -132,7 +139,7 @@ pub(crate) fn verify_all_files_registered(tests: &[TestDef], kind_folder: &str) 
 /// ```
 #[macro_export]
 macro_rules! graph_tests {
-    ($($module:ident $({ $($source:ident),* $(,)? })?),* $(,)?) => {
+    ($($module:ident $({ $($source:ident),* $(,)? })? $(($check:ident))?),* $(,)?) => {
         $(
             // Seen by the other groups, so a soak reuses a test's graph.
             pub(super) mod $module;
@@ -145,6 +152,7 @@ macro_rules! graph_tests {
                         // Without braces the module exposes the single `test`;
                         // with them, one builder per source.
                         $crate::graph_tests_sources!($module $({ $($source),* })?),
+                        $crate::graph_tests_check!($module $(($check))?),
                     ),
                 )*
             ]
@@ -173,6 +181,19 @@ macro_rules! graph_tests_sources {
     };
 }
 
+/// The `check` argument `graph_tests!` builds for one of its entries: its
+/// module's `check` when the entry says `(check)`.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! graph_tests_check {
+    ($module:ident) => {
+        None
+    };
+    ($module:ident (check)) => {
+        Some($module::check as $crate::test_definition::Check)
+    };
+}
+
 /// Build the `TestDef` for one graph test, deriving `name` and
 /// `group` from `module_path!()` at the call site. For a test in
 /// `graph_tests::atomic::load_image`, this gives `name = "load_image"` and
@@ -181,7 +202,7 @@ macro_rules! graph_tests_sources {
 /// (`graph_tests`, `coollab_tests`, which gives the kind) are dropped, leaving
 /// an in-kind group symmetric with ISF's so `--group failing` matches every
 /// kind uniformly.
-pub fn test_def(module_path: &'static str, sources: Vec<Source>) -> TestDef {
+pub fn test_def(module_path: &'static str, sources: Vec<Source>, check: Option<Check>) -> TestDef {
     let mut segments: Vec<&str> = module_path.split("::").collect();
     let name = segments.pop().unwrap_or(module_path).to_owned();
     if !segments.is_empty() {
@@ -204,6 +225,11 @@ pub fn test_def(module_path: &'static str, sources: Vec<Source>) -> TestDef {
     let json5_path = config_json5_path(module_path);
     let variants = load_variants(&json5_path)
         .unwrap_or_else(|e| panic!("Failed to load test config '{}': {e}", json5_path.display()));
+    if check.is_some() {
+        verify_variants_suit_a_check(&variants).unwrap_or_else(|e| {
+            panic!("Failed to load test config '{}': {e}", json5_path.display())
+        });
+    }
 
     TestDef {
         name,
@@ -211,7 +237,33 @@ pub fn test_def(module_path: &'static str, sources: Vec<Source>) -> TestDef {
         kind,
         sources,
         variants,
+        check,
     }
+}
+
+/// A checked test compares nothing and chooses its frames itself, so a variant
+/// declaring what only a comparison reads is a config error rather than
+/// something to ignore.
+fn verify_variants_suit_a_check(variants: &[Variant]) -> Result<()> {
+    for variant in variants {
+        let declared: Vec<&str> = [
+            variant.clock.frames.as_ref().map(|_| "clock.frames"),
+            variant.ssim.map(|_| "ssim"),
+            (!variant.counters.is_empty()).then_some("counters"),
+            variant.soak.as_ref().map(|_| "soak"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !declared.is_empty() {
+            return Err(user_error!(
+                "a variant of a checked test declares {}, which only a compared test reads",
+                declared.join(", ")
+            )
+            .fix("remove them: the check runs the frames it asserts on, and reads what the runtime counted itself (`CheckRun::counted`)"));
+        }
+    }
+    Ok(())
 }
 
 /// A source's name, from the `test_`-prefixed builder that produces it. The

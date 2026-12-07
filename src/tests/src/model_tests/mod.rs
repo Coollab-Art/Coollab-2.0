@@ -54,6 +54,7 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
         kind: Kind::Model,
         sources: sources_from_entries(test.entries, build_scene_graph),
         variants,
+        check: None,
     })
 }
 

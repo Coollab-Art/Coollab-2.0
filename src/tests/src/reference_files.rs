@@ -24,15 +24,19 @@ pub fn expected_ref_file_stems(def: &TestDef) -> HashSet<String> {
 }
 
 /// The `(variant_index, frame)` of every reference this test's current variants
-/// and frames call for.
+/// and frames call for: none for a checked test, which compares nothing.
 fn expected_refs(def: &TestDef) -> impl Iterator<Item = (usize, u32)> + '_ {
-    def.variants
+    let compared: &[_] = match def.check {
+        None => &def.variants,
+        Some(_) => &[],
+    };
+    compared
         .iter()
         .enumerate()
         .flat_map(|(variant_index, variant)| {
             variant
                 .clock
-                .frames
+                .frames()
                 .iter()
                 .map(move |&frame| (variant_index, frame))
         })

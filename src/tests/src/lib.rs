@@ -43,6 +43,17 @@ mod test_kind;
 /// is a bug the suite must never let through quietly.
 pub use utils::{Error, Result};
 
+/// Fails a checked test's check, with the message formatted from the rest,
+/// unless `condition` holds: say what was measured and what was expected.
+#[macro_export]
+macro_rules! verify {
+    ($condition:expr, $($message:tt)+) => {
+        if !$condition {
+            return Err(::utils::user_error!($($message)+));
+        }
+    };
+}
+
 /// What a failure prints: everything about the error - its kind, its fixes, its cause, the
 /// backtrace of a bug - not only its one-line form, since a dev is the one reading.
 pub fn describe_error(error: &Error) -> String {

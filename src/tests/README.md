@@ -1,6 +1,6 @@
 # Snapshot Tests
 
-Renders ISF shaders, 3D models, Rust-defined data graphs and projects of Coollab's own formats, then compares the output against committed references to catch regressions. Usually that output is an image compared by SSIM; a graph that produces a string instead is snapshotted as text, and one producing a Table as a CSV, both compared exactly, which is how nodes that draw nothing get covered (see *What a Test Produces*).
+Renders ISF shaders, 3D models, Rust-defined data graphs and projects of Coollab's own formats, then compares the output against committed references to catch regressions. Usually that output is an image compared by SSIM; a graph that produces a string instead is snapshotted as text, and one producing a Table as a CSV, both compared exactly, which is how nodes that draw nothing get covered (see *What a Test Produces*). A checked test asserts properties of what its graph gives instead, where no reference can hold the right answer (see *Checked tests*).
 
 For the development workflow this enables (build a feature here first, then integrate it into the editor) and the rules a test should follow, see [guidelines/testing.md](../../guidelines/testing.md).
 
@@ -354,7 +354,24 @@ it: a number as Rust prints it, a vector's components separated by spaces. See
 
 Any other output shape is an error naming the three allowed ones.
 
+A **checked test** produces nothing compared, and so has no reference and no output-shape rule: its check asserts on what its graph gives instead (see *Checked tests*).
+
+A test that **panics** - in its builder, its compilation, a frame, its check - fails alone, with the panic's message, and the run goes on, the next test on a fresh runtime and fresh task workers, so nothing the panic left half-done reaches it.
+
 A test whose GPU lacks a feature or a limit it needs - subgroup operations, which the GPU sort and so every particle system reading neighbours run on - is **skipped**, with the reason, counted apart from the passed and the failed ones: the error carries `runtime::GpuFeatureMissing`. The skip follows what the GPU has, never where the tests run, so a CI machine whose GPU has the feature runs them. What a build of ours lacks fails instead: a DX12 build without DXC compiles no subgroup operation, whatever the GPU. The benchmark leaves such a test, and its group's totals, out.
+
+## Checked tests
+
+A frame whose right answer is a property rather than a picture gets a **checked test**: a chaotic simulation's late frame first, which every GPU's float precision sends somewhere else while the property holds on all of them (a pile settled in its box, its particles not overlapping, its mean height). A reference cannot hold such a frame, and a looser SSIM would hide the regressions it is there to catch.
+
+Its module exposes, beside its `test()` builder, `pub fn check(run: &mut CheckRun) -> Result<()>`, and its group lists it as `<name>(check)` in `graph_tests!`. The check drives the simulation itself: `run.advance_to(frame)` runs every frame up to that one and gives what the root output on it, each value by name - a Table's columns by their members' ids - and `run.counted()` what the runtime counted making it. The runner reads nothing back for it: what the check asserts on, the graph reads back itself (`graph_tests::particles::read_back`). A check fails through `verify!(condition, "what was measured, and what was expected", ..)`, which returns the error.
+
+- Every source and variant runs the check, in every mode: `--update-refs` writes nothing for it, `--preview` writes each frame's columns into `tmp/` as a CSV, to measure what bounds to give.
+- A variant may give inputs and a render size, never `clock.frames`, `ssim`, `counters` nor `soak`: the check chooses its frames and reads the counters itself. It runs on an empty cache store.
+- Each bound says, in a comment, what it was measured at and why the margin. Measure on at least two GPUs (`WGPU_ADAPTER_NAME="basic render"` picks WARP on Windows) before settling one.
+- The image of the same scene keeps the frames that still match on every GPU, as a compared test beside it (`pile` and `pile_settles`).
+
+The particle properties are in `particle_properties.rs`.
 
 ## Reference File Naming
 

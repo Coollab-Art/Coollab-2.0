@@ -89,7 +89,7 @@ pub(super) fn run_single_variant(
     };
 
     // Sort frames so we can render them in order, only advancing forward.
-    let mut sorted_frames = variant.clock.frames.clone();
+    let mut sorted_frames = variant.clock.frames().to_vec();
     sorted_frames.sort();
 
     let mut current_frame: u32 = 0;
