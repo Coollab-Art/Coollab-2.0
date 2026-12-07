@@ -1,14 +1,17 @@
 use crate::IsfSource;
 use compiler::hir_graph::{ErasedHirNode, HirNode, TypedHirNode};
 use compiler::ir::UpdateRate;
-use compiler::ir::{HirCall, IrGraph};
+use compiler::ir::{HirAsImage, HirCall, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSpec};
 use compiler::{BoundSlots, Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize};
 use scene_format::{FileOnDisk, SceneFormat};
-use slots::{AcceptedEncodings, BoundTypes, InheritedRole};
+use slots::{
+    AcceptedEncodings, BoundTypes, InheritedRole, ResolutionSource, SampleType, SlotId,
+    StorageFormats, StorageRequirement,
+};
 use std::collections::BTreeMap;
-use utils::{Error, Result};
+use utils::{Error, OptionExt, Result};
 
 /// A debug/test helper that puts images side-by-side in the given order (left
 /// to right), one equal-width strip each.
@@ -152,11 +155,22 @@ impl TypedHirNode for HirSideBySide {
             call.input_pin(&image.name)?
                 .connect(image.require_producer()?)?;
         }
-        let roles = RoleProducers::new().with(
-            InheritedRole::render_size(),
-            self.render_size.require_producer()?,
-        );
+        let render_size = self.render_size.require_producer()?;
+        let roles = RoleProducers::new().with(InheritedRole::render_size(), render_size);
         connect_role_inputs(&mut call, |role| roles.producer_of(role))?;
-        graph.add_node(call)?.output_pin()?.try_typed()
+        // The ISF gives the function of a position it computes: baked at the size it renders at.
+        let mut image = HirAsImage::new(
+            DataType::COLOR_IMAGE,
+            AcceptedEncodings::Any,
+            StorageRequirement::new(
+                StorageFormats::Sampled(SampleType::Float { filterable: true }),
+                ResolutionSource::FromInput(SlotId::new("resolution")?),
+            ),
+        )?;
+        image.image.connect(graph.add_node(call)?.output_pin()?)?;
+        (image.resolution.as_mut())
+            .internal_context("the side-by-side image takes its resolution from its own")?
+            .connect(render_size);
+        graph.add_node(image).try_typed()
     }
 }
