@@ -29,6 +29,7 @@ coollab_tests!(
     isf_read_by_a_brick,
     mixed_the_short_way,
     noise_radius_disk,
+    outline_of_a_picked_graph_scene,
     outline_aligned,
     ring_of_diamonds,
     rotated_twice,

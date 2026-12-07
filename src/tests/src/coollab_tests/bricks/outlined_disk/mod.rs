@@ -26,10 +26,10 @@ use slots::{LeafType, SlotId, SlotType, ValueType};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const ROOT: SceneId = SceneId::from_raw(0);
-const DISK: SceneId = SceneId::from_raw(1);
-const OUTLINE: SceneId = SceneId::from_raw(2);
-const DISK_GRAPH: SceneId = SceneId::from_raw(3);
+pub(super) const ROOT: SceneId = SceneId::from_raw(0);
+pub(super) const DISK: SceneId = SceneId::from_raw(1);
+pub(super) const OUTLINE: SceneId = SceneId::from_raw(2);
+pub(super) const DISK_GRAPH: SceneId = SceneId::from_raw(3);
 
 pub fn test_wired() -> Result<Project> {
     let disk = ui_node("disk", UiNodeKind::Scene(PlacedScene::new(DISK)));
@@ -116,7 +116,7 @@ pub fn test_through_a_graph_scene() -> Result<Project> {
 
 /// The Bricks beside the test, read as a project copies them: the Outline's unwired shape input
 /// places the Disk, as the Disk copied into the project when the Outline was placed is.
-fn scenes() -> Result<Scenes> {
+pub(super) fn scenes() -> Result<Scenes> {
     let folder =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/coollab_tests/bricks/outlined_disk");
     let mut scenes = Scenes::new();
@@ -137,7 +137,7 @@ fn scenes() -> Result<Scenes> {
     Ok(scenes)
 }
 
-fn shape_output() -> Result<OutputDeclaration> {
+pub(super) fn shape_output() -> Result<OutputDeclaration> {
     Ok(OutputDeclaration {
         id: SlotId::new("shape")?,
         label: "shape".to_owned(),
