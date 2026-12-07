@@ -820,11 +820,14 @@ pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<Co
             Ok(outcome)
         }
         Err(error) => {
-            // Said with the failure it rolls back, which is lost otherwise.
-            ctx.history
-                .rollback_entry(ctx.document)
-                .with_context(|| format!("rolling back a command that failed: {error}"))?;
-            Err(error)
+            // A failed rollback keeps the failure it rolls back, which is lost otherwise.
+            match ctx.history.rollback_entry(ctx.document) {
+                Ok(()) => Err(error),
+                Err(rollback) => Err(Error::with_children(
+                    "a command failed, and rolling back its edits failed too",
+                    vec![error, rollback.context("rolling back its edits")],
+                )),
+            }
         }
     }
 }
