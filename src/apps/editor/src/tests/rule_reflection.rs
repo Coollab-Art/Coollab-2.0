@@ -114,7 +114,13 @@ fn a_rule_failing_in_2d_says_why_on_its_ui_node_without_a_compile() {
         },
         input: None,
     });
-    editor.settle();
+    // Read in the background, the scene placing it not shown: `settle` does not wait for it.
+    editor.step_until("the rule does not compile in 2D", |editor| {
+        editor
+            .errors
+            .status(&StatusKey::Interface(lifted))
+            .is_some()
+    });
     let status = (editor.errors.status(&StatusKey::Interface(lifted)))
         .expect("the rule does not compile in 2D");
     assert_eq!(status.nodes(), [lifted]);
