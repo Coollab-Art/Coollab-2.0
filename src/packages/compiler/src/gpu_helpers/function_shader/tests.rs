@@ -201,20 +201,8 @@ fn every_image_a_function_pin_takes_is_read() {
             let wired = graph.add_node(HirParameterDyn::new(0, produced_type.clone()));
             let mut pin = InputPin::new_typed("function", read.pin_type());
             pin.connect(wired).unwrap();
-            for (filter, by_footprint) in [ImageFilter::ByHand, ImageFilter::Hardware]
-                .into_iter()
-                .flat_map(|filter| [(filter, false), (filter, true)])
-            {
-                let levels = if by_footprint {
-                    ImageLevels::ByFootprint
-                } else {
-                    ImageLevels::Base
-                };
-                let reading = ImageReading {
-                    levels,
-                    ..ImageReading::OF_THE_SCENE
-                };
-                let composed = FunctionShader::read_as(&graph, &pin, &read, filter, reading)
+            for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
+                let composed = FunctionShader::of(&graph, &pin, &read, filter)
                         .and_then(|shader| {
                             shader.compose(&[], |written, root| {
                                 Ok(format!(
@@ -225,7 +213,7 @@ fn every_image_a_function_pin_takes_is_read() {
                         });
                 if let Err(error) = composed {
                     failures.push(format!(
-                        "{produced:?} read as {read_value_type:?}, {filter:?}, levels by footprint {by_footprint}: {error}"
+                        "{produced:?} read as {read_value_type:?}, {filter:?}: {error}"
                     ));
                 }
             }
@@ -426,30 +414,4 @@ fn a_function_s_code_is_identified_by_what_it_composes_into() {
         half,
         key_of("fn main(position: vec2f) -> f32 { return 0.25; }")
     );
-}
-
-/// Code reading the footprint filters itself, and so does what calls it; code never
-/// reading it shows every detail at any footprint; an image, or a value, is no code to ask.
-#[test]
-fn a_function_filters_itself_where_its_code_reads_the_footprint() {
-    let mut graph = IrGraph::new();
-    let mut filters_itself = |wgsl: &str| {
-        let function = function_of_a_position(&mut graph, wgsl, NUMBER);
-        shader_of(&mut graph, function).filters_itself().unwrap()
-    };
-    assert!(filters_itself(
-        "fn main(position: vec2f) -> f32 { return smoothstep(0., footprint(), length(position)); }"
-    ));
-    assert!(!filters_itself(
-        "fn main(position: vec2f) -> f32 { return step(length(position), 0.5); }"
-    ));
-    let image = graph.add_node(HirParameterDyn::new(0, DataType::NUMBER_IMAGE));
-    let reading_footprint = function_of_a_position(
-        &mut graph,
-        "fn main(position: vec2f) -> f32 { return footprint(); }",
-        NUMBER,
-    );
-    let sum = sum_of_twice(&mut graph, reading_footprint, of_a_position());
-    assert!(shader_of(&mut graph, sum).filters_itself().unwrap());
-    assert!(shader_of(&mut graph, image).filters_itself().unwrap());
 }

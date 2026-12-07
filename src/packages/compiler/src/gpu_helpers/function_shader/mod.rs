@@ -11,12 +11,12 @@ mod value_read;
 
 use placed::add_placed_function;
 pub(crate) use sample::reads_images_of;
-pub(crate) use sample::{ImageEdge, ImageLevels, ImageReading, TexelsFiltered};
+pub(crate) use sample::{ImageReading, TexelsFiltered};
 use sample::{premultiplied, sample_body_wgsl};
 use value_read::read_as;
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
-use super::foreign_reads::{ReadAdapters, SampledImage, add_foreign_module_part, foreign_reading};
+use super::foreign_reads::{ReadAdapters, SampledImage, add_foreign_module_part};
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
 use crate::hir_graph::GraphBuilder;
@@ -437,14 +437,6 @@ impl Called {
         }
     }
 
-    /// It, sampling its image at its footprint's level where `levels` says so.
-    fn with_levels_at_least(mut self, levels: ImageLevels) -> Self {
-        if let Called::Sample { reading, .. } = &mut self {
-            *reading = reading.with_levels_at_least(levels);
-        }
-        self
-    }
-
     /// It in a list of calls where each call of index `index` is at `index + calls_offset`, and
     /// each leaf of index `index` at `new_leaf_indices[index]`.
     fn reindexed(mut self, calls_offset: usize, new_leaf_indices: &[usize]) -> Result<Self> {
@@ -524,10 +516,9 @@ impl FunctionShader {
         Self::read_as(graph, pin, read, filter, ImageReading::OF_THE_SCENE)
     }
 
-    /// [`Self::of`], reading each image it samples at the levels `reading` says - its footprint's
-    /// for a reader asking for a coarser footprint than the pixel it is drawn at - and an image
-    /// wired straight into `pin` as `reading` says. An image read through the read functions of
-    /// foreign code is read as its host reads one (`foreign_reads::foreign_reading`).
+    /// [`Self::of`], an image wired straight into `pin` read as `reading` says. An image read
+    /// through the read functions of foreign code is read as its host reads one
+    /// ([`ImageReading::AS_A_FOREIGN_HOST`]).
     pub(crate) fn read_as(
         graph: &IrGraph,
         pin: &InputPin<TypedAtConstruction>,
@@ -608,31 +599,6 @@ impl FunctionShader {
             }));
         }
         Ok(uses)
-    }
-
-    /// Whether it filters itself at the footprint it is read over: the code of a ValueFunction it
-    /// calls reads `footprint()`, or it calls no code - an image, sampled at the level its
-    /// footprint gives where it has levels, or a value. A function never reading it shows every
-    /// detail at any footprint, so a reader asking for a coarser level bakes it with levels.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "no reader picks a level since the ISF reads its base level; kept for the Shadertoy rewrite, whose channels are mipmapped"
-        )
-    )]
-    pub(crate) fn filters_itself(&self) -> Result<bool> {
-        let mut has_code = false;
-        for called in &self.calls {
-            let Called::Code { function, .. } = called else {
-                continue;
-            };
-            if function.reads_footprint()? {
-                return Ok(true);
-            }
-            has_code = true;
-        }
-        Ok(!has_code)
     }
 
     /// The texture of the image it is, when it is one sampled ([`sampled_image_wired_into`]), as
@@ -962,9 +928,8 @@ struct Calls<'a> {
 }
 
 impl Calls<'_> {
-    /// What is wired into `pin`, read as `read`, each image it samples read at the levels
-    /// `reading` says, an image wired straight into it read as `reading` says: its index in
-    /// `calls`, those it calls before it.
+    /// What is wired into `pin`, read as `read`, an image wired straight into it read as
+    /// `reading` says: its index in `calls`, those it calls before it.
     fn call(
         &mut self,
         pin: &InputPin<TypedAtConstruction>,
@@ -996,12 +961,9 @@ impl Calls<'_> {
                         let is_read_by_foreign_code = (foreign_reads.iter())
                             .any(|foreign| foreign.function_input == input.id);
                         let input_reading = if is_read_by_foreign_code {
-                            foreign_reading(reading.levels)
+                            ImageReading::AS_A_FOREIGN_HOST
                         } else {
-                            ImageReading {
-                                levels: reading.levels,
-                                ..ImageReading::OF_THE_SCENE
-                            }
+                            ImageReading::OF_THE_SCENE
                         };
                         Ok((
                             input.id.to_string(),
@@ -1059,7 +1021,7 @@ impl Calls<'_> {
 
     /// The root of `captured`'s code read as `read`, every call before it added: each of its
     /// leaves a leaf of this shader, fed by what is wired into its capture of that index, an image
-    /// read as this shader's filter reads one, at its footprint's level where `reading` says so.
+    /// read as this shader's filter reads one.
     fn splice(
         &mut self,
         captured: &HirCapturedFunction,
@@ -1072,17 +1034,10 @@ impl Calls<'_> {
         // A function that is an image is read past its edge, and its texels filtered, as its
         // reader reads it.
         let root = match root.clone() {
-            Called::Sample {
+            Called::Sample { leaf, read, .. } => Called::Sample {
                 leaf,
                 read,
-                reading: captured_reading,
-            } => Called::Sample {
-                leaf,
-                read,
-                reading: ImageReading {
-                    levels: captured_reading.levels,
-                    ..reading
-                },
+                reading,
             },
             called @ (Called::Code { .. } | Called::Constant { .. }) => called,
         };
@@ -1116,11 +1071,9 @@ impl Calls<'_> {
         }
         let offset = self.calls.len();
         for called in before {
-            let reindexed = called.clone().reindexed(offset, &leaves)?;
-            self.calls
-                .push(reindexed.with_levels_at_least(reading.levels));
+            self.calls.push(called.clone().reindexed(offset, &leaves)?);
         }
-        let mut root = (root.reindexed(offset, &leaves)?).with_levels_at_least(reading.levels);
+        let mut root = root.reindexed(offset, &leaves)?;
         *root.read_type_mut() = read.clone();
         Ok(root)
     }

@@ -5,8 +5,8 @@
 //!
 //! Every read is at the base level, as a host without mipmaps samples one - VVISF, the ISF
 //! reference: a bias, `textureLod`'s level or `textureGrad`'s gradients pick none.
-// TODO(Shadertoy) its channels are mipmapped: its rewrite will need reads picking their level,
-// which `330-ISF Reads as Functions.md` once built.
+// TODO(Shadertoy) its channels are mipmapped: its rewrite will need reads picking their level.
+// `ShaderToy.md` names the commits to restore them from.
 
 use crate::ast::{
     self, Host as _, HostMut as _, Visit, Visitor, VisitorMut, ast as glsl_ast, binary, float,

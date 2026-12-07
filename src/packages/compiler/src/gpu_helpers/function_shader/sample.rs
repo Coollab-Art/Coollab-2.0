@@ -42,29 +42,12 @@ pub(crate) fn premultiplied(encoding: Encoding) -> Encoding {
     }
 }
 
-/// Which level of an image a function reads it at.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum ImageLevels {
-    /// Its base level: the image at its own resolution, however coarse the footprint.
-    Base,
-    /// The level its footprint gives - a reader asking for a coarse footprint reads a coarse
-    /// level - so the image it reads is built with levels (`place_mip_chains`).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "no reader picks a level since the ISF reads its base level; kept for the Shadertoy rewrite, whose channels are mipmapped"
-        )
-    )]
-    ByFootprint,
-}
-
 /// What a function reads past the edge of an image it samples.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum ImageEdge {
     /// What the image is outside its region, as its span says: what it is to the scene.
     AsItsSpanSays,
-    /// Its edge texels, at every level, as a foreign host samples a texture.
+    /// Its edge texels, as a foreign host samples a texture.
     Clamped,
 }
 
@@ -79,29 +62,26 @@ pub(crate) enum TexelsFiltered {
     AsStored,
 }
 
-/// How a function reads an image it samples.
+/// How a function reads an image it samples, always at its base level.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct ImageReading {
-    pub(crate) levels: ImageLevels,
     pub(crate) edge: ImageEdge,
     pub(crate) texels: TexelsFiltered,
 }
 
 impl ImageReading {
-    /// An image read as it is to the scene, at its base level.
+    /// An image read as it is to the scene.
     pub(crate) const OF_THE_SCENE: Self = Self {
-        levels: ImageLevels::Base,
         edge: ImageEdge::AsItsSpanSays,
         texels: TexelsFiltered::WeightedByAlpha,
     };
 
-    /// It, at its footprint's level where `levels` says so.
-    pub(crate) fn with_levels_at_least(self, levels: ImageLevels) -> Self {
-        match levels {
-            ImageLevels::ByFootprint => Self { levels, ..self },
-            ImageLevels::Base => self,
-        }
-    }
+    /// An image read as a foreign host samples a texture: clamped to its edge texels, as it
+    /// stores it, a colour where its alpha is 0 included.
+    pub(crate) const AS_A_FOREIGN_HOST: Self = Self {
+        edge: ImageEdge::Clamped,
+        texels: TexelsFiltered::AsStored,
+    };
 }
 
 /// The body of a function of the point `argument_0` reading the texture `texture` there, the
@@ -111,8 +91,8 @@ impl ImageReading {
 /// texture holds, premultiplied for a hardware sampler (`ImageFilter`) filtering it premultiplied;
 /// and the WGSL constants it compares what the image is outside its region with. A hardware
 /// sampler wraps as its address modes say, read from the same span, and fades out past the edge
-/// of an image transparent outside it as the hand filter does. It reads the level `reading` says,
-/// filtering its texels as it says.
+/// of an image transparent outside it as the hand filter does. It reads the base level, filtering
+/// its texels as `reading` says.
 pub(crate) fn sample_body_wgsl(
     texture: &str,
     span: &ImageSpanNames,
@@ -136,30 +116,10 @@ pub(crate) fn sample_body_wgsl(
         constant: &constant,
     };
     let (min, max) = (field(&span.region_min), field(&span.region_max));
-    // The level, a WGSL expression, and the statements binding what it reads.
-    let (level_statements, level_expression) = match reading.levels {
-        ImageLevels::Base => (
-            String::new(),
-            match span.sampler {
-                Some(_) => "0.0",
-                None => "0",
-            },
-        ),
-        // The footprint in texels of the base level, as many along each axis as the region
-        // spans in the scene; past one texel, a level of half the resolution per doubling.
-        ImageLevels::ByFootprint => (
-            format!(
-                r"    let texels_per_unit = vec2<f32>(textureDimensions({texture})) / ({max} - {min});
-    let footprint_in_texels = footprint_per_axis() * abs(texels_per_unit);
-    let fractional_level = clamp(log2(max(footprint_in_texels.x, footprint_in_texels.y)), 0.0, f32(textureNumLevels({texture}) - 1));
-"
-            ),
-            match span.sampler {
-                Some(_) => "fractional_level",
-                // The hand filter reads one level: the nearest.
-                None => "i32(round(fractional_level))",
-            },
-        ),
+    // The base level, a WGSL expression.
+    let level_expression = match span.sampler {
+        Some(_) => "0.0",
+        None => "0",
     };
     let filtered = match &span.sampler {
         Some(sampler) => format!(
@@ -193,7 +153,7 @@ pub(crate) fn sample_body_wgsl(
     Ok((
         enum_position_constants_wgsl::<Outside>(OUTSIDE_PREFIX),
         format!(
-            "let uv = uv_from_scene_in_region({point}, {min}, {max});\n{level_statements}{filtered}    return {result};"
+            "let uv = uv_from_scene_in_region({point}, {min}, {max});\n{filtered}    return {result};"
         ),
     ))
 }

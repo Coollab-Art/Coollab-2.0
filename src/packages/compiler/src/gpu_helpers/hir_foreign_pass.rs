@@ -6,10 +6,9 @@
 
 use super::foreign_reads::{
     ReadAdapters, SampledImage, add_read_functions, foreign_read_size, foreign_read_type,
-    foreign_reading,
 };
 use super::function_shader::{
-    FunctionShader, ImageFilter, ImageLevels, LeafNames, UNIFORM_STRUCT, UNIFORM_VARIABLE,
+    FunctionShader, ImageFilter, ImageReading, LeafNames, UNIFORM_STRUCT, UNIFORM_VARIABLE,
     prelude_wgsl_of,
 };
 use super::{HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields};
@@ -225,8 +224,7 @@ impl HirForeignPass {
                 function,
                 &foreign_read_type(),
                 ImageFilter::Hardware,
-                // Read by a root, at the levels of the pixel it is drawn at.
-                foreign_reading(ImageLevels::Base),
+                ImageReading::AS_A_FOREIGN_HOST,
             )?;
             resolved.push(ResolvedRead {
                 function,

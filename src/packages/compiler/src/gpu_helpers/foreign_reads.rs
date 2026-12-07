@@ -4,8 +4,7 @@
 //! `331-Foreign Code Composed as Functions.md`.
 
 use super::function_shader::{
-    FOOTPRINT_VARIABLE, ImageEdge, ImageFilter, ImageLevels, ImageReading, ImageSpanNames,
-    TexelsFiltered, sampled_image_wired_into,
+    FOOTPRINT_VARIABLE, ImageFilter, ImageSpanNames, sampled_image_wired_into,
 };
 use crate::ir::*;
 use crate::pin::*;
@@ -29,17 +28,6 @@ pub fn foreign_read_size_type() -> ValueFunctionType {
     ValueFunctionType {
         encoding: Encoding::Vector2,
         form: Form::Value,
-    }
-}
-
-/// How foreign code reads an image through its read functions, as its host samples a texture:
-/// clamped to its edge texels, as it stores it, a colour where its alpha is 0 included; at the
-/// levels its reader reads the code at, `inherited`, as any function reads the images it samples.
-pub(crate) fn foreign_reading(inherited: ImageLevels) -> ImageReading {
-    ImageReading {
-        levels: inherited,
-        edge: ImageEdge::Clamped,
-        texels: TexelsFiltered::AsStored,
     }
 }
 
