@@ -233,10 +233,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
     }
     roles.sort_by_key(|role| role.slot_id());
     inputs.extend(roles.into_iter().map(InputSlot::of_inherited_role));
-    let interface = Interface {
-        inputs,
-        outputs,
-    };
+    let interface = Interface { inputs, outputs };
     interface
         .verify()
         .fix("delete one of them, and add it again")?;

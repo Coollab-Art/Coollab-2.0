@@ -98,10 +98,7 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
             .into_iter()
             .map(InputSlot::of_inherited_role),
     );
-    let interface = Interface {
-        inputs,
-        outputs,
-    };
+    let interface = Interface { inputs, outputs };
     interface
         .verify()
         .fix("delete one of them, and add it again")?;

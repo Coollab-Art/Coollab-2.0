@@ -19,8 +19,8 @@ use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
 use slots::{
-    BoundTypes, Dimension, ElementRole, FunctionSignature, InputKind, InputSlot, Interface, OutputSlot,
-    PassedAsFunction, Placement, Role, Side, SlotId, SlotPath, SlotType,
+    BoundTypes, Dimension, ElementRole, FunctionSignature, InputKind, InputSlot, Interface,
+    OutputSlot, PassedAsFunction, Placement, Role, Side, SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};

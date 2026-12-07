@@ -18,7 +18,10 @@ use utils::{Result, first_duplicate, user_error};
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum SlotType {
     Leaf(LeafType),
-    Bundle { bundle: Bundle, optional: bool },
+    Bundle {
+        bundle: Bundle,
+        optional: bool,
+    },
     /// A scene called as a function of a signature: no data, but code compiled into the scene
     /// calling it, so it has no leaf.
     Function(Arc<FunctionSignature>),

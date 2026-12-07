@@ -383,7 +383,8 @@ fn connect_as_is(from: &SlotType, to: &SlotType) -> Plug {
     // TODO(Functions) the whole fit where the wire is drawn, lifting included: a Brick giving a
     // colour fits a function returning an image.
     if let SlotType::Function(signature) = to {
-        let returns = |returned: &crate::OutputSlotContract| from.is_subtype_of(&returned.slot_type());
+        let returns =
+            |returned: &crate::OutputSlotContract| from.is_subtype_of(&returned.slot_type());
         return if signature.returns().iter().any(returns) {
             Plug::Allowed(Offer::NOTHING)
         } else {

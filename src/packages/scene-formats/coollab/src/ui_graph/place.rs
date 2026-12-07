@@ -24,10 +24,9 @@ use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, SceneId, Scenes};
 use slots::{
-    AcceptedEncodings, BoundTypes, DefaultFunction, DefaultInput, Dimension, InputKind,
-    FunctionSignature, InputSlot, InputSlotContract, Interface, LibraryEntryId, OutputSlotContract,
-    Passability,
-    PassedAsFunction, Placement, Role, SlotId, SlotPath,
+    AcceptedEncodings, BoundTypes, DefaultFunction, DefaultInput, Dimension, FunctionSignature,
+    InputKind, InputSlot, InputSlotContract, Interface, LibraryEntryId, OutputSlotContract,
+    Passability, PassedAsFunction, Placement, Role, SlotId, SlotPath,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -889,8 +888,10 @@ fn picked_function(
 ) -> Result<BoundFunction> {
     let label = input.label(bound_types.dimension());
     let Some(picked) = picked else {
-        return Err(user_error!("no scene is wired into or picked for '{label}'")
-            .fix("wire one into it, or pick one in its dropdown"));
+        return Err(
+            user_error!("no scene is wired into or picked for '{label}'")
+                .fix("wire one into it, or pick one in its dropdown"),
+        );
     };
     let Some(name) = scenes.name(picked) else {
         return Err(user_error!("the scene picked for '{label}' is gone")

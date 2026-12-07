@@ -75,7 +75,11 @@ fn filter() -> Interface {
     }
 }
 
-fn fit(signature: &FunctionSignature, candidate: &Interface, bound: &BoundTypes) -> Result<FunctionFit> {
+fn fit(
+    signature: &FunctionSignature,
+    candidate: &Interface,
+    bound: &BoundTypes,
+) -> Result<FunctionFit> {
     signature.fit(candidate, bound).map(|(fit, _)| fit)
 }
 
@@ -173,7 +177,10 @@ fn transition_output(leaf: LeafType) -> OutputSlotContract {
 fn transition_of(leaf: LeafType) -> Signature {
     Signature {
         inputs: vec![
-            playing(color_input("from", leaf.clone()), ArchetypePart::TransitionFrom),
+            playing(
+                color_input("from", leaf.clone()),
+                ArchetypePart::TransitionFrom,
+            ),
             playing(color_input("to", leaf.clone()), ArchetypePart::TransitionTo),
             playing(
                 input("progress", ValueType::Number).contract,
@@ -209,8 +216,12 @@ fn a_transition_fits_only_a_transition() {
             ArchetypePart::ModifierInput,
         ))],
         outputs: vec![OutputSlot::new(
-            OutputSlotContract::new(id("image"), LeafType::COLOR_IMAGE, ProducedEncoding::AtRuntime)
-                .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
+            OutputSlotContract::new(
+                id("image"),
+                LeafType::COLOR_IMAGE,
+                ProducedEncoding::AtRuntime,
+            )
+            .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
         )],
     };
     assert!(fit(&image_transition(), &modifier, &unbound).is_err());
@@ -264,7 +275,11 @@ fn a_generic_candidate_binds_to_the_signature_s_types() {
     for parameter in &mut colors.inputs {
         parameter.role = None;
     }
-    colors.outputs = vec![OutputSlotContract::new(id("mixed"), color, ProducedEncoding::AtRuntime)];
+    colors.outputs = vec![OutputSlotContract::new(
+        id("mixed"),
+        color,
+        ProducedEncoding::AtRuntime,
+    )];
     let (_, bound) = FunctionSignature::Of(colors)
         .fit(&mix, &BoundTypes::default())
         .unwrap();

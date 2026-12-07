@@ -189,7 +189,12 @@ fn a_picked_scene_is_called_on_each_row() {
     // The library entry stands for the project's copy of it.
     let node = editor.document().node(on_each_row).unwrap();
     let (_, signature) = node.payload.function_inputs().next().unwrap();
-    let fitting = scenes_fitting(editor.document(), editor.scene_library(), on_each_row, signature);
+    let fitting = scenes_fitting(
+        editor.document(),
+        editor.scene_library(),
+        on_each_row,
+        signature,
+    );
     let double_x: SceneToRun = built_in("test.double_x").into();
     assert_eq!(
         fitting

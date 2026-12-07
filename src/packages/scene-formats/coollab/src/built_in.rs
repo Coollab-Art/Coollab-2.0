@@ -28,8 +28,8 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     AcceptedEncodings, ArchetypePart, BundleContract, DefaultFunction, DefaultInput, Encoding,
-    Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
-    OutputSlot, OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
+    Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
+    OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};
 use tasks::TaskContext;
@@ -536,9 +536,9 @@ mod test_scenes {
     use compiler::table::HirCallOnEachRow;
     use runtime::operations::Comparison;
     use slots::{
-        AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, FunctionSignature,
-        InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
-        ProducedEncoding, QuickFix, SlotId, Stored, Transfer, ValueType,
+        AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, FunctionSignature, InputSlot,
+        InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding,
+        QuickFix, SlotId, Stored, Transfer, ValueType,
     };
     use utils::{Result, unsupported_error};
 

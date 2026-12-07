@@ -136,10 +136,10 @@ fn fit_on_rows(
 ) -> Result<(FunctionFit, BoundTypes)> {
     // TODO(Functions) bind a generic candidate's inputs to the members of the row they read.
     if candidate.is_generic() {
-        return Err(
-            unsupported_error!("a scene taking any type, as a generic input does, called per row")
-                .fix("pick a scene whose inputs each take one type"),
-        );
+        return Err(unsupported_error!(
+            "a scene taking any type, as a generic input does, called per row"
+        )
+        .fix("pick a scene whose inputs each take one type"));
     }
     // TODO(Functions) a scene computing its outputs by code alone (a Brick, a graph of Bricks)
     // has no op to call once per row: step 10 or 7b runs it per row.

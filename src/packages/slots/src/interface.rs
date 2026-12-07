@@ -2,9 +2,9 @@ use crate::TableRows;
 use crate::prelude::{EnumValue, Value};
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec,
-    Encoding, EnumValueBridge, InheritedRole, InputContent, InputSlotContract,
-    LeafOutput, LeafType, LibraryEntryId, OptionId, OutputContent, OutputSlotContract,
-    ProducedEncoding, Role, Signature, SlotId, SlotPath, SlotType, SoftRange, ValueType,
+    Encoding, EnumValueBridge, InheritedRole, InputContent, InputSlotContract, LeafOutput,
+    LeafType, LibraryEntryId, OptionId, OutputContent, OutputSlotContract, ProducedEncoding, Role,
+    Signature, SlotId, SlotPath, SlotType, SoftRange, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::BTreeMap;
