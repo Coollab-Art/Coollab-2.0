@@ -340,7 +340,20 @@ jobs:
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
       options: --privileged
+      # The runner's toolchains this job never uses, mounted to be emptied: the SDK and
+      # the runtimes it installs fill the rest of the disk, and exporting the app once
+      # ran out of space.
+      volumes:
+        - /usr/share/dotnet:/host-unused/dotnet
+        - /usr/local/lib/android:/host-unused/android
+        - /opt/ghc:/host-unused/ghc
+        - /opt/hostedtoolcache:/host-unused/hostedtoolcache
     steps:
+      - name: Free disk space
+        run: |
+          df -h / "$GITHUB_WORKSPACE"
+          rm -rf /host-unused/*/*
+          df -h / "$GITHUB_WORKSPACE"
       - uses: actions/checkout@v7
         with:
           submodules: false
