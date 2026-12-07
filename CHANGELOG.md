@@ -16,7 +16,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratch to go beyond what Coollab 1 could do. It's early, so expect few nodes and rough edges - here is what you can already do:
 
 - **A node editor**: find nodes in a searchable menu, by name, keyword or category, wire them together, and see the result live in the preview.
-- **About 50 effects to play with**: generators, feedback trails, glitches, blurs, fluids and reaction-diffusion, visuals reacting to your microphone... All of them are ISF shaders, the open format of VDMX and other VJ tools.
+- **About 50 effects to play with**: generators, feedback trails, glitches, blurs, fluids and reaction-diffusion... All of them are ISF shaders, the open format of VDMX and other VJ tools.
 - **Shapes that flow from node to node**, as in Coollab 1: a Disk wired into an Outline is drawn as one image, and moving a slider never recompiles. Pick the shape an Outline draws, or the image an effect reads, from a list showing each node's thumbnail, and edit its settings right below it - and write such nodes yourself, in a few lines of WGSL.
 - **Curves and gradients**: shape a curve by hand with Keyframes, or colours along a line with Color Gradient, editing their keys right on the curve, and drive any value with them.
 - **Scenes and transitions**: switch between several setups, with a crossfade between them.
@@ -146,7 +146,6 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Particles can read their neighbours: a rule asks for those within a radius and sums what it takes of each, and Boids, a new rule, flocks the particles like birds or fish
 - 🤏 An image input you leave unwired reads transparent rather than black, so an effect placed with nothing wired in shows only what it draws itself
 - ⚡ Editing a graph no longer freezes Coollab while its shaders compile: they are built in the background, and the preview keeps showing the last frame until the new graph is ready
-- ⚡ Placing an effect that reacts to sound no longer freezes Coollab for up to half a second while the microphone opens, nor every second while an unplugged one is looked for: both happen in the background, and the effect hears silence until the microphone is ready
 - ⚡ A scene the switcher is not showing, and anything in a graph that nothing reads, no longer costs work every frame
 - ⚡ Editing a graph reuses the shaders it already built instead of compiling them again, and the intermediate images of a frame share their memory
 - ⚡ An image in your project is read and decoded once, however many graphs use it and however often you edit them, and again only when its file changes
@@ -220,7 +219,6 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Help menu - About Coollab, Report a bug, Send feedback, Show the log file - and a Feedback button always in the menu bar, to suggest a feature, say what you don't like or report a bug, with an optional email for a reply. A bug report carries the session's log and, unless you untick it, your project as it is - not the history of your edits, nor your user name or the names of who edited it. What a report holds and how long it is kept: coollab-art.com/Privacy
 - ✨ After a crash, Coollab offers to send the crashed session's log at the next launch - nothing is sent unless you press Send
 - ✨ A feature Coollab doesn't have yet says so, with "Ask for it" to tell us you want it
-- ✨ An audio input that can't be opened, or stops (unplugged, taken by another app, refused by the system's privacy settings), says so over the preview, with what to do
 - ✨ A node file that loads with a warning (an ISF version Coollab doesn't know, read as ISF 2.0) says so in the Errors window, and a node folder that can't be watched too
 - ✨ Emoji are drawn in colour everywhere in the interface
 - ✨ An ISF shader that loads an image by an absolute path, which works only on the computer it was written on, says so
