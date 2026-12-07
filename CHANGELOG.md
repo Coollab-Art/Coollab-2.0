@@ -45,9 +45,10 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 - ✨ Any node can run at its own update rate, Bricks and nodes taking a shape or an image included
 - ✨ A graph of your own can give a shape or a curve, not only an image: wire it into a node wanting one, as you would a Brick
-- ✨ A shape or a Brick wired into an ISF or a Shadertoy is read exactly where the shader reads it, at any resolution, instead of first being rendered at the preview's size
-- 🐛 An ISF or a Shadertoy reading its image at a coarser level (an LOD bias, `textureLod`) now blurs it, as it was written to
-- ✨ An ISF of one pass reading no image can be wired into anything reading an image, which reads it exactly at every point, past its own frame too
+- ✨ A shape or a Brick wired into an ISF is read exactly where the shader reads it, at any resolution, instead of first being rendered at the preview's size
+- 🐛 An ISF reading its image at a coarser level (an LOD bias, `textureLod`) now blurs it, as it was written to
+- ✨ An ISF can be wired into anything reading an image, which reads it exactly at every point, past its own frame too - effects and multi-pass ISFs included, with no intermediate image between an effect and what reads it
+- ✨ An ISF whose own functions take an image to read (`blur(inputImage, uv)`) reads what is wired into it exactly too
 - 💥 3D is Z up, so a 2D scene placed in 3D lies on the ground as a map seen from above; models are turned and scaled into meters when they load
 - ✨ A Brick can give a field two values, one for 2D and one for 3D (`{"2d": .., "3d": ..}`): a default, a label, a range...; the shipped particle rules point "up" along each dimension's up
 - 🤏 A number wired into a length says what 1 means: half the image's height in 2D, a meter in 3D
