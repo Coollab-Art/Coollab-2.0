@@ -86,17 +86,19 @@ impl PreviewProfile {
                 self.uncounted_frames.pop_front();
                 continue;
             };
-            match render.gpu_time {
-                // In order: a frame still awaiting its times holds the later ones.
-                PullGpuTime::Awaiting => break,
-                PullGpuTime::Untimed if timed => {
-                    self.uncounted_frames.pop_front();
-                    continue;
-                }
-                PullGpuTime::Timed(_) | PullGpuTime::Untimed => {}
-            }
             let step = step_index.and_then(|index| self.profiler.pull(PullKind::Step, index));
             let pulls = || std::iter::once(render).chain(step);
+            // Its step's times too: a render with no pass is timed at once,
+            // while the step's work is still on its way back.
+            let gpu_times = || pulls().map(|pull| pull.gpu_time);
+            // In order: a frame still awaiting its times holds the later ones.
+            if gpu_times().any(|time| time == PullGpuTime::Awaiting) {
+                break;
+            }
+            if timed && gpu_times().any(|time| time == PullGpuTime::Untimed) {
+                self.uncounted_frames.pop_front();
+                continue;
+            }
             let frame = node_times(pulls(), timed);
             let executed_any = pulls().any(PullProfile::has_executed_any);
             self.last_counted = Some(CountedFrame {

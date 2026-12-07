@@ -104,21 +104,6 @@ fn closing_the_window_leaves_the_commands_recording_running() {
 fn the_op_profile_answers_the_previews_ops_and_nodes() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", egui::Pos2::ZERO);
-    // The GPU times come back a few frames late.
-    let mut profile = serde_json::Value::Null;
-    editor.step_until("the profile has the node's time", |editor| {
-        profile = editor.run_command_json(ReadPreviewCosts);
-        profile["nodes"]
-            .as_array()
-            .is_some_and(|nodes| !nodes.is_empty())
-    });
-    assert!(
-        profile["nodes"]
-            .as_array()
-            .is_some_and(|nodes| nodes.len() == 1),
-        "{profile}"
-    );
-
     // The preview is still by now: a value set after a frame's preview is
     // rendered by the next frame, the one the read runs in.
     let mut answer = editor.queue_command(graph::SetPinValue {
@@ -137,6 +122,23 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
         profile["ops"].as_array().is_some_and(|ops| !ops.is_empty()),
         "{profile}"
     );
+
+    // Its GPU times come back a few frames late. Awaited from the frame that
+    // ran: a still preview's UiNode is forgotten once its kept frames all
+    // reused its call.
+    let mut profile = serde_json::Value::Null;
+    editor.step_until("the profile has the node's time", |editor| {
+        profile = editor.run_command_json(ReadPreviewCosts);
+        profile["nodes"]
+            .as_array()
+            .is_some_and(|nodes| !nodes.is_empty())
+    });
+    assert!(
+        profile["nodes"]
+            .as_array()
+            .is_some_and(|nodes| nodes.len() == 1),
+        "{profile}"
+    );
 }
 
 /// A still preview's frames reuse its call: the profile says so, rather than
@@ -152,11 +154,13 @@ fn a_still_previews_profile_says_its_call_was_reused() {
 }
 
 /// The op profile window and the graph's badges draw from the same profile.
+/// Of a preview that runs every frame: a still one's badge goes once its
+/// kept frames all reused its call, which a slow settle can outlast.
 #[test]
 fn the_op_profile_window_and_the_performance_badges_draw() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
-    place(&mut editor, "generator.fs", egui::Pos2::ZERO);
+    place(&mut editor, "trail.fs", egui::Pos2::ZERO);
     editor
         .run_command(Set {
             id: PROFILER_OP_PROFILE.id.to_owned(),
