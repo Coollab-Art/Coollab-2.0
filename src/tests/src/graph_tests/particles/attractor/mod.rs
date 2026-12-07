@@ -10,18 +10,13 @@
 
 use crate::Result;
 use crate::graph_tests::add_shape_drawing;
-use crate::graph_tests::particles::rule_instance;
+use crate::graph_tests::particles::{feed_inputs, number, rule_instance, vector};
 use compiler::hir_graph::*;
-use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRuleInstance,
-    ParticleSources,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleSources,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
-use glam::DVec2;
-use runtime::{NodeId, UiNodePath};
-use slots::prelude::*;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     attractor()
@@ -89,40 +84,4 @@ fn attractor() -> Result<Box<dyn ErasedHirNode>> {
     };
     graph.set_output(sprites);
     Ok(Box::new(graph))
-}
-
-/// Each value input of each rule of `system` fed its value in `values`, by its rule and its
-/// slot, else its default.
-fn feed_inputs(
-    graph: &mut HirGraph,
-    system: &mut HirParticleSystem,
-    rules: &[ParticleRuleInstance],
-    values: &[(u64, &str, Value)],
-) -> Result<()> {
-    for rule in rules {
-        let inputs = rule.reflected.inputs();
-        for input in inputs.iter().filter(|input| !input.contract.compile_time) {
-            let slot = &input.contract.id;
-            let value = (values.iter())
-                .find(|(counter, id, _)| {
-                    UiNodePath::of_ui_node(NodeId::new(0, *counter)) == rule.id
-                        && *id == slot.as_str()
-                })
-                .map(|(_, _, value)| value.clone())
-                .or_else(|| input.fields(Dimension::Two).default.clone())
-                .expect("a rule's value input has a default");
-            system
-                .rule_input(&rule.id, slot)?
-                .connect(graph.add_node(HirConstantDyn::new(value)))?;
-        }
-    }
-    Ok(())
-}
-
-fn number(value: f64) -> Value {
-    Value::Number(NumberValue(value))
-}
-
-fn vector(x: f64, y: f64) -> Value {
-    Value::Vector2(Vector2Value(DVec2::new(x, y)))
 }
