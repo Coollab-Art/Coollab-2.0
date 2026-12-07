@@ -196,13 +196,13 @@ void main() {
     if(Restart){
         vec4 input_col = IMG_PIXEL(inputImage,coord);
         if(input_col.a!=0){
-            color =vec4(1.,IMG_PIXEL(inputImage,coord).x,1.,1.); 
+            color =vec4(1.,step(0.5,IMG_PIXEL(inputImage,coord).x),1.,1.); 
         }
         else{
             vec2 uv = isf_FragNormCoord;
             vec2 aspect = vec2(RENDERSIZE.x / RENDERSIZE.y, 1.0);
             uv = (uv - 0.5) * aspect + 0.5;
-            float circle = step(0.2,length(fract(uv*10.)-0.5));
+            float circle = step(0.3,length(fract(uv*7.)-0.3));
             color =vec4(1.,circle,1.,1.); 
         }
     }

@@ -4,6 +4,7 @@
     "CATEGORIES": [
         "Generator"
     ],
+    "ISFVSN": "2.0",
     "INPUTS": [
         { 
           "NAME": "inputImage",
@@ -14,15 +15,7 @@
 }*/
 
 
-varying vec2 left_coord;
-varying vec2 right_coord;
-varying vec2 above_coord;
-varying vec2 below_coord;
 
-varying vec2 lefta_coord;
-varying vec2 righta_coord;
-varying vec2 leftb_coord;
-varying vec2 rightb_coord;
 
 float lum(vec3 col){
 
@@ -30,16 +23,16 @@ float lum(vec3 col){
 }
 
 void main() {
-  vec2 coord = gl_FragCoord.xy;
-
-    float LU = lum(IMG_PIXEL(inputImage, lefta_coord).rgb);
-    float L = lum(IMG_PIXEL(inputImage, left_coord).rgb);
-    float R = lum(IMG_PIXEL(inputImage, right_coord).rgb);
-    float U = lum(IMG_PIXEL(inputImage, above_coord).rgb);
-    float D = lum(IMG_PIXEL(inputImage, below_coord).rgb);
-    float RU = lum(IMG_PIXEL(inputImage, righta_coord).rgb);
-    float LD = lum(IMG_PIXEL(inputImage, leftb_coord).rgb);
-    float RD = lum(IMG_PIXEL(inputImage, rightb_coord).rgb);
+    vec2 uv = isf_FragNormCoord;
+    vec2 texel = 1./RENDERSIZE.xy;
+    float LU = lum(IMG_NORM_PIXEL(inputImage, uv-vec2(-1.,1.)*texel).rgb);
+    float L = lum(IMG_NORM_PIXEL(inputImage, uv-vec2(-1.,0.)*texel).rgb);
+    float R = lum(IMG_NORM_PIXEL(inputImage, uv-vec2(1.,0.)*texel).rgb);
+    float U = lum(IMG_NORM_PIXEL(inputImage, uv-vec2(0.,1.)*texel).rgb);
+    float D = lum(IMG_NORM_PIXEL(inputImage, uv-vec2(0.,-1.)*texel).rgb);
+    float RU = lum(IMG_NORM_PIXEL(inputImage, uv-vec2(1.,1.)*texel).rgb);
+    float LD = lum(IMG_NORM_PIXEL(inputImage, uv-vec2(-1.,-1.)*texel).rgb);
+    float RD = lum(IMG_NORM_PIXEL(inputImage, uv-vec2(1.,-1.)*texel).rgb);
 
     
     float dx = -2.*L -LU -LD + 2.*R+RU+RD; 

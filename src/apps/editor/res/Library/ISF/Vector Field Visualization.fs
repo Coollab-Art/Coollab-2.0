@@ -8,7 +8,8 @@
     "INPUTS": [
         
         { 
-          "NAME": "flowImage",
+          "NAME": "inputImage",
+          "LABEL": "Vector Field",
           "TYPE": "image"
         },
         
@@ -57,23 +58,20 @@ void main() {
     vec2 nuv = fract(uv*res)-.5;
     uv = floor(uv*res)/res;
 
-
-    //sobel Filter
-
-    vec2 vec = IMG_NORM_PIXEL(flowImage, undo_aspect(uv)).xy;
-    vec=vec*2.-1.;
+    vec2 vec = IMG_NORM_PIXEL(inputImage, undo_aspect(uv)).xy;
+    vec=normalize(vec*2.-1.);
 
     vec2 p_tube = nuv-clamp(dot(nuv,vec),-0.2,0.2)*vec;
 
     float tube = length(p_tube)-.05;
-
+    
     float arrow = length(nuv +vec*0.2)-.1;
 
     arrow= min(arrow,tube);
 
-    vec4 col = IMG_NORM_PIXEL(flowImage, undo_aspect(uv));
+    vec4 col = IMG_NORM_PIXEL(inputImage, undo_aspect(uv));
 
-    col=mix(vec4(1.),vec4(0.),step(0.,arrow));
+    col=mix(vec4((vec.xy*0.5+0.5),0.,1.),vec4(0.),step(0.,arrow));
 
     gl_FragColor = vec4(col.rgb, 1.0);
     
