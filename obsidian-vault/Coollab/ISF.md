@@ -79,8 +79,3 @@
 - Pro: less compile work (1 module instead of N), fully spec-aligned, simpler [[Compiler]] code. Con: loses per-pass dead-branch elimination -> dynamic branching at runtime (likely negligible for these shaders).
 - Low priority - the current per-pass-define approach works and renders correctly. Only worth it if multi-pass compile time becomes a concern.
 - When users can add their own ISF shaders, announce it in the release notes (`CHANGELOG.md`): any shader from https://editor.isf.video/shaders can be imported, and editing a shader file updates its node live. Kept out of `2.0.0-alpha.1`'s notes since only the shipped nodes are loaded.
-
-
-## Function passes (11a2)
-
-- **A buffer read at a level its code picks (`textureLod`) is read premultiplied** (`TexelsFiltered::Premultiplied`, `foreign_reading`), so a colour kept where its alpha is 0 is lost there; an implicit-level read keeps it (`TexelsFiltered::AsStored`). See [[Compiler]] for why the two differ.
