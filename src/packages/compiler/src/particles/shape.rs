@@ -65,7 +65,10 @@ pub(super) fn add_shape_value(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     // TODO(Functions) an Enum wired into an input of code reaches it as the position of its option
     // among the producer's options, not the reader's: remap it by option id at the wire, and
-    // `label_only` values (a rust-native enum's) would need no position here.
+    // `label_only` values (a rust-native enum's) would need no position here, so this becomes the
+    // typed `HirConstant::new(shape)` `guidelines/ir-architecture.md` asks of a Rust-native enum
+    // ("the enum itself is the constant") instead of a `HirConstantDyn`, which is only for a type
+    // that varies.
     let options = ParticleShape::dropdown_options();
     let option =
         (options.get(shape.index() as usize)).internal_context("a particle shape has no option")?;

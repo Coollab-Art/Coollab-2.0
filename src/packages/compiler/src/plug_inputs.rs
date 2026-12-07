@@ -137,11 +137,11 @@ mod tests {
     use slots::prelude::*;
     use slots::{Encoding, Form, SlotId, SlotPath};
 
-    /// Each pin's own entry, as a UiNode's unwired input is keyed.
     fn at_its_default(pin: &str) -> Result<(ValueKey, Option<Value>)> {
         Ok((key_of(pin)?, None))
     }
 
+    /// Each pin's own entry, as a UiNode's unwired input is keyed.
     fn key_of(pin: &str) -> Result<ValueKey> {
         Ok(ValueKey::UnwiredNodeInput {
             scene: SceneId::from_raw(1),

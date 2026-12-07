@@ -22,8 +22,8 @@ pub struct InputSlot {
     /// What a function input, or a role input, places while nothing is wired into it: a library
     /// entry (`coollab::Disk`), the function it declares, else its type's. `None` for any other
     /// input of a single value, one of a ValueType no function stands in for (a role `Number`),
-    /// and one placing nothing (an ISF's image, transparent). Outside the contract for the reason `default` is: a project resolves an
-    /// entry against the copies it holds.
+    /// and one placing nothing (an ISF's image, transparent). Outside the contract for the reason
+    /// `default` is: a project resolves an entry against the copies it holds.
     pub default_function: Option<DefaultFunction>,
     /// The rows a Table input starts as where nothing is wired into it; `None` for any other
     /// input, and a Table input starting empty. Outside the contract for the reason `default` is.

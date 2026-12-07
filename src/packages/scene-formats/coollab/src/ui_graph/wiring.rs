@@ -40,7 +40,7 @@ pub(super) fn connect_and_plug(
 }
 
 /// Plugs the inputs of `node` left unwired, but the roles it reads: an image transparent, a value
-/// read from the value store - or for a default function no UiNode owns (a rule's, the implicit renderer's), its default.
+/// read from the value store - or for a default function no UiNode owns (a rule's), its default.
 pub(super) fn plug_unwired(
     graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
@@ -66,7 +66,8 @@ fn plug_unwired_values(
             declared,
         } => {
             // A value set on an input it has no pin of - a role input of a Brick passed as the
-            // function of it - would be dropped.
+            // function of it - would be dropped. A pin named as no slot is (a call's own
+            // `update_rate.rate`) is no input to set.
             let pins: BTreeSet<SlotId> = (node.input_pins().iter())
                 .filter_map(|pin| Some(path(SlotId::new(pin.name()).ok()?).slot))
                 .collect();
@@ -119,7 +120,7 @@ fn verify_all_read(
 
 /// Plugs each input of `node` taking a named Table (`KeyframeTable<T>`) left unwired, the input
 /// `path` gives for its pin's id, with a read of the table its UiNode holds of it, which its
-/// placement created - or for a default function no UiNode owns (a rule's, the implicit renderer's), the rows its scene
+/// placement created - or for a default function no UiNode owns (a rule's), the rows its scene
 /// declares, or the ones its holder sets: the inputs it read rows set on, declared or set.
 fn plug_unwired_tables(
     graph: &mut HirGraph,
@@ -438,16 +439,16 @@ pub(super) struct NodeWires<'a> {
 /// What an input or member of a value reads while nothing is wired into it.
 #[derive(Clone, Copy)]
 enum UnwiredValues<'a> {
-    /// The entry of the value store the authored scene `scene` keys by its UiNode `node`, which
-    /// the app edits - or for a Table, the table the UiNode holds of it -, starting at what
-    /// `declared` sets, by input ([`UiNode::values_set_by_owner`]).
+    /// What the app edits: the entry of the value store the authored scene `scene` keys by its
+    /// UiNode `node`, or for a Table, the table the UiNode holds of it. Starts at what `declared`
+    /// sets, by input ([`UiNode::values_set_by_owner`]).
     Stored {
         scene: SceneId,
         node: NodeId,
         declared: &'a BTreeMap<SlotId, serde_json::Value>,
     },
-    /// Its default, a constant: a default function no UiNode owns (a rule's, the implicit renderer's) - or what its holder
-    /// sets on it, by input (`slots::DefaultFunction::inputs`).
+    /// Its default, a constant, or what its holder sets on it, by input
+    /// (`slots::DefaultFunction::inputs`): a default function no UiNode owns (a rule's).
     Defaults {
         set_inputs: &'a BTreeMap<SlotId, serde_json::Value>,
     },

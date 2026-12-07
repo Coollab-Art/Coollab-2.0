@@ -31,11 +31,11 @@ pub enum Role {
     Channel(ChannelRole),
     /// What an output's function is to a simulation, which calls it where its step calls the role.
     Simulation(SimulationRole),
-    /// The shape of the particles a renderer draws, an Enum of a particle shape's options
-    /// (`disk`, `square`): an input playing it in a function a renderer draws its particles as,
-    /// placed there by default, reads the shape the Table it draws carries while nothing is wired
-    /// into it - the Particle Shape a Sprites draws by default, so its drawing follows the shape
-    /// its particles collide as.
+    /// An input playing it reads, while nothing is wired into it, the shape of the particles the
+    /// renderer drawing it draws: an Enum of a particle shape's options (`disk`, `square`),
+    /// carried by the Table it draws. It is for a function a renderer draws its particles as,
+    /// placed there by default - the Particle Shape a Sprites draws by default, so its drawing
+    /// follows the shape its particles collide as.
     ParticleShape,
 }
 

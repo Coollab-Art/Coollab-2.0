@@ -1,16 +1,13 @@
-//! What a HirNode, a scene or a function declares it takes and gives - its
-//! slots, gathered in an [`Interface`] whose contract half is its
-//! [`Signature`] - and the values that travel through them. An input holds
-//! its semantics (its contract, its default) apart from how a UI edits it
-//! (its [`EditingSpec`]), and whether a wire may feed it ([`Feeding`]). A
-//! HirNode's pins carry the same default and editing spec until they switch
-//! to slots. An interface may be generic, an input (a Bundle, or any
-//! colour) bound to the type wired into it when placed, an output the same as it or two Tables merged
-//! ([`BoundTypes`]: what a placement makes of it is one [`Placement`], which
-//! the compile and the editor share), and may call a scene as a function, fed to an input
-//! whose type is the signature it calls it with ([`FunctionSignature`]). Whether a slot plugs
-//! into another,
-//! and through which [`Conversion`], is [`plug`]'s to answer. See
+//! What a HirNode, a scene or a function declares it takes and gives - its slots, gathered in an
+//! [`Interface`] whose contract half is its [`Signature`] - and the values that travel through
+//! them. An input holds its semantics (its contract, its default) apart from how a UI edits it
+//! (its [`EditingSpec`]), and whether a wire may feed it ([`Feeding`]). A HirNode's pins carry the
+//! same default and editing spec until they switch to slots. An interface may be generic, an
+//! input (a Bundle, or any colour) bound to the type wired into it when placed, an output the
+//! same as it or two Tables merged ([`BoundTypes`]: what a placement makes of it is one
+//! [`Placement`], which the compile and the editor share), and may call a scene as a function,
+//! fed to an input whose type is the signature it calls it with ([`FunctionSignature`]). Whether
+//! a slot plugs into another, and through which [`Conversion`], is [`plug`]'s to answer. See
 //! `247-Slot Types.md` and `248-Scenes Declare Slots.md`.
 
 // So the `EnumValueBridge` derive's emitted `::slots::...` paths resolve inside

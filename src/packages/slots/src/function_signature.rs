@@ -144,7 +144,7 @@ fn fit_on_rows(
         .fix("pick a scene whose inputs each take one type"));
     }
     // TODO(Functions) a scene computing its outputs by code alone (a Brick, a graph of Bricks)
-    // has no op to call once per row: step 10 or 7b runs it per row.
+    // has no op to call once per row: lift this once a Brick can be called once per row.
     let is_code = |output: &OutputSlot| output.contract.carrier() == Some(Carrier::Code);
     if candidate.outputs.iter().any(is_code) {
         return Err(unsupported_error!(

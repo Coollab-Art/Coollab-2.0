@@ -1,6 +1,7 @@
 //! The hardness of a disk drawn as a particle scene's Sprites draw it by default, a Soft Shape of
-//! a Particle Shape (`soft_shape_sprite`), the root's input each variant gives: at 0 each disk fades from its centre to its edge, at 1 it
-//! is solid up to its edge, anti-aliased over about a pixel.
+//! a Particle Shape (`soft_shape_sprite`), the root's input each variant gives: at 0 each disk
+//! fades from its centre to its edge, at 1 it is solid up to its edge, anti-aliased over about a
+//! pixel.
 //! The disks range from a few pixels to a quarter of the image's height across, so both the
 //! smallest and the largest show the difference; the two overlapping ones add up their light.
 

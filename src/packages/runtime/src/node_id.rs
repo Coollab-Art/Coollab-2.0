@@ -27,7 +27,8 @@ impl NodeId {
 
     /// The id of what this UiNode makes for `key`, derived from both rather than minted, so two
     /// peers making it each make the same one (a UiNode it owns, `coollab_formats::ui_graph::Owner`).
-    /// Of its site, and a counter a minter would take 2^64 ids to reach.
+    /// It keeps its site; its counter is a stable hash of both, so a minted id is unlikely to
+    /// collide with it.
     pub fn derived(self, key: &str) -> Self {
         Self {
             site: self.site,
