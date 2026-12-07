@@ -68,7 +68,7 @@ impl Particles {
     pub fn overlap_at_most(&self, shape: ParticleShape, fraction: f64) -> Result<()> {
         let worst = self.worst_overlap(shape);
         verify!(
-            worst.map_or(true, |(overlap, _, _)| overlap <= fraction),
+            worst.is_none_or(|(overlap, _, _)| overlap <= fraction),
             "two particles overlap by {:.3} of the smaller one's size, expected at most {fraction}: {worst:?}",
             worst.map_or(0.0, |(overlap, _, _)| overlap)
         );
