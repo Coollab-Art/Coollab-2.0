@@ -64,7 +64,6 @@ fn options_file(user_directory: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
-
     mod declared {
         #[derive(strum::VariantNames, strum::EnumIter)]
         #[strum(serialize_all = "snake_case")]
@@ -88,7 +87,9 @@ mod tests {
     fn a_round_trip_keeps_only_the_options_that_are_on() {
         let directory = tempfile::tempdir().unwrap();
         let path = options_file(directory.path());
-        declared::ON.set_value(&DebugOptionValue::Switch(true)).unwrap();
+        declared::ON
+            .set_value(&DebugOptionValue::Switch(true))
+            .unwrap();
         (declared::CHOICE.set_value(&DebugOptionValue::Choice("b".to_owned()))).unwrap();
         persistence::write(&path, &encode(declared::ALL).unwrap()).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();

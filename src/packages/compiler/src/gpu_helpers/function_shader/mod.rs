@@ -17,20 +17,19 @@ use sample::{SampledTexels, premultiplied, sample_body_wgsl};
 use value_read::{RuntimeSpaces, converted, read_as};
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
-use super::texture_reading::{
-    ReadAdapters, SampledRegion, add_texture_reading_part,
-};
+use super::texture_reading::{ReadAdapters, SampledRegion, add_texture_reading_part};
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
+use crate::BakeSetting;
 use crate::FRAME_WGSL;
 use crate::bakes::add_dilation_expression;
 use crate::encodings::{ProducedEncodings, produced_encoding};
 use crate::hir_graph::GraphBuilder;
-use crate::ir::{
-    HirCapturedFunction, HirConstant, HirConversionFlags, HirMathExpression, HirReadImageSpan, HirRegionCorners,
-    HirSplitImageSize, HirValueFunction, IrGraph, IrNode, RowLayout, TextureReadingCode,
-    ValueFunctionTable, ValueFunctionType, output_spec,
-};
 use crate::ir::HirStored;
+use crate::ir::{
+    HirCapturedFunction, HirConstant, HirConversionFlags, HirMathExpression, HirReadImageSpan,
+    HirRegionCorners, HirSplitImageSize, HirValueFunction, IrGraph, IrNode, RowLayout,
+    TextureReadingCode, ValueFunctionTable, ValueFunctionType, output_spec,
+};
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
@@ -39,7 +38,6 @@ use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
     BindingNames, CodeEnvironment, ComposedShader, PartFunction, WgslComposer, WrittenNames,
 };
-use crate::BakeSetting;
 use bake_plan::{BakePlan, BakeReach, Reading};
 use glam::DVec2;
 use runtime::NodeId;
@@ -51,9 +49,9 @@ use runtime::operations::prelude::{DataType, DtyImageSize, DtyNumber, FlagsFilte
 use slots::pixels_per_scene_unit;
 use slots::prelude::NumberValue;
 use slots::{
-    AcceptedEncodings, Application, Bounds, CodeEncoding, Dilation, Encoding,
-    GridShape, RadianceToColor, ResolutionSource, SampleType, SlotId,
-    SlotType, StorageFormats, StorageRequirement, ValueType,
+    AcceptedEncodings, Application, Bounds, CodeEncoding, Dilation, Encoding, GridShape,
+    RadianceToColor, ResolutionSource, SampleType, SlotId, SlotType, StorageFormats,
+    StorageRequirement, ValueType,
 };
 use std::collections::HashMap;
 use std::fmt;
@@ -662,7 +660,8 @@ impl FunctionShader {
             leaves: Vec::new(),
             returned_by: None,
         };
-        let baked_root = calls.read_baked_where_decided(&Reading::Root, pin, read, "a function read baked")?;
+        let baked_root =
+            calls.read_baked_where_decided(&Reading::Root, pin, read, "a function read baked")?;
         let pin = baked_root.as_ref().unwrap_or(pin);
         let root = calls.call(pin, read, reading, None)?;
         let Calls {
@@ -1077,7 +1076,11 @@ fn wired_into<'g>(graph: &'g IrGraph, pin: &InputPin<TypedAtConstruction>) -> Re
 }
 
 /// [`wired_into`] a pin named `pin_name` reading `address`.
-fn wired_at<'g>(graph: &'g IrGraph, address: OutputPinAddress, pin_name: &str) -> Result<Wired<'g>> {
+fn wired_at<'g>(
+    graph: &'g IrGraph,
+    address: OutputPinAddress,
+    pin_name: &str,
+) -> Result<Wired<'g>> {
     let node = (graph.nodes.get(address.node.0))
         .with_internal_context(|| format!("the pin `{pin_name}` reads no IrNode"))?;
     match node {
@@ -1164,13 +1167,16 @@ pub(crate) enum ReaderPoints<'a> {
     Unknown,
 }
 
+/// What gives the single value input of an id a `dilate` expression names.
+pub(crate) type ValueOf<'a> = &'a dyn Fn(&str) -> Result<OutputPin<TypedAtConstruction>>;
+
 /// How far from a particle's position its rule calls the function wired into one of its inputs:
 /// what a bake of that function covers.
 pub(crate) struct FunctionDilation<'a> {
     /// As the rule declares it; `None` where it declares nothing, at the position only.
     pub(crate) bounds: Option<&'a Bounds>,
     /// What gives the rule's single value input of an id a `dilate` names.
-    pub(crate) value_of: &'a dyn Fn(&str) -> Result<OutputPin<TypedAtConstruction>>,
+    pub(crate) value_of: ValueOf<'a>,
 }
 
 impl<'a> BakeReader<'a> {
@@ -1470,11 +1476,22 @@ impl Calls<'_> {
             return Ok(None);
         };
         let (decided, candidate) = (*decided, candidate.clone());
-        self.graph.record_bake(producer.address, decided.reads, decided.cost, decided.decision)?;
+        self.graph.record_bake(
+            producer.address,
+            decided.reads,
+            decided.cost,
+            decided.decision,
+        )?;
         if !decided.decision.baked() {
             return Ok(None);
         }
-        let baked = self.read_baked(producer, read, candidate.resolution, &candidate.reach, label)?;
+        let baked = self.read_baked(
+            producer,
+            read,
+            candidate.resolution,
+            &candidate.reach,
+            label,
+        )?;
         Ok(Some(baked))
     }
 
@@ -1500,21 +1517,26 @@ impl Calls<'_> {
                 .with_internal_context(|| format!("a dilation reads `{name}`, never given"))
         };
         // How far it is read from its points, and what gives each value it names.
-        let dilation: Option<(&str, &dyn Fn(&str) -> Result<OutputPin<TypedAtConstruction>>)>;
+        let dilation: Option<(&str, ValueOf)>;
         let by_values;
         let stored_dilation = match reach {
             BakeReach::AtItsPoints => {
                 dilation = None;
                 Dilation::AtItsPoints
             }
-            BakeReach::By { expression, values: given } => {
+            BakeReach::By {
+                expression,
+                values: given,
+            } => {
                 by_values = move |name: &str| values(name, given);
                 dilation = Some((expression, &by_values));
                 Dilation::FromInput(SlotId::new(HirStored::DILATION)?)
             }
             BakeReach::AsItsReaderSays => {
                 let ReaderPoints::Particles(rule) = self.reader.points else {
-                    return Err(internal_error!("only a particle rule says how far it reads"));
+                    return Err(internal_error!(
+                        "only a particle rule says how far it reads"
+                    ));
                 };
                 match rule.bounds {
                     None | Some(Bounds::AtThePoint) => {

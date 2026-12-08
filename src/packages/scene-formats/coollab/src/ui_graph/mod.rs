@@ -86,8 +86,7 @@ use scene_format::{SceneId, Scenes};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{
     BoundTypes, Conversion, InheritedRole, Interface, LeafType, OutputSlot, ResolutionScale, Role,
-    SlotId, SlotPath,
-    SlotType,
+    SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -148,7 +147,9 @@ pub struct UiNode {
 }
 
 /// The user's trade of a UiNode's image for speed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub struct QualityTrade {
     /// What it places renders at the graph's render size times this (its `render_size` role),
     /// and a function it outputs is stored at that size, read by every reader at full size.
@@ -225,7 +226,14 @@ impl UiNode {
             values_set_by_owner,
             quality,
         } = self;
-        (instance_label, id, update_rate.map(|_| ()), split_inputs, quality).hash(compiled);
+        (
+            instance_label,
+            id,
+            update_rate.map(|_| ()),
+            split_inputs,
+            quality,
+        )
+            .hash(compiled);
         (enabled, filter, owner, values_set_by_owner).hash(compiled);
         for (slot, value) in compile_time_values {
             slot.hash(compiled);

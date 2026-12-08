@@ -6,9 +6,7 @@ use compiler::pin::{ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSp
 use compiler::{BoundSlots, Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize};
 use scene_format::{FileOnDisk, SceneFormat};
-use slots::{
-    AcceptedEncodings, BoundTypes, InheritedRole,
-};
+use slots::{AcceptedEncodings, BoundTypes, InheritedRole};
 use std::collections::BTreeMap;
 use utils::{Error, Result};
 

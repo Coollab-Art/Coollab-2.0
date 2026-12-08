@@ -54,7 +54,11 @@ impl HirStored {
         size: OutputPin<DtyImageSize>,
     ) -> Result<Self> {
         let resolution = ResolutionSource::FromInput(SlotId::new(RESOLUTION)?);
-        let mut stored = Self::new(image_type, accepts, StorageRequirement::new(formats, resolution))?;
+        let mut stored = Self::new(
+            image_type,
+            accepts,
+            StorageRequirement::new(formats, resolution),
+        )?;
         stored.connect_resolution(size)?;
         Ok(stored)
     }

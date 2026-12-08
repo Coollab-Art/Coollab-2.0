@@ -655,8 +655,9 @@ impl IrGraph {
         cost: f64,
         decision: BakeDecision,
     ) -> Result<()> {
-        let node = (self.nodes.get(function.node.0))
-            .with_internal_context(|| format!("recording the bake of IrNode {}, none", function.node.0))?;
+        let node = (self.nodes.get(function.node.0)).with_internal_context(|| {
+            format!("recording the bake of IrNode {}, none", function.node.0)
+        })?;
         let returned_by = match node {
             IrNode::CapturedFunction(captured) => captured.returned_by,
             _ => None,

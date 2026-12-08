@@ -324,9 +324,9 @@ fn placement_path(placements: &Placements, from: SceneId, to: SceneId) -> Option
 /// UiNodes, never in themselves.
 #[cfg(test)]
 mod tests {
-    use compiler::CompileDebugOptions;
     use crate::document::test_support::*;
     use crate::document::*;
+    use compiler::CompileDebugOptions;
     use coollab_formats::ui_graph::{UiNodeIndex, build_preview_graph};
     use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration};
     use egui::Pos2;

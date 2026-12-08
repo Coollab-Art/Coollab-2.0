@@ -113,7 +113,13 @@ pub(super) fn resolve_function(
     input: &str,
     dilation: &FunctionDilation,
 ) -> Result<FunctionShader> {
-    let shader = FunctionShader::of(graph, pin, read, filter, &BakeReader::particle_kernel(dilation))?;
+    let shader = FunctionShader::of(
+        graph,
+        pin,
+        read,
+        filter,
+        &BakeReader::particle_kernel(dilation),
+    )?;
     let uses = shader.fragment_stage_uses()?;
     if !uses.is_empty() {
         let input = format!("the particle rule's input `{input}`");

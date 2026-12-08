@@ -413,7 +413,10 @@ fn display_sink() -> AcceptedEncodings {
 /// The expand phase alone: `node` into a fresh `IrGraph`, its outputs wired to the graph's. Every
 /// callee a function crosses the call of is built already ([`build_callees`]).
 #[tracing::instrument(skip_all)]
-pub(crate) fn expand(node: Box<dyn ErasedHirNode>, options: CompileDebugOptions) -> Result<IrGraph> {
+pub(crate) fn expand(
+    node: Box<dyn ErasedHirNode>,
+    options: CompileDebugOptions,
+) -> Result<IrGraph> {
     let mut graph = IrGraph::new();
     graph.debug_options = options;
     let outputs = node.expand_into_dyn(&mut graph)?;

@@ -125,7 +125,12 @@ fn particle_fields(
 }
 
 /// The user's trade of the whole scene's image for speed.
-fn resolution_scale_row(ui: &mut Ui, id: SceneId, scale: ResolutionScale, commands: &mut CommandQueue) {
+fn resolution_scale_row(
+    ui: &mut Ui,
+    id: SceneId,
+    scale: ResolutionScale,
+    commands: &mut CommandQueue,
+) {
     let (edited, ended) = resolution_scale_slider(
         ui,
         scale,

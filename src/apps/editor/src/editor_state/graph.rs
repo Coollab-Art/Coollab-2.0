@@ -209,7 +209,11 @@ impl EditorState {
     /// running. The preview keeps the simulation it has until the new one
     /// lands, so it goes on showing the last good frame meanwhile.
     /// `debug_options` are those its compile key took.
-    pub(super) fn start_compile(&mut self, previewed: Previewed, debug_options: CompileDebugOptions) {
+    pub(super) fn start_compile(
+        &mut self,
+        previewed: Previewed,
+        debug_options: CompileDebugOptions,
+    ) {
         let particle_scene = self.shown_particle_scene();
         self.show_particle_hints(particle_scene);
         if let Some(scene) = particle_scene {

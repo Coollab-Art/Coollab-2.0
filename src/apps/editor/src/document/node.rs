@@ -10,10 +10,10 @@ use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
+pub use coollab_formats::ui_graph::QualityTrade;
 use coollab_formats::{
     AuthoredSceneKind, PinsFrom, RuleCall, inherited_input_name, role_defaults_arriving,
 };
-pub use coollab_formats::ui_graph::QualityTrade;
 pub use coollab_formats::{PlacedScene, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;

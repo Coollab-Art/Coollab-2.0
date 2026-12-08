@@ -26,9 +26,9 @@ use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    Arriving, BoundTypes, Dimension, Form, FunctionSignature, GridShape,
-    InheritedRole, InputKind, Interface, Passability, PassedAsFunction, Placement,
-    ResolutionScale, Role, SlotId, SlotPath, SlotType,
+    Arriving, BoundTypes, Dimension, Form, FunctionSignature, GridShape, InheritedRole, InputKind,
+    Interface, Passability, PassedAsFunction, Placement, ResolutionScale, Role, SlotId, SlotPath,
+    SlotType,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};

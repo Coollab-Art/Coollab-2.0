@@ -36,7 +36,12 @@ pub(super) fn quality_editor(
         });
 }
 
-fn resolution_scale_row(ui: &mut Ui, id: NodeId, scale: ResolutionScale, commands: &mut CommandQueue) {
+fn resolution_scale_row(
+    ui: &mut Ui,
+    id: NodeId,
+    scale: ResolutionScale,
+    commands: &mut CommandQueue,
+) {
     let (edited, ended) = resolution_scale_slider(
         ui,
         scale,

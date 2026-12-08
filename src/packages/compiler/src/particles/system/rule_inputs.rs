@@ -1,13 +1,12 @@
 use super::HirParticleSystem;
+use crate::gpu_helpers::FunctionDilation;
 use crate::gpu_helpers::LeafName;
 use crate::ir::*;
 use crate::particles::RuleInputKind;
 use crate::particles::generated::{called_type, declared_form};
 use crate::particles::kernels::rule_input_name;
-use crate::gpu_helpers::FunctionDilation;
 use crate::particles::rule_functions::{
-    FunctionRead, RuleFunction, RuleInputRead, leaf_slot, resolve_function,
-    rule_leaf_names,
+    FunctionRead, RuleFunction, RuleInputRead, leaf_slot, resolve_function, rule_leaf_names,
 };
 use crate::particles::step::{RuleArgument, RuleArgumentOwner};
 use crate::particles::system_sources::ParticleRuleInstance;

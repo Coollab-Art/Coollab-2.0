@@ -282,7 +282,11 @@ mod tests {
         let option = &declared::FIRST;
         option.set_value(&DebugOptionValue::Switch(true)).unwrap();
         assert_eq!(option.value(), DebugOptionValue::Switch(true));
-        assert!(option.verify(&DebugOptionValue::Choice("on".to_owned())).is_err());
+        assert!(
+            option
+                .verify(&DebugOptionValue::Choice("on".to_owned()))
+                .is_err()
+        );
         option.switch_off();
     }
 }

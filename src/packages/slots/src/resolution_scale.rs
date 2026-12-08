@@ -77,7 +77,9 @@ mod tests {
         assert!(ResolutionScale::new(2.).is_ok());
         assert!(serde_json::from_str::<ResolutionScale>("0").is_err());
         assert_eq!(
-            serde_json::from_str::<ResolutionScale>("0.5").unwrap().get(),
+            serde_json::from_str::<ResolutionScale>("0.5")
+                .unwrap()
+                .get(),
             0.5
         );
     }

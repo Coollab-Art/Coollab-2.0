@@ -1,11 +1,11 @@
 use super::*;
-use crate::{BakeSetting, CompileDebugOptions};
 use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirStored, HirValueFunction};
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::test_utils::{
     compile_root_blocking, compile_root_blocking_under, image_function, image_function_type,
 };
+use crate::{BakeSetting, CompileDebugOptions};
 use runtime::operations::Executable;
 use runtime::operations::prelude::Operation;
 use slots::prelude::NumberValue;

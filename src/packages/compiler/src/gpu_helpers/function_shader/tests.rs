@@ -1,11 +1,11 @@
 use super::*;
-use crate::{BakeDecision, CompileDebugOptions};
 use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
 use crate::test_utils::{
     compile_blocking_under, function_of_one, image_function, image_function_type,
 };
+use crate::{BakeDecision, CompileDebugOptions};
 use runtime::operations::prelude::Operation;
 use slots::prelude::NumberValue;
 use slots::{AlphaEncoding, Bounds, Form, InputKind, NamedTable, SlotId, ValueType};
@@ -564,7 +564,9 @@ fn a_heavy_function_read_once_is_composed() {
 #[test]
 fn a_function_set_to_never_is_composed() {
     let passes = render_passes_under(forced(BakeSetting::Never), |graph| {
-        let heavy = graph.add_node(image_function(HEAVY, COLOR)).into_output_pin();
+        let heavy = graph
+            .add_node(image_function(HEAVY, COLOR))
+            .into_output_pin();
         reader_of(graph, READ_NINE_TIMES, heavy)
     });
     assert_eq!(passes, 1);
@@ -662,7 +664,8 @@ fn a_kernel_reads_a_function_needing_the_fragment_stage_baked() {
         value_of: &|name| panic!("no dilation reads `{name}`"),
     };
     let reader = BakeReader::particle_kernel(&dilation);
-    let shader = FunctionShader::of(&mut graph, &pin, &read, ImageFilter::Hardware, &reader).unwrap();
+    let shader =
+        FunctionShader::of(&mut graph, &pin, &read, ImageFilter::Hardware, &reader).unwrap();
     assert!(shader.fragment_stage_uses().unwrap().is_empty());
     assert!(matches!(shader.calls[..], [Called::Sample { .. }]));
     let [recorded] = graph.bake_decisions.all() else {
@@ -792,10 +795,7 @@ fn a_decision_is_recorded_under_its_ui_node() {
         panic!("one decision of the UiNode: {:?}", graph.bake_decisions);
     };
     assert!(recorded.decision.baked());
-    assert!(matches!(
-        recorded.decision,
-        BakeDecision::Cheaper { .. }
-    ));
+    assert!(matches!(recorded.decision, BakeDecision::Cheaper { .. }));
     assert_eq!(recorded.reads, 9.);
     assert!(recorded.cost > 0.);
 }

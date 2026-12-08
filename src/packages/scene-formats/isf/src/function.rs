@@ -23,9 +23,7 @@ use shader_utils::{
     GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, ImageReadFunction, ast, gl_target_color,
     glsl_to_naga_module,
 };
-use slots::{
-    Encoding, Form, InheritedRole, InputKind, LeafType, SlotId, SlotType, Stored,
-};
+use slots::{Encoding, Form, InheritedRole, InputKind, LeafType, SlotId, SlotType, Stored};
 use std::collections::{BTreeMap, HashMap};
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result};

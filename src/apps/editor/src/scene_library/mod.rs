@@ -143,7 +143,6 @@ pub fn apply_library_file_changes(
 mod tests {
     use super::*;
     use crate::document::{Document, NewVersion, SceneId};
-    use compiler::{CompileDebugOptions, NotShownAsAnImage};
     use compiler::hir_graph::HirGraph;
     use compiler::ir::{HirConstantDyn, HirEmbeddedFile, HirParseCsv};
     use compiler::particles::ParticleShape;
@@ -153,6 +152,7 @@ mod tests {
         SystemSource, plan_particle_system,
     };
     use compiler::pin::PinType;
+    use compiler::{CompileDebugOptions, NotShownAsAnImage};
     use coollab_formats::ui_graph::{
         UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
     };
@@ -360,7 +360,14 @@ void main() { gl_FragColor = vec4(1.0); }
                     let built = place_owned_defaults(&mut ui_graph, &scenes, None)
                         .and_then(|_| build_preview_graph(&ui_graph, UiNodeIndex(0), &scenes));
                     let compiled = match built {
-                        Ok((graph, _)) => compiler::compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await,
+                        Ok((graph, _)) => {
+                            compiler::compile_root(
+                                Box::new(graph),
+                                CompileDebugOptions::current(),
+                                &task,
+                            )
+                            .await
+                        }
                         Err(error) => Err(error),
                     };
                     match compiled {
@@ -470,9 +477,13 @@ void main() { gl_FragColor = vec4(1.0); }
                 let mut failures = Vec::new();
                 for (name, system_rules) in systems {
                     let compiled = match system_alone(system_rules) {
-                        Ok(graph) => compiler::compile_unit(Box::new(graph), CompileDebugOptions::current(), &task)
-                            .await
-                            .map(|_| ()),
+                        Ok(graph) => compiler::compile_unit(
+                            Box::new(graph),
+                            CompileDebugOptions::current(),
+                            &task,
+                        )
+                        .await
+                        .map(|_| ()),
                         Err(error) => Err(error),
                     };
                     if let Err(error) = compiled {

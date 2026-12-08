@@ -8,12 +8,12 @@
 //! (`Executable::keep_alive`) - which is how a holder keeping its callees by weak reference
 //! ([`WeakCallees`]) compiles each once for as long as it is in use.
 
-use crate::{BakeDecisions, CompileDebugOptions};
 use crate::compile::{
     BodySignature, compile_body, compile_expanded, compile_unit, verify_signature,
 };
 use crate::hir_graph::ErasedHirNode;
 use crate::ir::{IrGraph, ReturnedFunction};
+use crate::{BakeDecisions, CompileDebugOptions};
 use derivative::Derivative;
 use runtime::operations::Executable;
 use slots::{InheritedRole, Role};
@@ -258,21 +258,24 @@ impl Callee {
         name: impl Into<String>,
         expand: impl FnOnce() -> Result<(IrGraph, Vec<ReturnedFunction>)>,
     ) -> Result<Callee> {
-        self.0.specializations.get_or_make_under(options, identity, || {
-            let key = (self.0.key.as_ref()).map(|key| format!("{key}/specialized/{identity:x}"));
-            let (graph, returned) = expand()?;
-            Ok(Self::of_unit(
-                name.into(),
-                key,
-                options,
-                Unit::Specialized {
-                    graph: Mutex::new(Some(graph)),
-                    returned,
-                },
-                None,
-                Some(self.clone()),
-            ))
-        })
+        self.0
+            .specializations
+            .get_or_make_under(options, identity, || {
+                let key =
+                    (self.0.key.as_ref()).map(|key| format!("{key}/specialized/{identity:x}"));
+                let (graph, returned) = expand()?;
+                Ok(Self::of_unit(
+                    name.into(),
+                    key,
+                    options,
+                    Unit::Specialized {
+                        graph: Mutex::new(Some(graph)),
+                        returned,
+                    },
+                    None,
+                    Some(self.clone()),
+                ))
+            })
     }
 
     fn of_unit(
@@ -612,7 +615,14 @@ mod tests {
     fn new_callee(options: CompileDebugOptions) -> std::result::Result<Callee, Infallible> {
         let build = Unit::to_build(|_| Box::pin(async { Err(internal_error!("never built")) }));
         let key = Some("a scene".to_owned());
-        Ok(Callee::of_unit("a scene".to_owned(), key, options, build, None, None))
+        Ok(Callee::of_unit(
+            "a scene".to_owned(),
+            key,
+            options,
+            build,
+            None,
+            None,
+        ))
     }
 
     /// A placed scene's compile reads `bakes.force`: switching it makes the scene a new callee,

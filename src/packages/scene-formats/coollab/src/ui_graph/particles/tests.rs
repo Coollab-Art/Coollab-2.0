@@ -6,12 +6,12 @@ use crate::ui_graph::{ImplicitRenderer, UiGraph, UiNodeIndex, place_owned_defaul
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{BrickText, BuiltInScene, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind};
 use crate::{built_in_scenes, shipped_modules};
-use compiler::{CompileDebugOptions, SharedModuleResolver};
 use compiler::hir_graph::HirGraph;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
     ColumnOverride, Conflict, Dimension, HirParticleSystem, drive_toggle_id,
 };
+use compiler::{CompileDebugOptions, SharedModuleResolver};
 use runtime::operations::prelude::{DataFunction, Operation};
 use runtime::{NodeId, UiNodePath, ValueKey};
 use scene_format::{FileOnDisk, Scene, SceneHashes, SceneId, Scenes};

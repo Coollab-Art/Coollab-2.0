@@ -8,8 +8,7 @@ use super::{
     wired_into,
 };
 use crate::ir::{
-    HirMathExpression, HirValueFunction, IrGraph, ValueFunctionInput,
-    ValueFunctionType,
+    HirMathExpression, HirValueFunction, IrGraph, ValueFunctionInput, ValueFunctionType,
 };
 use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinAddress, TypedAtConstruction};
 use crate::shader_interface::INSTRUCTION_COST;
@@ -103,8 +102,8 @@ impl BakePlan {
         let needs_reading_baked = !reader.has_fragment_stage;
         // A row covers the arguments from 0 to 1 only: a function of a number its reader cannot
         // run is refused rather than clamped.
-        let baked_for_its_stage = needs_reading_baked
-            && GridShape::of_function(&read.form) == Some(GridShape::Texture2D);
+        let baked_for_its_stage =
+            needs_reading_baked && GridShape::of_function(&read.form) == Some(GridShape::Texture2D);
         if (reader.reads > 1. || baked_for_its_stage)
             && let Some(setting) = bake_setting_of(graph, root, read)?
         {
@@ -188,7 +187,11 @@ impl BakePlan {
     }
 
     /// How `reading` reads the function wired into it, where it may read it baked.
-    pub(super) fn of_reading(&self, reading: &Reading, producer: OutputPinAddress) -> Option<(&Decided, &BakeCandidate)> {
+    pub(super) fn of_reading(
+        &self,
+        reading: &Reading,
+        producer: OutputPinAddress,
+    ) -> Option<(&Decided, &BakeCandidate)> {
         Some((self.decided.get(&producer)?, self.candidates.get(reading)?))
     }
 
@@ -205,7 +208,8 @@ impl BakePlan {
         let Some(readings) = readings.get(&producer) else {
             return;
         };
-        let candidates = || (readings.iter()).filter_map(|(reading, _)| self.candidates.get(reading));
+        let candidates =
+            || (readings.iter()).filter_map(|(reading, _)| self.candidates.get(reading));
         let Some(setting) = candidates().map(|candidate| candidate.setting).next() else {
             return;
         };
@@ -246,15 +250,18 @@ impl BakePlan {
         Ok(match wired_into_address(graph, producer)? {
             Wired::Value(_) => (INSTRUCTION_COST, false),
             Wired::Sample(_) => (baked_read_cost(filter), false),
-            Wired::Code(_) => *costs.get(&producer).with_internal_context(|| {
-                "code is costed before the code reading it".to_owned()
-            })?,
+            Wired::Code(_) => *costs
+                .get(&producer)
+                .with_internal_context(|| "code is costed before the code reading it".to_owned())?,
             Wired::Captured(captured) => {
                 let calls = &captured.code().calls;
                 let root = (calls.len().checked_sub(1))
                     .with_internal_context(|| "a captured function of no code".to_owned())?;
                 let cost = code_cost(calls, root, filter, &mut vec![None; calls.len()])?;
-                (cost, where_asked && captured_needs_the_fragment_stage(calls)?)
+                (
+                    cost,
+                    where_asked && captured_needs_the_fragment_stage(calls)?,
+                )
             }
         })
     }
