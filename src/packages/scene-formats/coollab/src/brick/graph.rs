@@ -370,18 +370,19 @@ fn vector_field_declaration(output: &RuleOutput) -> Option<(DeclaredType, Declar
 
 /// The inputs `declared` as a graph reads them, following the dimension
 /// (`declared_input_slots`): each read by its code's calls, a function input's and a
-/// role input's default function the one it declares, else its type's.
+/// role input's default function the one it declares, else its type's - none for a role input
+/// declaring a value, which keeps it.
 pub(super) fn graph_inputs(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
     let slots = declared_input_slots(declared, Carrier::Code).context("in the json5 block")?;
-    (slots.into_iter())
-        .map(|mut slot| {
+    (slots.into_iter().zip(declared))
+        .map(|(mut slot, declared)| {
             if slot.default_function.is_none()
                 && let Some(leaf) = slot.contract.leaf_in(Dimension::Two)
             {
-                let entry = if slot.contract.input_kind() == InputKind::Role {
-                    role_default_function(&leaf.slot_type)?
-                } else {
-                    type_default_function(&leaf.slot_type)?
+                let entry = match slot.contract.input_kind() {
+                    InputKind::Role if declared.written_default.is_some() => None,
+                    InputKind::Role => role_default_function(&leaf.slot_type)?,
+                    InputKind::Ordinary => type_default_function(&leaf.slot_type)?,
                 };
                 slot.default_function = entry.map(DefaultFunction::of_entry);
             }

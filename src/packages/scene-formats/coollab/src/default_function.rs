@@ -21,9 +21,10 @@ const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 2] = [
     (ValueType::Position2D, ValueType::Color, "Checkerboard"),
 ];
 
-/// What an unwired role input of a single value places, by its ValueType: the function lifted
-/// into it (a shape outlined), or read by the domain rule (an image's point turned), an entry of
-/// the package `coollab`. A ValueType missing from it, a `Number`, keeps its value's widget.
+/// What an unwired role input of a single value declaring no default places, by its ValueType:
+/// the function lifted into it (a shape outlined), or read by the domain rule (an image's point
+/// turned), an entry of the package `coollab`. A ValueType missing from it, a `Number`, keeps its
+/// value's widget, as does a role input declaring a value (Mix Colors' two colours).
 // TODO(Functions) the designed test card in place of the Checkerboard, once the shipped library
 // has it.
 const ROLE_DEFAULT_FUNCTIONS: [(ValueType, &str); 3] = [

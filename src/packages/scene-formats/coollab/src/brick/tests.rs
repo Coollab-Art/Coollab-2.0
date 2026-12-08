@@ -332,7 +332,8 @@ fn a_function_input_declaring_no_default_takes_its_types() {
 }
 
 /// An unwired role input of a single value places its type's function - an image for a
-/// colour - or the one its `default` names; a number keeps its value.
+/// colour - or the one its `default` names; a number keeps its value, and so does a colour
+/// declaring one.
 #[test]
 fn a_role_input_places_a_function_by_its_type() {
     let brick = read(INVERT).unwrap();
@@ -340,6 +341,13 @@ fn a_role_input_places_a_function_by_its_type() {
         default_of(&brick.inputs[0]).as_deref(),
         Some("coollab::Checkerboard")
     );
+    let valued = INVERT.replace(
+        r#"role: "modifier.input""#,
+        r#"role: "modifier.input", default: {r: 1, g: 0, b: 0, a: 1}"#,
+    );
+    let valued = read(&valued).unwrap();
+    assert_eq!(valued.inputs[0].default_function, None);
+    assert!(valued.inputs[0].fields(Dimension::Two).default.is_some());
     let named = INVERT.replace(
         r#"role: "modifier.input""#,
         r#"role: "modifier.input", default: "user::Gradient""#,

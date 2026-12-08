@@ -567,16 +567,22 @@ impl DeclaredInput {
     }
 
     /// What it starts at in `dimension`, its `default` told by its type: a function input's, and
-    /// a role input's written as a string or an object `{function, inputs}`, names an entry - the
-    /// second setting some of its unwired inputs. A user error for a function input's naming none.
+    /// a role input's written as an entry with its package (`"coollab::Disk"`) or an object
+    /// `{function, inputs}`, names an entry - the second setting some of its unwired inputs. A
+    /// role input's other strings and objects are values: an Enum's option, a colour's channels.
+    /// A user error for a function input's naming none.
     pub fn default(&self, dimension: Dimension) -> Result<DeclaredDefault<'_>> {
         let Some(written) = &self.written_default else {
             return Ok(DeclaredDefault::None);
         };
         let written = written.get(dimension);
         let is_function = matches!(self.declared_type, DeclaredType::Function(_));
-        let names_a_function =
-            is_function || (self.plays_a_part() && (written.is_string() || written.is_object()));
+        let written_as_a_function = match written {
+            serde_json::Value::String(reference) => reference.contains("::"),
+            serde_json::Value::Object(object) => object.contains_key("function"),
+            _ => false,
+        };
+        let names_a_function = is_function || (self.plays_a_part() && written_as_a_function);
         if !names_a_function {
             return Ok(DeclaredDefault::Value(written));
         }
@@ -1316,15 +1322,17 @@ mod tests {
         );
     }
 
-    /// A function input's default names the entry it places, a role input's too when it is a
-    /// string; a value input's is its value.
+    /// A function input's default names the entry it places, a role input's too when it is
+    /// written as one; a value input's is its value, and so is a role input's colour, an object
+    /// of its channels.
     #[test]
     fn a_default_names_an_entry_by_its_input_s_type() {
         let declared = read(
             r#"[
                 {"id": "shape", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}, "default": "coollab::Disk"},
                 {"id": "tint", "type": "Color", "space": "srgb", "role": "modifier.input", "default": "user::Gradient"},
-                {"id": "x", "type": "Number", "role": "transition.progress", "default": 0.25}
+                {"id": "x", "type": "Number", "role": "transition.progress", "default": 0.25},
+                {"id": "from", "type": "Color", "space": "srgb", "alpha": "Straight", "role": "transition.from", "default": {"r": 1, "g": 0, "b": 0, "a": 1}}
             ]"#,
         );
         let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
@@ -1336,6 +1344,8 @@ mod tests {
             slots[2].fields(Dimension::Two).default,
             Some(Value::Number(NumberValue(0.25)))
         );
+        assert_eq!(named(&slots[3]), None);
+        assert!(slots[3].fields(Dimension::Two).default.is_some());
         let unnamed = read(
             r#"[{"id": "shape", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}, "default": 1}]"#,
         );
