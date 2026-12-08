@@ -5,7 +5,7 @@ use crate::hir_graph::HirGraph;
 use crate::image::{flat_color_image, flat_color_initial};
 use crate::ir::UpdateRate;
 use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
-use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
+use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking, radiance_f16};
 use runtime::operations::CallRate;
 use runtime::operations::wgpu;
 use runtime::{EntryDeclaration, SceneId, ValueKey};
@@ -476,7 +476,7 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     };
     let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.add_scene(Box::new(scene_of(Stored::working_radiance(
+    switcher.add_scene(Box::new(scene_of(radiance_f16(
         AlphaEncoding::Premultiplied,
     ))));
     switcher.add_scene(Box::new(scene_of(Stored::SRGB_U8_STRAIGHT)));

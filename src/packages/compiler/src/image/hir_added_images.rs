@@ -3,7 +3,7 @@ use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyColorImage};
-use slots::{AcceptedEncodings, AlphaEncoding, Stored};
+use slots::{AcceptedEncodings, AlphaEncoding, Encoding, Format, Stored};
 use utils::Result;
 
 /// The light of `a` and `b` added, pixel by pixel, at `a`'s size (`b` clamped at its edge), in
@@ -32,7 +32,10 @@ impl HirAddedImages {
 
 /// What light added up is held in: linear, in 16-bit floats, past 1 where it adds up, its alpha
 /// premultiplied - the coverage of what was drawn, transparent where nothing was.
-pub const ADDED_LIGHT: Stored = Stored::working_color(AlphaEncoding::Premultiplied);
+pub const ADDED_LIGHT: Stored = Stored::admitted(
+    Encoding::linear_color(AlphaEncoding::Premultiplied),
+    Format::F16,
+);
 
 const ADDED_FRAGMENT: &str = r"
 @group(0) @binding(0) var a: texture_2d<f32>;

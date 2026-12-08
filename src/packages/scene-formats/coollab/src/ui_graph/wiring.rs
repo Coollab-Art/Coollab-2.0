@@ -1,6 +1,5 @@
 use super::place::SceneLowering;
 use super::{UiNode, UiNodeIndex, interface_of};
-use crate::ui_node_kind::image_working_storage;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
 use compiler::ir::{HirBundle, HirBundleMember, ValueFunctionType};
@@ -18,7 +17,7 @@ use slots::{
     AcceptedEncodings, Bundle, Carrier, Conversion, ConvertedInto, Encoding, InputSlotContract,
     Interface, LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd,
     PlugTo, ProducedEncoding, ResolutionSource, SlotId, SlotPath, SlotType, StorageRequirement,
-    Stored, plug, refusal_error,
+    Stored, code_encoding_of_set_value, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use table::named_table_read;
@@ -255,13 +254,16 @@ impl SceneLowering<'_> {
 }
 
 /// Whether the root shows the function `passed` would be passed as: plotted, or as a ramp. One of
-/// a value no working encoding holds (a text) is shown neither way.
+/// a value no code holds (a text) is shown neither way.
 pub(super) fn is_shown_by_the_root(passed: &PassedAsFunction) -> bool {
     let Passability::Passable(function) = &passed.passability else {
         return false;
     };
     (function.as_leaf())
-        .and_then(|leaf| ValueFunctionType::in_working_encoding(leaf).ok())
+        .and_then(|leaf| {
+            let encoding = code_encoding_of_set_value(*leaf.value_type()).ok()?;
+            ValueFunctionType::of_code(leaf, encoding).ok()
+        })
         .is_some_and(|function| compiler::is_shown_as_a_plot_or_ramp(&function))
 }
 
@@ -495,21 +497,25 @@ fn plugged_types(wire: &Wire, target: &Target) -> Option<PluggedTypes> {
         .then_some(PluggedTypes { from, into })
 }
 
-/// How an image converted into `target`, of `leaf`, is stored: in the encoding `target` converts
-/// an image known only at runtime to (`AcceptedEncodings::best_target`), in a format it
-/// requires (`Stored::conversion_target`), or else as images are worked on, so the encoding pass
-/// has nothing left to convert.
+/// How an image converted into `target`, of `leaf`, is stored: in the encoding `target` - else
+/// its contract - converts an image known only at runtime to (`AcceptedEncodings::best_target`),
+/// in a format it requires (`Stored::conversion_target`), so the encoding pass has nothing left
+/// to convert. An internal error for a target accepting no image of `leaf`.
 fn image_target_storage(leaf: &LeafType, target: &Target) -> Result<Stored> {
-    let best = (target.accepts.as_ref())
+    let contract_leaf = (target.contract).and_then(InputSlotContract::leaf);
+    let accepts = (target.accepts.as_ref()).or(contract_leaf.map(|leaf| &leaf.encodings));
+    let encoding = accepts
         .and_then(|accepts| accepts.listed(leaf.value_type()))
-        .and_then(|listed| AcceptedEncodings::best_target(&listed, None));
-    let formats = (target.contract)
-        .and_then(InputSlotContract::leaf)
-        .and_then(|leaf| StorageRequirement::formats_of(leaf.storage.as_ref()));
-    match best {
-        Some(encoding) => Stored::conversion_target(encoding, None, formats),
-        None => image_working_storage(leaf),
-    }
+        .and_then(|listed| AcceptedEncodings::best_target(&listed, None))
+        .with_internal_context(|| {
+            format!(
+                "an image of {:?} converted into an input accepting none",
+                leaf.value_type()
+            )
+        })?;
+    let formats =
+        contract_leaf.and_then(|leaf| StorageRequirement::formats_of(leaf.storage.as_ref()));
+    Stored::conversion_target(encoding, None, formats)
 }
 
 /// The Bundle at `path`, composed from its members: each from the wire into

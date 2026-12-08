@@ -9,7 +9,7 @@ use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
 use slots::EditingSpec;
 use slots::prelude::{ColorValue, NumberValue, Value};
-use slots::{AcceptedEncodings, ClockRole, ColorAccepts, InheritedRole, LeafType};
+use slots::{AcceptedEncodings, AlphaEncoding, ClockRole, ColorAccepts, InheritedRole};
 use utils::{OptionExt, Result};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
@@ -180,13 +180,14 @@ impl HirSwitcher {
 }
 
 /// A `Color` image read back from a scene or a transition: a `Color` as it
-/// is, `Radiance` shown as a `Color` reader shows it, into the working
-/// encoding.
+/// is, `Radiance` shown as a `Color` reader shows it, its alpha premultiplied
+/// where a conversion writes one.
 fn shown_as_a_color() -> BodyOutput {
-    let alpha = LeafType::COLOR_IMAGE.working_alpha();
     BodyOutput {
         data_type: DataType::COLOR_IMAGE,
-        accepts: Some(AcceptedEncodings::Color(ColorAccepts::every_color(alpha))),
+        accepts: Some(AcceptedEncodings::Color(ColorAccepts::every_color(
+            AlphaEncoding::Premultiplied,
+        ))),
     }
 }
 

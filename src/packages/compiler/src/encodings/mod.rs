@@ -342,7 +342,7 @@ mod tests {
     use crate::ir::{HirBundle, HirBundleMember};
     use crate::ir::{HirCall, HirConstant, HirParameterDyn, HirResizeImage, HirUninitializedImage};
     use crate::pin::IntoOutputPin;
-    use crate::test_utils::codegen_blocking;
+    use crate::test_utils::{codegen_blocking, radiance_f16};
     use runtime::NodeId;
     use runtime::UiNodePath;
     use runtime::operations::prelude::Operand;
@@ -666,7 +666,7 @@ mod tests {
     /// a `Color`, even overshooting, never is.
     #[test]
     fn radiance_into_a_color_reader_is_shown_as_the_reader_declares() {
-        let radiance = Stored::working_radiance(AlphaEncoding::Straight);
+        let radiance = radiance_f16(AlphaEncoding::Straight);
         let floats = srgb_straight(Format::F16, AcceptedRange::Overshoot);
         let (graph, warnings) = converted_reading(radiance, floats.clone());
         assert!(warnings.is_empty());
@@ -680,7 +680,8 @@ mod tests {
         });
         let (graph, _) = converted_reading(radiance, (clamping, storage));
         assert_eq!(radiance_shown(&graph), Some(RadianceToColor::Clamp));
-        let overshoot = Stored::working_color(AlphaEncoding::Straight);
+        let overshoot =
+            Stored::new(Encoding::linear_color(AlphaEncoding::Straight), Format::F16).unwrap();
         let (graph, _) = converted_reading(overshoot, floats);
         assert_eq!(radiance_shown(&graph), None);
     }
@@ -715,7 +716,7 @@ mod tests {
     /// then leaves alone: the reader's own way is not applied after it.
     #[test]
     fn a_wire_s_choice_overrides_the_reader_s() {
-        let radiance = Stored::working_radiance(AlphaEncoding::Straight);
+        let radiance = radiance_f16(AlphaEncoding::Straight);
         let accepts = srgb_straight(Format::UNORM8, AcceptedRange::InRange(ClampReason::Storage));
         let (graph, _) = converted_reading_of(
             |graph| {

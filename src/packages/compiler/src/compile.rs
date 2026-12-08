@@ -463,7 +463,7 @@ mod tests {
     use crate::image::flat_color_image;
     use crate::ir::{HirBundle, HirConstant, HirFlatColorImage, HirUninitializedImage};
     use crate::pin::{NodeIndex, OutputPinAddress};
-    use crate::test_utils::{compile_blocking, function_of_one, reads_role};
+    use crate::test_utils::{compile_blocking, function_of_one, radiance_f16, reads_role};
     use runtime::operations::prelude::{DtyColor, DtyColorImage, DtyNumber, Operation};
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{Bundle, Encoding, InheritedRole, Member, Role, SlotId, Stored};
@@ -602,7 +602,7 @@ mod tests {
                 })
                 .expect("the root is fitted")
         };
-        let radiance = Stored::working_radiance(AlphaEncoding::Straight);
+        let radiance = radiance_f16(AlphaEncoding::Straight);
         assert_eq!(shown_as(radiance), Some(RadianceToColor::Tonemap));
         assert_eq!(shown_as(Stored::SRGB_U8_STRAIGHT), None);
     }
@@ -713,8 +713,7 @@ mod tests {
     fn a_radiance_output_is_read_as_a_color_only_through_accepts() {
         let mut generator = HirGraph::new();
         let size = generator.render_size();
-        let mut image =
-            HirUninitializedImage::new(Stored::working_radiance(AlphaEncoding::Premultiplied));
+        let mut image = HirUninitializedImage::new(radiance_f16(AlphaEncoding::Premultiplied));
         image.size.connect(size);
         let image = generator.add_node(image);
         generator.set_output(image);

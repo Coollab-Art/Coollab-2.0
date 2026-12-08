@@ -53,13 +53,19 @@ const NORMAL_ENCODING: Encoding = Encoding::Direction3D {
 };
 /// The lit image the composite writes, and the renderer outputs:
 /// `Radiance`, which the root, or any reader of a `Color`, shows tonemapped.
-const COMPOSITE: Stored = Stored::working_radiance(AlphaEncoding::Straight);
+const COMPOSITE: Stored = Stored::admitted(
+    Encoding::relative_radiance(AlphaEncoding::Straight),
+    Format::F16,
+);
 /// What the SSAO passes compute: how much ambient light reaches a pixel, in 8
 /// bits.
 const AMBIENT_OCCLUSION: Stored = Stored::admitted(Encoding::Percentage, Format::UNORM8);
 /// What the image-based lighting precomputes from the environment: `Radiance`,
 /// with no alpha.
-const IBL: Stored = Stored::working_radiance(AlphaEncoding::Opaque);
+const IBL: Stored = Stored::admitted(
+    Encoding::relative_radiance(AlphaEncoding::Opaque),
+    Format::F16,
+);
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// What the pre-`HirSampler` `TextureSampling::Trilinear` used for model

@@ -10,7 +10,7 @@ use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
 use slots::{
     BoundTypes, DeclaredInput, Form, SimulationRole, SlotId, SlotType, ValueType,
-    unwired_parameter_encoding,
+    code_encoding_of_set_value,
 };
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
@@ -954,7 +954,7 @@ fn a_brick_with_generics_and_a_table_input_reads() {
             &shipped_modules(),
             &[(
                 t(),
-                unwired_parameter_encoding(ValueType::Position2D).unwrap(),
+                code_encoding_of_set_value(ValueType::Position2D).unwrap(),
             )]
             .into(),
         )
@@ -1032,7 +1032,7 @@ fn the_shipped_keyframes_gradient_and_mix_read() {
             .unwrap()
             .brick_bound(
                 &shipped_modules(),
-                &[(t(), unwired_parameter_encoding(value_type).unwrap())].into(),
+                &[(t(), code_encoding_of_set_value(value_type).unwrap())].into(),
             )
             .unwrap();
         verify_functions(&bound, |_| true)

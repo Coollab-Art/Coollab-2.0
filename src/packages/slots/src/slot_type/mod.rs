@@ -6,7 +6,7 @@ pub use form::*;
 pub use paths::*;
 pub use value_type::*;
 
-use crate::{AlphaEncoding, ElementRole, Encoding, FunctionSignature, NamedTable, Role, SlotId};
+use crate::{ElementRole, Encoding, FunctionSignature, NamedTable, Role, SlotId};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::ops::Range;
@@ -560,16 +560,6 @@ impl LeafType {
             leaf.with_alpha()
         } else {
             leaf
-        }
-    }
-
-    /// The alpha an image of this type is worked on with
-    /// (`Encoding::working_color`): premultiplied, or none for a type without.
-    pub fn working_alpha(&self) -> AlphaEncoding {
-        if self.wrappers.with_alpha {
-            AlphaEncoding::Premultiplied
-        } else {
-            AlphaEncoding::Opaque
         }
     }
 

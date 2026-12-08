@@ -12,7 +12,7 @@ use crate::uniform_field::wgsl_type_of;
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
-use slots::{Dimension, Encoding, Form, InputSlot, LeafType, SlotType, ValueType};
+use slots::{Dimension, Encoding, Form, InputSlot, SlotType, ValueType};
 use std::sync::LazyLock;
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
@@ -155,7 +155,7 @@ pub(crate) fn declared_form(input: &InputSlot) -> Result<Form> {
 }
 
 /// The encoding `input`'s code reads it in: for a ValueType with an encoding choice, the one it
-/// declares (`read_encoding`), else the one a shader works on its ValueType in.
+/// declares (`read_encoding`), else its ValueType's own.
 fn called_encoding(input: &InputSlot) -> Result<Encoding> {
     let id = &input.contract.id;
     let leaf = (input.contract.leaf())
@@ -164,7 +164,8 @@ fn called_encoding(input: &InputSlot) -> Result<Encoding> {
     if value_type.has_encoding_choice() {
         return read_encoding(input);
     }
-    Ok(ValueFunctionType::in_working_encoding(&LeafType::single(value_type))?.encoding)
+    Encoding::of_shader_value(value_type)
+        .with_internal_context(|| format!("the input `{id}`, of a {value_type:?} no shader holds"))
 }
 
 /// A function input's function as reflection compiles it, and as a kernel calling no stage that

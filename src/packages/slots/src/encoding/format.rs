@@ -86,20 +86,16 @@ impl Format {
     pub const UNORM16: Format = Format::plain(Scalar::Uint, Bits::Sixteen, Normalisation::Unorm);
     pub const SNORM16: Format = Format::plain(Scalar::Int, Bits::Sixteen, Normalisation::Snorm);
 
-    /// The format images of `Color` and `Radiance` are worked on in.
-    pub const WORKING_IMAGE: Format = Format::F16;
-
     /// The formats an image is stored in, which runtime's `texture_format_of` gives a texture
     /// format of, narrowest first.
     pub const IMAGE_FORMATS: [Format; 4] =
         [Format::UNORM8, Format::UNORM16, Format::F16, Format::F32];
 
-    /// [`Self::IMAGE_FORMATS`], the working image format first: what stored data no reader
-    /// asks a format of is put in, best first.
+    /// [`Self::IMAGE_FORMATS`], 16-bit floats first, which hold a colour past 1 and below 0: what
+    /// stored data no reader asks a format of is put in, best first.
     pub fn image_formats_best_first() -> impl Iterator<Item = Format> {
-        std::iter::once(Format::WORKING_IMAGE).chain(
-            (Format::IMAGE_FORMATS.into_iter()).filter(|format| *format != Format::WORKING_IMAGE),
-        )
+        std::iter::once(Format::F16)
+            .chain((Format::IMAGE_FORMATS.into_iter()).filter(|format| *format != Format::F16))
     }
 
     /// Components of `bits` each, in RGBA order, unpacked.

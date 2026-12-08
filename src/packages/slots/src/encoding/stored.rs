@@ -92,30 +92,12 @@ impl Stored {
         Stored { encoding, format }
     }
 
-    /// The description images of `Color` are worked on in: linear, overshooting, in 16-bit
-    /// floats.
-    pub const fn working_color(alpha: AlphaEncoding) -> Stored {
-        Stored {
-            encoding: Encoding::linear_color(alpha),
-            format: Format::WORKING_IMAGE,
-        }
-    }
-
     /// A linear colour as a shader computes it, in 32-bit floats: what a buffer of colours a
     /// kernel writes holds.
     pub const fn shader_color(alpha: AlphaEncoding) -> Stored {
         Stored {
             encoding: Encoding::linear_color(alpha),
             format: Format::F32,
-        }
-    }
-
-    /// The description images of `Radiance` are worked on in: relative to the reference white,
-    /// in 16-bit floats.
-    pub const fn working_radiance(alpha: AlphaEncoding) -> Stored {
-        Stored {
-            encoding: Encoding::relative_radiance(alpha),
-            format: Format::WORKING_IMAGE,
         }
     }
 
@@ -131,14 +113,13 @@ impl Stored {
     }
 
     /// What a function computing `encoding` is baked into, for a reader storing it in `formats`
-    /// (`None`: any): a colour or a radiance in the format images of them are worked on
-    /// (`Format::WORKING_IMAGE`); anything else
-    /// as a shader computes it (`of_shader_encoding`: a number, a signed distance in 32-bit
-    /// floats) - else the first format `formats` allows admitting it. Never a format of another
-    /// meaning: a signed distance is no colour.
+    /// (`None`: any): a colour or a radiance in 16-bit floats, which hold one past 1 and below 0;
+    /// anything else as a shader computes it (`of_shader_encoding`: a number, a signed distance
+    /// in 32-bit floats) - else the first format `formats` allows admitting it. Never a format
+    /// of another meaning: a signed distance is no colour.
     pub fn baked(encoding: Encoding, formats: Option<&StorageFormats>) -> Result<Stored> {
         let own = if encoding.value_type().is_color() {
-            Stored::new(encoding, Format::WORKING_IMAGE)?
+            Stored::new(encoding, Format::F16)?
         } else {
             Stored::of_shader_encoding(encoding)?
         };
@@ -195,8 +176,8 @@ impl Stored {
     /// What a conversion into `encoding` writes, data `arriving` (`None`: known only at runtime)
     /// read by an input storing it in `formats`: in the arriving format where `formats` allows it
     /// and `encoding` admits it, else in the first format `formats` allows admitting it, else
-    /// as `converted_to` writes it, else - nothing known of what arrives - in the working image
-    /// format or the first image format admitting it. An internal error where no format of
+    /// as `converted_to` writes it, else - nothing known of what arrives - in 16-bit floats
+    /// or the first image format admitting it. An internal error where no format of
     /// `formats` admits `encoding`.
     pub fn conversion_target(
         encoding: Encoding,
@@ -431,7 +412,11 @@ mod tests {
         assert!(
             Stored::join([
                 Stored::SRGB_U8_STRAIGHT,
-                Stored::working_radiance(AlphaEncoding::Straight)
+                Stored::new(
+                    Encoding::relative_radiance(AlphaEncoding::Straight),
+                    Format::F16
+                )
+                .unwrap()
             ])
             .is_err()
         );
@@ -467,7 +452,7 @@ mod tests {
     }
 
     /// A conversion's target keeps the arriving format where the reader allows it, else takes
-    /// the first format it requires admitting the encoding; nothing known, the working format.
+    /// the first format it requires admitting the encoding; nothing known, 16-bit floats.
     #[test]
     fn a_conversion_target_prefers_the_arriving_format() {
         let linear = Encoding::linear_color(AlphaEncoding::Premultiplied);
@@ -483,12 +468,12 @@ mod tests {
             target(Some(&Stored::SRGB_U8_STRAIGHT), Some(&floats)),
             Format::F16
         );
-        assert_eq!(target(None, None), Format::WORKING_IMAGE);
+        assert_eq!(target(None, None), Format::F16);
         let bytes = StorageFormats::One(Format::UNORM8);
         assert!(Stored::conversion_target(linear, None, Some(&bytes)).is_err());
     }
 
-    /// A colour and a radiance are baked into the working image format, a number and a signed
+    /// A colour and a radiance are baked into 16-bit floats, a number and a signed
     /// distance into 32-bit floats - never a colour's format; a sampled integer binding takes no
     /// signed distance.
     #[test]
@@ -498,10 +483,7 @@ mod tests {
             Encoding::linear_color(AlphaEncoding::Premultiplied),
             Encoding::relative_radiance(AlphaEncoding::Premultiplied),
         ] {
-            assert_eq!(
-                Stored::baked(colour, None).unwrap().format(),
-                Format::WORKING_IMAGE
-            );
+            assert_eq!(Stored::baked(colour, None).unwrap().format(), Format::F16);
         }
         for encoding in [Encoding::Number, Encoding::SignedDistance] {
             assert_eq!(Stored::baked(encoding, None).unwrap().format(), Format::F32);

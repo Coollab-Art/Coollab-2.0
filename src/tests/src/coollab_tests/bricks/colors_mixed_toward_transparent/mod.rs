@@ -1,7 +1,7 @@
-//! The shipped Mix of two colours, opaque orange and transparent from two Value UiNodes, halfway,
-//! wired into the `color` of the shipped Checkerboard, into an image Output. Premultiplied, toward
-//! transparent the colour fades without darkening: orange squares half transparent, of the opaque
-//! orange's very colour.
+//! The shipped Mix Colors of two colours, opaque orange and transparent from two Value UiNodes,
+//! halfway, wired into the `color` of the shipped Checkerboard, into an image Output. Premultiplied,
+//! toward transparent the colour fades without darkening: orange squares half transparent, of the
+//! opaque orange's very colour.
 
 use crate::Result;
 use crate::coollab_tests::Project;
@@ -85,7 +85,7 @@ fn input_of(node: NodeId, input: &str) -> Result<ValueKey> {
 fn scenes() -> Result<Scenes> {
     let modules = shipped_modules();
     let mut scenes = Scenes::new();
-    for (id, name) in [(MIX, "Mix"), (CHECKERBOARD, "Checkerboard")] {
+    for (id, name) in [(MIX, "Mix Colors"), (CHECKERBOARD, "Checkerboard")] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../apps/editor/res/Library/Bricks")
             .join(format!("{name}.clbbrick"));

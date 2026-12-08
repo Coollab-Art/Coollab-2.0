@@ -268,7 +268,7 @@ impl Interface {
                 .find(|encoding| encoding.value_type() == value_type);
             let encoding = match wired {
                 Some(encoding) => code_encoding_nearest(&encoding),
-                None => unwired_parameter_encoding(value_type),
+                None => code_encoding_of_set_value(value_type),
             };
             let encoding =
                 encoding.with_context(|| format!("the encoding `{name}` is bound to"))?;
@@ -314,10 +314,11 @@ impl Interface {
     }
 }
 
-/// The encoding a generic parameter bound to `value_type` is bound to where no wire into its slots
-/// gives one: the one a value set on a slot is stored in, as near as code reads it
-/// (`code_encoding_nearest`).
-pub fn unwired_parameter_encoding(value_type: ValueType) -> Result<Encoding> {
+/// The encoding code holds a value of `value_type` in where nothing wired says another: the one
+/// a value set on a slot is stored in, as near as code reads it (`code_encoding_nearest`) - what
+/// a generic parameter no wire into its slots binds is bound to. An error for a ValueType no
+/// value set holds or code holds no way (a text).
+pub fn code_encoding_of_set_value(value_type: ValueType) -> Result<Encoding> {
     let stored = Encoding::of_cpu_value(value_type)
         .with_internal_context(|| format!("no value set holds a {value_type:?}"))?;
     code_encoding_nearest(&stored)

@@ -267,3 +267,8 @@ pub(crate) fn run_on_the_gpu(
         .take(result_count)
         .collect()
 }
+
+/// A radiance image in 16-bit floats, relative to the reference white.
+pub(crate) fn radiance_f16(alpha: AlphaEncoding) -> slots::Stored {
+    slots::Stored::admitted(Encoding::relative_radiance(alpha), slots::Format::F16)
+}

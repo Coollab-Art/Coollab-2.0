@@ -14,10 +14,10 @@ use scene_format::{InterfaceState, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    AcceptedEncodings, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec,
-    Encoding, Form, Format, Generic, Held, InheritedRole, InputSlot, InputSlotContract, Interface,
-    LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, RadianceParts, Role, SlotId,
-    SlotPath, SlotType, Stored, ValueType,
+    AcceptedEncodings, AlphaEncoding, ArchetypePart, BundleContract, ClockRole, ColorAccepts,
+    EditingSpec, Encoding, Form, Generic, Held, InheritedRole, InputSlot, InputSlotContract,
+    Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, RadianceParts, Role,
+    SlotId, SlotPath, SlotType, ValueType,
 };
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, LazyLock};
@@ -843,7 +843,7 @@ fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot
     let leaf = leaf_type(slot_type)?;
     let contract = if is_image_of_any_colour(leaf) {
         let any_colour = Generic::any_colour_of(&id)?;
-        InputSlotContract::new(id, leaf.clone(), any_colour_accepts(leaf)).generic_over(any_colour)
+        InputSlotContract::new(id, leaf.clone(), image_accepts(leaf)?).generic_over(any_colour)
     } else {
         InputSlotContract::new(id, leaf.clone(), accepts(leaf)?)
     };
@@ -856,17 +856,34 @@ fn is_image_of_any_colour(leaf: &LeafType) -> bool {
     leaf.is_image() && *leaf.value_type() == ValueType::Radiance
 }
 
-/// What a graph's image input of any colour, of type `leaf`, accepts: every
-/// encoding of the ValueType it is bound to, so an image enters the graph as it
-/// arrives, converted only to remove an alpha its type has not. The first of
-/// each list is what a conversion targets: the working encoding
-/// (`image_working_storage`).
-fn any_colour_accepts(leaf: &LeafType) -> AcceptedEncodings {
-    let mut accepts = ColorAccepts::every_color(leaf.working_alpha());
-    accepts.radiance = accepts.color.as_ref().map(|color| RadianceParts {
-        alphas: color.alphas.clone(),
-    });
-    AcceptedEncodings::Color(accepts)
+/// What a graph's image input or Output of type `leaf` accepts: every encoding of its ValueType -
+/// or, of any colour, of the colour ValueType it is bound to - so an image enters or leaves the
+/// graph as it arrives, converted only to remove an alpha its type has not, or into another
+/// ValueType. The first of each list is what such a conversion targets: a colour its alpha
+/// premultiplied, in linear light. An unsupported error for an image of another ValueType than a
+/// colour, a number, a percentage or an opacity.
+pub(crate) fn image_accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
+    let value_type = *leaf.value_type();
+    if value_type.is_color() {
+        let alpha = match leaf.wrappers().with_alpha {
+            true => AlphaEncoding::Premultiplied,
+            false => AlphaEncoding::Opaque,
+        };
+        let mut accepts = ColorAccepts::every_color(alpha);
+        if value_type == ValueType::Radiance {
+            accepts.radiance = accepts.color.as_ref().map(|color| RadianceParts {
+                alphas: color.alphas.clone(),
+            });
+        }
+        return Ok(AcceptedEncodings::Color(accepts));
+    }
+    let encoding = match value_type {
+        ValueType::Percentage => Encoding::Percentage,
+        ValueType::Opacity => Encoding::Opacity,
+        ValueType::Number => Encoding::Number,
+        value_type => return Err(unsupported_error!("an image of {value_type:?}")),
+    };
+    Ok(AcceptedEncodings::only(encoding))
 }
 
 /// An output `id` of type `slot_type`, labelled `label`: an output of a
@@ -1033,12 +1050,14 @@ fn leaf_type(slot_type: &SlotType) -> Result<&LeafType> {
     })
 }
 
-/// What a graph's input of type `leaf` accepts: a value in the 64-bit
-/// form the CPU holds values in, an image in a float encoding in linear
-/// light (`image_working_storage`). What arrives in another is converted
-/// at the call.
+/// What a graph's input of type `leaf` accepts: a value in the 64-bit form the CPU holds values
+/// in, an image as it arrives ([`image_accepts`]). What arrives in another is converted at the
+/// call.
 fn accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
-    Ok(AcceptedEncodings::only(encoding(leaf)?))
+    if leaf.is_image() {
+        return image_accepts(leaf);
+    }
+    Ok(AcceptedEncodings::only(value_encoding(leaf)?))
 }
 
 /// What a graph's output of type `leaf` produces: a value as [`accepts`]
@@ -1048,32 +1067,17 @@ fn produces(leaf: &LeafType) -> Result<ProducedEncoding> {
     Ok(if leaf.is_image() {
         ProducedEncoding::AtRuntime
     } else {
-        ProducedEncoding::Fixed(Held::Value(encoding(leaf)?))
+        ProducedEncoding::Fixed(Held::Value(value_encoding(leaf)?))
     })
 }
 
-fn encoding(leaf: &LeafType) -> Result<Encoding> {
+/// The encoding a graph's input or output of a single value of `leaf` holds it in.
+fn value_encoding(leaf: &LeafType) -> Result<Encoding> {
     match leaf.form() {
         Form::Value => Ok(leaf.value_storage()?.encoding()),
-        form if form.is_image() => Ok(image_working_storage(leaf)?.encoding()),
         Form::Function { .. } | Form::List => Err(unsupported_error!(
             "an input or output of a graph of type {}",
             SlotType::Leaf(leaf.clone())
-        )),
-    }
-}
-
-/// How an image of `leaf` is stored where its reader lists nothing, which a
-/// conversion writes: in a float format, a colour in linear light.
-pub(crate) fn image_working_storage(leaf: &LeafType) -> Result<Stored> {
-    match leaf.value_type() {
-        ValueType::Color => Ok(Stored::working_color(leaf.working_alpha())),
-        ValueType::Radiance => Ok(Stored::working_radiance(leaf.working_alpha())),
-        ValueType::Percentage => Stored::new(Encoding::Percentage, Format::WORKING_IMAGE),
-        ValueType::Opacity => Stored::new(Encoding::Opacity, Format::WORKING_IMAGE),
-        ValueType::Number => Stored::new(Encoding::Number, Format::WORKING_IMAGE),
-        value_type => Err(unsupported_error!(
-            "an image of {value_type:?} in a float format"
         )),
     }
 }
