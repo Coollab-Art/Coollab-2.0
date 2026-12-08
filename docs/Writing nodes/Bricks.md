@@ -187,7 +187,9 @@ When both fit, the function is lifted. Either way, the Brick's code is unchanged
 
 ### A Brick passed as a function
 
-A Brick computing a single value, its role inputs nothing is wired into, is also the function of them: Sine, a `Number` of its `x`, is the curve `x -> sin(x)` to whatever reads a function of a `Number`. Its output is wired as usual; the wire then reads "function", and its `x` pin says "<- argument". Wiring a value into its `x` makes it a single value again, and wiring it as a function is then refused, with the fix "unplug `x`": a button on the refused wire in the Inspector, and an item of the menu opening where such a wire is dropped.
+A Brick computing a single value is also a function of its inputs, to whatever reads a function: Sine, a `Number` of its `x`, is the curve `x -> sin(x)` to an input reading a function of a `Number`. Its output is wired as usual; the wire then reads "function", and the inputs taking the reader's arguments say "<- argument". Which inputs take them is the reader's to say, never the Brick's roles: for each of the reader's parameters, the input playing its role, else the input of its name, else the Brick's main input (the one playing a `modifier.input` or another archetype input part), else the first input left taking its type. So Mix Colors wired into a reader of `(t: Percentage) -> Color` is the gradient from `a` to `b`, its `t` the argument. An input is taken as it is, as a subtype or lifted, never converted: a reader of `(t: Number) -> Color` does not reach Mix Colors' `t`, a `Percentage`. Every other input keeps its value or its wire. Wiring a value into an argument makes the Brick a single value again, and wiring it as a function is then refused, with the fix "unplug `t`": a button on the refused wire in the Inspector, and an item of the menu opening where such a wire is dropped. A pick or a default in that input never blocks it.
+
+A graph scene is passed the same way, when its Input is read as code all the way to its Output (a Sine, then a Smoothstep): the Input is the argument. One read as data on its way (a particle system, a bake) cannot be, the refusal naming the node in the way; a graph takes one argument for now.
 
 ## Simulation roles
 
@@ -273,7 +275,7 @@ A Brick's output can be wired into more than what its type says, and is converte
 
 Everything stays a function until something requires an image: a chain of Bricks is one shader, rendered once.
 
-A Brick computing a single value (a colour, a number) still plugs into a function input, as a value that is the same everywhere, and is shown filling the image when previewed. It does not plug into the input of a node that is no Brick (an ISF's colour, the scene's colour output) yet: no shader computes it there.
+A Brick computing a single value (a colour, a number) still plugs into a function input, as a value that is the same everywhere, and is shown filling the image when previewed - a number as a grey. To see a Brick computing a number as its curve, wire it into a Plot (a colour into a Color Ramp). It does not plug into the input of a node that is no Brick (an ISF's colour, the scene's colour output) yet: no shader computes it there.
 
 ## Default functions
 

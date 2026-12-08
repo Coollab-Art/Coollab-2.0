@@ -47,7 +47,8 @@ pub enum ArgumentUse {
     Argument,
     /// An argument where no other input of its scene takes one: its scene's code merges the
     /// functions of two arguments into one - a graph scene, whose UiNodes lift the identity of
-    /// each and merge their parameters by ValueType ([`crate::merged_form`]).
+    /// each and merge their parameters by ValueType ([`crate::merged_form`],
+    /// `337-Arguments Chosen by the Reader.md`).
     // TODO(Functions) a graph passed as a function of several arguments, each read apart.
     SoleArgument,
     Refused(NotAnArgument),
@@ -134,7 +135,7 @@ impl Signature {
     /// input - one playing an archetype's input part, a Sine's `x` - taking its type; else its
     /// first positional input left taking it. Each step claims inputs for every parameter before
     /// the next: a name is never lost to an earlier parameter's type. An input takes a type as it
-    /// is, a subtype or lifted, never converted.
+    /// is, a subtype or lifted, never converted. See `337-Arguments Chosen by the Reader.md`.
     pub fn arguments_in<'a>(
         &self,
         candidate: &'a Interface,

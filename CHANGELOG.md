@@ -29,6 +29,10 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ⚡ An ISF filter or a Brick reading an expensive function at many points (a blur of a heavy shape) computes it once into an image and reads that, when it is estimated cheaper and loses no detail.
 - ✨ A node's Resolution, in the Inspector: what it computes renders at a fraction of the scene's resolution - 50% computes four times fewer pixels - and the nodes reading it read it upscaled. Trade a heavy node's sharpness for speed, or go above 100% to supersample.
 - ✨ A scene's Resolution, in the Inspector with nothing selected: the whole scene renders at a fraction of its resolution, shown upscaled, each node's own Resolution multiplying it.
+- ✨ A scene wired into a node reading a function takes as arguments the inputs that node names: Mix Colors wired where a function of `t` is read becomes the gradient from its two colours, its `t` the argument. Its other inputs keep their values and wires.
+- ✨ A graph scene can be wired where a function is read, its Input the argument, when what it computes from it is computed at each point (a Sine eased by a Smoothstep).
+- 🟦 New Plot and Color Ramp nodes, to see a curve or a gradient: wire a Sine, a Keyframes or a Color Gradient into them.
+- 💥 A node's preview shows its value, never its curve: a Sine alone shows a grey. Wire it into a Plot to see its curve.
 - ✨ A node's Bake switch, under Advanced in the Inspector: whether the nodes reading it read it from an image computed once per pixel, or compute it at each read. Auto decides by an estimate of the cost, and says why beside the switch; Always and Never override it where the estimate is wrong.
 
 ## 2.0.0-alpha.1
