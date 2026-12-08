@@ -3,12 +3,14 @@ use serde::{Deserialize, Serialize};
 use utils::{Result, user_error};
 
 mod axes;
+mod code;
 mod color;
 mod format;
 mod narrowing;
 mod stored;
 
 pub use axes::*;
+pub use code::*;
 pub use color::*;
 pub use format::*;
 pub use narrowing::*;

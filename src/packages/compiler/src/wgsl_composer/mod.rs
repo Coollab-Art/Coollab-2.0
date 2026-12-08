@@ -125,7 +125,20 @@ impl WgslComposer {
         let mut bound: Vec<(String, Item)> = (bound_items.iter())
             .map(|(name, PartItem(item))| (name.clone(), *item))
             .collect();
-        bound.extend(self.resolve_imports(&imports, modules, bindings, &mut Vec::new())?);
+        let mix_space = (bindings.computes_in_space_of.as_ref())
+            .map(|input| {
+                (bound_by_name.get(input).copied()).with_internal_context(|| {
+                    format!("the input `{input}` naming the space it computes in is bound to nothing")
+                })
+            })
+            .transpose()?;
+        bound.extend(self.resolve_imports(
+            &imports,
+            modules,
+            bindings,
+            mix_space,
+            &mut Vec::new(),
+        )?);
         let key = PartKey {
             wgsl: part_wgsl.to_owned(),
             bindings: bindings.clone(),

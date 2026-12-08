@@ -110,7 +110,7 @@ fn the_captures_of_a_function_wired_into_a_callee_reach_it() {
             vec![(
                 SlotId::new("amount").unwrap(),
                 ValueFunctionType {
-                    encoding: Encoding::Number,
+                    encoding: Encoding::Number.into(),
                     form: slots::Form::Value,
                 },
                 slots::InputKind::Ordinary,
@@ -162,7 +162,7 @@ fn reading_an_amount(
         vec![(
             SlotId::new("amount").unwrap(),
             ValueFunctionType {
-                encoding: Encoding::Number,
+                encoding: Encoding::Number.into(),
                 form: slots::Form::Value,
             },
             slots::InputKind::Ordinary,

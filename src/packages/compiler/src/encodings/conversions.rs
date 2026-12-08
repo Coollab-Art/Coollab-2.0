@@ -326,9 +326,9 @@ pub(super) fn leaf_conversion(
         InputAdaptation::Bake(target) => Err(internal_error!(
             "the input `{name}` reads a colour value stored as {target:?}: a single value has no format"
         )),
-        InputAdaptation::AtRuntime => Err(unsupported_error!(
-            "a colour value whose encoding is another input's"
-        )),
+        // Accepted in the space another input names, known only at runtime: its code converts
+        // what arrives (`slots::CodeEncoding::ColorSpaceAtRuntime`).
+        InputAdaptation::AtRuntime => Ok(None),
     }
 }
 
@@ -406,6 +406,9 @@ pub(crate) fn image_conversion(
                     .internal_context("baking an image into the format its reader requires")?;
                 (baked, None)
             }
+            // Accepted in the space another input names, known only at runtime: its code samples
+            // the image and converts it (`slots::CodeEncoding::ColorSpaceAtRuntime`).
+            InputAdaptation::AtRuntime if accepts.listed(&value_type).is_none() => return Ok(None),
             InputAdaptation::AtRuntime => runtime_target(accepts, formats, value_type, name)?,
         }
     };
@@ -469,11 +472,9 @@ fn runtime_target(
     value_type: ValueType,
     name: &str,
 ) -> Result<(Stored, Option<AcceptedAsItIs>)> {
-    let Some(accepted) = accepts.listed(&value_type) else {
-        return Err(unsupported_error!(
-            "an input whose encoding is another input's"
-        ));
-    };
+    let accepted = accepts.listed(&value_type).with_internal_context(|| {
+        format!("the input `{name}` accepts its encoding at runtime, but lists none")
+    })?;
     let best = AcceptedEncodings::best_target(&accepted, None).with_internal_context(|| {
         format!("the input `{name}` accepts no {value_type:?} encoding")
     })?;

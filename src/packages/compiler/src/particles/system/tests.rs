@@ -1194,7 +1194,10 @@ fn function(
     let function = HirValueFunction::new(
         wgsl,
         "main",
-        ValueFunctionType { encoding, form },
+        ValueFunctionType {
+            encoding: encoding.into(),
+            form,
+        },
         vec![],
         crate::CodeEnvironment::none(),
     )

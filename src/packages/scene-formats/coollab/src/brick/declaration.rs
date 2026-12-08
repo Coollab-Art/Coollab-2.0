@@ -280,7 +280,7 @@ impl DeclaredOutput {
         binding_of: impl Fn(&GenericName) -> Result<Encoding>,
     ) -> Result<Self> {
         let (declared_type, encoding) = (self.declared_type)
-            .bound(self.encoding, binding_of)
+            .bound(self.encoding.clone(), binding_of)
             .with_context(|| format!("in the output `{}`", self.id))?;
         Ok(Self {
             declared_type,
@@ -290,12 +290,13 @@ impl DeclaredOutput {
     }
 
     /// What its function computes in `dimension`: the 32-bit encoding its code returns it in, as
-    /// declared (`DeclaredEncoding::shader_encoding`).
+    /// declared, a colour's space known only at runtime where an input names it
+    /// (`DeclaredEncoding::code_encoding`).
     pub(super) fn computed_type(&self, dimension: Dimension) -> Result<ValueFunctionType> {
-        let encoding = (self.declared_type).encoding(self.encoding, dimension)?;
+        let encoding = (self.declared_type).encoding(self.encoding.clone(), dimension)?;
         let leaf = (self.declared_type).leaf_type(&encoding, dimension)?;
         Ok(ValueFunctionType {
-            encoding: encoding.shader_encoding(&leaf)?,
+            encoding: encoding.code_encoding(&leaf)?,
             form: leaf.form().clone(),
         })
     }

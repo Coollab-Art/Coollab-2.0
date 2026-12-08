@@ -8,7 +8,7 @@ use crate::FRAME_WGSL;
 use crate::gpu_helpers::{conversions_wgsl, footprint_wgsl};
 use crate::ir::ValueFunctionType;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
-use crate::uniform_field::wgsl_type_of;
+use crate::uniform_field::wgsl_type_of_code;
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
@@ -141,7 +141,7 @@ impl RuleInputKind {
 /// value as.
 pub(crate) fn called_type(input: &InputSlot, form: Form) -> Result<ValueFunctionType> {
     Ok(ValueFunctionType {
-        encoding: called_encoding(input)?,
+        encoding: called_encoding(input)?.into(),
         form,
     })
 }
@@ -172,7 +172,7 @@ fn called_encoding(input: &InputSlot) -> Result<Encoding> {
 /// reads it declares it: never called.
 fn unbound_function_wgsl(input: &InputSlot) -> Result<String> {
     let function = called_type(input, declared_form(input)?)?;
-    let zero = format!("{}()", wgsl_type_of(&function.encoding)?);
+    let zero = format!("{}()", wgsl_type_of_code(&function.encoding)?);
     function.wgsl_function_returning(input.contract.id.as_str(), &zero)
 }
 

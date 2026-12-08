@@ -184,7 +184,7 @@ impl<'a> OutputReader<'a> {
                     StageParameter::Field {
                         field,
                         of: whose,
-                        encoding: parameter.encoding,
+                        encoding: parameter.encoding.clone(),
                     }
                 }
             };

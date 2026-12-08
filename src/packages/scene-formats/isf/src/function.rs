@@ -273,7 +273,7 @@ impl PassFunction {
         let mut computed = foreign_read_type();
         let returned = match stored {
             Some(stored) if !stored.format().is_float() => {
-                computed.encoding = stored.encoding();
+                computed.encoding = stored.encoding().into();
                 format!("clamp({shaded}, vec4f(0.0), vec4f(1.0))")
             }
             Some(_) | None => shaded,
@@ -288,7 +288,7 @@ impl PassFunction {
         let inputs = (captures.iter())
             .map(|(id, encoding)| {
                 let read = ValueFunctionType {
-                    encoding: *encoding,
+                    encoding: (*encoding).into(),
                     form: Form::Value,
                 };
                 (id.clone(), read, InputKind::Ordinary)

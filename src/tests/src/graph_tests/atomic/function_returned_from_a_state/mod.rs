@@ -117,7 +117,7 @@ fn stateful_scene() -> Result<(HirGraph, Interface)> {
 /// A function of a position computing a colour, as a shader works on one.
 fn colours() -> ValueFunctionType {
     ValueFunctionType {
-        encoding: Encoding::linear_color(AlphaEncoding::Premultiplied),
+        encoding: Encoding::linear_color(AlphaEncoding::Premultiplied).into(),
         form: Form::IMAGE,
     }
 }

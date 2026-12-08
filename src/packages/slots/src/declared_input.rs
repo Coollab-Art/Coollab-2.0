@@ -2,13 +2,17 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, ColorSpaceId,
+    AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, CodeEncoding,
+    ColorAccepts,
+    ColorSpaceId,
     Condition, CoordinateFrame, DeclaredType, Dimension, DirectionRemap, Domain, EditingSpec,
     Encoding, Form, GenericName, InputFields, InputPart, InputSlot, InputSlotContract, Interface,
     LeafInput, LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncodingUnit,
     ValueType, ValueTypeFamily, read_by_dimension, read_optional_by_dimension,
 };
-use crate::{DefaultFunction, DefaultInput, NamedTable, TableRows};
+use crate::{
+    DeclaredLeaf, DeclaredValueType, DefaultFunction, DefaultInput, NamedTable, TableRows,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
@@ -168,16 +172,25 @@ fn read_default_function(written: &serde_json::Value) -> Result<DefaultFunction>
 /// refused for any other. Shared by every declaration of a value - an input, an output, a
 /// function's parameter or returned value, a simulation's attribute - which flattens it among its
 /// own keys.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredEncoding {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub space: Option<ColorSpaceId>,
+    pub space: Option<DeclaredSpace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<AlphaEncoding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<DeclaredUnit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<CoordinateFrame>,
+}
+
+/// A colour's `space` as a file declares it: one space, or the one an Enum input of type `ColorSpace`
+/// holds (`space: {input: "space"}`), known only at runtime, so changing it never recompiles.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum DeclaredSpace {
+    Literal(ColorSpaceId),
+    Input { input: SlotId },
 }
 
 /// A `unit` as a file writes it, of whichever ValueType's unit axis: read against the declared
@@ -223,7 +236,7 @@ impl DeclaredEncoding {
             alpha,
             unit,
             frame,
-        } = *self;
+        } = self.clone();
         let unit_of = |valid: &[DeclaredUnit]| -> Result<Option<DeclaredUnit>> {
             match unit {
                 Some(declared) if !valid.contains(&declared) => Err(user_error!(
@@ -242,6 +255,12 @@ impl DeclaredEncoding {
                         "it declares no colour `space`, the one its code reads the colour in"
                     )
                     .fix(r#"add `space: "LinearSrgb"` to read it in linear light, where colours blend and add up, `space: "Srgb"` to read it as a picker shows it, or `space: "Oklab"` or `space: "OkLCh"`"#));
+                };
+                let DeclaredSpace::Literal(space) = space else {
+                    return Err(user_error!(
+                        "its colour space is an input's, known only at runtime, which only a Brick's code reads"
+                    )
+                    .fix(r#"declare one space: `space: "LinearSrgb"`"#));
                 };
                 Encoding::color(space.overshooting(), declared_alpha(slot_type, alpha)?)
             }
@@ -346,6 +365,52 @@ impl DeclaredEncoding {
         }
     }
 
+    /// The encoding code reads or computes a value of `slot_type` in: a colour in the space an
+    /// input names, known only at runtime, held premultiplied; else its shader encoding
+    /// ([`Self::shader_encoding`]). A user error for such a colour declared straight.
+    pub fn code_encoding(&self, slot_type: &LeafType) -> Result<CodeEncoding> {
+        if *slot_type.value_type() != ValueType::Color || self.space_input().is_none() {
+            return Ok(CodeEncoding::Fixed(self.shader_encoding(slot_type)?));
+        }
+        self.verify_reads_only(ValueType::Color, &["space", "alpha"])?;
+        let alpha = declared_alpha(slot_type, self.alpha)?;
+        if alpha == AlphaEncoding::Straight {
+            return Err(user_error!(
+                "it reads a colour straight in a space chosen at runtime"
+            )
+            .fix(r#"declare `alpha: "Premultiplied"`: a colour whose space is chosen at runtime is held premultiplied"#));
+        }
+        Ok(CodeEncoding::ColorSpaceAtRuntime { alpha })
+    }
+
+    /// What an input of `slot_type` declaring it accepts: the one encoding it chooses
+    /// ([`Self::chosen_shader_encoding`]), or a colour in the space an input names; `None` for a
+    /// ValueType with no choice.
+    fn chosen_or_runtime_encodings(
+        &self,
+        slot_type: &LeafType,
+    ) -> Result<Option<AcceptedEncodings>> {
+        if let (Some(space), CodeEncoding::ColorSpaceAtRuntime { alpha }) =
+            (self.space_input(), self.code_encoding(slot_type)?)
+        {
+            return Ok(Some(AcceptedEncodings::Color(ColorAccepts::in_space_of(
+                space.clone(),
+                alpha,
+            ))));
+        }
+        Ok(self
+            .chosen_shader_encoding(slot_type)?
+            .map(AcceptedEncodings::only))
+    }
+
+    /// The input naming its colour's space, when it declares one (`space: {input: "space"}`).
+    pub fn space_input(&self) -> Option<&SlotId> {
+        match &self.space {
+            Some(DeclaredSpace::Input { input }) => Some(input),
+            Some(DeclaredSpace::Literal(_)) | None => None,
+        }
+    }
+
     /// What a slot declares to read a value of `encoding` in as near it as a declaration can say:
     /// its space and alpha, its unit, its frame. A time is read in seconds, the one unit code reads
     /// it in, and a direction's remap is left out, which no declaration names.
@@ -353,7 +418,7 @@ impl DeclaredEncoding {
         let none = Self::default();
         match *encoding {
             Encoding::Color { space, alpha } => Self {
-                space: Some(space.id()),
+                space: Some(DeclaredSpace::Literal(space.id())),
                 alpha: alpha.has_alpha().then_some(alpha),
                 ..none
             },
@@ -455,7 +520,7 @@ impl DeclaredInput {
     /// It, the generic parameter its type names bound to `binding_of` it ([`DeclaredType::bound`]).
     pub fn bound(&self, binding_of: impl Fn(&GenericName) -> Result<Encoding>) -> Result<Self> {
         let (declared_type, encoding) = (self.declared_type)
-            .bound(self.encoding, binding_of)
+            .bound(self.encoding.clone(), binding_of)
             .with_context(|| format!("in input `{}`", self.id))?;
         Ok(Self {
             declared_type,
@@ -469,6 +534,13 @@ impl DeclaredInput {
     pub fn shader_encoding(&self, dimension: Dimension) -> Result<Encoding> {
         self.declared_encoding(dimension)?
             .shader_encoding(&self.slot_type(dimension)?)
+    }
+
+    /// The encoding its code reads it in, in `dimension`, its space known only at runtime where
+    /// another input names it ([`DeclaredEncoding::code_encoding`]).
+    pub fn code_encoding(&self, dimension: Dimension) -> Result<CodeEncoding> {
+        self.declared_encoding(dimension)?
+            .code_encoding(&self.slot_type(dimension)?)
     }
 
     /// Its type in `dimension`, a colour declaring an alpha having one.
@@ -501,7 +573,7 @@ impl DeclaredInput {
     /// What it declares of its encoding in `dimension`: beside its type for a single value,
     /// inside what a function returns for a function.
     fn declared_encoding(&self, dimension: Dimension) -> Result<DeclaredEncoding> {
-        (self.declared_type).encoding(self.encoding, dimension)
+        (self.declared_type).encoding(self.encoding.clone(), dimension)
     }
 
     /// Whether it writes a field per dimension ([`read_by_dimension`]), which only an input
@@ -704,15 +776,14 @@ impl DeclaredInput {
     /// else what a value holds. Its domain is `dimension`'s.
     fn value_leaf(&self, dimension: Dimension) -> Result<LeafInput> {
         let slot_type = self.slot_type(dimension)?;
-        let accepted = match self
-            .declared_encoding(dimension)?
-            .chosen_shader_encoding(&slot_type)?
-        {
-            Some(declared) => declared,
+        let declared = self.declared_encoding(dimension)?;
+        let encodings = match declared.chosen_or_runtime_encodings(&slot_type)? {
+            Some(encodings) => encodings,
             None => {
                 let value_type = *slot_type.value_type();
-                Encoding::of_cpu_value(value_type)
-                    .ok_or_else(|| unsupported_error!("a declared input of {value_type:?}"))?
+                AcceptedEncodings::only(Encoding::of_cpu_value(value_type).ok_or_else(|| {
+                    unsupported_error!("a declared input of {value_type:?}")
+                })?)
             }
         };
         // An Enum's are its dropdown's (`InputSlot::with_default`); any other ValueType's are
@@ -724,7 +795,7 @@ impl DeclaredInput {
         };
         Ok(LeafInput {
             slot_type,
-            encodings: AcceptedEncodings::only(accepted),
+            encodings,
             storage: None,
             same_encoding_as: None,
             domain: (self.domain.as_ref()).map(|domain| *domain.get(dimension)),
@@ -744,12 +815,14 @@ impl DeclaredInput {
         }
         let leaves = ByDimension::try_build(follows, |dimension| {
             let slot_type = self.slot_type(dimension)?;
-            let accepted = self
-                .declared_encoding(dimension)?
-                .shader_encoding(&slot_type)?;
+            let declared = self.declared_encoding(dimension)?;
+            let encodings = match declared.chosen_or_runtime_encodings(&slot_type)? {
+                Some(encodings) => encodings,
+                None => AcceptedEncodings::only(declared.shader_encoding(&slot_type)?),
+            };
             Ok(LeafInput {
                 slot_type,
-                encodings: AcceptedEncodings::only(accepted),
+                encodings,
                 storage: None,
                 same_encoding_as: None,
                 domain: None,
@@ -854,8 +927,8 @@ impl DeclaredInput {
         options: &[EnumOption],
     ) -> Result<EnumValue> {
         let listed = || {
-            (self.options.iter())
-                .map(|option| format!("`{option}`"))
+            (options.iter())
+                .map(|option| format!("`{}`", option.as_string))
                 .collect::<Vec<_>>()
                 .join(", ")
         };
@@ -872,12 +945,36 @@ impl DeclaredInput {
         }
     }
 
+    /// Its options as declared: a `ColorSpace`'s the colour spaces, in the order of
+    /// `ColorSpaceId::iter`, which the conversions of a colour in its space index by its number
+    /// (`CodeEncoding::possible`); else those it lists. A user error for a `ColorSpace` listing
+    /// its own.
+    fn declared_options(&self) -> Result<Vec<OptionId>> {
+        let is_color_space = matches!(
+            self.declared_type,
+            DeclaredType::Value(DeclaredLeaf {
+                value_type: DeclaredValueType::ColorSpace,
+                ..
+            })
+        );
+        if !is_color_space {
+            return Ok(self.options.clone());
+        }
+        if !self.options.is_empty() {
+            return Err(user_error!("a `ColorSpace` lists its options")
+                .fix("remove `options`: its options are the colour spaces"));
+        }
+        ColorSpaceId::iter()
+            .map(|space| OptionId::new(space.option_id()))
+            .collect()
+    }
+
     /// Its options, numbered in order. A user error when one is listed twice: the dropdown would
     /// tell them apart by a suffix the file never wrote.
     pub fn enum_options(&self) -> Result<Vec<EnumOption>> {
-        for (index, option) in self.options.iter().enumerate() {
-            if self
-                .options
+        let options = self.declared_options()?;
+        for (index, option) in options.iter().enumerate() {
+            if options
                 .iter()
                 .take(index)
                 .any(|earlier| earlier == option)
@@ -886,7 +983,7 @@ impl DeclaredInput {
                     .fix("remove one, or rename it"));
             }
         }
-        Ok((self.options.iter().zip(0..))
+        Ok((options.iter().zip(0..))
             .map(|(option, as_int)| EnumOption {
                 as_int,
                 as_string: option.as_str().to_owned(),
@@ -1454,6 +1551,57 @@ mod tests {
                 "{misspelt}"
             );
         }
+    }
+
+    /// A `ColorSpace` lists the colour spaces, in the order the conversions of a colour in its space
+    /// index them by, and a colour naming it as its space is read in it at runtime, premultiplied.
+    #[test]
+    fn a_colour_s_space_may_be_an_input_s() {
+        let declared = read(
+            r#"[
+                {"id": "space", "type": "ColorSpace", "default": "oklab"},
+                {"id": "a", "type": "Color", "space": {"input": "space"}, "alpha": "Premultiplied"}
+            ]"#,
+        );
+        let slots = declared_input_slots(&declared).unwrap();
+        let options: Vec<String> = (declared[0].enum_options().unwrap().into_iter())
+            .map(|option| option.as_string)
+            .collect();
+        let expected: Vec<&str> = ColorSpaceId::iter().map(ColorSpaceId::option_id).collect();
+        assert_eq!(options, expected);
+        let Some(Value::Enum(default)) = &slots[0].fields(Dimension::Two).default else {
+            panic!("an Enum's default");
+        };
+        assert_eq!(default.as_str(), Some("oklab"));
+        let leaf = slots[1].contract.leaf().unwrap().clone();
+        assert_eq!(
+            leaf.encodings,
+            AcceptedEncodings::Color(ColorAccepts::in_space_of(
+                SlotId::new("space").unwrap(),
+                AlphaEncoding::Premultiplied
+            ))
+        );
+        let code = Carrier::Code;
+        let read_by_code = LeafInput { carrier: code, ..leaf };
+        assert_eq!(
+            read_by_code.code_encoding(),
+            Some(CodeEncoding::ColorSpaceAtRuntime {
+                alpha: AlphaEncoding::Premultiplied
+            })
+        );
+    }
+
+    #[test]
+    fn a_colour_in_a_space_chosen_at_runtime_is_never_straight() {
+        let declared = read(
+            r#"[
+                {"id": "space", "type": "ColorSpace"},
+                {"id": "a", "type": "Color", "space": {"input": "space"}, "alpha": "Straight"}
+            ]"#,
+        );
+        assert!(declared_input_slots(&declared).is_err());
+        let listing = read(r#"[{"id": "space", "type": "ColorSpace", "options": ["oklab"]}]"#);
+        assert!(declared_input_slots(&listing).is_err());
     }
 
     fn read(json: &str) -> Vec<DeclaredInput> {

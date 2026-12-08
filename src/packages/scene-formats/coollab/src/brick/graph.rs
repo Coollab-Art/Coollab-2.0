@@ -139,6 +139,9 @@ pub(super) fn brick_outputs(
     let mut inputs = InputDeclarations {
         tables: Vec::new(),
         options: Vec::new(),
+        spaces: (declared.iter())
+            .filter_map(|input| Some((input.id.clone(), input.encoding.space_input()?.clone())))
+            .collect(),
         with_bounds: (declared.iter())
             .filter(|input| input.bounds.is_some())
             .map(|input| input.id.clone())
@@ -154,8 +157,9 @@ pub(super) fn brick_outputs(
             }
             DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Generic(_) => {
                 values.push(input);
-                if !input.options.is_empty() {
-                    (inputs.options).push((input.id.clone(), input.enum_options()?));
+                let options = input.enum_options()?;
+                if !options.is_empty() {
+                    (inputs.options).push((input.id.clone(), options));
                 }
             }
         }
@@ -164,7 +168,7 @@ pub(super) fn brick_outputs(
         (values.iter())
             .map(|input| {
                 let in_input = || format!("in input `{}`", input.id);
-                let encoding = (input.shader_encoding(dimension)).with_context(in_input)?;
+                let encoding = (input.code_encoding(dimension)).with_context(in_input)?;
                 let form = (input.slot_type(dimension))
                     .with_context(in_input)?
                     .form()
@@ -206,6 +210,8 @@ struct InputDeclarations {
     options: Vec<(SlotId, Vec<EnumOption>)>,
     /// The inputs declaring `bounds`.
     with_bounds: Vec<SlotId>,
+    /// Each input reading a colour in a space known only at runtime, and the input naming it.
+    spaces: Vec<(SlotId, SlotId)>,
 }
 
 /// The function computing the output `declared` of the code `wgsl` in `dimension`, reading
@@ -222,7 +228,11 @@ fn output_function(
     let computed_type = (declared.computed_type(dimension))
         .with_context(|| format!("in the output `{}`", declared.id))
         .context("in the json5 block")?;
-    let environment = environment.computing(computed_type.encoding);
+    let computed_space = declared.encoding.space_input();
+    let environment = environment.computing(
+        computed_type.encoding,
+        computed_space.map(SlotId::as_str),
+    );
     let mut function = HirValueFunction::new(
         wgsl.clone(),
         declared.id.as_str(),
@@ -239,6 +249,12 @@ fn output_function(
     }
     for id in &inputs.with_bounds {
         function.declare_bounds(id.as_str())?;
+    }
+    for (id, space) in &inputs.spaces {
+        function.read_in_space_of(id.as_str(), space)?;
+    }
+    if let Some(space) = computed_space {
+        function.compute_in_space_of(space)?;
     }
     Ok(function)
 }
@@ -341,13 +357,13 @@ fn vector_field_declaration(output: &RuleOutput) -> Option<(DeclaredType, Declar
         });
     }
     if parameters.is_empty() {
-        return Some((DeclaredType::Value(returned), member.encoding));
+        return Some((DeclaredType::Value(returned), member.encoding.clone()));
     }
     let function = DeclaredFunction {
         parameters,
         returns: DeclaredValue {
             declared_leaf: returned,
-            encoding: member.encoding,
+            encoding: member.encoding.clone(),
         },
     };
     Some((

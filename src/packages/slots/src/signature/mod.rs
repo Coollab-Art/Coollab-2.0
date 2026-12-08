@@ -1,7 +1,8 @@
 use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
-    AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, Dimension, Domain, Encoding,
+    AcceptedEncodings, AlphaEncoding, Archetype, ArchetypePart, Bundle, ByDimension, CodeEncoding,
+    Dimension, Domain, ValueType,
     FunctionSignature, Generic, Genericity, Held, LeafType, Member, MemberPath, NamedTable,
     OptionId, ProducedEncoding, Role, SlotId, SlotType, StorageRequirement, Stored,
 };
@@ -178,18 +179,36 @@ impl LeafOutput {
 
     /// A function of `slot_type` its reader composes into its own code (a Brick's), its code
     /// computing it in `encoding`.
-    pub fn computed_by_code(slot_type: LeafType, encoding: Encoding) -> Self {
+    pub fn computed_by_code(slot_type: LeafType, encoding: impl Into<CodeEncoding>) -> Self {
+        let produced = match encoding.into() {
+            CodeEncoding::Fixed(encoding) => ProducedEncoding::Fixed(Held::Value(encoding)),
+            // Its alpha is its type's: premultiplied where it has one.
+            CodeEncoding::ColorSpaceAtRuntime { .. } => ProducedEncoding::AtRuntime,
+        };
         Self {
             carrier: Carrier::Code,
-            ..Self::new(slot_type, ProducedEncoding::Fixed(Held::Value(encoding)))
+            ..Self::new(slot_type, produced)
         }
     }
 
     /// The encoding its code computes in, for one computed by code
     /// ([`Self::computed_by_code`]); `None` for data.
-    pub fn code_encoding(&self) -> Option<Encoding> {
+    pub fn code_encoding(&self) -> Option<CodeEncoding> {
         match (self.carrier, &self.encoding) {
-            (Carrier::Code, ProducedEncoding::Fixed(Held::Value(encoding))) => Some(*encoding),
+            (Carrier::Code, ProducedEncoding::Fixed(Held::Value(encoding))) => {
+                Some(CodeEncoding::Fixed(*encoding))
+            }
+            (Carrier::Code, ProducedEncoding::AtRuntime)
+                if *self.slot_type.value_type() == ValueType::Color =>
+            {
+                Some(CodeEncoding::ColorSpaceAtRuntime {
+                    alpha: if self.slot_type.wrappers().with_alpha {
+                        AlphaEncoding::Premultiplied
+                    } else {
+                        AlphaEncoding::Opaque
+                    },
+                })
+            }
             (Carrier::Code | Carrier::Data, _) => None,
         }
     }
@@ -198,12 +217,13 @@ impl LeafOutput {
 impl LeafInput {
     /// The encoding its code reads values in, for one whose code calls what it reads
     /// ([`InputSlotContract::carried_as_code`]); `None` for data.
-    pub fn code_encoding(&self) -> Option<Encoding> {
+    pub fn code_encoding(&self) -> Option<CodeEncoding> {
         match (self.carrier, &self.encodings) {
             (Carrier::Code, AcceptedEncodings::List(encodings)) => match encodings.as_slice() {
-                [encoding] => Some(*encoding),
+                [encoding] => Some(CodeEncoding::Fixed(*encoding)),
                 _ => None,
             },
+            (Carrier::Code, AcceptedEncodings::Color(colors)) => colors.code_encoding(),
             (Carrier::Code | Carrier::Data, _) => None,
         }
     }
@@ -572,7 +592,11 @@ impl OutputSlotContract {
 
     /// A function of `slot_type` its reader composes into its own code, computed in `encoding`
     /// ([`LeafOutput::computed_by_code`]).
-    pub fn computed_by_code(id: SlotId, slot_type: LeafType, encoding: Encoding) -> Self {
+    pub fn computed_by_code(
+        id: SlotId,
+        slot_type: LeafType,
+        encoding: impl Into<CodeEncoding>,
+    ) -> Self {
         Self::of_leaves(
             id,
             ByDimension::Same(LeafOutput::computed_by_code(slot_type, encoding)),

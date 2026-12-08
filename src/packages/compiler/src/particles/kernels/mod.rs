@@ -23,7 +23,7 @@ use crate::hir_graph::HirGraph;
 use crate::ir::{RowLayout, parameter_wgsl_type};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::table::HirPackTable;
-use crate::uniform_field::wgsl_type_of;
+use crate::uniform_field::wgsl_type_of_code;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, PartNames, WgslComposer};
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
@@ -753,7 +753,7 @@ fn {SET_LIFTED_POSITION}(at: {position}) {{ lifted_value = wired(at); }}
 fn lifted() -> {value} {{ return lifted_value; }}
 ",
         position = parameter_wgsl_type(position)?,
-        value = wgsl_type_of(&function.read.encoding)?,
+        value = wgsl_type_of_code(&function.read.encoding)?,
     );
     let part = composer.add_part(
         &wgsl,

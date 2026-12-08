@@ -3,13 +3,13 @@
 
 use super::copy::{Item, copy_items};
 use super::imports::{Import, ModulePath, imported_modules, read_imports};
-use super::mix::{is_mix_module, mix_module_wgsl};
+use super::mix::{MIX_SPACE_FUNCTION, is_mix_module, mix_module_wgsl};
 use super::stubs::stubs_of;
 use super::{WgslComposer, aliases_wgsl, verify_declares_no_interface};
 use crate::parse_wgsl::parse_validated_wgsl;
 use naga::front::wgsl::parse_str;
 use serde::{Deserialize, Serialize};
-use slots::{Dimension, Encoding, ParameterEncodings};
+use slots::{CodeEncoding, Dimension, ParameterEncodings};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -39,7 +39,11 @@ pub struct GenericBindings {
     pub parameters: ParameterEncodings,
     /// `None` for code computing no single value of one encoding: a particle rule whose outputs
     /// write several (`ParticleRuleSource::environment`).
-    pub computes: Option<Encoding>,
+    pub computes: Option<CodeEncoding>,
+    /// The function of the part importing `coollab::mix` giving the space of a colour `computes`
+    /// in where known only at runtime, as the number of a `ColorSpace` Enum's option: the input
+    /// of the part naming it, which the module calls as `mix_space`.
+    pub computes_in_space_of: Option<String>,
 }
 
 impl GenericBindings {
@@ -206,11 +210,13 @@ impl CodeEnvironment {
         }
     }
 
-    /// It, its code computing its value in `encoding`, which `coollab::mix` mixes in.
-    pub fn computing(self, encoding: Encoding) -> Self {
+    /// It, its code computing its value in `encoding`, which `coollab::mix` mixes in: in the space
+    /// the input `space_of` names where known only at runtime.
+    pub fn computing(self, encoding: impl Into<CodeEncoding>, space_of: Option<&str>) -> Self {
         Self {
             bindings: GenericBindings {
-                computes: Some(encoding),
+                computes: Some(encoding.into()),
+                computes_in_space_of: space_of.map(str::to_owned),
                 ..self.bindings
             },
             ..self
@@ -370,6 +376,7 @@ impl WgslComposer {
         imports: &[Import],
         resolver: &dyn ModuleResolver,
         bindings: &GenericBindings,
+        mix_space: Option<Item>,
         importers: &mut Vec<(ModulePath, Arc<str>)>,
     ) -> Result<Vec<(String, Item)>> {
         let mut paths: Vec<&ModulePath> = Vec::new();
@@ -394,7 +401,7 @@ impl WgslComposer {
                     "name a module by its package, then its folders and its file: `package::folder::file`",
                 ));
             };
-            let index = self.add_module(path, &module, bindings, importers)?;
+            let index = self.add_module(path, &module, bindings, mix_space, importers)?;
             for import in imported {
                 let module = &self.modules.added_modules[index];
                 let Some(item) = module.items.get(&import.item).copied() else {
@@ -423,6 +430,7 @@ impl WgslComposer {
         path: &ModulePath,
         module: &ResolvedModule,
         bindings: &GenericBindings,
+        mix_space: Option<Item>,
         importers: &mut Vec<(ModulePath, Arc<str>)>,
     ) -> Result<usize> {
         let importing = (path.clone(), module.wgsl.clone());
@@ -439,8 +447,15 @@ impl WgslComposer {
             .with_context(|| format!("reading the imports of `{path}`"))?;
         importers.push(importing);
         let imported = self
-            .resolve_imports(&imports, &*module.imports, bindings, importers)
-            .with_context(|| format!("importing into `{path}`"));
+            .resolve_imports(&imports, &*module.imports, bindings, mix_space, importers)
+            .with_context(|| format!("importing into `{path}`"))
+            .map(|mut imported| {
+                // `coollab::mix` calls the space it mixes in, known only at runtime.
+                if let Some(space) = mix_space.filter(|_| is_mix_module(path)) {
+                    imported.push((MIX_SPACE_FUNCTION.to_owned(), space));
+                }
+                imported
+            });
         importers.pop();
         let identity = ModuleIdentity {
             path: path.clone(),

@@ -134,6 +134,16 @@ impl ColorSpaceId {
         self.into()
     }
 
+    /// The id of its option in a `ColorSpace` Enum (`slots::DeclaredValueType::ColorSpace`).
+    pub fn option_id(self) -> &'static str {
+        match self {
+            ColorSpaceId::LinearSrgb => "linear_srgb",
+            ColorSpaceId::Srgb => "srgb",
+            ColorSpaceId::Oklab => "oklab",
+            ColorSpaceId::OkLCh => "oklch",
+        }
+    }
+
     /// The straight colour `channels`, in this space, in linear sRGB, as `encoding_conversion.wgsl`
     /// converts it.
     pub fn to_linear_srgb(self, channels: [f32; 3]) -> [f32; 3] {

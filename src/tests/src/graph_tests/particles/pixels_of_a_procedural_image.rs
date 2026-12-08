@@ -22,7 +22,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         "fn main(position: vec2f) -> vec4f { return select(vec4f(0.0), vec4f(1.0, 0.5, 0.0, 1.0), length(position) < 0.6); }",
         "main",
         ValueFunctionType {
-            encoding: Encoding::linear_color(AlphaEncoding::Premultiplied),
+            encoding: Encoding::linear_color(AlphaEncoding::Premultiplied).into(),
             form: Form::IMAGE,
         },
         Vec::new(),

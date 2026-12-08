@@ -18,7 +18,7 @@ use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use slots::prelude::IntegerValue;
 use slots::{
-    AlphaEncoding, Bundle, ElementRole, Encoding, Form, InheritedRole, Role, SlotId, Stored, Table,
+    AlphaEncoding, Bundle, CodeEncoding, ElementRole, Encoding, Form, InheritedRole, Role, SlotId, Stored, Table,
 };
 use utils::{Result, user_error};
 
@@ -69,7 +69,7 @@ impl HirParticleSprites {
 
     /// What its `sprite` is read as: a colour, in linear light and premultiplied, of a position.
     pub const SPRITE_TYPE: ValueFunctionType = ValueFunctionType {
-        encoding: Encoding::linear_color(AlphaEncoding::Premultiplied),
+        encoding: CodeEncoding::Fixed(Encoding::linear_color(AlphaEncoding::Premultiplied)),
         form: Form::IMAGE,
     };
 

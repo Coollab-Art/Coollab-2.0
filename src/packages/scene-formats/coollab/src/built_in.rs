@@ -497,8 +497,8 @@ fn particle_sprites_interface() -> Result<Interface> {
         let sprite_type = HirParticleSprites::SPRITE_TYPE;
         let contract = InputSlotContract::new(
             SlotId::new(SPRITE_INPUT)?,
-            LeafType::holding(&sprite_type.encoding, sprite_type.form),
-            AcceptedEncodings::only(sprite_type.encoding),
+            LeafType::holding(&sprite_type.encoding.in_transit(), sprite_type.form),
+            AcceptedEncodings::only(sprite_type.encoding.in_transit()),
         )
         .carried_as_code()?;
         InputSlot {

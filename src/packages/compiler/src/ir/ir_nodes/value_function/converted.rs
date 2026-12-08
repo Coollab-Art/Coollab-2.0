@@ -42,16 +42,21 @@ impl HirValueFunction {
                 "removing the alpha of what a function computes on its wire"
             ));
         }
-        let to_type = shader_type_of(&to.encoding)?;
+        let to_type = shader_type_of(&to.encoding.in_transit())?;
         let parameters = to.parameters();
         let arguments = (parameters.iter())
             .map(|(id, value_type)| Ok(format!("{id}: {}", parameter_wgsl_type(*value_type)?)))
             .collect::<Result<Vec<_>>>()?;
         let ids: Vec<&str> = parameters.iter().map(|(id, _)| *id).collect();
+        let fixed = |function: &ValueFunctionType| {
+            function.encoding.fixed().ok_or_else(|| {
+                unsupported_error!("converting a function computing a colour in a space chosen at runtime on its wire")
+            })
+        };
         let stepped = value_type_step_wgsl(
             conversion.value.value_type_step,
-            &from.encoding,
-            &to.encoding,
+            &fixed(&from)?,
+            &fixed(&to)?,
             "computed",
         )?;
         let fitted = match conversion.value.fit {

@@ -9,7 +9,7 @@ const NUMBER: Encoding = Encoding::Number;
 
 fn single() -> ValueFunctionType {
     ValueFunctionType {
-        encoding: NUMBER,
+        encoding: NUMBER.into(),
         form: Form::Value,
     }
 }

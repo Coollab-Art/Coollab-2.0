@@ -872,7 +872,7 @@ fn a_brick_with_generics_binds_its_slots_to_what_is_wired() {
         .brick_bound(&shipped_modules(), &[(t(), degrees)].into())
         .unwrap();
     verify_functions(&in_degrees, |_| true).unwrap();
-    assert_eq!(computed(&in_degrees, "main").encoding, degrees);
+    assert_eq!(computed(&in_degrees, "main").encoding, degrees.into());
 }
 
 #[test]
@@ -1140,4 +1140,30 @@ fn bounds_of_no_math_expression_are_refused() {
 fn bounds_on_a_single_value_are_refused() {
     let bounded_width = r#"{id: "width", type: "Number", default: 0.1, bounds: "unbounded"}"#;
     assert!(blurring(r#", bounds: "unbounded""#, bounded_width).is_err());
+}
+
+/// Mix Colors mixes in the space its `space` input picks, and gives the mix in it, known only at
+/// runtime: nothing converts it back until a reader reads it in another. Its `space` lists every
+/// colour space, in order.
+#[test]
+fn mix_colors_gives_its_mix_in_the_space_it_picks() {
+    let brick = read(shipped!("Bricks/Mix Colors")).unwrap();
+    let at_runtime = slots::CodeEncoding::ColorSpaceAtRuntime {
+        alpha: slots::AlphaEncoding::Premultiplied,
+    };
+    assert_eq!(computed(&brick, "main").encoding, at_runtime);
+    let output = (brick.outputs.iter())
+        .find(|output| output.slot.contract.id.as_str() == "main")
+        .unwrap();
+    let leaf = output.slot.contract.leaf_in(Dimension::Two).unwrap();
+    assert_eq!(leaf.code_encoding(), Some(at_runtime));
+    let interface = brick.interface();
+    let space = (interface.inputs.iter())
+        .find(|input| input.contract.id.as_str() == "space")
+        .unwrap();
+    let fields = space.fields(Dimension::Two);
+    let options: Vec<String> = (fields.editing_spec.options().iter())
+        .map(|option| option.as_string.clone())
+        .collect();
+    assert_eq!(options, ["linear_srgb", "srgb", "oklab", "oklch"]);
 }

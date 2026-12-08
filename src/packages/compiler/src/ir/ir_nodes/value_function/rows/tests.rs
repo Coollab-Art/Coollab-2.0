@@ -3,7 +3,7 @@ use crate::test_utils::run_on_the_gpu;
 
 fn keys_of_colours() -> RowLayout {
     let oklab = slots::DeclaredEncoding {
-        space: Some(slots::ColorSpaceId::Oklab),
+        space: Some(slots::DeclaredSpace::Literal(slots::ColorSpaceId::Oklab)),
         alpha: Some(slots::AlphaEncoding::Premultiplied),
         ..slots::DeclaredEncoding::default()
     };

@@ -70,7 +70,7 @@ pub(crate) fn reads_role(executable: &Executable, role: InheritedRole) -> bool {
 /// A function of one `parameter`, `t`, computing `encoding`.
 pub(crate) fn function_of_one(parameter: ValueType, encoding: Encoding) -> ValueFunctionType {
     ValueFunctionType {
-        encoding,
+        encoding: encoding.into(),
         form: Form::Function {
             parameters: Parameters::new(vec![Parameter {
                 id: "t".into(),
@@ -84,7 +84,7 @@ pub(crate) fn function_of_one(parameter: ValueType, encoding: Encoding) -> Value
 /// A function of a 2D position computing `encoding`: an image.
 pub(crate) fn image_function_type(encoding: Encoding) -> ValueFunctionType {
     ValueFunctionType {
-        encoding,
+        encoding: encoding.into(),
         form: Form::IMAGE,
     }
 }

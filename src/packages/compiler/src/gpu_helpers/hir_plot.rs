@@ -62,7 +62,7 @@ impl HirPlot {
 /// Whether a ValueFunction of `function` is plotted: a function of one number - a `Number`, a
 /// `Percentage`, a `Length`... - computing one.
 pub(crate) fn is_shown_as_a_plot(function: &ValueFunctionType) -> bool {
-    is_of_one_number(function) && shader_type_of(&function.encoding).ok() == Some(ShaderType::F32)
+    is_of_one_number(function) && shader_type_of(&function.encoding.in_transit()).ok() == Some(ShaderType::F32)
 }
 
 /// Whether `function` is a function of one number, which a plot or a ramp shows along its width,
@@ -178,7 +178,7 @@ mod tests {
             PLOT_ENCODING
         )));
         assert!(!is_shown_as_a_plot(&ValueFunctionType {
-            encoding: number,
+            encoding: number.into(),
             form: Form::Value,
         }));
     }

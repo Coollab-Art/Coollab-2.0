@@ -1,5 +1,6 @@
 use crate::{
-    AlphaEncoding, AlphaRemoval, ColorRange, ColorSpaceId, Encoding, Format, Held, RadianceToColor,
+    AlphaEncoding, AlphaRemoval, CodeEncoding, ColorRange, ColorSpaceId, Encoding, Format, Held,
+    RadianceToColor,
     SlotId, StorageFormats, Stored, ValueType,
 };
 use serde::{Deserialize, Serialize};
@@ -126,6 +127,41 @@ impl ColorAccepts {
             ValueType::Radiance if self.radiance.is_none() => ValueType::Color,
             ValueType::Color if self.color.is_none() => ValueType::Radiance,
             value_type => value_type,
+        }
+    }
+
+    /// Reads a `Color` with `alpha` - premultiplied, or none - in the space the input `space`
+    /// holds, known only at runtime: what code reads such a colour as
+    /// (`CodeEncoding::ColorSpaceAtRuntime`), converting what arrives itself.
+    pub fn in_space_of(space: SlotId, alpha: AlphaEncoding) -> ColorAccepts {
+        ColorAccepts {
+            color: Some(ColorParts {
+                spaces: Part::NamedBy(space),
+                alphas: Part::List(vec![alpha]),
+                range: AcceptedRange::Overshoot,
+            }),
+            radiance: None,
+            alpha_removal: AlphaRemoval::default(),
+            radiance_to_color: RadianceToColor::default(),
+        }
+    }
+
+    /// The encoding code reading it reads in: one in the space an input names
+    /// ([`Self::in_space_of`]); `None` for any other.
+    pub fn code_encoding(&self) -> Option<CodeEncoding> {
+        match (&self.color, &self.radiance) {
+            (
+                Some(ColorParts {
+                    spaces: Part::NamedBy(_),
+                    alphas: Part::List(alphas),
+                    ..
+                }),
+                None,
+            ) => match alphas.as_slice() {
+                [alpha] => Some(CodeEncoding::ColorSpaceAtRuntime { alpha: *alpha }),
+                _ => None,
+            },
+            _ => None,
         }
     }
 

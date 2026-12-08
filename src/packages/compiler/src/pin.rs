@@ -29,7 +29,7 @@ use runtime::operations::prelude::{
 };
 use slots::prelude::Value;
 use slots::{
-    AcceptedEncodings, EditingSpec, Encoding, Form, Held, InheritedRole, LeafAcceptance,
+    AcceptedEncodings, CodeEncoding, EditingSpec, Encoding, Form, Held, InheritedRole, LeafAcceptance,
     LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding,
     ResolutionSource, Role, SlotId, SlotType, StorageFormats, StorageRequirement, Stored,
     SubtypeReading, ValueType, ValueTypeStep, plug,
@@ -173,7 +173,7 @@ fn not_data(function: &ValueFunctionType) -> Error {
 /// The single value a ValueFunction of `function` is called as a constant function of.
 fn value_called_as(function: &ValueFunctionType) -> DataType {
     DataType::Slot(SlotType::Leaf(LeafType::holding(
-        &function.encoding,
+        &function.encoding.in_transit(),
         Form::Value,
     )))
 }
@@ -186,7 +186,7 @@ fn is_value_held_as(produced: &DataType, expected: &ValueFunctionType) -> bool {
         return false;
     };
     *leaf.form() == Form::Value
-        && Encoding::of_shader_value(*leaf.value_type()) == Some(expected.encoding)
+        && Encoding::of_shader_value(*leaf.value_type()).map(CodeEncoding::Fixed) == Some(expected.encoding)
 }
 
 /// Whether `produced` is an image a function of `expected` reads at a position, through a texture
@@ -194,7 +194,7 @@ fn is_value_held_as(produced: &DataType, expected: &ValueFunctionType) -> bool {
 /// ValueType - or of any colour, for one of a colour - read by a function of one 2D position,
 /// of what a texture of floats gives.
 fn is_image_read_as_function(produced: &DataType, expected: &ValueFunctionType) -> bool {
-    if !reads_images_of(&expected.encoding) {
+    if !reads_images_of(&expected.encoding.in_transit()) {
         return false;
     }
     let expected = expected.leaf_type();
@@ -286,7 +286,7 @@ pub(crate) fn baked_function_type(
         )
     })?;
     Ok(ValueFunctionType {
-        encoding: encoding_read_as(&function.encoding, value_type)?,
+        encoding: encoding_read_as(&function.encoding.in_transit(), value_type)?.into(),
         form: function.form.clone(),
     })
 }
@@ -296,7 +296,7 @@ pub(crate) fn baked_function_type(
 pub fn baked_image_type(function: &ValueFunctionType, reader: &DataType) -> Result<DataType> {
     let baked = baked_function_type(function, reader)?;
     Ok(DataType::Slot(SlotType::Leaf(LeafType::holding(
-        &baked.encoding,
+        &baked.encoding.in_transit(),
         Form::IMAGE,
     ))))
 }
@@ -1166,7 +1166,12 @@ mod tests {
         let number = Encoding::Number;
         let color = |alpha| Encoding::linear_color(alpha);
         let function =
-            |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
+            |encoding: Encoding, form| {
+            PinType::ValueFunction(ValueFunctionType {
+                encoding: encoding.into(),
+                form,
+            })
+        };
         let number_image = function(number, Form::IMAGE);
         let data = |data_type: DataType| PinType::Data(data_type);
         let (as_is, converted) = (Some(Connection::AsIs), Some(Connection::Converted));
@@ -1240,7 +1245,12 @@ mod tests {
     fn a_shape_is_converted_into_a_colour_drawn() {
         use slots::{AlphaEncoding, Encoding};
         let function =
-            |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
+            |encoding: Encoding, form| {
+            PinType::ValueFunction(ValueFunctionType {
+                encoding: encoding.into(),
+                form,
+            })
+        };
         let distance = Encoding::SignedDistance;
         let color = Encoding::linear_color(AlphaEncoding::Premultiplied);
         let shape = function(distance, Form::IMAGE);
@@ -1275,7 +1285,12 @@ mod tests {
     fn a_number_reaches_a_length_only_converted_explicitly() {
         use slots::Encoding;
         let function =
-            |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
+            |encoding: Encoding, form| {
+            PinType::ValueFunction(ValueFunctionType {
+                encoding: encoding.into(),
+                form,
+            })
+        };
         let number = Encoding::Number;
         let length = Encoding::Length;
         for (from, to) in [
@@ -1306,7 +1321,10 @@ mod tests {
     #[test]
     fn a_bake_s_value_type_is_what_its_reader_reads() {
         use slots::{AlphaEncoding, Encoding};
-        let function = |encoding, form| ValueFunctionType { encoding, form };
+        let function = |encoding: Encoding, form| ValueFunctionType {
+            encoding: encoding.into(),
+            form,
+        };
         let shape = function(Encoding::SignedDistance, Form::IMAGE);
         for reader in [
             DataType::COLOR_IMAGE,
@@ -1338,7 +1356,7 @@ mod tests {
     fn opacities_are_baked_as_colours_only_where_no_opacity_is_read() {
         use slots::{Encoding, LeafType};
         let opacities = ValueFunctionType {
-            encoding: Encoding::Opacity,
+            encoding: Encoding::Opacity.into(),
             form: Form::IMAGE,
         };
         assert_eq!(
@@ -1364,7 +1382,7 @@ mod tests {
             InputPin::new_typed(
                 "radius",
                 PinType::ValueFunction(ValueFunctionType {
-                    encoding: Encoding::Number,
+                    encoding: Encoding::Number.into(),
                     form,
                 }),
             )

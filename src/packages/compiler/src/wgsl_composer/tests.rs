@@ -736,7 +736,7 @@ fn coollab_mix_is_written_per_encoding_computed() {
     let environment = |encoding: Encoding| {
         CodeEnvironment::none()
             .with_parameters([(GenericName::new("T").unwrap(), encoding)].into())
-            .computing(encoding)
+            .computing(encoding, None)
     };
     let degrees = Encoding::Angle {
         unit: slots::AngleUnit::Degrees,

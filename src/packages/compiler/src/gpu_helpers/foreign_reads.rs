@@ -18,7 +18,7 @@ use utils::Result;
 /// overshoot kept, as its host uploads one (`shader_utils::foreign_image_accepts`).
 pub fn foreign_read_type() -> ValueFunctionType {
     ValueFunctionType {
-        encoding: foreign_read_encoding(),
+        encoding: foreign_read_encoding().into(),
         form: Form::IMAGE,
     }
 }
@@ -26,7 +26,7 @@ pub fn foreign_read_type() -> ValueFunctionType {
 /// The resolution a foreign shader reads an image over, in pixels ([`foreign_read_size`]).
 pub fn foreign_read_size_type() -> ValueFunctionType {
     ValueFunctionType {
-        encoding: Encoding::Vector2,
+        encoding: Encoding::Vector2.into(),
         form: Form::Value,
     }
 }

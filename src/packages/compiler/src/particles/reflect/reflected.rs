@@ -108,7 +108,7 @@ impl StageMember {
             field: Field::of_role(&declared.role).internal_context("a role written of no field")?,
             name: declared.id.to_string(),
             compose: declared.compose,
-            encoding: declared.encoding,
+            encoding: declared.encoding.clone(),
         })
     }
 }

@@ -13,7 +13,7 @@ use placed::add_placed_function;
 pub(crate) use sample::ImageReading;
 pub(crate) use sample::reads_images_of;
 use sample::{premultiplied, sample_body_wgsl};
-use value_read::read_as;
+use value_read::{RuntimeSpaces, converted, read_as};
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
 use super::foreign_reads::{ReadAdapters, SampledRegion, add_foreign_module_part};
@@ -38,7 +38,7 @@ use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_
 use runtime::operations::prelude::{DataType, Outside};
 
 use slots::pixels_per_scene_unit;
-use slots::{AcceptedEncodings, Application, Encoding, GridShape, SlotId, ValueType};
+use slots::{AcceptedEncodings, Application, CodeEncoding, Encoding, GridShape, SlotId, ValueType};
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -377,12 +377,14 @@ enum Called {
         read: ValueFunctionType,
         /// Each Table input, and the index of the leaf of its rows.
         tables: Vec<(ValueFunctionTable, usize)>,
+        spaces: SpaceLeaves,
     },
     /// The single value of the leaf at this index, called as a constant function of what its
     /// caller passes.
     Constant {
         leaf: usize,
         read: ValueFunctionType,
+        spaces: SpaceLeaves,
     },
     /// The image of the leaf at this index, sampled at the 2D position its caller passes,
     /// filtered as the shader's consumer chooses (`sample.rs`), read as its reader reads it.
@@ -390,7 +392,19 @@ enum Called {
         leaf: usize,
         read: ValueFunctionType,
         reading: ImageReading,
+        spaces: SpaceLeaves,
     },
+}
+
+/// The leaves holding the spaces of the colours a call computes and is read in, where known only
+/// at runtime (`CodeEncoding::ColorSpaceAtRuntime`): each the number of a `ColorSpace` Enum's
+/// option, a single value wired into the input naming the space.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
+struct SpaceLeaves {
+    /// What it computes in: a ValueFunction's own, named by one of its inputs.
+    computed: Option<usize>,
+    /// What its caller reads it in, named by one of the caller's inputs.
+    read: Option<usize>,
 }
 
 impl Called {
@@ -402,20 +416,22 @@ impl Called {
                 bound_functions,
                 read,
                 tables,
+                spaces,
             } => {
                 0_u8.hash(hasher);
                 function.hash_code(hasher)?;
-                (bound_functions, read).hash(hasher);
+                (bound_functions, read, spaces).hash(hasher);
                 for (table, leaf) in tables {
                     (&table.id, &table.layout, leaf).hash(hasher);
                 }
             }
-            Called::Constant { leaf, read } => (1_u8, leaf, read).hash(hasher),
+            Called::Constant { leaf, read, spaces } => (1_u8, leaf, read, spaces).hash(hasher),
             Called::Sample {
                 leaf,
                 read,
                 reading,
-            } => (2_u8, leaf, read, reading).hash(hasher),
+                spaces,
+            } => (2_u8, leaf, read, reading, spaces).hash(hasher),
         }
         Ok(())
     }
@@ -434,6 +450,22 @@ impl Called {
             Called::Code { read, .. }
             | Called::Constant { read, .. }
             | Called::Sample { read, .. } => read,
+        }
+    }
+
+    fn spaces(&self) -> &SpaceLeaves {
+        match self {
+            Called::Code { spaces, .. }
+            | Called::Constant { spaces, .. }
+            | Called::Sample { spaces, .. } => spaces,
+        }
+    }
+
+    fn spaces_mut(&mut self) -> &mut SpaceLeaves {
+        match self {
+            Called::Code { spaces, .. }
+            | Called::Constant { spaces, .. }
+            | Called::Sample { spaces, .. } => spaces,
         }
     }
 
@@ -460,6 +492,10 @@ impl Called {
                 }
             }
             Called::Constant { leaf, .. } | Called::Sample { leaf, .. } => moved_leaf(leaf)?,
+        }
+        let spaces = self.spaces_mut();
+        for leaf in spaces.computed.iter_mut().chain(&mut spaces.read) {
+            moved_leaf(leaf)?;
         }
         Ok(self)
     }
@@ -534,7 +570,7 @@ impl FunctionShader {
             leaves: Vec::new(),
             returned_by: None,
         };
-        let root = calls.call(pin, read, reading)?;
+        let root = calls.call(pin, read, reading, None)?;
         let Calls {
             calls,
             leaves,
@@ -922,7 +958,15 @@ struct Calls<'a> {
     /// The index in `calls` of each producer, by the type it is read as and, for an image it is
     /// or returns, how that image is read: a ValueFunction read along several paths (a diamond) is
     /// resolved once.
-    resolved: HashMap<(OutputPinAddress, ValueFunctionType, Option<ImageReading>), usize>,
+    resolved: HashMap<
+        (
+            OutputPinAddress,
+            ValueFunctionType,
+            Option<ImageReading>,
+            Option<usize>,
+        ),
+        usize,
+    >,
     leaves: Vec<FunctionLeaf>,
     /// [`FunctionShader::returned_by`].
     returned_by: Option<NodeId>,
@@ -930,12 +974,14 @@ struct Calls<'a> {
 
 impl Calls<'_> {
     /// What is wired into `pin`, read as `read`, an image it is or returns read as `reading`
-    /// says: its index in `calls`, those it calls before it.
+    /// says, a colour read in a space known only at runtime in the one the leaf `read_space`
+    /// holds: its index in `calls`, those it calls before it.
     fn call(
         &mut self,
         pin: &InputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
         reading: ImageReading,
+        read_space: Option<usize>,
     ) -> Result<usize> {
         let wired = wired_into(self.graph, pin)?;
         // Code and a value are one call however their reader reads images: each image the code
@@ -944,7 +990,12 @@ impl Calls<'_> {
             Wired::Captured(_) | Wired::Sample(_) => Some(reading),
             Wired::Code(_) | Wired::Value(_) => None,
         };
-        let key = (pin.require_producer()?.address, read.clone(), image_reading);
+        let key = (
+            pin.require_producer()?.address,
+            read.clone(),
+            image_reading,
+            read_space,
+        );
         if let Some(&index) = self.resolved.get(&key) {
             return Ok(index);
         }
@@ -952,10 +1003,20 @@ impl Calls<'_> {
             Wired::Captured(captured) => {
                 // Walked from the root down: the first is the outermost.
                 self.returned_by = self.returned_by.or(captured.returned_by);
-                self.splice(captured, read, reading)?
+                self.splice(captured, read, reading, read_space)?
             }
             Wired::Code(function) => {
                 let foreign_reads = (function.foreign_code()).map_or(&[][..], ForeignCode::reads);
+                let space_leaves = self.space_leaves(function)?;
+                let space_leaf = |space: Option<&SlotId>| -> Result<Option<usize>> {
+                    space
+                        .map(|space| {
+                            (space_leaves.iter())
+                                .find_map(|(named, leaf)| (named == space).then_some(*leaf))
+                                .with_internal_context(|| format!("no leaf holds the space `{space}`"))
+                        })
+                        .transpose()
+                };
                 let bound_functions = (function.inputs.iter())
                     .map(|input| {
                         // A function lifted or called by the domain rule is called as it
@@ -975,7 +1036,12 @@ impl Calls<'_> {
                         };
                         Ok((
                             input.id.to_string(),
-                            self.call(&input.pin, &read, input_reading)?,
+                            self.call(
+                                &input.pin,
+                                &read,
+                                input_reading,
+                                space_leaf(input.space.as_ref())?,
+                            )?,
                         ))
                     })
                     .collect::<Result<_>>()?;
@@ -991,6 +1057,10 @@ impl Calls<'_> {
                     bound_functions,
                     read: read.clone(),
                     tables,
+                    spaces: SpaceLeaves {
+                        computed: space_leaf(function.computed_space())?,
+                        read: read_space,
+                    },
                 }
             }
             Wired::Value(producer) => {
@@ -999,10 +1069,16 @@ impl Calls<'_> {
                     .with_internal_context(|| {
                         format!("the value wired into `{}` is of no ValueType", pin.name)
                     })?;
-                let encoding = read.encoding;
+                // A colour read in a space known only at runtime is written in transit, then
+                // converted into it.
+                let encoding = read.encoding.in_transit();
                 Called::Constant {
                     leaf: self.leaf(producer, LeafKind::Value { takes, encoding }, "value"),
                     read: read.clone(),
+                    spaces: SpaceLeaves {
+                        computed: None,
+                        read: read_space,
+                    },
                 }
             }
             Wired::Sample(image) => {
@@ -1013,11 +1089,17 @@ impl Calls<'_> {
                         PinType::ValueFunction(read.clone())
                     ));
                 }
-                let accepts = sampled_accepts(self.filter, read.encoding, reading);
+                // A colour read in a space known only at runtime is sampled in transit, then
+                // converted into it.
+                let accepts = sampled_accepts(self.filter, read.encoding.in_transit(), reading);
                 Called::Sample {
                     leaf: self.leaf(image, LeafKind::Image(accepts), "image"),
                     read: read.clone(),
                     reading,
+                    spaces: SpaceLeaves {
+                        computed: None,
+                        read: read_space,
+                    },
                 }
             }
         };
@@ -1025,6 +1107,30 @@ impl Calls<'_> {
         let index = self.calls.len() - 1;
         self.resolved.insert(key, index);
         Ok(index)
+    }
+
+    /// The leaf holding each input of `function` naming the space a colour of it is in, known
+    /// only at runtime: a value, read as the number of its option. A space computed by a function
+    /// is unsupported.
+    fn space_leaves(&mut self, function: &HirValueFunction) -> Result<Vec<(SlotId, usize)>> {
+        let named = (function.inputs.iter().filter_map(|input| input.space.as_ref()))
+            .chain(function.computed_space());
+        let mut leaves: Vec<(SlotId, usize)> = Vec::new();
+        for space in named {
+            if leaves.iter().any(|(id, _)| id == space) {
+                continue;
+            }
+            let input = (function.inputs.iter().find(|input| input.id == *space))
+                .with_internal_context(|| format!("no input `{space}` names a colour space"))?;
+            let index = self.call(&input.pin, &input.reads, ImageReading::OfTheScene, None)?;
+            let Some(Called::Constant { leaf, .. }) = self.calls.get(index) else {
+                return Err(unsupported_error!(
+                    "a colour space computed by a function: wire a value into `{space}`"
+                ));
+            };
+            leaves.push((space.clone(), *leaf));
+        }
+        Ok(leaves)
     }
 
     /// The root of `captured`'s code read as `read`, every call before it added: each of its
@@ -1035,6 +1141,7 @@ impl Calls<'_> {
         captured: &HirCapturedFunction,
         read: &ValueFunctionType,
         reading: ImageReading,
+        read_space: Option<usize>,
     ) -> Result<Called> {
         let code = captured.code();
         let (root, before) = (code.calls.split_last())
@@ -1042,10 +1149,13 @@ impl Calls<'_> {
         // A function that is an image is read past its edge, and its texels filtered, as its
         // reader reads it.
         let root = match root.clone() {
-            Called::Sample { leaf, read, .. } => Called::Sample {
+            Called::Sample {
+                leaf, read, spaces, ..
+            } => Called::Sample {
                 leaf,
                 read,
                 reading,
+                spaces,
             },
             called @ (Called::Code { .. } | Called::Constant { .. }) => called,
         };
@@ -1055,7 +1165,8 @@ impl Calls<'_> {
                     leaf: of,
                     read,
                     reading,
-                } if *of == leaf => Some((read.encoding, *reading)),
+                    ..
+                } if *of == leaf => Some((read.encoding.in_transit(), *reading)),
                 _ => None,
             })
         };
@@ -1083,6 +1194,7 @@ impl Calls<'_> {
         }
         let mut root = root.reindexed(offset, &leaves)?;
         *root.read_type_mut() = read.clone();
+        root.spaces_mut().read = read_space;
         Ok(root)
     }
 
@@ -1119,12 +1231,38 @@ fn add_part(
     shader: &FunctionShader,
     names: &LeafNames,
 ) -> Result<PartFunction> {
+    // The number of the option of the `ColorSpace` Enum each leaf holds.
+    let space_numbers = |leaf: Option<usize>| {
+        leaf.map(|leaf| {
+            (shader.leaves.get(leaf))
+                .with_internal_context(|| format!("no leaf {leaf}"))
+                .map(|leaf| format!("{}.{}", names.uniform_variable, names.binding(&leaf.name)))
+        })
+        .transpose()
+    };
+    let spaces = called.spaces();
+    let (computed_space, read_space) = (space_numbers(spaces.computed)?, space_numbers(spaces.read)?);
+    let runtime_spaces = RuntimeSpaces {
+        from: computed_space.as_deref(),
+        to: read_space.as_deref(),
+    };
+    // A leaf holds a colour read in a space known only at runtime in transit.
+    let leaf_read_in_transit = |composer: &mut WgslComposer, part: PartFunction, read: &ValueFunctionType| {
+        converted(
+            composer,
+            part,
+            CodeEncoding::Fixed(read.encoding.in_transit()),
+            read,
+            runtime_spaces,
+        )
+    };
     match called {
         Called::Code {
             function,
             bound_functions,
             read,
             tables,
+            ..
         } => {
             let bound = (bound_functions.iter())
                 .map(|(id, index)| Ok((id.clone(), part_of(parts, *index)?)))
@@ -1158,9 +1296,9 @@ fn add_part(
                 accessors.push((foreign.function().to_owned(), item));
             }
             let main = add_placed_function(composer, function, &bound, &accessors)?;
-            read_as(composer, function, main, read)
+            read_as(composer, function, main, read, runtime_spaces)
         }
-        Called::Constant { leaf, read } => {
+        Called::Constant { leaf, read, .. } => {
             let leaf =
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
             let body = format!(
@@ -1168,12 +1306,14 @@ fn add_part(
                 names.uniform_variable,
                 names.binding(&leaf.name)
             );
-            add_leaf_function(composer, read, "constant", "", &body)
+            let part = add_leaf_function(composer, read, "constant", "", &body)?;
+            leaf_read_in_transit(composer, part, read)
         }
         Called::Sample {
             leaf,
             read,
             reading,
+            ..
         } => {
             let leaf =
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
@@ -1183,10 +1323,11 @@ fn add_part(
                 &texture,
                 &span,
                 names.uniform_variable,
-                &read.encoding,
+                &read.encoding.in_transit(),
                 *reading,
             )?;
-            add_leaf_function(composer, read, "sample", &constants, &body)
+            let part = add_leaf_function(composer, read, "sample", &constants, &body)?;
+            leaf_read_in_transit(composer, part, read)
         }
     }
 }

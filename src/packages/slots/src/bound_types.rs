@@ -11,7 +11,8 @@
 
 use crate::prelude::Value;
 use crate::{
-    AcceptedEncodings, AlphaEncoding, Application, Carrier, Dimension, Encoding, Generic,
+    AcceptedEncodings, AlphaEncoding, Application, Carrier, CodeEncoding, Dimension, Encoding,
+    Generic,
     GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface, KeyframeTable,
     LeafAcceptance, LeafProduction, LeafType, MemberPath, OutputContent, OutputSlotContract,
     ParameterBindings, ParameterEncodings, ProducedEncoding, SlotId, SlotType, ValueType,
@@ -450,7 +451,7 @@ impl InputSlotContract {
     /// The encoding its code reads values in at a placement binding `bound_types`: the one its
     /// generic parameter is bound to (`BoundTypes::parameter_encoding`), for one naming one, else
     /// the one it declares (`LeafInput::code_encoding`). `None` for data.
-    pub fn bound_code_encoding(&self, bound_types: &BoundTypes) -> Result<Option<Encoding>> {
+    pub fn bound_code_encoding(&self, bound_types: &BoundTypes) -> Result<Option<CodeEncoding>> {
         let Some(leaf) = self.leaf_in(bound_types.dimension()) else {
             return Ok(None);
         };
@@ -460,7 +461,7 @@ impl InputSlotContract {
         match self.parameter() {
             Some(generic) => (bound_types.parameter_encoding(&generic.name))
                 .with_internal_context(|| format!("`{}` is bound to no encoding", generic.name))
-                .map(Some),
+                .map(|encoding| Some(CodeEncoding::Fixed(encoding))),
             None => Ok(Some(declared)),
         }
     }
@@ -601,7 +602,7 @@ impl OutputSlotContract {
     /// The encoding its code computes it in at a placement binding `bound_types`: the one its
     /// generic parameter is bound to (`BoundTypes::parameter_encoding`), for one naming one, else
     /// the one it declares (`LeafOutput::code_encoding`). `None` for data.
-    pub fn bound_code_encoding(&self, bound_types: &BoundTypes) -> Result<Option<Encoding>> {
+    pub fn bound_code_encoding(&self, bound_types: &BoundTypes) -> Result<Option<CodeEncoding>> {
         let Some(leaf) = self.leaf_in(bound_types.dimension()) else {
             return Ok(None);
         };
@@ -611,7 +612,7 @@ impl OutputSlotContract {
         match &self.generic {
             Some(generic) => (bound_types.parameter_encoding(&generic.name))
                 .with_internal_context(|| format!("`{}` is bound to no encoding", generic.name))
-                .map(Some),
+                .map(|encoding| Some(CodeEncoding::Fixed(encoding))),
             None => Ok(Some(declared)),
         }
     }
@@ -644,8 +645,8 @@ impl OutputSlotContract {
             OutputContent::Leaf(leaves) => {
                 let leaf = leaves.get(bound_types.dimension());
                 let encoding = match self.bound_code_encoding(bound_types)? {
-                    Some(encoding) => ProducedEncoding::Fixed(Held::Value(encoding)),
-                    None => leaf.encoding.clone(),
+                    Some(CodeEncoding::Fixed(encoding)) => ProducedEncoding::Fixed(Held::Value(encoding)),
+                    Some(CodeEncoding::ColorSpaceAtRuntime { .. }) | None => leaf.encoding.clone(),
                 };
                 Ok(vec![(MemberPath::root(), encoding)])
             }

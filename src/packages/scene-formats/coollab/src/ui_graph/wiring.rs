@@ -694,7 +694,7 @@ pub(super) fn wired_slot_type(
 pub(super) fn wired_encoding(wired: &BTreeMap<SlotPath, Wire>, input: &SlotId) -> Option<Encoding> {
     let wire = wired.get(&SlotPath::of_slot(input.clone()))?;
     if let PinType::ValueFunction(function) = wire.producer.pin_type() {
-        return Some(function.encoding);
+        return function.encoding.fixed();
     }
     let produced = wire.from_contract.as_ref()?.leaf()?;
     match &produced.encoding {

@@ -157,6 +157,20 @@ impl TexelConversion {
             .wgsl_applied_to(&self.per_texel.wgsl_applied_to(texel, &backdrop), &backdrop))
     }
 
+    /// Its flags, as [`converted_by_flags_wgsl`]'s function reads them: for a value whose
+    /// conversion is known only at runtime, picked among several by the encoding it is in then.
+    /// Unsupported with a value conversion, or a backdrop other than black.
+    pub fn flags_for_a_value(&self) -> Result<[u32; 2]> {
+        self.verify_no_value_conversion()?;
+        if self.backdrop != Backdrop::BLACK {
+            return Err(unsupported_error!(
+                "compositing a value known only at runtime over {:?}",
+                self.backdrop
+            ));
+        }
+        Ok(self.flags())
+    }
+
     fn verify_no_value_conversion(&self) -> Result<()> {
         if self.value_conversion != TexelValueConversion::default() {
             return Err(unsupported_error!(
@@ -880,6 +894,33 @@ fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, is_after_filt
 }}
 "
     )
+}
+
+/// `fn converted_by_flags(texel: vec4<f32>, flags: vec2<u32>) -> vec4<f32>`: `texel` through
+/// each step the flags of [`TexelConversion::flags_for_a_value`] set, in their order, composited
+/// over black, by the functions of [`encoding_conversion_wgsl`]: a value whose conversion is known
+/// only at runtime, as a reader of a colour in a space an input names converts it.
+// TODO(Color) each reader of a value whose space is known only at runtime carries every space's
+// conversions, so a shader's size and compile time grow with the number of spaces (4 now; step 8's
+// files may make it 20). If it bites, convert once where the value is produced into a known
+// encoding - never a third kind of encoding knowledge.
+pub fn converted_by_flags_wgsl() -> &'static str {
+    static WGSL: LazyLock<String> = LazyLock::new(|| {
+        let mut sets = String::new();
+        for component in ["x", "y"] {
+            for (bit, step) in TexelStep::IN_ORDER.into_iter().enumerate() {
+                sets += &format!(
+                    "\n    if ((flags.{component} & {}u) != 0u) {{\n        converted = {};\n    }}",
+                    1u32 << bit,
+                    step.wgsl_applied_to("converted", "vec3<f32>(0.0)")
+                );
+            }
+        }
+        format!(
+            "fn converted_by_flags(texel: vec4<f32>, flags: vec2<u32>) -> vec4<f32> {{\n    var converted = texel;{sets}\n    return converted;\n}}\n"
+        )
+    });
+    &WGSL
 }
 
 /// The WGSL functions converting a texel between two encodings of its ValueType,

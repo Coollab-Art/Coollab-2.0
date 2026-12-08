@@ -1,16 +1,30 @@
 use crate::ir::{HirValueFunction, ValueFunctionType};
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, WgslComposer};
 use runtime::gpu::encoding_conversion::EncodingConversion;
-use slots::{AlphaEncoding, Encoding, Form, SubtypeReading, ValueType, ValueTypeStep};
-use utils::{Result, unsupported_error};
+use runtime::gpu::texel_conversion::{TexelConversion, converted_by_flags_wgsl};
+use slots::{
+    AlphaEncoding, CodeEncoding, ColorLosses, Encoding, Form, SubtypeReading, ValueType,
+    ValueTypeStep,
+};
+use utils::{OptionExt, Result, internal_error, unsupported_error};
+
+/// The spaces of the colours a conversion reads and gives, where known only at runtime: each a
+/// WGSL expression of the number of a `ColorSpace` Enum's option (`CodeEncoding::possible`).
+#[derive(Clone, Copy, Default)]
+pub(super) struct RuntimeSpaces<'a> {
+    pub(super) from: Option<&'a str>,
+    pub(super) to: Option<&'a str>,
+}
 
 /// `main`, the function computing `function`, read as `read`: called as a function where it is
-/// constant, read as `read`'s ValueType ([`read_as_value_type`]) and converted to its encoding.
+/// constant, read as `read`'s ValueType ([`read_as_value_type`]) and converted to its encoding,
+/// the spaces known only at runtime read from `spaces`.
 pub(super) fn read_as(
     composer: &mut WgslComposer,
     function: &HirValueFunction,
     main: PartFunction,
     read: &ValueFunctionType,
+    spaces: RuntimeSpaces,
 ) -> Result<PartFunction> {
     let computed = function.computed_type();
     // A constant one called as a function ignores its arguments.
@@ -31,21 +45,140 @@ pub(super) fn read_as(
             .function("constant")?
     };
     let (called, encoding) = read_as_value_type(composer, called, computed.encoding, read)?;
-    if encoding == read.encoding {
+    // Drawn, or white at an alpha, it is no longer in the space its input names.
+    let spaces = RuntimeSpaces {
+        from: spaces.from.filter(|_| encoding.fixed().is_none()),
+        ..spaces
+    };
+    converted(composer, called, encoding, read, spaces)
+}
+
+/// `called`, a function of `read`'s parameters computing values of `from`, converted into
+/// `read`'s encoding: a spaces known only at runtime read from `spaces`, by the flags of each pair
+/// of encodings `from` and `read` may be in (`converted_by_flags`).
+pub(super) fn converted(
+    composer: &mut WgslComposer,
+    called: PartFunction,
+    from: CodeEncoding,
+    read: &ValueFunctionType,
+    spaces: RuntimeSpaces,
+) -> Result<PartFunction> {
+    if from == read.encoding && spaces.from == spaces.to {
         return Ok(called);
     }
-    let converted = conversion_wgsl(
-        &encoding,
-        &read.encoding,
-        &format!("computed({})", read.wgsl_argument_list()?),
-    )?;
+    let computed = format!("computed({})", read.wgsl_argument_list()?);
+    let converted = match (from, read.encoding) {
+        (CodeEncoding::Fixed(from), CodeEncoding::Fixed(to)) => {
+            return add_converting_part(
+                composer,
+                called,
+                read,
+                &format!("return {};", EncodingConversion::between(&from, &to)?.wgsl(&computed)?),
+                &[],
+            );
+        }
+        (from, to) => {
+            let from_space = runtime_space(&from, spaces.from, "read")?;
+            let to_space = runtime_space(&to, spaces.to, "given")?;
+            flags_table_wgsl(&from, &to, from_space, to_space, &computed)?
+        }
+    };
+    let by_flags = composer
+        .add_part(converted_by_flags_wgsl(), &[], &CodeEnvironment::none())?
+        .function("converted_by_flags")?;
+    add_converting_part(
+        composer,
+        called,
+        read,
+        &converted,
+        &[("converted_by_flags".to_owned(), by_flags)],
+    )
+}
+
+/// The space `encoding` is in, read from `space` where known only at runtime: `None` when it is
+/// fixed. An internal error for one known only at runtime but read from nowhere.
+fn runtime_space<'a>(
+    encoding: &CodeEncoding,
+    space: Option<&'a str>,
+    what: &str,
+) -> Result<Option<&'a str>> {
+    match encoding {
+        CodeEncoding::Fixed(_) => Ok(None),
+        CodeEncoding::ColorSpaceAtRuntime { .. } => space.map(Some).with_internal_context(|| {
+            format!("the space of a colour {what} is known only at runtime, but read from no input")
+        }),
+    }
+}
+
+/// A part `fn converted` of `read`, of body `body`, which reads `computed` - `called` - and the
+/// functions of `bound`.
+fn add_converting_part(
+    composer: &mut WgslComposer,
+    called: PartFunction,
+    read: &ValueFunctionType,
+    body: &str,
+    bound: &[(String, PartFunction)],
+) -> Result<PartFunction> {
+    let bound: Vec<_> = std::iter::once(("computed".to_owned(), called.into()))
+        .chain(bound.iter().map(|(name, part)| (name.clone(), (*part).into())))
+        .collect();
     composer
         .add_part(
-            &read.wgsl_function_returning("converted", &converted)?,
-            &[("computed".to_owned(), called.into())],
+            &read.wgsl_function("converted", body)?,
+            &bound,
             &CodeEnvironment::none(),
         )?
         .function("converted")
+}
+
+/// The WGSL body returning `computed`, a colour of `from`, converted into `to`, one of either known
+/// only at runtime from the number of a `ColorSpace` Enum's option, `from_space` or `to_space`: by
+/// the flags of each pair of encodings they may be in, in a table indexed by those numbers.
+fn flags_table_wgsl(
+    from: &CodeEncoding,
+    to: &CodeEncoding,
+    from_space: Option<&str>,
+    to_space: Option<&str>,
+    computed: &str,
+) -> Result<String> {
+    let (from_possible, to_possible) = (from.possible(), to.possible());
+    let mut entries = Vec::with_capacity(from_possible.len() * to_possible.len());
+    for from in &from_possible {
+        for to in &to_possible {
+            let [per_texel, after_filtering] =
+                TexelConversion::between(from, to, ColorLosses::default())?.flags_for_a_value()?;
+            entries.push(format!("vec2<u32>({per_texel}u, {after_filtering}u)"));
+        }
+    }
+    let number = |space: Option<&str>| space.map(|space| format!("u32({space})"));
+    let index = match (number(from_space), number(to_space)) {
+        (Some(from), Some(to)) => format!("{from} * {}u + {to}", to_possible.len()),
+        (Some(space), None) | (None, Some(space)) => space,
+        (None, None) => {
+            return Err(internal_error!(
+                "a conversion by flags of colours whose spaces are both known"
+            ));
+        }
+    };
+    // A colour without alpha is a `vec3<f32>`, whose alpha is 1.
+    let as_texel = if from.has_alpha() {
+        computed.to_owned()
+    } else {
+        format!("vec4<f32>({computed}, 1.0)")
+    };
+    // An option past the last, of no space, converts as the last.
+    let last = entries.len() - 1;
+    let texel = format!("converted_by_flags({as_texel}, flags[min({index}, {last}u)])");
+    let converted = if to.has_alpha() {
+        texel
+    } else {
+        format!("{texel}.rgb")
+    };
+    Ok(format!(
+        "var flags = array<vec2<u32>, {}>({});\n    return {converted};",
+        entries.len(),
+        entries.join(", ")
+    ))
 }
 
 /// The encoding a shape drawn, or an opacity read as a colour, is computed in: white at that
@@ -64,7 +197,7 @@ pub(crate) fn white_at_alpha_wgsl(alpha: &str) -> String {
 /// How a ValueFunction's code computing one ValueType is read as another ([`ValueRead::of`]).
 enum ValueRead {
     /// Its values as they are, in its own encoding.
-    AsComputed(Encoding),
+    AsComputed(CodeEncoding),
     /// A shape drawn, in [`WHITE_AT_ALPHA_ENCODING`]: its coverage of each point.
     Drawn,
     /// An opacity read as a colour (`SubtypeReading::WhiteAtAlpha`), in
@@ -80,7 +213,7 @@ impl ValueRead {
     /// a conversion its wire chooses is a ValueFunction of its own (`convert_function_with`).
     /// Composed here rather than by `insert_conversions`, which runs once every ValueFunction is
     /// spliced (`329-Functions Across Calls.md`).
-    fn of(computed: &Encoding, value_type: ValueType) -> Result<Self> {
+    fn of(computed: &CodeEncoding, value_type: ValueType) -> Result<Self> {
         let from = computed.value_type();
         if from == value_type || (from.is_color() && value_type.is_color()) {
             return Ok(ValueRead::AsComputed(*computed));
@@ -98,10 +231,10 @@ impl ValueRead {
         }
     }
 
-    fn encoding(&self) -> Encoding {
+    fn encoding(&self) -> CodeEncoding {
         match self {
             ValueRead::AsComputed(encoding) => *encoding,
-            ValueRead::Drawn | ValueRead::WhiteAtAlpha => WHITE_AT_ALPHA_ENCODING,
+            ValueRead::Drawn | ValueRead::WhiteAtAlpha => WHITE_AT_ALPHA_ENCODING.into(),
         }
     }
 }
@@ -109,7 +242,9 @@ impl ValueRead {
 /// The encoding a ValueFunction computing `computed` gives once read as a `value_type`
 /// ([`ValueRead::of`]), which is then converted to the encoding it is read in.
 pub(crate) fn encoding_read_as(computed: &Encoding, value_type: ValueType) -> Result<Encoding> {
-    Ok(ValueRead::of(computed, value_type)?.encoding())
+    let read = ValueRead::of(&CodeEncoding::Fixed(*computed), value_type)?.encoding();
+    read.fixed()
+        .with_internal_context(|| format!("{computed:?} read as a {value_type:?}"))
 }
 
 /// `called`, computing `computed`, read as a value of `read`'s ValueType ([`ValueRead::of`]): the
@@ -118,9 +253,9 @@ pub(crate) fn encoding_read_as(computed: &Encoding, value_type: ValueType) -> Re
 fn read_as_value_type(
     composer: &mut WgslComposer,
     called: PartFunction,
-    computed: Encoding,
+    computed: CodeEncoding,
     read: &ValueFunctionType,
-) -> Result<(PartFunction, Encoding)> {
+) -> Result<(PartFunction, CodeEncoding)> {
     let value_read = ValueRead::of(&computed, read.encoding.value_type())?;
     let arguments = read.wgsl_argument_list()?;
     let (helpers, expression) = match value_read {
@@ -151,7 +286,69 @@ fn read_as_value_type(
     Ok((as_colour, encoding))
 }
 
-/// `expression`, a value of `from`, as one of `to`.
-fn conversion_wgsl(from: &Encoding, to: &Encoding, expression: &str) -> Result<String> {
-    EncodingConversion::between(from, to)?.wgsl(expression)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_utils::run_on_the_gpu;
+    use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
+
+    /// A colour in transit, read in a space known only at runtime, is converted by the flags of
+    /// that space into what the conversion written for it gives, for each space it may be in.
+    #[test]
+    fn a_colour_converted_by_flags_is_as_converted_for_its_space() {
+        let read = CodeEncoding::ColorSpaceAtRuntime {
+            alpha: AlphaEncoding::Premultiplied,
+        };
+        let transit = read.in_transit();
+        // An orange in Oklab, premultiplied at 0.8.
+        let colour = "vec4f(0.6, 0.08, 0.1, 0.8)";
+        let by_flags = flags_table_wgsl(
+            &CodeEncoding::Fixed(transit),
+            &read,
+            None,
+            Some("space"),
+            "computed()",
+        )
+        .unwrap();
+        let mut declarations = format!(
+            "{}\n{}\n{}\nfn computed() -> vec4f {{ return {colour}; }}\nfn by_flags(space: u32) -> vec4f {{\n    {by_flags}\n}}\n",
+            encoding_conversion_wgsl(),
+            value_conversion_wgsl(),
+            converted_by_flags_wgsl(),
+        );
+        let possible = read.possible();
+        let mut body = String::new();
+        for (index, to) in possible.iter().enumerate() {
+            let fixed = (EncodingConversion::between(&transit, to).unwrap())
+                .wgsl("computed()")
+                .unwrap();
+            declarations += &format!("fn fixed_{index}() -> vec4f {{ return {fixed}; }}\n");
+            for component in 0..4 {
+                let (by_flags, fixed) = (index * 8 + component, index * 8 + 4 + component);
+                body += &format!(
+                    "    results[{by_flags}] = bitcast<u32>(by_flags({index}u)[{component}]);\n"
+                );
+                body += &format!(
+                    "    results[{fixed}] = bitcast<u32>(fixed_{index}()[{component}]);\n"
+                );
+            }
+        }
+        let words = run_on_the_gpu(&declarations, &[], &body, possible.len() * 8);
+        let floats: Vec<f32> = words.iter().map(|word| f32::from_bits(*word)).collect();
+        for (to, both) in possible.iter().zip(floats.chunks(8)) {
+            let (by_flags, fixed) = both.split_at(4);
+            for (by_flags, fixed) in by_flags.iter().zip(fixed) {
+                assert!(
+                    (by_flags - fixed).abs() < 1e-4,
+                    "{to:?}: {by_flags:?} by flags, {fixed:?} written for it"
+                );
+            }
+        }
+        // Each space gives its own numbers: the flags were not all one.
+        let first_red = floats[0];
+        assert!(
+            (floats.chunks(8).skip(1)).any(|both| (both[0] - first_red).abs() > 1e-3),
+            "{floats:?}"
+        );
+    }
 }

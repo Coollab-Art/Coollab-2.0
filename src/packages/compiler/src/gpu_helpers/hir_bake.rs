@@ -54,10 +54,16 @@ impl HirBake {
             Form::Function { .. } | Form::List => function_type,
         };
         let grid = GridShape::of_function(&function_type.form)?;
-        let stored = Stored::baked(function_type.encoding, formats)?;
+        let pin_type = function_type.pin_type();
+        // A colour in a space known only at runtime is baked converted out of it.
+        let function_type = ValueFunctionType {
+            encoding: function_type.encoding.in_transit().into(),
+            ..function_type
+        };
+        let stored = Stored::baked(function_type.encoding.in_transit(), formats)?;
         Ok(hir_bake_with_pins!({
             label: None,
-            function: InputPin::new_typed("function", function_type.pin_type()),
+            function: InputPin::new_typed("function", pin_type),
             function_type,
             stored,
             grid,
@@ -95,7 +101,7 @@ impl DataOutputNode for HirBake {
     /// Its image: of its encoding, whatever its grid.
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
-            &self.function_type.encoding,
+            &self.function_type.encoding.in_transit(),
             Form::IMAGE,
         )))
     }
@@ -104,7 +110,7 @@ impl DataOutputNode for HirBake {
 impl TypedHirNode for HirBake {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let encoding = self.function_type.encoding;
+        let encoding = self.function_type.encoding.in_transit();
         let grid = self.grid;
         let size = match grid {
             GridShape::Texture2D => self.resolution.require_producer()?,
@@ -216,7 +222,7 @@ mod tests {
 
     fn number() -> ValueFunctionType {
         ValueFunctionType {
-            encoding: Encoding::Number,
+            encoding: Encoding::Number.into(),
             form: Form::Value,
         }
     }
@@ -479,7 +485,7 @@ mod tests {
                 "fn main() -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
                 "main",
                 ValueFunctionType {
-                    encoding: COLOR,
+                    encoding: COLOR.into(),
                     form: Form::Value,
                 },
                 vec![],
@@ -501,7 +507,7 @@ mod tests {
                 "fn main() -> f32 { return 0.5; }",
                 "main",
                 ValueFunctionType {
-                    encoding: Encoding::Number,
+                    encoding: Encoding::Number.into(),
                     form: Form::Value,
                 },
                 vec![],
@@ -548,7 +554,7 @@ mod tests {
                 "fn main() -> f32 { return 1.0; }",
                 "main",
                 ValueFunctionType {
-                    encoding: COLOR,
+                    encoding: COLOR.into(),
                     form: Form::Value,
                 },
                 vec![],
@@ -600,7 +606,7 @@ mod tests {
                 "fn main() -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
                 "main",
                 ValueFunctionType {
-                    encoding: COLOR,
+                    encoding: COLOR.into(),
                     form: Form::Value,
                 },
                 vec![],

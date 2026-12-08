@@ -34,7 +34,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         graph.add_node(spanned)
     };
     let image_type = ValueFunctionType {
-        encoding: Encoding::linear_color(AlphaEncoding::Premultiplied),
+        encoding: Encoding::linear_color(AlphaEncoding::Premultiplied).into(),
         form: Form::IMAGE,
     };
     let mut read = HirValueFunction::new(

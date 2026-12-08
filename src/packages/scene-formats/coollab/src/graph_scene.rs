@@ -282,7 +282,7 @@ pub(crate) fn wired_type_and_encoding(
                             .ok()?
                             .pin_type
                         {
-                            PinType::ValueFunction(function) => Some(function.encoding),
+                            PinType::ValueFunction(function) => function.encoding.fixed(),
                             PinType::Data(_) => declared_encoding(&output.contract),
                         };
                         Some((output.contract.id.clone(), slot_type?, encoding))

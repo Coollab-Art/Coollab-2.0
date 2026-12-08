@@ -12,7 +12,7 @@ use crate::pin::{
 use crate::shader_interface::{
     FragmentStageUse, calls_elsewhere, fragment_stage_uses, verify_calls_declared,
 };
-use crate::uniform_field::wgsl_type_of;
+use crate::uniform_field::wgsl_type_of_code;
 use crate::wgsl_composer::{
     CodeEnvironment, FunctionSignature, PartFunction, PartItem, PartNames, SignatureArgument,
     WgslComposer,
@@ -21,7 +21,8 @@ use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::{DataType, SamplerFilter};
 use slots::prelude::EnumOption;
 use slots::{
-    Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
+    Application, AppliedInput, CodeEncoding, Encoding, Form, InputKind, LeafType, Parameter,
+    Parameters, SlotId,
     Stored, ValueType, application_of_types, placed_output,
 };
 use std::collections::HashMap;
@@ -72,6 +73,9 @@ pub struct HirValueFunction {
     /// The role inputs its code reads from its own arguments, in order: those of a ValueFunction
     /// passed as a function of them, none otherwise.
     pub(crate) role_arguments: Vec<RoleArgument>,
+    /// The input naming the space it computes a colour in, known only at runtime
+    /// (`CodeEncoding::ColorSpaceAtRuntime`).
+    computed_space: Option<SlotId>,
     /// The foreign code its WGSL calls, if any ([`Self::set_foreign_code`]).
     foreign: Option<ForeignCode>,
 }
@@ -164,6 +168,9 @@ pub(crate) struct ValueFunctionInput {
     /// (`slots::Bounds`), which [`HirValueFunction::verify`] requires of an input its code calls
     /// elsewhere.
     pub(crate) declares_bounds: bool,
+    /// The input naming the space it reads a colour in, known only at runtime
+    /// (`CodeEncoding::ColorSpaceAtRuntime`).
+    pub(crate) space: Option<SlotId>,
 }
 
 /// A Table input of a ValueFunction: its pin, named after its id, taking the Table, whose rows its
@@ -220,7 +227,7 @@ pub fn placed_function_type(
     let placed = placed_output(&declared.leaf_type(), applied)?;
     let encoding =
         match (applied.iter()).find(|input| input.application == Application::ByDomainRule) {
-            Some(domain) => domain_encoding(domain)?,
+            Some(domain) => domain_encoding(domain)?.into(),
             None => declared.encoding,
         };
     Ok(ValueFunctionType {
@@ -243,15 +250,16 @@ fn domain_encoding(domain: &AppliedInput) -> Result<Encoding> {
 /// What a ValueFunction computes, or what one of its inputs gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ValueFunctionType {
-    /// The encoding its code holds the value in, which decides its WGSL type.
-    pub encoding: Encoding,
+    /// The encoding its code holds the value in, which decides its WGSL type: a colour's space
+    /// maybe known only at runtime.
+    pub encoding: CodeEncoding,
     /// What it is a function of: `Form::Value` for a single value.
     pub form: Form,
 }
 
 impl ValueFunctionType {
     pub fn leaf_type(&self) -> LeafType {
-        LeafType::holding(&self.encoding, self.form.clone())
+        LeafType::holding(&self.encoding.in_transit(), self.form.clone())
     }
 
     pub fn pin_type(&self) -> PinType {
@@ -262,7 +270,8 @@ impl ValueFunctionType {
     /// its placement (`slots::InputSlotContract::bound_code_encoding`,
     /// `slots::OutputSlotContract::bound_code_encoding`). An internal error for an encoding of
     /// another ValueType.
-    pub fn of_code(leaf: &LeafType, encoding: Encoding) -> Result<Self> {
+    pub fn of_code(leaf: &LeafType, encoding: impl Into<CodeEncoding>) -> Result<Self> {
+        let encoding = encoding.into();
         if encoding.value_type() != *leaf.value_type() {
             return Err(internal_error!(
                 "a {:?} held by code in an encoding of a {:?}",
@@ -302,7 +311,7 @@ impl ValueFunctionType {
             .map(|(index, ty)| format!("{}: {ty}", argument_name(index)))
             .collect::<Vec<_>>()
             .join(", ");
-        let result = wgsl_type_of(&self.encoding)?;
+        let result = wgsl_type_of_code(&self.encoding)?;
         Ok(format!("fn {name}({arguments}) -> {result} {{ {body} }}"))
     }
 
@@ -352,7 +361,13 @@ impl HirValueFunction {
     /// wired into it. What is wired into it is its caller's to hash.
     pub(crate) fn hash_code(&self, hasher: &mut impl Hasher) -> Result<()> {
         self.environment.hash_code(&self.wgsl, hasher)?;
-        (&self.function, &self.declared_type, &self.computed_type).hash(hasher);
+        (
+            &self.function,
+            &self.declared_type,
+            &self.computed_type,
+            &self.computed_space,
+        )
+            .hash(hasher);
         for input in &self.inputs {
             let ValueFunctionInput {
                 id,
@@ -362,8 +377,9 @@ impl HirValueFunction {
                 application,
                 options,
                 declares_bounds,
+                space,
             } = input;
-            (id, reads, kind, application, options, declares_bounds).hash(hasher);
+            (id, reads, kind, application, options, declares_bounds, space).hash(hasher);
         }
         for table in &self.tables {
             (&table.id, &table.layout).hash(hasher);
@@ -400,6 +416,7 @@ impl HirValueFunction {
             tables: Vec::new(),
             role_arguments: Vec::new(),
             foreign: None,
+            computed_space: None,
         };
         for (id, reads, kind) in inputs {
             function.add_input(id, reads, kind)?;
@@ -418,6 +435,7 @@ impl HirValueFunction {
             application: Application::Direct,
             options: Vec::new(),
             declares_bounds: false,
+            space: None,
         });
         Ok(())
     }
@@ -504,6 +522,41 @@ impl HirValueFunction {
         Ok(())
     }
 
+    /// Its input `input` reads a colour in the space its input `space` holds, known only at
+    /// runtime (`CodeEncoding::ColorSpaceAtRuntime`). An internal error where it reads no such
+    /// colour, or has no input `space`.
+    pub fn read_in_space_of(&mut self, input: &str, space: &SlotId) -> Result<()> {
+        self.input(space.as_str())?;
+        let slot = self.input_mut(input)?;
+        if slot.reads.encoding.fixed().is_some() {
+            return Err(internal_error!(
+                "the input `{input}` reads a colour in the space `{space}` holds, but in {:?}",
+                slot.reads.encoding
+            ));
+        }
+        slot.space = Some(space.clone());
+        Ok(())
+    }
+
+    /// It computes a colour in the space its input `space` holds, known only at runtime. An
+    /// internal error where it computes no such colour, or has no input `space`.
+    pub fn compute_in_space_of(&mut self, space: &SlotId) -> Result<()> {
+        self.input(space.as_str())?;
+        if self.declared_type.encoding.fixed().is_some() {
+            return Err(internal_error!(
+                "a ValueFunction computes a colour in the space `{space}` holds, but in {:?}",
+                self.declared_type.encoding
+            ));
+        }
+        self.computed_space = Some(space.clone());
+        Ok(())
+    }
+
+    /// The input naming the space it computes a colour in, known only at runtime.
+    pub(crate) fn computed_space(&self) -> Option<&SlotId> {
+        self.computed_space.as_ref()
+    }
+
     /// The constants its code compares its Enum inputs with, added to `composer` as one part, each
     /// under its name.
     pub(crate) fn add_option_constants(
@@ -516,7 +569,7 @@ impl HirValueFunction {
                 (input.options.iter()).map(|option| (option.as_string.as_str(), option.as_int));
             constants.extend(option_constants_wgsl(
                 input.id.as_str(),
-                wgsl_type_of(&input.reads.encoding)?,
+                wgsl_type_of_code(&input.reads.encoding)?,
                 options,
             ));
         }
@@ -574,7 +627,7 @@ impl HirValueFunction {
                     id: input.id.clone(),
                     application: input.application,
                     wired: wired.leaf_type(),
-                    wired_encoding: Some(wired.encoding),
+                    wired_encoding: wired.encoding.fixed(),
                 })
             })
             .collect::<Result<_>>()?;
@@ -700,7 +753,7 @@ impl HirValueFunction {
             );
         let named_stubs = reads
             .map(|(id, reads)| {
-                let zero = format!("{}()", wgsl_type_of(&reads.encoding)?);
+                let zero = format!("{}()", wgsl_type_of_code(&reads.encoding)?);
                 let stub = reads.wgsl_function_returning("stub", &zero)?;
                 let stub = composer
                     .add_part(&stub, &[], &CodeEnvironment::none())?
@@ -879,7 +932,7 @@ fn verify_signature(
             ));
         }
     }
-    let expected = wgsl_type_of(&declared_type.encoding)?;
+    let expected = wgsl_type_of_code(&declared_type.encoding)?;
     if signature.result.as_deref() != Some(expected) {
         let computed = declared_type.encoding.value_type().label();
         return Err(on_its_line(

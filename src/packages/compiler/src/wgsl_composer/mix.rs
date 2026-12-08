@@ -4,15 +4,20 @@
 //! `b`. A value described axis by axis (`Encoding::axes`) is mixed premultiplied - each linear axis
 //! along a straight line, each periodic one the short way round, one undefined on one side (OkLCh's
 //! hue at zero chroma) taking the other side's value; a direction and a 3D rotation along their
-//! arc.
+//! arc. A colour in a space known only at runtime is mixed as the module for the space its
+//! importer's input names, called as `mix_space`.
 
 use super::imports::ModulePath;
-use crate::uniform_field::wgsl_type_of;
-use slots::{AlphaEncoding, AxisKind, Encoding};
+use crate::uniform_field::wgsl_type_of_code;
+use slots::{AlphaEncoding, AxisKind, CodeEncoding, Encoding};
 use utils::{Result, user_error};
 
 /// The path code imports `mix_values` from.
 const MIX_MODULE: &str = "coollab::mix";
+
+/// The function `coollab::mix` calls for the space it mixes colours in where known only at runtime,
+/// bound to the importer's input naming it (`GenericBindings::computes_in_space_of`).
+pub(super) const MIX_SPACE_FUNCTION: &str = "mix_space";
 
 /// Whether `path` names the module the composer writes ([`mix_module_wgsl`]).
 pub(super) fn is_mix_module(path: &ModulePath) -> bool {
@@ -25,27 +30,53 @@ const UNDEFINED_BELOW: f32 = 1e-4;
 
 /// The WGSL of `coollab::mix` for code computing values of `encoding`; `None` for code computing
 /// none, which a user error refuses to import it.
-pub(super) fn mix_module_wgsl(encoding: Option<&Encoding>) -> Result<String> {
+pub(super) fn mix_module_wgsl(encoding: Option<&CodeEncoding>) -> Result<String> {
     let Some(encoding) = encoding else {
         return Err(
             user_error!("`{MIX_MODULE}` is imported by code computing no value")
                 .fix("import it from code computing the values it mixes"),
         );
     };
-    let wgsl_type = wgsl_type_of(encoding)?;
-    let body = match encoding {
-        Encoding::Direction2D | Encoding::Direction3D { .. } => DIRECTION_BODY.to_owned(),
-        Encoding::Rotation3D => ROTATION_3D_BODY.to_owned(),
-        // TODO(Color) a body reading its axes from a descriptor, for a slot whose encoding is
-        // known only at runtime (`space: {input: "space"}`).
-        encoding => axis_by_axis_body(encoding)?,
+    let wgsl_type = wgsl_type_of_code(encoding)?;
+    let (body, in_each_space) = match encoding {
+        CodeEncoding::Fixed(encoding) => (fixed_body(encoding)?, String::new()),
+        CodeEncoding::ColorSpaceAtRuntime { .. } => runtime_space_body(encoding, &wgsl_type)?,
     };
     Ok(format!(
         "/// The value a fraction `t` of the way from `a` to `b`.
 fn mix_values(a: {wgsl_type}, b: {wgsl_type}, t: f32) -> {wgsl_type} {{
 {body}}}
-{HELPERS}"
+{in_each_space}{HELPERS}"
     ))
+}
+
+fn fixed_body(encoding: &Encoding) -> Result<String> {
+    Ok(match encoding {
+        Encoding::Direction2D | Encoding::Direction3D { .. } => DIRECTION_BODY.to_owned(),
+        Encoding::Rotation3D => ROTATION_3D_BODY.to_owned(),
+        encoding => axis_by_axis_body(encoding)?,
+    })
+}
+
+/// The body mixing two colours of `encoding`, in a space known only at runtime: in the one
+/// [`MIX_SPACE_FUNCTION`] names, as the module for that space mixes them, an option past the last
+/// as the last. And the function mixing in each space it may be in, which it calls.
+fn runtime_space_body(encoding: &CodeEncoding, wgsl_type: &str) -> Result<(String, String)> {
+    let possible = encoding.possible();
+    let mut functions = String::new();
+    let mut body = format!("    let space = u32({MIX_SPACE_FUNCTION}());\n");
+    for (index, in_space) in possible.iter().enumerate() {
+        functions += &format!(
+            "fn mix_in_space_{index}(a: {wgsl_type}, b: {wgsl_type}, t: f32) -> {wgsl_type} {{\n{}}}\n",
+            axis_by_axis_body(in_space)?
+        );
+        body += &if index + 1 == possible.len() {
+            format!("    return mix_in_space_{index}(a, b, t);\n")
+        } else {
+            format!("    if space == {index}u {{\n        return mix_in_space_{index}(a, b, t);\n    }}\n")
+        };
+    }
+    Ok((body, functions))
 }
 
 /// The body mixing two values of `encoding` axis by axis: premultiplied first where it holds a
@@ -174,7 +205,7 @@ mod tests {
         mixes: &[(&str, &str, f32)],
         component_count: usize,
     ) -> Vec<Vec<f32>> {
-        let module = mix_module_wgsl(Some(&encoding)).unwrap();
+        let module = mix_module_wgsl(Some(&encoding.into())).unwrap();
         let mut body = String::new();
         for (index, (a, b, t)) in mixes.iter().enumerate() {
             body += &format!("    let mixed_{index} = mix_values({a}, {b}, {t:?});\n");
@@ -250,9 +281,54 @@ mod tests {
         }
     }
 
+    /// Mixing in a space known only at runtime mixes as the module written for that space, for
+    /// each space it may be in: OkLCh's hue the short way, an undefined hue taking the other's.
+    #[test]
+    fn a_runtime_space_mixes_as_the_module_for_that_space() {
+        let read = CodeEncoding::ColorSpaceAtRuntime {
+            alpha: AlphaEncoding::Premultiplied,
+        };
+        let mixes = [
+            ("vec4f(0.2, 0.1, 350.0, 1.0)", "vec4f(0.8, 0.3, 10.0, 0.5)", 0.25),
+            ("vec4f(1.0, 0.0, 0.0, 1.0)", "vec4f(0.45, 0.31, 264.0, 1.0)", 0.5),
+        ];
+        let module = mix_module_wgsl(Some(&read)).unwrap();
+        let declarations = format!(
+            "var<private> chosen_space: i32;\nfn {MIX_SPACE_FUNCTION}() -> i32 {{ return chosen_space; }}\n{module}"
+        );
+        let possible = read.possible();
+        let mut body = String::new();
+        for space in 0..possible.len() {
+            body += &format!("    chosen_space = {space};\n");
+            for (index, (a, b, t)) in mixes.iter().enumerate() {
+                for component in 0..4 {
+                    let offset = (space * mixes.len() + index) * 4 + component;
+                    body += &format!(
+                        "    results[{offset}] = bitcast<u32>(mix_values({a}, {b}, {t:?})[{component}]);\n"
+                    );
+                }
+            }
+        }
+        let words = run_on_the_gpu(&declarations, &[], &body, possible.len() * mixes.len() * 4);
+        let at_runtime: Vec<f32> = words.iter().map(|word| f32::from_bits(*word)).collect();
+        for (space, encoding) in possible.iter().enumerate() {
+            let written_for_it = mixed(*encoding, &mixes, 4);
+            for (index, expected) in written_for_it.iter().enumerate() {
+                let offset = (space * mixes.len() + index) * 4;
+                let got = &at_runtime[offset..offset + 4];
+                for (got, expected) in got.iter().zip(expected) {
+                    assert!(
+                        (got - expected).abs() < 1e-4,
+                        "{encoding:?}, mix {index}: {got:?} at runtime, {expected:?} written for it"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_text_does_not_mix() {
-        assert!(mix_module_wgsl(Some(&Encoding::Text)).is_err());
+        assert!(mix_module_wgsl(Some(&Encoding::Text.into())).is_err());
         assert!(mix_module_wgsl(None).is_err());
     }
 }

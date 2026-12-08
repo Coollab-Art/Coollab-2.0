@@ -36,10 +36,15 @@ impl HirRamp {
                 function_type.pin_type()
             ));
         }
+        let pin_type = function_type.pin_type();
         Ok(hir_ramp_with_pins!({
             label: None,
-            function: InputPin::new_typed("function", function_type.pin_type()),
-            function_type,
+            function: InputPin::new_typed("function", pin_type),
+            // A colour in a space known only at runtime is drawn converted out of it.
+            function_type: ValueFunctionType {
+                encoding: function_type.encoding.in_transit().into(),
+                ..function_type
+            },
         }))
     }
 
@@ -58,7 +63,7 @@ pub(crate) fn is_shown_as_a_ramp(function: &ValueFunctionType) -> bool {
 impl DataOutputNode for HirRamp {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
-            &self.function_type.encoding,
+            &self.function_type.encoding.in_transit(),
             Form::IMAGE,
         )))
     }
@@ -67,7 +72,7 @@ impl DataOutputNode for HirRamp {
 impl TypedHirNode for HirRamp {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
-        let encoding = self.function_type.encoding;
+        let encoding = self.function_type.encoding.in_transit();
         let output = wgsl_type_of(&encoding)?;
         let pass = FunctionPass {
             function: &self.function,

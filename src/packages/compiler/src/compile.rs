@@ -280,7 +280,7 @@ impl Rendered {
             }
             // TODO(Editor) a value readout: the previews by type of the functions plan.
             PinType::ValueFunction(function_type)
-                if !is_shown_as_an_image(&function_type.encoding) =>
+                if !is_shown_as_an_image(&function_type.encoding.in_transit()) =>
             {
                 Err(unsupported_error!(
                     "showing the output `{name}`, a {} computed by a function: only colours, shapes and functions of one number are shown yet",

@@ -19,7 +19,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         ",
         "main",
         ValueFunctionType {
-            encoding: Encoding::linear_color(AlphaEncoding::Premultiplied),
+            encoding: Encoding::linear_color(AlphaEncoding::Premultiplied).into(),
             form: Form::IMAGE,
         },
         vec![],

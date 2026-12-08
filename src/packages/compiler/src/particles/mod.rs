@@ -127,7 +127,7 @@ impl ParticleRuleSource {
     pub(crate) fn environment(&self, dimension: Dimension) -> CodeEnvironment {
         let environment = CodeEnvironment::new(self.modules.clone(), Some(dimension));
         match self.computed_encoding(dimension) {
-            Some(encoding) => environment.computing(encoding),
+            Some(encoding) => environment.computing(encoding, None),
             None => environment,
         }
     }

@@ -400,13 +400,20 @@ fn twist_about_z(rotation: DQuat) -> f64 {
 pub enum DeclaredValueType {
     Exact(ValueType),
     Family(ValueTypeFamily),
+    /// An `Enum` whose options are the colour spaces (`ColorSpaceId`, in order): what an input
+    /// naming the space of other slots is (`space: {input: "space"}`).
+    ColorSpace,
 }
+
+/// The name a declaration writes [`DeclaredValueType::ColorSpace`] by.
+const COLOR_SPACE_TYPE_NAME: &str = "ColorSpace";
 
 impl DeclaredValueType {
     pub fn in_dimension(self, dimension: Dimension) -> ValueType {
         match self {
             DeclaredValueType::Exact(value_type) => value_type,
             DeclaredValueType::Family(family) => family.in_dimension(dimension),
+            DeclaredValueType::ColorSpace => ValueType::Enum,
         }
     }
 
@@ -417,6 +424,9 @@ impl DeclaredValueType {
         reason = "serde's error lists every ValueType, where ours lists the families a declaration names"
     )]
     pub fn from_name(name: &str) -> Result<Self> {
+        if name == COLOR_SPACE_TYPE_NAME {
+            return Ok(DeclaredValueType::ColorSpace);
+        }
         if let Ok(family) = name.parse() {
             return Ok(DeclaredValueType::Family(family));
         }

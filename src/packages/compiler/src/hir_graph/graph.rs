@@ -541,7 +541,7 @@ mod tests {
         use crate::ir::ValueFunctionType;
         use slots::{Encoding, Form};
         let numbers = ValueFunctionType {
-            encoding: Encoding::Number,
+            encoding: Encoding::Number.into(),
             form: Form::IMAGE,
         };
         let mut colors = InputPin::new_typed("colors", DataType::COLOR_IMAGE);

@@ -340,13 +340,13 @@ fn main(position: vec2f) -> f32 {{
     let hardness = (
         SlotId::new("hardness")?,
         ValueFunctionType {
-            encoding: Encoding::Percentage,
+            encoding: Encoding::Percentage.into(),
             form: Form::Value,
         },
         InputKind::Ordinary,
     );
     let opacity = ValueFunctionType {
-        encoding: Encoding::Opacity,
+        encoding: Encoding::Opacity.into(),
         form: Form::IMAGE,
     };
     HirValueFunction::new(

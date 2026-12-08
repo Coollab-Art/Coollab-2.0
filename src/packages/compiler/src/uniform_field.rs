@@ -8,7 +8,7 @@
 
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::DataType;
-use slots::{Encoding, Form, LeafType, SlotType, Stored, ValueType};
+use slots::{CodeEncoding, Encoding, Form, LeafType, SlotType, Stored, ValueType};
 use utils::{Result, unsupported_error};
 
 /// Errors for data no uniform holds (a 64-bit format, a text).
@@ -20,6 +20,12 @@ pub(crate) fn glsl_type_of(stored: &Stored) -> Result<&'static str> {
 /// (a text).
 pub(crate) fn wgsl_type_of(encoding: &Encoding) -> Result<&'static str> {
     shader_type_of(encoding).map(ShaderType::wgsl)
+}
+
+/// The WGSL type of a value code holds in `encoding`: a colour in a space known only at runtime
+/// is held as one in any space ([`CodeEncoding::in_transit`]).
+pub(crate) fn wgsl_type_of_code(encoding: &CodeEncoding) -> Result<&'static str> {
+    wgsl_type_of(&encoding.in_transit())
 }
 
 /// The shader type holding a shader's value in `encoding` (`Stored::of_shader_encoding`); an

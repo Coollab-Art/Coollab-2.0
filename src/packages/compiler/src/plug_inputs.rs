@@ -219,7 +219,7 @@ mod tests {
         use crate::ir::ValueFunctionType;
         let number = |form| {
             ValueFunctionType {
-                encoding: Encoding::Number,
+                encoding: Encoding::Number.into(),
                 form,
             }
             .pin_type()

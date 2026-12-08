@@ -20,7 +20,7 @@ use slots::{
 
 fn typed(value_type: ValueType, form: Form) -> ValueFunctionType {
     ValueFunctionType {
-        encoding: Encoding::of_shader_value(value_type).unwrap(),
+        encoding: Encoding::of_shader_value(value_type).unwrap().into(),
         form,
     }
 }
@@ -64,7 +64,7 @@ fn wired(
         panic!("data wired");
     };
     function
-        .apply_wired(input, &wired_type.leaf_type(), Some(wired_type.encoding))
+        .apply_wired(input, &wired_type.leaf_type(), wired_type.encoding.fixed())
         .unwrap();
     function.input_pin(input).unwrap().connect(wired).unwrap();
     graph.add_node(function)
@@ -366,7 +366,7 @@ fn a_function_computing_an_opacity_is_converted_into_colours() {
             &[],
         ));
         let colours = ValueFunctionType {
-            encoding: Encoding::linear_color(alpha),
+            encoding: Encoding::linear_color(alpha).into(),
             form: Form::IMAGE,
         };
         let conversion = ResolvedConversion::of_value_type_step(ValueTypeStep::Subtype);
@@ -396,7 +396,7 @@ fn a_function_computing_a_colour_is_read_as_a_number() {
         let computed = graph.add_node(function(
             "fn main(position: vec2f) -> vec4f { return vec4f(position, 0.5, 1.0); }",
             ValueFunctionType {
-                encoding: Encoding::linear_color(AlphaEncoding::Premultiplied),
+                encoding: Encoding::linear_color(AlphaEncoding::Premultiplied).into(),
                 form: Form::IMAGE,
             },
             &[],
@@ -506,7 +506,7 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
         InputSlotContract::new(
             SlotId::new(id).unwrap(),
             reads.leaf_type(),
-            AcceptedEncodings::only(reads.encoding),
+            AcceptedEncodings::only(reads.encoding.in_transit()),
         )
         .carried_as_code()
         .unwrap()
@@ -538,6 +538,6 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
         .unwrap();
     let output =
         callee_output_spec(&interface, &interface.outputs[0], &placement.bound_types).unwrap();
-    assert_eq!(rotate.computed_type().encoding, degrees);
+    assert_eq!(rotate.computed_type().encoding, degrees.into());
     assert_eq!(output.pin_type, rotate.computed_type().pin_type());
 }

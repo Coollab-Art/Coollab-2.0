@@ -49,7 +49,7 @@ impl RowLayout {
         let members: Vec<_> = (named.columns()?.into_iter())
             .map(|(id, leaf, options)| {
                 let read_as = if leaf.value_type().has_encoding_choice() {
-                    *declared
+                    declared.clone()
                 } else {
                     DeclaredEncoding::default()
                 };

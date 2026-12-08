@@ -15,7 +15,7 @@ use crate::{
 };
 use serde::Deserialize;
 use std::borrow::Cow;
-use utils::{Result, ResultExt, user_error};
+use utils::{Result, ResultExt, unsupported_error, user_error};
 
 /// A type a file declares ([`Self::leaf_type`]).
 // TODO(Bricks) Read as a shape, then converted, as `SimulationFunction` is (`NameOrObject`): read
@@ -199,7 +199,7 @@ impl DeclaredType {
                 let returns = &function.returns;
                 Ok(returns
                     .declared_leaf
-                    .encoding_in(returns.encoding, dimension))
+                    .encoding_in(returns.encoding.clone(), dimension))
             }
         }
     }
@@ -235,7 +235,7 @@ impl DeclaredType {
         let exact_family_member =
             (self.named_value_types().into_iter()).find_map(|declared| match declared {
                 DeclaredValueType::Exact(value_type) => value_type.family().map(|_| value_type),
-                DeclaredValueType::Family(_) => None,
+                DeclaredValueType::Family(_) | DeclaredValueType::ColorSpace => None,
             });
         if let Some(exact) = exact_family_member {
             return Err(user_error!(
@@ -432,6 +432,7 @@ fn declared_table(name: &str) -> Option<Result<DeclaredTable>> {
             "a KeyframeTable of a `{family}`, named without its dimension"
         )
         .fix("name its ValueType with its dimension")),
+        Ok(DeclaredValueType::ColorSpace) => Err(unsupported_error!("a KeyframeTable of colour spaces")),
         Err(error) => match generic_name(parameter) {
             Some(generic) => Ok(TypeArgument::Generic(generic)),
             None => Err(error.context(format!("in `{name}`"))),
@@ -504,7 +505,7 @@ struct DeclaredValueObject {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ColorSpaceId;
+    use crate::{ColorSpaceId, DeclaredSpace};
 
     fn read(json: &str) -> Result<LeafType> {
         let declared: DeclaredType = serde_json::from_str(json)?;
@@ -538,7 +539,7 @@ mod tests {
         .unwrap();
         let two = Dimension::Two;
         let encoding = declared.encoding(DeclaredEncoding::default(), two).unwrap();
-        assert_eq!(encoding.space, Some(ColorSpaceId::LinearSrgb));
+        assert_eq!(encoding.space, Some(DeclaredSpace::Literal(ColorSpaceId::LinearSrgb)));
         assert!(
             declared
                 .leaf_type(&encoding, two)
@@ -571,7 +572,7 @@ mod tests {
             ..DeclaredEncoding::default()
         };
         let in_dimension = |dimension| {
-            let encoding = declared.encoding(framed, dimension).unwrap();
+            let encoding = declared.encoding(framed.clone(), dimension).unwrap();
             let leaf = declared.leaf_type(&encoding, dimension).unwrap();
             (*leaf.value_type(), encoding.frame.is_some())
         };
