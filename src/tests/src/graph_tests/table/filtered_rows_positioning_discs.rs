@@ -1,6 +1,6 @@
 //! `columns_positioning_discs`'s Table filtered by a HirNode built against
-//! whatever Table it is given (`HirFilterRows`), its predicate - `x` greater
-//! than 0.6 - called on each row: only the moon and the comet are drawn,
+//! whatever Table it is given (`HirFilterRows`), its predicate - reading `x`
+//! and `y`, `x` greater than 0.6 - called on each row: only the moon and the comet are drawn,
 //! the second and the last of the four rows, so a filter that kept the
 //! first rows, or every row, would draw others. Each kept row is gray the
 //! brighter the later it is among them, the text column filtered along
@@ -52,14 +52,19 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     Ok(Box::new(graph))
 }
 
-/// The predicate: takes a row's `x`, tells whether it is greater than 0.6.
+/// The predicate: takes a row's `x` and `y`, tells whether `x` is greater than 0.6. It reads
+/// both: two unroled Number columns are matched to its inputs in order only where as many inputs
+/// read them, else which one it reads would be ambiguous.
 fn x_past_six_tenths(table: &Table) -> Result<BoundFunction> {
-    let interface = Interface {
-        inputs: vec![InputSlot::new(InputSlotContract::new(
-            SlotId::new("x")?,
+    let number_input = |id: &str| -> Result<InputSlot> {
+        Ok(InputSlot::new(InputSlotContract::new(
+            SlotId::new(id)?,
             LeafType::single(ValueType::Number),
             AcceptedEncodings::only(Encoding::Number),
-        ))],
+        )))
+    };
+    let interface = Interface {
+        inputs: vec![number_input("x")?, number_input("y")?],
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("passes")?,
             LeafType::single(ValueType::Bool),
