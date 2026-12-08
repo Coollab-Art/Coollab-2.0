@@ -25,6 +25,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🟦 Mix Colors and Color Gradient get a Color Space input: they mix in Oklab by default, or in linear sRGB, sRGB or OkLCh, switched without recompiling.
 - ✨ A Brick can let the user pick the colour space its code works in: a `ColorSpace` input, which its colours name with `space: {input: "space"}`.
 - 🤏 A search in the nodes menu opened by dragging a wire lists first the nodes taking it into their main input: dragging a colour and typing "mix" offers Mix Colors before Mix, which would read the colour as a number.
+- ⚡ An ISF filter or a Brick reading an expensive function at many points (a blur of a heavy shape) computes it once into an image and reads that, when it is estimated cheaper and loses no detail.
 
 ## 2.0.0-alpha.1
 
