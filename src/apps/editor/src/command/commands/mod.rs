@@ -37,7 +37,8 @@ pub mod window;
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
     AssetFile, AssetId, AssetPlan, Document, Edit, NewVersion, NodeId, NodeIdMinter, PortableAsset,
-    PortableNode, PortableNodes, PortableScene, PortableWire, QualityTrade, SceneId, UiNodeKind, new_scene_id,
+    PortableNode, PortableNodes, PortableScene, PortableWire, QualityTrade, SceneId, UiNodeKind,
+    new_scene_id,
 };
 use coollab_formats::ui_graph::{Owner, owned_id};
 use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};

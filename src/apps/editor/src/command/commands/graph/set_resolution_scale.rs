@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext,
-    CommandOutput, Risk, StaticRisk,
+    Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
+    Risk, StaticRisk,
 };
 use crate::document::{Edit, NodeId};
 use schemars::JsonSchema;

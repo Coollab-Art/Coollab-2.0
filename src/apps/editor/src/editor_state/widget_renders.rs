@@ -8,11 +8,11 @@
 
 use super::driven_simulation::{DrivenSimulation, bind_texture, role_values};
 use super::graph::{CompiledFor, GraphCompile, ShownPart};
-use compiler::BakeDecisions;
 use super::{EditorState, PlotView};
 use crate::document::{Document, NodeId, SceneId, TableAt};
 use crate::preview::BoundTexture;
 use crate::preview_png::PNG_STORAGE;
+use compiler::BakeDecisions;
 use coollab_formats::ui_graph::UiNodeIndex;
 use runtime::{DeviceLost, LiveEvaluation, Simulation};
 use std::collections::BTreeMap;

@@ -16,6 +16,7 @@ use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
 use crate::preview_png::{GraphPng, PNG_STORAGE};
 use compiler::BakeDecisions;
+use compiler::debug_options::BAKES_FORCE;
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
     shows_only_with_its_particle_scene,
@@ -23,7 +24,6 @@ use coollab_formats::ui_graph::{
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
 use runtime::DeviceLost;
-use compiler::debug_options::BAKES_FORCE;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
     Clock, LiveEvaluation, Runtime, RuntimeHandle, SetOutcome, Simulation, ValueKey, ValueStore,

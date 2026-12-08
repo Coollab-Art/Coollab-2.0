@@ -74,7 +74,10 @@ impl DebugOption {
     /// Sets a choice to its value named `name`.
     pub fn set_choice(&self, name: &str) -> Result<()> {
         let DebugOptionKind::Choice(choices) = self.kind else {
-            return Err(user_error!("the debug option `{}` takes on or off", self.id));
+            return Err(user_error!(
+                "the debug option `{}` takes on or off",
+                self.id
+            ));
         };
         let index = (choices.iter().position(|choice| *choice == name)).ok_or_else(|| {
             user_error!(

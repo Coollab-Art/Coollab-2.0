@@ -2,8 +2,8 @@
 //! document, undone, copied with it, and set from the Inspector.
 
 use super::{nodes, place};
-use crate::command::commands::{canvas, graph, history};
 use crate::command::CommandCompletion;
+use crate::command::commands::{canvas, graph, history};
 use crate::document::{NodeId, QualityTrade};
 use crate::test_harness::TestEditor;
 use compiler::BakeSetting;
@@ -49,7 +49,11 @@ fn a_duplicate_keeps_its_original_s_trade() {
             nodes: Some([node].into()),
         })
         .unwrap();
-    let [copy] = nodes(&editor).difference(&before).copied().collect::<Vec<_>>()[..] else {
+    let [copy] = nodes(&editor)
+        .difference(&before)
+        .copied()
+        .collect::<Vec<_>>()[..]
+    else {
         panic!("one copy");
     };
     assert_eq!(quality_of(&editor, copy), quality_of(&editor, node));

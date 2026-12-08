@@ -5,8 +5,8 @@ use crate::command::{Command, CommandQueue};
 use crate::command_button::{command_button, with_chords};
 use crate::widgets;
 use egui::{Button, Key, PopupCloseBehavior, RichText};
-use utils::{DebugOption, DebugOptionKind};
 use utils::ranked_by_similarity;
+use utils::{DebugOption, DebugOptionKind};
 
 /// View state of the Debug menu: opened and closed by its button, or closed
 /// by the popup itself (Escape, a click outside). Not by commands - a client
@@ -110,8 +110,7 @@ fn choice_row(
         value: OptionValue::Choice(choice.to_owned()),
     };
     ui.horizontal(|ui| {
-        ui.label(label(option))
-            .on_hover_text(option.description());
+        ui.label(label(option)).on_hover_text(option.description());
         for choice in choices {
             if ui.radio(current == Some(*choice), *choice).clicked() && current != Some(*choice) {
                 commands.push(set(choice));

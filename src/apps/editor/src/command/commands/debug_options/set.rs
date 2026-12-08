@@ -76,12 +76,10 @@ impl Command for Set {
                     Some(_) | None => format!("{verb} {name}"),
                 }
             }
-            OptionValue::Choice(choice) => {
-                match option.and_then(DebugOption::choice) {
-                    Some(current) if current == choice => format!("Set {name} to {choice} (already)"),
-                    Some(_) | None => format!("Set {name} to {choice}"),
-                }
-            }
+            OptionValue::Choice(choice) => match option.and_then(DebugOption::choice) {
+                Some(current) if current == choice => format!("Set {name} to {choice} (already)"),
+                Some(_) | None => format!("Set {name} to {choice}"),
+            },
         }
     }
 

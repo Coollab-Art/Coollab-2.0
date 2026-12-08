@@ -9,8 +9,9 @@ use super::runtime_resources::show_runtime_resources;
 use super::tasks_monitor::show_tasks_monitor;
 use super::value_changes::show_value_changes;
 use super::{
-    BAKES_DECISIONS, EGUI_INSPECTION, PROFILER_FRAME_TIMES, PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS,
-    PROJECT_HIDDEN_ENTRIES, RUNTIME_RESOURCES, TASKS_MONITOR, VALUE_CHANGES, label,
+    BAKES_DECISIONS, EGUI_INSPECTION, PROFILER_FRAME_TIMES, PROFILER_OP_PROFILE,
+    PROFILER_SCOPE_TIMINGS, PROJECT_HIDDEN_ENTRIES, RUNTIME_RESOURCES, TASKS_MONITOR,
+    VALUE_CHANGES, label,
 };
 use crate::command::CommandQueue;
 use crate::command::commands::debug_options::{OptionValue, Set};
@@ -70,9 +71,7 @@ pub fn show_debug_views(
         egui::ScrollArea::both().show(ui, |ui| show_hidden_entries(ui, document));
     });
     show_window(&BAKES_DECISIONS, ctx, commands, |ui, _| {
-        egui::ScrollArea::both().show(ui, |ui| {
-            show_bake_decisions(ui, bake_decisions, document)
-        });
+        egui::ScrollArea::both().show(ui, |ui| show_bake_decisions(ui, bake_decisions, document));
     });
     show_window(&EGUI_INSPECTION, ctx, commands, |ui, _| {
         egui::ScrollArea::vertical().show(ui, |ui| {

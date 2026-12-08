@@ -1,10 +1,10 @@
 use super::{click_label, place};
 use crate::command::CommandCompletion;
-use compiler::debug_options::BAKES_FORCE;
 use crate::command::commands::debug_options::{OptionValue, ResetAll, Set};
 use crate::command::commands::graph;
 use crate::debug_options::{LOG_RECOMPILES, TASKS_MONITOR, VALUE_CHANGES, label};
 use crate::test_harness::TestEditor;
+use compiler::debug_options::BAKES_FORCE;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use slots::SlotId;

@@ -22,6 +22,7 @@ use super::texture_reading::{
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
 use crate::bakes::add_dilation_expression;
+use crate::debug_options::forced_bake_setting;
 use crate::encodings::{ProducedEncodings, produced_encoding};
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
@@ -40,7 +41,6 @@ use crate::wgsl_composer::{
     BindingNames, CodeEnvironment, ComposedShader, PartFunction, WgslComposer, WrittenNames,
 };
 use crate::worth_baking::{BakeQuestion, baked_read_cost, worth_baking};
-use crate::debug_options::forced_bake_setting;
 use crate::{BakeDecision, BakeLoss, BakeSetting};
 use glam::DVec2;
 use runtime::NodeId;
@@ -1199,13 +1199,15 @@ fn bake_loss(
     read: &ValueFunctionType,
     resolution: Option<&OutputPin<DtyImageSize>>,
 ) -> Result<Option<BakeLoss>> {
-    Ok(if GridShape::of_function(&read.form)? == GridShape::Texture1D {
-        Some(BakeLoss::Range)
-    } else if resolution.is_none() {
-        Some(BakeLoss::Detail)
-    } else {
-        None
-    })
+    Ok(
+        if GridShape::of_function(&read.form)? == GridShape::Texture1D {
+            Some(BakeLoss::Range)
+        } else if resolution.is_none() {
+            Some(BakeLoss::Detail)
+        } else {
+            None
+        },
+    )
 }
 
 /// How far from its reader's points code reads an input: what its bake covers.
