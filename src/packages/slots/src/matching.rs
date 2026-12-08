@@ -4,6 +4,7 @@
 //! See `337-Arguments Chosen by the Reader.md`.
 
 use crate::{Role, SubtypeReading, ValueType, relabels_as_is};
+use std::cell::OnceCell;
 
 /// How a candidate takes the type of what is wanted of it, best first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,7 +64,8 @@ pub(crate) enum Ties<'a, E> {
 /// candidate)` where it takes its type at none of `ranks`; else a candidate taking its type at
 /// the best of `ranks` (`rank_of(wanted, candidate)`), each rank claiming candidates for every
 /// wanted item before the next, the wanted items taking the same candidates paired with them in
-/// order, more candidates than them a tie ([`Ties`]). Each candidate is taken once.
+/// order, more candidates than them a tie ([`Ties`]). Each candidate is taken once, and
+/// `rank_of` asked at most once per pair, only for the pairs a role leaves to the types.
 pub(crate) fn match_by_role_then_rank<E>(
     wanted_roles: &[Option<&Role>],
     candidate_roles: &[Option<&Role>],
@@ -73,10 +75,13 @@ pub(crate) fn match_by_role_then_rank<E>(
     mistyped: impl Fn(usize, usize) -> E,
 ) -> Result<Vec<Option<usize>>, E> {
     let candidates = 0..candidate_roles.len();
-    // `rank[wanted][candidate]`, computed once: ranking a scene's input places the scene.
-    let rank: Vec<Vec<Option<TypeRank>>> = (0..wanted_roles.len())
-        .map(|wanted| candidates.clone().map(|at| rank_of(wanted, at)).collect())
+    // `rank(wanted, candidate)`, computed once, when first asked: ranking a scene's input binds
+    // the scene.
+    let known_ranks: Vec<Vec<OnceCell<Option<TypeRank>>>> = (0..wanted_roles.len())
+        .map(|_| candidates.clone().map(|_| OnceCell::new()).collect())
         .collect();
+    let rank =
+        |wanted: usize, at: usize| *known_ranks[wanted][at].get_or_init(|| rank_of(wanted, at));
     let mut matched: Vec<Option<usize>> = vec![None; wanted_roles.len()];
     for (wanted, role) in wanted_roles.iter().enumerate() {
         let Some(role) = role else {
@@ -87,7 +92,7 @@ pub(crate) fn match_by_role_then_rank<E>(
         let Some(at) = found else {
             continue;
         };
-        if !rank[wanted][at].is_some_and(|rank| ranks.contains(&rank)) {
+        if !rank(wanted, at).is_some_and(|rank| ranks.contains(&rank)) {
             return Err(mistyped(wanted, at));
         }
         matched[wanted] = Some(at);
@@ -106,7 +111,7 @@ pub(crate) fn match_by_role_then_rank<E>(
                         !matched.contains(&Some(at))
                             && plays_a_role
                                 .is_none_or(|plays| candidate_roles[at].is_some() == plays)
-                            && rank[wanted][at] == Some(rank_wanted)
+                            && rank(wanted, at) == Some(rank_wanted)
                     })
                     .collect()
             };

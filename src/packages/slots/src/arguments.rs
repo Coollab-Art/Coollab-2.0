@@ -4,9 +4,11 @@
 
 use crate::matching::{Ties, TypeRank, match_by_role_then_rank};
 use crate::{
-    Arriving, Carrier, Form, InputSlot, InputSlotContract, Interface, Signature, SlotId, SlotType,
-    UnplugSourceInput, UsersWires,
+    Arriving, BoundTypes, Carrier, Form, InputSlot, InputSlotContract, Interface, Signature,
+    SlotId, SlotType, UnplugSourceInput, UsersWires,
 };
+use std::cell::RefCell;
+use std::collections::HashMap;
 use utils::{Error, user_error};
 
 /// Why a scene cannot be passed as the function a reader's signature calls.
@@ -135,6 +137,8 @@ impl Signature {
         let parameter_types: Vec<SlotType> = (self.inputs.iter())
             .map(InputSlotContract::slot_type)
             .collect();
+        // Parameters of one type rank an input alike.
+        let ranks = RefCell::new(HashMap::new());
         let matched = match_by_role_then_rank(
             &(self.inputs.iter())
                 .map(|parameter| parameter.role.as_ref())
@@ -143,11 +147,13 @@ impl Signature {
                 .map(|input| input.contract.role.as_ref())
                 .collect::<Vec<_>>(),
             |parameter, input| {
-                type_rank(
-                    candidate,
-                    &inputs[input].contract,
-                    &parameter_types[parameter],
-                )
+                let slot_type = &parameter_types[parameter];
+                if let Some(rank) = ranks.borrow().get(&(input, slot_type)) {
+                    return *rank;
+                }
+                let rank = type_rank(candidate, &inputs[input].contract, slot_type);
+                ranks.borrow_mut().insert((input, slot_type), rank);
+                rank
             },
             &TypeRank::BEST_FIRST,
             Ties::InOrder,
@@ -172,25 +178,36 @@ impl Signature {
 
 /// How `input`, of `candidate`, takes a wire of `slot_type` ([`TypeRank`]): as it is, a subtype,
 /// lifted - its code applying a function of it - or a single value converted as is (a Number into
-/// a Percentage, `relabels_as_is`). `None` where it does not take it.
+/// a Percentage, `relabels_as_is`). `None` where it does not take it, a wire included.
 fn type_rank(
     candidate: &Interface,
     input: &InputSlotContract,
     slot_type: &SlotType,
 ) -> Option<TypeRank> {
-    // Whether it takes it depends on the types it binds alone, which no encoding changes.
-    let placed = candidate.placement(None, |id| {
-        (*id == input.id).then(|| Arriving {
-            slot_type: slot_type.clone(),
-            encoding: None,
-        })
-    });
-    let placed = placed.ok()?;
-    let bound = input.bound_type(&placed.bound_types).ok()?;
-    let takes = input
-        .applied(slot_type, placed.bound_types.dimension())
-        .is_some()
-        || slot_type.is_subtype_of(&bound);
+    if !input.takes_a_wire() {
+        return None;
+    }
+    // Only a generic or dimension-following input is bound to what is wired into it; whether it
+    // takes it depends on the types it binds alone, which no encoding changes.
+    let bound_types = if input.is_generic() || input.follows_dimension() {
+        let wired = |id: &SlotId| {
+            (*id == input.id).then(|| Arriving {
+                slot_type: slot_type.clone(),
+                encoding: None,
+            })
+        };
+        candidate.bind(None, wired).ok()?
+    } else {
+        BoundTypes::default()
+    };
+    let applied = input.applied(slot_type, bound_types.dimension()).is_some();
+    // A generic input applying a function is bound to the function's type.
+    let bound = if applied && input.is_generic() {
+        slot_type.clone()
+    } else {
+        input.bound_type(&bound_types).ok()?
+    };
+    let takes = applied || slot_type.is_subtype_of(&bound);
     let (Some(own), Some(passed)) = (bound.as_leaf(), slot_type.as_leaf()) else {
         return takes.then_some(TypeRank::Same);
     };
