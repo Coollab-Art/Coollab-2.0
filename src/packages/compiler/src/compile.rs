@@ -16,7 +16,7 @@ use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
     baked_image_type,
 };
-use crate::{Callee, Compiled};
+use crate::{Callee, CompileDebugOptions, Compiled};
 use runtime::NodeId;
 use runtime::operations::prelude::{
     DataType, DtyImageStorage, InterpolationFilter, ResizeBehaviour, ResizePlacement,
@@ -39,8 +39,12 @@ use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 /// size (`253-Root Fitted to the Render Size.md`). Errors on a Bundle output holding an image,
 /// which is not fitted yet, and on a ValueFunction output no image shows
 /// ([`NotShownAsAnImage`]).
-pub async fn compile_root(root: Box<dyn ErasedHirNode>, task: &TaskContext) -> Result<Compiled> {
-    compile_unit(fitted_to_render_size(root)?, task).await
+pub async fn compile_root(
+    root: Box<dyn ErasedHirNode>,
+    options: CompileDebugOptions,
+    task: &TaskContext,
+) -> Result<Compiled> {
+    compile_unit(fitted_to_render_size(root)?, options, task).await
 }
 
 /// **The whole compiler**, and the only way to an executable: build the callees `node` calls,
@@ -48,13 +52,18 @@ pub async fn compile_root(root: Box<dyn ErasedHirNode>, task: &TaskContext) -> R
 /// runtime runs, `node` its entry function, and what compiled degraded. What the unit calls - a
 /// scene, a gated container's body - is a [`Callee`] compiled through here too, in a task of its
 /// own, a child of `task`, and linked in. What a driver renders compiles through
-/// [`compile_root`]. See `222-Flat Module.md`.
+/// [`compile_root`]. Its compositions read `options` (`IrGraph::debug_options`), taken once by its caller; a
+/// callee compiles under those it was made under. See `222-Flat Module.md`.
 ///
 /// [`Callee`]: crate::Callee
 #[tracing::instrument(skip_all)]
-pub async fn compile_unit(node: Box<dyn ErasedHirNode>, task: &TaskContext) -> Result<Compiled> {
+pub async fn compile_unit(
+    node: Box<dyn ErasedHirNode>,
+    options: CompileDebugOptions,
+    task: &TaskContext,
+) -> Result<Compiled> {
     build_callees(node.callees(), task).await?;
-    compile_expanded(expand(node)?, task).await
+    compile_expanded(expand(node, options)?, task).await
 }
 
 /// Builds `callees`, all in parallel, then the callees of the HirNodes they built, one round per
@@ -128,10 +137,11 @@ impl BodySignature {
 pub(crate) async fn compile_body(
     node: Box<dyn ErasedHirNode>,
     outputs: &[BodyOutput],
+    options: CompileDebugOptions,
     task: &TaskContext,
 ) -> Result<Compiled> {
     build_callees(node.callees(), task).await?;
-    let mut graph = expand(node)?;
+    let mut graph = expand(node, options)?;
     for (output, read) in graph.outputs.iter_mut().zip(outputs) {
         if let Some(accepts) = &read.accepts {
             output.accepts = Some(accepts.clone());
@@ -403,8 +413,9 @@ fn display_sink() -> AcceptedEncodings {
 /// The expand phase alone: `node` into a fresh `IrGraph`, its outputs wired to the graph's. Every
 /// callee a function crosses the call of is built already ([`build_callees`]).
 #[tracing::instrument(skip_all)]
-pub(crate) fn expand(node: Box<dyn ErasedHirNode>) -> Result<IrGraph> {
+pub(crate) fn expand(node: Box<dyn ErasedHirNode>, options: CompileDebugOptions) -> Result<IrGraph> {
     let mut graph = IrGraph::new();
+    graph.debug_options = options;
     let outputs = node.expand_into_dyn(&mut graph)?;
     for (name, output) in outputs.iter() {
         graph.add_output(name, output.clone());

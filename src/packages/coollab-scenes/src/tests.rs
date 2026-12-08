@@ -1,6 +1,6 @@
 use super::*;
 use compiler::particles::Dimension;
-use compiler::{GenericBindings, ModuleResolver, SharedModuleResolver};
+use compiler::{CompileDebugOptions, GenericBindings, ModuleResolver, SharedModuleResolver};
 
 use runtime::operations::prelude::DataType;
 use scene_format::{EntryMetadata, read_sidecar_of};
@@ -466,7 +466,7 @@ fn a_brick_importing_a_library_module_compiles() {
     })
     .unwrap();
     let compiled = tasks.run_and_wait("compile", |task| async move {
-        compiler::compile_root(Box::new(graph), &task).await
+        compiler::compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await
     });
     tasks.shutdown();
     compiled.unwrap();

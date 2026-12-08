@@ -7,7 +7,7 @@ use crate::image::HirLoadImage;
 use crate::ir::{HirConstant, HirParameterDyn, HirValueFunction, IrGraph, ValueFunctionType};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::CodeEnvironment;
-use crate::{RoleProducers, compile_root, compile_unit, connect_role_inputs};
+use crate::{CompileDebugOptions, RoleProducers, compile_root, compile_unit, connect_role_inputs};
 use runtime::gpu::wgpu_context::WgpuContext;
 use runtime::operations::Executable;
 use runtime::operations::prelude::{DataType, DtyImageSize};
@@ -56,7 +56,7 @@ pub(crate) fn codegen_with_warnings(graph: &IrGraph) -> Result<Vec<Error>> {
 pub(crate) fn compile_blocking(node: Box<dyn ErasedHirNode>) -> Result<Executable> {
     TASKS.run_and_wait("compile", |task| async move {
         Ok(Arc::unwrap_or_clone(
-            compile_unit(node, &task).await?.executable,
+            compile_unit(node, CompileDebugOptions::default(), &task).await?.executable,
         ))
     })
 }
@@ -65,7 +65,7 @@ pub(crate) fn compile_blocking(node: Box<dyn ErasedHirNode>) -> Result<Executabl
 pub(crate) fn compile_root_blocking(node: Box<dyn ErasedHirNode>) -> Result<Executable> {
     TASKS.run_and_wait("compile", |task| async move {
         Ok(Arc::unwrap_or_clone(
-            compile_root(node, &task).await?.executable,
+            compile_root(node, CompileDebugOptions::default(), &task).await?.executable,
         ))
     })
 }

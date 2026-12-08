@@ -22,7 +22,6 @@ use super::texture_reading::{
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
 use crate::bakes::add_dilation_expression;
-use crate::debug_options::forced_bake_setting;
 use crate::encodings::{ProducedEncodings, produced_encoding};
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
@@ -1056,7 +1055,7 @@ enum Wired {
 
 /// The switch of the code wired into `pin` - a ValueFunction's, or that of the UiNode a function
 /// crossing a call comes from - saying whether a composition reads it baked; `None` for anything
-/// but code. `bakes.force` overrides it.
+/// but code. `bakes.force`, as the graph's compile took it, overrides it.
 pub(crate) fn bake_setting_wired_into(
     graph: &IrGraph,
     pin: &InputPin<TypedAtConstruction>,
@@ -1067,7 +1066,7 @@ pub(crate) fn bake_setting_wired_into(
         Some(IrNode::CapturedFunction(captured)) => captured.bake,
         _ => return Ok(None),
     };
-    Ok(Some(forced_bake_setting().unwrap_or(own)))
+    Ok(Some(graph.debug_options.forced_bakes.unwrap_or(own)))
 }
 
 fn wired_into(graph: &IrGraph, pin: &InputPin<TypedAtConstruction>) -> Result<Wired> {

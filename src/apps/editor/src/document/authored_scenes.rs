@@ -324,6 +324,7 @@ fn placement_path(placements: &Placements, from: SceneId, to: SceneId) -> Option
 /// UiNodes, never in themselves.
 #[cfg(test)]
 mod tests {
+    use compiler::CompileDebugOptions;
     use crate::document::test_support::*;
     use crate::document::*;
     use coollab_formats::ui_graph::{UiNodeIndex, build_preview_graph};
@@ -444,7 +445,7 @@ mod tests {
             ..Config::default()
         })?;
         let compiled = tasks.run_and_wait("compile", |task| async move {
-            compiler::compile_root(Box::new(graph), &task).await
+            compiler::compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await
         });
         tasks.shutdown();
         compiled.map(|_| ())

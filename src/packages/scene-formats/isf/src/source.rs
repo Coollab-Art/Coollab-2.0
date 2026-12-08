@@ -237,6 +237,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use compiler::CompileDebugOptions;
     use compiler::ir::{HirStored, UpdateRate};
     use runtime::operations::Executable;
     use runtime::operations::prelude::{DataType, Operation};
@@ -289,7 +290,7 @@ void main() { gl_FragColor = vec4(1.0); }"#
             image.image.connect(placed)?;
             let image = graph.add_node(image);
             graph.set_output(image);
-            let executable = compiler::compile_unit(Box::new(graph), &task)
+            let executable = compiler::compile_unit(Box::new(graph), CompileDebugOptions::current(), &task)
                 .await?
                 .executable;
             Ok((Arc::unwrap_or_clone(executable), warnings))

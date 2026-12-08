@@ -219,7 +219,7 @@ impl EditorState {
             // Recorded before compiling, so a failing graph is not retried
             // every frame: the last good frame stays up with the error over it.
             self.last_compiled = Some(compile_key);
-            self.start_compile(previewed);
+            self.start_compile(previewed, compile_key.debug_options);
         }
         self.apply_finished_compile();
         let rendered = debug_options::or_pretend(&FAULT_RENDER, self.render_preview(), || {

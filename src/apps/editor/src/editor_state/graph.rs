@@ -15,8 +15,7 @@ use crate::document::{NodeId, SceneId, TableAt, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
 use crate::preview_png::{GraphPng, PNG_STORAGE};
-use compiler::BakeDecisions;
-use compiler::debug_options::BAKES_FORCE;
+use compiler::{BakeDecisions, CompileDebugOptions};
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
     shows_only_with_its_particle_scene,
@@ -83,6 +82,8 @@ pub(super) struct GraphCompile {
     /// A clone of the document's: each scene's compile is shared with it.
     pub(super) compilable_scenes: Scenes,
     pub(super) runtime: RuntimeHandle,
+    /// What its compile reads of the debug options, as its compile key took them.
+    pub(super) debug_options: CompileDebugOptions,
 }
 
 /// What a compile is for: each supersedes a compile still running for the same, and no other.
@@ -195,7 +196,7 @@ impl Task for GraphCompile {
             }
         };
         task.checkpoint()?;
-        let compiled = compiler::compile_root(Box::new(graph), &task).await?;
+        let compiled = compiler::compile_root(Box::new(graph), self.debug_options, &task).await?;
         warnings.extend(compiled.warnings);
         task.checkpoint()?;
         let simulation = self.runtime.instantiate(compiled.executable)?;
@@ -207,11 +208,12 @@ impl EditorState {
     /// Start compiling what the user authored, superseding a compile still
     /// running. The preview keeps the simulation it has until the new one
     /// lands, so it goes on showing the last good frame meanwhile.
-    pub(super) fn start_compile(&mut self, previewed: Previewed) {
+    /// `debug_options` are those its compile key took.
+    pub(super) fn start_compile(&mut self, previewed: Previewed, debug_options: CompileDebugOptions) {
         let particle_scene = self.shown_particle_scene();
         self.show_particle_hints(particle_scene);
         if let Some(scene) = particle_scene {
-            return self.start_particle_scene_compile(scene);
+            return self.start_particle_scene_compile(scene, debug_options);
         }
         let Some(previewed) =
             (previewed.ui_node).filter(|previewed| !self.document.is_unwired_output(*previewed))
@@ -244,6 +246,7 @@ impl EditorState {
             shown: ShownPart::UiNode(UiNodeIndex(index)),
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
+            debug_options,
         });
         match started {
             Ok(handle) => self.compiling = Some(Compiling { handle, node_ids }),
@@ -285,7 +288,7 @@ impl EditorState {
 
     /// Start compiling the particle scene `scene`, shown whole; nothing for
     /// one that makes no particles yet.
-    fn start_particle_scene_compile(&mut self, scene: SceneId) {
+    fn start_particle_scene_compile(&mut self, scene: SceneId, debug_options: CompileDebugOptions) {
         let translated = match self.document.translated_particle_scene(scene) {
             Ok(Some(translated)) => translated,
             Ok(None) => {
@@ -318,6 +321,7 @@ impl EditorState {
             },
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
+            debug_options,
         });
         match started {
             Ok(handle) => self.compiling = Some(Compiling { handle, node_ids }),
@@ -630,7 +634,7 @@ impl EditorState {
             previewed_ui_node,
             pretend_failure: FAULT_COMPILE.is_on(),
             pretend_call_failure: FAULT_CALL.is_on(),
-            forced_bakes: BAKES_FORCE.choice(),
+            debug_options: CompileDebugOptions::current(),
         }
     }
 
@@ -777,8 +781,8 @@ pub(super) struct CompileKey {
     /// `fault.call_error`: switching it recompiles, so a pull that
     /// changed nothing else is not reused from before.
     pretend_call_failure: bool,
-    /// `bakes.force`: switching it recompiles.
-    forced_bakes: Option<&'static str>,
+    /// What the compile reads of the debug options: switching `bakes.force` recompiles.
+    pub(super) debug_options: CompileDebugOptions,
 }
 
 impl CompileKey {
@@ -805,8 +809,8 @@ impl CompileKey {
                 "the fault.call_error debug option",
             ),
             (
-                self.forced_bakes != previous.forced_bakes,
-                "the bakes.force debug option",
+                self.debug_options != previous.debug_options,
+                "a debug option the compiler reads",
             ),
         ]
         .into_iter()

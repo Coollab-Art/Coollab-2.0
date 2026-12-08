@@ -1,6 +1,6 @@
 use super::*;
 use crate::{EntryToPlace, HeldRule, shipped_modules};
-use compiler::OutputsAs;
+use compiler::{CompileDebugOptions, OutputsAs};
 use compiler::ir::ValueFunctionType;
 use compiler::particles::{
     ConstraintOptions, Field, NeighborReach, ParticleShape, ReflectedRule, RoleOptions,
@@ -416,7 +416,7 @@ fn its_graph_compiles() {
         let (graph, _) = brick
             .build_graph("white", &BoundSlots::default(), &task)
             .await?;
-        compiler::compile_root(Box::new(graph), &task).await
+        compiler::compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await
     });
     tasks.shutdown();
     compiled.unwrap();

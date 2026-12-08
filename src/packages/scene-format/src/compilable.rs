@@ -424,6 +424,7 @@ impl Scenes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use compiler::CompileDebugOptions;
     use compiler::hir_graph::HirGraph;
     use compiler::ir::HirConstant;
     use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
@@ -541,7 +542,7 @@ mod tests {
         graph.set_output(first.output_pin().unwrap());
         let compiled = tasks
             .run_and_wait("build", move |task| async move {
-                compiler::compile_root(Box::new(graph), &task).await
+                compiler::compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await
             })
             .unwrap();
         tasks.shutdown();
@@ -643,7 +644,7 @@ mod tests {
         .unwrap();
         let _executable = tasks
             .run_and_wait("build", move |task| async move {
-                compiler::compile_root(Box::new(graph), &task).await
+                compiler::compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await
             })
             .unwrap();
         tasks.shutdown();

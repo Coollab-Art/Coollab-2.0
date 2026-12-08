@@ -12,7 +12,7 @@ use super::{EditorState, PlotView};
 use crate::document::{Document, NodeId, SceneId, TableAt};
 use crate::preview::BoundTexture;
 use crate::preview_png::PNG_STORAGE;
-use compiler::BakeDecisions;
+use compiler::{BakeDecisions, CompileDebugOptions};
 use coollab_formats::ui_graph::UiNodeIndex;
 use runtime::{DeviceLost, LiveEvaluation, Simulation};
 use std::collections::BTreeMap;
@@ -147,12 +147,13 @@ impl EditorState {
         node: NodeId,
         request: WidgetRequest,
     ) {
-        match widget_compile_key(&self.document, scene, node) {
+        let debug_options = CompileDebugOptions::current();
+        match widget_compile_key(&self.document, scene, node, debug_options) {
             Ok(key) => {
                 let compiled_from =
                     (self.widget_renders.renders.get(at)).and_then(|render| render.compiled_from);
                 if compiled_from != Some(key) {
-                    let started = self.start_widget_compile(at, scene, node);
+                    let started = self.start_widget_compile(at, scene, node, debug_options);
                     let render = self.widget_renders.renders.entry(at.clone()).or_default();
                     render.compiled_from = Some(key);
                     match started {
@@ -222,6 +223,7 @@ impl EditorState {
         at: &TableAt,
         scene: SceneId,
         node: NodeId,
+        debug_options: CompileDebugOptions,
     ) -> Result<TaskHandle<(Simulation, Vec<Error>, BakeDecisions)>> {
         // TODO(Editor) an input of the UiNode a wire feeds is read at its pin's value here, not as
         // the wire gives it: the render of a Keyframes whose extrapolation is wired shows its own.
@@ -232,15 +234,21 @@ impl EditorState {
             shown: ShownPart::UiNode(UiNodeIndex(0)),
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
+            debug_options,
         })
     }
 }
 
 /// What the UiNode `node` of `scene` placed alone compiles from: its kind, its trade of quality
 /// for speed and its scene's resolution scale, and the scenes it places, as they compile
-/// (`Document::compiled_scene_key`). An edit elsewhere in its scene, or that only its interface
+/// (`Document::compiled_scene_key`), and the debug options its compile reads. An edit elsewhere in its scene, or that only its interface
 /// reads, recompiles nothing.
-fn widget_compile_key(document: &Document, scene: SceneId, node: NodeId) -> Result<u64> {
+fn widget_compile_key(
+    document: &Document,
+    scene: SceneId,
+    node: NodeId,
+    debug_options: CompileDebugOptions,
+) -> Result<u64> {
     let placed = (document.node(node))
         .with_internal_context(|| format!("node {node} is not in the document"))?;
     let kind = placed.payload.kind();
@@ -249,7 +257,7 @@ fn widget_compile_key(document: &Document, scene: SceneId, node: NodeId) -> Resu
         .with_internal_context(|| format!("scene {scene} is no graph"))?
         .resolution_scale();
     let mut hasher = DefaultHasher::new();
-    (scene, kind.compile_hash(), quality.bake).hash(&mut hasher);
+    (scene, kind.compile_hash(), quality.bake, debug_options).hash(&mut hasher);
     (quality.resolution_scale.to_bits(), scene_scale.to_bits()).hash(&mut hasher);
     if let Some(placed_scene) = kind.scene() {
         document.compiled_scene_key(placed_scene)?.hash(&mut hasher);

@@ -699,6 +699,7 @@ mod test_scenes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use compiler::CompileDebugOptions;
     use compiler::ir::UpdateRate;
     use compiler::ir::{HirConstant, HirConstantDyn};
     use compiler::pin::InputPinGroup;
@@ -892,7 +893,7 @@ mod tests {
         .unwrap();
         tasks
             .run_and_wait("build", move |task| async move {
-                compiler::compile_root(Box::new(graph), &task).await
+                compiler::compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await
             })
             .unwrap();
         tasks.shutdown();

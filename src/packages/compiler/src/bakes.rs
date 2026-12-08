@@ -347,6 +347,7 @@ pub(crate) fn add_dilation_expression(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CompileDebugOptions;
     use crate::compile::expand;
     use crate::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, TextureReads};
     use crate::hir_graph::HirGraph;
@@ -443,7 +444,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
         composing.input_pin("color").unwrap().connect(red).unwrap();
         graph.add_node(composing);
         graph.set_output(image);
-        let mut expanded = expand(Box::new(graph)).unwrap();
+        let mut expanded = expand(Box::new(graph), CompileDebugOptions::default()).unwrap();
         assert!(verify_value_functions_stay_in_their_unit(&expanded).is_err());
         insert_bakes(&mut expanded).unwrap();
         assert!(verify_value_functions_stay_in_their_unit(&expanded).is_ok());
@@ -461,7 +462,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
             pass.input_pin("picture").unwrap().connect(red).unwrap();
         });
         graph.set_output(image);
-        let mut expanded = expand(Box::new(graph)).unwrap();
+        let mut expanded = expand(Box::new(graph), CompileDebugOptions::default()).unwrap();
         let other = expanded.add_node(super::tests::red()).unwrap();
         for reading in readings_of_functions(&expanded).unwrap() {
             (expanded.nodes[reading.node.0].input_pins_mut())

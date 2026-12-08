@@ -39,7 +39,7 @@ use crate::pin::{
     PinType, TypedAtConstruction,
 };
 use crate::role_input;
-use crate::{BakeDecision, BakeDecisions, Callee, RecordedBake};
+use crate::{BakeDecision, BakeDecisions, Callee, CompileDebugOptions, RecordedBake};
 use runtime::operations::prelude::*;
 use runtime::{NodeId, UiNodePath};
 use slots::{AcceptedEncodings, InheritedRole, Role};
@@ -514,6 +514,8 @@ pub struct IrGraph {
     placing_for: Option<NodeId>,
     /// What each composition expanding into it decided to read baked, and why.
     pub(crate) bake_decisions: BakeDecisions,
+    /// The debug options its compositions read, taken once for its compile ([`CompileDebugOptions`]).
+    pub(crate) debug_options: CompileDebugOptions,
 }
 
 /// A pre-erased HirNode nests via `add_node` like any other; its output set is not

@@ -14,7 +14,7 @@ use crate::ir::{HirCapturedFunction, IrGraph, IrNode, output_spec};
 use crate::pin::{
     InputPin, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins, PinType, TypedAtConstruction,
 };
-use crate::{BakeSetting, Callee};
+use crate::{BakeSetting, Callee, CompileDebugOptions};
 use runtime::{NodeId, UiNodePath};
 use slots::{LeafProduction, ProducedEncoding};
 use utils::{OptionExt, Result, internal_error, session_hash};
@@ -75,8 +75,9 @@ impl HirCall {
         );
         let specialized = self.callee.specialized(
             identity,
+            graph.debug_options,
             format!("{} for the functions wired into it", self.callee.name()),
-            || specialize(built.node.clone_box(), &codes),
+            || specialize(built.node.clone_box(), &codes, graph.debug_options),
         )?;
         let outputs = self.outputs.clone();
         let (call, argument_producers) = self.specialized_call(specialized, crossings)?;
@@ -290,6 +291,7 @@ fn capture_name(slot: &str, index: usize) -> String {
 fn specialize(
     mut node: Box<dyn ErasedHirNode>,
     codes: &[Option<(FunctionCode, BakeSetting)>],
+    options: CompileDebugOptions,
 ) -> Result<(IrGraph, Vec<ReturnedFunction>)> {
     let mut unit = HirGraph::new();
     for (index, pin) in node.input_pins_mut().into_iter().enumerate() {
@@ -317,7 +319,7 @@ fn specialize(
     for (name, output) in outputs.iter() {
         unit.add_output(name, output.clone());
     }
-    let mut graph = expand(Box::new(unit))?;
+    let mut graph = expand(Box::new(unit), options)?;
     let mut known = ProducedEncodings::default();
     let mut returned = Vec::new();
     let mut capture_outputs = Vec::new();

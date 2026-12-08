@@ -13,7 +13,7 @@ use crate::test_definition::{
 use crate::test_inputs::RootSignature;
 use compiler::hir_graph::ErasedHirNode;
 use compiler::pin::{OutputPinSpec, PinType};
-use compiler::{compile_root, rendered_output_type};
+use compiler::{CompileDebugOptions, compile_root, rendered_output_type};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::{DataType, Executable};
 use slots::{LeafType, SlotType, Wrappers};
@@ -322,7 +322,7 @@ pub(crate) fn compile_with_signature(
 ) -> Result<(Arc<Executable>, RootSignature)> {
     let signature = RootSignature::of_root(hir_node.as_ref())?;
     let executable = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
-        Ok(compile_root(hir_node, &task).await?.executable)
+        Ok(compile_root(hir_node, CompileDebugOptions::current(), &task).await?.executable)
     })?;
     let signature = signature.with_roles_read_by(&executable);
     Ok((executable, signature))

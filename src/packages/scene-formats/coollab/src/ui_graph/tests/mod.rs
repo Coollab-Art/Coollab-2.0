@@ -6,7 +6,7 @@ use crate::{PlacedScene, own_ui_node_value_key, shipped_modules};
 use compiler::hir_graph::HirNode;
 use compiler::ir::{HirBundle, HirBundleMember};
 use compiler::particles::{Dimension, ParticleRule, ParticleShape};
-use compiler::{BakeSetting, compile_root};
+use compiler::{BakeSetting, CompileDebugOptions, compile_root};
 use isf::IsfSource;
 use runtime::operations::Executable;
 use runtime::{UiNodePath, ValueKey};
@@ -285,7 +285,7 @@ fn compile_graph(graph: HirGraph, mut warnings: Vec<Error>) -> Result<(Executabl
         ..Config::default()
     })?;
     let compiled = tasks.run_and_wait("compile", |task| async move {
-        compile_root(Box::new(graph), &task).await
+        compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await
     });
     tasks.shutdown();
     let compiled = compiled?;

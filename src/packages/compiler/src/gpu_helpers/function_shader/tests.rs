@@ -1,5 +1,5 @@
 use super::*;
-use crate::BakeReason;
+use crate::{BakeReason, CompileDebugOptions};
 use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
@@ -561,37 +561,62 @@ fn a_function_set_to_never_is_composed() {
 #[test]
 fn a_nested_reader_s_cost_counts_the_decision_inside_it() {
     let mut graph = IrGraph::new();
-    let reader_of = |graph: &mut IrGraph, wgsl: &str, wired| {
-        let mut reader = HirValueFunction::new(
-            wgsl,
-            "main",
-            image_function_type(COLOR),
-            vec![(
-                SlotId::new("image").unwrap(),
-                image_function_type(COLOR),
-                InputKind::Ordinary,
-            )],
-            CodeEnvironment::none(),
-        )
-        .unwrap();
-        reader.input_pin("image").unwrap().connect(wired).unwrap();
-        graph.add_node(reader).unwrap()
+    let heavy = function_of_a_position(&mut graph, HEAVY, COLOR);
+    let inner = expanded_reader_of(&mut graph, READ_ONCE, heavy);
+    let outer = expanded_reader_of(&mut graph, READ_NINE_TIMES, inner);
+    assert_eq!(code_and_samples(&mut graph, outer), (2, 1));
+}
+
+/// `bakes.force` is read as the graph's compile took it, whatever it is set to since: a heavy
+/// function read at nine taps composed under `never`.
+#[test]
+fn a_composition_reads_the_debug_options_its_compile_took() {
+    let mut graph = IrGraph::new();
+    graph.debug_options = CompileDebugOptions {
+        forced_bakes: Some(BakeSetting::Never),
     };
     let heavy = function_of_a_position(&mut graph, HEAVY, COLOR);
-    let inner = reader_of(&mut graph, READ_ONCE, heavy);
-    let outer = reader_of(&mut graph, READ_NINE_TIMES, inner);
+    let reader = expanded_reader_of(&mut graph, READ_NINE_TIMES, heavy);
+    assert_eq!(code_and_samples(&mut graph, reader), (2, 0));
+}
+
+/// A function of `wgsl` reading what `wired` is through its input `image`, expanded into `graph`.
+fn expanded_reader_of(
+    graph: &mut IrGraph,
+    wgsl: &str,
+    wired: OutputPin<TypedAtConstruction>,
+) -> OutputPin<TypedAtConstruction> {
+    let mut reader = HirValueFunction::new(
+        wgsl,
+        "main",
+        image_function_type(COLOR),
+        vec![(
+            SlotId::new("image").unwrap(),
+            image_function_type(COLOR),
+            InputKind::Ordinary,
+        )],
+        CodeEnvironment::none(),
+    )
+    .unwrap();
+    reader.input_pin("image").unwrap().connect(wired).unwrap();
+    graph.add_node(reader).unwrap()
+}
+
+/// How many calls of code and samples the function `root` composes into, read once per pixel of
+/// the render size.
+fn code_and_samples(graph: &mut IrGraph, root: OutputPin<TypedAtConstruction>) -> (usize, usize) {
     let read = image_function_type(COLOR);
     let mut pin = InputPin::new_typed("function", read.pin_type());
-    pin.connect(outer).unwrap();
+    pin.connect(root).unwrap();
     let reader = BakeReader::pixels_of(graph.render_size());
-    let shader = FunctionShader::of(&mut graph, &pin, &read, ImageFilter::ByHand, &reader).unwrap();
+    let shader = FunctionShader::of(graph, &pin, &read, ImageFilter::ByHand, &reader).unwrap();
     let code = (shader.calls.iter())
         .filter(|called| matches!(called, Called::Code { .. }))
         .count();
     let samples = (shader.calls.iter())
         .filter(|called| matches!(called, Called::Sample { .. }))
         .count();
-    assert_eq!((code, samples), (2, 1));
+    (code, samples)
 }
 
 /// A colour of a number costing many instructions per evaluation: a heavy curve.

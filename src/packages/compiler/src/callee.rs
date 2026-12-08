@@ -8,11 +8,10 @@
 //! (`Executable::keep_alive`) - which is how a holder keeping its callees by weak reference
 //! ([`WeakCallees`]) compiles each once for as long as it is in use.
 
-use crate::BakeDecisions;
+use crate::{BakeDecisions, CompileDebugOptions};
 use crate::compile::{
     BodySignature, compile_body, compile_expanded, compile_unit, verify_signature,
 };
-use crate::debug_options::CompileDebugOptions;
 use crate::hir_graph::ErasedHirNode;
 use crate::ir::{IrGraph, ReturnedFunction};
 use derivative::Derivative;
@@ -46,7 +45,7 @@ struct WeakCallee(Weak<CalleeData>);
 
 /// Callees by what they are made for, each held without keeping it alive: made on the first ask
 /// for its key, and found again while something holds it (a graph placing it, an executable
-/// linking it) and the compiler's debug options are those it was made under.
+/// linking it) and the compiler's debug options are those it compiles under ([`Callee::new`]).
 #[derive(Derivative)]
 #[derivative(Debug(bound = ""), Default(bound = ""))]
 pub struct WeakCallees<K> {
@@ -66,6 +65,8 @@ impl<K: Eq + Hash> WeakCallees<K> {
         self.get_or_make_under(CompileDebugOptions::current(), key, make)
     }
 
+    /// [`Self::get_or_make`] under `options`, which `make` makes it under: a callee made under
+    /// others meanwhile is returned, not kept.
     fn get_or_make_under<E>(
         &self,
         options: CompileDebugOptions,
@@ -80,6 +81,9 @@ impl<K: Eq + Hash> WeakCallees<K> {
             return Ok(callee);
         }
         let made = make()?;
+        if made.0.options != options {
+            return Ok(made);
+        }
         let mut callees = utils::lock(&self.callees);
         if let Some(callee) = callees.get(&key).and_then(WeakCallee::upgrade) {
             return Ok(callee);
@@ -100,6 +104,8 @@ struct CalleeData {
     /// that started it is superseded. `None` for a compile only its holder
     /// wants.
     key: Option<String>,
+    /// The debug options it compiles under, which two callees sharing a compile share.
+    options: CompileDebugOptions,
     #[derivative(Debug = "ignore")]
     unit: Unit,
     #[derivative(Debug(format_with = "debug_whether_filled"))]
@@ -190,15 +196,14 @@ impl Callee {
     /// format compiling its shaders) and split its work into slices of the
     /// task. `name` says what it is, and heads the error of a compile that
     /// fails; `key`, when the unit depends only on it, shares the compile
-    /// with every callee of the same key made under the same debug options.
+    /// with every callee of the same key. It compiles under the debug options as they are now.
     pub fn new(
         name: impl Into<String>,
         key: Option<String>,
         build: impl for<'a> Fn(&'a TaskContext) -> BuildFuture<'a> + Send + Sync + 'static,
     ) -> Self {
-        let suffix = CompileDebugOptions::current().key_suffix();
-        let key = key.map(|key| key + &suffix);
-        Self::of_unit(name.into(), key, Unit::to_build(build), None, None)
+        let options = CompileDebugOptions::current();
+        Self::of_unit(name.into(), key, options, Unit::to_build(build), None, None)
     }
 
     /// `node` compiled as a scene of its own, unkeyed: a graph built in code
@@ -232,6 +237,7 @@ impl Callee {
         Self::of_unit(
             name.into(),
             None,
+            CompileDebugOptions::current(),
             Unit::to_build(move |_| {
                 let node = node.clone_box();
                 Box::pin(async move { Ok((node, Vec::new())) })
@@ -243,19 +249,22 @@ impl Callee {
 
     /// Its specialization for the code of identity `identity` crossing into it: the one already
     /// made while something holds it, else one compiling the graph `expand` gives - the
-    /// specialization expanded - named `name`, returning the functions `expand` gives too.
+    /// specialization expanded under `options`, its caller's - named `name`, returning the
+    /// functions `expand` gives too.
     pub(crate) fn specialized(
         &self,
         identity: u64,
+        options: CompileDebugOptions,
         name: impl Into<String>,
         expand: impl FnOnce() -> Result<(IrGraph, Vec<ReturnedFunction>)>,
     ) -> Result<Callee> {
-        self.0.specializations.get_or_make(identity, || {
+        self.0.specializations.get_or_make_under(options, identity, || {
             let key = (self.0.key.as_ref()).map(|key| format!("{key}/specialized/{identity:x}"));
             let (graph, returned) = expand()?;
             Ok(Self::of_unit(
                 name.into(),
                 key,
+                options,
                 Unit::Specialized {
                     graph: Mutex::new(Some(graph)),
                     returned,
@@ -269,6 +278,7 @@ impl Callee {
     fn of_unit(
         name: String,
         key: Option<String>,
+        options: CompileDebugOptions,
         unit: Unit,
         body: Option<Body>,
         specialized_from: Option<Callee>,
@@ -276,6 +286,7 @@ impl Callee {
         Self(Arc::new(CalleeData {
             name,
             key,
+            options,
             unit,
             built: OnceLock::new(),
             compiled: OnceLock::new(),
@@ -433,9 +444,9 @@ impl Callee {
                 let compiled = match &self.0.body {
                     Some(body) => {
                         verify_signature(node.as_ref(), &body.signature)?;
-                        compile_body(node, &body.signature.outputs, task).await?
+                        compile_body(node, &body.signature.outputs, self.0.options, task).await?
                     }
-                    None => compile_unit(node, task).await?,
+                    None => compile_unit(node, self.0.options, task).await?,
                 };
                 Ok(Compiled {
                     warnings: [warnings, compiled.warnings].concat(),
@@ -570,8 +581,9 @@ impl<S: Stage> Task for StageTask<S> {
     }
 
     fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
-        let key = self.callee.0.key.as_ref()?;
-        Some((TaskKey(format!("{}{key}", S::KEY_PREFIX)), KeyPolicy::Dedup))
+        let CalleeData { key, options, .. } = &*self.callee.0;
+        let key = format!("{}{}/{options:?}", S::KEY_PREFIX, key.as_ref()?);
+        Some((TaskKey(key), KeyPolicy::Dedup))
     }
 
     async fn run(self, task: TaskContext) -> Result<Result<S::Done>> {
@@ -597,10 +609,10 @@ mod tests {
         CompileDebugOptions { forced_bakes }
     }
 
-    fn new_callee() -> std::result::Result<Callee, Infallible> {
-        Ok(Callee::new("a scene", Some("a scene".to_owned()), |_| {
-            Box::pin(async { Err(internal_error!("never built")) })
-        }))
+    fn new_callee(options: CompileDebugOptions) -> std::result::Result<Callee, Infallible> {
+        let build = Unit::to_build(|_| Box::pin(async { Err(internal_error!("never built")) }));
+        let key = Some("a scene".to_owned());
+        Ok(Callee::of_unit("a scene".to_owned(), key, options, build, None, None))
     }
 
     /// A placed scene's compile reads `bakes.force`: switching it makes the scene a new callee,
@@ -609,7 +621,7 @@ mod tests {
     fn a_callee_is_found_again_only_under_the_debug_options_it_was_made_under() {
         let callees = WeakCallees::<u32>::default();
         let get = |options| {
-            let Ok(callee) = callees.get_or_make_under(options, 0, new_callee);
+            let Ok(callee) = callees.get_or_make_under(options, 0, || new_callee(options));
             callee
         };
         let as_set = get(under(None));

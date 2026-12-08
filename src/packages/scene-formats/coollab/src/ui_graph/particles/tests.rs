@@ -6,7 +6,7 @@ use crate::ui_graph::{ImplicitRenderer, UiGraph, UiNodeIndex, place_owned_defaul
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{BrickText, BuiltInScene, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind};
 use crate::{built_in_scenes, shipped_modules};
-use compiler::SharedModuleResolver;
+use compiler::{CompileDebugOptions, SharedModuleResolver};
 use compiler::hir_graph::HirGraph;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
@@ -248,7 +248,7 @@ fn compile(graph: HirGraph) -> runtime::operations::Executable {
     })
     .unwrap();
     let compiled = tasks.run_and_wait("compile", |task| async move {
-        compiler::compile_root(Box::new(graph), &task).await
+        compiler::compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await
     });
     tasks.shutdown();
     Arc::unwrap_or_clone(compiled.unwrap().executable)

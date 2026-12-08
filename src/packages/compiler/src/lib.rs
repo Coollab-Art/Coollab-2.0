@@ -116,6 +116,7 @@ pub mod text;
 
 pub use bound_slots::{BoundFunction, BoundSlots, OutputsAs};
 pub use callee::{BuildFuture, Built, Callee, Compiled, WeakCallees};
+pub use debug_options::CompileDebugOptions;
 pub use compile::{
     NotShownAsAnImage, compile_root, compile_unit, is_shown_as_a_plot_or_ramp, rendered_output_type,
 };
