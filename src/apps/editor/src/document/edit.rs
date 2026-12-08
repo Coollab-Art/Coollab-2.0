@@ -157,6 +157,12 @@ pub enum Edit {
         scene: SceneId,
         shape: ParticleShape,
     },
+    /// What the authored scene renders at, times its render size
+    /// (`UiGraph::resolution_scale`). Recompiles it.
+    SetSceneResolutionScale {
+        scene: SceneId,
+        scale: f64,
+    },
     /// The UiNode arrives isolated, at its pins' defaults - those of a graph
     /// scene copied from its Inputs onto its pin values
     /// (`Document::defaults_copied_onto`): its wires and the values set on
@@ -491,6 +497,10 @@ impl Edit {
                     ));
                 }
                 store::set_particle_shape(loro, scene, shape)?;
+            }
+            Edit::SetSceneResolutionScale { scene, scale } => {
+                verify_graph(scene, "setting the resolution scale of")?;
+                store::set_scene_resolution_scale(loro, scene, scale)?;
             }
             Edit::AddNode {
                 id,

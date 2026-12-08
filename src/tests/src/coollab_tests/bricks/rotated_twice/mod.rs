@@ -31,23 +31,23 @@ const ROTATE: SceneId = SceneId::from_raw(2);
 const ANGLE: SceneId = SceneId::from_raw(3);
 
 pub fn test() -> Result<Project> {
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![
             placing("checkerboard", CHECKERBOARD),
             placing("first", ROTATE),
             placing("second", ROTATE),
             image_output_node()?,
             placing("angle", ANGLE),
         ],
-        connections: vec![
+        vec![
             wire(0, "main", 1, "point")?,
             wire(1, "main", 2, "point")?,
             wire(2, "main", 3, GRAPH_UI_NODE_PIN)?,
             wire(4, "main", 1, "angle")?,
             wire(4, "main", 2, "angle")?,
         ],
-    };
+    );
     let angle = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/bricks/rotated_twice/rightward_angle.clbbrick");
     Ok(Project {

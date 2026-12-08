@@ -44,9 +44,9 @@ pub fn test() -> Result<Project> {
         },
         Value::Number(NumberValue(0.12)),
     );
-    let particles = UiGraph {
-        scene: PARTICLES,
-        nodes: vec![
+    let particles = UiGraph::new(
+        PARTICLES,
+        vec![
             ui_node(1, "spray", rule(SPRAY)),
             ui_node(2, "lifetime", rule(LIFETIME)),
             ui_node(3, "shrink", rule(SIZE_OVER_LIFE)),
@@ -57,13 +57,13 @@ pub fn test() -> Result<Project> {
             ),
             born_large,
         ],
-        connections: vec![UiConnection::new(
+        vec![UiConnection::new(
             UiNodeIndex(3),
             "main",
             UiNodeIndex(2),
             "size",
         )?],
-    };
+    );
     let named = NamedTable::KeyframeTable(ValueType::Number);
     let keys = TableRows::read(
         &named,
@@ -95,9 +95,9 @@ pub fn test() -> Result<Project> {
 
 /// A graph scene showing the particle scene's image.
 fn root() -> Result<UiGraph> {
-    Ok(UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    Ok(UiGraph::new(
+        ROOT,
+        vec![
             ui_node(
                 10,
                 "particles",
@@ -114,13 +114,13 @@ fn root() -> Result<UiGraph> {
                 }),
             ),
         ],
-        connections: vec![UiConnection::new(
+        vec![UiConnection::new(
             UiNodeIndex(0),
             "image",
             UiNodeIndex(1),
             GRAPH_UI_NODE_PIN,
         )?],
-    })
+    ))
 }
 
 /// The rules - the Spray beside the test, the others shipped - as a project copies them from the

@@ -34,9 +34,9 @@ pub fn test() -> Result<Project> {
         slot_type: SlotType::Leaf(LeafType::COLOR_IMAGE),
         archetype_part: None,
     };
-    let graph = UiGraph {
-        scene: SceneId::from_raw(0),
-        nodes: vec![
+    let graph = UiGraph::new(
+        SceneId::from_raw(0),
+        vec![
             ui_node("tiles", UiNodeKind::Scene(PlacedScene::new(TILES))),
             ui_node(
                 "zoomed out",
@@ -44,11 +44,11 @@ pub fn test() -> Result<Project> {
             ),
             ui_node("image", UiNodeKind::Output(image)),
         ],
-        connections: vec![
+        vec![
             UiConnection::new(UiNodeIndex(0), "image", UiNodeIndex(1), "image")?,
             UiConnection::new(UiNodeIndex(1), "main", UiNodeIndex(2), GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(2),

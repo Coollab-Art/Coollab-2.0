@@ -36,11 +36,11 @@ pub fn test() -> Result<Project> {
         ),
     ];
     Ok(Project {
-        graph: UiGraph {
-            scene: ROOT,
-            nodes: vec![words, sorted],
-            connections: vec![wire(0, "table", 1, "table")?],
-        },
+        graph: UiGraph::new(
+            ROOT,
+            vec![words, sorted],
+            vec![wire(0, "table", 1, "table")?],
+        ),
         shown: UiNodeIndex(1),
         scenes: scenes()?,
         authored: Authored {

@@ -32,9 +32,9 @@ const INIT_COLOR: RuleId = RuleId::from_raw(3);
 const COLOR_OVER_LIFE: RuleId = RuleId::from_raw(4);
 
 pub fn test() -> Result<Project> {
-    let particles = UiGraph {
-        scene: PARTICLES,
-        nodes: vec![
+    let particles = UiGraph::new(
+        PARTICLES,
+        vec![
             ui_node(1, "spray", rule(SPRAY)),
             ui_node(2, "orange", rule(INIT_COLOR)),
             UiNode {
@@ -45,8 +45,8 @@ pub fn test() -> Result<Project> {
                 ..ui_node(3, "blue when old", rule(COLOR_OVER_LIFE))
             },
         ],
-        connections: Vec::new(),
-    };
+        Vec::new(),
+    );
     let blue = Value::Color(ColorValue::new(0.1, 0.3, 1.0, 1.0));
     let values = vec![
         (pin_key(NodeId::new(0, 1), "origin")?, vector(0.0, -0.8)),
@@ -66,9 +66,9 @@ pub fn test() -> Result<Project> {
 
 /// A graph scene showing the particle scene's image.
 fn root() -> Result<UiGraph> {
-    Ok(UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    Ok(UiGraph::new(
+        ROOT,
+        vec![
             ui_node(
                 10,
                 "particles",
@@ -85,14 +85,14 @@ fn root() -> Result<UiGraph> {
                 }),
             ),
         ],
-        connections: vec![UiConnection {
+        vec![UiConnection {
             from: UiNodeIndex(0),
             from_output: SlotPath::of_slot(SlotId::new("image")?),
             to: UiNodeIndex(1),
             to_input: SlotPath::of_slot(SlotId::new(GRAPH_UI_NODE_PIN)?),
             conversion: None,
         }],
-    })
+    ))
 }
 
 /// The rules beside the test, as a project copies them from the library, and the particle scene

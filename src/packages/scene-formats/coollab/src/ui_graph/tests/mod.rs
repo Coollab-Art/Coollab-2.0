@@ -296,11 +296,7 @@ fn compile_graph(graph: HirGraph, mut warnings: Vec<Error>) -> Result<(Executabl
 #[test]
 fn single_generator_compiles() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(GENERATOR_ID, "generator")],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![ui_node(GENERATOR_ID, "generator")], vec![]),
         shown: UiNodeIndex(0),
     };
     compile(&previewed).unwrap();
@@ -309,15 +305,15 @@ fn single_generator_compiles() {
 #[test]
 fn two_placements_of_the_same_scene_compile() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(GENERATOR_ID, "generator 1"),
                 ui_node(POST_ID, "post"),
                 ui_node(GENERATOR_ID, "generator 2"),
             ],
-            connections: vec![wire(0, 1, "input_image")],
-        },
+            vec![wire(0, 1, "input_image")],
+        ),
         shown: UiNodeIndex(1),
     };
     // UiNode 2 is not upstream of the previewed one, so it must not even be built.
@@ -358,11 +354,11 @@ fn two_placements_sharing_a_label_keep_separate_unwired_values() {
     let mut second = ui_node(GENERATOR_ID, "same");
     second.id = NodeId::new(1, 1);
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![first.clone(), ui_node(POST_ID, "post"), second.clone()],
-            connections: vec![wire(0, 1, "input_image"), wire(2, 1, "input_image")],
-        },
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![first.clone(), ui_node(POST_ID, "post"), second.clone()],
+            vec![wire(0, 1, "input_image"), wire(2, 1, "input_image")],
+        ),
         shown: UiNodeIndex(1),
     };
     let executable = compile_against(&previewed, &scenes()).unwrap();
@@ -384,11 +380,7 @@ fn a_renamed_ui_node_keeps_the_keys_of_its_unwired_inputs() {
         let mut generator = ui_node(GENERATOR_ID, "generator");
         generator.instance_label = label.to_owned();
         let previewed = Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![generator],
-                connections: vec![],
-            },
+            graph: UiGraph::new(GRAPH_ID, vec![generator], vec![]),
             shown: UiNodeIndex(0),
         };
         unwired_inputs_read(&compile_against(&previewed, &scenes()).unwrap())
@@ -401,11 +393,7 @@ fn a_renamed_ui_node_keeps_the_keys_of_its_unwired_inputs() {
 #[test]
 fn unwired_post_process_compiles() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(POST_ID, "post")],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![ui_node(POST_ID, "post")], vec![]),
         shown: UiNodeIndex(0),
     };
     compile(&previewed).unwrap();
@@ -418,19 +406,15 @@ fn unwired_post_process_compiles() {
 fn a_stateful_scene_placed_twice_compiles_one_specialization_more() {
     let scenes = scenes();
     let alone = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(TRAIL_ID, "trail")],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![ui_node(TRAIL_ID, "trail")], vec![]),
         shown: UiNodeIndex(0),
     };
     let twice = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(TRAIL_ID, "trail 1"), ui_node(TRAIL_ID, "trail 2")],
-            connections: vec![wire(0, 1, "input_image")],
-        },
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![ui_node(TRAIL_ID, "trail 1"), ui_node(TRAIL_ID, "trail 2")],
+            vec![wire(0, 1, "input_image")],
+        ),
         shown: UiNodeIndex(1),
     };
     let function_count = |previewed| {
@@ -458,11 +442,7 @@ fn renaming_a_scene_keeps_its_state_ids() {
             isf,
         ));
         let previewed = Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![ui_node(TRAIL_ID, "trail")],
-                connections: vec![],
-            },
+            graph: UiGraph::new(GRAPH_ID, vec![ui_node(TRAIL_ID, "trail")], vec![]),
             shown: UiNodeIndex(0),
         };
         let executable = compile_against(&previewed, &scenes).unwrap();
@@ -483,11 +463,7 @@ fn renaming_a_scene_keeps_its_state_ids() {
 fn a_scene_compiles_once_across_builds() {
     let scenes = scenes();
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(TRAIL_ID, "trail")],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![ui_node(TRAIL_ID, "trail")], vec![]),
         shown: UiNodeIndex(0),
     };
     let called = |executable: &Executable| {
@@ -510,11 +486,11 @@ fn a_scene_compiles_once_across_builds() {
 #[test]
 fn a_scene_that_does_not_compile_points_at_its_node() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(POST_ID, "post"), ui_node(BROKEN_ID, "broken")],
-            connections: vec![wire(1, 0, "input_image")],
-        },
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![ui_node(POST_ID, "post"), ui_node(BROKEN_ID, "broken")],
+            vec![wire(1, 0, "input_image")],
+        ),
         shown: UiNodeIndex(0),
     };
     let error = compile_against(&previewed, &scenes()).unwrap_err();
@@ -525,11 +501,11 @@ fn a_scene_that_does_not_compile_points_at_its_node() {
 #[test]
 fn a_scene_s_warning_points_at_its_node() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(READS_EARLY_ID, "reads early")],
-            connections: vec![],
-        },
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![ui_node(READS_EARLY_ID, "reads early")],
+            vec![],
+        ),
         shown: UiNodeIndex(0),
     };
     let (_, warnings) = compile_with_warnings(&previewed, &scenes()).unwrap();
@@ -542,11 +518,7 @@ fn a_scene_s_warning_points_at_its_node() {
 #[test]
 fn unknown_scene_is_an_error() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(MISSING_ID, "missing")],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![ui_node(MISSING_ID, "missing")], vec![]),
         shown: UiNodeIndex(0),
     };
     assert!(compile(&previewed).is_err());
@@ -567,11 +539,7 @@ fn an_unwired_renderer_outside_a_particle_scene_points_to_one() {
         },
     ));
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(SPRITES_ID, "sprites")],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![ui_node(SPRITES_ID, "sprites")], vec![]),
         shown: UiNodeIndex(0),
     };
     let error = build_preview(&previewed, &scenes).unwrap_err();
@@ -584,11 +552,11 @@ fn an_unwired_renderer_outside_a_particle_scene_points_to_one() {
 #[test]
 fn unknown_input_name_is_an_error() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(GENERATOR_ID, "gen"), ui_node(POST_ID, "post")],
-            connections: vec![wire(0, 1, "nope")],
-        },
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![ui_node(GENERATOR_ID, "gen"), ui_node(POST_ID, "post")],
+            vec![wire(0, 1, "nope")],
+        ),
         shown: UiNodeIndex(1),
     };
     assert!(compile(&previewed).is_err());
@@ -597,11 +565,11 @@ fn unknown_input_name_is_an_error() {
 #[test]
 fn a_cycle_is_an_error() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(POST_ID, "a"), ui_node(POST_ID, "b")],
-            connections: vec![wire(0, 1, "input_image"), wire(1, 0, "input_image")],
-        },
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![ui_node(POST_ID, "a"), ui_node(POST_ID, "b")],
+            vec![wire(0, 1, "input_image"), wire(1, 0, "input_image")],
+        ),
         shown: UiNodeIndex(1),
     };
     assert!(compile(&previewed).is_err());
@@ -610,11 +578,7 @@ fn a_cycle_is_an_error() {
 #[test]
 fn a_previewed_ui_node_not_in_the_graph_is_an_error() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![], vec![]),
         shown: UiNodeIndex(0),
     };
     assert!(compile(&previewed).is_err());
@@ -637,15 +601,41 @@ fn a_ui_node_at_a_resolution_scale_compiles() {
         let mut generator = ui_node(GENERATOR_ID, "generator");
         generator.resolution_scale = scale;
         Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![generator, ui_node(POST_ID, "post")],
-                connections: vec![wire(0, 1, "input_image")],
-            },
+            graph: UiGraph::new(
+                GRAPH_ID,
+                vec![generator, ui_node(POST_ID, "post")],
+                vec![wire(0, 1, "input_image")],
+            ),
             shown: UiNodeIndex(1),
         }
     };
     compile(&previewed_at(0.5)).unwrap();
     compile(&previewed_at(2.)).unwrap();
     assert!(compile(&previewed_at(0.)).is_err());
+}
+
+/// A scene at a resolution scale, a UiNode in it at its own: the graph compiles, at half the
+/// resolution, with its UiNode at twice (rendering at the render size itself), and a scale of 0
+/// or below is refused.
+#[test]
+fn a_scene_at_a_resolution_scale_compiles() {
+    let previewed_at = |scene_scale: f64, node_scale: f64| {
+        let mut generator = ui_node(GENERATOR_ID, "generator");
+        generator.resolution_scale = node_scale;
+        Previewed {
+            graph: UiGraph {
+                resolution_scale: scene_scale,
+                ..UiGraph::new(
+                    GRAPH_ID,
+                    vec![generator, ui_node(POST_ID, "post")],
+                    vec![wire(0, 1, "input_image")],
+                )
+            },
+            shown: UiNodeIndex(1),
+        }
+    };
+    compile(&previewed_at(0.5, 1.)).unwrap();
+    compile(&previewed_at(0.5, 2.)).unwrap();
+    assert!(compile(&previewed_at(0., 1.)).is_err());
+    assert!(compile(&previewed_at(-0.5, -2.)).is_err());
 }

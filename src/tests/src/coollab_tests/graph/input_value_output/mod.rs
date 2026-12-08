@@ -46,15 +46,15 @@ pub fn test() -> Result<Project> {
         ],
         tables: Default::default(),
     };
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![radius, color, disc, image],
-        connections: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![radius, color, disc, image],
+        vec![
             wire(0, GRAPH_UI_NODE_PIN, 2, "radius")?,
             wire(1, GRAPH_UI_NODE_PIN, 2, "color")?,
             wire(2, "image", 3, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(3),

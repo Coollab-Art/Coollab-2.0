@@ -1,8 +1,8 @@
-//! An ISF drawing vertical stripes 8 of its pixels wide, placed by a UiNode at a resolution scale
-//! of 50%, into an image Output. What the UiNode places inherits its render size - the graph's
-//! halved - so the ISF's pixels are twice the image's: the picture holds stripes 16 pixels wide,
-//! black first, their edges softened by the half-size image sampled at full size. At the graph's
-//! own resolution they would be 8 pixels wide, sharp.
+//! An ISF drawing vertical stripes 8 of its pixels wide into an image Output, at a resolution
+//! scale of 50%: the UiNode placing it, or the whole scene. What the UiNode places inherits its
+//! render size - the graph's halved - so the ISF's pixels are twice the image's: the picture holds
+//! stripes 16 pixels wide, black first, their edges softened by the half-size image sampled at
+//! full size. At the graph's own resolution they would be 8 pixels wide, sharp.
 
 use crate::Result;
 use crate::coollab_tests::{Project, copied_scene, image_output_node, ui_node, wire};
@@ -13,13 +13,27 @@ use scene_format::{SceneId, Scenes};
 
 const STRIPES: SceneId = SceneId::from_raw(1);
 
-pub fn test() -> Result<Project> {
+/// The UiNode placing the ISF at 50%.
+pub fn test_ui_node_at_half() -> Result<Project> {
+    stripes(0.5, 1.)
+}
+
+/// The scene at 50%, its UiNodes at their own scale: its output stored at half its render size.
+pub fn test_scene_at_half() -> Result<Project> {
+    stripes(1., 0.5)
+}
+
+/// The stripes placed by a UiNode at `node_scale`, in a scene at `scene_scale`.
+fn stripes(node_scale: f64, scene_scale: f64) -> Result<Project> {
     let mut stripes = ui_node("stripes", UiNodeKind::Scene(PlacedScene::new(STRIPES)));
-    stripes.resolution_scale = 0.5;
+    stripes.resolution_scale = node_scale;
     let graph = UiGraph {
-        scene: SceneId::from_raw(0),
-        nodes: vec![stripes, image_output_node()?],
-        connections: vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
+        resolution_scale: scene_scale,
+        ..UiGraph::new(
+            SceneId::from_raw(0),
+            vec![stripes, image_output_node()?],
+            vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
+        )
     };
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(copied_scene(

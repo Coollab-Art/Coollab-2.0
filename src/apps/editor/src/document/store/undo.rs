@@ -2,7 +2,7 @@ use super::tables::COLUMN_FIELDS;
 use super::{
     ASSETS, BAKE, CATEGORIES, COLUMNS, CONTENT_HASH, CONVERSION, COPY_FROM, ENABLED, FILE, FOLDER,
     KEYWORDS, METADATA, NAME, NODE_KIND, NODES, ORDER, ORIGIN, PIN_VALUES, POS, RESOLUTION_SCALE,
-    REVISION, ROWS, SCENES, SOURCE, SPLIT_PINS, WIRE_NODE, WIRE_OUTPUT, WIRES, child_map,
+    REVISION, ROWS, SCENES, SHAPE, SOURCE, SPLIT_PINS, WIRE_NODE, WIRE_OUTPUT, WIRES, child_map,
 };
 use loro::{Frontiers, LoroDoc, LoroMap, PeerID, ValueOrContainer};
 use std::collections::BTreeSet;
@@ -20,7 +20,7 @@ pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers
     // A scene or a UiNode the undo deleted loses a teammate's changes to it
     // with it: accepted, see `209-Undo Scope and Drag Preview.md`.
     for (old_scene, scene) in common_children(&old.get_map(SCENES), &doc.get_map(SCENES)) {
-        for field in [NAME, ORDER, SOURCE, ORIGIN, FOLDER] {
+        for field in [NAME, ORDER, SOURCE, ORIGIN, FOLDER, SHAPE, RESOLUTION_SCALE] {
             keep_other_change(&old_scene, &scene, field, me)?;
         }
         if let (Some(old_nodes), Some(nodes)) =

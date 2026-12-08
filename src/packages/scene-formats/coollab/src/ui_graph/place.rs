@@ -57,6 +57,9 @@ pub(super) struct SceneLowering<'a> {
     /// through its own, by an owned UiNode it is placing is refused.
     placing_owned_of: Vec<UiNodeIndex>,
     index: GraphIndex<'a>,
+    /// The render size times the scene's resolution scale, where that is not 1, made by the
+    /// first [`Self::lower`]: what its image Outputs, and what the preview shows, are stored at.
+    pub(super) scene_render_size: Option<OutputPin<DtyImageSize>>,
 }
 
 /// The wires of a scene's UiNodes, and what each UiNode owns, indexed once per lowering: placing
@@ -141,6 +144,7 @@ impl<'a> SceneLowering<'a> {
             previewed: None,
             placing_owned_of: Vec::new(),
             index: GraphIndex::of(ui_graph),
+            scene_render_size: None,
         }
     }
 
@@ -167,6 +171,11 @@ impl<'a> SceneLowering<'a> {
         graph: &mut HirGraph,
         wanted: &[UiNodeIndex],
     ) -> Result<Vec<Error>> {
+        verify_resolution_scale(self.ui_graph.resolution_scale)
+            .context("the scene's resolution scale")?;
+        if self.scene_render_size.is_none() {
+            self.scene_render_size = scaled_render_size(graph, self.ui_graph.resolution_scale);
+        }
         // Dependency-first, so a UiNode's producers already have an address by the time it is
         // added: a `HirGraph` child may only reference earlier children.
         let order = super::upstream_of(self.ui_graph, wanted)?;
@@ -379,14 +388,18 @@ impl<'a> SceneLowering<'a> {
         };
         let (mut producer, _, warning) = converted_producer(graph, wire, &target, &path)?;
         // A graph's output crosses into its caller, which no ValueFunction does: one wired into
-        // an image Output is given as the image it is baked into at the render size
-        // (`insert_bakes`), as an input requiring stored data bakes it (a shape drawn, as a
-        // colour).
+        // an image Output is given as the image it is baked into at the render size times the
+        // scene's resolution scale (`insert_bakes`), as an input requiring stored data bakes it
+        // (a shape drawn, as a colour).
         if let PinType::ValueFunction(function) = producer.pin_type()
             && output.slot_type.is_image()
         {
             let declared = DataType::Slot(output.slot_type.clone());
-            let mut baked = HirStored::at_render_size(baked_image_type(&function, &declared)?)?;
+            let image_type = baked_image_type(&function, &declared)?;
+            let mut baked = match &self.scene_render_size {
+                Some(size) => baked_at(image_type, size)?,
+                None => HirStored::at_render_size(image_type)?,
+            };
             baked.image.connect(producer)?;
             producer = graph.add_node(baked);
         }
@@ -484,7 +497,22 @@ impl<'a> SceneLowering<'a> {
             scene.place(&ui_node.instance_label, &bound, update_rate)?;
         warnings.extend(scene_warnings);
         let wiring = NodeWires::new(self, ui_node, interface, &wired);
-        let scaled_render_size = scale_render_size(graph, &mut call, ui_node.resolution_scale)?;
+        // Its own scale times its scene's: what it places renders at that fraction of the render
+        // size, but only its own scale stores its outputs - what the scene's alone shrinks, the
+        // scene's image Outputs store (`place_output`), so a scene at 50% does not bake between
+        // every UiNode.
+        verify_resolution_scale(ui_node.resolution_scale)?;
+        let render_size = if ui_node.resolution_scale == 1. {
+            self.scene_render_size.clone()
+        } else {
+            scaled_render_size(
+                graph,
+                ui_node.resolution_scale * self.ui_graph.resolution_scale,
+            )
+        };
+        if let Some(size) = &render_size {
+            plug_render_size(&mut call, size)?;
+        }
         call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
         call.bake = ui_node.bake;
         if let Some(implicit) = implicit {
@@ -499,9 +527,9 @@ impl<'a> SceneLowering<'a> {
             warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
             graph.add_node(call)
         };
-        let outputs = match scaled_render_size {
-            Some(size) => stored_at(graph, &outputs, size)?,
-            None => outputs,
+        let outputs = match render_size {
+            Some(size) if ui_node.resolution_scale != 1. => stored_at(graph, &outputs, &size)?,
+            Some(_) | None => outputs,
         };
         let function = match &passed_as_function {
             Some(passed) if previewed_as_function || self.is_read_as_function(index, passed) => {
@@ -831,35 +859,40 @@ impl SceneLowering<'_> {
     }
 }
 
-/// Plugs each pin of `call` playing the render size with the graph's render size times `scale`,
-/// where `scale` is not 1: what it places renders at that size, inheriting it through the role.
-/// The size, where scaled.
-fn scale_render_size(
-    graph: &mut HirGraph,
-    call: &mut dyn InputPinGroup,
-    scale: f64,
-) -> Result<Option<OutputPin<DtyImageSize>>> {
-    if scale == 1. {
-        return Ok(None);
-    }
+/// Errs where `scale` is no resolution scale: at 0 or below nothing would render.
+pub(super) fn verify_resolution_scale(scale: f64) -> Result<()> {
     if scale.is_nan() || scale <= 0. {
         return Err(user_error!("a resolution scale of {scale}").fix("set it above 0%"));
     }
-    let size = {
-        let mut size = HirScaledImageSize::new(scale);
-        size.size.connect(graph.render_size());
-        graph.add_node(size)
-    };
+    Ok(())
+}
+
+/// The graph's render size times `scale`, where `scale` is not 1.
+pub(super) fn scaled_render_size(
+    graph: &mut HirGraph,
+    scale: f64,
+) -> Option<OutputPin<DtyImageSize>> {
+    if scale == 1. {
+        return None;
+    }
+    let mut size = HirScaledImageSize::new(scale);
+    size.size.connect(graph.render_size());
+    Some(graph.add_node(size))
+}
+
+/// Plugs each pin of `call` playing the render size with `size`: what it places renders at that
+/// size, inheriting it through the role.
+fn plug_render_size(call: &mut dyn InputPinGroup, size: &OutputPin<DtyImageSize>) -> Result<()> {
     for pin in call.input_pins_mut() {
         let plays_render_size = pin
             .role()
             .and_then(Role::inherited)
             .is_some_and(|role| matches!(role, InheritedRole::RenderSize { .. }));
         if plays_render_size && pin.from().is_none() {
-            pin.connect(size.into_output_pin())?;
+            pin.connect(size.clone().into_output_pin())?;
         }
     }
-    Ok(Some(size))
+    Ok(())
 }
 
 /// `outputs`, each function of a 2D position stored at `size`: what a UiNode at a resolution scale
@@ -867,28 +900,42 @@ fn scale_render_size(
 fn stored_at(
     graph: &mut HirGraph,
     outputs: &OutputPins,
-    size: OutputPin<DtyImageSize>,
+    size: &OutputPin<DtyImageSize>,
 ) -> Result<OutputPins> {
     let stored = (outputs.iter())
-        .map(|(name, output)| {
-            let PinType::ValueFunction(function) = output.pin_type() else {
-                return Ok((name.to_owned(), output.clone()));
-            };
-            if GridShape::of_function(&function.form).ok() != Some(GridShape::Texture2D) {
-                return Ok((name.to_owned(), output.clone()));
-            }
-            let storage = StorageRequirement::new(
-                StorageFormats::Sampled(SampleType::Float { filterable: true }),
-                ResolutionSource::FromInput(SlotId::new("resolution")?),
-            );
-            let image_type = DataType::Slot(SlotType::Leaf(function.leaf_type()));
-            let mut stored = HirStored::new(image_type, AcceptedEncodings::Any, storage)?;
-            stored.image.connect(output.clone())?;
-            (stored.resolution.as_mut())
-                .internal_context("a bake at a resolution from its input has none")?
-                .connect(size);
-            Ok((name.to_owned(), graph.add_node(stored)))
-        })
+        .map(|(name, output)| Ok((name.to_owned(), stored_pin_at(graph, output, size)?)))
         .collect::<Result<_>>()?;
     Ok(OutputPins::new(stored))
+}
+
+/// `output` stored at `size` where it is a function of a 2D position, else as it is.
+pub(super) fn stored_pin_at(
+    graph: &mut HirGraph,
+    output: &OutputPin<TypedAtConstruction>,
+    size: &OutputPin<DtyImageSize>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let PinType::ValueFunction(function) = output.pin_type() else {
+        return Ok(output.clone());
+    };
+    if GridShape::of_function(&function.form).ok() != Some(GridShape::Texture2D) {
+        return Ok(output.clone());
+    }
+    let image_type = DataType::Slot(SlotType::Leaf(function.leaf_type()));
+    let mut stored = baked_at(image_type, size)?;
+    stored.image.connect(output.clone())?;
+    Ok(graph.add_node(stored))
+}
+
+/// A function of a 2D position baked at `size` into an image of `image_type`, sampled by any
+/// shader; its `image` left to connect.
+fn baked_at(image_type: DataType, size: &OutputPin<DtyImageSize>) -> Result<HirStored> {
+    let storage = StorageRequirement::new(
+        StorageFormats::Sampled(SampleType::Float { filterable: true }),
+        ResolutionSource::FromInput(SlotId::new("resolution")?),
+    );
+    let mut stored = HirStored::new(image_type, AcceptedEncodings::Any, storage)?;
+    (stored.resolution.as_mut())
+        .internal_context("a bake at a resolution from its input has none")?
+        .connect(size.clone());
+    Ok(stored)
 }

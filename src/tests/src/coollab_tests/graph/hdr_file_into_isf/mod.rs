@@ -31,14 +31,14 @@ pub fn test() -> Result<Project> {
         "image",
         UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
     );
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![photo, pass_through, image],
-        connections: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![photo, pass_through, image],
+        vec![
             wire(0, "image", 1, "input_image")?,
             wire(1, "image", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(2),

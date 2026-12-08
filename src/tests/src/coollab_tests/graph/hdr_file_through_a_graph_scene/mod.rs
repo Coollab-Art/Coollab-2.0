@@ -24,20 +24,20 @@ const PHOTO: SceneId = SceneId::from_raw(1);
 const CHILD: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let child = UiGraph {
-        scene: CHILD,
-        nodes: vec![
+    let child = UiGraph::new(
+        CHILD,
+        vec![
             ui_node("source", UiNodeKind::Input(image_input()?)),
             ui_node(
                 "child image",
                 UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
-        connections: vec![wire(0, GRAPH_UI_NODE_PIN, 1, GRAPH_UI_NODE_PIN)?],
-    };
-    let root = UiGraph {
-        scene: ROOT,
-        nodes: vec![
+        vec![wire(0, GRAPH_UI_NODE_PIN, 1, GRAPH_UI_NODE_PIN)?],
+    );
+    let root = UiGraph::new(
+        ROOT,
+        vec![
             ui_node("photo", UiNodeKind::Scene(PlacedScene::new(PHOTO))),
             ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
             ui_node(
@@ -45,11 +45,11 @@ pub fn test() -> Result<Project> {
                 UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
-        connections: vec![
+        vec![
             wire(0, "image", 1, "source")?,
             wire(1, "image", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph: root,
         shown: UiNodeIndex(2),

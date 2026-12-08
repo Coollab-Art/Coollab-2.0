@@ -31,17 +31,17 @@ pub fn test() -> Result<Project> {
         Value::Duration(DurationValue::from_seconds_f64(0.5)),
     );
     Ok(Project {
-        graph: UiGraph {
-            scene: ROOT,
-            nodes: vec![every, flip_flop],
-            connections: vec![UiConnection {
+        graph: UiGraph::new(
+            ROOT,
+            vec![every, flip_flop],
+            vec![UiConnection {
                 from: UiNodeIndex(0),
                 from_output: SlotPath::parse("tick")?,
                 to: UiNodeIndex(1),
                 to_input: SlotPath::parse("event")?,
                 conversion: None,
             }],
-        },
+        ),
         shown: UiNodeIndex(1),
         scenes: scenes()?,
         authored: Authored {

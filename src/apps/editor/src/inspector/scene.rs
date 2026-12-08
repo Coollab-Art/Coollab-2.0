@@ -1,11 +1,14 @@
 //! The shown scene's properties, with nothing selected: its name, a particle
-//! scene's dimension and the shape of its particles, what the nodes menu
+//! scene's dimension and the shape of its particles, an authored scene's resolution
+//! scale, what the nodes menu
 //! files and finds it by - its categories, suggested from the entries sharing
 //! its spots in the menu, and its keywords - and its description.
 
+use super::quality::resolution_scale_slider;
 use super::value_widgets::typed_enum_dropdown;
-use crate::command::CommandQueue;
+use crate::command::commands::history;
 use crate::command::commands::scene;
+use crate::command::{CoalesceKey, CommandQueue};
 use crate::document::{Document, EntryInProject, SceneId};
 use crate::placeable;
 use crate::widgets::{Lines, cached, chips_field, text_field_committed_on_blur};
@@ -30,6 +33,9 @@ pub fn show_scene(
     name_field(ui, shown, id, commands);
     if let Some(settings) = shown.particle_settings() {
         particle_fields(ui, settings, id, commands);
+    }
+    if let Some(graph) = shown.graph_source() {
+        resolution_scale_row(ui, id, graph.resolution_scale(), commands);
     }
     let metadata = shown.metadata();
     let set_metadata = |metadata: EntryMetadata| scene::SetMetadata {
@@ -115,6 +121,23 @@ fn particle_fields(
             commands.push(scene::SetParticleShape { scene: id, shape });
         }
     });
+}
+
+/// The user's trade of the whole scene's image for speed.
+fn resolution_scale_row(ui: &mut Ui, id: SceneId, scale: f64, commands: &mut CommandQueue) {
+    let (edited, ended) = resolution_scale_slider(
+        ui,
+        scale,
+        "The whole scene renders at this fraction of its resolution, and is shown upscaled: lower is faster and blurrier, above 100% supersamples. Each node's own resolution multiplies it.",
+    );
+    if let Some(scale) = edited {
+        commands.push(scene::SetResolutionScale { scene: id, scale });
+    }
+    if ended {
+        commands.push(history::EndEntry {
+            key: CoalesceKey::SceneResolutionScale(id),
+        });
+    }
 }
 
 /// The categories of the entries sharing one of the scene's spots in the

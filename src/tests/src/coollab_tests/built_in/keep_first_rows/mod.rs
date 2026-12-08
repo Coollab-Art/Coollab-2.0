@@ -32,11 +32,11 @@ pub fn test() -> Result<Project> {
         Value::Integer(IntegerValue(2)),
     );
     Ok(Project {
-        graph: UiGraph {
-            scene: ROOT,
-            nodes: vec![words, first_rows],
-            connections: vec![wire(0, "table", 1, "table")?],
-        },
+        graph: UiGraph::new(
+            ROOT,
+            vec![words, first_rows],
+            vec![wire(0, "table", 1, "table")?],
+        ),
         shown: UiNodeIndex(1),
         scenes: scenes()?,
         authored: Authored {

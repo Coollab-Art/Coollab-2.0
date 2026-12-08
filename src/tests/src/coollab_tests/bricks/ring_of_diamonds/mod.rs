@@ -33,14 +33,14 @@ pub fn test() -> Result<Project> {
         "image",
         UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?),
     );
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![diamond, ring, image],
-        connections: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![diamond, ring, image],
+        vec![
             wire(0, "main", 1, "shape")?,
             wire(1, "main", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(2),

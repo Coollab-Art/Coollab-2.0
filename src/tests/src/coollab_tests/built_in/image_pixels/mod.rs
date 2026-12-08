@@ -44,14 +44,14 @@ pub fn test() -> Result<Project> {
         ),
     ];
     Ok(Project {
-        graph: UiGraph {
-            scene: ROOT,
-            nodes: vec![pattern, pixels, sprites],
-            connections: vec![
+        graph: UiGraph::new(
+            ROOT,
+            vec![pattern, pixels, sprites],
+            vec![
                 wire(0, "image", 1, "image")?,
                 wire(1, "pixels", 2, "particles")?,
             ],
-        },
+        ),
         shown: UiNodeIndex(2),
         scenes: scenes()?,
         authored: Authored {

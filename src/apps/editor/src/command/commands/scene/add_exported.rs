@@ -30,6 +30,12 @@ impl Command for AddExported {
             spec: file.spec,
             metadata: file.metadata,
         })?;
+        if file.resolution_scale != 1. {
+            ctx.apply(Edit::SetSceneResolutionScale {
+                scene,
+                scale: file.resolution_scale,
+            })?;
+        }
         add_portable_nodes(
             ctx,
             file.nodes,

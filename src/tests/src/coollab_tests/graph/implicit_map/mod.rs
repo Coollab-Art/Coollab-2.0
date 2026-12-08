@@ -36,9 +36,9 @@ pub fn test() -> Result<Project> {
         Value::Number(NumberValue(1.0)),
     );
     Ok(Project {
-        graph: UiGraph {
-            scene: ROOT,
-            nodes: vec![
+        graph: UiGraph::new(
+            ROOT,
+            vec![
                 ui_node("rows", UiNodeKind::Scene(PlacedScene::new(ROWS))),
                 ui_node("double x", UiNodeKind::Scene(PlacedScene::new(DOUBLE_X))),
                 one,
@@ -47,12 +47,12 @@ pub fn test() -> Result<Project> {
                     UiNodeKind::Scene(PlacedScene::new(X_GREATER_THAN_Y)),
                 ),
             ],
-            connections: vec![
+            vec![
                 wire(0, "table", 1, "x")?,
                 wire(1, "twice", 3, "x")?,
                 wire(2, GRAPH_UI_NODE_PIN, 3, "y")?,
             ],
-        },
+        ),
         shown: UiNodeIndex(3),
         scenes: scenes()?,
         authored: Authored {

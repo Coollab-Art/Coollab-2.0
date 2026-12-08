@@ -37,9 +37,9 @@ pub fn test() -> Result<Project> {
             Value::Percentage(PercentageValue(0.25)),
         ),
     ];
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![
             a,
             b,
             mix,
@@ -47,14 +47,14 @@ pub fn test() -> Result<Project> {
             placing("rotate", ROTATE),
             image_output_node()?,
         ],
-        connections: vec![
+        vec![
             wire(0, "main", 2, "a")?,
             wire(1, "main", 2, "b")?,
             wire(3, "main", 4, "point")?,
             wire(2, "main", 4, "angle")?,
             wire(4, "main", 5, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(5),

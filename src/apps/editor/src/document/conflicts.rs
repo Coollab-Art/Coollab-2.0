@@ -55,6 +55,7 @@ pub enum Field {
     /// Whether the pin is split.
     SplitPin(NodeId, PinAddress),
     SceneName(SceneId),
+    SceneResolutionScale(SceneId),
     /// Anything else, by its path in the document.
     Other(String),
 }
@@ -131,6 +132,10 @@ fn edit_setting(
         Field::SceneName(id) => Edit::RenameScene {
             id: *id,
             name: store::from_loro::<String>(value)?,
+        },
+        Field::SceneResolutionScale(scene) => Edit::SetSceneResolutionScale {
+            scene: *scene,
+            scale: store::from_loro(value)?,
         },
         Field::Other(_) => return Ok(None),
     }))

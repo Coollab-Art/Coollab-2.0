@@ -34,24 +34,24 @@ const INIT_COLOR: RuleId = RuleId::from_raw(4);
 const GRAVITY: RuleId = RuleId::from_raw(5);
 
 pub fn test() -> Result<Project> {
-    let host = UiGraph {
-        scene: HOST,
-        nodes: vec![
+    let host = UiGraph::new(
+        HOST,
+        vec![
             ui_node(1, "left spray", rule(SPRAY)),
             ui_node(2, "gravity", rule(GRAVITY)),
             ui_node(3, "red fountain", UiNodeKind::pack(FOUNTAIN)),
         ],
-        connections: Vec::new(),
-    };
-    let fountain = UiGraph {
-        scene: FOUNTAIN,
-        nodes: vec![
+        Vec::new(),
+    );
+    let fountain = UiGraph::new(
+        FOUNTAIN,
+        vec![
             ui_node(4, "right spray", rule(SPRAY)),
             ui_node(5, "red", rule(INIT_COLOR)),
             ui_node(6, "gravity", rule(GRAVITY)),
         ],
-        connections: Vec::new(),
-    };
+        Vec::new(),
+    );
     let values = vec![
         (pin_key(HOST, 1, "origin")?, vector(-0.6, -0.8)),
         (pin_key(FOUNTAIN, 4, "origin")?, vector(0.6, -0.8)),
@@ -73,9 +73,9 @@ pub fn test() -> Result<Project> {
 
 /// A graph scene showing the host's image.
 fn root() -> Result<UiGraph> {
-    Ok(UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    Ok(UiGraph::new(
+        ROOT,
+        vec![
             ui_node(10, "host", UiNodeKind::Scene(PlacedScene::new(HOST))),
             ui_node(
                 11,
@@ -88,14 +88,14 @@ fn root() -> Result<UiGraph> {
                 }),
             ),
         ],
-        connections: vec![UiConnection {
+        vec![UiConnection {
             from: UiNodeIndex(0),
             from_output: SlotPath::of_slot(SlotId::new("image")?),
             to: UiNodeIndex(1),
             to_input: SlotPath::of_slot(SlotId::new(GRAPH_UI_NODE_PIN)?),
             conversion: None,
         }],
-    })
+    ))
 }
 
 /// The rules beside the test, as a project copies them from the library, the fountain and the

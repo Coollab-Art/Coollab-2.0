@@ -110,11 +110,7 @@ fn shipped_alone(
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(shipped_brick(SHOWN, name)?);
     Ok(Project {
-        graph: UiGraph {
-            scene: ROOT,
-            nodes: vec![node],
-            connections: Vec::new(),
-        },
+        graph: UiGraph::new(ROOT, vec![node], Vec::new()),
         shown: UiNodeIndex(0),
         scenes,
         authored: Authored { values, tables },

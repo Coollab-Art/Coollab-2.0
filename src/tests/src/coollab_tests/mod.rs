@@ -164,9 +164,9 @@ fn into_isf(source: Scene, output: &str, isf: &str) -> Result<Project> {
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(source);
     scenes.insert_keeping_compiles(copied_scene(isf_id, isf)?);
-    let graph = UiGraph {
-        scene: SceneId::from_raw(0),
-        nodes: vec![
+    let graph = UiGraph::new(
+        SceneId::from_raw(0),
+        vec![
             ui_node(
                 "source",
                 UiNodeKind::Scene(PlacedScene::new(INTO_ISF_SOURCE)),
@@ -174,11 +174,11 @@ fn into_isf(source: Scene, output: &str, isf: &str) -> Result<Project> {
             ui_node("isf", UiNodeKind::Scene(PlacedScene::new(isf_id))),
             image_output_node()?,
         ],
-        connections: vec![
+        vec![
             wire(0, output, 1, "input_image")?,
             wire(1, "image", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(2),

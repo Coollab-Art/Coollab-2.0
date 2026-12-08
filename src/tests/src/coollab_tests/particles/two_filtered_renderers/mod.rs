@@ -41,9 +41,9 @@ pub fn test() -> Result<Project> {
         },
         ..ui_node(counter, label, UiNodeKind::Scene(PlacedScene::new(SPRITES)))
     };
-    let particles = UiGraph {
-        scene: PARTICLES,
-        nodes: vec![
+    let particles = UiGraph::new(
+        PARTICLES,
+        vec![
             ui_node(1, "spray", UiNodeKind::Rule(RuleCall { entry: SPRAY })),
             sprites(2, "soft on the left", "position.x < 0.0"),
             sprites(3, "crisp on the right", "position.x >= 0.0"),
@@ -52,11 +52,11 @@ pub fn test() -> Result<Project> {
         .chain(soft.nodes)
         .chain(crisp.nodes)
         .collect(),
-        connections: [SoftDisk::wires(3, 1)?, SoftDisk::wires(5, 2)?]
+        [SoftDisk::wires(3, 1)?, SoftDisk::wires(5, 2)?]
             .into_iter()
             .flatten()
             .collect(),
-    };
+    );
     let mut values = vec![
         (
             pin_key(1, "origin")?,
@@ -79,9 +79,9 @@ pub fn test() -> Result<Project> {
 
 /// A graph scene showing the particle scene's image.
 fn root() -> Result<UiGraph> {
-    Ok(UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    Ok(UiGraph::new(
+        ROOT,
+        vec![
             ui_node(
                 10,
                 "particles",
@@ -98,14 +98,14 @@ fn root() -> Result<UiGraph> {
                 }),
             ),
         ],
-        connections: vec![UiConnection {
+        vec![UiConnection {
             from: UiNodeIndex(0),
             from_output: SlotPath::of_slot(SlotId::new("image")?),
             to: UiNodeIndex(1),
             to_input: SlotPath::of_slot(SlotId::new(GRAPH_UI_NODE_PIN)?),
             conversion: None,
         }],
-    })
+    ))
 }
 
 /// The Spray beside the test, as a project copies it from the library, the built-in Sprites, the

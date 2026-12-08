@@ -37,13 +37,29 @@ pub(super) fn quality_editor(
 }
 
 fn resolution_scale_row(ui: &mut Ui, id: NodeId, scale: f64, commands: &mut CommandQueue) {
+    let (edited, ended) = resolution_scale_slider(
+        ui,
+        scale,
+        "What it computes renders at this fraction of the scene's resolution, and the nodes reading it read it upscaled: lower is faster and blurrier, above 100% supersamples.",
+    );
+    if let Some(scale) = edited {
+        commands.push(graph::SetResolutionScale { node: id, scale });
+    }
+    if ended {
+        commands.push(history::EndEntry {
+            key: CoalesceKey::ResolutionScale(id),
+        });
+    }
+}
+
+/// A row editing a resolution scale, `hover` saying what it scales: the scale edited, and whether
+/// the gesture editing it ended.
+pub(super) fn resolution_scale_slider(ui: &mut Ui, scale: f64, hover: &str) -> (Option<f64>, bool) {
     const SOFT_MIN: f64 = 0.1;
     let mut edited = scale;
     let response = ui
         .horizontal(|ui| {
-            ui.label("Resolution").on_hover_text(
-                "What it computes renders at this fraction of the scene's resolution, and the nodes reading it read it upscaled: lower is faster and blurrier, above 100% supersamples.",
-            );
+            ui.label("Resolution").on_hover_text(hover);
             #[expect(
                 clippy::unwrap_used,
                 reason = "a constant range, its min below its max"
@@ -57,17 +73,10 @@ fn resolution_scale_row(ui: &mut Ui, id: NodeId, scale: f64, commands: &mut Comm
             )
         })
         .inner;
-    if edited != scale {
-        commands.push(graph::SetResolutionScale {
-            node: id,
-            scale: edited,
-        });
-    }
-    if gesture_ended(&response) {
-        commands.push(history::EndEntry {
-            key: CoalesceKey::ResolutionScale(id),
-        });
-    }
+    (
+        (edited != scale).then_some(edited),
+        gesture_ended(&response),
+    )
 }
 
 fn bake_row(ui: &mut Ui, id: NodeId, bake: BakeSetting, commands: &mut CommandQueue) {

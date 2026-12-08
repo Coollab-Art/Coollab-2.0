@@ -346,16 +346,16 @@ void main() { gl_FragColor = vec4(1.0); }
                     }) {
                         continue;
                     }
-                    let mut ui_graph = UiGraph {
+                    let mut ui_graph = UiGraph::new(
                         // The graph placing it: any does.
-                        scene: SceneId::from_raw(0),
-                        nodes: vec![UiNode::new(
+                        SceneId::from_raw(0),
+                        vec![UiNode::new(
                             NodeId::new(0, 0),
                             entry.to_string(),
                             UiNodeKind::Scene(PlacedScene::new(scene)),
                         )],
-                        connections: vec![],
-                    };
+                        vec![],
+                    );
                     // As the document holds it: its defaults placed into its inputs.
                     let built = place_owned_defaults(&mut ui_graph, &scenes, None)
                         .and_then(|_| build_preview_graph(&ui_graph, UiNodeIndex(0), &scenes));

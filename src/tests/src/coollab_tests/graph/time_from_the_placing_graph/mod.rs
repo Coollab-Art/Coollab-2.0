@@ -29,9 +29,9 @@ pub fn test() -> Result<Project> {
     let time = InheritedInputDeclaration {
         role: InheritedRole::Clock(ClockRole::CurrentTime),
     };
-    let child = UiGraph {
-        scene: CHILD,
-        nodes: vec![
+    let child = UiGraph::new(
+        CHILD,
+        vec![
             ui_node("time", UiNodeKind::InheritedInput(time)),
             ui_node(
                 "moving disc",
@@ -42,22 +42,22 @@ pub fn test() -> Result<Project> {
                 UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
-        connections: vec![
+        vec![
             wire(0, GRAPH_UI_NODE_PIN, 1, "t")?,
             wire(1, "image", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
-    let root = UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    );
+    let root = UiGraph::new(
+        ROOT,
+        vec![
             ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
             ui_node(
                 "image",
                 UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
-        connections: vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
-    };
+        vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
+    );
     Ok(Project {
         graph: root,
         shown: UiNodeIndex(1),

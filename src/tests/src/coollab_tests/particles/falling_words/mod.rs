@@ -38,18 +38,18 @@ const WORDS: SceneId = SceneId::from_raw(2);
 const GRAVITY: RuleId = RuleId::from_raw(3);
 
 pub fn test() -> Result<Project> {
-    let particles = UiGraph {
-        scene: PARTICLES,
-        nodes: vec![
+    let particles = UiGraph::new(
+        PARTICLES,
+        vec![
             ui_node(1, "words", UiNodeKind::Scene(PlacedScene::new(WORDS))),
             ui_node(2, "particles from table", TableUse::Population.kind()),
             ui_node(3, "gravity", UiNodeKind::Rule(RuleCall { entry: GRAVITY })),
         ],
-        connections: vec![wire(0, "table", 1, GRAPH_UI_NODE_PIN)?],
-    };
-    let root = UiGraph {
-        scene: ROOT,
-        nodes: vec![
+        vec![wire(0, "table", 1, GRAPH_UI_NODE_PIN)?],
+    );
+    let root = UiGraph::new(
+        ROOT,
+        vec![
             ui_node(
                 5,
                 "particles",
@@ -66,8 +66,8 @@ pub fn test() -> Result<Project> {
                 }),
             ),
         ],
-        connections: vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
-    };
+        vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
+    );
     Ok(Project {
         graph: root,
         shown: UiNodeIndex(1),

@@ -76,16 +76,16 @@ impl TableParticles {
         } = self;
         let ui_node =
             |counter, label: &str, kind| UiNode::new(NodeId::new(0, counter), label, kind);
-        let particles = UiGraph {
-            scene: PARTICLES,
-            nodes: [
+        let particles = UiGraph::new(
+            PARTICLES,
+            [
                 ui_node(1, "sizes", UiNodeKind::Scene(PlacedScene::new(SIZES))),
                 ui_node(2, "particles from table", TableUse::Population.kind()),
             ]
             .into_iter()
             .chain(nodes)
             .collect(),
-            connections: [UiConnection::new(
+            [UiConnection::new(
                 UiNodeIndex(0),
                 "table",
                 UiNodeIndex(1),
@@ -94,7 +94,7 @@ impl TableParticles {
             .into_iter()
             .chain(connections)
             .collect(),
-        };
+        );
         let table = SceneCopySource::read(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("src/coollab_tests/particles")
@@ -125,9 +125,9 @@ impl TableParticles {
             SceneHashes::of_whole_source(0),
             particles,
         ));
-        let root = UiGraph {
-            scene: ROOT,
-            nodes: vec![
+        let root = UiGraph::new(
+            ROOT,
+            vec![
                 ui_node(
                     100,
                     "particles",
@@ -144,13 +144,13 @@ impl TableParticles {
                     }),
                 ),
             ],
-            connections: vec![UiConnection::new(
+            vec![UiConnection::new(
                 UiNodeIndex(0),
                 "image",
                 UiNodeIndex(1),
                 GRAPH_UI_NODE_PIN,
             )?],
-        };
+        );
         Ok(Project {
             graph: root,
             shown: UiNodeIndex(1),

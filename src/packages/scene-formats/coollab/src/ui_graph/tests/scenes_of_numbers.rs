@@ -329,11 +329,7 @@ fn rows_on_each_row(picked: Option<SceneId>) -> Previewed {
     }
     nodes.insert(1, on_each_row);
     Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes,
-            connections,
-        },
+        graph: UiGraph::new(GRAPH_ID, nodes, connections),
         shown: UiNodeIndex(1),
     }
 }
@@ -418,18 +414,18 @@ fn output_of(call: OpIndex, output: usize) -> Operand {
 #[test]
 fn a_generic_input_is_bound_through_a_chain_of_ui_nodes() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(ROWS_ID, "rows"),
                 ui_node(FIRST_ROWS_ID, "first"),
                 ui_node(FIRST_ROWS_ID, "second"),
             ],
-            connections: vec![
+            vec![
                 connection(0, "rows", 1, "table"),
                 connection(1, "kept", 2, "table"),
             ],
-        },
+        ),
         shown: UiNodeIndex(2),
     };
     let scenes = number_scenes();
@@ -465,14 +461,14 @@ fn per_row_ops(previewed: &Previewed) -> Result<Vec<OpForEachRow>> {
 #[test]
 fn a_table_into_an_input_of_one_value_applies_the_ui_node_to_every_row() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(ROWS_ID, "rows"),
                 ui_node(TAKES_NUMBER_ID, "takes number"),
             ],
-            connections: vec![connection(0, "rows", 1, "x")],
-        },
+            vec![connection(0, "rows", 1, "x")],
+        ),
         shown: UiNodeIndex(1),
     };
     let (graph, _) = build_preview(&previewed, &number_scenes()).unwrap();
@@ -494,18 +490,18 @@ fn a_table_into_an_input_of_one_value_applies_the_ui_node_to_every_row() {
 #[test]
 fn an_input_wired_one_value_is_shared_by_every_row() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(ROWS_ID, "rows"),
                 ui_node(FIVE_ID, "five"),
                 ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes number and factor"),
             ],
-            connections: vec![
+            vec![
                 connection(0, "rows", 2, "x"),
                 connection(1, "n", 2, "factor"),
             ],
-        },
+        ),
         shown: UiNodeIndex(2),
     };
     let [per_row] = &per_row_ops(&previewed).unwrap()[..] else {
@@ -522,14 +518,14 @@ fn an_input_wired_one_value_is_shared_by_every_row() {
 #[test]
 fn an_unwired_input_of_a_ui_node_applied_per_row_reads_its_pins_entry() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(ROWS_ID, "rows"),
                 ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
             ],
-            connections: vec![connection(0, "rows", 1, "x")],
-        },
+            vec![connection(0, "rows", 1, "x")],
+        ),
         shown: UiNodeIndex(1),
     };
     let executable = compile_against(&previewed, &number_scenes()).unwrap();
@@ -552,15 +548,15 @@ fn an_unwired_input_of_a_ui_node_applied_per_row_reads_its_pins_entry() {
 #[test]
 fn a_column_out_of_one_ui_node_applied_per_row_feeds_the_next_per_row() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(ROWS_ID, "rows"),
                 ui_node(TAKES_NUMBER_ID, "first"),
                 ui_node(TAKES_NUMBER_AND_FACTOR_ID, "second"),
             ],
-            connections: vec![connection(0, "rows", 1, "x"), connection(1, "out", 2, "x")],
-        },
+            vec![connection(0, "rows", 1, "x"), connection(1, "out", 2, "x")],
+        ),
         shown: UiNodeIndex(2),
     };
     assert_eq!(per_row_ops(&previewed).unwrap().len(), 2);
@@ -572,32 +568,32 @@ fn a_column_out_of_one_ui_node_applied_per_row_feeds_the_next_per_row() {
 fn a_table_with_no_column_for_the_input_is_an_error() {
     for input in ["factor", "x"] {
         let previewed = Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![
+            graph: UiGraph::new(
+                GRAPH_ID,
+                vec![
                     ui_node(ROWS_ID, "rows"),
                     ui_node(FIRST_ROWS_ID, "first"),
                     ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
                 ],
-                connections: vec![
+                vec![
                     connection(0, "rows", 1, "table"),
                     connection(1, "kept.n", 2, input),
                 ],
-            },
+            ),
             shown: UiNodeIndex(2),
         };
         let error = build_preview(&previewed, &number_scenes()).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User, "{input}");
     }
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(ROWS_ID, "rows"),
                 ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
             ],
-            connections: vec![connection(0, "rows", 1, "factor")],
-        },
+            vec![connection(0, "rows", 1, "factor")],
+        ),
         shown: UiNodeIndex(1),
     };
     let error = build_preview(&previewed, &number_scenes()).unwrap_err();
@@ -608,11 +604,7 @@ fn a_table_with_no_column_for_the_input_is_an_error() {
 #[test]
 fn a_generic_input_wired_nothing_is_an_error() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(FIRST_ROWS_ID, "first")],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![ui_node(FIRST_ROWS_ID, "first")], vec![]),
         shown: UiNodeIndex(0),
     };
     assert!(build_preview(&previewed, &number_scenes()).is_err());
@@ -623,14 +615,14 @@ fn a_generic_input_wired_nothing_is_an_error() {
 #[test]
 fn a_wire_from_an_output_member_reads_that_member_alone() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(PAIR_ID, "pair"),
                 ui_node(TAKES_NUMBER_ID, "takes number"),
             ],
-            connections: vec![connection(0, "pair.a", 1, "x")],
-        },
+            vec![connection(0, "pair.a", 1, "x")],
+        ),
         shown: UiNodeIndex(1),
     };
     let (_, calls) = calls(&previewed).unwrap();
@@ -659,14 +651,14 @@ fn conversion_into_against(previewed: &Previewed, label: &str, scenes: &Scenes) 
 #[test]
 fn an_integer_wired_into_a_number_input_is_widened() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(PAIR_ID, "pair"),
                 ui_node(TAKES_NUMBER_ID, "takes number"),
             ],
-            connections: vec![connection(0, "pair.b", 1, "x")],
-        },
+            vec![connection(0, "pair.b", 1, "x")],
+        ),
         shown: UiNodeIndex(1),
     };
     let widened = conversion_into(&previewed, "takes number");
@@ -681,14 +673,14 @@ fn number_into_level(conversion: Option<Conversion>) -> Previewed {
     let mut wire = connection(0, "n", 1, "level");
     wire.conversion = conversion;
     Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(FIVE_ID, "five"),
                 ui_node(TAKES_LEVEL_ID, "takes level"),
             ],
-            connections: vec![wire],
-        },
+            vec![wire],
+        ),
         shown: UiNodeIndex(1),
     }
 }
@@ -742,14 +734,14 @@ fn a_percentage_into_a_number_is_remapped_onto_the_range_its_wire_stores() {
         let mut wire = connection(0, "out", 1, "x");
         wire.conversion = conversion;
         let previewed = Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![
+            graph: UiGraph::new(
+                GRAPH_ID,
+                vec![
                     ui_node(TAKES_LEVEL_ID, "takes level"),
                     ui_node(TAKES_RANGED_NUMBER_ID, "takes ranged number"),
                 ],
-                connections: vec![wire],
-            },
+                vec![wire],
+            ),
             shown: UiNodeIndex(1),
         };
         conversion_into(&previewed, "takes ranged number")
@@ -790,14 +782,14 @@ fn a_refused_wire_errs_with_its_quick_fixes() {
         generator,
     ));
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(GENERATOR_ID, "generator"),
                 ui_node(TAKES_NUMBER_ID, "takes number"),
             ],
-            connections: vec![wire(0, 1, "x")],
-        },
+            vec![wire(0, 1, "x")],
+        ),
         shown: UiNodeIndex(1),
     };
     let Err(error) = build_preview(&previewed, &scenes) else {
@@ -813,18 +805,18 @@ fn a_split_input_is_composed_from_the_wires_into_its_members() {
     let mut takes_pair = ui_node(TAKES_PAIR_ID, "takes pair");
     takes_pair.split_inputs.insert(path("pair"));
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(FIVE_ID, "five"),
                 ui_node(PAIR_ID, "pair"),
                 takes_pair,
             ],
-            connections: vec![
+            vec![
                 connection(0, "n", 2, "pair.a"),
                 connection(1, "pair.b", 2, "pair.b"),
             ],
-        },
+        ),
         shown: UiNodeIndex(2),
     };
     let (_, calls) = calls(&previewed).unwrap();
@@ -843,18 +835,18 @@ fn the_rest_supplies_the_members_left_unwired() {
     let mut takes_pair = ui_node(TAKES_PAIR_ID, "takes pair");
     takes_pair.split_inputs.insert(path("pair"));
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(FIVE_ID, "five"),
                 ui_node(PAIR_ID, "pair"),
                 takes_pair,
             ],
-            connections: vec![
+            vec![
                 connection(0, "n", 2, "pair.a"),
                 connection(1, "pair", 2, "pair"),
             ],
-        },
+        ),
         shown: UiNodeIndex(2),
     };
     let (_, calls) = calls(&previewed).unwrap();
@@ -873,11 +865,7 @@ fn an_unwired_value_member_is_plugged_with_an_entry_of_its_own() {
     let mut takes_pair = ui_node(TAKES_PAIR_ID, "takes pair");
     takes_pair.split_inputs.insert(path("pair"));
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![takes_pair],
-            connections: Vec::new(),
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![takes_pair], Vec::new()),
         shown: UiNodeIndex(0),
     };
     let (function, calls) = calls(&previewed).unwrap();
@@ -904,14 +892,14 @@ fn an_unwired_value_member_is_plugged_with_an_entry_of_its_own() {
 #[test]
 fn a_wire_into_a_member_composes_its_input() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(FIVE_ID, "five"),
                 ui_node(TAKES_PAIR_ID, "takes pair"),
             ],
-            connections: vec![connection(0, "n", 1, "pair.a")],
-        },
+            vec![connection(0, "n", 1, "pair.a")],
+        ),
         shown: UiNodeIndex(1),
     };
     let (_, calls) = calls(&previewed).unwrap();
@@ -927,19 +915,19 @@ fn a_member_split_again_is_composed_from_its_own_members() {
     takes_nested.split_inputs.insert(path("nested"));
     takes_nested.split_inputs.insert(path("nested.pair"));
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(FIVE_ID, "five"),
                 ui_node(PAIR_ID, "pair"),
                 takes_nested,
             ],
-            connections: vec![
+            vec![
                 connection(0, "n", 2, "nested.pair.a"),
                 connection(1, "pair", 2, "nested.pair"),
                 connection(0, "n", 2, "nested.c"),
             ],
-        },
+        ),
         shown: UiNodeIndex(2),
     };
     let (_, calls) = calls(&previewed).unwrap();
@@ -959,11 +947,7 @@ fn a_split_of_an_input_the_scene_no_longer_has_is_ignored() {
     takes_number.split_inputs.insert(path("gone"));
     takes_number.split_inputs.insert(path("x"));
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![takes_number],
-            connections: Vec::new(),
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![takes_number], Vec::new()),
         shown: UiNodeIndex(0),
     };
     calls(&previewed).unwrap();
@@ -974,14 +958,14 @@ fn a_split_of_an_input_the_scene_no_longer_has_is_ignored() {
 #[test]
 fn a_wire_into_a_missing_member_is_an_error() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(FIVE_ID, "five"),
                 ui_node(TAKES_PAIR_ID, "takes pair"),
             ],
-            connections: vec![connection(0, "n", 1, "pair.c")],
-        },
+            vec![connection(0, "n", 1, "pair.c")],
+        ),
         shown: UiNodeIndex(1),
     };
     assert!(calls(&previewed).is_err());
@@ -1037,15 +1021,15 @@ mod graph_scenes {
     /// Takes a number `x`, which it gives on as `out`, through
     /// Takes number.
     fn child_graph() -> UiGraph {
-        UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        UiGraph::new(
+            GRAPH_ID,
+            vec![
                 number_input("x", "x"),
                 ui_node(TAKES_NUMBER_ID, "takes number"),
                 output("out", ValueType::Number),
             ],
-            connections: vec![from_input(0, 1, "x"), into_output(1, "out", 2)],
-        }
+            vec![from_input(0, 1, "x"), into_output(1, "out", 2)],
+        )
     }
 
     fn with_scene(mut scenes: Scenes, id: SceneId, graph: UiGraph) -> Scenes {
@@ -1104,14 +1088,14 @@ mod graph_scenes {
             graph
         };
         let parent = Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![
+            graph: UiGraph::new(
+                GRAPH_ID,
+                vec![
                     ui_node(TAKES_LEVEL_ID, "takes level"),
                     ui_node(CHILD_ID, "child"),
                 ],
-                connections: vec![connection(0, "out", 1, "x")],
-            },
+                vec![connection(0, "out", 1, "x")],
+            ),
             shown: UiNodeIndex(1),
         };
         let conversion_with = |child| {
@@ -1128,16 +1112,16 @@ mod graph_scenes {
     /// when relabelled: a parent's wires name them by those.
     #[test]
     fn a_graph_declares_its_input_and_output_ui_nodes_sorted_by_label() {
-        let mut graph = UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        let mut graph = UiGraph::new(
+            GRAPH_ID,
+            vec![
                 number_input("speed", "speed"),
                 ui_node(FIVE_ID, "five"),
                 number_input("amount", "amount"),
                 output("out", ValueType::Number),
             ],
-            connections: Vec::new(),
-        };
+            Vec::new(),
+        );
         let ids = |graph: &UiGraph| -> Vec<String> {
             graph_interface(graph, &number_scenes())
                 .unwrap()
@@ -1163,11 +1147,11 @@ mod graph_scenes {
     fn a_graph_placed_in_another_compiles_and_its_input_reaches_the_child() {
         let scenes = with_scene(number_scenes(), CHILD_ID, child_graph());
         let parent = Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![ui_node(FIVE_ID, "five"), ui_node(CHILD_ID, "child")],
-                connections: vec![connection(0, "n", 1, "x")],
-            },
+            graph: UiGraph::new(
+                GRAPH_ID,
+                vec![ui_node(FIVE_ID, "five"), ui_node(CHILD_ID, "child")],
+                vec![connection(0, "n", 1, "x")],
+            ),
             shown: UiNodeIndex(1),
         };
         let executable = compile_against(&parent, &scenes).unwrap();
@@ -1203,11 +1187,11 @@ mod graph_scenes {
     /// user's to fix, on it.
     #[test]
     fn an_output_with_nothing_wired_into_it_is_an_error_on_its_ui_node() {
-        let graph = UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![number_input("x", "x"), output("out", ValueType::Number)],
-            connections: Vec::new(),
-        };
+        let graph = UiGraph::new(
+            GRAPH_ID,
+            vec![number_input("x", "x"), output("out", ValueType::Number)],
+            Vec::new(),
+        );
         let interface = graph_interface(&graph, &number_scenes()).unwrap();
         let error = build_scene_graph(&graph, &number_scenes(), &interface, &BoundSlots::default())
             .unwrap_err();
@@ -1291,11 +1275,7 @@ mod graph_scenes {
                 nodes.push(image_input());
                 connections = vec![from_input_into(2, 0), into_output(0, "image", 1)];
             }
-            let graph = UiGraph {
-                scene: GRAPH_ID,
-                nodes,
-                connections,
-            };
+            let graph = UiGraph::new(GRAPH_ID, nodes, connections);
             with_scene(image_scenes(), CHILD_ID, graph)
         };
         for (case, scenes, placed_with_color, placed_with_radiance) in [
@@ -1329,11 +1309,11 @@ mod graph_scenes {
                 "{case}"
             );
         }
-        let passing_through = UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![image_input(), image_output()],
-            connections: vec![from_input(0, 1, GRAPH_UI_NODE_PIN)],
-        };
+        let passing_through = UiGraph::new(
+            GRAPH_ID,
+            vec![image_input(), image_output()],
+            vec![from_input(0, 1, GRAPH_UI_NODE_PIN)],
+        );
         let scenes = with_scene(image_scenes(), CHILD_ID, passing_through);
         assert_eq!(
             output_value_type(&scenes, CHILD_ID, ValueType::Color),
@@ -1349,11 +1329,11 @@ mod graph_scenes {
     /// in: an 8-bit PNG enters as it is, not converted to a float.
     #[test]
     fn a_graph_s_image_input_takes_an_8_bit_image_as_it_arrives() {
-        let passing_through = UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![image_input(), image_output()],
-            connections: vec![from_input(0, 1, GRAPH_UI_NODE_PIN)],
-        };
+        let passing_through = UiGraph::new(
+            GRAPH_ID,
+            vec![image_input(), image_output()],
+            vec![from_input(0, 1, GRAPH_UI_NODE_PIN)],
+        );
         let scenes = with_scene(image_scenes(), CHILD_ID, passing_through);
         let interface = scenes.interface(CHILD_ID).unwrap();
         let bound_types = interface
@@ -1409,18 +1389,14 @@ mod graph_scenes {
     #[test]
     fn a_placed_graph_scene_is_tonemapped_at_the_root_only_when_it_gives_radiance() {
         for (case, image, tonemapped) in [("a PNG", PNG_ID, false), ("an HDR file", HDR_ID, true)] {
-            let child = UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![ui_node(image, "image"), image_output()],
-                connections: vec![wire(0, 1, GRAPH_UI_NODE_PIN)],
-            };
+            let child = UiGraph::new(
+                GRAPH_ID,
+                vec![ui_node(image, "image"), image_output()],
+                vec![wire(0, 1, GRAPH_UI_NODE_PIN)],
+            );
             let scenes = with_scene(image_scenes(), CHILD_ID, child);
             let root = Previewed {
-                graph: UiGraph {
-                    scene: GRAPH_ID,
-                    nodes: vec![ui_node(CHILD_ID, "child")],
-                    connections: Vec::new(),
-                },
+                graph: UiGraph::new(GRAPH_ID, vec![ui_node(CHILD_ID, "child")], Vec::new()),
                 shown: UiNodeIndex(0),
             };
             assert_eq!(
@@ -1454,11 +1430,11 @@ mod graph_scenes {
     #[test]
     fn a_value_is_read_through_the_entry_of_its_own_input() {
         let previewed = Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![number_value("speed"), ui_node(TAKES_NUMBER_ID, "takes")],
-                connections: vec![from_input(0, 1, "x")],
-            },
+            graph: UiGraph::new(
+                GRAPH_ID,
+                vec![number_value("speed"), ui_node(TAKES_NUMBER_ID, "takes")],
+                vec![from_input(0, 1, "x")],
+            ),
             shown: UiNodeIndex(1),
         };
         let executable = compile_against(&previewed, &number_scenes()).unwrap();
@@ -1481,18 +1457,18 @@ mod graph_scenes {
     #[test]
     fn a_wire_into_a_value_s_own_input_is_an_error() {
         let previewed = Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![
+            graph: UiGraph::new(
+                GRAPH_ID,
+                vec![
                     number_value("speed"),
                     number_value("into"),
                     ui_node(TAKES_NUMBER_ID, "takes"),
                 ],
-                connections: vec![
+                vec![
                     connection(0, GRAPH_UI_NODE_PIN, 1, crate::VALUE_INPUT),
                     from_input(1, 2, "x"),
                 ],
-            },
+            ),
             shown: UiNodeIndex(2),
         };
         let error = compile_against(&previewed, &number_scenes()).unwrap_err();
@@ -1502,11 +1478,11 @@ mod graph_scenes {
     /// Reads the time the graph is called with, which it gives as
     /// `now`.
     fn clock_graph() -> UiGraph {
-        UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![time_input(), output("now", ValueType::TimePoint)],
-            connections: vec![into_output(0, GRAPH_UI_NODE_PIN, 1)],
-        }
+        UiGraph::new(
+            GRAPH_ID,
+            vec![time_input(), output("now", ValueType::TimePoint)],
+            vec![into_output(0, GRAPH_UI_NODE_PIN, 1)],
+        )
     }
 
     /// A Time Input UiNode adds the time to its graph's inputs,
@@ -1522,11 +1498,7 @@ mod graph_scenes {
         }));
 
         let parent = Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![ui_node(CHILD_ID, "child")],
-                connections: Vec::new(),
-            },
+            graph: UiGraph::new(GRAPH_ID, vec![ui_node(CHILD_ID, "child")], Vec::new()),
             shown: UiNodeIndex(0),
         };
         let executable = compile_against(&parent, &scenes).unwrap();
@@ -1615,11 +1587,7 @@ mod graph_scenes {
             ),
         ];
         for (case, nodes, connections, mut expected) in cases {
-            let graph = UiGraph {
-                scene: GRAPH_ID,
-                nodes,
-                connections,
-            };
+            let graph = UiGraph::new(GRAPH_ID, nodes, connections);
             let interface = graph_interface(&graph, &scenes()).unwrap();
             let mut declared: Vec<InheritedRole> = interface
                 .inputs
@@ -1659,14 +1627,14 @@ mod graph_scenes {
             editing_spec: EditingSpec::default(),
         };
         let current_time = InheritedRole::Clock(ClockRole::CurrentTime);
-        let parent = UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        let parent = UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node_of(UiNodeKind::Value(now), "now"),
                 ui_node(CHILD_ID, "child"),
             ],
-            connections: vec![from_input(0, 1, current_time.slot_id().as_str())],
-        };
+            vec![from_input(0, 1, current_time.slot_id().as_str())],
+        );
         let interface = graph_interface(&parent, &scenes).unwrap();
         assert!(interface.inputs.is_empty());
         compile_against(
@@ -1682,19 +1650,19 @@ mod graph_scenes {
     /// Whether a row's `x` is greater than itself: a predicate a
     /// Filter of a Table holding a number `x` picks.
     fn predicate_graph() -> UiGraph {
-        UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        UiGraph::new(
+            GRAPH_ID,
+            vec![
                 number_input("x", "x"),
                 ui_node(X_GREATER_THAN_Y_ID, "x greater than y"),
                 output("keep", ValueType::Bool),
             ],
-            connections: vec![
+            vec![
                 from_input(0, 1, "x"),
                 from_input(0, 1, "y"),
                 into_output(1, "passes", 2),
             ],
-        }
+        )
     }
 
     /// The scenes of a Filter of the rows of `ROWS_ID`, and of its predicate.
@@ -1723,16 +1691,16 @@ mod graph_scenes {
     fn a_scene_wired_into_a_function_input_is_called_as_it() {
         let scenes = filter_scenes();
         let filtered = |connections| Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![
+            graph: UiGraph::new(
+                GRAPH_ID,
+                vec![
                     ui_node(ROWS_ID, "rows"),
                     ui_node(FILTER_ID, "filter"),
                     ui_node(PREDICATE_ID, "predicate"),
                     number_value("threshold"),
                 ],
                 connections,
-            },
+            ),
             shown: UiNodeIndex(1),
         };
         let wired = vec![
@@ -1764,14 +1732,14 @@ mod graph_scenes {
         let filter_node = ui_node(FILTER_ID, "filter");
         let predicate_node = owned_by(&filter_node, "predicate", PREDICATE_ID, "predicate");
         let filtered = Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![ui_node(ROWS_ID, "rows"), filter_node, predicate_node],
-                connections: vec![
+            graph: UiGraph::new(
+                GRAPH_ID,
+                vec![ui_node(ROWS_ID, "rows"), filter_node, predicate_node],
+                vec![
                     connection(0, "rows", 1, "table"),
                     connection(2, "keep", 1, "predicate"),
                 ],
-            },
+            ),
             shown: UiNodeIndex(1),
         };
         compile_against(&filtered, &scenes).unwrap();

@@ -82,11 +82,11 @@ fn calls_a_scene(executable: &Executable) -> bool {
 fn a_shape_into_a_brick_reading_one_crosses_its_call_as_code() {
     let (disk, outline) = (ui_node(DISK_ID, "disk"), ui_node(OUTLINE_ID, "outline"));
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![disk.clone(), outline.clone()],
-            connections: vec![connection(0, "main", 1, "shape")],
-        },
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![disk.clone(), outline.clone()],
+            vec![connection(0, "main", 1, "shape")],
+        ),
         shown: UiNodeIndex(1),
     };
     let executable = compile_against(&previewed, &brick_scenes()).unwrap();
@@ -108,11 +108,7 @@ fn a_shape_into_a_brick_reading_one_crosses_its_call_as_code() {
 fn an_unwired_shape_input_places_the_projects_copy_of_its_default() {
     let outline = ui_node(OUTLINE_ID, "outline");
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![outline.clone()],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![outline.clone()], vec![]),
         shown: UiNodeIndex(0),
     };
     assert!(compile_against(&previewed, &brick_scenes()).is_err());
@@ -134,11 +130,7 @@ fn an_unwired_shape_input_places_the_projects_copy_of_its_default() {
 fn a_default_function_placing_itself_is_refused() {
     let scenes = brick_scenes_with_outline_default(OUTLINE_ID);
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(OUTLINE_ID, "outline")],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![ui_node(OUTLINE_ID, "outline")], vec![]),
         shown: UiNodeIndex(0),
     };
     assert!(compile_against(&previewed, &scenes).is_err());
@@ -148,11 +140,11 @@ fn a_default_function_placing_itself_is_refused() {
 #[test]
 fn a_shape_into_an_isf_image_input_composes() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(DISK_ID, "disk"), ui_node(POST_ID, "post")],
-            connections: vec![connection(0, "main", 1, "input_image")],
-        },
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![ui_node(DISK_ID, "disk"), ui_node(POST_ID, "post")],
+            vec![connection(0, "main", 1, "input_image")],
+        ),
         shown: UiNodeIndex(1),
     };
     compile_against(&previewed, &brick_scenes()).unwrap();
@@ -168,20 +160,20 @@ fn a_resolution_chosen_on_a_wire_is_what_its_input_bakes_at() {
     use slots::{Conversion, ResolutionSource};
     let baked_at = |resolution| {
         let previewed = Previewed {
-            graph: UiGraph {
-                scene: GRAPH_ID,
-                nodes: vec![
+            graph: UiGraph::new(
+                GRAPH_ID,
+                vec![
                     ui_node(DISK_ID, "disk"),
                     ui_node(POST_BY_TEXTURE_ID, "post"),
                 ],
-                connections: vec![UiConnection {
+                vec![UiConnection {
                     conversion: Some(Conversion {
                         resolution: Some(resolution),
                         ..Conversion::default()
                     }),
                     ..connection(0, "main", 1, "input_image")
                 }],
-            },
+            ),
             shown: UiNodeIndex(1),
         };
         let (graph, warnings) = build_preview(&previewed, &brick_scenes()).unwrap();
@@ -210,14 +202,14 @@ fn a_shape_into_an_image_output_is_baked() {
         archetype_part: None,
     };
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
                 ui_node(DISK_ID, "disk"),
                 ui_node_of(UiNodeKind::Output(output), "image output"),
             ],
-            connections: vec![connection(0, "main", 1, GRAPH_UI_NODE_PIN)],
-        },
+            vec![connection(0, "main", 1, GRAPH_UI_NODE_PIN)],
+        ),
         shown: UiNodeIndex(1),
     };
     compile_against(&previewed, &brick_scenes()).unwrap();
@@ -291,11 +283,7 @@ fn more_brick_scenes() -> Scenes {
 #[test]
 fn a_brick_computing_a_single_value_shown_alone_fills_the_image() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(WHITE_ID, "white")],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![ui_node(WHITE_ID, "white")], vec![]),
         shown: UiNodeIndex(0),
     };
     compile_against(&previewed, &more_brick_scenes()).unwrap();
@@ -306,11 +294,11 @@ fn a_brick_computing_a_single_value_shown_alone_fills_the_image() {
 #[test]
 fn a_brick_computing_a_single_value_into_an_input_of_data_is_refused() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(HALF_ID, "half"), ui_node(GENERATOR_ID, "generator")],
-            connections: vec![connection(0, "main", 1, "amount")],
-        },
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![ui_node(HALF_ID, "half"), ui_node(GENERATOR_ID, "generator")],
+            vec![connection(0, "main", 1, "amount")],
+        ),
         shown: UiNodeIndex(1),
     };
     let error = compile_against(&previewed, &more_brick_scenes()).unwrap_err();
@@ -322,11 +310,7 @@ fn a_brick_computing_a_single_value_into_an_input_of_data_is_refused() {
 #[test]
 fn an_unwired_function_input_no_function_stands_in_for_is_named() {
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(CURVE_ID, "curve")],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![ui_node(CURVE_ID, "curve")], vec![]),
         shown: UiNodeIndex(0),
     };
     let error = compile_against(&previewed, &more_brick_scenes()).unwrap_err();
@@ -343,11 +327,7 @@ fn a_brick_steps_at_its_own_update_rate() {
         max_ticks_per_frame: None,
     };
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![disk],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![disk], vec![]),
         shown: UiNodeIndex(0),
     };
     compile_against(&previewed, &more_brick_scenes()).unwrap();
@@ -363,14 +343,14 @@ fn a_shape_into_an_image_output_reaches_the_caller_drawn() {
         slot_type: SlotType::RADIANCE_IMAGE,
         archetype_part: None,
     };
-    let child = UiGraph {
-        scene: CHILD_ID,
-        nodes: vec![
+    let child = UiGraph::new(
+        CHILD_ID,
+        vec![
             ui_node(DISK_ID, "disk"),
             ui_node_of(UiNodeKind::Output(output), "image output"),
         ],
-        connections: vec![connection(0, "main", 1, GRAPH_UI_NODE_PIN)],
-    };
+        vec![connection(0, "main", 1, GRAPH_UI_NODE_PIN)],
+    );
     let mut scenes = more_brick_scenes();
     let child = crate::GraphScene::new(child, scenes.clone());
     scenes.insert_keeping_compiles(Scene::from_source(
@@ -380,11 +360,11 @@ fn a_shape_into_an_image_output_reaches_the_caller_drawn() {
         child,
     ));
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ui_node(CHILD_ID, "child"), ui_node(POST_ID, "post")],
-            connections: vec![wire(0, 1, "input_image")],
-        },
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![ui_node(CHILD_ID, "child"), ui_node(POST_ID, "post")],
+            vec![wire(0, 1, "input_image")],
+        ),
         shown: UiNodeIndex(1),
     };
     compile_against(&previewed, &scenes).unwrap();
@@ -400,18 +380,18 @@ fn a_graph_scene_returns_the_function_wired_into_its_output() {
         slot_type: SlotType::single(slots::ValueType::SignedDistance),
         archetype_part: None,
     };
-    let child = UiGraph {
-        scene: CHILD_ID,
-        nodes: vec![
+    let child = UiGraph::new(
+        CHILD_ID,
+        vec![
             ui_node(DISK_ID, "disk"),
             ui_node(OUTLINE_ID, "outline"),
             ui_node_of(UiNodeKind::Output(output), "shape output"),
         ],
-        connections: vec![
+        vec![
             connection(0, "main", 1, "shape"),
             connection(1, "main", 2, GRAPH_UI_NODE_PIN),
         ],
-    };
+    );
     let mut scenes = brick_scenes();
     let child = crate::GraphScene::new(child, scenes.clone());
     scenes.insert_keeping_compiles(Scene::from_source(
@@ -522,11 +502,7 @@ fn lifting_scenes() -> Scenes {
 fn shown_last(nodes: Vec<UiNode>, connections: Vec<UiConnection>) -> Previewed {
     let shown = UiNodeIndex(nodes.len() - 1);
     Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes,
-            connections,
-        },
+        graph: UiGraph::new(GRAPH_ID, nodes, connections),
         shown,
     }
 }
@@ -579,11 +555,11 @@ fn a_scene_picked_for_an_unwired_role_input_replaces_its_default() {
     let rotate = ui_node(ROTATE_ID, "rotate");
     let disk = owned_by(&rotate, "point", DISK_ID, "disk");
     let picked = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![rotate, disk],
-            connections: vec![connection(1, "main", 0, "point")],
-        },
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![rotate, disk],
+            vec![connection(1, "main", 0, "point")],
+        ),
         shown: UiNodeIndex(0),
     };
     compile_against(&picked, &lifting_scenes()).unwrap();
@@ -669,14 +645,14 @@ fn a_brick_whose_role_input_is_picked_is_still_passed_as_a_function() {
     let outline = ui_node(OUTLINE_ID, "outline");
     let square = owned_by(&outline, "shape", DISK_ID, "picked");
     let passed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![square, outline, ui_node(BANDS_ID, "bands")],
-            connections: vec![
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![square, outline, ui_node(BANDS_ID, "bands")],
+            vec![
                 connection(0, "main", 1, "shape"),
                 connection(1, "main", 2, "profile"),
             ],
-        },
+        ),
         shown: UiNodeIndex(2),
     };
     compile_against(&passed, &outline_scenes()).unwrap();
@@ -855,11 +831,7 @@ fn table_reads(executable: &Executable) -> Vec<&OpReadTable> {
 fn an_unwired_table_input_reads_the_table_its_ui_node_holds() {
     let keyed = ui_node(KEYED_DISK_ID, "keyed disk");
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![keyed.clone()],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![keyed.clone()], vec![]),
         shown: UiNodeIndex(0),
     };
     let mut scenes = scenes();
@@ -880,11 +852,7 @@ fn an_unwired_table_input_reads_the_table_its_ui_node_holds() {
 fn a_default_function_reads_the_rows_its_holder_sets() {
     let ring = ui_node(RING_ID, "ring");
     let previewed = Previewed {
-        graph: UiGraph {
-            scene: GRAPH_ID,
-            nodes: vec![ring],
-            connections: vec![],
-        },
+        graph: UiGraph::new(GRAPH_ID, vec![ring], vec![]),
         shown: UiNodeIndex(0),
     };
     let mut scenes = scenes();

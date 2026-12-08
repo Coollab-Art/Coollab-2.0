@@ -41,6 +41,12 @@ pub fn describe(document: &Document, field: &Field) -> String {
                 .scene(*scene)
                 .map_or("(deleted)", |scene| scene.name())
         ),
+        Field::SceneResolutionScale(scene) => format!(
+            "the resolution scale of scene {}",
+            document
+                .scene(*scene)
+                .map_or("(deleted)", |scene| scene.name())
+        ),
         Field::Other(path) => format!("another change ({path})"),
     }
 }

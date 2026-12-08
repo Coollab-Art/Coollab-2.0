@@ -38,14 +38,14 @@ pub fn test_wired() -> Result<Project> {
         "image",
         UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?),
     );
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![disk, outline, image],
-        connections: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![disk, outline, image],
+        vec![
             wire(0, "main", 1, "shape")?,
             wire(1, "main", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(2),
@@ -60,11 +60,11 @@ pub fn test_unwired() -> Result<Project> {
         "image",
         UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?),
     );
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![outline, image],
-        connections: vec![wire(0, "main", 1, GRAPH_UI_NODE_PIN)?],
-    };
+    let graph = UiGraph::new(
+        ROOT,
+        vec![outline, image],
+        vec![wire(0, "main", 1, GRAPH_UI_NODE_PIN)?],
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(1),
@@ -75,14 +75,14 @@ pub fn test_unwired() -> Result<Project> {
 
 pub fn test_through_a_graph_scene() -> Result<Project> {
     let mut scenes = scenes()?;
-    let returning_the_disk = UiGraph {
-        scene: DISK_GRAPH,
-        nodes: vec![
+    let returning_the_disk = UiGraph::new(
+        DISK_GRAPH,
+        vec![
             ui_node("disk", UiNodeKind::Scene(PlacedScene::new(DISK))),
             ui_node("shape", UiNodeKind::Output(shape_output()?)),
         ],
-        connections: vec![wire(0, "main", 1, GRAPH_UI_NODE_PIN)?],
-    };
+        vec![wire(0, "main", 1, GRAPH_UI_NODE_PIN)?],
+    );
     scenes.insert_keeping_compiles(Scene::from_source(
         DISK_GRAPH,
         "disk graph",
@@ -98,14 +98,14 @@ pub fn test_through_a_graph_scene() -> Result<Project> {
         "image",
         UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?),
     );
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![disk, outline, image],
-        connections: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![disk, outline, image],
+        vec![
             wire(0, "shape", 1, "shape")?,
             wire(1, "main", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(2),

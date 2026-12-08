@@ -33,15 +33,15 @@ pub fn test() -> Result<Project> {
         "image",
         UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
     );
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![gradient, blur, stretch, image],
-        connections: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![gradient, blur, stretch, image],
+        vec![
             wire(0, "image", 1, "input_image")?,
             wire(1, "image", 2, "input_image")?,
             wire(2, "image", 3, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(3),

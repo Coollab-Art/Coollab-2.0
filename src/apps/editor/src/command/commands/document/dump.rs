@@ -47,6 +47,7 @@ fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json
             json!({
                 "id": id,
                 "name": scene.name(),
+                "resolution_scale": graph.resolution_scale(),
                 "nodes": nodes,
                 "wires": graph.graph().wires(),
             })

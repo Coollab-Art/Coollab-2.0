@@ -23,18 +23,18 @@ const NOISE: SceneId = SceneId::from_raw(1);
 const DISK: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![
             placing("noise", NOISE),
             placing("disk", DISK),
             image_output_node()?,
         ],
-        connections: vec![
+        vec![
             wire(0, "main", 1, "radius")?,
             wire(1, "main", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     let noise = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/bricks/noise_radius_disk/petals.clbbrick");
     Ok(Project {

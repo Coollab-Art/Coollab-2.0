@@ -24,20 +24,20 @@ const CHECKERBOARD: SceneId = SceneId::from_raw(2);
 const SCREEN: SceneId = SceneId::from_raw(3);
 
 pub fn test() -> Result<Project> {
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![
             placing("disk", DISK),
             placing("checkerboard", CHECKERBOARD),
             placing("screen", SCREEN),
             image_output_node()?,
         ],
-        connections: vec![
+        vec![
             wire(0, "main", 2, "over")?,
             wire(1, "main", 2, "under")?,
             wire(2, "main", 3, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(3),

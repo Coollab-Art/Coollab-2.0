@@ -102,11 +102,7 @@ fn three_aligned(aligned: &str, values: &[(&str, Value)]) -> Result<Project> {
         scenes.insert_keeping_compiles(shipped_brick(id, name)?);
     }
     Ok(Project {
-        graph: UiGraph {
-            scene: ROOT,
-            nodes,
-            connections,
-        },
+        graph: UiGraph::new(ROOT, nodes, connections),
         shown: UiNodeIndex(image),
         scenes,
         authored: Authored {

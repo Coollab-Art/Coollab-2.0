@@ -26,9 +26,9 @@ pub fn test() -> Result<Project> {
     let gradient = ui_node("gradient", UiNodeKind::Scene(PlacedScene::new(GRADIENT)));
     let keys =
         TableId::of_unwired_input(ROOT, gradient.id, &SlotPath::of_slot(SlotId::new("keys")?));
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![
             ui_node("distance", UiNodeKind::Scene(PlacedScene::new(DISTANCE))),
             gradient,
             ui_node(
@@ -36,11 +36,11 @@ pub fn test() -> Result<Project> {
                 UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?),
             ),
         ],
-        connections: vec![
+        vec![
             wire(0, "main", 1, "t")?,
             wire(1, "main", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     let mut tables = AuthoredTables::new();
     tables.set(keys, out_of_order_keys()?.cells()?);
     Ok(Project {

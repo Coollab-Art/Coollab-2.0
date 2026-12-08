@@ -1,9 +1,10 @@
 //! A UiNode's trade of its image for speed: its resolution scale and its bake switch, saved in the
-//! document, undone, copied with it, and set from the Inspector.
+//! document, undone, copied with it, and set from the Inspector; and a whole scene's resolution
+//! scale.
 
 use super::{nodes, place};
 use crate::command::CommandCompletion;
-use crate::command::commands::{canvas, graph, history};
+use crate::command::commands::{canvas, graph, history, scene};
 use crate::document::{NodeId, QualityTrade};
 use crate::test_harness::TestEditor;
 use compiler::BakeSetting;
@@ -76,4 +77,36 @@ fn the_inspector_switches_a_node_s_bake() {
     editor.ui().get_by_label("Always").click();
     editor.settle();
     assert_eq!(quality_of(&editor, node).bake, BakeSetting::Always);
+}
+
+/// What the whole scene trades: saved in the document, compiled with it, undone, refused at 0.
+#[test]
+fn a_scene_s_resolution_scale_is_set_compiled_and_undone() {
+    let mut editor = TestEditor::new();
+    let scene = editor.shown_scene();
+    let scale_of = |editor: &TestEditor| {
+        let graph = editor
+            .document()
+            .scene(scene)
+            .unwrap()
+            .graph_source()
+            .unwrap();
+        graph.resolution_scale()
+    };
+    editor
+        .run_command(scene::SetResolutionScale { scene, scale: 0.5 })
+        .unwrap();
+    assert_eq!(scale_of(&editor), 0.5);
+    assert_eq!(
+        editor
+            .document()
+            .to_ui_graph(scene)
+            .unwrap()
+            .resolution_scale,
+        0.5
+    );
+    editor.run_command(history::Undo).unwrap();
+    assert_eq!(scale_of(&editor), 1.);
+    let refused = editor.try_run_command(scene::SetResolutionScale { scene, scale: 0. });
+    assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
 }

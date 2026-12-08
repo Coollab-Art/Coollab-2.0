@@ -75,6 +75,7 @@ impl Document {
             scene,
             nodes: ui_nodes,
             connections,
+            resolution_scale: source.resolution_scale(),
         })
     }
 
@@ -84,11 +85,7 @@ impl Document {
         (self.ui_graphs_built).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let placed = (self.scene_graph(scene).and_then(|graph| graph.node(node)))
             .with_internal_context(|| format!("node {node} is not in the graph of its scene"))?;
-        Ok(UiGraph {
-            scene,
-            nodes: vec![ui_node(node, placed)],
-            connections: Vec::new(),
-        })
+        Ok(UiGraph::new(scene, vec![ui_node(node, placed)], Vec::new()))
     }
 }
 

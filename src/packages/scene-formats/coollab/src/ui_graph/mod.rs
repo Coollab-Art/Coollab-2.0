@@ -80,7 +80,7 @@ use compiler::ir::UpdateRate;
 use compiler::particles::ParticleFilter;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{BakeSetting, BoundSlots};
-use place::SceneLowering;
+use place::{SceneLowering, stored_pin_at};
 use runtime::NodeId;
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
@@ -276,6 +276,24 @@ pub struct UiGraph {
     pub scene: SceneId,
     pub nodes: Vec<UiNode>,
     pub connections: Vec<UiConnection>,
+    /// The user's trade of quality for speed over the whole scene: what each UiNode places
+    /// renders at the render size times this (times the UiNode's own
+    /// [`UiNode::resolution_scale`]), and its image Outputs, and the preview of any of its
+    /// UiNodes, are stored at the render size times this, read at full size. Greater than 0; 1
+    /// for the render size itself.
+    pub resolution_scale: f64,
+}
+
+impl UiGraph {
+    /// The graph of `scene`, at its render size's resolution.
+    pub fn new(scene: SceneId, nodes: Vec<UiNode>, connections: Vec<UiConnection>) -> Self {
+        Self {
+            scene,
+            nodes,
+            connections,
+            resolution_scale: 1.,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -283,15 +301,15 @@ impl UiGraph {
     /// The graph of `scene` holding a UiNode of each of `kinds`, the n-th of
     /// id `0:n` labelled "node n", unwired.
     pub(crate) fn of_kinds(scene: SceneId, kinds: Vec<UiNodeKind>) -> Self {
-        UiGraph {
+        UiGraph::new(
             scene,
-            nodes: (kinds.into_iter().zip(1..))
+            (kinds.into_iter().zip(1..))
                 .map(|(kind, counter)| {
                     UiNode::new(NodeId::new(0, counter), format!("node {counter}"), kind)
                 })
                 .collect(),
-            connections: Vec::new(),
-        }
+            Vec::new(),
+        )
     }
 }
 
@@ -316,9 +334,10 @@ impl UiGraph {
             scene,
             nodes,
             connections,
+            resolution_scale,
         } = self;
         split_hashes(|compiled, interface_only| {
-            (scene, connections).hash(compiled);
+            (scene, connections, resolution_scale.to_bits()).hash(compiled);
             for node in nodes {
                 node.hash_split(compiled, interface_only);
             }
@@ -488,7 +507,12 @@ pub fn build_preview_graph(
         })
         .or_else(|| outputs.iter().next())
         .internal_context("the previewed node has no output")?;
-    graph.set_output(output.clone());
+    // Shown at full size, as an image Output gives it: stored at the scene's resolution scale.
+    let output = match &lowering.scene_render_size {
+        Some(size) => stored_pin_at(&mut graph, output, size)?,
+        None => output.clone(),
+    };
+    graph.set_output(output);
     Ok((graph, warnings))
 }
 

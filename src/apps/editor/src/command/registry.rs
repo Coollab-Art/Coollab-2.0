@@ -122,6 +122,7 @@ registry! {
     entry!(scene::reveal_file::RevealFile),
     entry!(scene::set_metadata::SetMetadata),
     entry!(scene::set_particle_shape::SetParticleShape),
+    entry!(scene::set_resolution_scale::SetResolutionScale),
     entry!(scene::delete::Delete),
     entry!(scene::show::Show),
     entry!(scene::add_exported::AddExported),

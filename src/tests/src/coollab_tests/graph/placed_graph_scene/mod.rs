@@ -26,9 +26,9 @@ const DISC: SceneId = SceneId::from_raw(1);
 const CHILD: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let child = UiGraph {
-        scene: CHILD,
-        nodes: vec![
+    let child = UiGraph::new(
+        CHILD,
+        vec![
             ui_node("radius", UiNodeKind::Input(number_input("radius")?)),
             ui_node("disc", UiNodeKind::Scene(PlacedScene::new(DISC))),
             ui_node(
@@ -36,20 +36,20 @@ pub fn test() -> Result<Project> {
                 UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
-        connections: vec![
+        vec![
             wire(0, GRAPH_UI_NODE_PIN, 1, "radius")?,
             wire(1, "image", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
 
     let size = ui_node("size", UiNodeKind::Value(number_value("size")));
     let size_value = (
         own_ui_node_value_key(ROOT, size.id),
         Value::Number(NumberValue(0.4)),
     );
-    let root = UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    let root = UiGraph::new(
+        ROOT,
+        vec![
             size,
             ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
             ui_node(
@@ -57,11 +57,11 @@ pub fn test() -> Result<Project> {
                 UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
-        connections: vec![
+        vec![
             wire(0, GRAPH_UI_NODE_PIN, 1, "radius")?,
             wire(1, "image", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph: root,
         shown: UiNodeIndex(2),

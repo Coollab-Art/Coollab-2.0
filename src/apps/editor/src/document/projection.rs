@@ -356,11 +356,15 @@ impl Document {
             Some(EntrySource::Graph(scene) | EntrySource::Particles { graph: scene, .. }) => scene,
             _ => {
                 changes.scenes.insert(id);
-                GraphSource::new(stored.order)
+                GraphSource::new(stored.order, stored.resolution_scale)
             }
         };
         if scene.order != stored.order {
             scene.order = stored.order;
+            changes.scenes.insert(id);
+        }
+        if scene.resolution_scale != stored.resolution_scale {
+            scene.resolution_scale = stored.resolution_scale;
             changes.scenes.insert(id);
         }
         let gone: Vec<NodeId> = scene
@@ -450,9 +454,15 @@ type SceneNodes = (
 );
 
 /// A scene's own fields, for a test to compare: its name, folder and
-/// metadata, and a graph's order.
+/// metadata, and a graph's order and resolution scale.
 #[cfg(test)]
-type SceneFields = (SceneId, String, Option<String>, EntryMetadata, Option<f64>);
+type SceneFields = (
+    SceneId,
+    String,
+    Option<String>,
+    EntryMetadata,
+    Option<(f64, f64)>,
+);
 
 #[cfg(test)]
 impl Document {
@@ -521,7 +531,8 @@ impl Document {
                 .scenes
                 .iter()
                 .map(|(id, scene)| {
-                    let order = scene.graph_source().map(|graph| graph.order);
+                    let order =
+                        (scene.graph_source()).map(|graph| (graph.order, graph.resolution_scale));
                     (
                         *id,
                         scene.name.clone(),

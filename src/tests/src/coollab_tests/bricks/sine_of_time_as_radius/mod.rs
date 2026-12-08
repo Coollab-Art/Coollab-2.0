@@ -27,20 +27,20 @@ pub fn test() -> Result<Project> {
     let time = InheritedInputDeclaration {
         role: InheritedRole::Clock(ClockRole::CurrentTime),
     };
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![
             ui_node("time", UiNodeKind::InheritedInput(time)),
             placing("sine", SINE),
             placing("disk", DISK),
             image_output_node()?,
         ],
-        connections: vec![
+        vec![
             wire(0, GRAPH_UI_NODE_PIN, 1, "x")?,
             wire(1, "main", 2, "radius")?,
             wire(2, "main", 3, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(3),

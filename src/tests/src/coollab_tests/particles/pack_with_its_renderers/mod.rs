@@ -54,14 +54,14 @@ pub fn project(bring_renderers: bool) -> Result<Project> {
             ..ui_node(counter, label, UiNodeKind::pack(FOUNTAIN))
         })
     };
-    let host = UiGraph {
-        scene: HOST,
-        nodes: vec![
+    let host = UiGraph::new(
+        HOST,
+        vec![
             fountain(1, "left fountain")?,
             fountain(2, "right fountain")?,
         ],
-        connections: Vec::new(),
-    };
+        Vec::new(),
+    );
     let mut values = vec![
         (pin_key(HOST, left, "origin")?, vector(-0.5, -0.8)),
         (pin_key(HOST, right, "origin")?, vector(0.5, -0.8)),
@@ -99,9 +99,9 @@ fn fountain_graph() -> Result<UiGraph> {
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     };
-    Ok(UiGraph {
-        scene: FOUNTAIN,
-        nodes: vec![
+    Ok(UiGraph::new(
+        FOUNTAIN,
+        vec![
             UiNode {
                 input_default: Some(vector(0.0, -0.8)),
                 ..ui_node(1, "origin", UiNodeKind::Input(origin))
@@ -114,7 +114,7 @@ fn fountain_graph() -> Result<UiGraph> {
         .into_iter()
         .chain(soft_disk()?.nodes)
         .collect(),
-        connections: [UiConnection {
+        [UiConnection {
             from: UiNodeIndex(0),
             from_output: SlotPath::of_slot(SlotId::new(GRAPH_UI_NODE_PIN)?),
             to: UiNodeIndex(1),
@@ -124,14 +124,14 @@ fn fountain_graph() -> Result<UiGraph> {
         .into_iter()
         .chain(SoftDisk::wires(5, 3)?)
         .collect(),
-    })
+    ))
 }
 
 /// A graph scene showing the host's image.
 fn root() -> Result<UiGraph> {
-    Ok(UiGraph {
-        scene: ROOT,
-        nodes: vec![
+    Ok(UiGraph::new(
+        ROOT,
+        vec![
             ui_node(10, "host", UiNodeKind::Scene(PlacedScene::new(HOST))),
             ui_node(
                 11,
@@ -144,14 +144,14 @@ fn root() -> Result<UiGraph> {
                 }),
             ),
         ],
-        connections: vec![UiConnection {
+        vec![UiConnection {
             from: UiNodeIndex(0),
             from_output: SlotPath::of_slot(SlotId::new("image")?),
             to: UiNodeIndex(1),
             to_input: SlotPath::of_slot(SlotId::new(GRAPH_UI_NODE_PIN)?),
             conversion: None,
         }],
-    })
+    ))
 }
 
 /// The rules beside the test, as a project copies them from the library, the built-in Sprites,

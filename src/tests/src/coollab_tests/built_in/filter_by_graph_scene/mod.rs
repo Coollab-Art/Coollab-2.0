@@ -36,9 +36,9 @@ pub fn test() -> Result<Project> {
         own_ui_node_value_key(PAST_A_HALF, half.id),
         Value::Number(NumberValue(0.5)),
     );
-    let past_a_half = UiGraph {
-        scene: PAST_A_HALF,
-        nodes: vec![
+    let past_a_half = UiGraph::new(
+        PAST_A_HALF,
+        vec![
             ui_node("x", UiNodeKind::Input(number_input("x")?)),
             half,
             ui_node(
@@ -47,12 +47,12 @@ pub fn test() -> Result<Project> {
             ),
             ui_node("keep", UiNodeKind::Output(bool_output("keep")?)),
         ],
-        connections: vec![
+        vec![
             wire(0, GRAPH_UI_NODE_PIN, 2, "x")?,
             wire(1, GRAPH_UI_NODE_PIN, 2, "y")?,
             wire(2, "passes", 3, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
 
     let filtered = ui_node("filtered", UiNodeKind::Scene(PlacedScene::new(FILTER)));
     // Picked for its predicate: a UiNode it owns, wired into it.
@@ -65,18 +65,18 @@ pub fn test() -> Result<Project> {
         input: SlotId::new("predicate")?,
     });
     Ok(Project {
-        graph: UiGraph {
-            scene: ROOT,
-            nodes: vec![
+        graph: UiGraph::new(
+            ROOT,
+            vec![
                 ui_node("rows", UiNodeKind::Scene(PlacedScene::new(ROWS))),
                 filtered,
                 predicate,
             ],
-            connections: vec![
+            vec![
                 wire(0, "table", 1, "table")?,
                 wire(2, "keep", 1, "predicate")?,
             ],
-        },
+        ),
         shown: UiNodeIndex(1),
         scenes: scenes(past_a_half)?,
         authored: Authored {

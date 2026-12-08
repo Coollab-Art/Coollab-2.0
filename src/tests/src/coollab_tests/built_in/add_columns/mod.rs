@@ -23,15 +23,15 @@ const ADD_COLUMNS: SceneId = SceneId::from_raw(3);
 
 pub fn test() -> Result<Project> {
     Ok(Project {
-        graph: UiGraph {
-            scene: ROOT,
-            nodes: vec![
+        graph: UiGraph::new(
+            ROOT,
+            vec![
                 ui_node("words", UiNodeKind::Scene(PlacedScene::new(WORDS))),
                 ui_node("weights", UiNodeKind::Scene(PlacedScene::new(WEIGHTS))),
                 ui_node("merged", UiNodeKind::Scene(PlacedScene::new(ADD_COLUMNS))),
             ],
-            connections: vec![wire(0, "table", 2, "table")?, wire(1, "table", 2, "added")?],
-        },
+            vec![wire(0, "table", 2, "table")?, wire(1, "table", 2, "added")?],
+        ),
         shown: UiNodeIndex(2),
         scenes: scenes()?,
         authored: Authored::default(),

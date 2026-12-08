@@ -28,7 +28,9 @@ pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
 use crate::command::commands::table::RowAt;
-use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter, ParticleChanges, TableAt};
+use crate::document::{
+    Changes, Document, Edit, NodeId, NodeIdMinter, ParticleChanges, SceneId, TableAt,
+};
 use crate::errors::Errors;
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -448,6 +450,8 @@ pub enum CoalesceKey {
     EditingSpec(NodeId),
     /// What a UiNode places renders at, times the render size.
     ResolutionScale(NodeId),
+    /// What an authored scene renders at, times its render size.
+    SceneResolutionScale(SceneId),
     /// A row of a table: a drag of a key moves its position and its value at once, one undo
     /// entry.
     TableRow {

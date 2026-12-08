@@ -145,6 +145,8 @@ pub(super) type StoredScene = EntryInProject<StoredGraph>;
 pub(super) struct StoredGraph {
     /// Where it sits among the graphs: they are listed by increasing order.
     pub order: f64,
+    /// The user's trade of the whole scene's image for speed (`UiGraph::resolution_scale`).
+    pub resolution_scale: f64,
     pub nodes: BTreeMap<NodeId, serde_json::Value>,
     /// Those whose UiNodes are gone included, for the caller to leave out.
     pub wires: BTreeSet<Wire<NodeId>>,
@@ -174,11 +176,13 @@ struct SceneFields {
 enum SourceFields {
     Graph {
         order: f64,
+        resolution_scale: f64,
         nodes: BTreeMap<String, serde_json::Value>,
         wires: BTreeMap<String, WireFields>,
     },
     Particles {
         order: f64,
+        resolution_scale: f64,
         nodes: BTreeMap<String, serde_json::Value>,
         wires: BTreeMap<String, WireFields>,
         dimension: Dimension,
@@ -216,6 +220,7 @@ pub(super) fn insert_scene(
         }
     }
     .and_then(|()| scene.insert(ORDER, order))
+    .and_then(|()| scene.insert(RESOLUTION_SCALE, 1.))
     .internal_context("could not write a scene")?;
     for child in [NODES, WIRES] {
         scene
@@ -256,6 +261,13 @@ pub(super) fn set_particle_shape(doc: &LoroDoc, id: SceneId, shape: ParticleShap
     scene(doc, id)?
         .insert(SHAPE, to_loro(&shape)?)
         .internal_context("could not write the shape of a particle scene's particles")
+}
+
+/// What the authored scene `id` renders at, times its render size.
+pub(super) fn set_scene_resolution_scale(doc: &LoroDoc, id: SceneId, scale: f64) -> Result<()> {
+    scene(doc, id)?
+        .insert(RESOLUTION_SCALE, scale)
+        .internal_context("could not write the resolution scale of a scene")
 }
 
 /// Files the scene under `folder`, or at the top.
@@ -406,6 +418,7 @@ pub(super) fn field_at(path: &[Index]) -> Field {
     let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
     let parsed = match keys.as_slice() {
         [SCENES, scene, NAME] => scene.parse().ok().map(Field::SceneName),
+        [SCENES, scene, RESOLUTION_SCALE] => scene.parse().ok().map(Field::SceneResolutionScale),
         [SCENES, _, NODES, node, POS] => node.parse().ok().map(Field::NodePosition),
         [SCENES, _, NODES, node, ENABLED] => node.parse().ok().map(Field::NodeEnabled),
         [SCENES, _, NODES, node, FILTER] => node.parse().ok().map(Field::NodeFilter),
@@ -483,17 +496,19 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
         let source = match fields.source {
             SourceFields::Graph {
                 order,
+                resolution_scale,
                 nodes,
                 wires,
-            } => EntrySource::Graph(stored_graph(order, nodes, wires)?),
+            } => EntrySource::Graph(stored_graph((order, resolution_scale), nodes, wires)?),
             SourceFields::Particles {
                 order,
+                resolution_scale,
                 nodes,
                 wires,
                 dimension,
                 shape,
             } => EntrySource::Particles {
-                graph: stored_graph(order, nodes, wires)?,
+                graph: stored_graph((order, resolution_scale), nodes, wires)?,
                 settings: ParticleSceneSettings { dimension, shape },
             },
             SourceFields::File { source } => EntrySource::Copy(source),
@@ -538,7 +553,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
 
 /// An authored scene's graph, as its fields hold it.
 fn stored_graph(
-    order: f64,
+    (order, resolution_scale): (f64, f64),
     nodes: BTreeMap<String, serde_json::Value>,
     wires: BTreeMap<String, WireFields>,
 ) -> Result<StoredGraph> {
@@ -551,6 +566,7 @@ fn stored_graph(
     }
     Ok(StoredGraph {
         order,
+        resolution_scale,
         nodes: nodes
             .into_iter()
             .map(|(id, node)| Ok((id.parse()?, node)))

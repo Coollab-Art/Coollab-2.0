@@ -18,18 +18,18 @@ use slots::{EditingSpec, LeafType, SlotId, SlotPath, SlotType, ValueType};
 
 pub fn test() -> Result<Project> {
     let mut scenes = scenes()?;
-    let disk_of_a_radius = UiGraph {
-        scene: DISK_GRAPH,
-        nodes: vec![
+    let disk_of_a_radius = UiGraph::new(
+        DISK_GRAPH,
+        vec![
             ui_node("radius", UiNodeKind::Input(radius_input()?)),
             ui_node("disk", UiNodeKind::Scene(PlacedScene::new(DISK))),
             ui_node("shape", UiNodeKind::Output(shape_output()?)),
         ],
-        connections: vec![
+        vec![
             wire(0, GRAPH_UI_NODE_PIN, 1, "radius")?,
             wire(1, "main", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     scenes.insert_keeping_compiles(Scene::from_source(
         DISK_GRAPH,
         "disk graph",
@@ -59,14 +59,14 @@ pub fn test() -> Result<Project> {
         "image",
         UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?),
     );
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![outline, picked, image],
-        connections: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![outline, picked, image],
+        vec![
             wire(1, "shape", 0, "shape")?,
             wire(0, "main", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(2),

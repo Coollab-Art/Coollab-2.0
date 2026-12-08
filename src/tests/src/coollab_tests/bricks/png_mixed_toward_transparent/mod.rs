@@ -46,15 +46,15 @@ pub fn test() -> Result<Project> {
             Value::Percentage(PercentageValue(0.25)),
         ),
     ];
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![pattern, transparent, mix, image_output_node()?],
-        connections: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![pattern, transparent, mix, image_output_node()?],
+        vec![
             wire(0, "image", 2, "a")?,
             wire(1, GRAPH_UI_NODE_PIN, 2, "b")?,
             wire(2, "main", 3, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(3),

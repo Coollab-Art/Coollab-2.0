@@ -52,15 +52,15 @@ pub fn test_csv() -> Result<Project> {
 
 /// A graph of one UiNode, placing the table.
 fn placing_words() -> UiGraph {
-    UiGraph {
-        scene: ROOT,
-        nodes: vec![UiNode::new(
+    UiGraph::new(
+        ROOT,
+        vec![UiNode::new(
             NodeId::new(0, 0),
             "words",
             UiNodeKind::Scene(PlacedScene::new(WORDS)),
         )],
-        connections: Vec::new(),
-    }
+        Vec::new(),
+    )
 }
 
 fn scenes(words: SceneCopySource<FileOnDisk>) -> Scenes {

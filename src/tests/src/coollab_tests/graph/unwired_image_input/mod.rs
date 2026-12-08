@@ -26,11 +26,11 @@ pub fn test_unwired_scene_input() -> Result<Project> {
         "image",
         UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
     );
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![over_red, image],
-        connections: vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
-    };
+    let graph = UiGraph::new(
+        ROOT,
+        vec![over_red, image],
+        vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(1),
@@ -48,14 +48,14 @@ pub fn test_input_ui_node() -> Result<Project> {
         "image",
         UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
     );
-    let graph = UiGraph {
-        scene: ROOT,
-        nodes: vec![source, over_red, image],
-        connections: vec![
+    let graph = UiGraph::new(
+        ROOT,
+        vec![source, over_red, image],
+        vec![
             wire(0, GRAPH_UI_NODE_PIN, 1, "input_image")?,
             wire(1, "image", 2, GRAPH_UI_NODE_PIN)?,
         ],
-    };
+    );
     Ok(Project {
         graph,
         shown: UiNodeIndex(2),

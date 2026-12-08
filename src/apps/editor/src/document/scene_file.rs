@@ -35,6 +35,8 @@ const CLIPBOARD_MIGRATIONS: &[Migration] = &[];
 pub struct SceneFile {
     pub name: String,
     pub spec: AuthoredSceneSpec,
+    /// What it renders at, times its render size (`UiGraph::resolution_scale`).
+    pub resolution_scale: f64,
     pub metadata: EntryMetadata,
     pub nodes: PortableNodes,
 }
@@ -119,6 +121,7 @@ impl SceneFile {
         Ok(Self {
             name: projected.name.clone(),
             spec,
+            resolution_scale: graph.resolution_scale,
             metadata: projected.metadata.clone(),
             nodes: PortableNodes::of(document, &nodes, folder),
         })
