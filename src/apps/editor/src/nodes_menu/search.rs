@@ -107,11 +107,10 @@ fn ranked_results(query: &str, entries: &[MenuEntry]) -> Vec<SearchResult> {
         |(_, entry)| (entry.search_keys.iter()).map(|(key, weight)| (key.as_str(), *weight)),
         MIN_SIMILARITY,
     );
-    // Stable, each tier staying best first: `Ok` before `Err`.
+    // Stable, each tier staying best first: those that fit first, by how they take it.
     ranked.sort_by_key(|(_, entry)| {
-        (entry.fit.as_ref())
-            .map(|fits| fits.taken)
-            .map_err(|_refusal| ())
+        let taken = entry.fit.as_ref().map(|fits| fits.taken).ok();
+        (entry.fit.is_err(), taken)
     });
     ranked
         .into_iter()

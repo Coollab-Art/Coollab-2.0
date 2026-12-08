@@ -183,7 +183,7 @@ fn every_image_a_function_pin_takes_is_read() {
     use strum::IntoEnumIterator;
     // Each ValueType in the encoding a value set on a slot is stored in, as code reads it.
     let image_of = |value_type: ValueType| {
-        let encoding = slots::code_encoding_of_set_value(value_type).ok()?;
+        let encoding = slots::default_code_encoding(value_type).ok()?;
         ValueFunctionType::of_code(&LeafType::of(value_type, Form::IMAGE), encoding).ok()
     };
     let mut failures = Vec::new();

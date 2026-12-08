@@ -127,7 +127,7 @@ impl WgslComposer {
             .collect();
         let mix_space = (bindings.computes_in_space_of.as_ref())
             .map(|input| {
-                (bound_by_name.get(input).copied()).with_internal_context(|| {
+                (bound_by_name.get(input.as_str()).copied()).with_internal_context(|| {
                     format!(
                         "the input `{input}` naming the space it computes in is bound to nothing"
                     )

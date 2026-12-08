@@ -20,7 +20,7 @@ mod hir_mesh_pass;
 mod hir_plot;
 mod hir_ramp;
 mod hir_texture_reading_pass;
-mod texture_style_reads;
+mod texture_reading;
 mod uniform_fields;
 
 pub(crate) use enum_position::{
@@ -47,10 +47,8 @@ pub(crate) use hir_plot::{is_a_plot, is_shown_as_a_plot};
 pub use hir_ramp::HirRamp;
 pub(crate) use hir_ramp::{is_a_ramp, is_shown_as_a_ramp};
 pub use hir_texture_reading_pass::HirTextureReadingPass;
-pub use texture_style_reads::texture_style_read_size_type;
-pub(crate) use texture_style_reads::{
-    ReadAdapters, add_texture_reading_part, texture_style_read_size,
-};
+pub use texture_reading::texture_read_size_type;
+pub(crate) use texture_reading::{ReadAdapters, add_texture_reading_part, texture_read_size};
 pub(crate) use uniform_fields::UniformFields;
 
 pub use crate::shader_interface::TextureReads;

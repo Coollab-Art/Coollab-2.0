@@ -53,16 +53,17 @@ impl CodeEncoding {
     pub fn in_option(&self, number: i64) -> Option<Encoding> {
         match self {
             CodeEncoding::Fixed(encoding) => Some(*encoding),
-            CodeEncoding::ColorSpaceAtRuntime { .. } => {
-                self.possible().get(usize::try_from(number).ok()?).copied()
-            }
+            CodeEncoding::ColorSpaceAtRuntime { .. } => self
+                .possible_encodings()
+                .get(usize::try_from(number).ok()?)
+                .copied(),
         }
     }
 
     /// Each encoding it may be at runtime, in the order of the `ColorSpace` Enum's options
     /// (`ColorSpaceId::iter`), whose number an input naming its space holds: itself alone when
     /// fixed.
-    pub fn possible(&self) -> Vec<Encoding> {
+    pub fn possible_encodings(&self) -> Vec<Encoding> {
         match self {
             CodeEncoding::Fixed(encoding) => vec![*encoding],
             CodeEncoding::ColorSpaceAtRuntime { alpha } => ColorSpaceId::iter()

@@ -10,7 +10,7 @@ use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
 use slots::{
     BoundTypes, DeclaredInput, Form, SimulationRole, SlotId, SlotType, ValueType,
-    code_encoding_of_set_value,
+    default_code_encoding,
 };
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
@@ -956,11 +956,7 @@ fn a_brick_with_generics_and_a_table_input_reads() {
         .unwrap()
         .brick_bound(
             &shipped_modules(),
-            &[(
-                t(),
-                code_encoding_of_set_value(ValueType::Position2D).unwrap(),
-            )]
-            .into(),
+            &[(t(), default_code_encoding(ValueType::Position2D).unwrap())].into(),
         )
         .unwrap();
     verify_functions(&as_positions, |_| true).unwrap();
@@ -1012,8 +1008,8 @@ fn the_shipped_rules_point_up_in_each_dimension() {
     }
 }
 
-/// The shipped Keyframes, Color Gradient, Mix and Mix Colors read - Mix bound to each family of mix - and so
-/// do the rules over a particle's life, which take one as their functions' defaults.
+/// The shipped Keyframes, Color Gradient, Mix and Mix Colors read - Mix bound to each family of
+/// mix - and so do the rules over a particle's life, which take one as their functions' defaults.
 #[test]
 fn the_shipped_keyframes_gradient_and_mix_read() {
     for text in [
@@ -1036,7 +1032,7 @@ fn the_shipped_keyframes_gradient_and_mix_read() {
             .unwrap()
             .brick_bound(
                 &shipped_modules(),
-                &[(t(), code_encoding_of_set_value(value_type).unwrap())].into(),
+                &[(t(), default_code_encoding(value_type).unwrap())].into(),
             )
             .unwrap();
         verify_functions(&bound, |_| true)

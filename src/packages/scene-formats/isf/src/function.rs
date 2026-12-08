@@ -14,7 +14,7 @@ use super::pass_nodes::{
 use super::pass_shaders::isf_defines;
 use super::shader_code::ShaderCodeBuilder;
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirAsImage, HirValueFunction, TextureStyleRead, ValueFunctionType};
+use compiler::ir::{HirAsImage, HirValueFunction, TextureRead, ValueFunctionType};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use compiler::{CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize, SamplerFilter};
@@ -219,7 +219,7 @@ impl ImageSources<'_, '_> {
                     (source.into_output_pin(), self.buffers.filter_of(image)?)
                 }
             };
-            let read = TextureStyleRead {
+            let read = TextureRead {
                 image: image.clone(),
                 filter,
                 convention: GL_TEXTURE_CONVENTION,

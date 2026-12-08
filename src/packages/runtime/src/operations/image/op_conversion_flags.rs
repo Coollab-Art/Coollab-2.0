@@ -111,7 +111,7 @@ mod tests {
         };
         let oklab = Encoding::color(ColorSpace::Oklab, AlphaEncoding::Premultiplied);
         let number_of = |encoding: &Encoding| {
-            to.possible()
+            to.possible_encodings()
                 .iter()
                 .position(|possible| possible == encoding)
                 .unwrap() as i64

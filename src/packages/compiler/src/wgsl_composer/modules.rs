@@ -8,7 +8,7 @@ use super::stubs::stubs_of;
 use super::{WgslComposer, aliases_wgsl, verify_declares_no_interface};
 use crate::parse_wgsl::parse_validated_wgsl;
 use naga::front::wgsl::parse_str;
-use slots::{CodeEncoding, Dimension, ParameterEncodings};
+use slots::{CodeEncoding, Dimension, ParameterEncodings, SlotId};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -39,10 +39,10 @@ pub struct GenericBindings {
     /// `None` for code computing no single value of one encoding: a particle rule whose outputs
     /// write several (`ParticleRuleSource::environment`).
     pub computes: Option<CodeEncoding>,
-    /// The function of the part importing `coollab::mix` giving the space of a colour `computes`
-    /// in where known only at runtime, as the number of a `ColorSpace` Enum's option: the input
-    /// of the part naming it, which the module calls as `mix_space`.
-    pub computes_in_space_of: Option<String>,
+    /// The id of the input - a `ColorSpace` Enum - naming the space `computes` is in, which
+    /// `coollab::mix` calls as `mix_space`: `Some` exactly when `computes` is a colour in a space
+    /// known only at runtime.
+    pub computes_in_space_of: Option<SlotId>,
 }
 
 impl GenericBindings {
@@ -179,11 +179,11 @@ impl CodeEnvironment {
 
     /// It, its code computing its value in `encoding`, which `coollab::mix` mixes in: in the space
     /// the input `space_of` names where known only at runtime.
-    pub fn computing(self, encoding: impl Into<CodeEncoding>, space_of: Option<&str>) -> Self {
+    pub fn computing(self, encoding: impl Into<CodeEncoding>, space_of: Option<&SlotId>) -> Self {
         Self {
             bindings: GenericBindings {
                 computes: Some(encoding.into()),
-                computes_in_space_of: space_of.map(str::to_owned),
+                computes_in_space_of: space_of.cloned(),
                 ..self.bindings
             },
             ..self

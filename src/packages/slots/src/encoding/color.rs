@@ -224,8 +224,7 @@ fn times(matrix: &[[f32; 3]; 3], vector: [f32; 3]) -> [f32; 3] {
     matrix.map(|row| row[0] * vector[0] + row[1] * vector[1] + row[2] * vector[2])
 }
 
-/// A cube root of each sign, so a colour beyond the sRGB gamut, or brighter than white, still has
-/// an Oklab one.
+/// Defined beyond the sRGB gamut and past white too: the cube root keeps each channel's sign.
 pub fn oklab_from_linear_srgb(linear: [f32; 3]) -> [f32; 3] {
     let lms = times(&LINEAR_SRGB_TO_LMS, linear);
     // `cbrt`, not WGSL's `sign * pow(abs, 1/3)`: they agree to a rounding.

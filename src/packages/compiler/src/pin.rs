@@ -192,7 +192,12 @@ fn is_value_held_as(produced: &DataType, expected: &ValueFunctionType) -> bool {
 /// ValueType - or of any colour, for one of a colour - read by a function of one 2D position,
 /// of what a texture of floats gives.
 fn is_image_read_as_function(produced: &DataType, expected: &ValueFunctionType) -> bool {
-    if !expected.encoding.possible().iter().all(reads_images_of) {
+    if !expected
+        .encoding
+        .possible_encodings()
+        .iter()
+        .all(reads_images_of)
+    {
         return false;
     }
     let expected = expected.leaf_type();

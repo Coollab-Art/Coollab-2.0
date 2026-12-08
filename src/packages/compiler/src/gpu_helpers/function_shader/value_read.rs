@@ -9,7 +9,7 @@ use slots::{
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
 /// The spaces of the colours a conversion reads and gives, where known only at runtime: each a
-/// WGSL expression of the number of a `ColorSpace` Enum's option (`CodeEncoding::possible`).
+/// WGSL expression of the number of a `ColorSpace` Enum's option (`CodeEncoding::possible_encodings`).
 #[derive(Clone, Copy, Default)]
 pub(super) struct RuntimeSpaces<'a> {
     pub(super) from: Option<&'a str>,
@@ -54,8 +54,8 @@ pub(super) fn read_as(
 }
 
 /// `called`, a function of `read`'s parameters computing values of `from`, converted into
-/// `read`'s encoding: a spaces known only at runtime read from `spaces`, by the flags of each pair
-/// of encodings `from` and `read` may be in (`converted_by_flags`).
+/// `read`'s encoding: the spaces known only at runtime read from `spaces`, by the flags of each
+/// pair of encodings `from` and `read` may be in ([`converted_by_flags_wgsl`]).
 pub(super) fn converted(
     composer: &mut WgslComposer,
     called: PartFunction,
@@ -67,25 +67,16 @@ pub(super) fn converted(
         return Ok(called);
     }
     let computed = format!("computed({})", read.wgsl_argument_list()?);
-    let converted = match (from, read.encoding) {
-        (CodeEncoding::Fixed(from), CodeEncoding::Fixed(to)) => {
-            return add_converting_part(
-                composer,
-                called,
-                read,
-                &format!(
-                    "return {};",
-                    EncodingConversion::between(&from, &to)?.wgsl(&computed)?
-                ),
-                &[],
-            );
-        }
-        (from, to) => {
-            let from_space = runtime_space(&from, spaces.from, "read")?;
-            let to_space = runtime_space(&to, spaces.to, "given")?;
-            flags_table_wgsl(&from, &to, from_space, to_space, &computed)?
-        }
-    };
+    if let (CodeEncoding::Fixed(from), CodeEncoding::Fixed(to)) = (from, read.encoding) {
+        let body = format!(
+            "return {};",
+            EncodingConversion::between(&from, &to)?.wgsl(&computed)?
+        );
+        return add_converting_part(composer, called, read, &body, &[]);
+    }
+    let from_space = runtime_space(&from, spaces.from, Side::Read)?;
+    let to_space = runtime_space(&read.encoding, spaces.to, Side::Given)?;
+    let converted = flags_table_wgsl(&from, &read.encoding, from_space, to_space, &computed)?;
     let by_flags = composer
         .add_part(converted_by_flags_wgsl(), &[], &CodeEnvironment::none())?
         .function("converted_by_flags")?;
@@ -98,17 +89,31 @@ pub(super) fn converted(
     )
 }
 
-/// The space `encoding` is in, read from `space` where known only at runtime: `None` when it is
-/// fixed. An internal error for one known only at runtime but read from nowhere.
+/// Which side of a conversion a colour is on.
+#[derive(Clone, Copy, Debug)]
+enum Side {
+    /// The colour it reads.
+    Read,
+    /// The colour it gives.
+    Given,
+}
+
+/// The space `encoding`, on the `side` of a conversion, is in, read from `space` where known only
+/// at runtime: `None` when it is fixed. An internal error for one known only at runtime but read
+/// from nowhere.
 fn runtime_space<'a>(
     encoding: &CodeEncoding,
     space: Option<&'a str>,
-    what: &str,
+    side: Side,
 ) -> Result<Option<&'a str>> {
     match encoding {
         CodeEncoding::Fixed(_) => Ok(None),
         CodeEncoding::ColorSpaceAtRuntime { .. } => space.map(Some).with_internal_context(|| {
-            format!("the space of a colour {what} is known only at runtime, but read from no input")
+            let verb = match side {
+                Side::Read => "reads",
+                Side::Given => "gives",
+            };
+            format!("the space of the colour a conversion {verb} is known only at runtime, but read from no input")
         }),
     }
 }
@@ -148,7 +153,7 @@ pub(crate) fn flags_table_wgsl(
     to_space: Option<&str>,
     computed: &str,
 ) -> Result<String> {
-    let (from_possible, to_possible) = (from.possible(), to.possible());
+    let (from_possible, to_possible) = (from.possible_encodings(), to.possible_encodings());
     let mut entries = Vec::with_capacity(from_possible.len() * to_possible.len());
     for from in &from_possible {
         for to in &to_possible {
@@ -180,10 +185,10 @@ pub(crate) fn flags_table_wgsl(
     } else {
         format!("{texel}.rgb")
     };
+    let (count, entries) = (entries.len(), entries.join(", "));
     Ok(format!(
-        "var flags = array<vec2<u32>, {}>({});\n    return {converted};",
-        entries.len(),
-        entries.join(", ")
+        r"var flags = array<vec2<u32>, {count}>({entries});
+    return {converted};"
     ))
 }
 
@@ -323,7 +328,7 @@ mod tests {
             value_conversion_wgsl(),
             converted_by_flags_wgsl(),
         );
-        let possible = read.possible();
+        let possible = read.possible_encodings();
         let mut body = String::new();
         for (index, to) in possible.iter().enumerate() {
             let fixed = (EncodingConversion::between(&from, to).unwrap())

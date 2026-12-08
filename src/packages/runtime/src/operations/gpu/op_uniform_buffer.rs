@@ -507,7 +507,7 @@ mod tests {
     /// A field in linear light holds an sRGB value decoded, premultiplied
     /// where it declares so.
     #[test]
-    fn a_colour_is_written_in_its_fields_transfer_and_alpha() {
+    fn a_colour_is_written_in_its_fields_space_and_alpha() {
         let color = Value::Color(ColorValue::new(0.5, 1., 0., 0.5));
         let floats = |alpha| {
             floats_of(bytes_of(&color, Encoding::linear_color(alpha), Format::F32).unwrap())

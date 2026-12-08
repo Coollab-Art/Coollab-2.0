@@ -2,7 +2,7 @@ use super::RowLayout;
 use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
     ReadAdapters, add_texture_reading_part, conversions_wgsl, footprint_wgsl,
-    option_constants_wgsl, texture_style_read_size, texture_style_read_size_type,
+    option_constants_wgsl, texture_read_size, texture_read_size_type,
 };
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
@@ -85,7 +85,7 @@ pub struct HirValueFunction {
 /// [`HirValueFunction`] calls under the name of its function: a part of whatever shader composes
 /// the ValueFunction, with no entry point. It reads its image inputs through their read functions
 /// (`shader_utils::rewrite_image_reads`), declared as stubs, each implemented where it is composed
-/// by calling the function wired into an input of the ValueFunction ([`TextureStyleRead`]).
+/// by calling the function wired into an input of the ValueFunction ([`TextureRead`]).
 #[derive(Debug, Clone)]
 pub struct TextureReadingCode {
     /// Shared by every placement of its scene, which each clone it.
@@ -93,7 +93,7 @@ pub struct TextureReadingCode {
     /// What identifies `module` in [`HirValueFunction::hash_code`].
     module_hash: u64,
     function: String,
-    reads: Vec<TextureStyleReadInputs>,
+    reads: Vec<TextureReadInputs>,
     /// Why the ValueFunction calling it needs the fragment stage, found once: what its lowered
     /// code is never changes.
     fragment_stage_uses: Vec<FragmentStageUse>,
@@ -109,7 +109,7 @@ impl TextureReadingCode {
         &self.function
     }
 
-    pub(crate) fn reads(&self) -> &[TextureStyleReadInputs] {
+    pub(crate) fn reads(&self) -> &[TextureReadInputs] {
         &self.reads
     }
 }
@@ -134,7 +134,7 @@ fn module_hash(module: &naga::Module) -> u64 {
 /// An image code reads as a texture, through its read functions: its name in the code, which its
 /// read functions are named after, through `filter`, by the `convention` its format declares.
 #[derive(Debug, Clone, Hash)]
-pub struct TextureStyleRead {
+pub struct TextureRead {
     pub image: String,
     /// `Nearest` reads each texel of its resolution whole: an image read pixel for pixel, whose
     /// texels a linear filter would blend where rounding moves a read off their centre.
@@ -142,7 +142,7 @@ pub struct TextureStyleRead {
     pub convention: TextureConvention,
 }
 
-impl TextureStyleRead {
+impl TextureRead {
     /// What the code reads: an image in its convention's encoding, whatever is wired in converted
     /// into it.
     pub fn function_type(&self) -> ValueFunctionType {
@@ -153,13 +153,13 @@ impl TextureStyleRead {
     }
 }
 
-/// A [`TextureStyleRead`] of a ValueFunction: the input taking what it reads - its
-/// [`TextureStyleRead::function_type`] - and the one taking the resolution it reads it over, a
-/// [`texture_style_read_size_type`], wired when the ValueFunction expands
-/// (`texture_style_read_size`).
+/// A [`TextureRead`] of a ValueFunction: the input taking what it reads - its
+/// [`TextureRead::function_type`] - and the one taking the resolution it reads it over, a
+/// [`texture_read_size_type`], wired when the ValueFunction expands
+/// (`texture_read_size`).
 #[derive(Debug, Clone, Hash)]
-pub(crate) struct TextureStyleReadInputs {
-    pub(crate) read: TextureStyleRead,
+pub(crate) struct TextureReadInputs {
+    pub(crate) texture_read: TextureRead,
     pub(crate) function_input: SlotId,
     pub(crate) size_input: SlotId,
 }
@@ -268,8 +268,9 @@ impl ValueFunctionType {
         PinType::ValueFunction(self.clone())
     }
 
-    /// The function of `leaf` code reading or computing it in `encoding` holds - a contract's at
-    /// its placement (`slots::InputSlotContract::bound_code_encoding`,
+    /// What code holds a `leaf` in, reading or computing it in `encoding` - the encoding a
+    /// contract's code holds a slot in at its placement
+    /// (`slots::InputSlotContract::bound_code_encoding`,
     /// `slots::OutputSlotContract::bound_code_encoding`). An internal error for an encoding of
     /// another ValueType.
     pub fn of_code(leaf: &LeafType, encoding: impl Into<CodeEncoding>) -> Result<Self> {
@@ -474,18 +475,18 @@ impl HirValueFunction {
         &mut self,
         module: naga::Module,
         function: &str,
-        reads: Vec<(TextureStyleRead, OutputPin<TypedAtConstruction>)>,
+        reads: Vec<(TextureRead, OutputPin<TypedAtConstruction>)>,
     ) -> Result<()> {
-        let mut texture_style_reads = Vec::with_capacity(reads.len());
+        let mut texture_reading = Vec::with_capacity(reads.len());
         for (index, (read, wired)) in reads.into_iter().enumerate() {
             let function_input = SlotId::new(format!("texture_read_{index}"))?;
             let size_input = SlotId::new(format!("texture_read_{index}_size"))?;
             let ordinary = InputKind::Ordinary;
             self.add_input(function_input.clone(), read.function_type(), ordinary)?;
-            self.add_input(size_input.clone(), texture_style_read_size_type(), ordinary)?;
+            self.add_input(size_input.clone(), texture_read_size_type(), ordinary)?;
             self.input_pin(function_input.as_str())?.connect(wired)?;
-            texture_style_reads.push(TextureStyleReadInputs {
-                read,
+            texture_reading.push(TextureReadInputs {
+                texture_read: read,
                 function_input,
                 size_input,
             });
@@ -494,7 +495,7 @@ impl HirValueFunction {
             module_hash: module_hash(&module),
             module: Arc::new(module),
             function: function.to_owned(),
-            reads: texture_style_reads,
+            reads: texture_reading,
             fragment_stage_uses: Vec::new(),
         });
         let uses = self.composed_fragment_stage_uses()?;
@@ -1006,14 +1007,14 @@ impl DynOutputNode for HirValueFunction {
 
 impl TypedHirNode for HirValueFunction {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
-    /// Each of its texture-style reads given the resolution it reads over
-    /// (`texture_style_read_size`).
+    /// Each of its texture reads given the resolution it reads over
+    /// (`texture_read_size`).
     fn expand_into(mut self, graph: &mut IrGraph) -> Self::Outputs {
-        let texture_style_reads =
+        let texture_reading =
             (self.texture_reading_code.as_ref()).map_or_else(Vec::new, |code| code.reads.clone());
-        for read in texture_style_reads {
+        for read in texture_reading {
             let function = &self.input(read.function_input.as_str())?.pin;
-            let size = texture_style_read_size(graph, function)?;
+            let size = texture_read_size(graph, function)?;
             (self.input_pin(read.size_input.as_str())?).connect(size.into_output_pin())?;
         }
         Ok(graph.add_atomic(self))

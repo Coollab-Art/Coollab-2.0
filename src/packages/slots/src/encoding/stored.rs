@@ -240,9 +240,11 @@ impl Stored {
                         (Some(ColorRange::Overshoot), _) | (_, Some(ColorRange::Overshoot)) => {
                             space.with_range(ColorRange::Overshoot)
                         }
+                        // Unreachable: one space id makes both RGB spaces, which promise a range,
+                        // or neither.
                         (Some(ColorRange::InRange), None) | (None, Some(ColorRange::InRange)) => {
                             return Err(internal_error!(
-                                "{space:?} and {joined_space:?}, one space, promise unlike ranges"
+                                "{space:?} and {joined_space:?}, of one id, are not both RGB"
                             ));
                         }
                     };

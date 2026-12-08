@@ -9,7 +9,7 @@
 //! ([`super::Brick::graph`]).
 
 use slots::{
-    Encoding, Generic, GenericBound, GenericName, ParameterEncodings, code_encoding_of_set_value,
+    Encoding, Generic, GenericBound, GenericName, ParameterEncodings, default_code_encoding,
     unbound_generic,
 };
 use std::collections::BTreeMap;
@@ -30,12 +30,12 @@ pub(super) fn bindings_of(declared: &DeclaredGenerics, placed: &Bindings) -> Res
     }
     (declared.iter())
         .map(|(name, bound)| {
-            let placed = placed.get(name).copied();
+            let placed_encoding = placed.get(name).copied();
             let binding = Generic::new(name.clone(), *bound)
-                .binding(placed.as_ref().map(Encoding::value_type))?;
-            let encoding = match placed {
+                .binding(placed_encoding.as_ref().map(Encoding::value_type))?;
+            let encoding = match placed_encoding {
                 Some(encoding) => encoding,
-                None => code_encoding_of_set_value(binding)?,
+                None => default_code_encoding(binding)?,
             };
             Ok((name.clone(), encoding))
         })

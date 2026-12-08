@@ -67,7 +67,7 @@ pub(super) fn add_isf_image_inputs(
         let producer = producer_of_input(input_producers, &input.NAME)?;
         if stages.reads_image_as_function(&input.NAME) {
             code_builder.add_function_read(&input.NAME);
-            let read = TextureStyleRead {
+            let read = TextureRead {
                 image: input.NAME.clone(),
                 filter: SamplerFilter::Linear,
                 convention: GL_TEXTURE_CONVENTION,

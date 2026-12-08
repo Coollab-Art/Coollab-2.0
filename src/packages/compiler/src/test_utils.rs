@@ -14,7 +14,10 @@ use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::operations::wgpu;
 use runtime::operations::wgpu::util::DeviceExt;
 use slots::prelude::PathValue;
-use slots::{AlphaEncoding, Encoding, Form, InheritedRole, Parameter, Parameters, Role, ValueType};
+use slots::{
+    AlphaEncoding, Encoding, Form, Format, InheritedRole, Parameter, Parameters, Role, Stored,
+    ValueType,
+};
 use std::sync::LazyLock;
 use tasks::{Config, Tasks};
 use utils::{Error, Result};
@@ -269,6 +272,6 @@ pub(crate) fn run_on_the_gpu(
 }
 
 /// A radiance image in 16-bit floats, relative to the reference white.
-pub(crate) fn radiance_f16(alpha: AlphaEncoding) -> slots::Stored {
-    slots::Stored::admitted(Encoding::relative_radiance(alpha), slots::Format::F16)
+pub(crate) fn radiance_f16(alpha: AlphaEncoding) -> Stored {
+    Stored::admitted(Encoding::relative_radiance(alpha), Format::F16)
 }

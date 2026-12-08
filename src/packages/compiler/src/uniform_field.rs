@@ -30,7 +30,7 @@ pub(crate) fn wgsl_type_of_code(encoding: &CodeEncoding) -> Result<&'static str>
 /// The shader type holding a value code holds in `encoding`: that of each encoding it may be at
 /// runtime, which all agree, a colour's space being no part of its type.
 pub(crate) fn shader_type_of_code(encoding: &CodeEncoding) -> Result<ShaderType> {
-    let possible = encoding.possible();
+    let possible = encoding.possible_encodings();
     let mut types = possible.iter().map(shader_type_of);
     let first = types
         .next()

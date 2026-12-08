@@ -1,8 +1,6 @@
-//! A function read as a texture is: code lowered by naga - an ISF's - reads an image through the
-//! read functions its reads were rewritten into (`shader_utils::rewrite_image_reads`), three
-//! adapters per image calling what is wired into it, each a part of the one composer the code is
-//! a part or the entry of, by the texture convention its format declares
-//! (`shader_utils::TextureConvention`). See `331-Foreign Code Composed as Functions.md`.
+//! How code reading textures (an ISF's, lowered by naga) reads the functions wired into its image
+//! inputs, through the read functions its reads were rewritten into. See
+//! `331-Foreign Code Composed as Functions.md`.
 
 use super::function_shader::{
     FOOTPRINT_VARIABLE, ImageFilter, ImageSpanNames, sampled_image_wired_into,
@@ -15,8 +13,8 @@ use shader_utils::{ImageReadFunction, TextureConvention, TextureEdge, UvOrigin};
 use slots::{Encoding, Form};
 use utils::Result;
 
-/// The resolution code reads an image over as a texture, in pixels ([`texture_style_read_size`]).
-pub fn texture_style_read_size_type() -> ValueFunctionType {
+/// The resolution code reads an image over as a texture, in pixels ([`texture_read_size`]).
+pub fn texture_read_size_type() -> ValueFunctionType {
     ValueFunctionType {
         encoding: Encoding::Vector2.into(),
         form: Form::Value,
@@ -26,7 +24,7 @@ pub fn texture_style_read_size_type() -> ValueFunctionType {
 /// The resolution code reads what is wired into `pin` over as a texture - what `IMG_SIZE`,
 /// `textureSize` and `texelFetch`'s grid read: an image's own, else the render size. Run as the
 /// reader expands, before anything composes it.
-pub(crate) fn texture_style_read_size(
+pub(crate) fn texture_read_size(
     graph: &mut IrGraph,
     pin: &InputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<DtyImageSize>> {
@@ -70,12 +68,16 @@ pub(crate) struct ReadAdapters {
 pub(crate) fn add_texture_reading_part(
     composer: &mut WgslComposer,
     code: &TextureReadingCode,
-    mut adapters_of: impl FnMut(&mut WgslComposer, &TextureStyleReadInputs) -> Result<ReadAdapters>,
+    mut adapters_of: impl FnMut(&mut WgslComposer, &TextureReadInputs) -> Result<ReadAdapters>,
 ) -> Result<PartItem> {
     let mut bound = Vec::new();
-    for read in code.reads() {
-        let adapters = adapters_of(composer, read)?;
-        bound.extend(add_read_functions(composer, &read.read, adapters)?);
+    for inputs in code.reads() {
+        let adapters = adapters_of(composer, inputs)?;
+        bound.extend(add_read_functions(
+            composer,
+            &inputs.texture_read,
+            adapters,
+        )?);
     }
     composer
         .add_module_part(code.module(), &bound)?
@@ -97,7 +99,7 @@ const SIZE: &str = "size";
 /// [`FOOTPRINT_VARIABLE`] and the frame's functions. Returns the items binding the stubs.
 pub(crate) fn add_read_functions(
     composer: &mut WgslComposer,
-    read: &TextureStyleRead,
+    read: &TextureRead,
     adapters: ReadAdapters,
 ) -> Result<Vec<(String, PartItem)>> {
     let part = composer.add_part(
@@ -126,7 +128,7 @@ fn adapter_name(function: ImageReadFunction) -> &'static str {
 }
 
 /// The three functions of [`add_read_functions`], calling [`ROOT`] and [`SIZE`].
-fn read_functions_wgsl(sampled_region: Option<&SampledRegion>, read: &TextureStyleRead) -> String {
+fn read_functions_wgsl(sampled_region: Option<&SampledRegion>, read: &TextureRead) -> String {
     let TextureConvention {
         uv_origin, edge, ..
     } = read.convention;
@@ -239,9 +241,9 @@ void main() {{ color = shade(vec2(0.5)); }}"
         let calls: Vec<(&str, ImageReadFunction)> = (reads.iter())
             .map(|(image, function, _)| (*image, *function))
             .collect();
-        let texture_style_reads = (reads.into_iter())
+        let texture_reading = (reads.into_iter())
             .map(|(image, _, wired)| {
-                let read = TextureStyleRead {
+                let read = TextureRead {
                     image: image.to_owned(),
                     filter: SamplerFilter::Linear,
                     convention: GL_TEXTURE_CONVENTION,
@@ -249,7 +251,7 @@ void main() {{ color = shade(vec2(0.5)); }}"
                 (read, wired)
             })
             .collect();
-        (function.set_texture_reading_code(reading(&calls), "shade", texture_style_reads)).unwrap();
+        (function.set_texture_reading_code(reading(&calls), "shade", texture_reading)).unwrap();
         function
     }
 

@@ -16,7 +16,7 @@ use sample::{SampledTexels, premultiplied, sample_body_wgsl};
 use value_read::{RuntimeSpaces, converted, read_as};
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
-use super::texture_style_reads::{ReadAdapters, SampledRegion, add_texture_reading_part};
+use super::texture_reading::{ReadAdapters, SampledRegion, add_texture_reading_part};
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
 use crate::encodings::{ProducedEncodings, produced_encoding};
@@ -1069,21 +1069,41 @@ struct Calls<'a> {
     /// How each image sampled is filtered.
     filter: ImageFilter,
     calls: Vec<Called>,
-    /// The index in `calls` of each producer, by the type it is read as and, for an image it is
-    /// or returns, how that image is read: a ValueFunction read along several paths (a diamond) is
+    /// The index in `calls` of each call: a ValueFunction read along several paths (a diamond) is
     /// resolved once.
-    resolved: HashMap<
-        (
-            OutputPinAddress,
-            ValueFunctionType,
-            Option<ImageReading>,
-            Option<usize>,
-        ),
-        usize,
-    >,
+    resolved: HashMap<CallKey, usize>,
     leaves: Vec<FunctionLeaf>,
     /// [`FunctionShader::returned_by`].
     returned_by: Option<NodeId>,
+}
+
+/// What a call is resolved once for ([`Calls::resolved`]).
+#[derive(PartialEq, Eq, Hash)]
+struct CallKey {
+    producer: OutputPinAddress,
+    read: ValueFunctionType,
+    /// How an image it is or returns is read; `None` for code and a value, one call however their
+    /// reader reads images.
+    image_reading: Option<ImageReading>,
+    /// The leaf holding the space a colour read in a space known only at runtime is read in.
+    read_space: Option<usize>,
+}
+
+/// The leaf holding each input of a ValueFunction naming the space a colour of it is in, known
+/// only at runtime ([`Calls::named_spaces`]).
+struct NamedSpaces(Vec<(SlotId, usize)>);
+
+impl NamedSpaces {
+    /// The leaf holding the space `space` names, for a slot naming one.
+    fn leaf_of(&self, space: Option<&SlotId>) -> Result<Option<usize>> {
+        let Some(space) = space else {
+            return Ok(None);
+        };
+        (self.0.iter())
+            .find_map(|(named, leaf)| (named == space).then_some(*leaf))
+            .with_internal_context(|| format!("no leaf holds the space `{space}`"))
+            .map(Some)
+    }
 }
 
 impl Calls<'_> {
@@ -1104,12 +1124,12 @@ impl Calls<'_> {
             Wired::Captured(_) | Wired::Sample(_) => Some(reading),
             Wired::Code(_) | Wired::Value(_) => None,
         };
-        let key = (
-            pin.require_producer()?.address,
-            read.clone(),
+        let key = CallKey {
+            producer: pin.require_producer()?.address,
+            read: read.clone(),
             image_reading,
             read_space,
-        );
+        };
         if let Some(&index) = self.resolved.get(&key) {
             return Ok(index);
         }
@@ -1120,73 +1140,19 @@ impl Calls<'_> {
                 self.splice(captured, read, reading, read_space)?
             }
             Wired::Code(function) => {
-                let texture_style_reads =
-                    (function.texture_reading_code()).map_or(&[][..], TextureReadingCode::reads);
-                let space_leaves = self.space_leaves(function)?;
-                let space_leaf = |space: Option<&SlotId>| -> Result<Option<usize>> {
-                    space
-                        .map(|space| {
-                            (space_leaves.iter())
-                                .find_map(|(named, leaf)| (named == space).then_some(*leaf))
-                                .with_internal_context(|| {
-                                    format!("no leaf holds the space `{space}`")
-                                })
-                        })
-                        .transpose()
-                };
-                let bound_functions: Vec<(String, usize)> = (function.inputs.iter())
-                    .map(|input| {
-                        // A function lifted or called by the domain rule is called as it
-                        // computes.
-                        let read = match input.application {
-                            Application::Direct => input.reads.clone(),
-                            Application::Lifted | Application::ByDomainRule => {
-                                input.wired_type()?
-                            }
-                        };
-                        let input_reading = (texture_style_reads.iter())
-                            .find(|read| read.function_input == input.id)
-                            .map_or(ImageReading::OfTheScene, |read| ImageReading::AsATexture {
-                                edge: read.read.convention.edge,
-                            });
-                        Ok((
-                            input.id.to_string(),
-                            self.call(
-                                &input.pin,
-                                &read,
-                                input_reading,
-                                space_leaf(input.space.as_ref())?,
-                            )?,
-                        ))
-                    })
-                    .collect::<Result<_>>()?;
+                let spaces = self.named_spaces(function)?;
+                let bound_functions = self.call_inputs(function, &spaces)?;
                 let tables = (function.tables.iter())
                     .map(|table| {
                         let producer = table.pin.require_producer()?;
                         let rows = LeafKind::Rows {
                             layout: table.layout.clone(),
-                            space: space_leaf(table.space.as_ref())?,
+                            space: spaces.leaf_of(table.space.as_ref())?,
                         };
                         Ok((table.clone(), self.leaf(producer, rows, "rows")))
                     })
                     .collect::<Result<_>>()?;
-                // Called by the domain rule, the function wired there computes what it computes,
-                // in the space that function is read in: the one it is computed in, its producer
-                // naming it.
-                let computed = match function.domain_input() {
-                    Some(domain) => {
-                        let index = (bound_functions.iter())
-                            .find_map(|(id, index)| (*id == domain.id.as_str()).then_some(*index))
-                            .with_internal_context(|| {
-                                format!("nothing is called for the input `{}`", domain.id)
-                            })?;
-                        (self.calls.get(index))
-                            .with_internal_context(|| format!("no call {index}"))?
-                            .spaces()
-                            .read
-                    }
-                    None => space_leaf(function.computed_space())?,
-                };
+                let computed = self.computed_space_leaf(function, &spaces, &bound_functions)?;
                 Called::Code {
                     function: Box::new(function.clone()),
                     bound_functions,
@@ -1319,10 +1285,65 @@ impl Calls<'_> {
         self.leaf(image, kind, "flags")
     }
 
+    /// What is wired into each input of `function`, called as its code reads it, the colours of
+    /// one naming a space known only at runtime read in the one `spaces` holds: each input's id,
+    /// and its index in `calls`.
+    fn call_inputs(
+        &mut self,
+        function: &HirValueFunction,
+        spaces: &NamedSpaces,
+    ) -> Result<Vec<(String, usize)>> {
+        let texture_reading =
+            (function.texture_reading_code()).map_or(&[][..], TextureReadingCode::reads);
+        (function.inputs.iter())
+            .map(|input| {
+                // A function lifted or called by the domain rule is called as it computes.
+                let read = match input.application {
+                    Application::Direct => input.reads.clone(),
+                    Application::Lifted | Application::ByDomainRule => input.wired_type()?,
+                };
+                let input_reading = (texture_reading.iter())
+                    .find(|inputs| inputs.function_input == input.id)
+                    .map_or(ImageReading::OfTheScene, |inputs| {
+                        ImageReading::AsATexture {
+                            edge: inputs.texture_read.convention.edge,
+                        }
+                    });
+                let read_space = spaces.leaf_of(input.space.as_ref())?;
+                Ok((
+                    input.id.to_string(),
+                    self.call(&input.pin, &read, input_reading, read_space)?,
+                ))
+            })
+            .collect()
+    }
+
+    /// The leaf holding the space `function` computes a colour in, where known only at runtime:
+    /// the one its output names - else, called by the domain rule, the one the function wired
+    /// there is read in, the one it is computed in, its producer naming it. `bound_functions` are
+    /// the calls of its inputs ([`Self::call_inputs`]).
+    fn computed_space_leaf(
+        &self,
+        function: &HirValueFunction,
+        spaces: &NamedSpaces,
+        bound_functions: &[(String, usize)],
+    ) -> Result<Option<usize>> {
+        let Some(domain) = function.domain_input() else {
+            return spaces.leaf_of(function.computed_space());
+        };
+        let index = (bound_functions.iter())
+            .find_map(|(id, index)| (*id == domain.id.as_str()).then_some(*index))
+            .with_internal_context(|| format!("nothing is called for the input `{}`", domain.id))?;
+        Ok((self.calls.get(index))
+            .with_internal_context(|| format!("no call {index}"))?
+            .spaces()
+            .read)
+    }
+
     /// The leaf holding each input of `function` naming the space a colour of it is in, known
     /// only at runtime: a value, read as the number of its option. A space computed by a function
     /// is unsupported.
-    fn space_leaves(&mut self, function: &HirValueFunction) -> Result<Vec<(SlotId, usize)>> {
+    fn named_spaces(&mut self, function: &HirValueFunction) -> Result<NamedSpaces> {
         let named = (function
             .inputs
             .iter()
@@ -1349,7 +1370,7 @@ impl Calls<'_> {
             };
             leaves.push((space.clone(), *leaf));
         }
-        Ok(leaves)
+        Ok(NamedSpaces(leaves))
     }
 
     /// The root of `captured`'s code read as `read`, every call before it added: each of its
@@ -1497,8 +1518,8 @@ fn add_part(
     shader: &FunctionShader,
     names: &LeafNames,
 ) -> Result<PartFunction> {
-    // The number of the option of the `ColorSpace` Enum each leaf holds.
-    let space_numbers = |leaf: Option<usize>| {
+    // The WGSL expression of the number of the option of the `ColorSpace` Enum each leaf holds.
+    let space_expression = |leaf: Option<usize>| {
         leaf.map(|leaf| {
             (shader.leaves.get(leaf))
                 .with_internal_context(|| format!("no leaf {leaf}"))
@@ -1507,8 +1528,10 @@ fn add_part(
         .transpose()
     };
     let spaces = called.spaces();
-    let (computed_space, read_space) =
-        (space_numbers(spaces.computed)?, space_numbers(spaces.read)?);
+    let (computed_space, read_space) = (
+        space_expression(spaces.computed)?,
+        space_expression(spaces.read)?,
+    );
     let runtime_spaces = RuntimeSpaces {
         from: computed_space.as_deref(),
         to: read_space.as_deref(),
@@ -1656,8 +1679,8 @@ fn add_leaf_function(
 
 /// What an image sampled as `encoding` is bound as, filtered by `filter`, read as `reading` says:
 /// weighting its texels by their alpha, the hand filter premultiplies each texel itself, and a
-/// hardware sampler filters what it is given. Read as a texture is, it is bound as
-/// it is read.
+/// hardware sampler filters what it is given. An image read as a texture is bound in the encoding
+/// it is read in.
 // TODO(Color) a hardware sampler blends an sRGB-encoded image's colours in sRGB, not in linear
 // light: to settle with the conversions in files (the plan's step 8).
 fn sampled_accepts(

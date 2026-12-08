@@ -62,7 +62,7 @@ impl HirBake {
             // Kept in its space, so a reader in that space converts nothing: in the format of
             // every space it may be in.
             CodeEncoding::ColorSpaceAtRuntime { .. } => {
-                let mut possible = (function_type.encoding.possible().into_iter())
+                let mut possible = (function_type.encoding.possible_encodings().into_iter())
                     .map(|encoding| Stored::baked(encoding, formats).map(|stored| stored.format()));
                 let format = possible
                     .next()

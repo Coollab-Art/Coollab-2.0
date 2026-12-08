@@ -314,7 +314,7 @@ pub(super) struct SharedImages {
 }
 
 /// An image read through its read functions, and what is wired into it.
-pub(super) type WiredRead = (TextureStyleRead, OutputPin<TypedAtConstruction>);
+pub(super) type WiredRead = (TextureRead, OutputPin<TypedAtConstruction>);
 
 fn has_custom_size((width, height): &RenderSizeKey) -> bool {
     width.as_ref().is_some_and(|width| width.trim() != "$WIDTH")

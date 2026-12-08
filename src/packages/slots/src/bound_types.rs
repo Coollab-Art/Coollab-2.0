@@ -1,12 +1,12 @@
-//! What a placement makes of its scene's generic slots: an output declared
-//! the same as an input (`OutputContent::SameAs`) is what that input
-//! received. A type is bound when a UiNode is placed (`Interface::bind`),
-//! from the types of the outputs wired in: the call needs its pins' types to
-//! be wired at all, and a compiled scene is compiled once per set of bound
-//! types. A generic input is a Bundle (any Table holding its members), or a slot naming a
-//! generic parameter (`T`, `KeyframeTable<T>`), every slot naming it bound to the same type within
-//! its bound - "any colour" (a `Color` or `Radiance`, one value or an image), anything
-//! `Interpolable` but a colour - and, for slots of code, to one encoding (`Interface::bind`), solved from what arrives (`Arriving`). The encodings the other parts are produced in are resolved later, after expansion
+//! What a placement makes of its scene's generic slots: an output declared the same as an input
+//! (`OutputContent::SameAs`) is what that input received. A type is bound when a UiNode is placed
+//! (`Interface::bind`), from the types of the outputs wired in: the call needs its pins' types to
+//! be wired at all, and a compiled scene is compiled once per set of bound types. A generic input
+//! is a Bundle (any Table holding its members), or a slot naming a generic parameter (`T`,
+//! `KeyframeTable<T>`), every slot naming it bound to the same type within its bound - "any
+//! colour" (a `Color` or `Radiance`, one value or an image), anything `Interpolable` but a colour -
+//! and, for slots of code, to one encoding (`Interface::bind`), solved from what arrives
+//! (`Arriving`). The encodings the other parts are produced in are resolved later, after expansion
 //! (`resolve_produced`). See `260-Generic Interfaces.md`.
 
 use crate::prelude::Value;
@@ -15,7 +15,7 @@ use crate::{
     Generic, GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface,
     KeyframeTable, LeafAcceptance, LeafProduction, LeafType, MemberPath, OutputContent,
     OutputSlotContract, ParameterBindings, ProducedEncoding, SlotId, SlotType, ValueType,
-    code_encoding_nearest, columns_added_produces, same_as_produces,
+    columns_added_produces, nearest_code_encoding, same_as_produces,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -213,7 +213,7 @@ impl Interface {
     /// one slots of code name, to one encoding every slot of it shares: the one arriving into the
     /// first slot of it, in declaration order, that a wire feeds a value of known encoding - the
     /// other slots converted into it, its outputs produced in it - else the one a value set on its
-    /// first slot is stored in, each as near as code reads it (`code_encoding_nearest`); and its
+    /// first slot is stored in, each as near as code reads it (`nearest_code_encoding`); and its
     /// dimension-following slots as [`Self::bound_dimension`] says, `placed_in` the dimension of
     /// the scene placing it where it has one. Errs, as the user's, on a generic Bundle wired
     /// nothing, a type its declared one is no supertype of, a type a parameter's bound admits not,
@@ -286,11 +286,11 @@ impl Interface {
                         ));
                     }
                     Some(CodeEncoding::Fixed(encoding)) => {
-                        code_encoding_nearest(&encoding).map(CodeEncoding::from)
+                        nearest_code_encoding(&encoding).map(CodeEncoding::from)
                     }
                     // Kept in the space it is computed in, which its producer names.
                     Some(encoding @ CodeEncoding::ColorSpaceAtRuntime { .. }) => Ok(encoding),
-                    None => code_encoding_of_set_value(value_type)
+                    None => default_code_encoding(value_type)
                         .map(|encoding| with_alpha_of(&input.wired, encoding).into()),
                 };
                 let encoding = encoding.with_context(|| {
@@ -336,8 +336,8 @@ impl Interface {
                 .filter_map(|slot| arriving(&slot.id)?.encoding?.fixed())
                 .find(|encoding| encoding.value_type() == value_type);
             let encoding = match wired {
-                Some(encoding) => code_encoding_nearest(&encoding),
-                None => code_encoding_of_set_value(value_type),
+                Some(encoding) => nearest_code_encoding(&encoding),
+                None => default_code_encoding(value_type),
             };
             let encoding =
                 encoding.with_context(|| format!("the encoding `{name}` is bound to"))?;
@@ -390,13 +390,13 @@ impl Interface {
 }
 
 /// The encoding code holds a value of `value_type` in where nothing wired says another: the one
-/// a value set on a slot is stored in, as near as code reads it (`code_encoding_nearest`) - what
+/// a value set on a slot is stored in, as near as code reads it (`nearest_code_encoding`) - what
 /// a generic parameter no wire into its slots binds is bound to. An error for a ValueType no
 /// value set holds or code holds no way (a text).
-pub fn code_encoding_of_set_value(value_type: ValueType) -> Result<Encoding> {
+pub fn default_code_encoding(value_type: ValueType) -> Result<Encoding> {
     let stored = Encoding::of_cpu_value(value_type)
         .with_internal_context(|| format!("no value set holds a {value_type:?}"))?;
-    code_encoding_nearest(&stored)
+    nearest_code_encoding(&stored)
 }
 
 /// `encoding`, a colour's alpha dropped where `leaf` has none.
@@ -697,9 +697,10 @@ impl OutputSlotContract {
 mod tests {
     use super::*;
     use crate::{
-        AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorParts,
-        ColorSpaceId, ElementRole, Encoding, InputSlot, LeafType, OutputSlot, Part, RadianceParts,
-        RadianceToColor, Role, Signature, ValueType,
+        AcceptedRange, AlphaEncoding, AlphaRemoval, AngleUnit, BundleContract, ColorAccepts,
+        ColorParts, ColorSpaceId, DeclaredInput, ElementRole, Encoding, InputSlot, LeafType,
+        Member, OutputSlot, Part, RadianceParts, RadianceToColor, RadianceUnit, Role, Signature,
+        Table, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -788,7 +789,7 @@ mod tests {
     fn a_parameter_shares_the_encoding_arriving_into_its_first_wired_slot() {
         let interface = mixes();
         let unit = |unit| Encoding::Angle { unit };
-        let degrees = unit(crate::AngleUnit::Degrees);
+        let degrees = unit(AngleUnit::Degrees);
         let output = |name: &str, encoding: Encoding| {
             OutputSlot::new(OutputSlotContract::computed_by_code(
                 id(name),
@@ -800,7 +801,7 @@ mod tests {
             inputs: Vec::new(),
             outputs: vec![
                 output("in_degrees", degrees),
-                output("in_radians", unit(crate::AngleUnit::Radians)),
+                output("in_radians", unit(AngleUnit::Radians)),
             ],
         };
         let bound = interface
@@ -838,7 +839,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             unknown.parameter_encoding(&t()),
-            Some(unit(crate::AngleUnit::Radians))
+            Some(unit(AngleUnit::Radians))
         );
     }
 
@@ -890,13 +891,13 @@ mod tests {
     }
 
     fn points_table(position_id: &str) -> SlotType {
-        let member = |name: &str, value_type: ValueType, role: Option<Role>| crate::Member {
+        let member = |name: &str, value_type: ValueType, role: Option<Role>| Member {
             id: id(name),
             slot_type: SlotType::column_of(value_type),
             role,
         };
         SlotType::bundle(
-            crate::Table::new(
+            Table::new(
                 vec![
                     member("size", ValueType::Number, None),
                     member(
@@ -959,13 +960,13 @@ mod tests {
     fn table_of(columns: &[(&str, ValueType)]) -> SlotType {
         let columns = columns
             .iter()
-            .map(|(name, value_type)| crate::Member {
+            .map(|(name, value_type)| Member {
                 id: id(name),
                 slot_type: SlotType::column_of(*value_type),
                 role: None,
             })
             .collect();
-        SlotType::bundle(crate::Table::new(columns, vec![]).unwrap())
+        SlotType::bundle(Table::new(columns, vec![]).unwrap())
     }
 
     /// The second Table's column of an id the first has replaces it where
@@ -1017,8 +1018,8 @@ mod tests {
         let interface = sorts_positions();
         assert!(interface.bind(None, |_| None).is_err());
         let no_position = SlotType::bundle(
-            crate::Table::new(
-                vec![crate::Member {
+            Table::new(
+                vec![Member {
                     id: id("size"),
                     slot_type: SlotType::column_of(ValueType::Number),
                     role: None,
@@ -1221,7 +1222,7 @@ mod tests {
             !verifies(
                 LeafType::RADIANCE_IMAGE,
                 AcceptedEncodings::only(Encoding::Radiance {
-                    unit: crate::RadianceUnit::Relative,
+                    unit: RadianceUnit::Relative,
                     alpha: AlphaEncoding::Straight,
                 })
             ),
@@ -1259,7 +1260,7 @@ mod tests {
 
     /// A Brick taking a position and an offset, generic over its dimension.
     fn translates() -> Interface {
-        let declared: Vec<crate::DeclaredInput> = serde_json::from_str(
+        let declared: Vec<DeclaredInput> = serde_json::from_str(
             r#"[{"id": "p", "type": "Position"}, {"id": "offset", "type": "Displacement"}]"#,
         )
         .unwrap();

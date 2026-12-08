@@ -405,8 +405,10 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
 mod tests {
     use super::*;
     use crate::particles::{Dimension, ui_node_path};
-    use slots::AngleUnit;
     use slots::prelude::{IntegerValue, NumberValue, Vector2Value};
+    use slots::{
+        AngleUnit, Carrier, ColorSpace, ColorSpaceId, DeclaredInput, declared_input_slots,
+    };
 
     #[test]
     fn two_instances_and_two_outputs_draw_from_streams_apart() {
@@ -431,9 +433,8 @@ mod tests {
     }
 
     fn declared(json: &str) -> InputSlot {
-        let declared: Vec<slots::DeclaredInput> =
-            serde_json::from_str(&format!("[{json}]")).unwrap();
-        let input = slots::declared_input_slots(&declared, slots::Carrier::Data)
+        let declared: Vec<DeclaredInput> = serde_json::from_str(&format!("[{json}]")).unwrap();
+        let input = declared_input_slots(&declared, Carrier::Data)
             .unwrap()
             .remove(0);
         input.in_dimension(Dimension::Two).unwrap()
@@ -456,8 +457,8 @@ mod tests {
         );
         let (_, stored) = parameter_stored_as(&tint, Dimension::Two).unwrap().unwrap();
         assert_eq!(
-            stored.color_space().map(slots::ColorSpace::id),
-            Some(slots::ColorSpaceId::LinearSrgb)
+            stored.color_space().map(ColorSpace::id),
+            Some(ColorSpaceId::LinearSrgb)
         );
         let (_, literal) = default_literal(&tint, Dimension::Two).unwrap();
         assert!((first_float(&literal) - 0.214).abs() < 1e-3, "{literal}");

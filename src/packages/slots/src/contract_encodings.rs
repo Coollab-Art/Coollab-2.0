@@ -531,8 +531,8 @@ mod tests {
         );
     }
 
-    /// The target encodings of today's contracts: every colour read as it arrives, in either
-    /// space and alpha; an image read by a foreign shader in sRGB straight, an overshoot kept.
+    /// The target encodings of today's contracts: every colour read as it arrives, in any
+    /// space and alpha; an image read by a GL-hosted shader in sRGB straight, an overshoot kept.
     #[test]
     fn the_targets_of_the_usual_contracts() {
         let working =
@@ -561,7 +561,7 @@ mod tests {
             conversion(&working, Held::Stored(Stored::SRGB_U8_STRAIGHT)),
             InputAdaptation::None
         );
-        let foreign = color_accepts(
+        let gl_texture = color_accepts(
             vec![ColorSpaceId::Srgb],
             vec![AlphaEncoding::Straight],
             AcceptedRange::Overshoot,
@@ -571,7 +571,7 @@ mod tests {
             Format::F16,
         );
         assert_eq!(
-            target(&foreign, linear_overshoot),
+            target(&gl_texture, linear_overshoot),
             Encoding::color(
                 ColorSpace::Srgb {
                     range: ColorRange::Overshoot

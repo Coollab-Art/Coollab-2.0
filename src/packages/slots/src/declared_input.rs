@@ -444,7 +444,7 @@ impl DeclaredEncoding {
 /// The encoding code reads a value of `encoding`'s ValueType in nearest `encoding`
 /// ([`DeclaredEncoding::nearest_to`]): `encoding` itself where code can read it. An unsupported
 /// error for a ValueType a shader holds no way.
-pub fn code_encoding_nearest(encoding: &Encoding) -> Result<Encoding> {
+pub fn nearest_code_encoding(encoding: &Encoding) -> Result<Encoding> {
     let leaf = LeafType::holding(encoding, Form::Value);
     DeclaredEncoding::nearest_to(encoding).shader_encoding(&leaf)
 }
@@ -949,10 +949,11 @@ impl DeclaredInput {
         }
     }
 
-    /// Its options as declared, each with what the dropdown shows a user where that is not its id:
-    /// a `ColorSpace`'s the colour spaces, in the order of `ColorSpaceId::iter`, which the
-    /// conversions of a colour in its space index by its number (`CodeEncoding::possible`), shown
-    /// by their names; else those it lists. A user error for a `ColorSpace` listing its own.
+    /// Its options, each with the label the dropdown shows where it is not its id: those it lists;
+    /// for a `ColorSpace`, which lists none, the colour spaces, labelled by their names, in the
+    /// order of `ColorSpaceId::iter` - the conversions of a colour in a space picked at runtime
+    /// index them by their number (`CodeEncoding::possible_encodings`). A user error for a
+    /// `ColorSpace` listing its own.
     fn declared_options(&self) -> Result<Vec<(OptionId, Option<&'static str>)>> {
         let is_color_space = matches!(
             self.declared_type,
@@ -1596,6 +1597,7 @@ mod tests {
             })
         );
     }
+
     #[test]
     fn a_colour_in_a_space_chosen_at_runtime_is_never_straight() {
         let declared = read(
@@ -1605,6 +1607,11 @@ mod tests {
             ]"#,
         );
         assert!(declared_input_slots(&declared, Carrier::Data).is_err());
+    }
+
+    /// A `ColorSpace`'s options are the colour spaces.
+    #[test]
+    fn a_color_space_input_lists_no_options() {
         let listing = read(r#"[{"id": "space", "type": "ColorSpace", "options": ["oklab"]}]"#);
         assert!(declared_input_slots(&listing, Carrier::Data).is_err());
     }

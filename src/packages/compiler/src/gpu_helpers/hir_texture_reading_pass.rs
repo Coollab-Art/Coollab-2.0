@@ -1,16 +1,14 @@
 //! A pass of a shader lowered by naga that no function can be - an ISF with a vertex shader of
 //! its own, or one reading an image as a texture or audio - which reads each image input it can as
 //! a function read as a texture is: what is wired into the input is composed where the code calls
-//! the input's read functions (`texture_style_reads.rs`), in the one shader the code is the entry
+//! the input's read functions (`texture_reading.rs`), in the one shader the code is the entry
 //! of, so a shape wired into it is read as code, never baked, at any resolution the code asks for.
 
 use super::function_shader::{
     FunctionShader, ImageFilter, ImageReading, LeafNames, UNIFORM_STRUCT, UNIFORM_VARIABLE,
     prelude_wgsl_of,
 };
-use super::texture_style_reads::{
-    ReadAdapters, SampledRegion, add_read_functions, texture_style_read_size,
-};
+use super::texture_reading::{ReadAdapters, SampledRegion, add_read_functions, texture_read_size};
 use super::{HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields};
 use crate::glsl_uniform_block::GlslUniformBlock;
 use crate::hir_graph::*;
@@ -24,10 +22,10 @@ use shader_utils::naga_module_to_wgsl;
 use slots::{Encoding, Role, ValueType};
 use utils::{Result, ResultExt};
 
-/// A [`TextureStyleRead`] of the pass, and its pin, named after the image.
+/// A [`TextureRead`] of the pass, and its pin, named after the image.
 #[derive(Debug, Clone)]
 struct PassRead {
-    read: TextureStyleRead,
+    read: TextureRead,
     function: InputPin<TypedAtConstruction>,
 }
 
@@ -43,7 +41,7 @@ struct DeclaredField {
 /// One render pass of a lowered fragment shader into an image of `size`, through the vertex stage
 /// given, which reads none of the images read as functions. Its pins are the shader's own bindings
 /// and uniform fields, reflected, then one per image it reads as a function ([`Self::add_read`]),
-/// named after the image, read over its resolution (`texture_style_read_size`). Code read with no
+/// named after the image, read over its resolution (`texture_read_size`). Code read with no
 /// resolution of its own reads the unit's render size, which the unit then takes
 /// (`IrGraph::render_size`).
 #[derive(Debug, Clone, HirNode)]
@@ -128,7 +126,7 @@ impl HirTextureReadingPass {
     /// position or an image: adds its pin, named after it.
     pub fn add_read(
         &mut self,
-        read: TextureStyleRead,
+        read: TextureRead,
         producer: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
         let mut function = InputPin::new_typed(read.image.clone(), read.function_type().pin_type());
@@ -212,13 +210,13 @@ impl TypedHirNode for HirTextureReadingPass {
 
 impl HirTextureReadingPass {
     /// Each read, its function resolved in `graph`, with the resolution it is read over
-    /// (`texture_style_read_size`), its leaves named apart from the other reads'.
+    /// (`texture_read_size`), its leaves named apart from the other reads'.
     // TODO(Compiler) a heavy function read at many taps (a blur reading code) is composed and run
     // at each: baking it once may cost less, which step 7's cost model decides.
     fn resolved_reads(&self, graph: &mut IrGraph) -> Result<Vec<ResolvedRead>> {
         let mut resolved = Vec::with_capacity(self.reads.len());
         for (index, PassRead { read, function }) in self.reads.iter().enumerate() {
-            let size = texture_style_read_size(graph, function)?;
+            let size = texture_read_size(graph, function)?;
             let function = FunctionShader::read_as(
                 graph,
                 function,
@@ -370,8 +368,8 @@ void main() {{
     }
 
     /// The read of `image`, filtered linearly, by GL's convention.
-    fn read(image: &str) -> TextureStyleRead {
-        TextureStyleRead {
+    fn read(image: &str) -> TextureRead {
+        TextureRead {
             image: image.to_owned(),
             filter: SamplerFilter::Linear,
             convention: shader_utils::GL_TEXTURE_CONVENTION,

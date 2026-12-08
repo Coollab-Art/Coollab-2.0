@@ -106,6 +106,11 @@ impl OpTraits for OpPackRows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::buffer_data::StraightSrgbF64;
+    use slots::{
+        AlphaEncoding, ColorRange, ColorSpace, ColorSpaceId, Encoding, LeafType, ValueType,
+    };
+    use strum::IntoEnumIterator;
 
     /// The count first, then each row's members, each in its own encoding: an option as its
     /// number, an `i32`.
@@ -129,13 +134,12 @@ mod tests {
     /// The packed words of one colour key, its cell sRGB, straight, in [0, 1]
     /// (`LeafType::column_storage`), packed as its reader declares it reads it, `read_as`.
     fn packed_colour_key(cell: [f64; 4], read_as: CodeEncoding, space: Option<i64>) -> Vec<f32> {
-        let leaf = slots::LeafType::single(slots::ValueType::Color).with_alpha_if(true);
+        let leaf = LeafType::single(ValueType::Color).with_alpha_if(true);
         assert_eq!(
             leaf.column_storage().unwrap(),
             Held::Stored(Stored::SRGB_F64_STRAIGHT)
         );
-        let colours =
-            BufferData::from_cpu(Key::of(&0), vec![crate::buffer_data::StraightSrgbF64(cell)]);
+        let colours = BufferData::from_cpu(Key::of(&0), vec![StraightSrgbF64(cell)]);
         let packed = pack_rows(&[(colours, packed_in(&read_as, space).unwrap())]).unwrap();
         assert_eq!(packed[0], 1);
         packed[1..]
@@ -152,11 +156,11 @@ mod tests {
 
     #[test]
     fn a_colour_key_packs_from_its_cell_s_srgb_into_linear_light() {
-        let linear = slots::Encoding::color(
-            slots::ColorSpace::LinearSrgb {
-                range: slots::ColorRange::Overshoot,
+        let linear = Encoding::color(
+            ColorSpace::LinearSrgb {
+                range: ColorRange::Overshoot,
             },
-            slots::AlphaEncoding::Premultiplied,
+            AlphaEncoding::Premultiplied,
         );
         let packed = packed_colour_key([0.5, 1.0, 0.0, 0.5], linear.into(), None);
         assert_near(&packed, [srgb_channel_to_linear(0.5) * 0.5, 0.5, 0.0, 0.5]);
@@ -166,10 +170,7 @@ mod tests {
     /// by its alpha.
     #[test]
     fn a_colour_key_packs_into_oklab() {
-        let oklab = slots::Encoding::color(
-            slots::ColorSpace::Oklab,
-            slots::AlphaEncoding::Premultiplied,
-        );
+        let oklab = Encoding::color(ColorSpace::Oklab, AlphaEncoding::Premultiplied);
         let packed = packed_colour_key([1.0, 1.0, 1.0, 0.5], oklab.into(), None);
         assert_near(&packed, [0.5, 0.0, 0.0, 0.5]);
     }
@@ -178,12 +179,11 @@ mod tests {
     /// options numbered as the `ColorSpace` Enum orders them.
     #[test]
     fn a_colour_key_packs_into_the_space_chosen_at_runtime() {
-        use strum::IntoEnumIterator;
-        let oklab = slots::ColorSpaceId::iter()
-            .position(|space| space == slots::ColorSpaceId::Oklab)
+        let oklab = ColorSpaceId::iter()
+            .position(|space| space == ColorSpaceId::Oklab)
             .unwrap();
         let runtime = CodeEncoding::ColorSpaceAtRuntime {
-            alpha: slots::AlphaEncoding::Premultiplied,
+            alpha: AlphaEncoding::Premultiplied,
         };
         let packed = packed_colour_key(
             [1.0, 1.0, 1.0, 0.5],
