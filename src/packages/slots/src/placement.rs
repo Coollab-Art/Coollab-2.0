@@ -270,7 +270,7 @@ fn output_type_where_applied(
     applied: &[AppliedInput],
 ) -> Result<SlotType> {
     match output.leaf_in(bound_types.dimension()) {
-        Some(leaf) if leaf.carrier == Carrier::Code && !applied.is_empty() => {
+        Some(leaf) if leaf.carrier() == Carrier::Code && !applied.is_empty() => {
             Ok(SlotType::Leaf(placed_output(&leaf.slot_type, applied)?))
         }
         _ => output.bound_type(bound_types),

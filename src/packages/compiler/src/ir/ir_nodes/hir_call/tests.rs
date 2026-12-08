@@ -30,13 +30,11 @@ fn drawing_scene() -> (Callee, Interface) {
     image.image.connect(shape).unwrap();
     let image = graph.add_node(image);
     graph.add_output("image", image);
-    let shape = InputSlotContract::new(
+    let shape = InputSlotContract::read_by_code(
         SlotId::new("shape").unwrap(),
         LeafType::COLOR_IMAGE,
-        AcceptedEncodings::only(shape_encoding()),
-    )
-    .carried_as_code()
-    .unwrap();
+        shape_encoding(),
+    );
     let interface = Interface {
         inputs: vec![
             InputSlot::new(shape),

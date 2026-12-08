@@ -382,24 +382,25 @@ impl DeclaredEncoding {
         Ok(CodeEncoding::ColorSpaceAtRuntime { alpha })
     }
 
-    /// What an input of `slot_type` declaring it accepts: the one encoding it chooses
-    /// ([`Self::chosen_shader_encoding`]), or a colour in the space an input names; `None` for a
-    /// ValueType with no choice.
-    fn chosen_or_runtime_encodings(
+    /// What an input of `slot_type` declaring it accepts, and the encoding code reading it reads
+    /// it in: a colour in the space an input names, or the one encoding it chooses
+    /// ([`Self::chosen_shader_encoding`]), else `unchosen`'s, for a ValueType with no choice.
+    fn accepted_and_code_encodings(
         &self,
         slot_type: &LeafType,
-    ) -> Result<Option<AcceptedEncodings>> {
-        if let (Some(space), CodeEncoding::ColorSpaceAtRuntime { alpha }) =
+        unchosen: impl FnOnce() -> Result<Encoding>,
+    ) -> Result<(AcceptedEncodings, CodeEncoding)> {
+        if let (Some(space), code @ CodeEncoding::ColorSpaceAtRuntime { alpha }) =
             (self.space_input(), self.code_encoding(slot_type)?)
         {
-            return Ok(Some(AcceptedEncodings::Color(ColorAccepts::in_space_of(
-                space.clone(),
-                alpha,
-            ))));
+            let accepted = ColorAccepts::in_space_of(space.clone(), alpha);
+            return Ok((AcceptedEncodings::Color(accepted), code));
         }
-        Ok(self
-            .chosen_shader_encoding(slot_type)?
-            .map(AcceptedEncodings::only))
+        let encoding = match self.chosen_shader_encoding(slot_type)? {
+            Some(chosen) => chosen,
+            None => unchosen()?,
+        };
+        Ok((AcceptedEncodings::only(encoding), encoding.into()))
     }
 
     /// The input naming its colour's space, when it declares one (`space: {input: "space"}`).
@@ -492,12 +493,17 @@ fn declared_alpha(slot_type: &LeafType, declared: Option<AlphaEncoding>) -> Resu
 /// so a flip of dimension loses nothing of them; a user error where it would be refused in either
 /// dimension (a `Direction` declaring no `frame`, which a 3D one is read in). An input's default
 /// function is the one it declares; `None` when it declares none, which the file kind may give.
-pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
+/// Each leaf is `read_by` what the file kind says: [`Carrier::Code`] for a Brick's, whose code
+/// reads it in the encoding it declares (`LeafInput::code_encoding`).
+pub fn declared_input_slots(
+    declared: &[DeclaredInput],
+    read_by: Carrier,
+) -> Result<Vec<InputSlot>> {
     let inputs = declared
         .iter()
         .map(|input| {
             input
-                .slot()
+                .slot(read_by)
                 .with_context(|| format!("in input `{}`", input.id))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -513,6 +519,14 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
     }
     .verify()?;
     Ok(inputs)
+}
+
+/// `declared`, the encoding code reading a leaf reads it in, where it is `read_by` code.
+fn read_by_code(read_by: Carrier, declared: CodeEncoding) -> Option<CodeEncoding> {
+    match read_by {
+        Carrier::Code => Some(declared),
+        Carrier::Data => None,
+    }
 }
 
 impl DeclaredInput {
@@ -597,7 +611,7 @@ impl DeclaredInput {
                 .any(|editing| !is_default_editing(editing))
     }
 
-    fn slot(&self) -> Result<InputSlot> {
+    fn slot(&self, read_by: Carrier) -> Result<InputSlot> {
         if self.writes_a_field_per_dimension() && !self.declared_type.follows_dimension() {
             return Err(user_error!(
                 "it writes a field per dimension, `2d` and `3d`, but its type is the same in both"
@@ -616,7 +630,7 @@ impl DeclaredInput {
         let mut slot = match &self.declared_type {
             DeclaredType::Table(table) => self.table_slot(&table.named()?)?,
             DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Generic(_) => {
-                self.slot_without_role()?
+                self.slot_without_role(read_by)?
             }
         };
         if let Some(role) = self.role {
@@ -671,7 +685,7 @@ impl DeclaredInput {
 
     /// Its slot: its leaf in each dimension where it follows the dimension, its default and
     /// identity held in their 3D form, its fields each dimension's (`InputSlot::fields`).
-    fn slot_without_role(&self) -> Result<InputSlot> {
+    fn slot_without_role(&self, read_by: Carrier) -> Result<InputSlot> {
         let follows = self.declared_type.follows_dimension();
         let held_in = if follows {
             Dimension::Three
@@ -681,7 +695,7 @@ impl DeclaredInput {
         let slot_type = self.slot_type(held_in)?;
         match slot_type.form() {
             Form::Value => {}
-            Form::Function { .. } => return self.function_slot(follows),
+            Form::Function { .. } => return self.function_slot(follows, read_by),
             Form::List => {
                 return Err(unsupported_error!(
                     "a declared input of type {}",
@@ -689,7 +703,8 @@ impl DeclaredInput {
                 ));
             }
         }
-        let leaves = ByDimension::try_build(follows, |dimension| self.value_leaf(dimension))?;
+        let leaves =
+            ByDimension::try_build(follows, |dimension| self.value_leaf(dimension, read_by))?;
         let mut contract = InputSlotContract::of_leaves(self.id.clone(), leaves);
         contract.used_when = self.used_when.clone();
         let fields = ByDimension::try_build(follows, |dimension| {
@@ -773,19 +788,15 @@ impl DeclaredInput {
     /// Its leaf in `dimension`, as a value: accepting what its code reads it as, where its
     /// ValueType has a choice, which the uniform write converts a value into (`write_encoded_bytes`);
     /// else what a value holds. Its domain is `dimension`'s.
-    fn value_leaf(&self, dimension: Dimension) -> Result<LeafInput> {
+    fn value_leaf(&self, dimension: Dimension, read_by: Carrier) -> Result<LeafInput> {
         let slot_type = self.slot_type(dimension)?;
         let declared = self.declared_encoding(dimension)?;
-        let encodings = match declared.chosen_or_runtime_encodings(&slot_type)? {
-            Some(encodings) => encodings,
-            None => {
+        let (encodings, code_encoding) =
+            declared.accepted_and_code_encodings(&slot_type, || {
                 let value_type = *slot_type.value_type();
-                AcceptedEncodings::only(
-                    Encoding::of_cpu_value(value_type)
-                        .ok_or_else(|| unsupported_error!("a declared input of {value_type:?}"))?,
-                )
-            }
-        };
+                Encoding::of_cpu_value(value_type)
+                    .ok_or_else(|| unsupported_error!("a declared input of {value_type:?}"))
+            })?;
         // An Enum's are its dropdown's (`InputSlot::with_default`); any other ValueType's are
         // refused by the verification.
         let options = if slot_type.value_type() == &ValueType::Enum {
@@ -800,13 +811,13 @@ impl DeclaredInput {
             same_encoding_as: None,
             domain: (self.domain.as_ref()).map(|domain| *domain.get(dimension)),
             options,
-            carrier: Carrier::Data,
+            code_encoding: read_by_code(read_by, code_encoding),
         })
     }
 
     /// A function, an image or a shape: no default value, identity, domain, options nor editing,
     /// which only a value has. Its leaf in each dimension where it `follows` the dimension.
-    fn function_slot(&self, follows: bool) -> Result<InputSlot> {
+    fn function_slot(&self, follows: bool, read_by: Carrier) -> Result<InputSlot> {
         if self.declares_what_only_a_value_has() {
             return Err(user_error!(
                 "an image or function input declares an identity, a domain, options or how it is edited"
@@ -816,18 +827,11 @@ impl DeclaredInput {
         let leaves = ByDimension::try_build(follows, |dimension| {
             let slot_type = self.slot_type(dimension)?;
             let declared = self.declared_encoding(dimension)?;
-            let encodings = match declared.chosen_or_runtime_encodings(&slot_type)? {
-                Some(encodings) => encodings,
-                None => AcceptedEncodings::only(declared.shader_encoding(&slot_type)?),
-            };
+            let (encodings, code_encoding) = declared
+                .accepted_and_code_encodings(&slot_type, || declared.shader_encoding(&slot_type))?;
             Ok(LeafInput {
-                slot_type,
-                encodings,
-                storage: None,
-                same_encoding_as: None,
-                domain: None,
-                options: Vec::new(),
-                carrier: Carrier::Data,
+                code_encoding: read_by_code(read_by, code_encoding),
+                ..LeafInput::new(slot_type, encodings)
             })
         })?;
         let mut contract = InputSlotContract::of_leaves(self.id.clone(), leaves);
@@ -1015,7 +1019,7 @@ mod tests {
                 {"id": "gain", "type": {"value_type": "Number"}}
             ]"#,
         );
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         assert_eq!(
             slots[0].fields(Dimension::Two).default,
             Some(Value::Number(NumberValue(9.81)))
@@ -1038,7 +1042,7 @@ mod tests {
                 {"id": "first", "type": {"value_type": "Enum"}, "options": ["calm", "wild"]}
             ]"#,
         );
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         let label = |slot: &InputSlot| match &slot.fields(Dimension::Two).default {
             Some(Value::Enum(value)) => value.as_str().map(str::to_owned),
             _ => None,
@@ -1052,7 +1056,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "gain", "type": {"value_type": "Number"}}, {"id": "gain", "type": {"value_type": "Integer"}}]"#,
         );
-        assert!(declared_input_slots(&declared).is_err());
+        assert!(declared_input_slots(&declared, Carrier::Data).is_err());
     }
 
     #[test]
@@ -1060,7 +1064,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "mode", "type": {"value_type": "Enum"}, "options": ["calm", "wild"], "default": "wlid"}]"#,
         );
-        assert!(declared_input_slots(&declared).is_err());
+        assert!(declared_input_slots(&declared, Carrier::Data).is_err());
     }
 
     #[test]
@@ -1068,7 +1072,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "mode", "type": {"value_type": "Enum"}, "options": ["calm", "wild", "calm"]}]"#,
         );
-        assert!(declared_input_slots(&declared).is_err());
+        assert!(declared_input_slots(&declared, Carrier::Data).is_err());
     }
 
     #[test]
@@ -1076,14 +1080,14 @@ mod tests {
         let declared = read(
             r#"[{"id": "mode", "type": {"value_type": "Enum"}, "options": ["calm"], "editing": {"step": 2}}]"#,
         );
-        assert!(declared_input_slots(&declared).is_err());
+        assert!(declared_input_slots(&declared, Carrier::Data).is_err());
     }
 
     #[test]
     fn a_default_of_another_kind_is_refused() {
         let declared =
             read(r#"[{"id": "gain", "type": {"value_type": "Number"}, "default": "loud"}]"#);
-        assert!(declared_input_slots(&declared).is_err());
+        assert!(declared_input_slots(&declared, Carrier::Data).is_err());
     }
 
     #[test]
@@ -1101,7 +1105,7 @@ mod tests {
                 {"id": "opaque", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb"}}}
             ]"#,
         );
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         let alpha = |slot: &InputSlot| {
             let accepted = slot
                 .contract
@@ -1128,7 +1132,7 @@ mod tests {
                  "domain": {"min": {"Inclusive": 1.0}, "max": "Unbounded"}}
             ]"#,
         );
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         assert_eq!(
             slots[0]
                 .fitted_if_outside(&Value::Number(NumberValue(3.0)), Dimension::Two)
@@ -1151,7 +1155,7 @@ mod tests {
 
     #[test]
     fn a_default_outside_its_domain_or_a_domain_with_no_value_of_the_kind_is_refused() {
-        let slots = |json: &str| declared_input_slots(&read(json));
+        let slots = |json: &str| declared_input_slots(&read(json), Carrier::Data);
         assert!(
             slots(
                 r#"[{"id": "gain", "type": {"value_type": "Number"}, "default": -1.0,
@@ -1172,7 +1176,7 @@ mod tests {
     #[test]
     fn an_identity_is_read_as_its_default_is_and_refused_outside_its_domain() {
         let identity = |json: &str| {
-            declared_input_slots(&read(json))
+            declared_input_slots(&read(json), Carrier::Data)
                 .map(|slots| slots[0].fields(Dimension::Two).identity.clone())
         };
         assert_eq!(
@@ -1211,7 +1215,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "Srgb"}}, "default": 1}]"#,
         );
-        assert!(declared_input_slots(&declared).is_err());
+        assert!(declared_input_slots(&declared, Carrier::Data).is_err());
     }
 
     /// A function of any ValueType a shader holds is declared as an image is.
@@ -1220,7 +1224,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "shape", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": "SignedDistance"}}]"#,
         );
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         assert_eq!(accepted(&slots[0]), Encoding::SignedDistance);
     }
 
@@ -1237,7 +1241,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "OkLCh", "alpha": "Premultiplied"}]"#,
         );
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         assert_eq!(
             accepted(&slots[0]),
             Encoding::Color {
@@ -1256,7 +1260,7 @@ mod tests {
             r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": "Color"}}]"#,
         ] {
             assert!(
-                declared_input_slots(&read(undeclared)).is_err(),
+                declared_input_slots(&read(undeclared), Carrier::Data).is_err(),
                 "{undeclared}"
             );
         }
@@ -1270,7 +1274,7 @@ mod tests {
             r#"[{"id": "picture", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "Color"}, "space": "Srgb"}]"#,
         ] {
             assert!(
-                declared_input_slots(&read(misplaced)).is_err(),
+                declared_input_slots(&read(misplaced), Carrier::Data).is_err(),
                 "{misplaced}"
             );
         }
@@ -1281,7 +1285,7 @@ mod tests {
     fn a_colour_declaring_an_alpha_has_one() {
         let declared =
             read(r#"[{"id": "tint", "type": "Color", "space": "Srgb", "alpha": "Straight"}]"#);
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         let leaf = slots[0].contract.leaf().unwrap();
         assert!(leaf.slot_type.wrappers().with_alpha);
     }
@@ -1289,7 +1293,7 @@ mod tests {
     #[test]
     fn a_role_is_read_by_its_name_and_only_an_input_part() {
         let declared = read(r#"[{"id": "x", "type": "Number", "role": "modifier.input"}]"#);
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         assert_eq!(slots[0].contract.input_kind(), InputKind::Role);
         for refused in [
             r#"[{"id": "x", "type": "Number", "role": "modifier.output"}]"#,
@@ -1304,7 +1308,7 @@ mod tests {
         let declared =
             read(r#"[{"id": "turn", "type": {"value_type": "Angle"}, "unit": "Degrees"}]"#);
         assert_eq!(
-            accepted(&declared_input_slots(&declared).unwrap()[0]),
+            accepted(&declared_input_slots(&declared, Carrier::Data).unwrap()[0]),
             Encoding::Angle {
                 unit: AngleUnit::Degrees
             }
@@ -1322,7 +1326,7 @@ mod tests {
                 {"id": "x", "type": "Number", "role": "transition.progress", "default": 0.25}
             ]"#,
         );
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         let named = |slot: &InputSlot| slot.default_entry().map(ToString::to_string);
         assert_eq!(named(&slots[0]).as_deref(), Some("coollab::Disk"));
         assert_eq!(named(&slots[1]).as_deref(), Some("user::Gradient"));
@@ -1334,7 +1338,7 @@ mod tests {
         let unnamed = read(
             r#"[{"id": "shape", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}, "default": 1}]"#,
         );
-        assert!(declared_input_slots(&unnamed).is_err());
+        assert!(declared_input_slots(&unnamed, Carrier::Data).is_err());
     }
 
     /// A default function may set a function input of its own to a function of its own, nested
@@ -1347,7 +1351,7 @@ mod tests {
                 "inputs": {"align": "inside", "shape": {"function": "coollab::Particle Shape"}}
             }}]"#,
         );
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         let default = slots[0].default_function.as_ref().unwrap();
         assert_eq!(default.entry.to_string(), "coollab::Soft Shape");
         assert_eq!(
@@ -1368,7 +1372,7 @@ mod tests {
     fn a_value_set_on_an_enum_names_its_option() {
         let declared =
             read(r#"[{"id": "align", "type": "Enum", "options": ["centered", "inside"]}]"#);
-        let align = &declared_input_slots(&declared).unwrap()[0];
+        let align = &declared_input_slots(&declared, Carrier::Data).unwrap()[0];
         let Value::Enum(inside) = align
             .value_from_written(&serde_json::json!("inside"))
             .unwrap()
@@ -1390,7 +1394,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "toward", "type": "Direction", "default": [0, -1], "frame": "World"}]"#,
         );
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         let toward = &slots[0];
         assert!(toward.contract.follows_dimension());
         let held = toward.fields(Dimension::Two).default.as_ref().unwrap();
@@ -1401,13 +1405,13 @@ mod tests {
         assert_eq!(projected.float_components().unwrap(), [0.0, -1.0]);
         let unframed = read(r#"[{"id": "toward", "type": "Direction", "default": [0, -1]}]"#);
         assert!(
-            declared_input_slots(&unframed).is_err(),
+            declared_input_slots(&unframed, Carrier::Data).is_err(),
             "read in 3D in no frame"
         );
         let long = read(r#"[{"id": "toward", "type": "Vector", "default": [0, 0, 0, 1]}]"#);
-        assert!(declared_input_slots(&long).is_err());
+        assert!(declared_input_slots(&long, Carrier::Data).is_err());
         let position = read(r#"[{"id": "center", "type": "Position"}]"#);
-        assert!(declared_input_slots(&position).is_ok());
+        assert!(declared_input_slots(&position, Carrier::Data).is_ok());
     }
 
     /// A 3D default keeps its z while its input is placed in 2D; an input naming no family
@@ -1417,7 +1421,7 @@ mod tests {
         let declared = read(
             r#"[{"id": "offset", "type": "Displacement", "default": [1, 2, 3]}, {"id": "size", "type": "Number"}]"#,
         );
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         let offset = &slots[0];
         assert!(offset.contract.follows_dimension());
         assert_eq!(
@@ -1442,7 +1446,7 @@ mod tests {
                 "editing": {"2d": {"soft_range": {"min": -1, "max": 1}},
                             "3d": {"soft_range": {"min": -2, "max": 2}}}}]"#,
         );
-        let slot = &declared_input_slots(&declared).unwrap()[0];
+        let slot = &declared_input_slots(&declared, Carrier::Data).unwrap()[0];
         let in_two = slot.in_dimension(Dimension::Two).unwrap();
         let in_three = slot.in_dimension(Dimension::Three).unwrap();
         let components = |slot: &InputSlot| {
@@ -1470,16 +1474,16 @@ mod tests {
         assert!(serde_json::from_str::<Vec<DeclaredInput>>(missing).is_err());
         let same_in_both =
             read(r#"[{"id": "size", "type": "Number", "default": {"2d": 1, "3d": 2}}]"#);
-        assert!(declared_input_slots(&same_in_both).is_err());
+        assert!(declared_input_slots(&same_in_both, Carrier::Data).is_err());
         let function = read(
             r#"[{"id": "field", "type": {"parameters": [{"id": "p", "type": "Position"}], "returns": "Vector"},
                 "default": {"2d": "coollab::Disk", "3d": "coollab::Sphere"}}]"#,
         );
-        assert!(declared_input_slots(&function).is_err());
+        assert!(declared_input_slots(&function, Carrier::Data).is_err());
         let one_editing = read(
             r#"[{"id": "pull", "type": "Vector", "editing": {"soft_range": {"min": 0, "max": 2}}}]"#,
         );
-        let slot = &declared_input_slots(&one_editing).unwrap()[0];
+        let slot = &declared_input_slots(&one_editing, Carrier::Data).unwrap()[0];
         assert_eq!(
             slot.fields(Dimension::Two).editing_spec,
             slot.fields(Dimension::Three).editing_spec
@@ -1488,7 +1492,7 @@ mod tests {
             r#"[{"id": "tint", "type": "Vector", "role": "modifier.input",
                 "default": {"2d": [0, 1], "3d": "coollab::Disk"}}]"#,
         );
-        assert!(declared_input_slots(&mixed).is_err());
+        assert!(declared_input_slots(&mixed, Carrier::Data).is_err());
     }
 
     /// `T` reads as a generic parameter, bound to an angle in degrees a value of it read in
@@ -1497,7 +1501,7 @@ mod tests {
     fn a_generic_input_is_read_once_bound() {
         let declared = &read(r#"[{"id": "a", "type": "T"}]"#)[0];
         assert!(declared.declared_type.generic().is_some());
-        assert!(declared_input_slots(std::slice::from_ref(declared)).is_err());
+        assert!(declared_input_slots(std::slice::from_ref(declared), Carrier::Data).is_err());
         let degrees = Encoding::Angle {
             unit: AngleUnit::Degrees,
         };
@@ -1566,7 +1570,7 @@ mod tests {
                 {"id": "a", "type": "Color", "space": {"input": "space"}, "alpha": "Premultiplied"}
             ]"#,
         );
-        let slots = declared_input_slots(&declared).unwrap();
+        let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         let options: Vec<String> = (declared[0].enum_options().unwrap().into_iter())
             .map(|option| option.as_string)
             .collect();
@@ -1584,19 +1588,14 @@ mod tests {
                 AlphaEncoding::Premultiplied
             ))
         );
-        let code = Carrier::Code;
-        let read_by_code = LeafInput {
-            carrier: code,
-            ..leaf
-        };
+        let read_by_code = declared_input_slots(&declared, Carrier::Code).unwrap();
         assert_eq!(
-            read_by_code.code_encoding(),
+            read_by_code[1].contract.leaf().unwrap().code_encoding,
             Some(CodeEncoding::ColorSpaceAtRuntime {
                 alpha: AlphaEncoding::Premultiplied
             })
         );
     }
-
     #[test]
     fn a_colour_in_a_space_chosen_at_runtime_is_never_straight() {
         let declared = read(
@@ -1605,9 +1604,9 @@ mod tests {
                 {"id": "a", "type": "Color", "space": {"input": "space"}, "alpha": "Straight"}
             ]"#,
         );
-        assert!(declared_input_slots(&declared).is_err());
+        assert!(declared_input_slots(&declared, Carrier::Data).is_err());
         let listing = read(r#"[{"id": "space", "type": "ColorSpace", "options": ["oklab"]}]"#);
-        assert!(declared_input_slots(&listing).is_err());
+        assert!(declared_input_slots(&listing, Carrier::Data).is_err());
     }
 
     fn read(json: &str) -> Vec<DeclaredInput> {

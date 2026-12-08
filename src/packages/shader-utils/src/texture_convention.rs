@@ -2,8 +2,7 @@
 //! (`rewrite_image_reads`), which the compiler implements whatever is wired in: declared by the
 //! format, carried by each read.
 
-use slots::{AcceptedEncodings, Encoding, InputSlotContract, LeafType, SlotId};
-use utils::Result;
+use slots::{Encoding, InputSlotContract, LeafType, SlotId};
 
 /// The convention a shader's code reads its textures by, as the host it was written for binds
 /// one. The read functions always answer the resolution in pixels and read the base level.
@@ -35,12 +34,7 @@ impl TextureConvention {
     /// An input `id` of code reading an image through its read functions by this convention: the
     /// function of a position wired into it composed where the code reads it, an image sampled
     /// there.
-    pub fn function_input(&self, id: SlotId) -> Result<InputSlotContract> {
-        InputSlotContract::new(
-            id,
-            LeafType::COLOR_IMAGE,
-            AcceptedEncodings::only(self.encoding),
-        )
-        .carried_as_code()
+    pub fn function_input(&self, id: SlotId) -> InputSlotContract {
+        InputSlotContract::read_by_code(id, LeafType::COLOR_IMAGE, self.encoding)
     }
 }

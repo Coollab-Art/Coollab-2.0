@@ -11,11 +11,10 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::{EnumValue, NumberValue};
 use slots::{
-    AcceptedEncodings, Affine, AlphaEncoding, ArchetypePart, CodeEncoding, ColorToNumber, Domain,
-    Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
-    OutputSlotContract, Parameter, Parameters, ResolvedConversion, ResolvedFit,
-    ResolvedValueConversion, Role, Rounding, SlotId, SlotType, TruthThreshold, ValueType,
-    ValueTypeStep, WireReading,
+    Affine, AlphaEncoding, ArchetypePart, CodeEncoding, ColorToNumber, Domain, Encoding, Fit, Form,
+    InputKind, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
+    Parameter, Parameters, ResolvedConversion, ResolvedFit, ResolvedValueConversion, Role,
+    Rounding, SlotId, SlotType, TruthThreshold, ValueType, ValueTypeStep, WireReading,
 };
 
 fn typed(value_type: ValueType, form: Form) -> ValueFunctionType {
@@ -546,13 +545,11 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
         .unwrap();
 
     let code_input = |id: &str, reads: &ValueFunctionType| {
-        InputSlotContract::new(
+        InputSlotContract::read_by_code(
             SlotId::new(id).unwrap(),
             reads.leaf_type(),
-            AcceptedEncodings::only(reads.encoding.fixed().unwrap()),
+            reads.encoding.fixed().unwrap(),
         )
-        .carried_as_code()
-        .unwrap()
     };
     let interface = Interface {
         inputs: vec![

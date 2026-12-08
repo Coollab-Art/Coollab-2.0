@@ -1,10 +1,9 @@
 use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
-    AcceptedEncodings, AlphaEncoding, Archetype, ArchetypePart, Bundle, ByDimension, CodeEncoding,
-    Dimension, Domain, FunctionSignature, Generic, Genericity, Held, LeafType, Member, MemberPath,
+    AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, CodeEncoding, Dimension,
+    Domain, Encoding, FunctionSignature, Generic, Genericity, Held, LeafType, Member, MemberPath,
     NamedTable, OptionId, ProducedEncoding, Role, SlotId, SlotType, StorageRequirement, Stored,
-    ValueType,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -90,9 +89,38 @@ pub struct LeafInput {
     /// An Enum's options, which are the slot's rather than its type's: they
     /// vary per slot, as a domain does. Empty for any other ValueType.
     pub options: Vec<OptionId>,
-    /// [`Carrier::Code`] for an input whose code calls what it reads (a Brick's): it takes a
-    /// function, and data as a constant function of it.
-    pub carrier: Carrier,
+    /// The encoding its code reads what it reads in, for an input whose code calls what it reads
+    /// (a Brick's, [`Carrier::Code`]): it takes a function, and data as a constant function of
+    /// it. `None` for data. Declared beside `encodings`, which accept that one encoding.
+    pub code_encoding: Option<CodeEncoding>,
+}
+
+impl LeafInput {
+    /// Of `slot_type` accepting `encodings`, best first, in any format, data of any value.
+    pub fn new(slot_type: LeafType, encodings: AcceptedEncodings) -> Self {
+        Self {
+            slot_type,
+            encodings,
+            storage: None,
+            same_encoding_as: None,
+            domain: None,
+            options: Vec::new(),
+            code_encoding: None,
+        }
+    }
+
+    /// What its values travel as.
+    pub fn carrier(&self) -> Carrier {
+        carrier_of(self.code_encoding)
+    }
+}
+
+/// [`Carrier::Code`] for a leaf of code, which has an encoding its code holds it in.
+fn carrier_of(code_encoding: Option<CodeEncoding>) -> Carrier {
+    match code_encoding {
+        Some(_) => Carrier::Code,
+        None => Carrier::Data,
+    }
 }
 
 /// The part of an output the compiled code depends on.
@@ -161,8 +189,9 @@ pub struct LeafOutput {
     pub domain: Option<Domain>,
     /// An Enum's options; empty for any other ValueType.
     pub options: Vec<OptionId>,
-    /// [`Carrier::Code`] for a function its reader composes into its own code (a Brick's).
-    pub carrier: Carrier,
+    /// The encoding its code computes it in, for a function its reader composes into its own code
+    /// (a Brick's, [`Carrier::Code`]). `None` for data.
+    pub code_encoding: Option<CodeEncoding>,
 }
 
 impl LeafOutput {
@@ -173,59 +202,27 @@ impl LeafOutput {
             encoding,
             domain: None,
             options: Vec::new(),
-            carrier: Carrier::Data,
+            code_encoding: None,
         }
     }
 
     /// A function of `slot_type` its reader composes into its own code (a Brick's), its code
     /// computing it in `encoding`.
     pub fn computed_by_code(slot_type: LeafType, encoding: impl Into<CodeEncoding>) -> Self {
-        let produced = match encoding.into() {
+        let encoding = encoding.into();
+        let produced = match encoding {
             CodeEncoding::Fixed(encoding) => ProducedEncoding::Fixed(Held::Value(encoding)),
-            // Its alpha is its type's: premultiplied where it has one.
             CodeEncoding::ColorSpaceAtRuntime { .. } => ProducedEncoding::AtRuntime,
         };
         Self {
-            carrier: Carrier::Code,
+            code_encoding: Some(encoding),
             ..Self::new(slot_type, produced)
         }
     }
 
-    /// The encoding its code computes in, for one computed by code
-    /// ([`Self::computed_by_code`]); `None` for data.
-    pub fn code_encoding(&self) -> Option<CodeEncoding> {
-        match (self.carrier, &self.encoding) {
-            (Carrier::Code, ProducedEncoding::Fixed(Held::Value(encoding))) => {
-                Some(CodeEncoding::Fixed(*encoding))
-            }
-            (Carrier::Code, ProducedEncoding::AtRuntime)
-                if *self.slot_type.value_type() == ValueType::Color =>
-            {
-                Some(CodeEncoding::ColorSpaceAtRuntime {
-                    alpha: if self.slot_type.wrappers().with_alpha {
-                        AlphaEncoding::Premultiplied
-                    } else {
-                        AlphaEncoding::Opaque
-                    },
-                })
-            }
-            (Carrier::Code | Carrier::Data, _) => None,
-        }
-    }
-}
-
-impl LeafInput {
-    /// The encoding its code reads values in, for one whose code calls what it reads
-    /// ([`InputSlotContract::carried_as_code`]); `None` for data.
-    pub fn code_encoding(&self) -> Option<CodeEncoding> {
-        match (self.carrier, &self.encodings) {
-            (Carrier::Code, AcceptedEncodings::List(encodings)) => match encodings.as_slice() {
-                [encoding] => Some(CodeEncoding::Fixed(*encoding)),
-                _ => None,
-            },
-            (Carrier::Code, AcceptedEncodings::Color(colors)) => colors.code_encoding(),
-            (Carrier::Code | Carrier::Data, _) => None,
-        }
+    /// What its values travel as.
+    pub fn carrier(&self) -> Carrier {
+        carrier_of(self.code_encoding)
     }
 }
 
@@ -292,16 +289,18 @@ impl InputSlotContract {
     /// An input of `slot_type` accepting `encodings`, best first, in any format, with no role,
     /// domain or condition.
     pub fn new(id: SlotId, slot_type: LeafType, encodings: AcceptedEncodings) -> Self {
+        Self::of_leaves(id, ByDimension::Same(LeafInput::new(slot_type, encodings)))
+    }
+
+    /// An input of `slot_type` read by code calling what it reads (a Brick's input): it takes a
+    /// function, and data as a constant function of it, its code reading it in `encoding`, the
+    /// one encoding it accepts.
+    pub fn read_by_code(id: SlotId, slot_type: LeafType, encoding: Encoding) -> Self {
         Self::of_leaves(
             id,
             ByDimension::Same(LeafInput {
-                slot_type,
-                encodings,
-                storage: None,
-                same_encoding_as: None,
-                domain: None,
-                options: Vec::new(),
-                carrier: Carrier::Data,
+                code_encoding: Some(encoding.into()),
+                ..LeafInput::new(slot_type, AcceptedEncodings::only(encoding))
             }),
         )
     }
@@ -309,22 +308,6 @@ impl InputSlotContract {
     /// An input of `leaves`: one, or one per dimension.
     pub fn of_leaves(id: SlotId, leaves: ByDimension<LeafInput>) -> Self {
         Self::with_content(id, InputContent::Leaf(Box::new(leaves)))
-    }
-
-    /// It read by code calling what it reads (a Brick's input): it takes a function, and data as
-    /// a constant function of it, read in the one encoding each leaf accepts
-    /// ([`LeafInput::code_encoding`]). An internal error on a leaf accepting several.
-    pub fn carried_as_code(mut self) -> Result<Self> {
-        for leaf in self.leaves_mut() {
-            leaf.carrier = Carrier::Code;
-            if leaf.code_encoding().is_none() {
-                return Err(utils::internal_error!(
-                    "an input read by code accepts {:?}, not the one encoding its code reads",
-                    leaf.encodings
-                ));
-            }
-        }
-        Ok(self)
     }
 
     /// A Bundle input of `members`.
@@ -439,7 +422,7 @@ impl InputSlotContract {
 
     /// What its values travel as, the same in each dimension; `None` for a Bundle.
     pub fn carrier(&self) -> Option<Carrier> {
-        self.leaves().next().map(|leaf| leaf.carrier)
+        self.leaves().next().map(|leaf| leaf.carrier())
     }
 
     /// Its one leaf: `None` for a Bundle, and for one following the dimension, whose leaf is a
@@ -700,7 +683,7 @@ impl OutputSlotContract {
     /// What its values travel as, the same in each dimension; `None` for a Bundle, or what inputs
     /// received.
     pub fn carrier(&self) -> Option<Carrier> {
-        self.leaves().next().map(|leaf| leaf.carrier)
+        self.leaves().next().map(|leaf| leaf.carrier())
     }
 
     /// Its one leaf: `None` for a Bundle, what inputs received, and one following the dimension,

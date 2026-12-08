@@ -317,7 +317,7 @@ impl Interface {
                         .is_some_and(|generic| generic.name == name)
                         && contract
                             .leaf()
-                            .is_some_and(|leaf| leaf.carrier == Carrier::Code)
+                            .is_some_and(|leaf| leaf.carrier() == Carrier::Code)
                 })
                 .collect();
             if slots.is_empty() {
@@ -452,6 +452,26 @@ fn binding_of(input: &InputSlotContract, generic: &Generic, wired: &SlotType) ->
     })
 }
 
+/// The encoding code holds a slot in at a placement binding `bound_types`, `declared` the one it
+/// declares (`LeafInput::code_encoding`, `LeafOutput::code_encoding`): the one its generic
+/// parameter `generic` is bound to (`BoundTypes::parameter_encoding`), for one naming one, else
+/// `declared`. `None` for data.
+fn bound_code_encoding(
+    declared: Option<CodeEncoding>,
+    generic: Option<&Generic>,
+    bound_types: &BoundTypes,
+) -> Result<Option<CodeEncoding>> {
+    let Some(declared) = declared else {
+        return Ok(None);
+    };
+    match generic {
+        Some(generic) => (bound_types.parameter_encoding(&generic.name))
+            .with_internal_context(|| format!("`{}` is bound to no encoding", generic.name))
+            .map(|encoding| Some(CodeEncoding::Fixed(encoding))),
+        None => Ok(Some(declared)),
+    }
+}
+
 /// `declared`, a slot naming a parameter of `bound`, once it is bound to `binding`: a leaf of its
 /// ValueType ([`GenericBound::bound_leaf`]), a named Table of that parameter.
 fn bound_to(declared: &SlotType, bound: GenericBound, binding: ValueType) -> Result<SlotType> {
@@ -482,22 +502,11 @@ impl InputSlotContract {
         }
     }
 
-    /// The encoding its code reads values in at a placement binding `bound_types`: the one its
-    /// generic parameter is bound to (`BoundTypes::parameter_encoding`), for one naming one, else
-    /// the one it declares (`LeafInput::code_encoding`). `None` for data.
+    /// The encoding its code reads values in at a placement binding `bound_types`
+    /// ([`bound_code_encoding`]). `None` for data.
     pub fn bound_code_encoding(&self, bound_types: &BoundTypes) -> Result<Option<CodeEncoding>> {
-        let Some(leaf) = self.leaf_in(bound_types.dimension()) else {
-            return Ok(None);
-        };
-        let Some(declared) = leaf.code_encoding() else {
-            return Ok(None);
-        };
-        match self.parameter() {
-            Some(generic) => (bound_types.parameter_encoding(&generic.name))
-                .with_internal_context(|| format!("`{}` is bound to no encoding", generic.name))
-                .map(|encoding| Some(CodeEncoding::Fixed(encoding))),
-            None => Ok(Some(declared)),
-        }
+        let declared = (self.leaf_in(bound_types.dimension())).and_then(|leaf| leaf.code_encoding);
+        bound_code_encoding(declared, self.parameter(), bound_types)
     }
 
     /// [`Self::bound_type`]; `None` for a generic one `bound_types` does not bind yet.
@@ -633,22 +642,11 @@ impl OutputSlotContract {
         }
     }
 
-    /// The encoding its code computes it in at a placement binding `bound_types`: the one its
-    /// generic parameter is bound to (`BoundTypes::parameter_encoding`), for one naming one, else
-    /// the one it declares (`LeafOutput::code_encoding`). `None` for data.
+    /// The encoding its code computes it in at a placement binding `bound_types`
+    /// ([`bound_code_encoding`]). `None` for data.
     pub fn bound_code_encoding(&self, bound_types: &BoundTypes) -> Result<Option<CodeEncoding>> {
-        let Some(leaf) = self.leaf_in(bound_types.dimension()) else {
-            return Ok(None);
-        };
-        let Some(declared) = leaf.code_encoding() else {
-            return Ok(None);
-        };
-        match &self.generic {
-            Some(generic) => (bound_types.parameter_encoding(&generic.name))
-                .with_internal_context(|| format!("`{}` is bound to no encoding", generic.name))
-                .map(|encoding| Some(CodeEncoding::Fixed(encoding))),
-            None => Ok(Some(declared)),
-        }
+        let declared = (self.leaf_in(bound_types.dimension())).and_then(|leaf| leaf.code_encoding);
+        bound_code_encoding(declared, self.generic.as_ref(), bound_types)
     }
 
     /// Its generic parameter and what `bound_types` binds it to; `None` for an output naming none.
@@ -719,14 +717,12 @@ mod tests {
     /// A Mix's interface: `a` and `b` of one Interpolable `T`, the result a `T`.
     fn mixes() -> Interface {
         let of_t = |name: &str| {
-            InputSlotContract::new(
+            InputSlotContract::read_by_code(
                 id(name),
                 LeafType::single(ValueType::Number),
-                AcceptedEncodings::only(Encoding::Number),
+                Encoding::Number,
             )
             .generic_over(generic(GenericBound::Interpolable))
-            .carried_as_code()
-            .unwrap()
         };
         let mixed = OutputSlotContract::computed_by_code(
             id("mixed"),
@@ -1264,7 +1260,7 @@ mod tests {
         )
         .unwrap();
         Interface {
-            inputs: crate::declared_input_slots(&declared).unwrap(),
+            inputs: crate::declared_input_slots(&declared, Carrier::Data).unwrap(),
             outputs: Vec::new(),
         }
     }

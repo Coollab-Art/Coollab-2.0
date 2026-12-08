@@ -227,7 +227,12 @@ fn a_colour_transition_brick_fits_an_image_transition_by_lifting() {
     let color = LeafType::single(ValueType::Color).with_alpha();
     let mut brick = transition_of(color.clone());
     for input in &mut brick.inputs {
-        *input = input.clone().carried_as_code().unwrap();
+        for leaf in input.leaves_mut() {
+            let AcceptedEncodings::List(encodings) = &leaf.encodings else {
+                panic!("a colour input of the transition lists its encodings");
+            };
+            leaf.code_encoding = Some(encodings[0].into());
+        }
     }
     brick.outputs = vec![
         OutputSlotContract::computed_by_code(id("image"), color, Encoding::SRGB_STRAIGHT_IN_RANGE)

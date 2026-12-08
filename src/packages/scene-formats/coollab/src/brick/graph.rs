@@ -9,10 +9,10 @@ use compiler::pin::InputPinGroup;
 use compiler::{CodeEnvironment, OutputsAs, SharedModuleResolver};
 use slots::prelude::EnumOption;
 use slots::{
-    BoundTypes, ByDimension, DeclaredEncoding, DeclaredFunction, DeclaredInput, DeclaredLeaf,
-    DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType, DefaultFunction,
-    ElementRole, InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot, OutputSlotContract,
-    Role, SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose,
+    BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
+    DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType,
+    DefaultFunction, ElementRole, InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot,
+    OutputSlotContract, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose,
     declared_input_slots,
 };
 use std::sync::Arc;
@@ -374,10 +374,9 @@ fn vector_field_declaration(output: &RuleOutput) -> Option<(DeclaredType, Declar
 /// (`declared_input_slots`): each read by its code's calls, a function input's and a
 /// role input's default function the one it declares, else its type's.
 pub(super) fn graph_inputs(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
-    let slots = declared_input_slots(declared).context("in the json5 block")?;
+    let slots = declared_input_slots(declared, Carrier::Code).context("in the json5 block")?;
     (slots.into_iter())
         .map(|mut slot| {
-            slot.contract = slot.contract.carried_as_code()?;
             if slot.default_function.is_none()
                 && let Some(leaf) = slot.contract.leaf_in(Dimension::Two)
             {

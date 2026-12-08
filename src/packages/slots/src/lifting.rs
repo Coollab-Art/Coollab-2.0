@@ -9,8 +9,8 @@
 
 use crate::{
     BoundTypes, Carrier, CodeEncoding, Dimension, Form, InputSlot, InputSlotContract, Interface,
-    LeafOutput, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters, Plug, PlugEnd,
-    PlugTo, Refusal, Role, Side, SlotId, SlotType, plug,
+    LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters, Plug, PlugEnd, PlugTo,
+    Refusal, Role, Side, SlotId, SlotType, plug,
 };
 use utils::{Result, user_error};
 
@@ -64,7 +64,7 @@ impl InputSlotContract {
     /// [`Application::Direct`] for an input of data, which no code calls.
     pub fn application_of(&self, wired: &SlotType, dimension: Dimension) -> Application {
         match (self.leaf_in(dimension), wired.as_leaf()) {
-            (Some(leaf), Some(wired)) if leaf.carrier == Carrier::Code => {
+            (Some(leaf), Some(wired)) if leaf.carrier() == Carrier::Code => {
                 application_of_types(&leaf.slot_type, self.input_kind(), wired)
             }
             _ => Application::Direct,
@@ -282,7 +282,7 @@ impl PassedAsFunction {
         // binds it to that of the function.
         let reads: Vec<&LeafType> = reader
             .leaves()
-            .filter(|leaf| leaf.carrier == Carrier::Code)
+            .filter(|leaf| leaf.carrier() == Carrier::Code)
             .map(|leaf| &leaf.slot_type)
             .filter(|reads| matches!(reads.form(), Form::Function { .. }))
             .collect();
@@ -332,7 +332,7 @@ impl Interface {
             ));
         };
         let (Some(encoding), Some(function)) = (
-            (output.contract.leaf_in(dimension)).and_then(LeafOutput::code_encoding),
+            (output.contract.leaf_in(dimension)).and_then(|leaf| leaf.code_encoding),
             function_type.as_leaf(),
         ) else {
             return Err(utils::internal_error!(
@@ -379,7 +379,7 @@ impl Interface {
             return None;
         };
         let output = output.contract.leaf_in(dimension)?;
-        if output.carrier != Carrier::Code || *output.slot_type.form() != Form::Value {
+        if output.carrier() != Carrier::Code || *output.slot_type.form() != Form::Value {
             return None;
         }
         let mut function_input = None;

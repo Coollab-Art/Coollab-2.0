@@ -80,7 +80,7 @@ fn is_role_input_with_default_function(slot: &InputSlot) -> bool {
 /// The form of what `slot`'s code reads; `None` for an input of data.
 fn form_read_by_code(slot: &InputSlot) -> Option<&Form> {
     let leaf = slot.contract.leaf()?;
-    (leaf.carrier == Carrier::Code).then(|| leaf.slot_type.form())
+    (leaf.carrier() == Carrier::Code).then(|| leaf.slot_type.form())
 }
 
 /// Where the functions role inputs place while nothing is wired into them are found, and their

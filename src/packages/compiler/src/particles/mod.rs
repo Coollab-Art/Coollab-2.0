@@ -67,7 +67,7 @@ use crate::wgsl_composer::{CodeEnvironment, SharedModuleResolver};
 use runtime::operations::prelude::DtyCount;
 use slots::prelude::{FrequencyValue, IntegerValue};
 use slots::{
-    DeclaredInput, DeclaredValueType, Encoding, Form, InputSlot, SimulationFunction,
+    Carrier, DeclaredInput, DeclaredValueType, Encoding, Form, InputSlot, SimulationFunction,
     SimulationRole, SlotId, SlotType, ValueRole, declared_input_slots,
 };
 use std::num::NonZeroU32;
@@ -103,7 +103,7 @@ impl ParticleRuleSource {
     /// Its inputs, in every dimension: a single value, or a function, which its code calls
     /// (`image(q)`).
     pub fn inputs(&self) -> Result<Vec<InputSlot>> {
-        let inputs = declared_input_slots(&self.declared_inputs)?;
+        let inputs = declared_input_slots(&self.declared_inputs, Carrier::Data)?;
         for input in &inputs {
             let slot_type = input.contract.slot_type();
             let is_read = match &slot_type {

@@ -138,7 +138,7 @@ impl<'a> PlugEnd<'a> {
             slot_type,
             domain: leaf.domain.as_ref(),
             options: &leaf.options,
-            carrier: leaf.carrier,
+            carrier: leaf.carrier(),
         }
     }
 }
@@ -183,7 +183,7 @@ impl<'a> PlugTo<'a> {
                 slot_type,
                 domain: leaf.domain.as_ref(),
                 options: &leaf.options,
-                carrier: leaf.carrier,
+                carrier: leaf.carrier(),
             },
             alpha_removal: leaf.encodings.alpha_removal(),
             radiance_to_color: leaf.encodings.radiance_to_color(),

@@ -148,7 +148,7 @@ fn input_slot(
     let mut slot = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
         isf::InputType::Image {} if read_as_function => {
-            InputSlot::new(GL_TEXTURE_CONVENTION.function_input(id)?)
+            InputSlot::new(GL_TEXTURE_CONVENTION.function_input(id))
         }
         // A `Color` only, in any of its encodings (ISF shaders were written
         // for display-referred values): `Radiance` wired in is shown as a
@@ -339,9 +339,9 @@ mod tests {
 void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
         let (interface, _) = interface_of_source(source);
         let input = interface.inputs[0].contract.leaf().unwrap();
-        assert_eq!(input.carrier, slots::Carrier::Code);
+        assert_eq!(input.carrier(), slots::Carrier::Code);
         let output = interface.outputs[0].contract.leaf().unwrap();
-        assert_eq!(output.carrier, slots::Carrier::Code);
+        assert_eq!(output.carrier(), slots::Carrier::Code);
     }
 
     /// A user function taking a sampler is specialized for the image passed to it, its reads
@@ -356,13 +356,13 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
             r"vec4 read(sampler2D image, vec2 uv) { return texture2D(image, uv); }
               void main() { gl_FragColor = read(inputImage, isf_FragNormCoord); }",
         );
-        assert_eq!(through_a_function.carrier, slots::Carrier::Code);
+        assert_eq!(through_a_function.carrier(), slots::Carrier::Code);
         let gathered = output_of_code(
             input,
             "{}",
             "void main() { gl_FragColor = textureGather(inputImage, isf_FragNormCoord); }",
         );
-        assert_eq!(gathered.carrier, slots::Carrier::Data);
+        assert_eq!(gathered.carrier(), slots::Carrier::Data);
         let source = format!(
             r#"/*{{ "INPUTS": [{input}] }}*/ void main() {{ gl_FragColor = IMG_THIS_PIXEL(inputImage); }}"#
         );
@@ -378,14 +378,14 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
     fn an_isf_returns_a_function_unless_its_last_pass_renders_into_a_buffer() {
         for passes in ["{}", r#"{ "TARGET": "a" }, {}"#] {
             let function = output("", passes);
-            assert_eq!(function.carrier, slots::Carrier::Code, "{passes}");
+            assert_eq!(function.carrier(), slots::Carrier::Code, "{passes}");
             assert!(matches!(
                 function.encoding,
                 ProducedEncoding::Fixed(Held::Value(_))
             ));
         }
         let buffer = output("", r#"{}, { "TARGET": "a" }"#);
-        assert_eq!(buffer.carrier, slots::Carrier::Data);
+        assert_eq!(buffer.carrier(), slots::Carrier::Data);
         assert!(matches!(
             buffer.encoding,
             ProducedEncoding::Fixed(Held::Stored(_))

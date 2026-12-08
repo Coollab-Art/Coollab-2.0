@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    AcceptedEncodings, ArchetypePart, Arriving, Encoding, InputSlot, OutputSlot,
-    OutputSlotContract, PlugInto, SlotPath, UnplugSourceInput, ValueType, refusal_error,
+    ArchetypePart, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract, PlugInto,
+    SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 
 fn id(text: &str) -> SlotId {
@@ -29,13 +29,7 @@ fn shape() -> LeafType {
 
 /// An input of a Brick, its code calling what is wired into it, playing `part` if any.
 fn code_input(name: &str, slot_type: LeafType, part: Option<ArchetypePart>) -> InputSlot {
-    let mut contract = InputSlotContract::new(
-        id(name),
-        slot_type,
-        AcceptedEncodings::only(Encoding::Number),
-    )
-    .carried_as_code()
-    .unwrap();
+    let mut contract = InputSlotContract::read_by_code(id(name), slot_type, Encoding::Number);
     if let Some(part) = part {
         contract = contract.with_role(Role::Archetype(part));
     }

@@ -394,7 +394,8 @@ pub fn input_pin_type(contract: &InputSlotContract, bound_types: &BoundTypes) ->
     // An Enum's holds its option, as data, which code reads by its number.
     let read = match contract.leaf_in(dimension) {
         Some(read)
-            if read.carrier == Carrier::Code && *read.slot_type.value_type() != ValueType::Enum =>
+            if read.carrier() == Carrier::Code
+                && *read.slot_type.value_type() != ValueType::Enum =>
         {
             read
         }

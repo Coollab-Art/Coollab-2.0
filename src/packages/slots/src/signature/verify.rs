@@ -291,7 +291,7 @@ impl Signature {
                 let encoding = held.encoding();
                 verify_encodings(value_type, std::slice::from_ref(&encoding))?;
                 verify_alpha(&output.slot_type, encoding.alpha())?;
-                let is_stored_data = output.carrier == Carrier::Data
+                let is_stored_data = output.carrier() == Carrier::Data
                     && !matches!(output.slot_type.form(), Form::Value)
                     && encoding.sits_in_a_format();
                 match held {

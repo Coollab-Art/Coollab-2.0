@@ -1,6 +1,6 @@
 use crate::{
-    AlphaEncoding, AlphaRemoval, CodeEncoding, ColorRange, ColorSpaceId, Encoding, Format, Held,
-    RadianceToColor, SlotId, StorageFormats, Stored, ValueType,
+    AlphaEncoding, AlphaRemoval, ColorRange, ColorSpaceId, Encoding, Format, Held, RadianceToColor,
+    SlotId, StorageFormats, Stored, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -142,25 +142,6 @@ impl ColorAccepts {
             radiance: None,
             alpha_removal: AlphaRemoval::default(),
             radiance_to_color: RadianceToColor::default(),
-        }
-    }
-
-    /// The encoding code reading it reads in: one in the space an input names
-    /// ([`Self::in_space_of`]); `None` for any other.
-    pub fn code_encoding(&self) -> Option<CodeEncoding> {
-        match (&self.color, &self.radiance) {
-            (
-                Some(ColorParts {
-                    spaces: Part::NamedBy(_),
-                    alphas: Part::List(alphas),
-                    ..
-                }),
-                None,
-            ) => match alphas.as_slice() {
-                [alpha] => Some(CodeEncoding::ColorSpaceAtRuntime { alpha: *alpha }),
-                _ => None,
-            },
-            _ => None,
         }
     }
 

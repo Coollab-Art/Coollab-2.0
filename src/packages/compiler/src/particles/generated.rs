@@ -433,7 +433,9 @@ mod tests {
     fn declared(json: &str) -> InputSlot {
         let declared: Vec<slots::DeclaredInput> =
             serde_json::from_str(&format!("[{json}]")).unwrap();
-        let input = slots::declared_input_slots(&declared).unwrap().remove(0);
+        let input = slots::declared_input_slots(&declared, slots::Carrier::Data)
+            .unwrap()
+            .remove(0);
         input.in_dimension(Dimension::Two).unwrap()
     }
 

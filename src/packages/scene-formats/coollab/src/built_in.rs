@@ -495,15 +495,12 @@ fn particle_sprites_interface() -> Result<Interface> {
         any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));
     let sprite = {
         let sprite_type = HirParticleSprites::SPRITE_TYPE;
-        let contract = InputSlotContract::new(
+        let contract = InputSlotContract::read_by_code(
             SlotId::new(SPRITE_INPUT)?,
             sprite_type.encoding.leaf_type(sprite_type.form),
-            AcceptedEncodings::only(
-                (sprite_type.encoding.fixed())
-                    .internal_context("a sprite read in a space known only at runtime")?,
-            ),
-        )
-        .carried_as_code()?;
+            (sprite_type.encoding.fixed())
+                .internal_context("a sprite read in a space known only at runtime")?,
+        );
         InputSlot {
             default_function: Some(soft_particle_shape()?),
             ..InputSlot::new(contract)

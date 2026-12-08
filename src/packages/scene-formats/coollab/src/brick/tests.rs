@@ -1160,7 +1160,7 @@ fn mix_colors_gives_its_mix_in_the_space_it_picks() {
         .find(|output| output.slot.contract.id.as_str() == "main")
         .unwrap();
     let leaf = output.slot.contract.leaf_in(Dimension::Two).unwrap();
-    assert_eq!(leaf.code_encoding(), Some(at_runtime));
+    assert_eq!(leaf.code_encoding, Some(at_runtime));
     let interface = brick.interface();
     let space = (interface.inputs.iter())
         .find(|input| input.contract.id.as_str() == "space")

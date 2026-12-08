@@ -90,7 +90,7 @@ fn fit_of(signature: &Signature, candidate: &Interface) -> Result<(usize, BoundT
             (wired.iter().zip(&signature.inputs)).find(|((wired, _), _)| wired == id)?;
         Some(Arriving {
             slot_type: slot_type.clone(),
-            encoding: parameter.leaf().and_then(|leaf| leaf.code_encoding()),
+            encoding: parameter.leaf().and_then(|leaf| leaf.code_encoding),
         })
     })?;
     let mut first = 0;

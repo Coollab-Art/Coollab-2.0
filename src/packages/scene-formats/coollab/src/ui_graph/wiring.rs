@@ -472,7 +472,7 @@ fn plugged_types(wire: &Wire, target: &Target) -> Option<PluggedTypes> {
     let declared_by_code = (target.contract).and_then(|contract| {
         let leaf = contract
             .leaf()
-            .filter(|leaf| leaf.carrier == Carrier::Code)?;
+            .filter(|leaf| leaf.carrier() == Carrier::Code)?;
         // A generic input declares its parameter's unbound ValueType, its pin the bound one (a
         // Mix's `T` a colour).
         let declared = match &contract.generic {
