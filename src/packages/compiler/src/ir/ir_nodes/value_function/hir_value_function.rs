@@ -30,7 +30,7 @@ use slots::{
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// What a ValueFunction's code costs ([`HirValueFunction::cost_profile`]).
@@ -48,6 +48,17 @@ impl CostProfile {
         (self.reads.iter())
             .find_map(|(input, reads)| (input == id).then_some(*reads))
             .unwrap_or(0.)
+    }
+}
+
+/// The last [`HirValueFunction::cost_profile`] composed, with the [`HirValueFunction::hash_code`]
+/// it was composed for: composed again once its code changes, whatever changed it.
+#[derive(Debug, Default)]
+struct CostProfileCache(Mutex<Option<(u64, Arc<CostProfile>)>>);
+
+impl Clone for CostProfileCache {
+    fn clone(&self) -> Self {
+        Self(Mutex::new(utils::lock(&self.0).clone()))
     }
 }
 
@@ -98,9 +109,7 @@ pub struct HirValueFunction {
     computed_space: Option<SlotId>,
     /// The code lowered by naga its WGSL calls, if any ([`Self::set_texture_reading_code`]).
     texture_reading_code: Option<TextureReadingCode>,
-    /// [`Self::cost_profile`], composed once, and composed again after anything that changes it
-    /// (`input_mut`, an input or a Table added, its texture-reading code set).
-    cost_profile: OnceLock<CostProfile>,
+    cost_profile: CostProfileCache,
 }
 
 /// Code written in another language - an ISF's GLSL - lowered by naga, which the WGSL of a
@@ -444,7 +453,7 @@ impl HirValueFunction {
             tables: Vec::new(),
             role_arguments: Vec::new(),
             texture_reading_code: None,
-            cost_profile: OnceLock::new(),
+            cost_profile: CostProfileCache::default(),
             computed_space: None,
         };
         for (id, reads, kind) in inputs {
@@ -456,7 +465,6 @@ impl HirValueFunction {
     /// Its code calls its input `id`, reading it as `reads`. Errs on an input of that id already.
     fn add_input(&mut self, id: SlotId, reads: ValueFunctionType, kind: InputKind) -> Result<()> {
         self.verify_no_input(&id)?;
-        self.cost_profile = OnceLock::new();
         self.inputs.push(ValueFunctionInput {
             pin: InputPin::new_typed(id.as_str(), reads.pin_type()),
             id,
@@ -492,7 +500,6 @@ impl HirValueFunction {
         function: &str,
         reads: Vec<(TextureRead, OutputPin<TypedAtConstruction>)>,
     ) -> Result<()> {
-        self.cost_profile = OnceLock::new();
         let mut texture_reading = Vec::with_capacity(reads.len());
         for (index, (read, wired)) in reads.into_iter().enumerate() {
             let function_input = SlotId::new(format!("texture_read_{index}"))?;
@@ -529,7 +536,6 @@ impl HirValueFunction {
     /// ([`RowLayout`]). Errs on an input of that id already.
     pub fn add_table(&mut self, id: SlotId, layout: RowLayout) -> Result<()> {
         self.verify_no_input(&id)?;
-        self.cost_profile = OnceLock::new();
         self.tables.push(ValueFunctionTable {
             // Packed into the encodings its code reads, whatever its columns hold.
             pin: InputPin::new_typed(id.as_str(), DataType::Slot(layout.table().slot_type()))
@@ -584,7 +590,6 @@ impl HirValueFunction {
     /// internal error where it computes no such colour, or has no input `space`.
     pub fn compute_in_space_of(&mut self, space: &SlotId) -> Result<()> {
         self.input(space.as_str())?;
-        self.cost_profile = OnceLock::new();
         if self.declared_type.encoding.fixed().is_some() {
             return Err(internal_error!(
                 "a ValueFunction computes a colour in the space `{space}` holds, but in {:?}",
@@ -696,10 +701,7 @@ impl HirValueFunction {
                 applied.id
             )));
         }
-        let mut passed = Self {
-            cost_profile: OnceLock::new(),
-            ..self.clone()
-        };
+        let mut passed = self.clone();
         let (roles, inputs): (Vec<_>, Vec<_>) =
             (passed.inputs.into_iter()).partition(|input| input.kind == InputKind::Role);
         passed.inputs = inputs;
@@ -776,12 +778,18 @@ impl HirValueFunction {
 
     /// What one evaluation of its own code costs, what is wired into its inputs aside, and how many
     /// times one evaluation calls each of its inputs, loops counted (`function_cost`).
-    pub(crate) fn cost_profile(&self) -> Result<&CostProfile> {
-        if let Some(profile) = self.cost_profile.get() {
-            return Ok(profile);
+    pub(crate) fn cost_profile(&self) -> Result<Arc<CostProfile>> {
+        let mut hashed = Ok(());
+        let code = utils::session_hash_with(|hasher| hashed = self.hash_code(hasher));
+        hashed?;
+        if let Some((composed_for, profile)) = &*utils::lock(&self.cost_profile.0)
+            && *composed_for == code
+        {
+            return Ok(profile.clone());
         }
-        let profile = self.composed_cost_profile()?;
-        Ok(self.cost_profile.get_or_init(|| profile))
+        let profile = Arc::new(self.composed_cost_profile()?);
+        *utils::lock(&self.cost_profile.0) = Some((code, profile.clone()));
+        Ok(profile)
     }
 
     fn composed_cost_profile(&self) -> Result<CostProfile> {
@@ -936,7 +944,6 @@ impl HirValueFunction {
     }
 
     fn input_mut(&mut self, id: &str) -> Result<&mut ValueFunctionInput> {
-        self.cost_profile = OnceLock::new();
         (self.inputs.iter_mut())
             .find(|input| input.id.as_str() == id)
             .with_internal_context(|| format!("the ValueFunction has no input `{id}`"))
