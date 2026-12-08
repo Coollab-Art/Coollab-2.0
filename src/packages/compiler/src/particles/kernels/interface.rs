@@ -94,14 +94,15 @@ pub(super) fn kernel_interface(
                                 }
                             }
                             LeafBindingKind::Rows { layout, space } => {
-                                // TODO(Color) bind the space to the pack, as `FunctionShader::plug_bindings` does.
-                                if space.is_some() {
-                                    return Err(unsupported_error!(
-                                        "a particle rule reading a Table's colour in a space chosen at runtime"
-                                    ));
-                                }
                                 rows.push(name.clone());
-                                InputBinding::Rows(layout.clone())
+                                InputBinding::Rows {
+                                    layout: layout.clone(),
+                                    space: space.map(|space| RuleArgumentOwner {
+                                        rule: rule.id.clone(),
+                                        slot: slot.clone(),
+                                        leaf: Some(space.name.clone()),
+                                    }),
+                                }
                             }
                             LeafBindingKind::ConversionFlags { .. } => {
                                 return Err(unsupported_error!(

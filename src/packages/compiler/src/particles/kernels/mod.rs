@@ -141,31 +141,50 @@ pub enum InputBinding {
         accepts: AcceptedEncodings,
         span: ImageSpanNames,
     },
-    /// A read-only storage array of a Table's rows packed as this lays them out
+    /// A read-only storage array of a Table's rows packed as `layout` lays them out
     /// (`function_shader::LeafKind::Rows`): fed a Table, which it packs.
-    Rows(RowLayout),
+    Rows {
+        layout: RowLayout,
+        /// The leaf holding the `ColorSpace` option its colour members are packed in, where known
+        /// only at runtime: another input of the kernel.
+        space: Option<RuleArgumentOwner>,
+    },
 }
 
 impl BoundInput {
     /// Declares what the field stores on the pass `pass` dispatching its kernel, when its WGSL
-    /// type alone does not say it, then connects its pin to `value` - a Table's rows packed in
-    /// `graph`, for rows; with how it spans the frame, for an image.
+    /// type alone does not say it, then connects its pin to what `argument` gives for it - a
+    /// Table's rows packed in `graph`, for rows, in the space `argument` gives for the one of
+    /// `inputs` holding it; with how it spans the frame, for an image.
     pub fn connect(
         &self,
         graph: &mut HirGraph,
         pass: &mut HirAllInOneComputePass,
-        value: OutputPin<TypedAtConstruction>,
+        argument: &impl Fn(&BoundInput) -> Result<OutputPin<TypedAtConstruction>>,
+        inputs: &[BoundInput],
     ) -> Result<()> {
+        let value = argument(self)?;
         match &self.binding {
             InputBinding::Uniform {
                 stored_as: Some((takes, encoding)),
             } => {
                 pass.declare_uniform_field_taking(&self.name, *takes, *encoding, None)?;
             }
-            InputBinding::Rows(layout) => {
+            InputBinding::Rows { layout, space } => {
                 pass.declare_packed_rows(&self.name)?;
                 let mut rows = HirPackTable::new(layout.clone());
                 rows.table.connect(value)?;
+                if let Some(space) = space {
+                    let holder = (inputs.iter())
+                        .find(|input| input.owner == *space)
+                        .with_internal_context(|| {
+                            format!(
+                                "no input of the kernel holds the space the rows `{}` are packed in",
+                                self.name
+                            )
+                        })?;
+                    rows.pack_in_space_of(argument(holder)?)?;
+                }
                 return pass.input_pin(&self.name)?.connect(graph.add_node(rows));
             }
             InputBinding::Image { span, .. } => {
@@ -187,7 +206,7 @@ impl Kernel {
         argument: impl Fn(&BoundInput) -> Result<OutputPin<TypedAtConstruction>>,
     ) -> Result<()> {
         for input in &self.bound_inputs {
-            input.connect(graph, pass, argument(input)?)?;
+            input.connect(graph, pass, &argument, &self.bound_inputs)?;
         }
         Ok(())
     }
@@ -198,7 +217,7 @@ impl Kernel {
         let reads = (self.bound_inputs.iter())
             .filter_map(|input| match &input.binding {
                 InputBinding::Image { accepts, .. } => Some((input.name.clone(), accepts.clone())),
-                InputBinding::Uniform { .. } | InputBinding::Rows(_) => None,
+                InputBinding::Uniform { .. } | InputBinding::Rows { .. } => None,
             })
             .collect();
         let mut pass = HirAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads), &[])
@@ -694,7 +713,7 @@ fn compose_kernel(
             let binding = |name: &str| Ok(composed.names().binding(name)?.to_owned());
             let (name, binding) = match input.binding {
                 InputBinding::Uniform { .. } => (field(&input.name)?, input.binding),
-                InputBinding::Rows(_) => (binding(&input.name)?, input.binding),
+                InputBinding::Rows { .. } => (binding(&input.name)?, input.binding),
                 InputBinding::Image { accepts, span } => (
                     binding(&input.name)?,
                     InputBinding::Image {

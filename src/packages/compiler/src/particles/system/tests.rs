@@ -7,7 +7,7 @@ use crate::pin::OutputPin;
 use crate::test_utils::compile_blocking;
 use runtime::{NodeId, UiNodePath};
 use slots::SimulationRole;
-use slots::prelude::NumberValue;
+use slots::prelude::{EnumValue, NumberValue};
 use slots::{ElementRole, Form, Member, SlotType};
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -188,6 +188,69 @@ fn a_rule_sampling_an_image_binds_it_in_its_kernel() {
             .iter()
             .any(binds_a_texture))
     );
+}
+
+/// A function reading a Table's colours in the space its input `space` names, known only at
+/// runtime - a Color Gradient's keys - wired into a rule's function input: its kernel packs the
+/// rows in the space the leaf holding it gives, as a fullscreen pass does.
+#[test]
+fn a_rule_reading_a_tables_colours_in_a_runtime_space_packs_them_in_it() {
+    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#;
+    let executable =
+        compiled_with_wired(COLOR_FROM_IMAGE, &[IMAGE_INPUT], "image", None, |graph| {
+            let space = SlotId::new("space").unwrap();
+            let mut gradient = HirValueFunction::new(
+                "fn main(position: vec2f) -> vec4f { return keys_value(keys_segment(position.x)); }",
+                "main",
+                ValueFunctionType {
+                    encoding: slots::CodeEncoding::ColorSpaceAtRuntime {
+                        alpha: slots::AlphaEncoding::Premultiplied,
+                    },
+                    form: Form::IMAGE,
+                },
+                vec![(
+                    space.clone(),
+                    ValueFunctionType {
+                        encoding: Encoding::of_shader_value(ValueType::Enum).unwrap().into(),
+                        form: Form::Value,
+                    },
+                    slots::InputKind::Ordinary,
+                )],
+                crate::CodeEnvironment::none(),
+            )
+            .unwrap();
+            let keys = RowLayout::of_named(
+                &slots::NamedTable::KeyframeTable(ValueType::Color),
+                &slots::DeclaredEncoding {
+                    space: Some(slots::DeclaredSpace::Input {
+                        input: space.clone(),
+                    }),
+                    alpha: Some(slots::AlphaEncoding::Premultiplied),
+                    ..slots::DeclaredEncoding::default()
+                },
+            )
+            .unwrap();
+            let keys_type = keys.table().slot_type();
+            gradient
+                .add_table(SlotId::new("keys").unwrap(), keys)
+                .unwrap();
+            gradient.read_in_space_of("keys", &space).unwrap();
+            gradient.compute_in_space_of(&space).unwrap();
+            let table = graph.add_parameter_dyn("keys", DataType::Slot(keys_type));
+            gradient.input_pin("keys").unwrap().connect(table).unwrap();
+            let oklab = graph.add_node(HirConstant::new(EnumValue::from_int(2, &[])));
+            gradient.input_pin("space").unwrap().connect(oklab).unwrap();
+            graph.add_node(gradient)
+        })
+        .unwrap();
+    let packs_in_a_runtime_space = |operation: &Operation| matches!(operation, Operation::PackRows(pack) if pack.space.is_some());
+    assert!((executable.functions()).any(|(_, function)| {
+        function
+            .code
+            .operations
+            .iter()
+            .any(packs_in_a_runtime_space)
+    }));
 }
 
 const RANDOM_SPRAY: TestRule = TestRule {
