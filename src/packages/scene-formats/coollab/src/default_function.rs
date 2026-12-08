@@ -70,11 +70,14 @@ pub fn stand_in_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> {
 /// whose function its code lifts, or reads by the domain rule (an Outline's shape). A value
 /// widget (a Sine's `x`) keeps its value.
 pub fn places_a_function(slot: &InputSlot) -> bool {
-    match form_read_by_code(slot) {
-        Some(Form::Value) => slot.widget == Widget::Function,
-        Some(Form::Function { .. }) => true,
-        Some(Form::List) | None => false,
-    }
+    is_value_picker(slot) || matches!(form_read_by_code(slot), Some(Form::Function { .. }))
+}
+
+/// Whether the input `slot` is a picker of a single value read by code: the function it places
+/// lifted into it, or read by the domain rule. Its widget decides it, which a function input's
+/// is always a picker.
+fn is_value_picker(slot: &InputSlot) -> bool {
+    form_read_by_code(slot) == Some(&Form::Value) && slot.widget == Widget::Function
 }
 
 /// Whether the input `slot`, nothing wired into it, has no function to read: a function read by
@@ -131,10 +134,7 @@ pub fn picker_defaults_arriving<D: DefaultFunctions>(
 ) -> Result<BTreeMap<SlotId, Arriving>> {
     let interface = defaults.interface_of(holder)?;
     let mut arriving = BTreeMap::new();
-    let lifts_or_reads_by_domain = |slot: &&InputSlot| {
-        form_read_by_code(slot) == Some(&Form::Value) && slot.widget == Widget::Function
-    };
-    for slot in (interface.inputs.iter()).filter(lifts_or_reads_by_domain) {
+    for slot in (interface.inputs.iter()).filter(|slot| is_value_picker(slot)) {
         let id = &slot.contract.id;
         let Some(default) = defaults.default_of(holder, slot) else {
             continue;

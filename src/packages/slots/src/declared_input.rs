@@ -586,29 +586,30 @@ impl DeclaredInput {
     /// input's picker; else a picker for an input playing a subject part
     /// ([`ArchetypePart::is_subject`]) whose type a function stands in for (`stand_in`, the
     /// format's table); else its type's value widget, a Sine's `x` and a transition's progress
-    /// included. A user error on a function input writing a value widget.
+    /// included. With the stand-in it asked `stand_in` for, where it did: the function a subject's
+    /// picker places. A user error on a function input writing a value widget.
     pub fn widget(
         &self,
         stand_in: &dyn Fn(&LeafType) -> Result<Option<LibraryEntryId>>,
-    ) -> Result<Widget> {
+    ) -> Result<(Widget, Option<LibraryEntryId>)> {
         let is_function = matches!(self.declared_type, DeclaredType::Function(_));
         match (self.widget, is_function) {
             (Some(Widget::Value), true) => Err(user_error!(
                 "it writes `widget: \"value\"`, but a function input has no value to edit"
             )
             .fix("remove `widget`, or make its type a single value")),
-            (Some(widget), _) => Ok(widget),
-            (None, true) => Ok(Widget::Function),
+            (Some(widget), _) => Ok((widget, None)),
+            (None, true) => Ok((Widget::Function, None)),
             (None, false) => {
                 let is_subject = (self.role.and_then(DeclaredInputRole::part))
                     .is_some_and(|input_part| input_part.part().is_subject());
-                Ok(
-                    if is_subject && stand_in(&self.slot_type(Dimension::Two)?)?.is_some() {
-                        Widget::Function
-                    } else {
-                        Widget::Value
-                    },
-                )
+                if !is_subject {
+                    return Ok((Widget::Value, None));
+                }
+                Ok(match stand_in(&self.slot_type(Dimension::Two)?)? {
+                    Some(entry) => (Widget::Function, Some(entry)),
+                    None => (Widget::Value, None),
+                })
             }
         }
     }
@@ -666,7 +667,7 @@ impl DeclaredInput {
         read_by: Carrier,
         stand_in: &dyn Fn(&LeafType) -> Result<Option<LibraryEntryId>>,
     ) -> Result<InputSlot> {
-        let widget = self.widget(stand_in)?;
+        let (widget, subject_stand_in) = self.widget(stand_in)?;
         if self.writes_a_field_per_dimension() && !self.declared_type.follows_dimension() {
             return Err(user_error!(
                 "it writes a field per dimension, `2d` and `3d`, but its type is the same in both"
@@ -710,7 +711,10 @@ impl DeclaredInput {
             && slot.default_function.is_none()
             && let Some(leaf) = slot.contract.leaf_in(Dimension::Two)
         {
-            let entry = stand_in(&leaf.slot_type)?;
+            let entry = match subject_stand_in {
+                Some(entry) => Some(entry),
+                None => stand_in(&leaf.slot_type)?,
+            };
             if entry.is_none() && *leaf.slot_type.form() == Form::Value {
                 return Err(user_error!(
                     "it is a picker, but no function stands in for a {}",
@@ -1463,7 +1467,7 @@ mod tests {
             ]"#,
         );
         let widgets: Vec<Widget> = (declared.iter())
-            .map(|input| input.widget(&colour_stand_in).unwrap())
+            .map(|input| input.widget(&colour_stand_in).unwrap().0)
             .collect();
         assert_eq!(
             widgets,
