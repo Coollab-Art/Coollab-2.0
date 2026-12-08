@@ -290,7 +290,7 @@ impl ModuleResolver for StaticModules {
         let path_text = path.to_string();
         let files = (self.0.iter())
             .filter(|(module, _, _)| *module == path_text)
-            .map(|(_, written_for, wgsl)| (written_for.clone(), *wgsl));
+            .map(|(_, written_for, wgsl)| (*written_for, *wgsl));
         Ok(
             module_file_read_by(path, files, bindings)?.map(|wgsl| ResolvedModule {
                 wgsl: Arc::from(wgsl),

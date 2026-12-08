@@ -63,7 +63,7 @@ impl ModuleResolver for LibraryModules {
         bindings: &GenericBindings,
     ) -> Result<Option<ResolvedModule<'_>>> {
         let files = (self.texts.get(path).into_iter().flatten())
-            .map(|(written_for, text)| (written_for.clone(), text));
+            .map(|(written_for, text)| (*written_for, text));
         let text = module_file_read_by(path, files, bindings)?;
         Ok(text.map(|text| ResolvedModule {
             wgsl: text.clone(),

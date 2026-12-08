@@ -713,7 +713,7 @@ fn a_module_s_file_is_the_one_of_its_importer_s_dimension() {
     let read_by = |dimension| {
         module_file_read_by(
             &path,
-            per_dimension.clone(),
+            per_dimension,
             &GenericBindings::of_dimension(dimension),
         )
     };
