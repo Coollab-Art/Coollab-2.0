@@ -2,7 +2,8 @@
 //! how many times one evaluation of a function calls another. Each loop counts its body by its
 //! trip count where a constant bound gives it, else by [`UNKNOWN_LOOP_TRIPS`]. The weights are
 //! calibrated by the tests bench's group `_extras_bake_cost` (`guidelines/profiling.md`), each
-//! measurement recorded on the weight it gives.
+//! measurement recorded on the weight it gives; why only heavy frames are fit:
+//! `336-Bakes Worth Their Cost.md`.
 
 use naga::{
     BinaryOperator, Block, Expression, Function, Handle, Literal, LocalVariable, MathFunction,

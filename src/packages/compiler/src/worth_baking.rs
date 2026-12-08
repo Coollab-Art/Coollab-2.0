@@ -1,6 +1,7 @@
 //! Whether a function read where composition happens is read through a bake ([`worth_baking`]):
 //! the one rule every composition site asks, which reads the function through a `HirStored` that
-//! `insert_bakes` then places like any bake.
+//! `insert_bakes` then places like any bake. Why a static cost, and why Auto never trades detail:
+//! `336-Bakes Worth Their Cost.md`.
 
 use crate::gpu_helpers::ImageFilter;
 use runtime::NodeId;

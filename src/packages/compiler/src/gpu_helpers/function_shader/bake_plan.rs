@@ -1,7 +1,7 @@
 //! Which functions a composition reads baked ([`BakePlan`]), decided before it calls any: each
 //! function's reads per point of the reader totalled over every path to it, then each decided by
 //! `worth_baking` from the inside out - a function read baked costing its reader a read of its
-//! bake.
+//! bake - rather than at the first path walked (`336-Bakes Worth Their Cost.md`).
 
 use super::{
     BakeReader, Called, ImageFilter, ReaderPoints, Wired, sampled_image_wired_into, wired_at,
