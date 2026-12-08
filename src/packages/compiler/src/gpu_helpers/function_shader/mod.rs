@@ -40,7 +40,7 @@ use crate::wgsl_composer::{
     BindingNames, CodeEnvironment, ComposedShader, PartFunction, WgslComposer, WrittenNames,
 };
 use crate::worth_baking::{BakeQuestion, baked_read_cost, worth_baking};
-use crate::{BakeDecision, BakeSetting};
+use crate::{BakeDecision, BakeLoss, BakeSetting};
 use glam::DVec2;
 use runtime::NodeId;
 use runtime::gpu::texel_conversion::{
@@ -1184,8 +1184,26 @@ struct InputDecision {
 struct BakeCandidate {
     /// The size its bake would take, where it loses no detail.
     resolution: Option<OutputPin<DtyImageSize>>,
+    /// How its bake would change the image beyond its resolution, where it would.
+    loss: Option<BakeLoss>,
     setting: BakeSetting,
     reach: BakeReach,
+}
+
+/// How a bake of a function read as `read`, at `resolution` - `None` where none loses no detail -
+/// would change the image beyond its resolution: a row covers the arguments from 0 to 1, and
+/// nothing yet says the arguments a function of a number is read at lie there.
+fn bake_loss(
+    read: &ValueFunctionType,
+    resolution: Option<&OutputPin<DtyImageSize>>,
+) -> Result<Option<BakeLoss>> {
+    Ok(if GridShape::of_function(&read.form)? == GridShape::Texture1D {
+        Some(BakeLoss::Range)
+    } else if resolution.is_none() {
+        Some(BakeLoss::Detail)
+    } else {
+        None
+    })
 }
 
 /// How far from its reader's points code reads an input: what its bake covers.
@@ -1570,7 +1588,7 @@ impl Calls<'_> {
             reads,
             cost,
             baked_read_cost: baked_read_cost(self.filter),
-            magnifies: resolution.is_none(),
+            loss: bake_loss(read, resolution.as_ref())?,
             needs_fragment_stage: false,
             setting,
         });
@@ -1630,6 +1648,7 @@ impl Calls<'_> {
             let input_cost = self.appraise(&input.pin, evaluations * reads)?;
             let Some(BakeCandidate {
                 resolution,
+                loss,
                 setting,
                 reach,
             }) = self.bake_candidate(function, input)?
@@ -1641,7 +1660,7 @@ impl Calls<'_> {
                 reads: evaluations * reads,
                 cost: input_cost,
                 baked_read_cost: baked_read_cost(self.filter),
-                magnifies: resolution.is_none(),
+                loss,
                 needs_fragment_stage: false,
                 setting,
             });
@@ -1670,6 +1689,7 @@ impl Calls<'_> {
     /// reader's points are that grid; else its reader's grid, over the frame grown by as far as
     /// the input's `bounds` say it is read from its point. `None` where a bake could magnify, or
     /// cover less than is read: read anywhere, or as far as a function wired into an input says.
+    /// A row is never known to cover the arguments it is read at.
     fn bake_candidate(
         &mut self,
         function: &HirValueFunction,
@@ -1685,9 +1705,6 @@ impl Calls<'_> {
             .is_some_and(|code| (code.reads().iter()).any(|read| read.function_input == input.id));
         let row = GridShape::of_function(&input.reads.form)? == GridShape::Texture1D;
         let (resolution, reach) = if row {
-            // TODO(Compiler) a row spans the arguments from 0 to 1, its edge texels past them: a
-            // function of one float read outside them (a curve of a time in seconds) reads its
-            // edge once baked. The range of the arguments it is read at would tell.
             (self.reader.resolution, BakeReach::AtItsPoints)
         } else if reads_as_a_texture {
             let size = texture_read_size(self.graph, &input.pin)?;
@@ -1703,6 +1720,7 @@ impl Calls<'_> {
             }
         };
         Ok(Some(BakeCandidate {
+            loss: bake_loss(&input.reads, resolution.as_ref())?,
             resolution,
             setting,
             reach,

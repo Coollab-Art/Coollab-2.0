@@ -134,4 +134,6 @@ pub use wgsl_composer::{
     SharedModuleResolver, WgslComposer, WrittenNames, family_aliases_wgsl, imported_modules,
     module_file_dimension, module_file_read_by,
 };
-pub use worth_baking::{BakeDecision, BakeDecisions, BakeReason, BakeSetting, RecordedBake};
+pub use worth_baking::{
+    BakeDecision, BakeDecisions, BakeLoss, BakeReason, BakeSetting, RecordedBake,
+};

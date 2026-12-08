@@ -42,9 +42,9 @@ pub(crate) struct BakeQuestion {
     pub(crate) cost: f64,
     /// What one read of its bake costs instead ([`baked_read_cost`]).
     pub(crate) baked_read_cost: f64,
-    /// Whether its reader reads it finer than the bake's texels, or nobody knows how fine: a bake
-    /// would lose detail there.
-    pub(crate) magnifies: bool,
+    /// How a bake would change the image beyond its resolution, where it would: `Auto` never bakes
+    /// it for cost there.
+    pub(crate) loss: Option<BakeLoss>,
     /// Whether it needs the fragment stage its reader does not have: only a bake can read it.
     pub(crate) needs_fragment_stage: bool,
     pub(crate) setting: BakeSetting,
@@ -58,7 +58,7 @@ impl BakeQuestion {
             reads: 1.,
             cost: 0.,
             baked_read_cost: 0.,
-            magnifies: true,
+            loss: None,
             needs_fragment_stage: false,
             setting: BakeSetting::Auto,
         }
@@ -80,10 +80,25 @@ pub enum BakeReason {
     Cheaper { reads: f64, cost: f64 },
     /// Composed: reading a bake would cost more than running it at each read.
     Dearer { reads: f64, cost: f64 },
-    /// Composed: cheaper baked, but its reader reads finer than the bake's texels.
-    WouldMagnify { reads: f64, cost: f64 },
+    /// Composed: cheaper baked, but the bake would change the image beyond its resolution.
+    WouldLose {
+        reads: f64,
+        cost: f64,
+        loss: BakeLoss,
+    },
     /// As the UiNode's switch says, `Always` or `Never`.
     Set(BakeSetting),
+}
+
+/// How reading a function baked would change the image beyond its resolution.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BakeLoss {
+    /// Its reader reads it finer than the bake's texels, or nobody knows how fine: blurry where
+    /// the function stays sharp.
+    Detail,
+    /// A function of a number, whose row covers its arguments from 0 to 1, read at arguments
+    /// nobody knows lie there (a curve of a time in seconds): clamped to the row's edge.
+    Range,
 }
 
 /// A decision [`worth_baking`] made where a composition read a function, as compiling records it
@@ -147,10 +162,16 @@ impl fmt::Display for BakeDecision {
                     "read {reads}x per point, cost {cost:.0}: {outcome}"
                 )
             }
-            BakeReason::WouldMagnify { reads, cost } => write!(
-                formatter,
-                "read {reads}x per point, cost {cost:.0}, read finer than a bake's pixels: {outcome}"
-            ),
+            BakeReason::WouldLose { reads, cost, loss } => {
+                let loss = match loss {
+                    BakeLoss::Detail => "read finer than a bake's pixels",
+                    BakeLoss::Range => "read outside the arguments a bake's row covers",
+                };
+                write!(
+                    formatter,
+                    "read {reads}x per point, cost {cost:.0}, {loss}: {outcome}"
+                )
+            }
             BakeReason::Set(setting) => write!(formatter, "set to {setting:?}: {outcome}"),
         }
     }
@@ -159,8 +180,9 @@ impl fmt::Display for BakeDecision {
 /// Whether reading the function `question` describes through a bake is worth it: required where
 /// it needs the fragment stage; else as the setting says, `Auto` baking where a bake at the
 /// reader's resolution - evaluated once per point - plus reading it costs less than evaluating it
-/// at every read, and never where its reader reads finer than the bake's texels: Auto only trades
-/// speed, never the image. Deterministic, so the same graph renders the same.
+/// at every read, and never where the bake would change the image beyond its resolution
+/// ([`BakeLoss`]): Auto only trades speed, never the image. Deterministic, so the same graph
+/// renders the same.
 pub(crate) fn worth_baking(question: &BakeQuestion) -> BakeDecision {
     let decided = |baked, reason| BakeDecision { baked, reason };
     if question.needs_fragment_stage {
@@ -180,9 +202,9 @@ pub(crate) fn worth_baking(question: &BakeQuestion) -> BakeDecision {
     // Per point of the reader: the bake evaluates the function once per texel, as many texels as
     // the reader has points.
     let cheaper = cost + reads * baked_read_cost < reads * cost;
-    match (cheaper, question.magnifies) {
-        (true, false) => decided(true, BakeReason::Cheaper { reads, cost }),
-        (true, true) => decided(false, BakeReason::WouldMagnify { reads, cost }),
+    match (cheaper, question.loss) {
+        (true, None) => decided(true, BakeReason::Cheaper { reads, cost }),
+        (true, Some(loss)) => decided(false, BakeReason::WouldLose { reads, cost, loss }),
         (false, _) => decided(false, BakeReason::Dearer { reads, cost }),
     }
 }
@@ -196,7 +218,7 @@ mod tests {
             reads,
             cost,
             baked_read_cost: baked_read_cost(ImageFilter::ByHand),
-            magnifies: false,
+            loss: None,
             needs_fragment_stage: false,
             setting: BakeSetting::Auto,
         }
@@ -222,11 +244,26 @@ mod tests {
     #[test]
     fn a_heavy_function_read_by_a_magnifying_reader_is_composed() {
         let decision = worth_baking(&BakeQuestion {
-            magnifies: true,
+            loss: Some(BakeLoss::Detail),
             ..question(9., 1000.)
         });
         assert!(!decision.baked);
-        assert!(matches!(decision.reason, BakeReason::WouldMagnify { .. }));
+        assert!(matches!(decision.reason, BakeReason::WouldLose { .. }));
+    }
+
+    /// A curve of a time in seconds, its row covering 0..1, would be clamped baked.
+    #[test]
+    fn a_heavy_function_of_a_number_read_outside_its_row_is_baked_only_when_set_to() {
+        let question = BakeQuestion {
+            loss: Some(BakeLoss::Range),
+            ..question(9., 1000.)
+        };
+        assert!(!worth_baking(&question).baked);
+        let always = BakeQuestion {
+            setting: BakeSetting::Always,
+            ..question
+        };
+        assert!(worth_baking(&always).baked);
     }
 
     #[test]

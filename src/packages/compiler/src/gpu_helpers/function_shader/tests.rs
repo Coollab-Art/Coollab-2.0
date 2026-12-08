@@ -700,19 +700,31 @@ fn a_function_of_a_number_stored_in_a_row_is_read_back() {
     assert_eq!(passes, 2);
 }
 
-/// A heavy curve read at many points per pixel is baked into a row; read once, composed.
+/// A heavy curve read at many points per pixel is never baked by `Auto`: its row covers the
+/// arguments from 0 to 1, and nothing says it is read there (a curve of a time in seconds would
+/// be clamped). Set to `Always`, it is baked into a row; read once, composed.
 #[test]
-fn a_heavy_curve_read_many_times_is_baked() {
+fn a_heavy_curve_read_many_times_is_baked_only_when_set_to() {
     const READ_NINE_TIMES: &str = "fn main(position: vec2f) -> vec4f { var sum = vec4f(0.0); for (var i = 0; i < 9; i++) { sum += curve(position.x + f32(i) * 0.01); } return sum / 9.0; }";
     const READ_ONCE: &str = "fn main(position: vec2f) -> vec4f { return curve(position.x); }";
-    let passes_reading = |wgsl: &str| {
+    let passes_reading = |wgsl: &str, bake: BakeSetting| {
         render_passes(|graph| {
-            let heavy = curve(graph, HEAVY_CURVE);
+            let mut heavy = HirValueFunction::new(
+                HEAVY_CURVE,
+                "main",
+                function_of_one(ValueType::Number, COLOR),
+                vec![],
+                CodeEnvironment::none(),
+            )
+            .unwrap();
+            heavy.bake = bake;
+            let heavy = graph.add_node(heavy).into_output_pin();
             curve_reader(graph, wgsl, heavy)
         })
     };
-    assert_eq!(passes_reading(READ_NINE_TIMES), 2);
-    assert_eq!(passes_reading(READ_ONCE), 1);
+    assert_eq!(passes_reading(READ_NINE_TIMES, BakeSetting::Auto), 1);
+    assert_eq!(passes_reading(READ_NINE_TIMES, BakeSetting::Always), 2);
+    assert_eq!(passes_reading(READ_ONCE, BakeSetting::Auto), 1);
 }
 
 /// A heavy function read at nine taps up to `radius` away, as its reader's `bounds` say, is baked
