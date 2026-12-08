@@ -5,7 +5,7 @@ use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, PinType, StaticPinKind,
     TypedAtConstruction,
 };
-use crate::{BakeSetting, Callee};
+use crate::{BakeSetting, Callee, role_input};
 use runtime::UiNodePath;
 use runtime::operations::prelude::{
     DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, StaticValueType,
@@ -318,6 +318,19 @@ impl HirCall {
 
     pub fn arguments(&self) -> &[InputPin<TypedAtConstruction>] {
         &self.arguments
+    }
+
+    /// Passes `role`, which `producer` gives, after its other arguments: a role its callee
+    /// compiled to read, which its interface does not list.
+    pub(crate) fn pass_role(
+        &mut self,
+        role: &InheritedRole,
+        producer: OutputPin<TypedAtConstruction>,
+    ) -> Result<()> {
+        let mut pin = role_input(role);
+        pin.connect(producer)?;
+        self.arguments.push(pin);
+        Ok(())
     }
 
     /// The role each of its outputs plays, in order.

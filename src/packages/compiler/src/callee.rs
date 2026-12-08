@@ -9,10 +9,10 @@
 //! ([`WeakCallees`]) compiles each once for as long as it is in use.
 
 use crate::BakeDecisions;
-use crate::debug_options::CompileDebugOptions;
 use crate::compile::{
     BodySignature, compile_body, compile_expanded, compile_unit, verify_signature,
 };
+use crate::debug_options::CompileDebugOptions;
 use crate::hir_graph::ErasedHirNode;
 use crate::ir::{IrGraph, ReturnedFunction};
 use derivative::Derivative;
@@ -219,6 +219,9 @@ impl Callee {
         node: Box<dyn ErasedHirNode>,
         signature: BodySignature,
     ) -> Self {
+        // TODO(Compiler) the roles its pins play before it compiles: a role its compile adds (the
+        // render size of a bake `insert_bakes` places) reaches no pin of its container, which a
+        // call passes its callee since its compile (`pass_roles_callees_read`).
         let roles = node
             .input_pins()
             .iter()

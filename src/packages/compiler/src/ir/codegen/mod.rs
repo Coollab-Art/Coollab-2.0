@@ -39,8 +39,7 @@ use utils::{Error, OptionExt, Result, internal_error};
 /// graph is lowered once they all have, linking each, and keeping each alive as long as the
 /// executable lives.
 #[tracing::instrument(skip_all)]
-pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Executable, Vec<Error>)> {
-    let root = &root;
+pub async fn codegen(mut root: IrGraph, task: &TaskContext) -> Result<(Executable, Vec<Error>)> {
     let mut callees: Vec<Callee> = Vec::new();
     for callee in root.callees() {
         // The IrNodes reaching one state share its seed.
@@ -55,12 +54,36 @@ pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Executable, V
     for compile in started {
         compile.await?;
     }
+    pass_roles_callees_read(&mut root)?;
     let mut builder = ExecutableBuilder::new();
     for callee in callees {
         builder.keep_alive(callee.keep_alive_handle());
     }
-    let (entry, warnings) = codegen_function(root, &mut builder)?;
+    let (entry, warnings) = codegen_function(&root, &mut builder)?;
     Ok((builder.finish(entry)?, warnings))
+}
+
+/// Passes each call of `graph` the roles its callee compiled to read beyond its arguments, from
+/// `graph`'s own parameters of those roles, declared where it has none - which its own caller then
+/// passes it the same way: what a unit reads is known only once it compiled, a bake decided while
+/// composing in it reading the render size.
+fn pass_roles_callees_read(graph: &mut IrGraph) -> Result<()> {
+    for index in 0..graph.nodes.len() {
+        let Some(IrNode::Call(call)) = graph.nodes.get(index) else {
+            continue;
+        };
+        let roles = call
+            .roles_read_unpassed()
+            .map_err(|error| call.at_node(error))?;
+        for role in roles {
+            let producer = graph.role_parameter(role.clone());
+            let Some(IrNode::Call(call)) = graph.nodes.get_mut(index) else {
+                return Err(internal_error!("the IrNode {index} is no longer a call"));
+            };
+            call.pass_role(&role, producer)?;
+        }
+    }
+    Ok(())
 }
 
 /// The function of one unit of an executable being built, not added yet, and

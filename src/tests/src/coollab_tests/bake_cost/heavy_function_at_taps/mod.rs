@@ -1,18 +1,14 @@
 //! The scenario calibrating the weights of `worth_baking`'s cost model (`compiler`'s
 //! `shader_interface/cost.rs` and `worth_baking.rs`): a function of growing cost - a loop of
 //! transcendentals, `iterations` long - read by a Brick averaging it at growing taps on a square
-//! grid, read procedurally (its UiNode's bake switch at Never). Its sources only differ by what the
-//! bench times them at (`cargo bench -p tests -- --group bake_cost`): the warm first frame's GPU
-//! time, every op computing again. A source's time over its taps and iterations gives what an
-//! instruction and a transcendental cost.
+//! grid, read procedurally (its UiNode's bake switch at Never) or baked (at Always). Its sources
+//! only differ by what the bench times them at (`cargo bench -p tests -- --group bake_cost`): the
+//! warm first frame's GPU time, every op computing again. A procedural source's time over its taps
+//! and iterations gives what an instruction and a transcendental cost; a baked one's, less the
+//! function's single evaluation per texel, what a baked read costs.
 //!
 //! What it checks is only that each source renders: what it is for is its time, which no
 //! reference would say anything about.
-// TODO(Compiler) a baked source of each (the bake switch at Always), whose time less the same
-// function's single read gives what a baked read costs: today the call of a Brick a function
-// crosses into does not pass the render size its specialization reads once its composition bakes
-// that function ("the call 'averaged' reads its parameter 0 as [an ImageSize], but its argument
-// there is None").
 
 use crate::Result;
 use crate::coollab_tests::{Project, image_output_node, ui_node, wire};
@@ -47,6 +43,24 @@ pub fn test_heavy_at_9_procedural() -> Result<Project> {
 }
 pub fn test_heavy_at_25_procedural() -> Result<Project> {
     project(HEAVY_ITERATIONS, 5, BakeSetting::Never)
+}
+pub fn test_cheap_at_1_baked() -> Result<Project> {
+    project(CHEAP, 1, BakeSetting::Always)
+}
+pub fn test_cheap_at_9_baked() -> Result<Project> {
+    project(CHEAP, 3, BakeSetting::Always)
+}
+pub fn test_cheap_at_25_baked() -> Result<Project> {
+    project(CHEAP, 5, BakeSetting::Always)
+}
+pub fn test_heavy_at_1_baked() -> Result<Project> {
+    project(HEAVY_ITERATIONS, 1, BakeSetting::Always)
+}
+pub fn test_heavy_at_9_baked() -> Result<Project> {
+    project(HEAVY_ITERATIONS, 3, BakeSetting::Always)
+}
+pub fn test_heavy_at_25_baked() -> Result<Project> {
+    project(HEAVY_ITERATIONS, 5, BakeSetting::Always)
 }
 
 pub fn check(run: &mut CheckRun) -> Result<()> {

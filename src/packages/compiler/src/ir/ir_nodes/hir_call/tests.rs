@@ -292,3 +292,63 @@ fn a_call_s_bake_switch_reaches_the_function_it_returns() {
     );
     assert_eq!(render_passes(BakeSetting::Always, READ_ONCE), composed + 1);
 }
+
+/// A function its UiNode's switch says to bake, wired into a scene reading it: the scene's
+/// specialization bakes it at the render size, which its interface does not list, so its call
+/// passes it all the same.
+#[test]
+fn a_callee_baking_a_function_wired_into_it_is_passed_the_render_size() {
+    const READ_ONCE: &str = "fn main(position: vec2f) -> vec4f { return image(position); }";
+    let reading = {
+        let mut graph = HirGraph::new();
+        let image =
+            graph.add_parameter_dyn("image", image_function_type(shape_encoding()).pin_type());
+        let mut read = HirValueFunction::new(
+            READ_ONCE,
+            "main",
+            image_function_type(shape_encoding()),
+            vec![(
+                SlotId::new("image").unwrap(),
+                image_function_type(shape_encoding()),
+                slots::InputKind::Ordinary,
+            )],
+            crate::CodeEnvironment::none(),
+        )
+        .unwrap();
+        read.input_pin("image").unwrap().connect(image).unwrap();
+        let read = graph.add_node(read);
+        graph.add_output("read", read);
+        let interface = Interface {
+            inputs: vec![InputSlot::new(InputSlotContract::read_by_code(
+                SlotId::new("image").unwrap(),
+                LeafType::COLOR_IMAGE,
+                shape_encoding(),
+            ))],
+            outputs: vec![OutputSlot::new(OutputSlotContract::computed_by_code(
+                SlotId::new("read").unwrap(),
+                LeafType::COLOR_IMAGE,
+                shape_encoding(),
+            ))],
+        };
+        (Callee::compiling("reading", graph), interface)
+    };
+    let mut graph = HirGraph::new();
+    let mut red = image_function(RED, shape_encoding());
+    red.bake = BakeSetting::Always;
+    let red = graph.add_node(red);
+    let mut call = HirCall::new(
+        "reading",
+        &reading.1,
+        &BoundTypes::default(),
+        reading.0.clone(),
+        UpdateRate::EveryFrame,
+    )
+    .unwrap();
+    call.input_pin("image").unwrap().connect(red).unwrap();
+    let read = graph.add_node(call).output_pin_named("read").unwrap();
+    let mut image = HirStored::at_render_size(DataType::COLOR_IMAGE).unwrap();
+    image.image.connect(read).unwrap();
+    let image = graph.add_node(image);
+    graph.set_output(image);
+    compile_root_blocking(Box::new(graph)).unwrap();
+}

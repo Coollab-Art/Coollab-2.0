@@ -36,7 +36,7 @@ pub use ubo_layout::*;
 use crate::hir_graph::{AddressedOutputs, HirNode, TypedHirNode};
 use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
-    PinType,
+    PinType, TypedAtConstruction,
 };
 use crate::role_input;
 use crate::{BakeDecision, BakeDecisions, Callee, RecordedBake};
@@ -542,23 +542,32 @@ impl IrGraph {
     /// the first time an expansion or a bake needs it - so a unit takes it only where something
     /// reads it.
     pub fn render_size(&mut self) -> OutputPin<DtyImageSize> {
-        let role = InheritedRole::render_size();
+        OutputPin::new(self.role_parameter(InheritedRole::render_size()).address)
+    }
+
+    /// The unit's parameter playing `role`, declared after every other one when it has none: what
+    /// [`Self::render_size`] is for any role, and what a call passes a callee reading a role its
+    /// interface does not list (`pass_roles_callees_read`).
+    pub(crate) fn role_parameter(&mut self, role: InheritedRole) -> OutputPin<TypedAtConstruction> {
         let mut next_index = 0;
         for (index, node) in self.nodes.iter().enumerate() {
             let IrNode::Parameter(parameter) = node else {
                 continue;
             };
             if parameter.role.as_ref().and_then(Role::inherited) == Some(&role) {
-                return OutputPin::new(OutputPinAddress {
-                    node: NodeIndex(index),
-                    output: 0,
-                });
+                return OutputPin::new_typed(
+                    OutputPinAddress {
+                        node: NodeIndex(index),
+                        output: 0,
+                    },
+                    parameter.pin_type.clone(),
+                );
             }
             next_index = next_index.max(parameter.index + 1);
         }
         let parameter = HirParameterDyn::new(next_index, role_input(&role).pin_type())
             .with_role(Role::Inherited(role));
-        OutputPin::new(self.add_node(parameter).address)
+        self.add_node(parameter)
     }
 
     /// Expand `node` into this graph - **one syntax for every HirNode**, atomic or
