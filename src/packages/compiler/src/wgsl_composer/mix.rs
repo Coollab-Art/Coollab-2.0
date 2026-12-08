@@ -1,6 +1,6 @@
 //! `coollab::mix`, the module the composer writes for the encoding the importing code computes its
 //! value in (`GenericBindings::computes`): its `mix_values(a, b, t)` mixes two values of that
-//! encoding, a fraction `t` of the way from `a` to `b`.
+//! encoding, a fraction `t` of the way from `a` to `b`. See `335-Colour Spaces.md`.
 
 use super::imports::ModulePath;
 use crate::uniform_field::wgsl_type_of_code;

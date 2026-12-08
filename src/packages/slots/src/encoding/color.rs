@@ -46,7 +46,7 @@ impl RadianceUnit {
 /// The space a colour's three channels are coordinates in, each converting to and from linear
 /// sRGB (`ColorSpaceId::to_linear_srgb`). A space has no alpha: how a colour holds one is its
 /// `AlphaEncoding`'s, premultiplied scaling its space's non-periodic axes (`Encoding::axes`). The
-/// range is a promise of the RGB spaces only (`ColorRange`).
+/// range is a promise of the RGB spaces only (`ColorRange`). See `335-Colour Spaces.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum ColorSpace {
     /// Linear light in Rec. 709 primaries, where colours blend and add up.

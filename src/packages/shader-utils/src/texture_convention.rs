@@ -5,7 +5,8 @@
 use slots::{Encoding, InputSlotContract, LeafType, SlotId};
 
 /// The convention a shader's code reads its textures by, as the host it was written for binds
-/// one. The read functions always answer the resolution in pixels and read the base level.
+/// one. The read functions always answer the resolution in pixels and read the base level. See
+/// `335-Colour Spaces.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextureConvention {
     pub uv_origin: UvOrigin,

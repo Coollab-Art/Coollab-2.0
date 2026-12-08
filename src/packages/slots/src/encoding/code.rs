@@ -5,7 +5,8 @@ use strum::IntoEnumIterator;
 
 /// The encoding code holds a value in: known when compiling, or a colour whose space an Enum input
 /// of its code names (`space: {input: "space"}`), known only at runtime - changing it never
-/// recompiles. Its alpha is always known, as the code's WGSL type depends on it.
+/// recompiles. Its alpha is always known, as the code's WGSL type depends on it. See
+/// `335-Colour Spaces.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum CodeEncoding {
     Fixed(Encoding),
