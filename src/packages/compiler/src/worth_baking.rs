@@ -7,18 +7,17 @@ use runtime::NodeId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// What a read of a function baked costs per read instead of the function, in the units of
-/// `shader_interface`'s cost: one texel read through a hardware sampler, or four mixed by hand,
+/// What one read of a sampled image costs - a bake, or any image read as a function - in the units
+/// of `shader_interface`'s cost: one texel read through a hardware sampler, or four mixed by hand,
 /// and the frame arithmetic placing them.
-///
-/// The hardware read measured as `shader_interface/cost.rs` says its weights were: the loop of 64
-/// rounds of transcendentals read baked adds 0.216 ms a tap from 1 to 25 taps, and 0.235 ms from
-/// 1 to 81 - at that measurement's 1.655 us an instruction, 131 to 142 instructions, 115 to 126
-/// once the reader's own 16 a tap are taken out: 120, the texel read (`TEXTURE_READ_COST`) and
-/// the code placing it.
+// The hardware read measured as `shader_interface/cost.rs`'s `TRANSCENDENTAL_COST` was: the loop
+// of 64 rounds of transcendentals read baked adds 0.216 ms a tap from 1 to 25 taps, and 0.235 ms
+// from 1 to 81 - at that measurement's 1.655 us an instruction, 131 to 142 instructions, 115 to
+// 126 once the reader's own 16 a tap are taken out: 120, the texel read (`TEXTURE_READ_COST`)
+// and the code placing it.
 // TODO(Compiler) the read filtered by hand is not measured yet: three hardware reads, as the
 // provisional weights had it, until an `_extras_bake_cost` source reads a bake by hand.
-pub(crate) fn baked_read_cost(filter: ImageFilter) -> f64 {
+pub(crate) fn sampled_read_cost(filter: ImageFilter) -> f64 {
     const HARDWARE: f64 = 120.;
     match filter {
         ImageFilter::Hardware => HARDWARE,
@@ -45,10 +44,10 @@ pub enum BakeSetting {
 pub(crate) struct BakeQuestion {
     /// How many times the function is read per point its outermost reader evaluates - each tap and
     /// each loop of every reader in between counted.
-    pub(crate) reads: f64,
+    pub(crate) evaluations_per_point: f64,
     /// What one evaluation of the function costs, what it reads decided first (`function_cost`).
     pub(crate) cost: f64,
-    /// What one read of its bake costs instead ([`baked_read_cost`]).
+    /// What one read of its bake costs instead ([`sampled_read_cost`]).
     pub(crate) baked_read_cost: f64,
     /// How many texels its bake has per point its reader evaluates: 1 for a bake over the
     /// reader's grid, more for one over the frame grown as far as it is read from its points.
@@ -67,12 +66,18 @@ pub enum BakeDecision {
     /// Its reader cannot run it: baked whatever the setting says.
     NeedsFragmentStage,
     /// Baked: evaluating it once per texel and reading the bake costs less.
-    Cheaper { reads: f64, cost: f64 },
+    Cheaper {
+        evaluations_per_point: f64,
+        cost: f64,
+    },
     /// Composed: reading a bake would cost more than running it at each read.
-    Dearer { reads: f64, cost: f64 },
+    Costlier {
+        evaluations_per_point: f64,
+        cost: f64,
+    },
     /// Composed: cheaper baked, but the bake would change the image beyond its resolution.
     WouldLose {
-        reads: f64,
+        evaluations_per_point: f64,
         cost: f64,
         loss: BakeLoss,
     },
@@ -93,7 +98,9 @@ impl BakeDecision {
             Self::NeedsFragmentStage | Self::Cheaper { .. } | Self::Set(BakeOverride::Always) => {
                 true
             }
-            Self::Dearer { .. } | Self::WouldLose { .. } | Self::Set(BakeOverride::Never) => false,
+            Self::Costlier { .. } | Self::WouldLose { .. } | Self::Set(BakeOverride::Never) => {
+                false
+            }
         }
     }
 }
@@ -116,10 +123,9 @@ pub struct RecordedBake {
     /// The UiNode whose output the function is - the outermost of the scene compiled - where a
     /// UiNode placed it.
     pub ui_node: Option<NodeId>,
-    /// What the function is labelled.
-    pub function: String,
+    pub function_label: String,
     /// How many times it is read per point its outermost reader evaluates.
-    pub reads: f64,
+    pub evaluations_per_point: f64,
     /// What one evaluation of it costs, in `shader_interface`'s units (`function_cost`).
     pub cost: f64,
     pub decision: BakeDecision,
@@ -157,6 +163,27 @@ impl BakeDecisions {
     }
 }
 
+/// For a user.
+impl fmt::Display for BakeSetting {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Auto => "Auto",
+            Self::Always => "Always",
+            Self::Never => "Never",
+        })
+    }
+}
+
+/// For a user.
+impl fmt::Display for BakeOverride {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Always => "Always",
+            Self::Never => "Never",
+        })
+    }
+}
+
 impl fmt::Display for BakeDecision {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let outcome = if self.baked() { "baked" } else { "composed" };
@@ -164,23 +191,34 @@ impl fmt::Display for BakeDecision {
             Self::NeedsFragmentStage => {
                 write!(formatter, "needs the fragment stage: {outcome}")
             }
-            Self::Cheaper { reads, cost } | Self::Dearer { reads, cost } => {
+            Self::Cheaper {
+                evaluations_per_point,
+                cost,
+            }
+            | Self::Costlier {
+                evaluations_per_point,
+                cost,
+            } => {
                 write!(
                     formatter,
-                    "read {reads}x per point, cost {cost:.0}: {outcome}"
+                    "read {evaluations_per_point}x per point, cost {cost:.0}: {outcome}"
                 )
             }
-            Self::WouldLose { reads, cost, loss } => {
+            Self::WouldLose {
+                evaluations_per_point,
+                cost,
+                loss,
+            } => {
                 let loss = match loss {
                     BakeLoss::Detail => "read finer than a bake's pixels",
                     BakeLoss::Range => "read outside the arguments a bake's row covers",
                 };
                 write!(
                     formatter,
-                    "read {reads}x per point, cost {cost:.0}, {loss}: {outcome}"
+                    "read {evaluations_per_point}x per point, cost {cost:.0}, {loss}: {outcome}"
                 )
             }
-            Self::Set(setting) => write!(formatter, "set to {setting:?}: {outcome}"),
+            Self::Set(setting) => write!(formatter, "set to {setting}: {outcome}"),
         }
     }
 }
@@ -196,7 +234,7 @@ pub(crate) fn worth_baking(question: &BakeQuestion) -> BakeDecision {
         return BakeDecision::NeedsFragmentStage;
     }
     let BakeQuestion {
-        reads,
+        evaluations_per_point,
         cost,
         baked_read_cost,
         texels_per_point,
@@ -208,11 +246,22 @@ pub(crate) fn worth_baking(question: &BakeQuestion) -> BakeDecision {
         BakeSetting::Auto => {}
     }
     // Per point of the reader: the bake evaluates the function once per texel.
-    let cheaper = texels_per_point * cost + reads * baked_read_cost < reads * cost;
+    let cheaper = texels_per_point * cost + evaluations_per_point * baked_read_cost
+        < evaluations_per_point * cost;
     match (cheaper, question.loss) {
-        (true, None) => BakeDecision::Cheaper { reads, cost },
-        (true, Some(loss)) => BakeDecision::WouldLose { reads, cost, loss },
-        (false, _) => BakeDecision::Dearer { reads, cost },
+        (true, None) => BakeDecision::Cheaper {
+            evaluations_per_point,
+            cost,
+        },
+        (true, Some(loss)) => BakeDecision::WouldLose {
+            evaluations_per_point,
+            cost,
+            loss,
+        },
+        (false, _) => BakeDecision::Costlier {
+            evaluations_per_point,
+            cost,
+        },
     }
 }
 
@@ -220,11 +269,11 @@ pub(crate) fn worth_baking(question: &BakeQuestion) -> BakeDecision {
 mod tests {
     use super::*;
 
-    fn question(reads: f64, cost: f64) -> BakeQuestion {
+    fn question(evaluations_per_point: f64, cost: f64) -> BakeQuestion {
         BakeQuestion {
-            reads,
+            evaluations_per_point,
             cost,
-            baked_read_cost: baked_read_cost(ImageFilter::ByHand),
+            baked_read_cost: sampled_read_cost(ImageFilter::ByHand),
             texels_per_point: 1.,
             loss: None,
             needs_fragment_stage: false,
@@ -262,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn a_heavy_function_read_by_a_magnifying_reader_is_composed() {
+    fn a_heavy_function_read_finer_than_its_bake_is_composed() {
         let decision = worth_baking(&BakeQuestion {
             loss: Some(BakeLoss::Detail),
             ..question(9., 1000.)
@@ -307,8 +356,8 @@ mod tests {
         for _ in 0..2 {
             inside.record(RecordedBake {
                 ui_node: Some(inner),
-                function: "noise".to_owned(),
-                reads: 9.,
+                function_label: "noise".to_owned(),
+                evaluations_per_point: 9.,
                 cost: 1000.,
                 decision: worth_baking(&question(9., 1000.)),
             });

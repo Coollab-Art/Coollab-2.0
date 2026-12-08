@@ -14,7 +14,7 @@ use crate::ir::{
 };
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
-    baked_image_type,
+    baked_data_type,
 };
 use crate::{Callee, CompileDebugOptions, Compiled};
 use runtime::NodeId;
@@ -308,7 +308,7 @@ impl Rendered {
             }
             // A shape is shown drawn, as a colour; a constant function fills the image.
             PinType::ValueFunction(function_type) => {
-                let image_type = baked_image_type(function_type, &DataType::ANY_IMAGE)
+                let image_type = baked_data_type(function_type, &DataType::ANY_IMAGE)
                     .with_context(|| format!("rendering the output `{name}`"))?;
                 Ok(Rendered::Baked(image_type))
             }

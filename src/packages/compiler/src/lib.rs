@@ -18,7 +18,8 @@
 //! **codegen** turns one built graph into a `DataFunction` of the `Executable`;
 //! **`compile_unit`** is the composition, run once per unit, and the only way
 //! to an executable (codegen is not exported): it runs the passes between the two
-//! (`insert_bakes`, baking a ValueFunction wherever data is read, then
+//! (`insert_bakes`, placing every bake - of a ValueFunction where data is read, or where a
+//! composition decided to read it baked - then
 //! `insert_conversions`, converting what reaches an input in another encoding or
 //! ValueType than it declares, a subtype's included, and following along the
 //! wires the encoding each producer declares). It compiles the

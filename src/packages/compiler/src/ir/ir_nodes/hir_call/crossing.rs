@@ -64,13 +64,15 @@ impl HirCall {
         let crossings = self.crossings(graph, built.node.as_ref())?;
         let codes: Vec<Option<(FunctionCode, BakeSetting)>> = (crossings.iter())
             .map(|argument| match argument {
-                Crossing::Code { code, bake, .. } => Some((code.clone(), *bake)),
+                Crossing::Code {
+                    code, bake_setting, ..
+                } => Some((code.clone(), *bake_setting)),
                 Crossing::Data => None,
             })
             .collect();
         let identity = session_hash(
             &(codes.iter())
-                .map(|code| code.as_ref().map(|(code, bake)| (code.key(), *bake)))
+                .map(|code| (code.as_ref()).map(|(code, bake_setting)| (code.key(), *bake_setting)))
                 .collect::<Vec<_>>(),
         );
         let specialized = self.callee.specialized(
@@ -82,9 +84,11 @@ impl HirCall {
         let outputs = self.outputs.clone();
         let (call, argument_producers) = self.specialized_call(specialized, crossings)?;
         let returned = call.callee.returned().to_vec();
-        let label = call.label.clone();
-        let returned_by = call.call_site.as_ref().map(UiNodePath::outermost);
-        let bake = call.bake;
+        let returned_from = ReturnedFrom {
+            label: call.label.clone(),
+            returned_by: call.call_site.as_ref().map(UiNodePath::outermost),
+            bake_setting: call.bake_setting,
+        };
         let called = graph.add_atomic(call);
         let mut expanded = Vec::new();
         for (index, spec) in outputs.iter().enumerate() {
@@ -93,12 +97,14 @@ impl HirCall {
                     let function = (returned.iter())
                         .find(|function| function.output == index)
                         .with_internal_context(|| {
-                            format!("the callee of '{label}' returns no `{}`", spec.name)
+                            format!(
+                                "the callee of '{}' returns no `{}`",
+                                returned_from.label, spec.name
+                            )
                         })?;
-                    let returned_from = (label.as_str(), returned_by, bake);
                     compose_returned(
                         graph,
-                        returned_from,
+                        &returned_from,
                         spec,
                         function,
                         &called,
@@ -129,7 +135,8 @@ impl HirCall {
         (self.arguments.iter().zip(&parameters))
             .map(|(argument, parameter)| match parameter {
                 PinType::ValueFunction(read) => {
-                    let bake = bake_setting_wired_into(graph, argument)?.unwrap_or_default();
+                    let bake_setting =
+                        bake_setting_wired_into(graph, argument)?.unwrap_or_default();
                     let (code, captures) = FunctionShader::of(
                         graph,
                         argument,
@@ -147,7 +154,7 @@ impl HirCall {
                     Ok(Crossing::Code {
                         code,
                         captures,
-                        bake,
+                        bake_setting,
                     })
                 }
                 PinType::Data(_) => {
@@ -222,7 +229,7 @@ impl HirCall {
         let call = HirCall {
             label: self.label,
             call_site: self.call_site,
-            bake: self.bake,
+            bake_setting: self.bake_setting,
             callee: specialized,
             arguments,
             outputs,
@@ -234,21 +241,30 @@ impl HirCall {
     }
 }
 
-/// The function `function` the output `spec` of the call `label`, placed by the UiNode
-/// `returned_by` whose switch says `bake`, returns, composed here: its code, its captures fed by
-/// the arguments `argument_producers` or the outputs of `called`, the call.
+/// The call a function is returned from.
+struct ReturnedFrom {
+    label: String,
+    /// The UiNode placing the call, if any.
+    returned_by: Option<NodeId>,
+    /// That UiNode's switch.
+    bake_setting: BakeSetting,
+}
+
+/// The function `function` the output `spec` of the call `returned_from` returns, composed here:
+/// its code, its captures fed by the arguments `argument_producers` or the outputs of `called`,
+/// the call.
 fn compose_returned(
     graph: &mut IrGraph,
-    (label, returned_by, bake): (&str, Option<NodeId>, BakeSetting),
+    returned_from: &ReturnedFrom,
     spec: &OutputPinSpec,
     function: &ReturnedFunction,
     called: &OutputPins,
     argument_producers: &[Option<OutputPin<TypedAtConstruction>>],
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let mut captured = HirCapturedFunction::new(function.code.clone());
-    captured.label = Some(format!("{label}.{}", spec.name));
-    captured.returned_by = returned_by;
-    captured.bake = bake;
+    captured.label = Some(format!("{}.{}", returned_from.label, spec.name));
+    captured.returned_by = returned_from.returned_by;
+    captured.bake_setting = returned_from.bake_setting;
     let producers = (function.captures.iter().enumerate())
         .map(|(index, capture)| match capture {
             Capture::Argument(argument) => (argument_producers.get(*argument))
@@ -272,7 +288,7 @@ enum Crossing {
         captures: Vec<OutputPin<TypedAtConstruction>>,
         /// The switch of the UiNode it comes from, which a composition reading it in the callee
         /// obeys.
-        bake: BakeSetting,
+        bake_setting: BakeSetting,
     },
 }
 
@@ -300,7 +316,7 @@ fn specialize(
         }
         match codes.get(index).cloned().flatten() {
             None => unit.forward_input(pin)?,
-            Some((code, bake)) => {
+            Some((code, bake_setting)) => {
                 let captures: Vec<_> = (code.capture_types().iter().enumerate())
                     .map(|(capture, pin_type)| {
                         unit.add_parameter_dyn(capture_name(pin.name(), capture), pin_type.clone())
@@ -308,7 +324,7 @@ fn specialize(
                     .collect();
                 let mut captured = HirCapturedFunction::new(code);
                 captured.label = Some(pin.name().to_owned());
-                captured.bake = bake;
+                captured.bake_setting = bake_setting;
                 captured.connect_captures(captures)?;
                 let captured = unit.add_node(captured);
                 pin.connect_dyn(captured)?;

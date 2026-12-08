@@ -89,7 +89,7 @@ fn the_inspector_switches_a_node_s_bake() {
     editor.settle();
     editor.ui().get_by_label("Always").click();
     editor.settle();
-    assert_eq!(quality_of(&editor, node).bake, BakeSetting::Always);
+    assert_eq!(quality_of(&editor, node).bake_setting, BakeSetting::Always);
 }
 
 /// What the whole scene trades: saved in the document, compiled with it, undone, refused at 0.

@@ -80,7 +80,7 @@ use compiler::ir::UpdateRate;
 use compiler::particles::ParticleFilter;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{BakeSetting, BoundSlots};
-use place::{SceneLowering, stored_pin_at};
+use place::{SceneLowering, output_stored_at};
 use runtime::NodeId;
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
@@ -156,7 +156,7 @@ pub struct QualityTrade {
     pub resolution_scale: ResolutionScale,
     /// Whether what reads a function it outputs reads it baked (`compiler::worth_baking`): the
     /// user's switch, where Auto's estimate is wrong.
-    pub bake: BakeSetting,
+    pub bake_setting: BakeSetting,
 }
 
 /// What placed an owned UiNode ([`UiNode::owner`]).
@@ -517,7 +517,7 @@ pub fn build_preview_graph(
         .internal_context("the previewed node has no output")?;
     // Shown at full size, as an image Output gives it: stored at the scene's resolution scale.
     let output = match lowering.scene_render_size {
-        Some(size) => stored_pin_at(&mut graph, output, size)?,
+        Some(size) => output_stored_at(&mut graph, output, size)?,
         None => output.clone(),
     };
     graph.set_output(output);

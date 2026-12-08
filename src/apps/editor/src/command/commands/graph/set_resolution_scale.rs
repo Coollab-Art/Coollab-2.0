@@ -13,6 +13,7 @@ use utils::Result;
 /// supersample. The nodes reading its output read it at full size, upscaled: the user's trade of
 /// the node's image for speed.
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetResolutionScale {
     pub node: NodeId,
     pub scale: ResolutionScale,

@@ -1,8 +1,9 @@
 use super::tables::COLUMN_FIELDS;
 use super::{
-    ASSETS, BAKE, CATEGORIES, COLUMNS, CONTENT_HASH, CONVERSION, COPY_FROM, ENABLED, FILE, FOLDER,
-    KEYWORDS, METADATA, NAME, NODE_KIND, NODES, ORDER, ORIGIN, PIN_VALUES, POS, RESOLUTION_SCALE,
-    REVISION, ROWS, SCENES, SHAPE, SOURCE, SPLIT_PINS, WIRE_NODE, WIRE_OUTPUT, WIRES, child_map,
+    ASSETS, BAKE_SETTING, CATEGORIES, COLUMNS, CONTENT_HASH, CONVERSION, COPY_FROM, ENABLED, FILE,
+    FOLDER, KEYWORDS, METADATA, NAME, NODE_KIND, NODES, ORDER, ORIGIN, PIN_VALUES, POS,
+    RESOLUTION_SCALE, REVISION, ROWS, SCENES, SHAPE, SOURCE, SPLIT_PINS, WIRE_NODE, WIRE_OUTPUT,
+    WIRES, child_map,
 };
 use loro::{Frontiers, LoroDoc, LoroMap, PeerID, ValueOrContainer};
 use std::collections::BTreeSet;
@@ -27,7 +28,7 @@ pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers
             (child_map(&old_scene, NODES), child_map(&scene, NODES))
         {
             for (old_node, node) in common_children(&old_nodes, &nodes) {
-                for field in [POS, ENABLED, RESOLUTION_SCALE, BAKE] {
+                for field in [POS, ENABLED, RESOLUTION_SCALE, BAKE_SETTING] {
                     keep_other_change(&old_node, &node, field, me)?;
                 }
                 // What it is, field by field.

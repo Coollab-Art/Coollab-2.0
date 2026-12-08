@@ -1,5 +1,5 @@
 use super::{
-    BAKE, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, PIN_VALUES, POS,
+    BAKE_SETTING, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, PIN_VALUES, POS,
     RESOLUTION_SCALE, SPLIT_PINS, TABLES, TableFields, VALUES_SET_BY_OWNER, child_map, from_loro,
     scene_child, to_loro,
 };
@@ -33,7 +33,7 @@ pub(in crate::document) struct StoredNode {
     pub filter: ParticleFilter<NodeId>,
     pub owner: Option<Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
-    /// Under the keys [`RESOLUTION_SCALE`] and [`BAKE`], each written alone.
+    /// Under the keys [`RESOLUTION_SCALE`] and [`BAKE_SETTING`], each written alone.
     #[serde(flatten)]
     pub quality: QualityTrade,
 }
@@ -77,7 +77,7 @@ pub(in crate::document) fn insert_node(
     write_filter(&node, &ParticleFilter::default())?;
     let quality = QualityTrade::default();
     write_resolution_scale(&node, quality.resolution_scale)?;
-    write_bake(&node, quality.bake)?;
+    write_bake(&node, quality.bake_setting)?;
     write_owner(&node, None, &BTreeMap::new())
 }
 
@@ -312,7 +312,7 @@ fn write_resolution_scale(node: &LoroMap, scale: ResolutionScale) -> Result<()> 
 }
 
 fn write_bake(node: &LoroMap, bake: BakeSetting) -> Result<()> {
-    node.insert(BAKE, to_loro(&bake)?)
+    node.insert(BAKE_SETTING, to_loro(&bake)?)
         .internal_context("could not write a node's bake switch")
 }
 

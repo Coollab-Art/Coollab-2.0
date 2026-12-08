@@ -52,9 +52,17 @@ pub(super) fn node_of(error: &Error, node_ids: &[NodeId]) -> Option<NodeId> {
         .copied()
 }
 
+/// What a [`GraphCompile`] gives: its graph instantiated, with the warnings of compiling it and
+/// which functions it reads baked.
+pub(super) struct CompiledSimulation {
+    pub(super) simulation: Simulation,
+    pub(super) warnings: Vec<Error>,
+    pub(super) bake_decisions: BakeDecisions,
+}
+
 /// The preview's compile in flight.
 pub(super) struct Compiling {
-    handle: TaskHandle<(Simulation, Vec<Error>, BakeDecisions)>,
+    handle: TaskHandle<CompiledSimulation>,
     /// The UiNodes of the graph it builds: where a failure points.
     node_ids: Vec<NodeId>,
 }
@@ -117,7 +125,7 @@ impl std::fmt::Debug for GraphCompile {
 }
 
 impl Task for GraphCompile {
-    type Output = (Simulation, Vec<Error>, BakeDecisions);
+    type Output = CompiledSimulation;
 
     fn name(&self) -> String {
         match &self.compiled_for {
@@ -171,7 +179,7 @@ impl Task for GraphCompile {
     /// Its scenes compile in tasks of their own, which the compile awaits;
     /// the rest of the body runs on the Cpu lane, with a checkpoint between
     /// its three stages.
-    async fn run(self, task: TaskContext) -> Result<(Simulation, Vec<Error>, BakeDecisions)> {
+    async fn run(self, task: TaskContext) -> Result<CompiledSimulation> {
         // Timed by its scopes, and the compile and the instantiation by theirs
         // (`guidelines/profiling.md`); the whole task by its kind's statistics.
         let (graph, mut warnings) = {
@@ -200,7 +208,11 @@ impl Task for GraphCompile {
         warnings.extend(compiled.warnings);
         task.checkpoint()?;
         let simulation = self.runtime.instantiate(compiled.executable)?;
-        Ok((simulation, warnings, compiled.bake_decisions))
+        Ok(CompiledSimulation {
+            simulation,
+            warnings,
+            bake_decisions: compiled.bake_decisions,
+        })
     }
 }
 
@@ -426,7 +438,11 @@ impl EditorState {
             return;
         };
         match end {
-            TaskEnd::Done((simulation, warnings, bake_decisions)) => {
+            TaskEnd::Done(CompiledSimulation {
+                simulation,
+                warnings,
+                bake_decisions,
+            }) => {
                 self.show_scene_warnings(warnings, &node_ids);
                 self.preview_bake_decisions = bake_decisions;
                 self.install_simulation(simulation);

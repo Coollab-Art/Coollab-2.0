@@ -99,7 +99,7 @@ const TABLES: &str = "tables";
 const ENABLED: &str = "enabled";
 const FILTER: &str = "filter";
 const RESOLUTION_SCALE: &str = "resolution_scale";
-const BAKE: &str = "bake";
+const BAKE_SETTING: &str = "bake_setting";
 /// The input of another UiNode a UiNode feeds as its function (`ui_graph::Owner`).
 const OWNER: &str = "owner";
 /// The values its owner's default sets on an owned UiNode's inputs.
@@ -429,7 +429,7 @@ pub(super) fn field_at(path: &[Index]) -> Field {
         [SCENES, _, NODES, node, RESOLUTION_SCALE] => {
             node.parse().ok().map(Field::NodeResolutionScale)
         }
-        [SCENES, _, NODES, node, BAKE] => node.parse().ok().map(Field::NodeBake),
+        [SCENES, _, NODES, node, BAKE_SETTING] => node.parse().ok().map(Field::NodeBake),
         [SCENES, _, NODES, node, NODE_KIND, key] => node
             .parse()
             .ok()
@@ -503,7 +503,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 resolution_scale,
                 nodes,
                 wires,
-            } => EntrySource::Graph(stored_graph((order, resolution_scale), nodes, wires)?),
+            } => EntrySource::Graph(stored_graph(order, resolution_scale, nodes, wires)?),
             SourceFields::Particles {
                 order,
                 resolution_scale,
@@ -512,7 +512,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 dimension,
                 shape,
             } => EntrySource::Particles {
-                graph: stored_graph((order, resolution_scale), nodes, wires)?,
+                graph: stored_graph(order, resolution_scale, nodes, wires)?,
                 settings: ParticleSceneSettings { dimension, shape },
             },
             SourceFields::File { source } => EntrySource::Copy(source),
@@ -557,7 +557,8 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
 
 /// An authored scene's graph, as its fields hold it.
 fn stored_graph(
-    (order, resolution_scale): (f64, ResolutionScale),
+    order: f64,
+    resolution_scale: ResolutionScale,
     nodes: BTreeMap<String, serde_json::Value>,
     wires: BTreeMap<String, WireFields>,
 ) -> Result<StoredGraph> {

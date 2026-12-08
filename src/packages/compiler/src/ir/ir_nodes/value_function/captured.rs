@@ -19,7 +19,7 @@ pub struct HirCapturedFunction {
     pub(crate) returned_by: Option<NodeId>,
     /// Whether a composition reading it reads it baked (`worth_baking`): the switch of the UiNode
     /// it comes from, whichever way it crossed.
-    pub(crate) bake: BakeSetting,
+    pub(crate) bake_setting: BakeSetting,
     code: FunctionCode,
     /// One per leaf of `code`, in its order, typed as what fed it where it was composed.
     pub(crate) captures: Vec<InputPin<TypedAtConstruction>>,
@@ -41,7 +41,7 @@ impl HirCapturedFunction {
         Self {
             label: None,
             returned_by: None,
-            bake: BakeSetting::default(),
+            bake_setting: BakeSetting::default(),
             code,
             captures,
         }

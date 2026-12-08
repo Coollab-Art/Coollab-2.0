@@ -40,10 +40,10 @@ pub fn show_bake_decisions(ui: &mut egui::Ui, decisions: &BakeDecisions, documen
                     ui.label(node);
                 });
                 row.col(|ui| {
-                    ui.label(&bake.function);
+                    ui.label(&bake.function_label);
                 });
                 row.col(|ui| {
-                    ui.label(format!("{}", bake.reads));
+                    ui.label(format!("{}", bake.evaluations_per_point));
                 });
                 row.col(|ui| {
                     ui.label(format!("{:.0}", bake.cost));

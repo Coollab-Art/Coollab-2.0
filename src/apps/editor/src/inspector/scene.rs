@@ -1,10 +1,6 @@
-//! The shown scene's properties, with nothing selected: its name, a particle
-//! scene's dimension and the shape of its particles, an authored scene's resolution
-//! scale, what the nodes menu
-//! files and finds it by - its categories, suggested from the entries sharing
-//! its spots in the menu, and its keywords - and its description.
+//! The Inspector with nothing selected: the shown scene's properties.
 
-use super::quality::resolution_scale_slider;
+use super::quality::resolution_scale_field;
 use super::value_widgets::typed_enum_dropdown;
 use crate::command::commands::history;
 use crate::command::commands::scene;
@@ -36,7 +32,7 @@ pub fn show_scene(
         particle_fields(ui, settings, id, commands);
     }
     if let Some(graph) = shown.graph_source() {
-        resolution_scale_row(ui, id, graph.resolution_scale(), commands);
+        scene_resolution_scale_row(ui, id, graph.resolution_scale(), commands);
     }
     let metadata = shown.metadata();
     let set_metadata = |metadata: EntryMetadata| scene::SetMetadata {
@@ -125,13 +121,13 @@ fn particle_fields(
 }
 
 /// The user's trade of the whole scene's image for speed.
-fn resolution_scale_row(
+fn scene_resolution_scale_row(
     ui: &mut Ui,
     id: SceneId,
     scale: ResolutionScale,
     commands: &mut CommandQueue,
 ) {
-    let (edited, ended) = resolution_scale_slider(
+    let (edited, ended) = resolution_scale_field(
         ui,
         scale,
         "The whole scene renders at this fraction of its resolution, and is shown upscaled: lower is faster and blurrier, above 100% supersamples. Each node's own resolution multiplies it.",

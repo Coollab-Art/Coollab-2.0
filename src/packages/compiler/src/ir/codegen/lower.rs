@@ -643,7 +643,7 @@ impl HirCall {
     /// them: its interface lists the roles known before its callee compiles, not those its compile
     /// adds - the render size of a bake decided where a function crossing it is composed. A
     /// parameter past them playing no role is our bug.
-    pub(super) fn roles_read_unpassed(&self) -> Result<Vec<InheritedRole>> {
+    pub(super) fn unpassed_roles_read(&self) -> Result<Vec<InheritedRole>> {
         let entry = self.callee().compiled()?.executable.entry_function();
         let passed = (self.arguments().iter())
             .map(|pin| Ok(leaf_data_types(&pin.pin_type().into_data_type()?).len()))

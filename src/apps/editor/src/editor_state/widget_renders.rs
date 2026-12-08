@@ -7,14 +7,14 @@
 //! widget is no longer shown. Not a CPU copy of the evaluator: `323-Keyframes.md`.
 
 use super::driven_simulation::{DrivenSimulation, bind_texture, role_values};
-use super::graph::{CompiledFor, GraphCompile, ShownPart};
+use super::graph::{CompiledFor, CompiledSimulation, GraphCompile, ShownPart};
 use super::{EditorState, PlotView};
 use crate::document::{Document, NodeId, SceneId, TableAt};
 use crate::preview::BoundTexture;
 use crate::preview_png::PNG_STORAGE;
-use compiler::{BakeDecisions, CompileDebugOptions};
+use compiler::CompileDebugOptions;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use runtime::{DeviceLost, LiveEvaluation, Simulation};
+use runtime::{DeviceLost, LiveEvaluation};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use tasks::{TaskEnd, TaskHandle};
@@ -64,7 +64,7 @@ struct WidgetRender {
     /// The compile key of its UiNode placed alone (`widget_compile_key`) it was last compiled for:
     /// set as the compile starts, so a failing one is not retried every frame.
     compiled_from: Option<u64>,
-    compiling: Option<TaskHandle<(Simulation, Vec<Error>, BakeDecisions)>>,
+    compiling: Option<TaskHandle<CompiledSimulation>>,
     driven: DrivenSimulation,
     texture: Option<BoundTexture>,
     /// Each failure apart, so that one going away does not hide another: the compile's, filling in
@@ -224,7 +224,7 @@ impl EditorState {
         at: &TableAt,
         ui_graph: UiGraph,
         debug_options: CompileDebugOptions,
-    ) -> Result<TaskHandle<(Simulation, Vec<Error>, BakeDecisions)>> {
+    ) -> Result<TaskHandle<CompiledSimulation>> {
         // TODO(Editor) an input of the UiNode a wire feeds is read at its pin's value here, not as
         // the wire gives it: the render of a Keyframes whose extrapolation is wired shows its own.
         self.tasks.spawn(GraphCompile {
@@ -273,7 +273,7 @@ impl WidgetRender {
         };
         match handle.try_take_end() {
             // The preview says the scene's warnings.
-            Some(TaskEnd::Done((simulation, _warnings, _bake_decisions))) => {
+            Some(TaskEnd::Done(CompiledSimulation { simulation, .. })) => {
                 // A failure to take the last one's state only starts it over.
                 if let Err(error) = self.driven.install(simulation) {
                     tracing::debug!("a widget render started over: {error}");

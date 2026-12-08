@@ -222,7 +222,7 @@ pub struct HirCall {
     pub call_site: Option<UiNodePath>,
     /// Whether a composition reading a function it returns reads it baked (`worth_baking`): the
     /// switch of the UiNode placing it, wherever what that UiNode outputs is read.
-    pub bake: BakeSetting,
+    pub bake_setting: BakeSetting,
     #[hir_node(callees)]
     callee: Callee,
     arguments: Vec<InputPin<TypedAtConstruction>>,
@@ -279,7 +279,7 @@ impl HirCall {
         Ok(Self {
             label: label.into(),
             call_site: None,
-            bake: BakeSetting::default(),
+            bake_setting: BakeSetting::default(),
             callee,
             arguments,
             outputs,

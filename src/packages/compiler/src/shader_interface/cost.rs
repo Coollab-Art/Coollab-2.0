@@ -1,16 +1,8 @@
 //! The static cost of a function of a `naga::Module`: what `worth_baking` weighs a function by, and
 //! how many times one evaluation of a function calls another. Each loop counts its body by its
 //! trip count where a constant bound gives it, else by [`UNKNOWN_LOOP_TRIPS`]. The weights are
-//! calibrated by the tests bench's group `_extras_bake_cost` (`guidelines/profiling.md`).
-//!
-//! Measured on an NVIDIA GeForce RTX 2060 (laptop, on mains power, Vulkan), 2026-12-08, by
-//! `_extras_bake_cost/heavy_function_at_taps` at 3840x2160, the medians of the warm first frame's GPU time
-//! over four runs: what one more tap of the reader adds, from 1 to 25 taps, is 1.764 ms for the
-//! loop of 64 rounds of transcendentals (777 instructions and 128 transcendentals as counted
-//! here, plus 16 instructions of the reader's own per tap) and 1.418 ms for the loop of 64 rounds
-//! of arithmetic (841 instructions, plus the reader's 16): an instruction is 1.655 us of that
-//! frame, a transcendental 3.53 us, 2.1 instructions. Only frames this heavy keep the GPU at its
-//! full clock, which a light one does not reach: a light source's time varied by 2x between runs.
+//! calibrated by the tests bench's group `_extras_bake_cost` (`guidelines/profiling.md`), each
+//! measurement recorded on the weight it gives.
 
 use naga::{
     BinaryOperator, Block, Expression, Function, Handle, Literal, LocalVariable, MathFunction,
@@ -18,15 +10,23 @@ use naga::{
 };
 use std::collections::HashMap;
 
-/// What an expression costs, in units of [`INSTRUCTION_COST`]: every expression naga emits, loads
-/// and accesses included, which a GPU's compiler mostly folds away - so a unit is less than one of
-/// its instructions, and a texture read worth many.
+/// The unit of cost: one expression naga emits, loads and accesses included, which a GPU's
+/// compiler mostly folds away - so less than one of its instructions, and a texture read worth
+/// many.
 pub(crate) const INSTRUCTION_COST: f64 = 1.;
 /// A transcendental function (`sin`, `exp`, `pow`, `sqrt`...), run by a GPU's special-function
 /// units at a fraction of the rate of an arithmetic instruction: measured 2.1.
+// Measured on an NVIDIA GeForce RTX 2060 (laptop, on mains power, Vulkan), 2026-12-08, by
+// `_extras_bake_cost/heavy_function_at_taps` at 3840x2160, the medians of the warm first frame's
+// GPU time over four runs: what one more tap of the reader adds, from 1 to 25 taps, is 1.764 ms
+// for the loop of 64 rounds of transcendentals (777 instructions and 128 transcendentals as
+// counted here, plus 16 instructions of the reader's own per tap) and 1.418 ms for the loop of 64
+// rounds of arithmetic (841 instructions, plus the reader's 16): an instruction is 1.655 us of
+// that frame, a transcendental 3.53 us, 2.1 instructions. Only frames this heavy keep the GPU at
+// its full clock: a light source's time varied by 2x between runs.
 pub(crate) const TRANSCENDENTAL_COST: f64 = 2.;
-/// A texture read (`textureSample`, `textureLoad`): a baked read's measured 120
-/// (`worth_baking::baked_read_cost`) less the 41 this module counts in the code placing its texel,
+/// A texture read (`textureSample`, `textureLoad`): a sampled read's measured 120
+/// (`worth_baking::sampled_read_cost`) less the 41 this module counts in the code placing its texel,
 /// rounded.
 pub(crate) const TEXTURE_READ_COST: f64 = 80.;
 /// The trip count of a loop whose bound no constant gives (an ISF blur's uniform radius): a wrong
@@ -51,8 +51,7 @@ pub(crate) fn function_cost(
 }
 
 /// How many times one evaluation of `function` calls `callee`, through the functions it calls,
-/// each loop counted by its trip count; each branch of a choice counts its likelier side, its
-/// most.
+/// each loop counted by its trip count, each `if` or `switch` by its branch calling it the most.
 pub(crate) fn calls_per_evaluation(
     module: &Module,
     function: Handle<Function>,
@@ -212,7 +211,7 @@ fn trip_count(
     body: &Block,
     continuing: &Block,
 ) -> Option<f64> {
-    let constant = |expression: Handle<Expression>| literal_of(module, function, expression);
+    let constant = |expression: Handle<Expression>| constant_number(module, function, expression);
     let counter_of = |expression: Handle<Expression>| match function.expressions[expression] {
         Expression::Load { pointer } => match function.expressions[pointer] {
             Expression::LocalVariable(variable) => Some(variable),
@@ -221,24 +220,25 @@ fn trip_count(
         _ => None,
     };
     // The test going on with the loop: its condition, true or false, and the comparison in it.
-    let (condition, continues_while) = body.iter().find_map(|statement| match statement {
-        Statement::If {
-            condition,
-            accept,
-            reject,
-        } => {
-            let is_break = |block: &Block| matches!(block.iter().as_slice(), [Statement::Break]);
-            if is_break(reject) && accept.is_empty() {
-                Some((*condition, true))
-            } else if is_break(accept) && reject.is_empty() {
-                Some((*condition, false))
-            } else {
-                None
+    let (mut condition, mut continues_while) =
+        body.iter().find_map(|statement| match statement {
+            Statement::If {
+                condition,
+                accept,
+                reject,
+            } => {
+                let is_break =
+                    |block: &Block| matches!(block.iter().as_slice(), [Statement::Break]);
+                if is_break(reject) && accept.is_empty() {
+                    Some((*condition, true))
+                } else if is_break(accept) && reject.is_empty() {
+                    Some((*condition, false))
+                } else {
+                    None
+                }
             }
-        }
-        _ => None,
-    })?;
-    let (mut condition, mut continues_while) = (condition, continues_while);
+            _ => None,
+        })?;
     while let Expression::Unary {
         op: UnaryOperator::LogicalNot,
         expr,
@@ -347,7 +347,11 @@ fn step_of(
 }
 
 /// The number `expression` is, where it is a scalar literal or a constant of one.
-fn literal_of(module: &Module, function: &Function, expression: Handle<Expression>) -> Option<f64> {
+fn constant_number(
+    module: &Module,
+    function: &Function,
+    expression: Handle<Expression>,
+) -> Option<f64> {
     match &function.expressions[expression] {
         Expression::Literal(literal) => literal_value(*literal),
         Expression::Constant(constant) => {

@@ -13,6 +13,7 @@ use utils::Result;
 /// cheaper and losing no detail; `Always` may trade detail for speed; `Never` may only cost speed.
 /// A node that can only read an image bakes it whatever this says.
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetBake {
     pub node: NodeId,
     #[schemars(with = "crate::command::schema::BakeSetting")]
@@ -33,7 +34,7 @@ impl Command for SetBake {
     }
 
     fn display_name(&self) -> String {
-        format!("Set the node's bake switch to {:?}", self.bake)
+        format!("Set the node's bake switch to {}", self.bake)
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

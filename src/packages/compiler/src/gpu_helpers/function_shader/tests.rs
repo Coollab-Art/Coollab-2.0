@@ -618,7 +618,7 @@ fn a_function_read_along_two_paths_is_decided_over_their_reads() {
     let [recorded] = (graph.bake_decisions.of_ui_node(ui_node)).collect::<Vec<_>>()[..] else {
         panic!("one decision of the UiNode: {:?}", graph.bake_decisions);
     };
-    assert_eq!(recorded.reads, 10.);
+    assert_eq!(recorded.evaluations_per_point, 10.);
     assert!(recorded.decision.baked());
 }
 
@@ -637,7 +637,7 @@ fn a_decision_is_recorded_only_where_it_is_applied() {
     let mut pin = InputPin::new_typed("function", read.pin_type());
     pin.connect(root).unwrap();
     let reader = BakeReader {
-        reads: 9.,
+        evaluations_per_point: 9.,
         ..BakeReader::pixels_of(graph.render_size())
     };
     let shader = FunctionShader::of(&mut graph, &pin, &read, ImageFilter::ByHand, &reader).unwrap();
@@ -796,7 +796,7 @@ fn a_decision_is_recorded_under_its_ui_node() {
     };
     assert!(recorded.decision.baked());
     assert!(matches!(recorded.decision, BakeDecision::Cheaper { .. }));
-    assert_eq!(recorded.reads, 9.);
+    assert_eq!(recorded.evaluations_per_point, 9.);
     assert!(recorded.cost > 0.);
 }
 

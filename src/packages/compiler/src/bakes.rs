@@ -41,12 +41,12 @@ pub(crate) fn insert_bakes(graph: &mut IrGraph) -> Result<Vec<Error>> {
         if readings.is_empty() {
             return Ok(warnings);
         }
-        warnings.extend(insert_bakes_of(graph, &mut bakes, readings)?);
+        warnings.extend(insert_bakes_round(graph, &mut bakes, readings)?);
     }
 }
 
 /// One round of [`insert_bakes`], baking what `readings` read.
-fn insert_bakes_of(
+fn insert_bakes_round(
     graph: &mut IrGraph,
     bakes: &mut Bakes,
     readings: Vec<Reading>,

@@ -70,7 +70,7 @@ utils::debug_options! {
     /// Every function the preview reads where a bake could happen: the
     /// UiNode it serves, how often it is read per point, what it costs, and
     /// whether it is read baked and why.
-    pub BAKES_DECISIONS: Window = "bakes.decisions";
+    pub BAKE_DECISIONS: Window = "bakes.decisions";
     /// The project's entries no list shows - the copies of library entries
     /// its UiNodes run, the default functions their unwired inputs place
     /// among them - each with where it comes from.

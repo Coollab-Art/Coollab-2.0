@@ -487,8 +487,8 @@ fn a_parameter_is_passed_as_its_shader_value() {
 }
 
 /// A function of a position reading its image input as `body` does, declaring its `bounds` where
-/// `declares_bounds`.
-fn reading_an_image(body: &str, declares_bounds: bool) -> HirValueFunction {
+/// `with_bounds`.
+fn reading_an_image(body: &str, with_bounds: bool) -> HirValueFunction {
     let image = crate::test_utils::image_function_type(Encoding::linear_color(
         AlphaEncoding::Premultiplied,
     ));
@@ -499,7 +499,7 @@ fn reading_an_image(body: &str, declares_bounds: bool) -> HirValueFunction {
         image.clone(),
         &[("image", image)],
     );
-    if declares_bounds {
+    if with_bounds {
         function.declare_bounds("image", Bounds::Unbounded).unwrap();
     }
     function

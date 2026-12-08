@@ -63,17 +63,16 @@ pub async fn codegen(mut root: IrGraph, task: &TaskContext) -> Result<(Executabl
     Ok((builder.finish(entry)?, warnings))
 }
 
-/// Passes each call of `graph` the roles its callee compiled to read beyond its arguments, from
-/// `graph`'s own parameters of those roles, declared where it has none - which its own caller then
-/// passes it the same way: what a unit reads is known only once it compiled, a bake decided while
-/// composing in it reading the render size.
+/// Passes each call the inherited roles its compiled callee reads beyond its arguments, from this
+/// unit's own parameter of that role (declared if missing), so this unit's caller in turn passes
+/// it.
 fn pass_roles_callees_read(graph: &mut IrGraph) -> Result<()> {
     for index in 0..graph.nodes.len() {
         let Some(IrNode::Call(call)) = graph.nodes.get(index) else {
             continue;
         };
         let roles = call
-            .roles_read_unpassed()
+            .unpassed_roles_read()
             .map_err(|error| call.at_node(error))?;
         for role in roles {
             let producer = graph.role_parameter(role.clone());

@@ -77,7 +77,7 @@ impl PinType {
             }
             (PinType::Data(produced), PinType::ValueFunction(expected)) => {
                 data_connection_into(produced, &value_called_as(expected)).or_else(|| {
-                    (is_image_read_as_function(produced, expected)
+                    (is_stored_read_as_function(produced, expected)
                         || is_value_held_as(produced, expected))
                     .then_some(Connection::Converted)
                 })
@@ -191,7 +191,7 @@ fn is_value_held_as(produced: &DataType, expected: &ValueFunctionType) -> bool {
 /// texture its consumer binds (`Called::Sample`): data of its form - an image for a function of
 /// one 2D position, a row of texels for one of one float (`GridShape`) - and of its ValueType,
 /// or of any colour for one of a colour, of what a texture of floats gives.
-fn is_image_read_as_function(produced: &DataType, expected: &ValueFunctionType) -> bool {
+fn is_stored_read_as_function(produced: &DataType, expected: &ValueFunctionType) -> bool {
     if !expected
         .encoding
         .possible_encodings()
@@ -307,7 +307,7 @@ pub(crate) fn baked_function_type(
 /// The data a ValueFunction of `function` is baked into for a pin of `reader`
 /// ([`baked_function_type`]), keeping its form: an image, or a row of texels for a function of
 /// one float. A constant function fills an image.
-pub fn baked_image_type(function: &ValueFunctionType, reader: &DataType) -> Result<DataType> {
+pub fn baked_data_type(function: &ValueFunctionType, reader: &DataType) -> Result<DataType> {
     let baked = baked_function_type(function, reader)?;
     let form = match baked.form {
         Form::Value => Form::IMAGE,
@@ -627,13 +627,13 @@ pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<S
 }
 
 /// The type of the image `producer` outputs - a ValueFunction's, the one it is baked into
-/// ([`baked_image_type`]) - which a HirNode passing it through outputs too: our bug for
+/// ([`baked_data_type`]) - which a HirNode passing it through outputs too: our bug for
 /// anything else.
 pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result<LeafType> {
     let pin_type = producer.pin_type();
     let data_type = match &pin_type {
         PinType::Data(data_type) => data_type.clone(),
-        PinType::ValueFunction(function) => baked_image_type(function, &DataType::ANY_IMAGE)?,
+        PinType::ValueFunction(function) => baked_data_type(function, &DataType::ANY_IMAGE)?,
     };
     (image_leaf_type(&data_type).cloned())
         .with_internal_context(|| format!("an image was expected, not a {pin_type}"))

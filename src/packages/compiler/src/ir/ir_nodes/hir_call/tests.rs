@@ -262,7 +262,7 @@ fn a_call_s_bake_switch_reaches_the_function_it_returns() {
             UpdateRate::EveryFrame,
         )
         .unwrap();
-        call.bake = bake;
+        call.bake_setting = bake;
         let heavy = graph.add_node(call).output_pin_named("heavy").unwrap();
         let mut reading = HirValueFunction::new(
             reader,

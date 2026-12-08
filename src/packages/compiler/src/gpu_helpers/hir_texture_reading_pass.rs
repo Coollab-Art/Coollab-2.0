@@ -225,7 +225,7 @@ impl HirTextureReadingPass {
             };
             let reader = BakeReader {
                 points,
-                reads: self.reads_per_pixel(read),
+                evaluations_per_point: self.evaluations_per_point(read),
                 has_fragment_stage: true,
             };
             let function = FunctionShader::read_as(
@@ -250,7 +250,7 @@ impl HirTextureReadingPass {
 
     /// How many times its fragment shader calls the read functions of `read` per pixel, loops
     /// counted (`entry_calls_per_evaluation`).
-    fn reads_per_pixel(&self, read: &TextureRead) -> f64 {
+    fn evaluations_per_point(&self, read: &TextureRead) -> f64 {
         let module = &self.fragment;
         let stubs: Vec<_> = [ImageReadFunction::Read, ImageReadFunction::ReadAt]
             .iter()

@@ -8,11 +8,12 @@ use super::{
     wired_into,
 };
 use crate::ir::{
-    HirMathExpression, HirValueFunction, IrGraph, ValueFunctionInput, ValueFunctionType,
+    HirCapturedFunction, HirMathExpression, HirValueFunction, IrGraph, ValueFunctionInput,
+    ValueFunctionType,
 };
 use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinAddress, TypedAtConstruction};
 use crate::shader_interface::INSTRUCTION_COST;
-use crate::worth_baking::{BakeQuestion, baked_read_cost, worth_baking};
+use crate::worth_baking::{BakeQuestion, sampled_read_cost, worth_baking};
 use crate::{BakeDecision, BakeLoss, BakeSetting};
 use runtime::operations::prelude::DtyImageSize;
 use slots::{Application, Bounds, FOOTPRINT_PLACEHOLDER, GridShape, InheritedRole, SlotId};
@@ -30,7 +31,7 @@ const DILATED_TEXELS_PER_POINT: f64 = 2.;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Decided {
     /// How many times it is read per point of the reader, by every reading that may read it baked.
-    pub(super) reads: f64,
+    pub(super) evaluations_per_point: f64,
     /// What one evaluation of it costs, what it reads decided first.
     pub(super) cost: f64,
     pub(super) decision: BakeDecision,
@@ -104,8 +105,8 @@ impl BakePlan {
         // run is refused rather than clamped.
         let baked_for_its_stage =
             needs_reading_baked && GridShape::of_function(&read.form) == Some(GridShape::Texture2D);
-        if (reader.reads > 1. || baked_for_its_stage)
-            && let Some(setting) = bake_setting_of(graph, root, read)?
+        if (reader.evaluations_per_point > 1. || baked_for_its_stage)
+            && let Some(setting) = bake_setting_if_bakeable(graph, root, read)?
         {
             let resolution = match &reader.points {
                 ReaderPoints::Grid(resolution) => Some(*resolution),
@@ -122,23 +123,27 @@ impl BakePlan {
                 reach,
             };
             candidates.insert(Reading::Root, candidate);
-            readings.insert(root_producer, vec![(Reading::Root, reader.reads)]);
+            readings.insert(
+                root_producer,
+                vec![(Reading::Root, reader.evaluations_per_point)],
+            );
         }
         // Consumers before producers: each function's reads totalled before it passes them on.
-        let mut reads = HashMap::from([(root_producer, reader.reads)]);
+        let mut evaluations_per_point =
+            HashMap::from([(root_producer, reader.evaluations_per_point)]);
         for (address, function) in &order {
-            let evaluations = reads.get(address).copied().unwrap_or(0.);
+            let evaluations = evaluations_per_point.get(address).copied().unwrap_or(0.);
             let profile = profiles
                 .get(address)
                 .with_internal_context(|| "a function of no cost".to_owned())?;
             for input in &function.inputs {
                 let producer = input.pin.require_producer()?.address;
-                let input_reads = evaluations * profile.reads_of(&input.id);
-                *reads.entry(producer).or_default() += input_reads;
+                let input_evaluations = evaluations * profile.reads_of(&input.id);
+                *evaluations_per_point.entry(producer).or_default() += input_evaluations;
                 if let Some(candidate) = bake_candidate(graph, reader, function, input)? {
                     let reading = Reading::Input(*address, input.id.clone());
                     candidates.insert(reading.clone(), candidate);
-                    (readings.entry(producer).or_default()).push((reading, input_reads));
+                    (readings.entry(producer).or_default()).push((reading, input_evaluations));
                 }
             }
         }
@@ -147,14 +152,15 @@ impl BakePlan {
             candidates,
         };
         // A function crossing a call is decided first: its code is opaque, read nothing here.
+        // TODO(Compiler) a crossed function is decided whole: what its own code reads (a noise
+        // into a warp a blur Brick reads at 9 taps) was decided by its caller, which composed it
+        // read once per point (`BakeReader::without_grid`), so it is never baked on its own for
+        // how often this callee reads it. Its calls would need deciding here, read as often as the
+        // callee reads the function.
         for producer in readings.keys() {
             if let Wired::Captured(captured) = wired_into_address(graph, *producer)? {
-                let calls = &captured.code().calls;
-                let root = (calls.len().checked_sub(1))
-                    .with_internal_context(|| "a captured function of no code".to_owned())?;
-                let cost = code_cost(calls, root, filter, &mut vec![None; calls.len()])?;
-                let needs_fragment_stage =
-                    needs_reading_baked && captured_needs_the_fragment_stage(calls)?;
+                let (cost, needs_fragment_stage) =
+                    captured_cost(captured, filter, needs_reading_baked)?;
                 plan.decide(*producer, cost, needs_fragment_stage, &readings, filter);
             }
         }
@@ -173,7 +179,7 @@ impl BakePlan {
                 let read_baked = plan.candidates.contains_key(&reading)
                     && plan.decided.get(&producer).is_some_and(Decided::baked);
                 let (input_cost, input_needs) = if read_baked {
-                    (baked_read_cost(filter), false)
+                    (sampled_read_cost(filter), false)
                 } else {
                     plan.composed_cost(graph, producer, &costs, filter, needs_reading_baked)?
                 };
@@ -213,11 +219,11 @@ impl BakePlan {
         let Some(setting) = candidates().map(|candidate| candidate.setting).next() else {
             return;
         };
-        let reads = readings.iter().map(|(_, reads)| reads).sum();
+        let evaluations_per_point = readings.iter().map(|(_, evaluations)| evaluations).sum();
         let question = BakeQuestion {
-            reads,
+            evaluations_per_point,
             cost,
-            baked_read_cost: baked_read_cost(filter),
+            baked_read_cost: sampled_read_cost(filter),
             texels_per_point: candidates()
                 .map(BakeCandidate::texels_per_point)
                 .fold(1., f64::max),
@@ -229,7 +235,7 @@ impl BakePlan {
         self.decided.insert(
             producer,
             Decided {
-                reads,
+                evaluations_per_point,
                 cost,
                 decision,
             },
@@ -249,20 +255,11 @@ impl BakePlan {
     ) -> Result<(f64, bool)> {
         Ok(match wired_into_address(graph, producer)? {
             Wired::Value(_) => (INSTRUCTION_COST, false),
-            Wired::Sample(_) => (baked_read_cost(filter), false),
+            Wired::Sample(_) => (sampled_read_cost(filter), false),
             Wired::Code(_) => *costs
                 .get(&producer)
                 .with_internal_context(|| "code is costed before the code reading it".to_owned())?,
-            Wired::Captured(captured) => {
-                let calls = &captured.code().calls;
-                let root = (calls.len().checked_sub(1))
-                    .with_internal_context(|| "a captured function of no code".to_owned())?;
-                let cost = code_cost(calls, root, filter, &mut vec![None; calls.len()])?;
-                (
-                    cost,
-                    where_asked && captured_needs_the_fragment_stage(calls)?,
-                )
-            }
+            Wired::Captured(captured) => captured_cost(captured, filter, where_asked)?,
         })
     }
 }
@@ -321,6 +318,23 @@ fn wired_into_address(graph: &IrGraph, address: OutputPinAddress) -> Result<Wire
     wired_at(graph, address, "a function read")
 }
 
+/// What one evaluation of the code of a function crossing a call costs, and whether it needs the
+/// fragment stage - asked only `where_asked`.
+fn captured_cost(
+    captured: &HirCapturedFunction,
+    filter: ImageFilter,
+    where_asked: bool,
+) -> Result<(f64, bool)> {
+    let calls = &captured.code().calls;
+    let root = (calls.len().checked_sub(1))
+        .with_internal_context(|| "a captured function of no code".to_owned())?;
+    let cost = call_cost(calls, root, filter, &mut vec![None; calls.len()])?;
+    Ok((
+        cost,
+        where_asked && captured_needs_the_fragment_stage(calls)?,
+    ))
+}
+
 /// Whether the code of a function crossing a call needs the fragment stage.
 fn captured_needs_the_fragment_stage(calls: &[Called]) -> Result<bool> {
     for called in calls {
@@ -335,7 +349,7 @@ fn captured_needs_the_fragment_stage(calls: &[Called]) -> Result<bool> {
 
 /// The switch of the code wired into `pin`, read as `read`, where it may be read baked: a
 /// function of a grid (`GridShape`) computed by code.
-pub(super) fn bake_setting_of(
+pub(super) fn bake_setting_if_bakeable(
     graph: &IrGraph,
     pin: &InputPin<TypedAtConstruction>,
     read: &ValueFunctionType,
@@ -346,14 +360,10 @@ pub(super) fn bake_setting_of(
     super::bake_setting_wired_into(graph, pin)
 }
 
-/// Whether what is wired into the input `input` of `function` may be read baked by `reader`, as
-/// what its switch says: code computing a function of a grid (`GridShape`), read as wired. With
-/// it, the size its bake would take where it loses no detail: for a function of one float, a row
-/// as wide as its reader's grid; the resolution code reading textures reads it over, where its
-/// reader's points are that grid; else its reader's grid, over the frame grown by as far as the
-/// input's `bounds` say it is read from its point. `None` where a bake could magnify, or cover
-/// less than is read: read anywhere, or as far as a function wired into an input says. A row is
-/// never known to cover the arguments it is read at.
+/// The bake `reader` may read what is wired into `input` of `function` through, where it may:
+/// code computing a function of a grid (`GridShape`), read as wired. Its resolution is `None`
+/// where no bake keeps the detail read - a bake covering less than is read, as an input read
+/// anywhere is.
 fn bake_candidate(
     graph: &IrGraph,
     reader: &BakeReader,
@@ -363,7 +373,7 @@ fn bake_candidate(
     if input.application != Application::Direct {
         return Ok(None);
     }
-    let Some(setting) = bake_setting_of(graph, &input.pin, &input.reads)? else {
+    let Some(setting) = bake_setting_if_bakeable(graph, &input.pin, &input.reads)? else {
         return Ok(None);
     };
     let grid = match &reader.points {
@@ -395,9 +405,9 @@ fn bake_candidate(
     }))
 }
 
-/// How a bake of a function read as `read`, at `resolution` - `None` where none loses no detail -
-/// would change the image beyond its resolution: a row covers the arguments from 0 to 1, and
-/// nothing yet says the arguments a function of a number is read at lie there.
+/// How a bake of a function read as `read`, at `resolution`, would change the image beyond its
+/// resolution: a bake of no resolution keeping the detail read loses it, and a row covers only
+/// the arguments from 0 to 1, where nothing yet says a function of a number is read.
 fn bake_loss(
     read: &ValueFunctionType,
     resolution: Option<&OutputPin<DtyImageSize>>,
@@ -452,9 +462,8 @@ impl BakeReach {
     }
 }
 
-/// What one evaluation of the call `index` of `calls` costs, each composed as it was where its
-/// code was resolved, `costs` the cost of each call found so far.
-pub(super) fn code_cost(
+/// What one evaluation of `calls[index]` costs, memoised in `costs`.
+pub(super) fn call_cost(
     calls: &[Called],
     index: usize,
     filter: ImageFilter,
@@ -476,12 +485,12 @@ pub(super) fn code_cost(
             let mut cost = profile.own_cost;
             for (id, bound) in bound_functions {
                 let reads = profile.reads_of(&SlotId::new(id)?);
-                cost += reads * code_cost(calls, *bound, filter, costs)?;
+                cost += reads * call_cost(calls, *bound, filter, costs)?;
             }
             cost
         }
         Called::Constant { .. } => INSTRUCTION_COST,
-        Called::Sample { .. } => baked_read_cost(filter),
+        Called::Sample { .. } => sampled_read_cost(filter),
     };
     match costs.get_mut(index) {
         Some(slot) => *slot = Some(cost),

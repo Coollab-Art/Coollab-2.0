@@ -122,9 +122,8 @@ impl Document {
             | Edit::AddColumn { .. }
             | Edit::SetColumn { .. }
             | Edit::RemoveColumn { .. } => changes.every_scene = true,
-            // Nothing a system's conflicts come from: a position, a name, a
-            // cell, the particles' shape, what nothing places yet, how a UiNode or a scene trades its image
-            // for speed.
+            // Nothing a system's conflicts come from: a position, a name, a cell, the particles'
+            // shape, what nothing places yet, how a UiNode or a scene trades its image for speed.
             Edit::AddScene { .. }
             | Edit::SetResolutionScale { .. }
             | Edit::SetBake { .. }

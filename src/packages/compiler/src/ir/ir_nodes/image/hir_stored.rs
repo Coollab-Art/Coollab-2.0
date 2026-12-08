@@ -8,11 +8,6 @@ use slots::{
 };
 use utils::{OptionExt, Result, internal_error};
 
-/// The name of the pin a [`HirStored`] taking its resolution from an input reads it from.
-const RESOLUTION: &str = "resolution";
-/// The name of the pin a [`HirStored`] taking its dilation from an input reads it from.
-const DILATION: &str = "dilation";
-
 /// What is wired into `image`, its values stored data: an image passed on as it is, a
 /// ValueFunction baked into one as the pin's storage requirement says (`insert_bakes`). Where data
 /// is read through no input of a HirNode of its own - a graph's image output, the root's, a
@@ -40,10 +35,10 @@ pub struct HirStored {
 }
 
 impl HirStored {
-    /// The input a function baked at a resolution from an input takes it from.
-    pub const RESOLUTION: &str = RESOLUTION;
-    /// The input a function baked over a region its readers grow from another input takes it from.
-    pub const DILATION: &str = DILATION;
+    /// The name of the input giving the resolution, under `ResolutionSource::FromInput`.
+    pub const RESOLUTION: &str = "resolution";
+    /// The name of the input giving the dilation, under `Dilation::FromInput`.
+    pub const DILATION: &str = "dilation";
 
     /// What a function of `image_type` wired into it is baked into at `size`, as `formats` allow,
     /// converted to what `accepts`; an image passes as it is.
@@ -53,7 +48,7 @@ impl HirStored {
         formats: StorageFormats,
         size: OutputPin<DtyImageSize>,
     ) -> Result<Self> {
-        let resolution = ResolutionSource::FromInput(SlotId::new(RESOLUTION)?);
+        let resolution = ResolutionSource::FromInput(SlotId::new(Self::RESOLUTION)?);
         let mut stored = Self::new(
             image_type,
             accepts,
@@ -73,8 +68,8 @@ impl HirStored {
     ) -> Result<Self> {
         let resolution = match &storage.resolution {
             ResolutionSource::FromInput(slot) => {
-                verify_named(slot, RESOLUTION)?;
-                Some(InputPin::new(RESOLUTION))
+                verify_named(slot, Self::RESOLUTION)?;
+                Some(InputPin::new(Self::RESOLUTION))
             }
             ResolutionSource::Native
             | ResolutionSource::RenderSize
@@ -82,8 +77,8 @@ impl HirStored {
         };
         let dilation = match &storage.dilation {
             Dilation::FromInput(slot) => {
-                verify_named(slot, DILATION)?;
-                Some(InputPin::new(DILATION))
+                verify_named(slot, Self::DILATION)?;
+                Some(InputPin::new(Self::DILATION))
             }
             Dilation::AtItsPoints | Dilation::Unbounded => None,
         };

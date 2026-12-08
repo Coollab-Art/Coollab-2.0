@@ -19,7 +19,7 @@ use compiler::ir::{HirConstant, HirForEachRow, HirStored};
 use compiler::particles::{carried_shape, shape_member_contract};
 use compiler::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
-    baked_image_type,
+    baked_data_type,
 };
 use compiler::{BoundFunction, BoundSlots, OutputsAs, convert_implicitly};
 use runtime::operations::prelude::{DataType, DtyImageSize};
@@ -392,7 +392,7 @@ impl<'a> SceneLowering<'a> {
             && output.slot_type.is_image()
         {
             let declared = DataType::Slot(output.slot_type.clone());
-            let image_type = baked_image_type(&function, &declared)?;
+            let image_type = baked_data_type(&function, &declared)?;
             let mut baked = match self.scene_render_size {
                 Some(size) => HirStored::sampled_at_size(image_type, size)?,
                 None => HirStored::at_render_size(image_type)?,
@@ -510,7 +510,7 @@ impl<'a> SceneLowering<'a> {
             plug_render_size(&mut call, size)?;
         }
         call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
-        call.bake = ui_node.quality.bake;
+        call.bake_setting = ui_node.quality.bake_setting;
         if let Some(implicit) = implicit {
             call.input_pin(implicit.id.as_str())?
                 .connect(implicit.producer)?;
@@ -524,7 +524,7 @@ impl<'a> SceneLowering<'a> {
             graph.add_node(call)
         };
         let outputs = match render_size {
-            Some(size) if !scale.is_one() => stored_at(graph, &outputs, size)?,
+            Some(size) if !scale.is_one() => outputs_stored_at(graph, &outputs, size)?,
             Some(_) | None => outputs,
         };
         let function = match &passed_as_function {
@@ -885,19 +885,19 @@ fn plug_render_size(call: &mut dyn InputPinGroup, size: OutputPin<DtyImageSize>)
 
 /// `outputs`, each function of a 2D position stored at `size`: what a UiNode at a resolution scale
 /// outputs, which its readers sample at their own size.
-fn stored_at(
+fn outputs_stored_at(
     graph: &mut HirGraph,
     outputs: &OutputPins,
     size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPins> {
     let stored = (outputs.iter())
-        .map(|(name, output)| Ok((name.to_owned(), stored_pin_at(graph, output, size)?)))
+        .map(|(name, output)| Ok((name.to_owned(), output_stored_at(graph, output, size)?)))
         .collect::<Result<_>>()?;
     Ok(OutputPins::new(stored))
 }
 
 /// `output` stored at `size` where it is a function of a 2D position, else as it is.
-pub(super) fn stored_pin_at(
+pub(super) fn output_stored_at(
     graph: &mut HirGraph,
     output: &OutputPin<TypedAtConstruction>,
     size: OutputPin<DtyImageSize>,

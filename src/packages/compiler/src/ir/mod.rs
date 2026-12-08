@@ -645,29 +645,30 @@ impl IrGraph {
         added
     }
 
-    /// Records `decision`, of whether a composition reads the function `function` outputs
-    /// baked - read `reads` times per point of its reader, at `cost` an evaluation - for whoever
-    /// shows it ([`RecordedBake`]): the UiNode it serves, or that placed the call returning it.
+    /// Records `decision`, of whether a composition reads the function `producer` outputs baked -
+    /// evaluated `evaluations_per_point` times per point of its reader, at `cost` an evaluation -
+    /// for whoever shows it ([`RecordedBake`]): the UiNode it serves, or that placed the call
+    /// returning it.
     pub(crate) fn record_bake(
         &mut self,
-        function: OutputPinAddress,
-        reads: f64,
+        producer: OutputPinAddress,
+        evaluations_per_point: f64,
         cost: f64,
         decision: BakeDecision,
     ) -> Result<()> {
-        let node = (self.nodes.get(function.node.0)).with_internal_context(|| {
-            format!("recording the bake of IrNode {}, none", function.node.0)
+        let node = (self.nodes.get(producer.node.0)).with_internal_context(|| {
+            format!("recording the bake of IrNode {}, none", producer.node.0)
         })?;
         let returned_by = match node {
             IrNode::CapturedFunction(captured) => captured.returned_by,
             _ => None,
         };
-        let ui_node = (self.placed_for.get(&function.node).copied()).or(returned_by);
+        let ui_node = (self.placed_for.get(&producer.node).copied()).or(returned_by);
         let label = (node.label()).map_or_else(|| node.display_name(), str::to_owned);
         self.bake_decisions.record(RecordedBake {
             ui_node,
-            function: label,
-            reads,
+            function_label: label,
+            evaluations_per_point,
             cost,
             decision,
         });

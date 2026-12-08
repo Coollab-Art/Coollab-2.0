@@ -18,11 +18,11 @@ pub(super) fn quality_editor(
     commands: &mut CommandQueue,
 ) {
     ui.separator();
-    resolution_scale_row(ui, id, quality.resolution_scale, commands);
+    node_resolution_scale_row(ui, id, quality.resolution_scale, commands);
     egui::CollapsingHeader::new("Advanced")
         .id_salt(("inspector_advanced", id))
         .show(ui, |ui| {
-            bake_row(ui, id, quality.bake, commands);
+            bake_row(ui, id, quality.bake_setting, commands);
             let mut decided = bake_decisions.of_ui_node(id).peekable();
             if decided.peek().is_none() {
                 return hint(
@@ -31,18 +31,18 @@ pub(super) fn quality_editor(
                 );
             }
             for bake in decided {
-                ui.label(RichText::new(format!("{}: {}", bake.function, bake.decision)).weak());
+                ui.label(RichText::new(format!("{}: {}", bake.function_label, bake.decision)).weak());
             }
         });
 }
 
-fn resolution_scale_row(
+fn node_resolution_scale_row(
     ui: &mut Ui,
     id: NodeId,
     scale: ResolutionScale,
     commands: &mut CommandQueue,
 ) {
-    let (edited, ended) = resolution_scale_slider(
+    let (edited, ended) = resolution_scale_field(
         ui,
         scale,
         "What it computes renders at this fraction of the scene's resolution, and the nodes reading it read it upscaled: lower is faster and blurrier, above 100% supersamples.",
@@ -59,7 +59,7 @@ fn resolution_scale_row(
 
 /// A row editing a resolution scale, `hover` saying what it scales: the scale edited, and whether
 /// the gesture editing it ended.
-pub(super) fn resolution_scale_slider(
+pub(super) fn resolution_scale_field(
     ui: &mut Ui,
     scale: ResolutionScale,
     hover: &str,
@@ -95,7 +95,7 @@ fn bake_row(ui: &mut Ui, id: NodeId, bake: BakeSetting, commands: &mut CommandQu
         );
         for setting in [BakeSetting::Auto, BakeSetting::Always, BakeSetting::Never] {
             if ui
-                .radio(bake == setting, format!("{setting:?}"))
+                .radio(bake == setting, setting.to_string())
                 .clicked()
                 && bake != setting
             {

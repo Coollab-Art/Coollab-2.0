@@ -1065,7 +1065,7 @@ pub(crate) fn bake_setting_wired_into(
     let address = pin.require_producer()?.address;
     let own = match graph.nodes.get(address.node.0) {
         Some(IrNode::ValueFunction(_)) => BakeSetting::Auto,
-        Some(IrNode::CapturedFunction(captured)) => captured.bake,
+        Some(IrNode::CapturedFunction(captured)) => captured.bake_setting,
         _ => return Ok(None),
     };
     Ok(Some(graph.debug_options.forced_bakes.unwrap_or(own)))
@@ -1145,7 +1145,7 @@ struct Calls<'a> {
 pub(crate) struct BakeReader<'a> {
     pub(crate) points: ReaderPoints<'a>,
     /// How many times it evaluates the function per point.
-    pub(crate) reads: f64,
+    pub(crate) evaluations_per_point: f64,
     /// Whether it runs in the fragment stage: where not - a compute kernel - a function needing
     /// it is read baked (`BakeDecision::NeedsFragmentStage`).
     pub(crate) has_fragment_stage: bool,
@@ -1184,7 +1184,7 @@ impl<'a> BakeReader<'a> {
     pub(crate) fn pixels_of(resolution: OutputPin<DtyImageSize>) -> Self {
         Self {
             points: ReaderPoints::Grid(resolution),
-            reads: 1.,
+            evaluations_per_point: 1.,
             has_fragment_stage: true,
         }
     }
@@ -1193,7 +1193,7 @@ impl<'a> BakeReader<'a> {
     pub(crate) fn without_grid() -> Self {
         Self {
             points: ReaderPoints::Unknown,
-            reads: 1.,
+            evaluations_per_point: 1.,
             has_fragment_stage: true,
         }
     }
@@ -1203,7 +1203,7 @@ impl<'a> BakeReader<'a> {
     pub(crate) fn particle_kernel(dilation: &'a FunctionDilation<'a>) -> Self {
         Self {
             points: ReaderPoints::Particles(dilation),
-            reads: 1.,
+            evaluations_per_point: 1.,
             has_fragment_stage: false,
         }
     }
@@ -1478,7 +1478,7 @@ impl Calls<'_> {
         let (decided, candidate) = (*decided, candidate.clone());
         self.graph.record_bake(
             producer.address,
-            decided.reads,
+            decided.evaluations_per_point,
             decided.cost,
             decided.decision,
         )?;

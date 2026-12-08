@@ -544,7 +544,7 @@ fn add_portable_nodes(
         }
         let QualityTrade {
             resolution_scale,
-            bake,
+            bake_setting,
         } = node.quality;
         if resolution_scale != QualityTrade::default().resolution_scale {
             ctx.apply(Edit::SetResolutionScale {
@@ -552,8 +552,11 @@ fn add_portable_nodes(
                 scale: resolution_scale,
             })?;
         }
-        if bake != QualityTrade::default().bake {
-            ctx.apply(Edit::SetBake { id, bake })?;
+        if bake_setting != QualityTrade::default().bake_setting {
+            ctx.apply(Edit::SetBake {
+                id,
+                bake: bake_setting,
+            })?;
         }
         // Owned by its owner's copy; one whose owner stays behind is a UiNode of its own.
         let owner = (node.owner).and_then(|owner| match owner {
