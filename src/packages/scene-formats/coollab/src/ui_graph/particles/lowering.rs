@@ -1,4 +1,4 @@
-use super::interface::{image_output, particle_scene_interface, particle_system};
+use super::interface::{image_function_output, particle_scene_interface, particle_system};
 use super::role::renderer_table_input;
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
@@ -534,7 +534,8 @@ fn place_renderer(
         producer: particles,
     };
     let (placed, warnings) = scene.place_scene(graph, index, Some(implicit), None)?;
-    let (_, image) = image_output(interface).internal_context("a renderer outputs no image")?;
+    let (_, image) =
+        image_function_output(interface).internal_context("a renderer outputs no image")?;
     Ok((
         (placed.outputs).output_pin_named(image.contract.id.as_str())?,
         warnings,

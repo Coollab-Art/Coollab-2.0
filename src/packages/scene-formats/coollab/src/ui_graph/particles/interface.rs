@@ -198,7 +198,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
     let renderer_roles: Vec<InheritedRole> = if renderers.is_empty() {
         let interface = default_particle_renderer().interface()?;
         let (_, image) =
-            image_output(&interface).internal_context("a renderer outputs no image")?;
+            image_function_output(&interface).internal_context("a renderer outputs no image")?;
         outputs.insert(0, as_generator_output(image)?);
         (interface.inputs.iter())
             .filter_map(|input| input.contract.role.as_ref()?.inherited().cloned())
@@ -207,7 +207,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
         // Its renderers' images added into one: the first's alone as it is, several's in
         // the light they add up to, with premultiplied alpha (`HirAddedImages`).
         let mut images = (renderers.iter())
-            .map(|member| renderer_image(member.parts, member.index))
+            .map(|member| renderer_image_function(member.parts, member.index))
             .collect::<Result<Vec<_>>>()?;
         let several = images.len() > 1;
         let mut image = (!images.is_empty())
@@ -279,23 +279,23 @@ fn min_rate_slot() -> Result<InputSlot> {
         ))
 }
 
-/// The image output of the renderer at `index`.
-fn renderer_image(parts: ParticleSceneParts, index: UiNodeIndex) -> Result<OutputSlot> {
+/// The ImageFunction output of the renderer at `index`.
+fn renderer_image_function(parts: ParticleSceneParts, index: UiNodeIndex) -> Result<OutputSlot> {
     let node = node_at(parts.ui_graph, index)?;
     let scene = node
         .kind
         .scene()
         .internal_context("a renderer places no scene")?;
     let interface = parts.scenes.get(scene)?.interface().ready_or_error()?;
-    let (_, image) = image_output(interface)
+    let (_, image) = image_function_output(interface)
         .context("it outputs no image")
         .fix("draw the particles with a renderer outputting an image")
         .map_err(at_node(node))?;
     as_generator_output(image)
 }
 
-/// A renderer's image output, and its index among its outputs.
-pub(super) fn image_output(interface: &Interface) -> Option<(usize, &OutputSlot)> {
+/// A renderer's ImageFunction output, and its index among its outputs.
+pub(super) fn image_function_output(interface: &Interface) -> Option<(usize, &OutputSlot)> {
     (interface.outputs.iter().enumerate())
         .find(|(_, output)| output.contract.slot_type().is_function_of_a_position_2d())
 }

@@ -1,6 +1,6 @@
 use super::wiring::{
-    NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image, wired_encoding,
-    wired_slot_type,
+    NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image_data,
+    wired_encoding, wired_slot_type,
 };
 use super::{
     InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
@@ -8,7 +8,7 @@ use super::{
 };
 use crate::default_function::{has_no_function_unwired, places_a_function};
 use crate::graph_scene::returned_code_type;
-use crate::ui_node_kind::{graph_ui_node_pin_id, image_accepts};
+use crate::ui_node_kind::{graph_ui_node_pin_id, image_function_accepts};
 use crate::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, UiNodeKind,
     VALUE_INPUT, own_ui_node_value_key,
@@ -281,7 +281,7 @@ impl<'a> SceneLowering<'a> {
         input: &InputDeclaration,
     ) -> Result<OutputPin<TypedAtConstruction>> {
         if input.slot_type.is_function_of_a_position_2d() {
-            return Ok(unwired_image(graph).into_output_pin());
+            return Ok(unwired_image_data(graph).into_output_pin());
         }
         self.read_own_value_slot(graph, index, &input.label)
     }
@@ -384,7 +384,9 @@ impl<'a> SceneLowering<'a> {
             return Ok((OutputPins::new(outputs), Vec::new()));
         };
         let accepts = match output.slot_type.as_leaf() {
-            Some(leaf) if leaf.is_function_of_a_position_2d() => Some(image_accepts(leaf)?),
+            Some(leaf) if leaf.is_function_of_a_position_2d() => {
+                Some(image_function_accepts(leaf)?)
+            }
             _ => None,
         };
         let target = Target {

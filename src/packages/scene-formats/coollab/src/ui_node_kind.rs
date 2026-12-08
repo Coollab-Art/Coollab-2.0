@@ -845,28 +845,29 @@ fn own_value_slot(
 /// (`Interface::bind`): a graph showing a PNG gives a `Color`.
 fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot> {
     let leaf = leaf_type(slot_type)?;
-    let contract = if is_image_of_any_colour(leaf) {
+    let contract = if is_image_function_of_any_colour(leaf) {
         let any_colour = Generic::any_colour_of(&id)?;
-        InputSlotContract::new(id, leaf.clone(), image_accepts(leaf)?).generic_over(any_colour)
+        InputSlotContract::new(id, leaf.clone(), image_function_accepts(leaf)?)
+            .generic_over(any_colour)
     } else {
         InputSlotContract::new(id, leaf.clone(), accepts(leaf)?)
     };
     Ok(InputSlot::new(contract).with_label(Some(label.to_owned()), None))
 }
 
-/// Whether a graph's input or output of type `leaf` is an image of any
+/// Whether a graph's input or output of type `leaf` is an ImageFunction of any
 /// colour: declared of `Radiance`, the widest colour ValueType.
-fn is_image_of_any_colour(leaf: &LeafType) -> bool {
+fn is_image_function_of_any_colour(leaf: &LeafType) -> bool {
     leaf.is_function_of_a_position_2d() && *leaf.value_type() == ValueType::Radiance
 }
 
-/// What a graph's image input or Output of type `leaf` accepts: every encoding of its ValueType -
-/// or, of any colour, of the colour ValueType it is bound to - so an image enters or leaves the
-/// graph as it arrives, converted only to remove an alpha its type has not, or into another
-/// ValueType. The first of each list is what such a conversion targets: a colour its alpha
+/// What a graph's ImageFunction input or Output of type `leaf` accepts: every encoding of its
+/// ValueType - or, of any colour, of the colour ValueType it is bound to - so an image enters or
+/// leaves the graph as it arrives, converted only to remove an alpha its type has not, or into
+/// another ValueType. The first of each list is what such a conversion targets: a colour its alpha
 /// premultiplied, in linear light. An unsupported error for an image of another ValueType than a
 /// colour, a number, a percentage or an opacity.
-pub(crate) fn image_accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
+pub(crate) fn image_function_accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
     let value_type = *leaf.value_type();
     if value_type.is_color() {
         let alpha = if leaf.wrappers().with_alpha {
@@ -1060,7 +1061,7 @@ fn leaf_type(slot_type: &SlotType) -> Result<&LeafType> {
 /// call.
 fn accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
     if leaf.is_function_of_a_position_2d() {
-        return image_accepts(leaf);
+        return image_function_accepts(leaf);
     }
     Ok(AcceptedEncodings::only(value_encoding(leaf)?))
 }

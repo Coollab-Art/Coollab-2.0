@@ -42,7 +42,7 @@ pub(super) fn plug_unwired(
     node: &mut dyn InputPinGroup,
     wiring: &NodeWires,
 ) -> Result<()> {
-    plug_unwired_image_inputs_with(graph, node, |graph, _| unwired_image(graph))?;
+    plug_unwired_image_inputs_with(graph, node, |graph, _| unwired_image_data(graph))?;
     plug_unwired_values(graph, node, wiring, &SlotPath::of_slot)
 }
 
@@ -129,9 +129,9 @@ fn plug_unwired_tables(
     Ok(())
 }
 
-/// What an image input nothing is wired into reads: transparent at the
+/// The ImageData an image input nothing is wired into reads: transparent at the
 /// render size, as every scene's background is.
-pub(super) fn unwired_image(graph: &mut HirGraph) -> OutputPin<DtyColorImage> {
+pub(super) fn unwired_image_data(graph: &mut HirGraph) -> OutputPin<DtyColorImage> {
     let size = graph.render_size();
     flat_color_image(graph, size, ColorValue::TRANSPARENT)
 }
