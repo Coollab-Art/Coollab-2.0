@@ -142,8 +142,8 @@ pub fn force_encoding(dimension: Dimension) -> Encoding {
     ValueTypeFamily::Vector.shader_encoding(dimension)
 }
 
-/// The value a particle has for `role` when nothing writes it, as WGSL of `ElementRole::stored_encoding`'s
-/// type: white, at the origin, living forever, etc.
+/// The value a particle has for `role` when nothing writes it, as WGSL of
+/// `ElementRole::stored_encoding`'s type: white, at the origin, living forever, etc.
 pub fn role_default_wgsl(role: ElementRole, dimension: Dimension) -> Result<String> {
     let ty = attribute_wgsl_type(role.stored_encoding(dimension))?;
     Ok(match role {

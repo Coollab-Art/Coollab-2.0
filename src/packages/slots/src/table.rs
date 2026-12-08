@@ -152,7 +152,7 @@ impl SlotType {
 
 impl LeafType {
     /// How each value of a Table's column of this type is held, its form
-    /// aside: what a CSV is parsed into, a function applied to every row
+    /// aside: what a CSV is parsed into, a function called on each row
     /// gathers into, and an authored table stores - its
     /// [`Self::value_storage`], for the ValueTypes a column holds: stored, but
     /// for a text, which sits in no format. Errs on a type a column can't hold yet.

@@ -91,10 +91,9 @@ pub struct UiNode {
     pub(super) placed_in_dimension: Option<Dimension>,
     /// What its scene's interface is where it is placed, from the types
     /// wired into it (`Interface::placement`, which the compile places it
-    /// by): its generic inputs bound, its inputs reading one row at a time of
-    /// a Table wired into them, and the type of each of its outputs - a
-    /// column while it is applied to every row. Its pins show it. Unbound,
-    /// its pins showing the types they declare, while it does not place.
+    /// by): its generic inputs bound, and the type of each of its outputs.
+    /// Its pins show it. Unbound, its pins showing the types they declare,
+    /// while it does not place.
     /// Derived by the projection, from the wires shown. Set with [`Self::set_placement`].
     placement: Placement,
     /// What arrives from the function each of its scene's pickers of a single value places while

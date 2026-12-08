@@ -707,8 +707,8 @@ impl GraphSource {
 
     /// Each UiNode's placement (`Interface::placement`, which the compile
     /// places it by) derived from the types and encodings of the outputs wired into it,
-    /// producers first, so a chain of UiNodes keeping "the same Table", or
-    /// each applied to every row, carries its types through - and from the
+    /// producers first, so a chain of UiNodes keeping "the same Table" carries
+    /// its types through - and from the
     /// function each unwired picker places (`UiNode::picker_defaults`): a
     /// lone Outline outlines a Disk, a shape. A wired input whose producer's
     /// type is not known yet stays unbound rather than taking its picker

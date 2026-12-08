@@ -3,8 +3,9 @@
 //! Filter, Add columns - work on any Table, and so does the sprite renderer,
 //! drawing its rows; Image pixels makes a Table of an image's pixels; Every
 //! and Flip Flop, in `events`, fire events, keeping a state of their own;
-//! Filter calls the scene fed to its predicate on each row; Plot and Color Ramp draw a function of a number, the way to see one):
-//! the *built-in* format. Its source is a scene's id, which a project stores, and
+//! Filter calls the scene fed to its predicate on each row; Plot and Color
+//! Ramp draw a function of a number, the way to see one): the *built-in*
+//! format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
 //! lists. An id this build does not know - a project saved by a newer one -
 //! is a scene that does not load, shown on the UiNodes placing it.

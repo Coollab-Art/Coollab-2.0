@@ -124,8 +124,8 @@ impl InputSlotContract {
             .fix("pick a scene whose inputs each take one type"));
         }
         // TODO(Compiler) a compute pass evaluating the scene's code over the rows, another
-        // carrier of the same leaf (step 10): a Brick, a graph of Bricks, computes its outputs by
-        // code alone, which no op calls once per row.
+        // carrier of the same leaf: a Brick, a graph of Bricks, computes its outputs by code
+        // alone, which no op calls once per row.
         let is_code = |output: &OutputSlot| output.contract.carrier() == Some(Carrier::Code);
         if candidate.outputs.iter().any(is_code) {
             return Err(unsupported_error!(

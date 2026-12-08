@@ -1,6 +1,6 @@
 //! A wire is checked as it is drawn: the canvas and `graph.connect` ask
-//! `Document::compute_plug`, which accepts a subtype, a conversion with choices, an
-//! implicit map, and a refused wire only to offer what bridges it. The
+//! `Document::compute_plug`, which accepts a subtype and a conversion with
+//! choices, and a refused wire only to offer what bridges it. The
 //! conversion chosen on a wire is set through commands, recompiles, and is
 //! what the Inspector shows of a selected wire; a selected UiNode shows the
 //! values of its unwired inputs there.

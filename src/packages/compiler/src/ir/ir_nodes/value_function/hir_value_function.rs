@@ -727,11 +727,7 @@ impl HirValueFunction {
     }
 
     /// The function of `parameters`, each a single value its code holds in an encoding, returning
-    /// the one `returned`: what a scene passed as the function of its inputs `parameters` reads
-    /// its input `returned` as, where its format composes no code of its own around it (a graph's
-    /// Input UiNode). A function of every parameter, the point what reads it is evaluated at: what
-    /// lifts it merges no parameters (`slots::point_form`). An internal error where `returned` is
-    /// none of them.
+    /// the one `returned` as it is. An internal error where `returned` is none of them.
     pub fn identity(parameters: &[(SlotId, CodeEncoding)], returned: &SlotId) -> Result<Self> {
         let value = |encoding: CodeEncoding| ValueFunctionType {
             encoding,

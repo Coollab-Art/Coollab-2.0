@@ -5,9 +5,8 @@ use crate::prelude::*;
 use slots::prelude::Value;
 
 /// Calls `body` once per row of the tables its arguments read rows of - a
-/// UiNode applied to every row of a Table wired into an input taking one
-/// value (an implicit map) - and gathers each of its outputs into a column:
-/// the columns of a Table with a row per call. Each call is one repetition
+/// scene a Filter tells the rows it keeps with - and gathers each of its
+/// outputs into a column: the columns of a Table with a row per call. Each call is one repetition
 /// of a single body (`Callees::Repeated`), its state and its cache kept
 /// under the row's identity (`CallIndex::Repeated`): its element id when
 /// its table has one, else its index. So a row keeps its state through a
@@ -28,7 +27,7 @@ pub struct OpForEachRow {
     /// How each output of `body` is gathered, in its order: a column held
     /// so, a Table's (`LeafType::column_storage`).
     pub columns: Vec<Held>,
-    /// The call site of the UiNode applied to every row, if one is: its
+    /// The call site of the UiNode called on each row, if one is: its
     /// identity across recompiles and what its errors and costs are attributed
     /// to, as a call's; not keyed, as a call's (`OpCall::call_site`).
     #[not_keyed]

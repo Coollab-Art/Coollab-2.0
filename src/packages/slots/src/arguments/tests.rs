@@ -1,39 +1,9 @@
 use super::*;
+use crate::test_support::{id, input, output, predicate};
 use crate::{
-    AcceptedEncodings, ArchetypePart, Encoding, InputSlot, InputSlotContract, LeafType, OutputSlot,
-    OutputSlotContract, ProducedEncoding, Role, UsersWires, ValueType,
+    ArchetypePart, Encoding, InputSlotContract, LeafType, OutputSlot, OutputSlotContract, Role,
+    UsersWires, ValueType,
 };
-
-fn id(text: &str) -> SlotId {
-    SlotId::new(text).unwrap()
-}
-
-fn input(name: &str, value_type: ValueType) -> InputSlot {
-    InputSlot::new(InputSlotContract::new(
-        id(name),
-        LeafType::single(value_type),
-        AcceptedEncodings::only(Encoding::Number),
-    ))
-}
-
-fn output(name: &str, leaf: LeafType) -> OutputSlot {
-    OutputSlot::new(OutputSlotContract::new(
-        id(name),
-        leaf,
-        ProducedEncoding::AtRuntime,
-    ))
-}
-
-/// Takes `inputs`, numbers, and gives one Bool.
-fn predicate(inputs: &[&str]) -> Interface {
-    Interface {
-        inputs: inputs
-            .iter()
-            .map(|name| input(name, ValueType::Number))
-            .collect(),
-        outputs: vec![output("passes", LeafType::single(ValueType::Bool))],
-    }
-}
 
 /// Unroled parameters of different types are each found by type, whatever the order the
 /// candidate declares its inputs in.
@@ -52,12 +22,12 @@ fn unroled_inputs_declared_in_another_order_fit_by_type() {
         input("point", ValueType::Number),
     ];
     assert_eq!(
-        wired_inputs(&of_a_number_and_a_text, &reversed),
+        argument_ids(&of_a_number_and_a_text, &reversed),
         [id("point"), id("name")]
     );
 }
 
-fn wired_inputs(signature: &Signature, candidate: &Interface) -> Vec<SlotId> {
+fn argument_ids(signature: &Signature, candidate: &Interface) -> Vec<SlotId> {
     let wired = signature.inputs_matching_parameters_in(candidate).unwrap();
     wired
         .into_iter()

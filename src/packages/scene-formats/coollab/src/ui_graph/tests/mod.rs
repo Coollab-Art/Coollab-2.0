@@ -583,7 +583,7 @@ fn a_previewed_ui_node_not_in_the_graph_is_an_error() {
     assert!(compile(&previewed).is_err());
 }
 
-/// Split pins, generic inputs and UiNodes applied to every row: the
+/// Split pins, generic inputs and scenes called on each row of a Table: the
 /// scenes here are built in Rust, of numbers, so a test reads which
 /// operand each call argument is.
 mod scenes_of_numbers;

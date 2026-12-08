@@ -344,7 +344,6 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
                 "'{scene_label}' does not plug into '{input}', which takes a {to}"
             ));
         }
-
         Refusal::Types(fixes) => fixes,
     };
     let refused = user_error!("a {from} does not plug into '{input}', which takes a {to}");

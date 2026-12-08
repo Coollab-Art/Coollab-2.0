@@ -25,7 +25,6 @@ mod domain;
 mod editing_spec;
 mod encoding;
 mod frame;
-
 mod generics;
 mod interface;
 mod keyframe_table;
@@ -47,6 +46,8 @@ mod slot_id;
 mod slot_type;
 mod storage;
 mod table;
+#[cfg(test)]
+mod test_support;
 mod val_angle;
 mod val_bool;
 mod val_color;

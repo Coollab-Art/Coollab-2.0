@@ -50,7 +50,7 @@ impl HirFilterRows {
     /// Its input taking the predicate: a scene called on each row of its
     /// input `table`, giving one Bool - a function of the Table's columns.
     // TODO(Compiler) a compute pass evaluating the predicate's code over the rows, another
-    // carrier of the same leaf (step 10): called per row on the CPU, it is carried as Data.
+    // carrier of the same leaf: called per row on the CPU, it is carried as Data.
     pub fn predicate_input() -> Result<InputSlotContract> {
         Ok(InputSlotContract::new(
             SlotId::new("predicate")?,

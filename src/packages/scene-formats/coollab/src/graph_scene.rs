@@ -178,7 +178,8 @@ fn decide_argument_uses(
     Ok(())
 }
 
-/// Whether the Input UiNode at `input` can take an argument: it can where every UiNode `built` between it and the Outputs reads it as code, until an Output returning code
+/// Whether the Input UiNode at `input` can take an argument: it can where every UiNode `built`
+/// between it and the Outputs reads it as code, until an Output returning code
 /// (`outputs_returning_code`, as [`returned_code_type`] says) - the identity of the argument the
 /// lowering gives in its place is then lifted through them (`ui_graph::build_scene_graph`). Else
 /// refused, naming the first UiNode reading it as data (a particle system, a bake, an Output

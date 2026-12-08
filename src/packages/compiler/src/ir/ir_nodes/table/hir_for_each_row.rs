@@ -6,11 +6,11 @@ use slots::{Bundle, Held, Member, MemberPath, ProducedEncoding, RowSource, SlotI
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
-/// A call made once per row of a Table: a Filter's predicate (`HirCallOnEachRow`). An argument
-/// fed the Table reads it one row at a time (`slots::RowSource`), the others are shared by every
-/// row; each output of its callee is gathered into a column of the Table it outputs. Its callee is
-/// compiled once, like a call's, then called per row on the CPU (`OpForEachRow`): one doing GPU
-/// work, or outputting an image, is refused, a column of images being undesigned.
+/// A call made once per row of a Table. An argument fed the Table reads it one row at a time
+/// (`slots::RowSource`), the others are shared by every row; each output of its callee is gathered
+/// into a column of the Table it outputs. Its callee is compiled once, like a call's, then called
+/// per row on the CPU (`OpForEachRow`): one doing GPU work, or outputting an image, is refused, a
+/// column of images being undesigned.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirForEachRow {

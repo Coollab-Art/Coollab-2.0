@@ -1,39 +1,9 @@
 use super::*;
+use crate::test_support::{id, input, output, predicate};
 use crate::{
     AcceptedEncodings, Arriving, BundleContract, Dimension, ElementRole, Encoding,
-    OutputSlotContract, ProducedEncoding, Role,
+    OutputSlotContract, Role,
 };
-
-fn id(text: &str) -> SlotId {
-    SlotId::new(text).unwrap()
-}
-
-fn input(name: &str, value_type: ValueType) -> InputSlot {
-    InputSlot::new(InputSlotContract::new(
-        id(name),
-        LeafType::single(value_type),
-        AcceptedEncodings::only(Encoding::Number),
-    ))
-}
-
-fn output(name: &str, value_type: ValueType) -> OutputSlot {
-    OutputSlot::new(OutputSlotContract::new(
-        id(name),
-        LeafType::single(value_type),
-        ProducedEncoding::AtRuntime,
-    ))
-}
-
-/// Takes `inputs`, numbers, and gives one Bool.
-fn predicate(inputs: &[&str]) -> Interface {
-    Interface {
-        inputs: inputs
-            .iter()
-            .map(|name| input(name, ValueType::Number))
-            .collect(),
-        outputs: vec![output("passes", ValueType::Bool)],
-    }
-}
 
 fn column(name: &str, value_type: ValueType, role: Option<ElementRole>) -> Member {
     Member {
@@ -151,7 +121,7 @@ fn a_scene_giving_a_subtype_fits() {
     let gives_a_number = predicate_input(ValueType::Number);
     let bound = bound_to(&sizes_and_labels());
     let mut number = predicate(&["x"]);
-    number.outputs = vec![output("doubled", ValueType::Number)];
+    number.outputs = vec![output("doubled", LeafType::single(ValueType::Number))];
     gives_a_number
         .bound_types_called_on_rows(&number, &bound)
         .unwrap();
@@ -161,10 +131,11 @@ fn a_scene_giving_a_subtype_fits() {
 #[test]
 fn a_scene_giving_another_type_does_not_fit() {
     let mut number = predicate(&["x"]);
-    number.outputs = vec![output("passes", ValueType::Number)];
+    number.outputs = vec![output("passes", LeafType::single(ValueType::Number))];
     assert!(fit(&number, &sizes_and_labels()).is_err());
     let mut two = predicate(&["x"]);
-    two.outputs.push(output("also", ValueType::Bool));
+    two.outputs
+        .push(output("also", LeafType::single(ValueType::Bool)));
     assert!(fit(&two, &sizes_and_labels()).is_err());
 }
 
