@@ -142,7 +142,12 @@ impl FunctionPass<'_> {
                     stored.space.connect(space.clone())?;
                     graph.add_node(stored)
                 };
-                ColorTarget::from_pin(function_type.encoding.leaf_type(Form::IMAGE), stored)?
+                ColorTarget::from_pin(
+                    function_type
+                        .encoding
+                        .leaf_type(Form::FUNCTION_OF_A_POSITION_2D),
+                    stored,
+                )?
             }
         };
         let color_attachment = {

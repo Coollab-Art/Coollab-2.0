@@ -372,7 +372,7 @@ mod tests {
         UiNodeKind::Input(InputDeclaration {
             id: SlotId::new(label).unwrap(),
             label: label.to_owned(),
-            slot_type: SlotType::RADIANCE_IMAGE,
+            slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
             editing_spec: EditingSpec::default(),
             archetype_part: None,
         })
@@ -382,7 +382,7 @@ mod tests {
         UiNodeKind::Output(OutputDeclaration {
             id: SlotId::new(label).unwrap(),
             label: label.to_owned(),
-            slot_type: SlotType::RADIANCE_IMAGE,
+            slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
             archetype_part: None,
         })
     }

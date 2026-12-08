@@ -102,7 +102,7 @@ impl Default for HirConvertImage {
             also_accepted: None,
             losses: ColorLosses::default(),
             value_conversion: ResolvedValueConversion::default(),
-            output_type: LeafType::RADIANCE_IMAGE,
+            output_type: LeafType::RADIANCE_IMAGE_FUNCTION,
             runtime_clamp_warning: None,
             fitted: None,
         })

@@ -1070,9 +1070,12 @@ mod tests {
 
     /// A blur's interface: an image of any colour, and the same out.
     fn blurs() -> Interface {
-        let image =
-            InputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, srgb_or_radiance())
-                .generic_over(any_colour());
+        let image = InputSlotContract::new(
+            id("image"),
+            LeafType::RADIANCE_IMAGE_FUNCTION,
+            srgb_or_radiance(),
+        )
+        .generic_over(any_colour());
         let blurred = OutputSlotContract::same_as(id("blurred"), &image);
         Interface {
             inputs: vec![InputSlot::new(image)],
@@ -1097,11 +1100,15 @@ mod tests {
                 .unwrap();
             let output = interface.outputs[0].contract.bound_type(&bound_types);
             let bound = output.unwrap();
-            assert!(bound.as_leaf().unwrap().is_image());
+            assert!(bound.as_leaf().unwrap().is_function_of_a_position_2d());
             assert!(bound.as_leaf().unwrap().wrappers().with_alpha);
             *bound.as_leaf().unwrap().value_type()
         };
-        let image = |value_type| Some(SlotType::Leaf(LeafType::image(value_type)));
+        let image = |value_type| {
+            Some(SlotType::Leaf(LeafType::function_of_a_position_2d(
+                value_type,
+            )))
+        };
         assert_eq!(
             bound_value_type(image(ValueType::Radiance)),
             ValueType::Radiance
@@ -1140,7 +1147,7 @@ mod tests {
         interface.outputs = vec![OutputSlot::new(OutputSlotContract::value_type_of(
             id("shown"),
             &input,
-            LeafType::image(ValueType::Radiance),
+            LeafType::function_of_a_position_2d(ValueType::Radiance),
         ))];
         interface.signature().verify().unwrap();
         let output = &interface.outputs[0].contract;
@@ -1148,13 +1155,13 @@ mod tests {
             let bound_types = interface
                 .bind(None, |_| {
                     Some(Arriving::encoding_unknown(SlotType::Leaf(
-                        LeafType::image(value_type).with_alpha(),
+                        LeafType::function_of_a_position_2d(value_type).with_alpha(),
                     )))
                 })
                 .unwrap();
             assert_eq!(
                 output.bound_type(&bound_types).unwrap(),
-                SlotType::Leaf(LeafType::image(value_type))
+                SlotType::Leaf(LeafType::function_of_a_position_2d(value_type))
             );
             assert_eq!(
                 output.bound_leaf_produces(&bound_types).unwrap(),
@@ -1178,9 +1185,9 @@ mod tests {
         let accepts_when_bound_to = |value_type| {
             let bound_types = interface
                 .bind(None, |_| {
-                    Some(Arriving::encoding_unknown(SlotType::Leaf(LeafType::image(
-                        value_type,
-                    ))))
+                    Some(Arriving::encoding_unknown(SlotType::Leaf(
+                        LeafType::function_of_a_position_2d(value_type),
+                    )))
                 })
                 .unwrap();
             let [(path, accepts, _)] = &input.bound_leaf_accepts(&bound_types).unwrap()[..] else {
@@ -1226,7 +1233,7 @@ mod tests {
             AcceptedEncodings::only(Encoding::Number),
         ));
         assert!(
-            !verifies(LeafType::COLOR_IMAGE, srgb_or_radiance()),
+            !verifies(LeafType::IMAGE_FUNCTION, srgb_or_radiance()),
             "a Color binds only itself"
         );
         assert!(!verifies(
@@ -1235,7 +1242,7 @@ mod tests {
         ));
         assert!(
             !verifies(
-                LeafType::RADIANCE_IMAGE,
+                LeafType::RADIANCE_IMAGE_FUNCTION,
                 AcceptedEncodings::only(Encoding::Radiance {
                     unit: RadianceUnit::Relative,
                     alpha: AlphaEncoding::Straight,
@@ -1251,7 +1258,7 @@ mod tests {
             }
         });
         assert!(
-            !verifies(LeafType::RADIANCE_IMAGE, no_radiance),
+            !verifies(LeafType::RADIANCE_IMAGE_FUNCTION, no_radiance),
             "it may be bound to `Radiance`"
         );
     }

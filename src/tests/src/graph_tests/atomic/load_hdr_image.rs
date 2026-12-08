@@ -48,7 +48,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
                 Stored::SRGB_U8_STRAIGHT,
             ))));
         clipped.losses.radiance = Some(RadianceToColor::Clamp);
-        clipped.output_type = LeafType::COLOR_IMAGE;
+        clipped.output_type = LeafType::IMAGE_FUNCTION;
         graph.add_node(clipped)
     };
 

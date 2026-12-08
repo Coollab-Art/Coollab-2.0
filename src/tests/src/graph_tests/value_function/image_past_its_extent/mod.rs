@@ -35,7 +35,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
     let image_type = ValueFunctionType {
         encoding: Encoding::linear_color(AlphaEncoding::Premultiplied).into(),
-        form: Form::IMAGE,
+        form: Form::FUNCTION_OF_A_POSITION_2D,
     };
     let mut read = HirValueFunction::new(
         "fn main(position: vec2f) -> vec4f { return image(position); }",

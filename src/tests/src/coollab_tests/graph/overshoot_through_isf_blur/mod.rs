@@ -31,7 +31,7 @@ pub fn test() -> Result<Project> {
     let quarter = ui_node("quarter", UiNodeKind::Scene(PlacedScene::new(QUARTER)));
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE_FUNCTION)?),
     );
     let graph = UiGraph::new(
         ROOT,

@@ -84,7 +84,7 @@ impl DataOutputNode for HirPlot {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
             &PREVIEW_ENCODING,
-            Form::IMAGE,
+            Form::FUNCTION_OF_A_POSITION_2D,
         )))
     }
 }

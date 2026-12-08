@@ -83,7 +83,7 @@ impl HirScene {
 impl DataOutputNode for HirScene {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(
-            LeafType::image(ValueType::Radiance).with_alpha(),
+            LeafType::function_of_a_position_2d(ValueType::Radiance).with_alpha(),
         ))
     }
 }

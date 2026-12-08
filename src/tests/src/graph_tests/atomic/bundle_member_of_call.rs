@@ -47,7 +47,7 @@ fn images() -> Result<BundleContract<OutputSlotContract>> {
     let image = |id: &str| -> Result<OutputSlotContract> {
         Ok(OutputSlotContract::stored(
             SlotId::new(id)?,
-            LeafType::COLOR_IMAGE,
+            LeafType::IMAGE_FUNCTION,
             Stored::SRGB_U8_STRAIGHT,
         ))
     };

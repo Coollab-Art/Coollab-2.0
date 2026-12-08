@@ -228,7 +228,11 @@ fn every_image_a_function_pin_takes_is_read() {
     // Each ValueType in the encoding a value set on a slot is stored in, as code reads it.
     let image_of = |value_type: ValueType| {
         let encoding = slots::default_code_encoding(value_type).ok()?;
-        ValueFunctionType::of_code(&LeafType::of(value_type, Form::IMAGE), encoding).ok()
+        ValueFunctionType::of_code(
+            &LeafType::of(value_type, Form::FUNCTION_OF_A_POSITION_2D),
+            encoding,
+        )
+        .ok()
     };
     let mut failures = Vec::new();
     for produced in ValueType::iter() {

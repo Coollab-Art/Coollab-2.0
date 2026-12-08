@@ -247,7 +247,7 @@ pub(crate) fn baked_value_type(
     let computed = match function.form {
         Form::Value => ValueFunctionType {
             encoding: function.encoding,
-            form: Form::IMAGE,
+            form: Form::FUNCTION_OF_A_POSITION_2D,
         }
         .leaf_type(),
         Form::Function { .. } | Form::List => function.leaf_type(),
@@ -260,11 +260,13 @@ pub(crate) fn baked_value_type(
                 .then_some(*computed.value_type());
         }
     }
-    let shown_as_colour = is_drawn(&computed, &LeafType::of(ValueType::Color, Form::IMAGE))
-        || matches!(
-            computed.value_type().subtype_reading(ValueType::Color),
-            Some(SubtypeReading::WhiteAtAlpha | SubtypeReading::Grey)
-        );
+    let shown_as_colour = is_drawn(
+        &computed,
+        &LeafType::of(ValueType::Color, Form::FUNCTION_OF_A_POSITION_2D),
+    ) || matches!(
+        computed.value_type().subtype_reading(ValueType::Color),
+        Some(SubtypeReading::WhiteAtAlpha | SubtypeReading::Grey)
+    );
     let shown = if shown_as_colour {
         ValueType::Color
     } else {
@@ -313,7 +315,7 @@ pub(crate) fn baked_function_type(
 pub fn baked_data_type(function: &ValueFunctionType, reader: &DataType) -> Result<DataType> {
     let baked = baked_function_type(function, reader)?;
     let form = match baked.form {
-        Form::Value => Form::IMAGE,
+        Form::Value => Form::FUNCTION_OF_A_POSITION_2D,
         form @ (Form::Function { .. } | Form::List) => form,
     };
     Ok(DataType::Slot(SlotType::Leaf(
@@ -615,7 +617,7 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
     else {
         return false;
     };
-    from.is_image()
+    from.is_function_of_a_position_2d()
         && *from.value_type() == ValueType::Radiance
         && *to.value_type() == ValueType::Color
         && LeafType::new(ValueType::Color, from.form().clone(), from.wrappers())
@@ -645,7 +647,7 @@ pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result
 /// The type of the images `data_type` declares; `None` for anything else.
 pub(crate) fn image_leaf_type(data_type: &DataType) -> Option<&LeafType> {
     match data_type.as_slot()? {
-        SlotType::Leaf(leaf) if leaf.is_image() => Some(leaf),
+        SlotType::Leaf(leaf) if leaf.is_function_of_a_position_2d() => Some(leaf),
         SlotType::Leaf(_) | SlotType::Bundle { .. } => None,
     }
 }
@@ -1191,7 +1193,7 @@ mod tests {
                 form,
             })
         };
-        let number_image = function(number, Form::IMAGE);
+        let number_image = function(number, Form::FUNCTION_OF_A_POSITION_2D);
         let data = |data_type: DataType| PinType::Data(data_type);
         let (as_is, converted) = (Some(Connection::AsIs), Some(Connection::Converted));
 
@@ -1218,13 +1220,22 @@ mod tests {
             None
         );
         assert_eq!(
-            function(color(AlphaEncoding::Straight), Form::IMAGE)
-                .connection_into(&function(color(AlphaEncoding::Premultiplied), Form::IMAGE)),
+            function(
+                color(AlphaEncoding::Straight),
+                Form::FUNCTION_OF_A_POSITION_2D
+            )
+            .connection_into(&function(
+                color(AlphaEncoding::Premultiplied),
+                Form::FUNCTION_OF_A_POSITION_2D
+            )),
             as_is
         );
         assert_eq!(
-            function(color(AlphaEncoding::Premultiplied), Form::IMAGE)
-                .connection_into(&number_image),
+            function(
+                color(AlphaEncoding::Premultiplied),
+                Form::FUNCTION_OF_A_POSITION_2D
+            )
+            .connection_into(&number_image),
             None
         );
 
@@ -1271,11 +1282,11 @@ mod tests {
         };
         let distance = Encoding::SignedDistance;
         let color = Encoding::linear_color(AlphaEncoding::Premultiplied);
-        let shape = function(distance, Form::IMAGE);
+        let shape = function(distance, Form::FUNCTION_OF_A_POSITION_2D);
         let converted = Some(Connection::Converted);
 
         assert_eq!(
-            shape.connection_into(&function(color, Form::IMAGE)),
+            shape.connection_into(&function(color, Form::FUNCTION_OF_A_POSITION_2D)),
             converted
         );
         assert_eq!(
@@ -1287,7 +1298,7 @@ mod tests {
             converted
         );
         assert_eq!(
-            shape.connection_into(&function(Encoding::Number, Form::IMAGE)),
+            shape.connection_into(&function(Encoding::Number, Form::FUNCTION_OF_A_POSITION_2D)),
             None
         );
         assert_eq!(
@@ -1320,7 +1331,7 @@ mod tests {
                 None
             );
         }
-        for form in [Form::Value, Form::IMAGE] {
+        for form in [Form::Value, Form::FUNCTION_OF_A_POSITION_2D] {
             assert_eq!(
                 function(number, form.clone()).connection_into(&function(length, form.clone())),
                 None
@@ -1342,7 +1353,7 @@ mod tests {
             encoding: encoding.into(),
             form,
         };
-        let shape = function(Encoding::SignedDistance, Form::IMAGE);
+        let shape = function(Encoding::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D);
         for reader in [
             DataType::COLOR_IMAGE,
             DataType::RADIANCE_IMAGE,
@@ -1355,7 +1366,7 @@ mod tests {
             );
         }
         // A level is baked as the grey a colour input reads it as.
-        let numbers = function(Encoding::Number, Form::IMAGE);
+        let numbers = function(Encoding::Number, Form::FUNCTION_OF_A_POSITION_2D);
         assert_eq!(
             baked_value_type(&numbers, &DataType::COLOR_IMAGE),
             Some(ValueType::Color)
@@ -1378,7 +1389,7 @@ mod tests {
         use slots::{Encoding, LeafType};
         let opacities = ValueFunctionType {
             encoding: Encoding::Opacity.into(),
-            form: Form::IMAGE,
+            form: Form::FUNCTION_OF_A_POSITION_2D,
         };
         assert_eq!(
             baked_value_type(&opacities, &DataType::COLOR_IMAGE),
@@ -1386,7 +1397,7 @@ mod tests {
         );
         let opacity_image = DataType::Slot(SlotType::Leaf(LeafType::of(
             ValueType::Opacity,
-            Form::IMAGE,
+            Form::FUNCTION_OF_A_POSITION_2D,
         )));
         assert_eq!(
             baked_value_type(&opacities, &opacity_image),
@@ -1412,7 +1423,7 @@ mod tests {
             number(Form::Value).default,
             Some(Value::Number(_))
         ));
-        assert!(number(Form::IMAGE).default.is_none());
+        assert!(number(Form::FUNCTION_OF_A_POSITION_2D).default.is_none());
     }
 
     /// A part that already declares what it accepts keeps it: a generic
@@ -1434,8 +1445,11 @@ mod tests {
     #[test]
     fn any_image_connects_into_a_pin_reading_any_and_radiance_into_color() {
         use slots::ValueType;
-        let image_of =
-            |value_type| DataType::Slot(SlotType::Leaf(LeafType::image(value_type).with_alpha()));
+        let image_of = |value_type| {
+            DataType::Slot(SlotType::Leaf(
+                LeafType::function_of_a_position_2d(value_type).with_alpha(),
+            ))
+        };
         let address = OutputPinAddress::new(NodeIndex(0));
         let connects = |pin_type: DataType, produced: DataType| {
             InputPin::new_typed("a", pin_type)

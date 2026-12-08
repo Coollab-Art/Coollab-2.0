@@ -542,7 +542,7 @@ mod tests {
         use slots::{Encoding, Form};
         let numbers = ValueFunctionType {
             encoding: Encoding::Number.into(),
-            form: Form::IMAGE,
+            form: Form::FUNCTION_OF_A_POSITION_2D,
         };
         let mut colors = InputPin::new_typed("colors", DataType::COLOR_IMAGE);
         let producer =

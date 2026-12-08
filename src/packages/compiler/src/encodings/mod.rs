@@ -403,7 +403,7 @@ mod tests {
         let image_member = |id: &str, accepted: Encoding| {
             InputSlotContract::new(
                 SlotId::new(id).unwrap(),
-                LeafType::COLOR_IMAGE,
+                LeafType::IMAGE_FUNCTION,
                 AcceptedEncodings::List(vec![accepted]),
             )
         };
@@ -438,7 +438,7 @@ mod tests {
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                LeafType::COLOR_IMAGE,
+                LeafType::IMAGE_FUNCTION,
                 ProducedEncoding::AtRuntime,
             ))],
         };
@@ -542,7 +542,7 @@ mod tests {
     ) -> (IrGraph, Vec<utils::Error>) {
         let mut input = InputSlotContract::new(
             SlotId::new("image").unwrap(),
-            LeafType::COLOR_IMAGE,
+            LeafType::IMAGE_FUNCTION,
             accepts,
         );
         if let Some(leaf) = input.leaf_mut() {
@@ -552,7 +552,7 @@ mod tests {
             inputs: vec![InputSlot::new(input)],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                LeafType::COLOR_IMAGE,
+                LeafType::IMAGE_FUNCTION,
                 ProducedEncoding::SameAs(SlotId::new("image").unwrap()),
             ))],
         };
@@ -727,7 +727,7 @@ mod tests {
                     ResolvedConversion::of_reading(WireReading::RadianceToColor(
                         RadianceToColor::Clamp,
                     )),
-                    LeafType::COLOR_IMAGE,
+                    LeafType::IMAGE_FUNCTION,
                     Stored::SRGB_U8_STRAIGHT,
                 )
                 .unwrap()
@@ -755,14 +755,14 @@ mod tests {
     fn a_call_output_the_same_as_an_input_is_what_it_received() {
         let input = InputSlotContract::new(
             SlotId::new("image").unwrap(),
-            LeafType::COLOR_IMAGE,
+            LeafType::IMAGE_FUNCTION,
             AcceptedEncodings::only(linear_premultiplied()),
         );
         let interface = Interface {
             inputs: vec![InputSlot::new(input)],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                LeafType::COLOR_IMAGE,
+                LeafType::IMAGE_FUNCTION,
                 ProducedEncoding::SameAs(SlotId::new("image").unwrap()),
             ))],
         };
@@ -814,7 +814,7 @@ mod tests {
         let input = |id: &str| {
             InputSlot::new(InputSlotContract::new(
                 SlotId::new(id).unwrap(),
-                LeafType::COLOR_IMAGE,
+                LeafType::IMAGE_FUNCTION,
                 AcceptedEncodings::Color(ColorAccepts {
                     color: Some(ColorParts {
                         spaces: Part::List(vec![ColorSpaceId::Srgb]),
@@ -831,7 +831,7 @@ mod tests {
             inputs: vec![input("image"), input("mask")],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                LeafType::COLOR_IMAGE,
+                LeafType::IMAGE_FUNCTION,
                 ProducedEncoding::Join(vec![
                     SlotId::new("image").unwrap(),
                     SlotId::new("mask").unwrap(),
@@ -943,7 +943,7 @@ mod tests {
         ]);
         let mut second = InputSlotContract::new(
             SlotId::new("second").unwrap(),
-            LeafType::RADIANCE_IMAGE,
+            LeafType::RADIANCE_IMAGE_FUNCTION,
             accepts_both.clone(),
         );
         if let Some(leaf) = second.leaf_mut() {
@@ -953,14 +953,14 @@ mod tests {
             inputs: vec![
                 InputSlot::new(InputSlotContract::new(
                     SlotId::new("first").unwrap(),
-                    LeafType::RADIANCE_IMAGE,
+                    LeafType::RADIANCE_IMAGE_FUNCTION,
                     accepts_both,
                 )),
                 InputSlot::new(second),
             ],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                LeafType::RADIANCE_IMAGE,
+                LeafType::RADIANCE_IMAGE_FUNCTION,
                 ProducedEncoding::SameAs(SlotId::new("first").unwrap()),
             ))],
         };

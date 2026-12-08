@@ -31,7 +31,7 @@ pub fn test() -> Result<Project> {
     let image = OutputDeclaration {
         id: SlotId::new("image")?,
         label: "image".to_owned(),
-        slot_type: SlotType::Leaf(LeafType::COLOR_IMAGE),
+        slot_type: SlotType::Leaf(LeafType::IMAGE_FUNCTION),
         archetype_part: None,
     };
     let graph = UiGraph::new(

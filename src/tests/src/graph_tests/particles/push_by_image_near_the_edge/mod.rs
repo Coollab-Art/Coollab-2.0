@@ -85,7 +85,7 @@ fn main(position: vec2f) -> vec4f {
         "main",
         ValueFunctionType {
             encoding: Encoding::linear_color(AlphaEncoding::Premultiplied).into(),
-            form: Form::IMAGE,
+            form: Form::FUNCTION_OF_A_POSITION_2D,
         },
         Vec::new(),
         CodeEnvironment::none(),

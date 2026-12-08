@@ -109,17 +109,17 @@ pub(crate) enum MemberMatch<'a> {
 }
 
 impl SlotType {
-    /// `Radiance` with alpha (`LeafType::RADIANCE_IMAGE`).
-    pub const RADIANCE_IMAGE: SlotType = SlotType::Leaf(LeafType::RADIANCE_IMAGE);
+    /// `Radiance` with alpha (`LeafType::RADIANCE_IMAGE_FUNCTION`).
+    pub const RADIANCE_IMAGE_FUNCTION: SlotType = SlotType::Leaf(LeafType::RADIANCE_IMAGE_FUNCTION);
 
     /// One value of `value_type`, with no wrapper.
     pub const fn single(value_type: ValueType) -> Self {
         SlotType::Leaf(LeafType::single(value_type))
     }
 
-    /// An image of `value_type`.
-    pub const fn image(value_type: ValueType) -> Self {
-        SlotType::Leaf(LeafType::image(value_type))
+    /// A function of a `Position2D` giving `value_type`.
+    pub const fn function_of_a_position_2d(value_type: ValueType) -> Self {
+        SlotType::Leaf(LeafType::function_of_a_position_2d(value_type))
     }
 
     /// A column of `value_type`: a `List` of its values, with no wrapper.
@@ -153,8 +153,9 @@ impl SlotType {
     }
 
     /// A function of a `Position2D`, of any ValueType, wrapped or not.
-    pub fn is_image(&self) -> bool {
-        self.as_leaf().is_some_and(LeafType::is_image)
+    pub fn is_function_of_a_position_2d(&self) -> bool {
+        self.as_leaf()
+            .is_some_and(LeafType::is_function_of_a_position_2d)
     }
 
     /// A single Event, wrapped or not.
@@ -289,20 +290,20 @@ impl SlotType {
     }
 
     /// Whether what produces `self` feeds a slot of `target` with nothing
-    /// to convert: the same type, an image of a subtype, a function of a Number
+    /// to convert: the same type, a function of a `Position2D` of a subtype, a function of a Number
     /// called with a percentage ([`Form::calls_unconverted_as`]), or a Bundle holding
     /// every member `target` asks ([`Self::matched_leaves`]), each connecting
     /// as it is to the member it is found for. Its other members are not
     /// wired.
     // TODO(Slots) the subtype plugs through an explicit conversion op,
     // empty when the bits are the same, once the compiler inserts them;
-    // until then an image of any ValueType is one RGBA texture, which nothing
+    // until then an ImageData of any ValueType is one RGBA texture, which nothing
     // converts.
     pub fn connects_as_is(&self, target: &SlotType) -> bool {
         match (self, target) {
             (produced, expected)
-                if produced.is_image()
-                    && expected.is_image()
+                if produced.is_function_of_a_position_2d()
+                    && expected.is_function_of_a_position_2d()
                     && produced.is_optional() == expected.is_optional() =>
             {
                 produced.is_subtype_of(expected)
@@ -483,12 +484,13 @@ impl fmt::Display for SlotType {
 }
 
 impl LeafType {
-    /// `Radiance` with alpha, the widest colour ValueType, which every colour
-    /// image is a subtype of: what an image of any colour is declared until
-    /// a placement binds it.
-    pub const RADIANCE_IMAGE: LeafType = LeafType::of_with_alpha(ValueType::Radiance, Form::IMAGE);
+    /// `Radiance` with alpha, the widest colour ValueType, which every ImageFunction is a subtype
+    /// of: what an ImageFunction of any colour is declared until a placement binds it.
+    pub const RADIANCE_IMAGE_FUNCTION: LeafType =
+        LeafType::of_with_alpha(ValueType::Radiance, Form::FUNCTION_OF_A_POSITION_2D);
     /// `Color`s with alpha: what an ISF reads and shows.
-    pub const COLOR_IMAGE: LeafType = LeafType::of_with_alpha(ValueType::Color, Form::IMAGE);
+    pub const IMAGE_FUNCTION: LeafType =
+        LeafType::of_with_alpha(ValueType::Color, Form::FUNCTION_OF_A_POSITION_2D);
 
     /// Errors on an infinite ValueType that is not numeric.
     pub fn new(value_type: ValueType, form: Form, wrappers: Wrappers) -> Result<Self> {
@@ -507,8 +509,8 @@ impl LeafType {
     }
 
     /// A function of a `Position2D` giving `value_type`.
-    pub const fn image(value_type: ValueType) -> Self {
-        Self::of(value_type, Form::IMAGE)
+    pub const fn function_of_a_position_2d(value_type: ValueType) -> Self {
+        Self::of(value_type, Form::FUNCTION_OF_A_POSITION_2D)
     }
 
     /// [`Self::of`] with alpha, for a constant: `with_alpha` cannot be a
@@ -601,15 +603,16 @@ impl LeafType {
     }
 
     /// A function of one `Position2D`, whatever its ValueType.
-    pub fn is_image(&self) -> bool {
-        self.form.is_image()
+    pub fn is_function_of_a_position_2d(&self) -> bool {
+        self.form.is_function_of_a_position_2d()
     }
 
-    /// An image of colours: what reads transparent where nothing is wired into it, as an image
-    /// stored does. Any other image - a shape's distances - has no such value, so an input taking
-    /// one needs something wired, or a default.
-    pub fn is_color_image(&self) -> bool {
-        self.is_image() && self.value_type.is_color()
+    /// An ImageFunction, a function of a `Position2D` to a colour: what reads transparent where
+    /// nothing is wired into it, as an ImageData does. Any other function of a `Position2D` - a
+    /// shape's distances - has no such value, so an input taking one needs something wired, or a
+    /// default.
+    pub fn is_image_function(&self) -> bool {
+        self.is_function_of_a_position_2d() && self.value_type.is_color()
     }
 
     pub fn wrappers(&self) -> Wrappers {
@@ -644,7 +647,7 @@ impl From<LeafType> for SlotType {
 impl Bundle {
     /// `shared_extent`: the members that are no single value share one
     /// extent (one count, one size), as a Table's Lists or a material map's
-    /// images do, so they share one form; its single members apply to the
+    /// ImageData do, so they share one form; its single members apply to the
     /// whole Bundle. Errors on no member - but for a Table of none sharing
     /// an extent, which every Table is a subtype of: a generic input's bound
     /// (`InputSlotContract::generic`) - two with one id, two playing one
@@ -781,7 +784,7 @@ impl SlotType {
 
 /// The serialized form, checked by [`LeafType::new`] when read: a single
 /// value by default, a function when it lists `parameters`, a `List` when
-/// `list` is set - an image is `{value_type: "Color", parameters: [{id:
+/// `list` is set - an ImageFunction is `{value_type: "Color", parameters: [{id:
 /// "position", type: "Position2D"}]}`.
 #[derive(Serialize, Deserialize)]
 struct LeafTypeParts {

@@ -1004,7 +1004,7 @@ mod tests {
     }
 
     pub(super) fn image_output(name: &str) -> OutputSlotContract {
-        OutputSlotContract::stored(id(name), LeafType::COLOR_IMAGE, Stored::SRGB_U8_STRAIGHT)
+        OutputSlotContract::stored(id(name), LeafType::IMAGE_FUNCTION, Stored::SRGB_U8_STRAIGHT)
     }
 
     pub(super) fn signature(inputs: Vec<InputSlotContract>) -> Signature {

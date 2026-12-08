@@ -110,7 +110,7 @@ pub(crate) fn function_of_one(parameter: ValueType, encoding: Encoding) -> Value
 pub(crate) fn image_function_type(encoding: Encoding) -> ValueFunctionType {
     ValueFunctionType {
         encoding: encoding.into(),
-        form: Form::IMAGE,
+        form: Form::FUNCTION_OF_A_POSITION_2D,
     }
 }
 

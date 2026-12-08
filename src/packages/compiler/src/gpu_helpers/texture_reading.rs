@@ -226,7 +226,7 @@ void main() {{ color = shade(vec2(0.5)); }}"
             "main",
             ValueFunctionType {
                 encoding: GL_SHADER_COLOR.into(),
-                form: Form::IMAGE,
+                form: Form::FUNCTION_OF_A_POSITION_2D,
             },
             Vec::new(),
             crate::wgsl_composer::CodeEnvironment::none(),

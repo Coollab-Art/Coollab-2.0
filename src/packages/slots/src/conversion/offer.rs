@@ -82,7 +82,7 @@ impl ConvertedInto {
     pub fn of(form: &Form) -> Option<Self> {
         match form {
             Form::Value => Some(ConvertedInto::Value),
-            form if form.is_image() => Some(ConvertedInto::Image),
+            form if form.is_function_of_a_position_2d() => Some(ConvertedInto::Image),
             Form::Function { .. } => Some(ConvertedInto::Function),
             Form::List => None,
         }
@@ -519,7 +519,7 @@ mod tests {
             };
             offer
         };
-        let clamping = offer(Form::IMAGE, RadianceToColor::Clamp);
+        let clamping = offer(Form::FUNCTION_OF_A_POSITION_2D, RadianceToColor::Clamp);
         let default = clamping.default_choice();
         assert_eq!(
             clamping.resolved(&default).unwrap().radiance_to_color(),

@@ -375,7 +375,7 @@ mod tests {
     fn an_image_output_is_refused() {
         let interface = Interface {
             inputs: vec![number_input("x")],
-            outputs: vec![output("image", LeafType::RADIANCE_IMAGE)],
+            outputs: vec![output("image", LeafType::RADIANCE_IMAGE_FUNCTION)],
         };
         let per_row = rows_read(&["x"]);
         let made = HirForEachRow::new(

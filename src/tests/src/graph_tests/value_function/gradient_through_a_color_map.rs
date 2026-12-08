@@ -36,7 +36,7 @@ fn radial_gradient() -> Result<HirValueFunction> {
         "main",
         ValueFunctionType {
             encoding: NUMBER.into(),
-            form: Form::IMAGE,
+            form: Form::FUNCTION_OF_A_POSITION_2D,
         },
         vec![(
             SlotId::new("radius")?,
@@ -56,13 +56,13 @@ fn color_map() -> Result<HirValueFunction> {
         "main",
         ValueFunctionType {
             encoding: Encoding::linear_color(AlphaEncoding::Premultiplied).into(),
-            form: Form::IMAGE,
+            form: Form::FUNCTION_OF_A_POSITION_2D,
         },
         vec![(
             SlotId::new("gradient")?,
             ValueFunctionType {
                 encoding: NUMBER.into(),
-                form: Form::IMAGE,
+                form: Form::FUNCTION_OF_A_POSITION_2D,
             },
             InputKind::Ordinary,
         )],

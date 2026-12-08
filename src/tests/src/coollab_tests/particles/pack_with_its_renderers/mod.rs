@@ -139,7 +139,7 @@ fn root() -> Result<UiGraph> {
                 UiNodeKind::Output(OutputDeclaration {
                     id: SlotId::new("image")?,
                     label: "image".to_owned(),
-                    slot_type: SlotType::RADIANCE_IMAGE,
+                    slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
                     archetype_part: None,
                 }),
             ),

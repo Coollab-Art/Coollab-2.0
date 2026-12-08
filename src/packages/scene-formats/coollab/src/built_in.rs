@@ -494,7 +494,7 @@ fn image_pixels_interface() -> Result<Interface> {
     let image = InputSlot::new(
         InputSlotContract::new(
             SlotId::new("image")?,
-            LeafType::COLOR_IMAGE,
+            LeafType::IMAGE_FUNCTION,
             HirImagePixels::image_accepts(),
         )
         .with_storage(HirImagePixels::image_storage()?),
@@ -558,7 +558,7 @@ fn drawing_interface(
     };
     let image = OutputSlotContract::stored(
         SlotId::new("image")?,
-        LeafType::holding(&drawn, Form::IMAGE),
+        LeafType::holding(&drawn, Form::FUNCTION_OF_A_POSITION_2D),
         Stored::of_shader_encoding(drawn)?,
     );
     let mut inputs = vec![
@@ -634,7 +634,10 @@ fn particle_sprites_interface() -> Result<Interface> {
     };
     let image = OutputSlotContract::stored(
         SlotId::new("image")?,
-        LeafType::holding(&HirParticleSprites::IMAGE.encoding(), Form::IMAGE),
+        LeafType::holding(
+            &HirParticleSprites::IMAGE.encoding(),
+            Form::FUNCTION_OF_A_POSITION_2D,
+        ),
         HirParticleSprites::IMAGE,
     )
     .with_role(Role::Archetype(ArchetypePart::RendererOutput));
@@ -674,7 +677,7 @@ mod test_scenes {
         Ok(Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("image")?,
-                LeafType::image(ValueType::Color),
+                LeafType::function_of_a_position_2d(ValueType::Color),
                 AcceptedEncodings::only(Encoding::Color {
                     space: ColorSpace::LinearSrgb {
                         range: ColorRange::Overshoot,

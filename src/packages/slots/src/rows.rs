@@ -44,7 +44,7 @@ impl SlotType {
             .fix("pick a scene giving single values")
         };
         match self {
-            slot_type if slot_type.is_image() => Err(refused("images")),
+            slot_type if slot_type.is_function_of_a_position_2d() => Err(refused("images")),
             SlotType::Leaf(leaf) if *leaf.form() == Form::Value => {
                 Ok(leaf.clone().in_form(Form::List))
             }

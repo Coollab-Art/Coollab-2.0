@@ -162,7 +162,7 @@ fn an_unbound_row_takes_any_single_value() {
     let mut image = predicate(&[]);
     image.inputs.push(InputSlot::new(InputSlotContract::new(
         id("image"),
-        LeafType::RADIANCE_IMAGE,
+        LeafType::RADIANCE_IMAGE_FUNCTION,
         AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
     )));
     assert!(

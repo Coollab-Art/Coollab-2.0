@@ -40,7 +40,7 @@ impl ColorTarget {
     /// An image of `image_type`, stored as `stored` gives at runtime. Errs for a type of no
     /// image.
     pub fn from_pin(image_type: LeafType, stored: OutputPin<DtyImageStorage>) -> Result<Self> {
-        if !image_type.is_image() {
+        if !image_type.is_function_of_a_position_2d() {
             return Err(internal_error!(
                 "an image stored as known at runtime typed {image_type:?}, which is no image"
             ));
@@ -67,7 +67,7 @@ impl ColorTarget {
         for image in images {
             join.add_image(image.clone())?;
         }
-        Self::from_pin(LeafType::COLOR_IMAGE, graph.add_node(join))
+        Self::from_pin(LeafType::IMAGE_FUNCTION, graph.add_node(join))
     }
 
     /// The type of the image a pass renders into it.

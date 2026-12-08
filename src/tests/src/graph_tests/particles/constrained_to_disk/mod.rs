@@ -77,7 +77,7 @@ fn disk(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
         "main",
         ValueFunctionType {
             encoding: Encoding::SignedDistance.into(),
-            form: Form::IMAGE,
+            form: Form::FUNCTION_OF_A_POSITION_2D,
         },
         Vec::new(),
         CodeEnvironment::none(),

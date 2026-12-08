@@ -393,7 +393,7 @@ fn default_of(input: &InputSlot) -> Option<String> {
 /// argument: no parameter of its graph, whatever is bound to it - its role default lifted.
 #[test]
 fn a_brick_built_as_the_function_of_an_input_takes_it_as_its_argument() {
-    let image = SlotType::Leaf(slots::LeafType::COLOR_IMAGE);
+    let image = SlotType::Leaf(slots::LeafType::IMAGE_FUNCTION);
     let color = SlotId::new("color").unwrap();
     let defaulted = BoundTypes::binding(color.clone(), image);
     let mut graph = (read(INVERT).unwrap())

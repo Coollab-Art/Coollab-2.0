@@ -52,7 +52,7 @@ impl HirBake {
     ) -> Result<Self> {
         let function_type = match function_type.form {
             Form::Value => ValueFunctionType {
-                form: Form::IMAGE,
+                form: Form::FUNCTION_OF_A_POSITION_2D,
                 ..function_type
             },
             Form::Function { .. } | Form::List => function_type,
@@ -355,7 +355,7 @@ mod tests {
         };
         assert_eq!(
             baked.pin_type().as_data_slot(),
-            Some(&SlotType::image(ValueType::Number))
+            Some(&SlotType::function_of_a_position_2d(ValueType::Number))
         );
         graph.set_output(baked);
         let compiled = compile_blocking(Box::new(graph));

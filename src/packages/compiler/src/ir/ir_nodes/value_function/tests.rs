@@ -80,7 +80,7 @@ fn constant(graph: &mut HirGraph, value: f64) -> OutputPin<TypedAtConstruction> 
 fn noise() -> HirValueFunction {
     function(
         "fn main(position: vec2f) -> f32 { return 0.3 + 0.1 * sin(position.x * 10.0); }",
-        typed(ValueType::Length, Form::IMAGE),
+        typed(ValueType::Length, Form::FUNCTION_OF_A_POSITION_2D),
         &[],
     )
 }
@@ -90,7 +90,7 @@ fn disk() -> HirValueFunction {
     function(
         "fn edge() -> f32 { return radius(); }
         fn main(position: vec2f) -> f32 { return length(position) - edge(); }",
-        typed(ValueType::SignedDistance, Form::IMAGE),
+        typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
         &[("radius", typed(ValueType::Length, Form::Value))],
     )
 }
@@ -126,7 +126,7 @@ fn a_noise_into_a_disks_radius_is_lifted() {
     let disk = wired(&mut graph, disk(), "radius", noise);
     assert_eq!(
         disk.pin_type(),
-        typed(ValueType::SignedDistance, Form::IMAGE).pin_type(),
+        typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D).pin_type(),
         "merged with the disk's own position"
     );
     compiles(graph, disk);
@@ -148,7 +148,7 @@ fn a_disk_rotated_twice_is_a_shape() {
     }
     assert_eq!(
         rotated.pin_type(),
-        typed(ValueType::SignedDistance, Form::IMAGE).pin_type()
+        typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D).pin_type()
     );
     compiles(graph, rotated);
 }
@@ -162,7 +162,7 @@ fn colors_in_a_runtime_space() -> HirValueFunction {
             encoding: CodeEncoding::ColorSpaceAtRuntime {
                 alpha: AlphaEncoding::Premultiplied,
             },
-            form: Form::IMAGE,
+            form: Form::FUNCTION_OF_A_POSITION_2D,
         },
         &[("space", typed(ValueType::Enum, Form::Value))],
     );
@@ -213,8 +213,11 @@ fn a_lifted_input_read_inside_a_loop_of_its_caller_compiles() {
             }
             return distance;
         }",
-        typed(ValueType::SignedDistance, Form::IMAGE),
-        &[("shape", typed(ValueType::SignedDistance, Form::IMAGE))],
+        typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
+        &[(
+            "shape",
+            typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
+        )],
     );
     ring.input_pin("shape").unwrap().connect(disk).unwrap();
     let ring = graph.add_node(ring);
@@ -252,7 +255,7 @@ fn a_function_passed_reads_its_argument_and_keeps_its_other_inputs() {
     let sine = graph.add_node(sine);
     let mut plot = function(
         "fn main(position: vec2f) -> f32 { return position.y - curve(position.x); }",
-        typed(ValueType::SignedDistance, Form::IMAGE),
+        typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
         &[("curve", typed(ValueType::Number, curve_form))],
     );
     plot.input_pin("curve").unwrap().connect(sine).unwrap();
@@ -282,7 +285,7 @@ fn the_identity_of_a_parameter_lifted_makes_its_reader_a_function_of_it() {
     );
     let mut plot = function(
         "fn main(position: vec2f) -> f32 { return position.y - curve(position.x); }",
-        typed(ValueType::SignedDistance, Form::IMAGE),
+        typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
         &[("curve", typed(ValueType::Number, of_x))],
     );
     plot.input_pin("curve").unwrap().connect(sine).unwrap();
@@ -342,7 +345,7 @@ fn the_identities_of_two_parameters_lifted_make_a_function_of_both() {
     );
     let mut field = function(
         "fn main(position: vec2f) -> f32 { return field(position.x, position.y); }",
-        typed(ValueType::SignedDistance, Form::IMAGE),
+        typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
         &[("field", typed(ValueType::Number, of_both))],
     );
     field
@@ -369,7 +372,7 @@ fn a_function_is_not_passed_as_one_of_an_input_it_lacks() {
 fn main_taking_another_parameter_than_declared_is_refused() {
     let misnamed = function(
         "fn main(p: vec2f) -> f32 { return length(p); }",
-        typed(ValueType::SignedDistance, Form::IMAGE),
+        typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
         &[],
     );
     assert!(misnamed.verify().is_err());
@@ -377,7 +380,7 @@ fn main_taking_another_parameter_than_declared_is_refused() {
 
 #[test]
 fn two_inputs_called_by_the_domain_rule_are_refused() {
-    let shape = LeafType::of(ValueType::SignedDistance, Form::IMAGE);
+    let shape = LeafType::of(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D);
     let mut two_points = function_of_roles(
         "fn main() -> vec2f { return a() + b(); }",
         typed(ValueType::Position2D, Form::Value),
@@ -442,7 +445,7 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
         let mut graph = HirGraph::new();
         let computed = graph.add_node(function(
             "fn main(position: vec2f) -> f32 { return position.x * 3.0 - 1.0; }",
-            typed(from, Form::IMAGE),
+            typed(from, Form::FUNCTION_OF_A_POSITION_2D),
             &[],
         ));
         let conversion = ResolvedConversion {
@@ -452,13 +455,17 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
                 fit,
             },
         };
-        let converted =
-            convert_function_with(&mut graph, computed, typed(to, Form::IMAGE), &conversion)
-                .unwrap();
+        let converted = convert_function_with(
+            &mut graph,
+            computed,
+            typed(to, Form::FUNCTION_OF_A_POSITION_2D),
+            &conversion,
+        )
+        .unwrap();
         let mut reader = function(
             "fn main(position: vec2f) -> f32 { return f32(value(position)); }",
-            typed(ValueType::SignedDistance, Form::IMAGE),
-            &[("value", typed(to, Form::IMAGE))],
+            typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
+            &[("value", typed(to, Form::FUNCTION_OF_A_POSITION_2D))],
         );
         reader
             .input_pin("value")
@@ -492,7 +499,7 @@ fn a_function_of_a_number_is_converted_into_a_function_of_a_percentage() {
     let converted = convert_function_with(&mut graph, curve, fade.clone(), &conversion).unwrap();
     let mut reader = function(
         "fn main(position: vec2f) -> f32 { return length(position) - fade(0.5); }",
-        typed(ValueType::SignedDistance, Form::IMAGE),
+        typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
         &[("fade", fade)],
     );
     reader
@@ -512,19 +519,19 @@ fn a_function_computing_an_opacity_is_converted_into_colours() {
         let mut graph = HirGraph::new();
         let computed = graph.add_node(function(
             "fn main(position: vec2f) -> f32 { return position.x; }",
-            typed(ValueType::Opacity, Form::IMAGE),
+            typed(ValueType::Opacity, Form::FUNCTION_OF_A_POSITION_2D),
             &[],
         ));
         let colours = ValueFunctionType {
             encoding: Encoding::linear_color(alpha).into(),
-            form: Form::IMAGE,
+            form: Form::FUNCTION_OF_A_POSITION_2D,
         };
         let conversion = ResolvedConversion::of_value_type_step(ValueTypeStep::Subtype);
         let converted =
             convert_function_with(&mut graph, computed, colours.clone(), &conversion).unwrap();
         let mut reader = function(
             "fn main(position: vec2f) -> f32 { return value(position).a - 0.5; }",
-            typed(ValueType::SignedDistance, Form::IMAGE),
+            typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
             &[("value", colours)],
         );
         reader
@@ -547,7 +554,7 @@ fn a_function_computing_a_colour_is_read_as_a_number() {
             "fn main(position: vec2f) -> vec4f { return vec4f(position, 0.5, 1.0); }",
             ValueFunctionType {
                 encoding: Encoding::linear_color(AlphaEncoding::Premultiplied).into(),
-                form: Form::IMAGE,
+                form: Form::FUNCTION_OF_A_POSITION_2D,
             },
             &[],
         ));
@@ -555,14 +562,17 @@ fn a_function_computing_a_colour_is_read_as_a_number() {
         let converted = convert_function_with(
             &mut graph,
             computed,
-            typed(ValueType::Number, Form::IMAGE),
+            typed(ValueType::Number, Form::FUNCTION_OF_A_POSITION_2D),
             &conversion,
         )
         .unwrap();
         let mut reader = function(
             "fn main(position: vec2f) -> f32 { return value(position) - 0.5; }",
-            typed(ValueType::SignedDistance, Form::IMAGE),
-            &[("value", typed(ValueType::Number, Form::IMAGE))],
+            typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
+            &[(
+                "value",
+                typed(ValueType::Number, Form::FUNCTION_OF_A_POSITION_2D),
+            )],
         );
         reader
             .input_pin("value")
@@ -644,7 +654,7 @@ fn an_input_read_elsewhere_declares_its_bounds() {
 fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
     let point = typed(ValueType::Position2D, Form::Value);
     let mut rotate = rotate();
-    let heading = LeafType::of(ValueType::Angle, Form::IMAGE);
+    let heading = LeafType::of(ValueType::Angle, Form::FUNCTION_OF_A_POSITION_2D);
     let degrees = Encoding::Angle {
         unit: slots::AngleUnit::Degrees,
     };

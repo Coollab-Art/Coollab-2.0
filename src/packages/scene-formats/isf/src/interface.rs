@@ -68,19 +68,19 @@ pub(crate) fn interface_of(
             // A function of a position returns its code, which its reader composes.
             let function = ValueFunctionType {
                 encoding: GL_SHADER_COLOR.into(),
-                form: Form::IMAGE,
+                form: Form::FUNCTION_OF_A_POSITION_2D,
             };
             OutputSlotContract::computed_by_code(output_id, function.leaf_type(), function.encoding)
         } else {
             match target {
                 PassTarget::Format(format) => OutputSlotContract::stored(
                     output_id,
-                    LeafType::COLOR_IMAGE,
+                    LeafType::IMAGE_FUNCTION,
                     gl_target_color(format)?,
                 ),
                 PassTarget::JoinOfImageInputs => OutputSlotContract::new(
                     output_id,
-                    LeafType::COLOR_IMAGE,
+                    LeafType::IMAGE_FUNCTION,
                     ProducedEncoding::Join(image_inputs),
                 ),
             }
@@ -330,7 +330,7 @@ mod tests {
         let source = format!(r#"/*{{ "INPUTS": [{inputs}], "PASSES": [{passes}] }}*/ {code}"#);
         let (interface, _) = interface_of_source(&source);
         let output = interface.outputs[0].contract.leaf().unwrap().clone();
-        assert_eq!(output.slot_type, LeafType::COLOR_IMAGE);
+        assert_eq!(output.slot_type, LeafType::IMAGE_FUNCTION);
         output
     }
 

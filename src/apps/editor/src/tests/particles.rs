@@ -1239,7 +1239,12 @@ fn a_particle_scene_switches_between_an_image_generator_and_a_pack() {
     let payload = |editor: &TestEditor| editor.document().node(node).unwrap().payload.clone();
     let interface = payload(&editor).interface().cloned().unwrap();
     assert_eq!(interface.archetype(), Some(Archetype::Generator));
-    assert!(interface.outputs[0].contract.slot_type().is_image());
+    assert!(
+        interface.outputs[0]
+            .contract
+            .slot_type()
+            .is_function_of_a_position_2d()
+    );
     assert_eq!(Family::of_node(&payload(&editor)), Family::Images);
     editor
         .run_command(graph::SetPlacedAs {

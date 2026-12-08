@@ -103,7 +103,7 @@ pub fn plug_unwired_value_inputs_with_constants(
 }
 
 /// Plug every still-unwired image input of `node`, and every input taking an image of colours as a
-/// function (`slots::LeafType::is_color_image`: an ISF's image read as a function), with a
+/// function (`slots::LeafType::is_image_function`: an ISF's image read as a function), with a
 /// producer that
 /// `make_producer` adds to `graph`. Called once per such pin, with that pin's
 /// name, so each can be fed differently. Two pins asking for the same thing get
@@ -117,7 +117,7 @@ pub fn plug_unwired_image_inputs_with<Producer: IntoOutputPin>(
     for pin in node.input_pins_mut() {
         let takes_an_image = match pin.pin_type() {
             PinType::Data(data_type) => data_type.is_image(),
-            PinType::ValueFunction(function) => function.leaf_type().is_color_image(),
+            PinType::ValueFunction(function) => function.leaf_type().is_image_function(),
         };
         if takes_an_image && pin.from().is_none() {
             let producer = make_producer(graph, pin.name());
@@ -226,7 +226,7 @@ mod tests {
         };
         let mut node = node_with_ports([
             InputPin::new_typed("radius", number(Form::Value)),
-            InputPin::new_typed("shape", number(Form::IMAGE)),
+            InputPin::new_typed("shape", number(Form::FUNCTION_OF_A_POSITION_2D)),
         ]);
 
         let mut parent = HirGraph::new();

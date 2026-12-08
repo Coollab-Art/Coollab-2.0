@@ -71,7 +71,7 @@ impl HirParticleSprites {
     /// What its `sprite` is read as: a colour, in linear light and premultiplied, of a position.
     pub const SPRITE_TYPE: ValueFunctionType = ValueFunctionType {
         encoding: CodeEncoding::Fixed(Encoding::linear_color(AlphaEncoding::Premultiplied)),
-        form: Form::IMAGE,
+        form: Form::FUNCTION_OF_A_POSITION_2D,
     };
 
     /// Draws the rows of a Table of type `table`. A user error on a Table with no column, or one

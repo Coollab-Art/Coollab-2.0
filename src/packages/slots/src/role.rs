@@ -289,7 +289,7 @@ impl Role {
             Role::RequestExit | Role::Finished => single(ValueType::Event),
             Role::Intensity => single(ValueType::Percentage),
             Role::Mask => {
-                leaf.is_image()
+                leaf.is_function_of_a_position_2d()
                     && *leaf.value_type() == ValueType::Percentage
                     && leaf.wrappers().optional
             }
@@ -869,7 +869,7 @@ mod tests {
         assert!(!Role::Inherited(InheritedRole::Clock(ClockRole::FrameDelta)).accepts(&time));
         let text = SlotType::single(ValueType::Text);
         assert!(Role::Archetype(ArchetypePart::TransitionFrom).accepts(&text));
-        let mask = SlotType::image(ValueType::Percentage);
+        let mask = SlotType::function_of_a_position_2d(ValueType::Percentage);
         assert!(
             !Role::Mask.accepts(&mask),
             "a mask must be optional: absent means everywhere"

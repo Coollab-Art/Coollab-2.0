@@ -198,7 +198,7 @@ fn a_shape_into_an_image_output_is_baked() {
     let output = OutputDeclaration {
         id: SlotId::new("image").unwrap(),
         label: "image".to_owned(),
-        slot_type: SlotType::image(slots::ValueType::Color),
+        slot_type: SlotType::function_of_a_position_2d(slots::ValueType::Color),
         archetype_part: None,
     };
     let previewed = Previewed {
@@ -340,7 +340,7 @@ fn a_shape_into_an_image_output_reaches_the_caller_drawn() {
     let output = OutputDeclaration {
         id: SlotId::new("image").unwrap(),
         label: "image".to_owned(),
-        slot_type: SlotType::RADIANCE_IMAGE,
+        slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
         archetype_part: None,
     };
     let child = UiGraph::new(

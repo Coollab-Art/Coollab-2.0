@@ -167,7 +167,7 @@ impl SlotType {
 }
 
 fn image_member(id: &str) -> Member {
-    member(id, SlotType::RADIANCE_IMAGE, None)
+    member(id, SlotType::RADIANCE_IMAGE_FUNCTION, None)
 }
 
 fn ids(path: &MemberPath) -> Vec<&str> {
@@ -199,7 +199,7 @@ fn a_nested_bundle_flattens_by_member_path() {
     );
     assert_eq!(mesh.leaf_count(), 3);
     assert_eq!(leaves[0].0.to_string(), "vertices.position");
-    assert!(SlotType::RADIANCE_IMAGE.leaves()[0].0.is_root());
+    assert!(SlotType::RADIANCE_IMAGE_FUNCTION.leaves()[0].0.is_root());
 }
 
 /// Each leaf asked for is found in the producer, in the order asked,
@@ -217,7 +217,10 @@ fn the_leaves_matched_in_a_bigger_bundle_are_found_by_member() {
         SlotType::bundle(Bundle::new(vec![image_member("b"), image_member("a")], false).unwrap());
     assert_eq!(produced.matched_indices(&wanted), Some(vec![2, 0]));
     assert_eq!(wanted.matched_indices(&produced), None);
-    assert_eq!(produced.matched_indices(&SlotType::RADIANCE_IMAGE), None);
+    assert_eq!(
+        produced.matched_indices(&SlotType::RADIANCE_IMAGE_FUNCTION),
+        None
+    );
 }
 
 #[test]
@@ -231,21 +234,21 @@ fn a_part_of_an_optional_bundle_is_optional() {
 fn two_members_never_play_one_archetype_part() {
     let output = Some(Role::Archetype(ArchetypePart::GeneratorOutput));
     let twice = vec![
-        member("a", SlotType::RADIANCE_IMAGE, output.clone()),
-        member("b", SlotType::RADIANCE_IMAGE, output),
+        member("a", SlotType::RADIANCE_IMAGE_FUNCTION, output.clone()),
+        member("b", SlotType::RADIANCE_IMAGE_FUNCTION, output),
     ];
     assert!(Bundle::new(twice, false).is_err());
 }
 
 #[test]
 fn members_sharing_an_extent_share_a_shape() {
-    let image = member("image", SlotType::RADIANCE_IMAGE, None);
+    let image = member("image", SlotType::RADIANCE_IMAGE_FUNCTION, None);
     let buffer = column("buffer", ValueType::Number, None);
     assert!(Bundle::new(vec![image.clone(), buffer.clone()], true).is_err());
     assert!(Bundle::new(vec![image, buffer], false).is_ok());
     assert!(
         table(
-            vec![member("image", SlotType::RADIANCE_IMAGE, None)],
+            vec![member("image", SlotType::RADIANCE_IMAGE_FUNCTION, None)],
             vec![]
         )
         .is_err()
@@ -294,7 +297,7 @@ fn a_wrapper_can_be_added_by_a_subtype_but_never_dropped() {
 #[test]
 fn a_single_value_is_a_constant_function_but_never_a_list() {
     let color = single(ValueType::Color);
-    let image = LeafType::image(ValueType::Color);
+    let image = LeafType::function_of_a_position_2d(ValueType::Color);
     let list = LeafType::list(ValueType::Color);
     assert!(color.is_subtype_of(&image));
     assert!(!image.is_subtype_of(&color));
@@ -327,8 +330,8 @@ fn function_of(parameters: &[ValueType], value_type: ValueType) -> LeafType {
 /// `Radiance`, never the reverse.
 #[test]
 fn a_function_is_covariant_in_its_output() {
-    let color = LeafType::image(ValueType::Color);
-    let radiance = LeafType::image(ValueType::Radiance);
+    let color = LeafType::function_of_a_position_2d(ValueType::Color);
+    let radiance = LeafType::function_of_a_position_2d(ValueType::Radiance);
     assert!(color.is_subtype_of(&radiance));
     assert!(!radiance.is_subtype_of(&color));
 }
@@ -380,7 +383,7 @@ fn a_list_is_covariant_in_its_elements() {
 
 #[test]
 fn a_function_type_reads_as_arrows() {
-    let image = SlotType::Leaf(LeafType::image(ValueType::Color)).to_string();
+    let image = SlotType::Leaf(LeafType::function_of_a_position_2d(ValueType::Color)).to_string();
     assert!(image.contains("Position 2D") && image.contains("->") && image.contains("Color"));
     let list = SlotType::column_of(ValueType::Number).to_string();
     assert!(list.contains("List") && list.contains("Number"));
@@ -395,7 +398,7 @@ fn a_leaf_type_read_from_json_is_checked() {
     });
     assert_eq!(
         serde_json::from_value::<LeafType>(image).unwrap(),
-        LeafType::COLOR_IMAGE
+        LeafType::IMAGE_FUNCTION
     );
     let infinite_text = serde_json::json!({"value_type": "Text", "maybe_infinite": true});
     assert!(serde_json::from_value::<LeafType>(infinite_text).is_err());
@@ -413,7 +416,7 @@ fn a_leaf_type_read_from_json_is_checked() {
 #[test]
 fn a_leaf_type_writes_what_it_reads() {
     for leaf in [
-        LeafType::COLOR_IMAGE,
+        LeafType::IMAGE_FUNCTION,
         LeafType::list(ValueType::Index),
         single(ValueType::Number).optional(),
     ] {

@@ -121,7 +121,7 @@ impl DataOutputNode for HirPbrDeferredRenderer {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
             &COMPOSITE.encoding(),
-            Form::IMAGE,
+            Form::FUNCTION_OF_A_POSITION_2D,
         )))
     }
 }

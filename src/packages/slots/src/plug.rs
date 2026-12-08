@@ -267,7 +267,10 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     }
     if *from_type.form() != Form::Value && *to_type.form() == Form::Value {
         return Plug::Refused(Refusal::Types(
-            match (from_type.is_image(), from_type.value_type()) {
+            match (
+                from_type.is_function_of_a_position_2d(),
+                from_type.value_type(),
+            ) {
                 (true, ValueType::Color | ValueType::Radiance) => {
                     vec![QuickFix::SampleImage, QuickFix::AverageColor]
                 }
@@ -439,7 +442,7 @@ fn type_conversion(
                     ValueTypeStep::Reading(WireReading::RadianceToColor(reader.radiance_to_color))
                 }
                 // A pixel gives its antialiasing a width: a single distance has none.
-                ValueTypeStep::Drawn if !from.form().is_image() => return None,
+                ValueTypeStep::Drawn if !from.form().is_function_of_a_position_2d() => return None,
                 step => step,
             },
         )
@@ -793,7 +796,8 @@ mod tests {
         let applied = offer.resolved(&offer.default_choice()).unwrap();
         assert!(applied.value.fit.is_none());
         assert!(!offer.is_implicit(&offer.default_choice()));
-        let image = |value_type| SlotType::Leaf(LeafType::of(value_type, Form::IMAGE));
+        let image =
+            |value_type| SlotType::Leaf(LeafType::of(value_type, Form::FUNCTION_OF_A_POSITION_2D));
         let into_image = allowed(plug(
             PlugEnd::new(&image(ValueType::Number)),
             PlugTo::new(&image(ValueType::Length)),
@@ -962,8 +966,11 @@ mod tests {
     /// spreads, is not.
     #[test]
     fn a_shape_plugs_into_an_image_drawn() {
-        let shape = SlotType::Leaf(LeafType::of(ValueType::SignedDistance, Form::IMAGE));
-        let image = SlotType::image(ValueType::Color);
+        let shape = SlotType::Leaf(LeafType::of(
+            ValueType::SignedDistance,
+            Form::FUNCTION_OF_A_POSITION_2D,
+        ));
+        let image = SlotType::function_of_a_position_2d(ValueType::Color);
         let offer = allowed(plug(PlugEnd::new(&shape), PlugTo::new(&image)));
         assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Drawn));
         assert!(offer.is_implicit(&offer.default_choice()));
@@ -999,7 +1006,7 @@ mod tests {
         );
         allowed(plug(of(&color, Carrier::Code), into(&color, Carrier::Code)));
         allowed(plug(of(&color, Carrier::Data), into(&color, Carrier::Code)));
-        let image = SlotType::image(ValueType::Color);
+        let image = SlotType::function_of_a_position_2d(ValueType::Color);
         allowed(plug(of(&image, Carrier::Code), into(&image, Carrier::Data)));
     }
 
@@ -1009,7 +1016,7 @@ mod tests {
     #[test]
     fn a_resolution_is_offered_only_where_it_falls_back_for_a_function() {
         use crate::{SampleType, StorageFormats};
-        let image = SlotType::image(ValueType::Color);
+        let image = SlotType::function_of_a_position_2d(ValueType::Color);
         let size = SlotId::new("size").unwrap();
         let sizes = [size.clone()];
         let resolution_offered = |carrier, resolution| {
@@ -1064,7 +1071,7 @@ mod tests {
 
     #[test]
     fn an_image_into_a_single_value_offers_an_operation_instead() {
-        let image = SlotType::image(ValueType::Color);
+        let image = SlotType::function_of_a_position_2d(ValueType::Color);
         let refused = plug(PlugEnd::new(&image), PlugTo::new(&single(ValueType::Color)));
         assert_eq!(
             refused,

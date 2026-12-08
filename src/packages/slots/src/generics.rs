@@ -123,7 +123,7 @@ impl GenericBound {
                 if value_type == ValueType::Radiance {
                     return Some(ValueType::Radiance);
                 }
-                let is_drawn = wired.is_image()
+                let is_drawn = wired.is_function_of_a_position_2d()
                     && ValueTypeStep::between(&value_type, &ValueType::Color)
                         == Some(ValueTypeStep::Drawn);
                 let any_colour = LeafType::new(

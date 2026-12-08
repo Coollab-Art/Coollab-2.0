@@ -280,7 +280,7 @@ impl<'a> SceneLowering<'a> {
         index: UiNodeIndex,
         input: &InputDeclaration,
     ) -> Result<OutputPin<TypedAtConstruction>> {
-        if input.slot_type.is_image() {
+        if input.slot_type.is_function_of_a_position_2d() {
             return Ok(unwired_image(graph).into_output_pin());
         }
         self.read_own_value_slot(graph, index, &input.label)
@@ -384,7 +384,7 @@ impl<'a> SceneLowering<'a> {
             return Ok((OutputPins::new(outputs), Vec::new()));
         };
         let accepts = match output.slot_type.as_leaf() {
-            Some(leaf) if leaf.is_image() => Some(image_accepts(leaf)?),
+            Some(leaf) if leaf.is_function_of_a_position_2d() => Some(image_accepts(leaf)?),
             _ => None,
         };
         let target = Target {
@@ -400,7 +400,7 @@ impl<'a> SceneLowering<'a> {
         // scene's resolution scale (`insert_bakes`), as an input requiring stored data bakes it
         // (a shape drawn, as a colour).
         if let PinType::ValueFunction(function) = producer.pin_type()
-            && output.slot_type.is_image()
+            && output.slot_type.is_function_of_a_position_2d()
         {
             let declared = DataType::Slot(output.slot_type.clone());
             let image_type = baked_data_type(&function, &declared)?;
@@ -416,7 +416,9 @@ impl<'a> SceneLowering<'a> {
         // here, to the type the output declares. An image of a subtype is
         // returned as it is: it carries its encoding.
         let declared = DataType::Slot(output.slot_type.clone());
-        if !output.slot_type.is_image() && producer.pin_type().as_data() != Some(&declared) {
+        if !output.slot_type.is_function_of_a_position_2d()
+            && producer.pin_type().as_data() != Some(&declared)
+        {
             producer = convert_implicitly(graph, producer, declared)?;
         }
         Ok((

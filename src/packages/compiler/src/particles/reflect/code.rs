@@ -155,7 +155,12 @@ fn verify_bounds_declared(
         })
         .collect::<Vec<_>>();
     let named = (slot_functions.iter())
-        .filter(|(_, slot)| inputs[**slot].contract.slot_type().is_image())
+        .filter(|(_, slot)| {
+            inputs[**slot]
+                .contract
+                .slot_type()
+                .is_function_of_a_position_2d()
+        })
         .map(|(function, slot)| (*function, inputs[*slot].contract.id.as_str().to_owned()))
         .collect();
     let found = calls_elsewhere(module, handle, &point_arguments, &named);

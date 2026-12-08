@@ -212,7 +212,7 @@ fn a_rule_reading_a_tables_colours_in_a_runtime_space_packs_them_in_it() {
                     encoding: CodeEncoding::ColorSpaceAtRuntime {
                         alpha: AlphaEncoding::Premultiplied,
                     },
-                    form: Form::IMAGE,
+                    form: Form::FUNCTION_OF_A_POSITION_2D,
                 },
                 vec![(
                     space.clone(),
@@ -1307,7 +1307,7 @@ fn a_disk_wired_into_a_rules_shape_is_composed_into_its_kernel() {
                 graph,
                 "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
                 Encoding::SignedDistance,
-                Form::IMAGE,
+                Form::FUNCTION_OF_A_POSITION_2D,
             )
         },
     )
@@ -1327,7 +1327,7 @@ fn a_function_calling_a_derivative_wired_into_a_rule_is_baked() {
                 graph,
                 "fn main(position: vec2f) -> vec4f { return vec4f(dpdx(position.x)); }",
                 Encoding::linear_color(AlphaEncoding::Premultiplied),
-                Form::IMAGE,
+                Form::FUNCTION_OF_A_POSITION_2D,
             )
         })
         .unwrap();
@@ -1361,7 +1361,7 @@ fn calling_a_derivative(graph: &mut HirGraph) -> OutputPin<TypedAtConstruction> 
         graph,
         "fn main(position: vec2f) -> vec4f { return vec4f(dpdx(position.x)); }",
         Encoding::linear_color(AlphaEncoding::Premultiplied),
-        Form::IMAGE,
+        Form::FUNCTION_OF_A_POSITION_2D,
     )
 }
 
@@ -1383,13 +1383,13 @@ fn a_function_lifted_into_what_a_dilation_reads_is_the_users_error() {
     let compiled = compiled_with_each_wired(
         READING_AROUND,
         &inputs,
-        &[("reach", Form::IMAGE)],
+        &[("reach", Form::FUNCTION_OF_A_POSITION_2D)],
         |graph| {
             let reach = function(
                 graph,
                 "fn main(position: vec2f) -> f32 { return position.x; }",
                 Encoding::Number,
-                Form::IMAGE,
+                Form::FUNCTION_OF_A_POSITION_2D,
             );
             vec![("image", calling_a_derivative(graph)), ("reach", reach)]
         },
@@ -1438,7 +1438,7 @@ fn a_shape_drawn_into_a_particle_kernel_reads_the_systems_footprint() {
                 graph,
                 "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
                 Encoding::SignedDistance,
-                Form::IMAGE,
+                Form::FUNCTION_OF_A_POSITION_2D,
             )
         })
         .unwrap();
@@ -1454,13 +1454,13 @@ fn a_function_lifted_into_gravitys_strength_is_bound_to_the_position() {
         GRAVITY,
         &[r#"{"id": "strength", "type": {"value_type": "Number"}, "default": 1.0}"#],
         "strength",
-        Some(Form::IMAGE),
+        Some(Form::FUNCTION_OF_A_POSITION_2D),
         |graph| {
             function(
                 graph,
                 "fn main(position: vec2f) -> f32 { return position.x; }",
                 Encoding::Number,
-                Form::IMAGE,
+                Form::FUNCTION_OF_A_POSITION_2D,
             )
         },
     )
@@ -1474,7 +1474,11 @@ fn a_function_lifted_into_gravitys_strength_is_bound_to_the_position() {
 #[test]
 fn a_rule_reading_a_lifted_input_runs_after_the_rule_setting_the_position() {
     let mut lifting = instance(1, INIT_VELOCITY, "speed", None);
-    (lifting.lift_into(&SlotId::new("speed").unwrap(), Form::IMAGE)).unwrap();
+    (lifting.lift_into(
+        &SlotId::new("speed").unwrap(),
+        Form::FUNCTION_OF_A_POSITION_2D,
+    ))
+    .unwrap();
     let system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
@@ -1515,7 +1519,10 @@ fn a_function_of_a_number_lifted_into_a_value_input_is_refused() {
 #[test]
 fn a_function_lifted_into_a_neighbor_rules_radius_is_the_users_error() {
     let mut rule = neighbor_rule(1);
-    let lifted = rule.lift_into(&SlotId::new("radius").unwrap(), Form::IMAGE);
+    let lifted = rule.lift_into(
+        &SlotId::new("radius").unwrap(),
+        Form::FUNCTION_OF_A_POSITION_2D,
+    );
     assert_eq!(lifted.map_err(|error| error.kind()), Err(ErrorKind::User));
 }
 
@@ -1524,6 +1531,9 @@ fn a_function_lifted_into_a_neighbor_rules_radius_is_the_users_error() {
 #[test]
 fn a_function_lifted_into_an_input_emit_count_reads_is_the_users_error() {
     let mut rule = instance(1, RANDOM_SPRAY, "speed", None);
-    let lifted = rule.lift_into(&SlotId::new("speed").unwrap(), Form::IMAGE);
+    let lifted = rule.lift_into(
+        &SlotId::new("speed").unwrap(),
+        Form::FUNCTION_OF_A_POSITION_2D,
+    );
     assert_eq!(lifted.map_err(|error| error.kind()), Err(ErrorKind::User));
 }

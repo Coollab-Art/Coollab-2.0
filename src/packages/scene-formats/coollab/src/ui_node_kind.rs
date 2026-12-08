@@ -857,7 +857,7 @@ fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot
 /// Whether a graph's input or output of type `leaf` is an image of any
 /// colour: declared of `Radiance`, the widest colour ValueType.
 fn is_image_of_any_colour(leaf: &LeafType) -> bool {
-    leaf.is_image() && *leaf.value_type() == ValueType::Radiance
+    leaf.is_function_of_a_position_2d() && *leaf.value_type() == ValueType::Radiance
 }
 
 /// What a graph's image input or Output of type `leaf` accepts: every encoding of its ValueType -
@@ -940,7 +940,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         // "Date Input" is the inherited one: the date the scene is shown at.
         .filter(|(value_type, _)| *value_type != ValueType::Date)
         .map(|(value_type, slot_type)| (Some(*value_type), slot_type.clone()))
-        .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
+        .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE_FUNCTION)));
     for (value_type, slot_type) in value_inputs {
         let (id, label) = type_id_and_label(value_type);
         entries.push(IntrinsicUiNodeEntry {
@@ -969,7 +969,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     let outputs = values
         .iter()
         .map(|(value_type, slot_type)| (Some(*value_type), slot_type.clone()))
-        .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
+        .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE_FUNCTION)));
     for (value_type, slot_type) in outputs {
         let (id, label) = type_id_and_label(value_type);
         entries.push(IntrinsicUiNodeEntry {
@@ -1059,7 +1059,7 @@ fn leaf_type(slot_type: &SlotType) -> Result<&LeafType> {
 /// in, an image as it arrives ([`image_accepts`]). What arrives in another is converted at the
 /// call.
 fn accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
-    if leaf.is_image() {
+    if leaf.is_function_of_a_position_2d() {
         return image_accepts(leaf);
     }
     Ok(AcceptedEncodings::only(value_encoding(leaf)?))
@@ -1069,7 +1069,7 @@ fn accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
 /// takes it, an image in whatever encoding reaches its Output UiNode, which
 /// the data carries.
 fn produces(leaf: &LeafType) -> Result<ProducedEncoding> {
-    Ok(if leaf.is_image() {
+    Ok(if leaf.is_function_of_a_position_2d() {
         ProducedEncoding::AtRuntime
     } else {
         ProducedEncoding::Fixed(Held::Value(value_encoding(leaf)?))

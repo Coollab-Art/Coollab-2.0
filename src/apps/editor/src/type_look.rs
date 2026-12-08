@@ -149,7 +149,9 @@ fn pin_shape(slot_type: &SlotType) -> PinShape {
     match leaf.form() {
         Form::Value => PinShape::Circle,
         Form::List => PinShape::Stack,
-        form if form.is_image() || form.is_volume() => PinShape::Square,
+        form if form.is_function_of_a_position_2d() || form.is_function_of_a_position_3d() => {
+            PinShape::Square
+        }
         Form::Function { .. } => PinShape::Diamond,
     }
 }
@@ -293,7 +295,7 @@ mod tests {
     #[test]
     fn a_type_s_family_is_what_it_is_for() {
         let single = |value_type| SlotType::Leaf(LeafType::single(value_type));
-        let image = SlotType::Leaf(LeafType::image(ValueType::Number));
+        let image = SlotType::Leaf(LeafType::function_of_a_position_2d(ValueType::Number));
         assert_eq!(Family::of(&image), Family::Images);
         assert_eq!(Family::of(&single(ValueType::Color)), Family::Images);
         assert_eq!(Family::of(&single(ValueType::Duration)), Family::Math);
@@ -310,7 +312,9 @@ mod tests {
             PinShape::Circle
         );
         assert_eq!(
-            pin_shape(&SlotType::Leaf(LeafType::image(ValueType::Color))),
+            pin_shape(&SlotType::Leaf(LeafType::function_of_a_position_2d(
+                ValueType::Color
+            ))),
             PinShape::Square
         );
         assert_eq!(

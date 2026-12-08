@@ -387,7 +387,7 @@ fn a_brick_is_typed_and_offered_as_its_picker_defaults_place_it() {
     let output = payload.output_pin(output_id("main")).unwrap().slot_type;
     let output = output.as_leaf().unwrap();
     assert_eq!(*output.value_type(), ValueType::SignedDistance);
-    assert!(output.form().is_image(), "{output:?}");
+    assert!(output.form().is_function_of_a_position_2d(), "{output:?}");
 
     let ring = add(&mut editor, "Ring", 300.0);
     let listed = listed(&editor, ring, "shape");

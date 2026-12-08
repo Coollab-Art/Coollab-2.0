@@ -179,7 +179,7 @@ impl TextureRead {
     pub fn function_type(&self) -> ValueFunctionType {
         ValueFunctionType {
             encoding: self.convention.encoding.into(),
-            form: Form::IMAGE,
+            form: Form::FUNCTION_OF_A_POSITION_2D,
         }
     }
 }
@@ -774,7 +774,10 @@ impl HirValueFunction {
     ) -> Result<()> {
         let input = |id: &str| (self.inputs.iter()).find(|input| input.id.as_str() == id);
         let images = (composed.stubs.iter())
-            .filter(|(_, id)| input(id).is_some_and(|input| input.reads.leaf_type().is_image()))
+            .filter(|(_, id)| {
+                input(id)
+                    .is_some_and(|input| input.reads.leaf_type().is_function_of_a_position_2d())
+            })
             .map(|(stub, id)| (*stub, id.clone()))
             .collect();
         let point = (self.declared_type.parameters().iter())

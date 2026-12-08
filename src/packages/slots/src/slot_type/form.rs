@@ -11,7 +11,7 @@ use utils::{Result, first_duplicate, user_error};
 pub enum Form {
     /// One value.
     Value,
-    /// A value for each value of its parameters, in order: an image is a
+    /// A value for each value of its parameters, in order: an ImageFunction is a
     /// function of a `Position2D`.
     Function { parameters: Parameters },
     /// A value for each `Index` of a dynamic count.
@@ -26,20 +26,20 @@ pub struct Parameters(pub(super) Cow<'static, [Parameter]>);
 /// A parameter of a [`Form::Function`]: named, of a type.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct Parameter {
-    /// A string, not a [`SlotId`], so the image and volume parameters can be
+    /// A string, not a [`SlotId`], so the parameters of a function of a position can be
     /// constants; checked by [`Parameters::new`].
     pub id: Cow<'static, str>,
     #[serde(rename = "type")]
     pub value_type: ValueType,
 }
 
-/// An image's one parameter.
+/// The one parameter of a function of a `Position2D`.
 const POSITION_2D: &[Parameter] = &[Parameter {
     id: Cow::Borrowed("position"),
     value_type: ValueType::Position2D,
 }];
 
-/// A volume's one parameter.
+/// The one parameter of a function of a `Position3D`.
 const POSITION_3D: &[Parameter] = &[Parameter {
     id: Cow::Borrowed("position"),
     value_type: ValueType::Position3D,
@@ -57,13 +57,13 @@ impl Form {
         parameters: Parameters(Cow::Borrowed(NUMBER_X)),
     };
 
-    /// A function of one `Position2D`.
-    pub const IMAGE: Form = Form::Function {
+    /// A function of one `Position2D`: an ImageFunction's form, of a colour, and an ImageData's.
+    pub const FUNCTION_OF_A_POSITION_2D: Form = Form::Function {
         parameters: Parameters(Cow::Borrowed(POSITION_2D)),
     };
 
     /// A function of one `Position3D`.
-    pub const VOLUME: Form = Form::Function {
+    pub const FUNCTION_OF_A_POSITION_3D: Form = Form::Function {
         parameters: Parameters(Cow::Borrowed(POSITION_3D)),
     };
 
@@ -76,12 +76,12 @@ impl Form {
     }
 
     /// A function of one `Position2D`, whatever it gives.
-    pub fn is_image(&self) -> bool {
+    pub fn is_function_of_a_position_2d(&self) -> bool {
         self.is_function_of(ValueType::Position2D)
     }
 
     /// A function of one `Position3D`, whatever it gives.
-    pub fn is_volume(&self) -> bool {
+    pub fn is_function_of_a_position_3d(&self) -> bool {
         self.is_function_of(ValueType::Position3D)
     }
 
@@ -96,7 +96,7 @@ impl Form {
     }
 
     /// The same form; or a single value into a function, a constant function
-    /// (a colour into an image input). A function fits a function of as many
+    /// (a colour into an ImageFunction input). A function fits a function of as many
     /// parameters when each of the other's is a subtype of its own -
     /// contravariant, since the other's caller passes them - or a percentage
     /// its own Number reads as is (a Keyframes of a Number called at an age,

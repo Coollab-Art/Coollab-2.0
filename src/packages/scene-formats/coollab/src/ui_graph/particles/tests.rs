@@ -222,7 +222,13 @@ fn a_scene_with_no_renderer_draws_its_particles_as_sprites() {
     let ui_graph = graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]);
     let interface = interface(&ui_graph).unwrap();
     let image = (interface.outputs.iter()).find(|output| output.contract.id.as_str() == "image");
-    assert!(image.unwrap().contract.slot_type().is_image());
+    assert!(
+        image
+            .unwrap()
+            .contract
+            .slot_type()
+            .is_function_of_a_position_2d()
+    );
     let (graph, warnings) = build_particle_preview_graph(parts(
         &ui_graph,
         &scenes(),
@@ -236,7 +242,7 @@ fn a_scene_with_no_renderer_draws_its_particles_as_sprites() {
         shown
             .pin_type()
             .as_data_slot()
-            .is_some_and(SlotType::is_image)
+            .is_some_and(SlotType::is_function_of_a_position_2d)
     );
     compile(graph);
 }
@@ -329,7 +335,7 @@ fn two_filtered_renderers_draw_into_one_image() {
     }
     let both = interface(&ui_graph).unwrap();
     let images = (both.outputs.iter())
-        .filter(|output| output.contract.slot_type().is_image())
+        .filter(|output| output.contract.slot_type().is_function_of_a_position_2d())
         .count();
     assert_eq!(images, 1);
     let (graph, warnings) = build_particle_preview_graph(parts(

@@ -242,7 +242,8 @@ mod tests {
             ),
             None
         );
-        let image = |value_type| SlotType::Leaf(LeafType::of(value_type, Form::IMAGE));
+        let image =
+            |value_type| SlotType::Leaf(LeafType::of(value_type, Form::FUNCTION_OF_A_POSITION_2D));
         assert_eq!(
             ValueTypeStep::implicit_between(&image(ValueType::Integer), &image(ValueType::Number)),
             None,

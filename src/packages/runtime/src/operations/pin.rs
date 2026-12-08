@@ -411,13 +411,13 @@ macro_rules! define_pin_data_types {
         impl DataType {
             /// What a `DtyAnyImage` pin is typed.
             pub const ANY_IMAGE: DataType = DataType::AnyImage { optional: false };
-            /// `Color` with alpha.
-            pub const COLOR_IMAGE: DataType = DataType::Slot(SlotType::Leaf(LeafType::COLOR_IMAGE));
-            /// `Radiance` with alpha.
-            pub const RADIANCE_IMAGE: DataType = DataType::Slot(SlotType::RADIANCE_IMAGE);
-            /// Numbers, one per pixel.
-            pub const NUMBER_IMAGE: DataType = DataType::Slot(SlotType::image(ValueType::Number));
-            pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::image(ValueType::Depth));
+            /// An ImageData of `Color`s with alpha, typed as the ImageFunction it stores.
+            pub const COLOR_IMAGE: DataType = DataType::Slot(SlotType::Leaf(LeafType::IMAGE_FUNCTION));
+            /// An ImageData of `Radiance` with alpha.
+            pub const RADIANCE_IMAGE: DataType = DataType::Slot(SlotType::RADIANCE_IMAGE_FUNCTION);
+            /// An ImageData of numbers, one per pixel.
+            pub const NUMBER_IMAGE: DataType = DataType::Slot(SlotType::function_of_a_position_2d(ValueType::Number));
+            pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::function_of_a_position_2d(ValueType::Depth));
             /// A buffer of numbers: a column of an audio Table.
             pub const NUMBER_BUFFER: DataType = DataType::column_of(ValueType::Number);
             pub const BYTES: DataType = DataType::plumbing(Plumbing::Bytes);
@@ -472,7 +472,7 @@ macro_rules! define_pin_data_types {
 
             pub fn is_image(&self) -> bool {
                 match self {
-                    DataType::Slot(slot_type) => slot_type.is_image(),
+                    DataType::Slot(slot_type) => slot_type.is_function_of_a_position_2d(),
                     DataType::AnyImage { .. } => true,
                     DataType::Plumbing { .. } => false,
                 }

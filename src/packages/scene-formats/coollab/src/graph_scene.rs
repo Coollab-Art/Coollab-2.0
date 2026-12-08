@@ -431,7 +431,7 @@ fn wired_into_output(
             }
             // An image's encoding is its caller's, known as it runs.
             UiNodeKind::Input(input) => match input.slot_type.as_leaf() {
-                Some(leaf) if leaf.is_image() => {
+                Some(leaf) if leaf.is_function_of_a_position_2d() => {
                     let slot_type = LeafType::new(
                         input_value_type(&input.id),
                         leaf.form().clone(),
@@ -567,7 +567,7 @@ pub(crate) fn inherited_roles(
                 }
                 continue;
             }
-            if contract.slot_type().is_image() && !wired {
+            if contract.slot_type().is_function_of_a_position_2d() && !wired {
                 add(InheritedRole::render_size());
             }
         }

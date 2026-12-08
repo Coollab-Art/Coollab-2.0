@@ -515,7 +515,8 @@ pub fn build_preview_graph(
         (lowering.built(previewed)).internal_context("the previewed node was not built")?;
     let (_, output) = (outputs.iter())
         .find(|(_, output)| {
-            (output.pin_type().slot_type().as_ref()).is_some_and(SlotType::is_image)
+            (output.pin_type().slot_type().as_ref())
+                .is_some_and(SlotType::is_function_of_a_position_2d)
         })
         .or_else(|| outputs.iter().next())
         .internal_context("the previewed node has no output")?;

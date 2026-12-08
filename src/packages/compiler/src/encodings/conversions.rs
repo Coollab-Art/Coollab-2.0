@@ -289,7 +289,7 @@ pub(super) fn leaf_conversion(
                 InputAdaptation::None | InputAdaptation::AtRuntime => Ok(None),
             };
         }
-        form if form.is_volume() => {}
+        form if form.is_function_of_a_position_3d() => {}
         Form::Value => {}
         Form::Function { .. } => {
             return Err(unsupported_error!(

@@ -1085,7 +1085,7 @@ mod graph_scenes {
         let output = OutputDeclaration {
             id: super::id("image"),
             label: "image".to_owned(),
-            slot_type: SlotType::RADIANCE_IMAGE,
+            slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
             archetype_part: None,
         };
         ui_node_of(UiNodeKind::Output(output), "image output")
@@ -1095,7 +1095,7 @@ mod graph_scenes {
         let input = InputDeclaration {
             id: super::id("source"),
             label: "source".to_owned(),
-            slot_type: SlotType::RADIANCE_IMAGE,
+            slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
             editing_spec: EditingSpec::default(),
             archetype_part: None,
         };
@@ -1109,7 +1109,7 @@ mod graph_scenes {
         let bound_types = interface
             .bind(None, |_| {
                 Some(slots::Arriving::encoding_unknown(SlotType::Leaf(
-                    slots::LeafType::image(wired),
+                    slots::LeafType::function_of_a_position_2d(wired),
                 )))
             })
             .unwrap();
@@ -1197,7 +1197,7 @@ mod graph_scenes {
         let bound_types = interface
             .bind(None, |_| {
                 Some(slots::Arriving::encoding_unknown(SlotType::Leaf(
-                    slots::LeafType::image(ValueType::Color),
+                    slots::LeafType::function_of_a_position_2d(ValueType::Color),
                 )))
             })
             .unwrap();
@@ -1376,7 +1376,7 @@ mod graph_scenes {
             let output = OutputDeclaration {
                 id: super::id("image"),
                 label: "image".to_owned(),
-                slot_type: SlotType::RADIANCE_IMAGE,
+                slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
                 archetype_part: None,
             };
             ui_node_of(UiNodeKind::Output(output), "image output")

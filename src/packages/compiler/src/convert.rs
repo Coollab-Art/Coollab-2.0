@@ -49,7 +49,7 @@ pub fn convert(
             convert_with(graph, producer, DataType::Slot(value), conversion)
         }
         (PinType::Data(_), to) => match to.slot_type() {
-            Some(SlotType::Leaf(leaf)) if leaf.is_image() => {
+            Some(SlotType::Leaf(leaf)) if leaf.is_function_of_a_position_2d() => {
                 let stored = image_storage(&leaf)?;
                 convert_image_with(graph, producer, conversion, leaf, stored)
             }

@@ -216,7 +216,8 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
         if several {
             let leaf = (image.contract.leaf_mut())
                 .internal_context("a renderer's image is no leaf output")?;
-            leaf.slot_type = LeafType::holding(&ADDED_LIGHT.encoding(), Form::IMAGE);
+            leaf.slot_type =
+                LeafType::holding(&ADDED_LIGHT.encoding(), Form::FUNCTION_OF_A_POSITION_2D);
             leaf.encoding = ProducedEncoding::stored(ADDED_LIGHT);
         }
         outputs.insert(0, image);
@@ -296,7 +297,7 @@ fn renderer_image(parts: ParticleSceneParts, index: UiNodeIndex) -> Result<Outpu
 /// A renderer's image output, and its index among its outputs.
 pub(super) fn image_output(interface: &Interface) -> Option<(usize, &OutputSlot)> {
     (interface.outputs.iter().enumerate())
-        .find(|(_, output)| output.contract.slot_type().is_image())
+        .find(|(_, output)| output.contract.slot_type().is_function_of_a_position_2d())
 }
 
 /// A renderer's image, as the particle scene's output ([`IMAGE_OUTPUT`]):

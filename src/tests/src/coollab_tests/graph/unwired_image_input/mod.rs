@@ -24,7 +24,7 @@ pub fn test_unwired_scene_input() -> Result<Project> {
     let over_red = ui_node("over red", UiNodeKind::Scene(PlacedScene::new(OVER_RED)));
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE_FUNCTION)?),
     );
     let graph = UiGraph::new(
         ROOT,
@@ -46,7 +46,7 @@ pub fn test_input_ui_node() -> Result<Project> {
     let over_red = ui_node("over red", UiNodeKind::Scene(PlacedScene::new(OVER_RED)));
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE_FUNCTION)?),
     );
     let graph = UiGraph::new(
         ROOT,
@@ -83,7 +83,7 @@ fn image_input() -> Result<InputDeclaration> {
     Ok(InputDeclaration {
         id: SlotId::new("source")?,
         label: "source".to_owned(),
-        slot_type: SlotType::RADIANCE_IMAGE,
+        slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     })

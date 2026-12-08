@@ -35,7 +35,7 @@ fn drawing_scene() -> (Callee, Interface) {
     graph.add_output("image", image);
     let shape = InputSlotContract::read_by_code(
         SlotId::new("shape").unwrap(),
-        LeafType::COLOR_IMAGE,
+        LeafType::IMAGE_FUNCTION,
         shape_encoding(),
     );
     let interface = Interface {
@@ -45,7 +45,7 @@ fn drawing_scene() -> (Callee, Interface) {
         ],
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("image").unwrap(),
-            LeafType::COLOR_IMAGE,
+            LeafType::IMAGE_FUNCTION,
             ProducedEncoding::AtRuntime,
         ))],
     };
@@ -194,7 +194,7 @@ fn a_function_a_callee_returns_is_composed_by_its_caller() {
         let returned = |id: &str| {
             OutputSlot::new(OutputSlotContract::computed_by_code(
                 SlotId::new(id).unwrap(),
-                LeafType::COLOR_IMAGE,
+                LeafType::IMAGE_FUNCTION,
                 shape_encoding(),
             ))
         };
@@ -246,7 +246,7 @@ fn a_call_s_bake_switch_reaches_the_function_it_returns() {
             inputs: vec![],
             outputs: vec![OutputSlot::new(OutputSlotContract::computed_by_code(
                 SlotId::new("heavy").unwrap(),
-                LeafType::COLOR_IMAGE,
+                LeafType::IMAGE_FUNCTION,
                 shape_encoding(),
             ))],
         };
@@ -323,12 +323,12 @@ fn a_callee_baking_a_function_wired_into_it_is_passed_the_render_size() {
         let interface = Interface {
             inputs: vec![InputSlot::new(InputSlotContract::read_by_code(
                 SlotId::new("image").unwrap(),
-                LeafType::COLOR_IMAGE,
+                LeafType::IMAGE_FUNCTION,
                 shape_encoding(),
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::computed_by_code(
                 SlotId::new("read").unwrap(),
-                LeafType::COLOR_IMAGE,
+                LeafType::IMAGE_FUNCTION,
                 shape_encoding(),
             ))],
         };

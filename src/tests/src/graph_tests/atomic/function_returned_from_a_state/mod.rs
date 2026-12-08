@@ -102,7 +102,7 @@ fn stateful_scene() -> Result<(HirGraph, Interface)> {
     scene.add_output("main", disk);
     let returned = OutputSlotContract::computed_by_code(
         SlotId::new("main")?,
-        LeafType::COLOR_IMAGE,
+        LeafType::IMAGE_FUNCTION,
         colours().encoding,
     );
     let interface = Interface {
@@ -118,7 +118,7 @@ fn stateful_scene() -> Result<(HirGraph, Interface)> {
 fn colours() -> ValueFunctionType {
     ValueFunctionType {
         encoding: Encoding::linear_color(AlphaEncoding::Premultiplied).into(),
-        form: Form::IMAGE,
+        form: Form::FUNCTION_OF_A_POSITION_2D,
     }
 }
 

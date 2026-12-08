@@ -112,7 +112,7 @@ impl MainTab {
             SlotType::Bundle { .. } => return MainTab::Tables,
             SlotType::Leaf(leaf) => leaf,
         };
-        if leaf.is_image() {
+        if leaf.is_function_of_a_position_2d() {
             return MainTab::Images;
         }
         match leaf.value_type() {
@@ -660,7 +660,9 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
     fn images_and_single_colours_go_in_images_numbers_in_math() {
         let number = LeafType::single(ValueType::Number);
         assert_eq!(
-            MainTab::of(&SlotType::Leaf(LeafType::image(ValueType::Number))),
+            MainTab::of(&SlotType::Leaf(LeafType::function_of_a_position_2d(
+                ValueType::Number
+            ))),
             MainTab::Images
         );
         assert_eq!(

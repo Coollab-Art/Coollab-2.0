@@ -22,6 +22,6 @@ impl TextureConvention {
     /// function of a position wired into it composed where the code reads it, an image sampled
     /// there.
     pub fn function_input(&self, id: SlotId) -> InputSlotContract {
-        InputSlotContract::read_by_code(id, LeafType::COLOR_IMAGE, self.encoding)
+        InputSlotContract::read_by_code(id, LeafType::IMAGE_FUNCTION, self.encoding)
     }
 }

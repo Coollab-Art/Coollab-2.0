@@ -172,7 +172,7 @@ fn image_output(slot_type: SlotType) -> Result<OutputDeclaration> {
 
 /// The image Output UiNode, of colours.
 fn image_output_node() -> Result<UiNode> {
-    let output = image_output(SlotType::Leaf(LeafType::COLOR_IMAGE))?;
+    let output = image_output(SlotType::Leaf(LeafType::IMAGE_FUNCTION))?;
     Ok(ui_node("image", UiNodeKind::Output(output)))
 }
 

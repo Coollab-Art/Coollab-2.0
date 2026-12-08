@@ -74,7 +74,7 @@ impl DataOutputNode for HirColorRamp {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
             &self.encoding,
-            Form::IMAGE,
+            Form::FUNCTION_OF_A_POSITION_2D,
         )))
     }
 }

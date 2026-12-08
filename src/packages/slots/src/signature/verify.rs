@@ -428,7 +428,11 @@ impl Signature {
             let image_outputs: Vec<&SlotId> = self
                 .outputs
                 .iter()
-                .filter(|output| output.leaf().is_some_and(|leaf| leaf.slot_type.is_image()))
+                .filter(|output| {
+                    output
+                        .leaf()
+                        .is_some_and(|leaf| leaf.slot_type.is_function_of_a_position_2d())
+                })
                 .map(|output| &output.id)
                 .collect();
             if for_outputs.is_empty() && image_outputs.len() != 1 {
@@ -751,7 +755,7 @@ mod tests {
         let image = |name: &str| {
             InputSlotContract::new(
                 id(name),
-                LeafType::COLOR_IMAGE,
+                LeafType::IMAGE_FUNCTION,
                 AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
             )
         };
@@ -764,7 +768,7 @@ mod tests {
             )],
         };
         let images = || vec![image("image"), image("mask"), number("amount")];
-        let join = |joined: &[&str]| joining(LeafType::COLOR_IMAGE, joined, images());
+        let join = |joined: &[&str]| joining(LeafType::IMAGE_FUNCTION, joined, images());
         assert!(join(&["image", "mask"]).verify().is_ok());
         assert!(join(&[]).verify().is_err());
         assert!(join(&["image", "missing"]).verify().is_err());
@@ -773,7 +777,7 @@ mod tests {
         assert!(joining(numbers, &["image"], images()).verify().is_err());
         let radiance = InputSlotContract::new(
             id("radiance"),
-            LeafType::RADIANCE_IMAGE,
+            LeafType::RADIANCE_IMAGE_FUNCTION,
             AcceptedEncodings::only(Encoding::Radiance {
                 unit: RadianceUnit::Relative,
                 alpha: AlphaEncoding::Premultiplied,
@@ -781,30 +785,34 @@ mod tests {
         );
         let with_radiance = vec![image("image"), radiance];
         assert!(
-            joining(LeafType::COLOR_IMAGE, &["image", "radiance"], with_radiance)
-                .verify()
-                .is_err(),
+            joining(
+                LeafType::IMAGE_FUNCTION,
+                &["image", "radiance"],
+                with_radiance
+            )
+            .verify()
+            .is_err(),
             "a `Radiance` input joins nothing"
         );
         let premultiplied = InputSlotContract::new(
             id("mask"),
-            LeafType::COLOR_IMAGE,
+            LeafType::IMAGE_FUNCTION,
             AcceptedEncodings::only(srgb_premultiplied()),
         );
         let disagreeing = vec![image("image"), premultiplied];
         assert!(
-            joining(LeafType::COLOR_IMAGE, &["image", "mask"], disagreeing)
+            joining(LeafType::IMAGE_FUNCTION, &["image", "mask"], disagreeing)
                 .verify()
                 .is_err(),
             "inputs accepting different alphas"
         );
         let either_alpha = InputSlotContract::new(
             id("mask"),
-            LeafType::COLOR_IMAGE,
+            LeafType::IMAGE_FUNCTION,
             AcceptedEncodings::List(vec![Encoding::SRGB_STRAIGHT_IN_RANGE, srgb_premultiplied()]),
         );
         assert!(
-            joining(LeafType::COLOR_IMAGE, &["mask"], vec![either_alpha])
+            joining(LeafType::IMAGE_FUNCTION, &["mask"], vec![either_alpha])
                 .verify()
                 .is_err(),
             "an input accepting two alphas"
@@ -905,7 +913,7 @@ mod tests {
                 }),
             )
         };
-        let image = LeafType::image(ValueType::Color);
+        let image = LeafType::function_of_a_position_2d(ValueType::Color);
         let without_alpha = dropping(image.clone(), AlphaEncoding::Opaque);
         assert!(signature(vec![without_alpha]).verify().is_ok());
         let with_alpha = dropping(image.with_alpha(), AlphaEncoding::Straight);
@@ -1054,11 +1062,15 @@ mod tests {
     #[test]
     fn a_resolution_comes_from_an_input_of_an_image_size() {
         let image = |resolution: &str| {
-            InputSlotContract::new(id("picture"), LeafType::COLOR_IMAGE, AcceptedEncodings::Any)
-                .with_storage(StorageRequirement::new(
-                    StorageFormats::Sampled(crate::SampleType::Float { filterable: true }),
-                    ResolutionSource::FromInput(id(resolution)),
-                ))
+            InputSlotContract::new(
+                id("picture"),
+                LeafType::IMAGE_FUNCTION,
+                AcceptedEncodings::Any,
+            )
+            .with_storage(StorageRequirement::new(
+                StorageFormats::Sampled(crate::SampleType::Float { filterable: true }),
+                ResolutionSource::FromInput(id(resolution)),
+            ))
         };
         let size = InputSlotContract::new(
             id("resolution"),

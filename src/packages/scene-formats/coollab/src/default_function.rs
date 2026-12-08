@@ -86,7 +86,7 @@ fn is_value_picker(slot: &InputSlot) -> bool {
 pub fn has_no_function_unwired(slot: &InputSlot) -> bool {
     slot.default_function.is_none()
         && matches!(form_read_by_code(slot), Some(Form::Function { .. }))
-        && (slot.contract.leaf()).is_some_and(|leaf| !leaf.slot_type.is_color_image())
+        && (slot.contract.leaf()).is_some_and(|leaf| !leaf.slot_type.is_image_function())
 }
 
 /// The form of what `slot`'s code reads; `None` for an input of data.
@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn a_shape_defaults_to_a_disk_a_curve_to_a_sine_and_a_single_value_to_nothing() {
-        let shape = LeafType::of(ValueType::SignedDistance, Form::IMAGE);
+        let shape = LeafType::of(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D);
         let default = type_default_function(&shape)
             .unwrap()
             .map(|id| id.to_string());
@@ -265,7 +265,7 @@ mod tests {
             |leaf: LeafType| stand_in_function(&leaf).unwrap().map(|id| id.to_string());
         let distance = LeafType::single(ValueType::SignedDistance);
         assert_eq!(default_of(distance).as_deref(), Some("coollab::Disk"));
-        let shape = LeafType::of(ValueType::SignedDistance, Form::IMAGE);
+        let shape = LeafType::of(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D);
         assert_eq!(default_of(shape).as_deref(), Some("coollab::Disk"));
         assert_eq!(default_of(LeafType::single(ValueType::Number)), None);
     }
@@ -455,7 +455,7 @@ mod tests {
             .unwrap();
         let placed = placed.slot_type.as_leaf().unwrap();
         assert_eq!(*placed.value_type(), ValueType::SignedDistance);
-        assert!(placed.form().is_image(), "{placed:?}");
+        assert!(placed.form().is_function_of_a_position_2d(), "{placed:?}");
         assert!(fits(&entries, "outline", &ring, shape));
         entries.0.remove("coollab::Disk");
         assert!(!fits(&entries, "outline", &ring, shape));

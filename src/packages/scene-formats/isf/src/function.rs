@@ -271,7 +271,7 @@ impl PassFunction {
         // A colour as it writes `gl_FragColor`.
         let mut computed = ValueFunctionType {
             encoding: GL_SHADER_COLOR.into(),
-            form: Form::IMAGE,
+            form: Form::FUNCTION_OF_A_POSITION_2D,
         };
         let returned = match stored {
             Some(stored) if !stored.format().is_float() => {

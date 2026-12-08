@@ -339,9 +339,10 @@ fn is_read_as_a_color_image(computed: &CodeEncoding) -> bool {
 /// A Bundle with an image among its leaves.
 fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
     match data_type.as_slot() {
-        Some(slot_type @ SlotType::Bundle { .. }) => {
-            slot_type.leaf_types().iter().any(|leaf| leaf.is_image())
-        }
+        Some(slot_type @ SlotType::Bundle { .. }) => slot_type
+            .leaf_types()
+            .iter()
+            .any(|leaf| leaf.is_function_of_a_position_2d()),
         Some(SlotType::Leaf(_)) | None => false,
     }
 }
@@ -579,7 +580,7 @@ mod tests {
         let red = flat_color_image(&mut graph, size, ColorValue::new(1., 0., 0., 1.));
         let image = Member {
             id: SlotId::new("image").unwrap(),
-            slot_type: SlotType::RADIANCE_IMAGE,
+            slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
             role: None,
         };
         let bundle = {

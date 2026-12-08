@@ -347,7 +347,7 @@ fn main(position: vec2f) -> f32 {{
     );
     let opacity = ValueFunctionType {
         encoding: Encoding::Opacity.into(),
-        form: Form::IMAGE,
+        form: Form::FUNCTION_OF_A_POSITION_2D,
     };
     HirValueFunction::new(
         code,

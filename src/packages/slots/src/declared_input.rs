@@ -676,7 +676,9 @@ impl DeclaredInput {
         }
         // In 2D, where a `Position` is a `Position2D`: only a region of the 2D frame is baked.
         let is_an_image = matches!(self.declared_type, DeclaredType::Function(_))
-            && self.slot_type(Dimension::Two)?.is_image();
+            && self
+                .slot_type(Dimension::Two)?
+                .is_function_of_a_position_2d();
         if self.bounds.is_some() && !is_an_image {
             return Err(user_error!(
                 "it declares `bounds`, but only an image input - a function of one `Position2D` - is read over a region of the scene"
