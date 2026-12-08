@@ -371,22 +371,18 @@ fn defaults_of(
 }
 
 /// The output of a function of `candidate` wired into the input `slot` of a scene of `holder`:
-/// the one its signature matches, for an input taking a scene as a function; else its only one.
-/// A user error where it gives none, or does not fit the signature.
+/// its first. A user error where it gives none, or, for an input calling it on each row, where it
+/// does not fit it.
 pub fn output_feeding(
     slot: &InputSlot,
     holder: &Interface,
     candidate: &Interface,
 ) -> Result<SlotId> {
-    let index = match slot.contract.function_signature() {
-        Some(signature) => {
-            let bound = holder.unbound_placement().bound_types;
-            let (index, _) = signature.fit(candidate, &bound)?;
-            index
-        }
-        None => 0,
-    };
-    let output = (candidate.outputs.get(index)).ok_or_else(|| {
+    if slot.contract.table_called_on().is_some() {
+        let bound = holder.unbound_placement().bound_types;
+        slot.contract.fit_called_on_rows(candidate, &bound)?;
+    }
+    let output = (candidate.outputs.first()).ok_or_else(|| {
         user_error!("it gives nothing to feed an input with")
             .fix("declare another default function, or none")
     })?;

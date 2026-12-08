@@ -1,6 +1,6 @@
 //! Filter, built in, placed on a Table read from a CSV of four words and
 //! their `x`, its predicate a graph scene picked for it: a Number Input `x`,
-//! which finds the Table's column `x` by its id, compared to a Number Value
+//! which reads the Table's one number column, compared to a Number Value
 //! set to 0.5 inside the predicate, a Bool Output `keep` giving whether `x`
 //! is the greater. The preview of the Filter's UiNode is the moon and the
 //! comet, the rows whose `x` is past a half, in their order, every column

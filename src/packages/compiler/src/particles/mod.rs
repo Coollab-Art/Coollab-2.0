@@ -108,7 +108,7 @@ impl ParticleRuleSource {
             let slot_type = input.contract.slot_type();
             let is_read = match &slot_type {
                 SlotType::Leaf(leaf) => *leaf.form() != Form::List,
-                SlotType::Bundle { .. } | SlotType::Function(_) => false,
+                SlotType::Bundle { .. } => false,
             };
             if !is_read {
                 return Err(unsupported_error!(

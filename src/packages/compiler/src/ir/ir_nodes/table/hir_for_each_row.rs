@@ -281,14 +281,25 @@ mod tests {
             .slot_type()
     }
 
-    /// The inputs `reading` of `interface` each reading the rows of a
-    /// [`table`] wired into it.
-    fn rows_read(interface: &Interface, reading: &[&str]) -> BTreeMap<SlotId, RowRead> {
+    /// The inputs `reading` each reading the column of their id in a [`table`] wired into it.
+    fn rows_read(reading: &[&str]) -> BTreeMap<SlotId, RowRead> {
+        let rows = table();
+        let columns = rows.as_table().unwrap();
         reading
             .iter()
             .map(|name| {
-                let contract = &interface.input(name).unwrap().contract;
-                (id(name), table().row_read_for(contract).unwrap().unwrap())
+                let column = (columns.members().iter())
+                    .find(|member| member.id == id(name))
+                    .unwrap();
+                let source = RowSource {
+                    column_leaf: columns.leaf_of(column).unwrap(),
+                    element_ids_leaf: None,
+                };
+                let read = RowRead {
+                    wired: rows.clone(),
+                    source,
+                };
+                (id(name), read)
             })
             .collect()
     }
@@ -315,7 +326,7 @@ mod tests {
         let (interface, body) = passing_x_and_y();
         let mut graph = HirGraph::new();
         let rows = graph.add_node(HirParameterDyn::new(0, DataType::Slot(table())));
-        let per_row = rows_read(&interface, &["x", "y"]);
+        let per_row = rows_read(&["x", "y"]);
         let mut for_each_row = HirForEachRow::new(call(&interface, body), &per_row).unwrap();
         for input in ["x", "y"] {
             for_each_row
@@ -344,7 +355,7 @@ mod tests {
         let (interface, body) = passing_x_and_y();
         let mut graph = HirGraph::new();
         let rows = graph.add_node(HirParameterDyn::new(0, DataType::Slot(table())));
-        let per_row = rows_read(&interface, &["x"]);
+        let per_row = rows_read(&["x"]);
         let mut for_each_row = HirForEachRow::new(call(&interface, body), &per_row).unwrap();
         for_each_row.input_pin("x").unwrap().connect(rows).unwrap();
         let one = graph.add_node(HirConstant::new(NumberValue(1.0)));
@@ -367,7 +378,7 @@ mod tests {
             inputs: vec![number_input("x")],
             outputs: vec![output("image", LeafType::RADIANCE_IMAGE)],
         };
-        let per_row = rows_read(&interface, &["x"]);
+        let per_row = rows_read(&["x"]);
         let made = HirForEachRow::new(call(&interface, Box::new(HirGraph::new())), &per_row);
         assert_eq!(made.unwrap_err().kind(), utils::ErrorKind::Unsupported);
     }
@@ -394,7 +405,7 @@ mod tests {
         };
         let mut graph = HirGraph::new();
         let rows = graph.add_node(HirParameterDyn::new(0, DataType::Slot(table())));
-        let per_row = rows_read(&interface, &["x"]);
+        let per_row = rows_read(&["x"]);
         let mut for_each_row =
             HirForEachRow::new(call(&interface, Box::new(body)), &per_row).unwrap();
         for_each_row.input_pin("x").unwrap().connect(rows).unwrap();

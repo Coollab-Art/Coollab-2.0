@@ -437,10 +437,10 @@ impl Interface {
     }
 
     /// Errors on the first slot that breaks a rule a declaration must
-    /// follow: its [`Signature`]'s, then its function inputs'.
+    /// follow: its [`Signature`]'s, then its inputs called on rows'.
     pub fn verify(&self) -> Result<()> {
         self.signature().verify()?;
-        self.verify_function_inputs()?;
+        self.verify_inputs_called_on_rows()?;
         self.verify_values()
     }
 

@@ -280,7 +280,7 @@ fn number_scenes() -> Scenes {
     ));
     // Calls a function picked for it, giving a number, on each row
     // of any Table; and two such functions, of the number `x` and
-    // of the number `z`.
+    // of the angle `z`.
     for (id, name, built_in) in [
         (ON_EACH_ROW_ID, "on each row", "test.on_each_row"),
         (DOUBLE_X_ID, "double x", "test.double_x"),
@@ -1584,8 +1584,8 @@ mod graph_scenes {
             .contract
             .slot_type();
         let bound = BoundTypes::binding(id("table"), rows);
-        let (_, signature) = filter.function_inputs().next().unwrap();
-        signature.fit(predicate, &bound).unwrap();
+        let calling = &filter.inputs_called_on_rows().next().unwrap().contract;
+        calling.fit_called_on_rows(predicate, &bound).unwrap();
 
         let filter_node = ui_node(FILTER_ID, "filter");
         let predicate_node = owned_by(&filter_node, "predicate", PREDICATE_ID, "predicate");

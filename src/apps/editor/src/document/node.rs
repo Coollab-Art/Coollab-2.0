@@ -20,8 +20,8 @@ use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
 use slots::{
-    Arriving, BoundTypes, CodeEncoding, Dimension, ElementRole, FunctionSignature, InputSlot,
-    Interface, OutputSlot, Placement, Role, Side, SlotId, SlotPath, SlotType, UsersWires,
+    Arriving, BoundTypes, CodeEncoding, Dimension, ElementRole, InputSlot, Interface, OutputSlot,
+    Placement, Role, Side, SlotId, SlotPath, SlotType, UsersWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -608,10 +608,9 @@ impl UiNode {
         self.function_arguments.contains(id)
     }
 
-    /// Its scene's inputs taking a scene as a function, each with the signature it calls it
-    /// with; none while it is not ready.
-    pub fn function_inputs(&self) -> impl Iterator<Item = (&InputSlot, &FunctionSignature)> {
-        (self.scene_inputs()).filter_map(|slot| Some((slot, slot.contract.function_signature()?)))
+    /// Its scene's inputs calling a scene on each row; none while it is not ready.
+    pub fn inputs_called_on_rows(&self) -> impl Iterator<Item = &InputSlot> {
+        (self.scene_inputs()).filter(|slot| slot.contract.table_called_on().is_some())
     }
 
     /// The types its scene's generic inputs are bound to: what a scene

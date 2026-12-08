@@ -64,7 +64,6 @@ impl Signature {
                         .with_context(|| format!("in member `{}`", member.id))?;
                 }
             }
-            InputContent::Function(signature) => signature.verify()?,
         }
         if let Some(role) = &input.role {
             self.verify_role(&slot_type, role, Side::Input)?;
@@ -99,6 +98,14 @@ impl Signature {
                 ..
             }))
             | None => leaf.slot_type.value_type(),
+            Some(Genericity::CalledOnRowsOf(_)) => {
+                if *leaf.slot_type.form() != Form::Value {
+                    return Err(user_error!(
+                        "a leaf called on each row of a Table is declared as the single value it gives"
+                    ));
+                }
+                leaf.slot_type.value_type()
+            }
         };
         self.verify_accepts(leaf, accepted_value_type)?;
         self.verify_same_encoding_as(leaf)?;

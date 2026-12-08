@@ -371,7 +371,6 @@ fn held_type(data_type: DataType) -> Result<DataType> {
             bundle,
             optional: false,
         }),
-        DataType::Slot(function @ SlotType::Function(_)) => DataType::Slot(function),
         DataType::Plumbing { kind, .. } => DataType::Plumbing {
             kind,
             optional: false,

@@ -290,11 +290,11 @@ impl LeafType {
 }
 
 impl SlotType {
-    /// [`LeafType::in_dimension`] for a leaf; a Bundle or a function's signature as it is.
+    /// [`LeafType::in_dimension`] for a leaf; a Bundle as it is.
     pub fn in_dimension(&self, dimension: Dimension) -> Result<SlotType> {
         Ok(match self {
             SlotType::Leaf(leaf) => SlotType::Leaf(leaf.in_dimension(dimension)?),
-            other @ (SlotType::Bundle { .. } | SlotType::Function(_)) => other.clone(),
+            other @ SlotType::Bundle { .. } => other.clone(),
         })
     }
 }

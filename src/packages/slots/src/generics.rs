@@ -218,6 +218,10 @@ pub enum Genericity {
     /// (`KeyframeTable<T>`, `NamedTable`). Declared as the parameter's unbound ValueType
     /// ([`GenericBound::unbound_value_type`]).
     Parameter(Generic),
+    /// A leaf taking a scene called on each row of the Table the input of this id is bound to: a
+    /// function of that Table's columns ([`crate::row_function_type`]), declared as the single
+    /// value it gives.
+    CalledOnRowsOf(SlotId),
 }
 
 #[cfg(test)]

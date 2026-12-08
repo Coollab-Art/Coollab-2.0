@@ -16,7 +16,7 @@ use coollab_scenes::SceneLibrary;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::SceneId;
-use slots::{BoundTypes, Dimension, FunctionSignature, InputSlot, Interface, SlotId, SlotPath};
+use slots::{BoundTypes, Dimension, InputSlot, Interface, SlotId, SlotPath};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, internal_error};
@@ -31,11 +31,9 @@ pub struct FunctionInput<'a> {
 
 /// How an input takes a function, which says what fits it.
 pub enum TakesAFunction<'a> {
-    /// Calls a scene through `signature`, at the types its UiNode is bound to.
-    Called {
-        signature: &'a FunctionSignature,
-        bound: &'a BoundTypes,
-    },
+    /// Calls a scene on each row of a Table, at the types its UiNode is bound to
+    /// (`slots::InputSlotContract::fit_called_on_rows`).
+    CalledOnEachRow { bound: &'a BoundTypes },
     /// Places a scene in place of its default, as an input of `holder`, its UiNode's entry, placed
     /// in `dimension`.
     InPlaceOfDefault {
@@ -72,7 +70,7 @@ impl Document {
     }
 
     /// The inputs of `node` taking a function, which a scene is picked for or wired into: those
-    /// calling it through their signature, then those of the entry it places placing a function
+    /// calling it on each row, then those of the entry it places placing a function
     /// while nothing is wired into them (`coollab_formats::places_a_function`), in place of their
     /// default - none of these while it is not ready.
     pub fn function_inputs(&self, node: NodeId) -> Vec<FunctionInput<'_>> {
@@ -80,12 +78,11 @@ impl Document {
             return Vec::new();
         };
         let placed = &placed.payload;
-        let mut inputs: Vec<FunctionInput> = (placed.function_inputs())
-            .map(|(slot, signature)| FunctionInput {
+        let mut inputs: Vec<FunctionInput> = (placed.inputs_called_on_rows())
+            .map(|slot| FunctionInput {
                 node,
                 slot,
-                takes: TakesAFunction::Called {
-                    signature,
+                takes: TakesAFunction::CalledOnEachRow {
                     bound: placed.bound_types(),
                 },
             })

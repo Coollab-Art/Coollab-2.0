@@ -267,8 +267,7 @@ pub struct InputDeclaration {
     /// What the wires and values of the graphs placing it name it by:
     /// minted from the label when it is made (`SlotId::normalized_not_in`
     /// the graph's other inputs' and outputs'), and kept when the label
-    /// changes. Read from the label, so a predicate's inputs find a Table's
-    /// columns of the same name (`FunctionSignature::OnRowsOf`).
+    /// changes.
     pub id: SlotId,
     pub label: String,
     pub slot_type: SlotType,

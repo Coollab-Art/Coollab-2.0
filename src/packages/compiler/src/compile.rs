@@ -342,7 +342,7 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
         Some(slot_type @ SlotType::Bundle { .. }) => {
             slot_type.leaf_types().iter().any(|leaf| leaf.is_image())
         }
-        Some(SlotType::Leaf(_) | SlotType::Function(_)) | None => false,
+        Some(SlotType::Leaf(_)) | None => false,
     }
 }
 

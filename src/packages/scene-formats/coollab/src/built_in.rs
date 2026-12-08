@@ -2,9 +2,8 @@
 //! its placement binds (the table operations - Keep the first rows, Sort,
 //! Filter, Add columns - work on any Table, and so does the sprite renderer,
 //! drawing its rows; Image pixels makes a Table of an image's pixels; Every
-//! and Flip Flop, in `events`, fire events, keeping a state of their own; a
-//! scene with a function input, Filter's predicate, calls the scene fed to
-//! it; Plot and Color Ramp draw a function of a number, the way to see one):
+//! and Flip Flop, in `events`, fire events, keeping a state of their own;
+//! Filter calls the scene fed to its predicate on each row; Plot and Color Ramp draw a function of a number, the way to see one):
 //! the *built-in* format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
 //! lists. An id this build does not know - a project saved by a newer one -
@@ -310,7 +309,7 @@ impl BuiltInScene {
         node.set_label(label);
         let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
         let arguments = (interface.positional_inputs())
-            .filter(|input| input.contract.function_signature().is_none());
+            .filter(|input| input.contract.table_called_on().is_none());
         for (input, parameter) in arguments.zip(parameters) {
             node.input_pin(input.contract.id.as_str())?
                 .connect(parameter)?;
@@ -465,10 +464,7 @@ fn sort_interface() -> Result<Interface> {
 fn filter_interface() -> Result<Interface> {
     let table = modifier_input_table()?;
     let kept = as_modifier_output(OutputSlotContract::same_as(SlotId::new("kept")?, &table));
-    let predicate = InputSlotContract::function(
-        SlotId::new("predicate")?,
-        HirFilterRows::predicate_signature()?,
-    );
+    let predicate = HirFilterRows::predicate_input()?;
     Ok(Interface {
         inputs: vec![InputSlot::new(table), InputSlot::new(predicate)],
         outputs: vec![OutputSlot::new(kept)],
@@ -659,11 +655,11 @@ mod test_scenes {
     use compiler::table::HirCallOnEachRow;
     use runtime::operations::Comparison;
     use slots::{
-        AcceptedEncodings, AlphaEncoding, ColorRange, ColorSpace, Encoding, FunctionSignature,
-        InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
-        ProducedEncoding, QuickFix, SlotId, Stored, ValueType,
+        AcceptedEncodings, AlphaEncoding, ColorRange, ColorSpace, Encoding, InputSlot,
+        InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding,
+        QuickFix, SlotId, Stored, ValueType,
     };
-    use utils::{Result, unsupported_error};
+    use utils::{OptionExt, Result, unsupported_error};
 
     /// A colour image in, a colour out.
     fn sample_image_interface() -> Result<Interface> {
@@ -703,7 +699,7 @@ mod test_scenes {
         label: "Double x",
         categories: &["Functions"],
         keywords: &[],
-        interface: || doubling_interface("x"),
+        interface: || doubling_interface("x", ValueType::Number),
         quick_fixes: &[],
         audience: Audience::Tests,
         hir_node: |_| Ok(Box::new(HirMathExpression::new("{x} * 2.0"))),
@@ -714,7 +710,7 @@ mod test_scenes {
         label: "Double z",
         categories: &["Functions"],
         keywords: &[],
-        interface: || doubling_interface("z"),
+        interface: || doubling_interface("z", ValueType::Angle),
         quick_fixes: &[],
         audience: Audience::Tests,
         hir_node: |_| Ok(Box::new(HirMathExpression::new("{z} * 2.0"))),
@@ -758,17 +754,12 @@ mod test_scenes {
             LeafType::list(ValueType::Number),
             ProducedEncoding::stored(Stored::NUMBER_F64),
         );
-        let function = InputSlotContract::function(
+        let function = InputSlotContract::new(
             SlotId::new("function")?,
-            FunctionSignature::OnRowsOf {
-                table: table.id.clone(),
-                returns: vec![OutputSlotContract::new(
-                    SlotId::new("value")?,
-                    number(),
-                    ProducedEncoding::AtRuntime,
-                )],
-            },
-        );
+            number(),
+            AcceptedEncodings::only(Encoding::Number),
+        )
+        .called_on_rows_of(table.id.clone());
         Ok(Interface {
             inputs: vec![InputSlot::new(table), InputSlot::new(function)],
             outputs: vec![OutputSlot::new(values)],
@@ -802,13 +793,15 @@ mod test_scenes {
         })
     }
 
-    /// The number `input` in, twice it out.
-    fn doubling_interface(input: &str) -> Result<Interface> {
+    /// `input`, a value of `value_type`, in, twice it out, a number.
+    fn doubling_interface(input: &str, value_type: ValueType) -> Result<Interface> {
+        let encoding = Encoding::of_cpu_value(value_type)
+            .with_internal_context(|| format!("a {} has no encoding", value_type.label()))?;
         Ok(Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new(input)?,
-                number(),
-                AcceptedEncodings::only(Encoding::Number),
+                LeafType::single(value_type),
+                AcceptedEncodings::only(encoding),
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("twice")?,
@@ -869,7 +862,7 @@ mod tests {
             .filter(|scene| scene.audience == Audience::Users);
         for scene in shipped {
             let interface = scene.interface().unwrap();
-            if interface.function_inputs().next().is_some() {
+            if interface.inputs_called_on_rows().next().is_some() {
                 continue;
             }
             // Each generic input bound to a Table of a column of its own.

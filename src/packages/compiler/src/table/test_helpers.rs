@@ -47,12 +47,12 @@ pub(super) fn doubling_x() -> BoundFunction {
     BoundFunction::new(Arc::new(interface), callee).unwrap()
 }
 
-/// A Table of the numbers `x` and `y`, as parameter 0 of `graph`.
-pub(super) fn x_and_y(graph: &mut HirGraph) -> (Table, OutputPin<TypedAtConstruction>) {
+/// A Table of the number `x` and the text `label`, as parameter 0 of `graph`.
+pub(super) fn x_and_label(graph: &mut HirGraph) -> (Table, OutputPin<TypedAtConstruction>) {
     let table = Table::new(
         vec![
             column("x", ValueType::Number),
-            column("y", ValueType::Number),
+            column("label", ValueType::Text),
         ],
         vec![],
     )

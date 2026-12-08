@@ -3,8 +3,8 @@
 //! `position x` / `position y` (fractions of the image), read as one
 //! position column, gray the brighter the later its row. The scene, called
 //! once per row, takes the disc's `center` - found by the role the
-//! `position` column plays, whatever its name - and its `weight`, found by
-//! its name, and gives the center back with a radius in pixels, its weight
+//! `position` column plays, whatever its name - and its `weight`, the one
+//! unroled number column, and gives the center back with a radius in pixels, its weight
 //! times a `scale` every row shares. Pairing the rows wrong, or giving every
 //! row the same values, would size the discs wrong: from the sun to the
 //! comet, 19, 9, 5 and 13 pixels.
@@ -24,7 +24,6 @@ use slots::{
     Interface, LeafType, Member, OutputSlot, OutputSlotContract, ProducedEncoding, Role, SlotId,
     SlotType, Table, ValueType,
 };
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -39,12 +38,8 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             Callee::compiling("disc", disc()?),
             UpdateRate::EveryFrame,
         )?;
-        let mut rows_read = BTreeMap::new();
-        for input in ["center", "weight"] {
-            let contract = &interface.input(input).expect("the disc's input").contract;
-            let read = (table.row_read_for(contract)?).expect("a column for the input");
-            rows_read.insert(contract.id.clone(), read);
-        }
+        let rows_read =
+            interface.rows_read(&table, &[&SlotId::new("center")?, &SlotId::new("weight")?])?;
         let mut discs = HirForEachRow::new(disc, &rows_read)?;
         discs.input_pin("center")?.connect(rows.clone())?;
         discs.input_pin("weight")?.connect(rows)?;

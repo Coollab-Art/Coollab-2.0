@@ -26,7 +26,7 @@ impl FunctionInput<'_> {
         })
     }
 
-    /// Whether `scene`, of `interface`, fits it, why not otherwise: through its signature, at the
+    /// Whether `scene`, of `interface`, fits it, why not otherwise: called on each row, at the
     /// types its UiNode is bound to now - a Table not wired yet lets any scene reading single
     /// values in -, or in place of its default ([`fits_in_place_of`]).
     pub fn fit(
@@ -37,8 +37,8 @@ impl FunctionInput<'_> {
         interface: &Interface,
     ) -> Result<()> {
         match &self.takes {
-            TakesAFunction::Called { signature, bound } => {
-                signature.fit(interface, bound).map(|_| ())
+            TakesAFunction::CalledOnEachRow { bound } => {
+                (self.slot.contract.fit_called_on_rows(interface, bound)).map(|_| ())
             }
             TakesAFunction::InPlaceOfDefault { holder, dimension } => {
                 if fits_in_place_of(document, library, scene, holder, *dimension, self.slot) {

@@ -134,7 +134,7 @@ impl SlotType {
                 bundle,
                 optional: false,
             } if self.is_table() => Some(Table(bundle.clone())),
-            SlotType::Bundle { .. } | SlotType::Leaf(_) | SlotType::Function(_) => None,
+            SlotType::Bundle { .. } | SlotType::Leaf(_) => None,
         }
     }
 
@@ -145,9 +145,7 @@ impl SlotType {
                 bundle,
                 optional: false,
             } => bundle.has_shared_extent() && bundle.members().iter().all(is_table_member),
-            SlotType::Bundle { optional: true, .. } | SlotType::Leaf(_) | SlotType::Function(_) => {
-                false
-            }
+            SlotType::Bundle { optional: true, .. } | SlotType::Leaf(_) => false,
         }
     }
 }

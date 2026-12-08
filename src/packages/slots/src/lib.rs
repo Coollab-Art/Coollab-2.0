@@ -5,8 +5,8 @@
 //! same default and editing spec until they switch to slots. An interface may be generic, an
 //! input (a Bundle, or any colour) bound to the type wired into it when placed, an output the
 //! same as it or two Tables merged ([`BoundTypes`]: what a placement makes of it is one
-//! [`Placement`], which the compile and the editor share), and may call a scene as a function,
-//! fed to an input whose type is the signature it calls it with ([`FunctionSignature`]). Whether
+//! [`Placement`], which the compile and the editor share), and may call a scene on each row of a
+//! Table, fed to an input taking a function of its columns ([`row_function_type`]). Whether
 //! a slot plugs into another, and through which [`Conversion`], is [`plug`]'s to answer. See
 //! `247-Slot Types.md` and `248-Scenes Declare Slots.md`.
 
@@ -14,6 +14,7 @@
 // this crate too, not only in the crates that depend on it.
 extern crate self as slots;
 
+mod arguments;
 mod bound_types;
 mod contract_encodings;
 mod conversion;
@@ -24,7 +25,7 @@ mod domain;
 mod editing_spec;
 mod encoding;
 mod frame;
-mod function_signature;
+
 mod generics;
 mod interface;
 mod keyframe_table;
@@ -90,6 +91,7 @@ mod val_vector4;
 mod value;
 mod written_by_dimension;
 
+pub use arguments::*;
 pub use bound_types::*;
 pub use contract_encodings::*;
 pub use conversion::*;
@@ -100,7 +102,6 @@ pub use domain::*;
 pub use editing_spec::*;
 pub use encoding::*;
 pub use frame::*;
-pub use function_signature::*;
 pub use generics::*;
 pub use interface::*;
 pub use keyframe_table::*;

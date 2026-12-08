@@ -26,7 +26,7 @@ use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    Arriving, BoundTypes, Dimension, Form, FunctionSignature, GridShape, InheritedRole, Interface,
+    Arriving, BoundTypes, Dimension, Form, GridShape, InheritedRole, InputSlotContract, Interface,
     PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role, SlotId, SlotPath,
     SlotType, UsersWires,
 };
@@ -45,7 +45,7 @@ pub(super) struct SceneLowering<'a> {
     enclosing: Vec<NodeId>,
     inputs: InputsFrom,
     producers: HashMap<UiNodeIndex, Placed>,
-    /// The UiNode previewed, placed even where it feeds only inputs taking a scene as a function,
+    /// The UiNode previewed, placed even where it feeds only inputs calling a scene on each row,
     /// which compile it into their own.
     pub(super) previewed: Option<UiNodeIndex>,
     /// The interface of the scene lowered, where it is derived already: what its Output UiNodes
@@ -209,7 +209,7 @@ impl<'a> SceneLowering<'a> {
     }
 
     /// One UiNode into the graph, its outputs recorded, its role inputs inheriting what
-    /// `inherited` says: its warnings. One fed only to inputs taking a scene as a function is
+    /// `inherited` says: its warnings. One fed only to inputs calling a scene on each row is
     /// compiled into the scene calling it, never placed - unless it is previewed.
     fn place_ui_node(
         &mut self,
@@ -217,7 +217,7 @@ impl<'a> SceneLowering<'a> {
         index: UiNodeIndex,
         inherited: Option<&Inherited>,
     ) -> Result<Vec<Error>> {
-        if self.previewed != Some(index) && self.feeds_only_function_inputs(index)? {
+        if self.previewed != Some(index) && self.feeds_only_inputs_calling_it(index)? {
             return Ok(Vec::new());
         }
         let ui_node = self.ui_node(index)?;
@@ -810,8 +810,8 @@ pub(super) fn is_wired(ui_graph: &UiGraph, index: UiNodeIndex, slot: &SlotId) ->
 
 impl SceneLowering<'_> {
     /// What the UiNode at `index` placing a scene of `interface` as `placement` says binds it
-    /// to: its types, and the scene wired into each of its function inputs - picked, the UiNode
-    /// it owns there. A user error where none is.
+    /// to: its types, and the scene wired into each of its inputs calling one on each row -
+    /// picked, the UiNode it owns there. A user error where none is.
     fn bound_slots_of(
         &self,
         index: UiNodeIndex,
@@ -819,10 +819,7 @@ impl SceneLowering<'_> {
         placement: &Placement,
     ) -> Result<BoundSlots> {
         let mut functions = BTreeMap::new();
-        for input in &interface.inputs {
-            let Some(signature) = input.contract.function_signature() else {
-                continue;
-            };
+        for input in interface.inputs_called_on_rows() {
             let id = &input.contract.id;
             let wire = (self.connections_into(index).iter()).find(|wire| wire.to_input.slot == *id);
             let Some(wire) = wire else {
@@ -833,7 +830,7 @@ impl SceneLowering<'_> {
                 );
             };
             let function = self
-                .wired_function(wire.from, signature, &placement.bound_types)
+                .wired_function(wire.from, &input.contract, &placement.bound_types)
                 .with_context(|| format!("the scene wired into '{id}'"))?;
             functions.insert(id.clone(), function);
         }
@@ -844,15 +841,15 @@ impl SceneLowering<'_> {
         })
     }
 
-    /// The scene of the UiNode at `index`, wired into an input calling it as a function of
-    /// `signature` on a placement binding `bound_types`: compiled for the types its signature
-    /// binds it to, and the scenes fed to its own function inputs. A user error where it fits
-    /// not, or where a wire feeds one of its inputs that is no function input: a scene fed to a
-    /// function input reads its arguments from what calls it.
+    /// The scene of the UiNode at `index`, wired into `input`, calling it on each row, on a
+    /// placement binding `bound_types`: compiled for the types the call binds it to, and the
+    /// scenes fed to its own inputs calling one. A user error where it fits not, or where a wire
+    /// feeds one of its inputs that calls no scene: a scene called on each row reads its
+    /// arguments from what calls it.
     fn wired_function(
         &self,
         index: UiNodeIndex,
-        signature: &FunctionSignature,
+        input: &InputSlotContract,
         bound_types: &BoundTypes,
     ) -> Result<BoundFunction> {
         let ui_node = self.ui_node(index)?;
@@ -871,11 +868,11 @@ impl SceneLowering<'_> {
         }
         let scene = self.scenes.get(placed_scene.scene)?;
         let interface = scene.interface().ready_or_error()?;
-        // TODO(Functions) the inputs of a scene fed to a function input that are none of its
-        // parameters as captures: what is wired into them, or set on them.
+        // TODO(Functions) the inputs of a scene called on each row that read no column as
+        // captures: what is wired into them, or set on them.
         let captured = (self.connections_into(index).iter()).find(|wire| {
             (interface.input(wire.to_input.slot.as_str()))
-                .is_some_and(|input| input.contract.function_signature().is_none())
+                .is_some_and(|input| input.contract.table_called_on().is_none())
         });
         if let Some(captured) = captured {
             return Err(unsupported_error!(
@@ -885,8 +882,7 @@ impl SceneLowering<'_> {
             )
             .fix("unwire it: a scene called as a function takes its inputs from what calls it"));
         }
-        let (_, types) = signature
-            .fit(interface, bound_types)
+        let types = (input.fit_called_on_rows(interface, bound_types))
             .with_context(|| format!("'{}' does not fit it", ui_node.instance_label))?;
         let own = self.bound_slots_of(
             index,
@@ -899,9 +895,9 @@ impl SceneLowering<'_> {
         BoundFunction::new(interface.clone(), scene.callee_for(&own))
     }
 
-    /// Whether every wire out of the UiNode at `index` goes into an input taking a scene as a
-    /// function, and one does.
-    fn feeds_only_function_inputs(&self, index: UiNodeIndex) -> Result<bool> {
+    /// Whether every wire out of the UiNode at `index` goes into an input calling a scene on each
+    /// row, and one does.
+    fn feeds_only_inputs_calling_it(&self, index: UiNodeIndex) -> Result<bool> {
         let wires = self.connections_out_of(index);
         if wires.is_empty() {
             return Ok(false);
@@ -914,7 +910,7 @@ impl SceneLowering<'_> {
             }
             let reader = interface_of(reader, self.scenes)?;
             let takes_a_scene = (reader.input_contract_at(&wire.to_input))
-                .is_some_and(|input| input.function_signature().is_some());
+                .is_some_and(|input| input.table_called_on().is_some());
             if !takes_a_scene {
                 return Ok(false);
             }

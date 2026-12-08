@@ -30,8 +30,9 @@
 //! types of what is wired into them (`Interface::bind`): its producers are
 //! placed first, so each is already bound, and a chain of UiNodes keeping
 //! "the same Table" carries its exact type through. A scene calling a
-//! function is bound to the scene the user picked for each of its function
-//! inputs, which must fit its signature (`slots::FunctionSignature`), at the types bound.
+//! scene on each row of a Table is bound to the scene the user wired or picked for each of its
+//! inputs calling one, which must fit it (`slots::InputSlotContract::fit_called_on_rows`), at the
+//! types bound.
 //!
 //! What is bound is the UiNode's `slots::Placement` (`Interface::placement`): the one rule its
 //! pins' types follow. A Table, or one of its columns, wired into an input taking one value is

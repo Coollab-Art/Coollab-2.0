@@ -187,9 +187,9 @@ impl SceneLowering<'_> {
         let wires = self.connections_into(index).iter();
         for connection in wires.filter(|wire| keep_producer(wire.from)) {
             let reads = reader.and_then(|reader| reader.input_contract_at(&connection.to_input));
-            // A scene wired into an input taking it as a function is compiled into its reader's
+            // A scene wired into an input calling it on each row is compiled into its reader's
             // (`BoundSlots::functions`): no data on the wire.
-            if reads.is_some_and(|reads| reads.function_signature().is_some()) {
+            if reads.is_some_and(|reads| reads.table_called_on().is_some()) {
                 continue;
             }
             let in_the_wire = || format!("reading the wire into '{}'", connection.to_input);

@@ -132,7 +132,7 @@ impl Signature {
 /// How an input takes the type of a parameter passed into it, best first: what matching an
 /// unroled parameter ranks its candidates by ([`Signature::arguments_in`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum TypeRank {
+pub(crate) enum TypeRank {
     /// Of its ValueType.
     Same,
     /// A subtype kept as it is: an `Integer` into a `Number`.
@@ -147,7 +147,7 @@ enum TypeRank {
 }
 
 impl TypeRank {
-    const BEST_FIRST: [TypeRank; 4] = [
+    pub(crate) const BEST_FIRST: [TypeRank; 4] = [
         TypeRank::Same,
         TypeRank::Subtype,
         TypeRank::Conversion,
@@ -155,7 +155,7 @@ impl TypeRank {
     ];
 
     /// How an input of `own` takes a value of `passed`; `None` where it takes none.
-    fn between(own: ValueType, passed: ValueType) -> Option<TypeRank> {
+    pub(crate) fn between(own: ValueType, passed: ValueType) -> Option<TypeRank> {
         if own == passed {
             return Some(TypeRank::Same);
         }
@@ -309,3 +309,6 @@ impl Blocked {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

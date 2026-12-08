@@ -38,19 +38,13 @@ pub enum Refusal {
         scene_label: String,
         blocked: Blocked,
     },
-    /// Into an input taking a scene as a function, from an output of none of the types the
-    /// function returns.
-    NotReturned { returns: Vec<SlotType> },
 }
 
 impl Refusal {
     /// What could be inserted to bridge it.
     pub fn fixes(&self) -> &[QuickFix] {
         match self {
-            Refusal::NoWire
-            | Refusal::SingleValueOfCode
-            | Refusal::NotPassedAs { .. }
-            | Refusal::NotReturned { .. } => &[],
+            Refusal::NoWire | Refusal::SingleValueOfCode | Refusal::NotPassedAs { .. } => &[],
             Refusal::Types(fixes) => fixes,
         }
     }
@@ -350,16 +344,7 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
                 "'{scene_label}' does not plug into '{input}', which takes a {to}"
             ));
         }
-        Refusal::NotReturned { returns } => {
-            let returns: Vec<String> = returns.iter().map(ToString::to_string).collect();
-            return user_error!(
-                "a {from} does not plug into '{input}', which takes a function returning {}",
-                returns.join(" or ")
-            )
-            .fix(format!(
-                "wire into '{input}' an output of one of these types, or pick a scene in its dropdown"
-            ));
-        }
+
         Refusal::Types(fixes) => fixes,
     };
     let refused = user_error!("a {from} does not plug into '{input}', which takes a {to}");
@@ -379,21 +364,6 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
 // TODO(Slots) a wire into a Bundle whose members need a conversion, member
 // by member.
 fn connect_as_is(from: &SlotType, to: &SlotType) -> Plug {
-    // A wire into an input taking a scene as a function passes its producer's scene: what it
-    // gives must be a subtype of any one output the function returns, its inputs checked where
-    // it is compiled (`FunctionSignature::fit`).
-    // TODO(Functions) the whole fit where the wire is drawn, lifting included: a Brick giving a
-    // colour fits a function returning an image.
-    if let SlotType::Function(signature) = to {
-        let returns: Vec<SlotType> = (signature.returns().iter())
-            .map(OutputSlotContract::slot_type)
-            .collect();
-        return if returns.iter().any(|returned| from.is_subtype_of(returned)) {
-            Plug::Allowed(Offer::NOTHING)
-        } else {
-            Plug::Refused(Refusal::NotReturned { returns })
-        };
-    }
     if from.connects_as_is(to) {
         Plug::Allowed(Offer::NOTHING)
     } else if from.clone().optional() == to.clone().optional() {
@@ -527,34 +497,6 @@ mod tests {
             PlugTo::of_input(&number, Some(&contract), &[]),
         );
         assert_eq!(plugged, Plug::Refused(Refusal::NoWire));
-    }
-
-    /// A wire into a function input plugs from a subtype of what the function returns, and
-    /// is refused as returning nothing it returns otherwise, with no quick fix.
-    #[test]
-    fn a_function_input_takes_a_wire_of_what_it_returns() {
-        let returning = |value_type: ValueType| {
-            SlotType::Function(std::sync::Arc::new(crate::FunctionSignature::OnRowsOf {
-                table: crate::SlotId::new("table").unwrap(),
-                returns: vec![OutputSlotContract::new(
-                    crate::SlotId::new("returned").unwrap(),
-                    LeafType::single(value_type),
-                    crate::ProducedEncoding::AtRuntime,
-                )],
-            }))
-        };
-        let into = |from: ValueType, to: ValueType| {
-            plug(PlugEnd::new(&single(from)), PlugTo::new(&returning(to)))
-        };
-        assert_eq!(
-            into(ValueType::Bool, ValueType::Number),
-            Plug::Allowed(Offer::NOTHING)
-        );
-        let refused = into(ValueType::Text, ValueType::Number);
-        let Plug::Refused(refusal @ Refusal::NotReturned { .. }) = refused else {
-            panic!("{refused:?}");
-        };
-        assert!(refusal.fixes().is_empty());
     }
 
     /// Nor does a compile-time input.

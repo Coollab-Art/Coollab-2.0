@@ -6,8 +6,8 @@ use std::sync::Arc;
 use utils::{OptionExt, Result};
 
 /// What a placement binds its scene's generic slots to: each generic
-/// input's type (`Interface::bind`), and the scene fed to each input taking one as a function
-/// (`slots::FunctionSignature`), and what it reads at its outputs. A compiled scene is
+/// input's type (`Interface::bind`), and the scene fed to each input calling one on each row
+/// (`slots::InputSlotContract::called_on_rows_of`), and what it reads at its outputs. A compiled scene is
 /// compiled once per `BoundSlots`, a scene fed being part of its code.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct BoundSlots {
@@ -65,7 +65,7 @@ impl BoundSlots {
         self.types.is_empty() && self.functions.is_empty() && self.outputs == OutputsAs::Computed
     }
 
-    /// The scene fed to the function input `id`.
+    /// The scene fed to the input `id`, calling it on each row.
     pub fn picked_function(&self, id: &SlotId) -> Result<&BoundFunction> {
         self.functions
             .get(id)

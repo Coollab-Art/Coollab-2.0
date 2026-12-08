@@ -6,13 +6,12 @@ use crate::ir::{HirCall, HirForEachRow, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::{BoundTypes, SlotId, Table};
-use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
 
-/// Calls a function - a scene fed to a function input - on each row of a
-/// Table, built against the Table it is placed on: each input of the
-/// function reads the member of the row standing for it
-/// (`SlotType::row_source_for`), and each of its outputs is
+/// Calls a function - a scene fed to an input calling it on each row - on
+/// each row of a Table, built against the Table it is placed on: each input
+/// of the function reads the column standing for it
+/// (`slots::Interface::rows_read`), and each of its outputs is
 /// gathered into a column, its outputs in the function's order. What a
 /// Filter tells the rows it keeps with. Over a `HirForEachRow`, it takes the
 /// Table on one pin, feeding every argument, and gives each column as an
@@ -43,16 +42,11 @@ impl HirCallOnEachRow {
             UpdateRate::EveryFrame,
         )?;
         let rows = table.slot_type();
-        function
-            .interface
-            .verify_reads_rows(Some(&rows))
+        let reading: Vec<&SlotId> = (function.interface.positional_inputs())
+            .map(|input| &input.contract.id)
+            .collect();
+        let rows_read = (function.interface.rows_read(&rows, &reading))
             .fix("call a scene taking single values")?;
-        let mut rows_read = BTreeMap::new();
-        for input in function.interface.positional_inputs() {
-            if let Some(read) = rows.row_read_for(&input.contract)? {
-                rows_read.insert(input.contract.id.clone(), read);
-            }
-        }
         Ok(Self {
             label: None,
             table: InputPin::new_typed(TABLE, DataType::Slot(rows)),
@@ -99,16 +93,16 @@ impl TypedHirNode for HirCallOnEachRow {
 mod tests {
     use super::*;
     use crate::hir_graph::HirGraph;
-    use crate::table::test_helpers::{column, doubling_x, x_and_y};
+    use crate::table::test_helpers::{column, doubling_x, x_and_label};
     use runtime::operations::prelude::Operation;
     use slots::ValueType;
 
-    /// The function reads the member of its input's id, once per row, and
+    /// The function reads the column of its input's type, once per row, and
     /// its output is a column of what it gave.
     #[test]
     fn a_function_called_on_each_row_gives_a_column_per_output() {
         let mut graph = HirGraph::new();
-        let (table, rows) = x_and_y(&mut graph);
+        let (table, rows) = x_and_label(&mut graph);
         let mut called = HirCallOnEachRow::new(table, &doubling_x()).unwrap();
         called.table.connect(rows).unwrap();
         let specs = called.output_pin_specs();
@@ -129,10 +123,10 @@ mod tests {
         assert_eq!(calls_per_row, 1);
     }
 
-    /// A row with no member for what the function takes cannot call it.
+    /// A row with no column for what the function takes cannot call it.
     #[test]
-    fn a_function_reading_a_member_the_rows_lack_is_refused() {
-        let table = Table::new(vec![column("y", ValueType::Number)], vec![]).unwrap();
+    fn a_function_reading_a_value_the_rows_lack_is_refused() {
+        let table = Table::new(vec![column("x", ValueType::Text)], vec![]).unwrap();
         let refused = HirCallOnEachRow::new(table, &doubling_x());
         assert_eq!(refused.unwrap_err().kind(), utils::ErrorKind::User);
     }

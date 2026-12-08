@@ -15,7 +15,7 @@ use crate::{
     Generic, GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface,
     KeyframeTable, LeafAcceptance, LeafProduction, LeafType, MemberPath, OutputContent,
     OutputSlotContract, ParameterBindings, ProducedEncoding, SlotId, SlotType, ValueType,
-    columns_added_produces, nearest_code_encoding, same_as_produces,
+    columns_added_produces, nearest_code_encoding, row_function_type, same_as_produces,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -231,14 +231,19 @@ impl Interface {
                 continue;
             };
             let declared = input.slot_type();
-            if let Genericity::Parameter(generic) = genericity {
-                let binding = (parameters.get(&generic.name).copied())
-                    .with_internal_context(|| format!("`{}` was not bound", generic.name))?;
-                types.insert(
-                    input.id.clone(),
-                    bound_to(&declared, generic.bound, binding)?,
-                );
-                continue;
+            match genericity {
+                Genericity::Parameter(generic) => {
+                    let binding = (parameters.get(&generic.name).copied())
+                        .with_internal_context(|| format!("`{}` was not bound", generic.name))?;
+                    types.insert(
+                        input.id.clone(),
+                        bound_to(&declared, generic.bound, binding)?,
+                    );
+                    continue;
+                }
+                // Bound once the Table it is called on is, below.
+                Genericity::CalledOnRowsOf(_) => continue,
+                Genericity::Subtype => {}
             }
             let Some(bound) = wired(&input.id) else {
                 return Err(user_error!(
@@ -255,6 +260,16 @@ impl Interface {
                 .fix(format!("wire a {declared} into it")));
             }
             types.insert(input.id.clone(), bound);
+        }
+        for input in self.inputs.iter().map(|input| &input.contract) {
+            let (Some(table), Some(leaf)) = (input.table_called_on(), input.leaf()) else {
+                continue;
+            };
+            // Its declared single value while the Table has no column to read.
+            let bound = (types.get(table).and_then(SlotType::as_table))
+                .and_then(|rows| row_function_type(&rows, &leaf.slot_type))
+                .unwrap_or_else(|| leaf.slot_type.clone());
+            types.insert(input.id.clone(), SlotType::Leaf(bound));
         }
         Ok(BoundTypes {
             types,
@@ -434,9 +449,7 @@ fn binding_of(input: &InputSlotContract, generic: &Generic, wired: &SlotType) ->
             value.filter(|value_type| generic.bound.admits(*value_type))
         }
         (SlotType::Leaf(_), SlotType::Bundle { .. })
-        | (SlotType::Bundle { .. }, SlotType::Leaf(_))
-        | (SlotType::Function(_), _)
-        | (_, SlotType::Function(_)) => None,
+        | (SlotType::Bundle { .. }, SlotType::Leaf(_)) => None,
     };
     binding.ok_or_else(|| {
         let error = user_error!(
@@ -490,9 +503,6 @@ fn bound_to(declared: &SlotType, bound: GenericBound, binding: ValueType) -> Res
                 .slot_type()?
                 .optional_if(*optional))
         }
-        SlotType::Function(_) => Err(internal_error!(
-            "a {declared}, a function's signature, names a generic parameter"
-        )),
     }
 }
 
@@ -592,7 +602,7 @@ impl InputSlotContract {
                     AcceptedEncodings::only(encoding),
                     None,
                 )]),
-                SlotType::Bundle { .. } | SlotType::Function(_) => Ok(self.leaf_accepts()),
+                SlotType::Bundle { .. } => Ok(self.leaf_accepts()),
             };
         }
         if let Some(leaf) = leaf {

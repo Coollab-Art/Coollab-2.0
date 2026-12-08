@@ -486,7 +486,7 @@ macro_rules! define_pin_data_types {
                 match self {
                     DataType::Slot(SlotType::Leaf(leaf)) => GridShape::of_function(leaf.form()),
                     DataType::AnyImage { .. } => Some(GridShape::Texture2D),
-                    DataType::Slot(SlotType::Bundle { .. } | SlotType::Function(_))
+                    DataType::Slot(SlotType::Bundle { .. })
                     | DataType::Plumbing { .. } => None,
                 }
             }

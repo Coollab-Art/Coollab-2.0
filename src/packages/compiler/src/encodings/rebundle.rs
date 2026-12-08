@@ -169,7 +169,7 @@ fn rebuilt_bundle(
                 )?;
                 pin.connect(rebuilt_member)?;
             }
-            SlotType::Leaf(_) | SlotType::Function(_) => {
+            SlotType::Leaf(_) => {
                 pin.connect(member)?;
                 pin.accepts = accepts
                     .iter()

@@ -12,7 +12,7 @@ use crate::command::commands::SceneToRun;
 use crate::command::commands::graph::{
     self, AddNode, CollapseIntoInput, Connect, PickScene, SetPinValue,
 };
-use crate::command::commands::{canvas, preview, scene};
+use crate::command::commands::{canvas, preview, scene, table};
 use crate::document::test_support::{PLOT_BRICK, brick_entry, entry_id, input};
 use crate::document::{NodeId, SceneId, input_id, output_id};
 use crate::placeable::PlaceAt;
@@ -20,15 +20,31 @@ use crate::test_harness::TestEditor;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use runtime::Data;
-use slots::SlotId;
 use slots::prelude::{LengthValue, NumberValue, Value};
+use slots::{SlotId, ValueType};
 use std::collections::BTreeSet;
 use utils::ErrorKind;
 
 /// Places Call on each row, built in, and answers it; with `wired`, after a
-/// new table wired into it, selected, and answers the table's scene too.
+/// new table wired into it, selected, and answers the table's scene too: its
+/// `y` made a text, so that `x` is its one number, which a scene reading one
+/// number reads.
 fn on_each_row(editor: &mut TestEditor, wired: bool) -> (NodeId, Option<SceneId>) {
-    placed(editor, "test.on_each_row", wired)
+    let (on_each_row, table) = placed(editor, "test.on_each_row", wired);
+    if let Some(scene) = table {
+        editor
+            .run_command(table::SetColumn {
+                scene,
+                column: SlotId::new("y").unwrap(),
+                name: "y".to_owned(),
+                value_type: ValueType::Text,
+                alpha: None,
+                role: None,
+            })
+            .unwrap();
+        editor.settle();
+    }
+    (on_each_row, table)
 }
 
 /// Places the built-in scene `id`, as [`on_each_row`] does.
@@ -92,7 +108,7 @@ fn pick(editor: &mut TestEditor, node: NodeId, scene: SceneToRun) {
 fn pick_scene(editor: &TestEditor, node: NodeId, scene: SceneToRun) -> PickScene {
     let slot = {
         let node = editor.document().node(node).unwrap();
-        let (slot, _) = node.payload.function_inputs().next().unwrap();
+        let slot = node.payload.inputs_called_on_rows().next().unwrap();
         slot.contract.id.to_string()
     };
     PickScene { node, slot, scene }
@@ -132,9 +148,10 @@ fn picked(editor: &TestEditor, node: NodeId) -> SceneId {
 
 /// The dropdown lists the scenes reading what a row of the Table wired in
 /// has and giving a number - x greater than y too, a Bool being a number
-/// (`292-Bool Wires.md`): of a Table of `x` and `y`, Double x, never Double
-/// z, nor a scene giving an image or a Table. Before a Table is wired, any
-/// scene reading single values.
+/// (`292-Bool Wires.md`): of a Table of the number `x` and the text `y`,
+/// Double x, never Double z, reading an angle, nor x greater than y, reading
+/// two numbers, nor a scene giving an image or a Table. Before a Table is
+/// wired, any scene reading single values.
 #[test]
 fn the_dropdown_lists_only_the_scenes_fitting_the_slot() {
     let mut editor = TestEditor::new();
@@ -150,10 +167,7 @@ fn the_dropdown_lists_only_the_scenes_fitting_the_slot() {
     let (on_each_row, _) = on_each_row(&mut editor, true);
     // Nothing picked yet: the compile says so.
     assert_eq!(editor.take_error().unwrap().kind(), ErrorKind::User);
-    assert_eq!(
-        listed(&editor, on_each_row),
-        ["Double x", "x greater than y"]
-    );
+    assert_eq!(listed(&editor, on_each_row), ["Double x"]);
     // A scene that does not fit is refused, whoever asks.
     let pick = pick_scene(&editor, on_each_row, built_in("test.double_z").into());
     let refused = editor.try_run_command(pick).unwrap();

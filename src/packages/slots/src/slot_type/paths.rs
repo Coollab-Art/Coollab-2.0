@@ -72,11 +72,6 @@ impl SlotTree for SlotType {
                 members: bundle.members(),
                 optional: *optional,
             },
-            // A scene called as a function: no data, so no leaf.
-            SlotType::Function(_) => Split::Bundle {
-                members: &[],
-                optional: false,
-            },
         }
     }
     fn member(member: &Member) -> (&SlotId, &Self) {

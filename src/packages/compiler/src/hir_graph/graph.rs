@@ -225,9 +225,8 @@ impl HirGraph {
         let mut positional = Vec::new();
         let mut roles = RoleProducers::new();
         let mut after_a_role = false;
-        // A scene fed to a function input is compiled into the graph: no parameter.
-        for slot in (inputs.into_iter()).filter(|slot| slot.contract.function_signature().is_none())
-        {
+        // A scene called on each row is compiled into the graph: no parameter.
+        for slot in (inputs.into_iter()).filter(|slot| slot.contract.table_called_on().is_none()) {
             let contract = &slot.contract;
             match contract.role.as_ref().and_then(Role::inherited) {
                 Some(role) => {
