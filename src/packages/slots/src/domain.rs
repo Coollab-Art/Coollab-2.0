@@ -75,9 +75,11 @@ impl Domain {
     }
 
     /// The cycle `[min, max)` (a phase, an angle in turns), `max` the same
-    /// value as `min`: what goes past one end comes back at the other, and an
-    /// interpolation between two of its values goes the short way round.
-    /// Errors on a `NaN` or infinite end, or an empty cycle. See
+    /// value as `min`: what goes past one end comes back at the other - a
+    /// value fitted into it (`fit.rs`), a drag on its widget. A mix of two of
+    /// its values in code does not go the short way round yet: `coollab::mix`
+    /// reads only the encoding's axes. Errors on a `NaN` or infinite end, or
+    /// an empty cycle. See
     /// `298-Editing Specs and Periodic Domains.md`.
     pub fn periodic(min: f64, max: f64) -> Result<Self> {
         if !(min.is_finite() && max.is_finite()) {

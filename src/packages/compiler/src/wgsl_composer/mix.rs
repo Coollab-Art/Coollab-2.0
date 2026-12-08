@@ -88,6 +88,9 @@ fn runtime_space_body(encoding: &CodeEncoding, wgsl_type: &str) -> Result<(Strin
 /// The body mixing two values of `encoding` axis by axis: premultiplied first where it holds a
 /// straight alpha, its result unpremultiplied.
 fn axis_by_axis_body(encoding: &Encoding) -> Result<String> {
+    // TODO(Color) a slot of a periodic `Domain` (a phase) mixes the short way round, as the
+    // domain promises: the mix is composed per encoding, never per slot, so its call would name
+    // the slot whose domain makes its one axis periodic.
     let axes = encoding.axes().ok_or_else(|| {
         user_error!("`{MIX_MODULE}` mixes no {}", encoding.value_type().label())
             .fix("import it from code computing values two of which mix")
