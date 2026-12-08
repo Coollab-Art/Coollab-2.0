@@ -13,12 +13,12 @@ use crate::document::{Document, NodeId, SceneId, TableAt};
 use crate::preview::BoundTexture;
 use crate::preview_png::PNG_STORAGE;
 use compiler::{BakeDecisions, CompileDebugOptions};
-use coollab_formats::ui_graph::UiNodeIndex;
+use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use runtime::{DeviceLost, LiveEvaluation, Simulation};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use tasks::{TaskEnd, TaskHandle};
-use utils::{Error, ImageSize, OptionExt, Result};
+use utils::{Error, ImageSize, Result};
 
 /// What a widget shown this frame asks to draw over: its render's size, and the view of the
 /// function it shows.
@@ -149,11 +149,11 @@ impl EditorState {
     ) {
         let debug_options = CompileDebugOptions::current();
         match widget_compile_key(&self.document, scene, node, debug_options) {
-            Ok(key) => {
+            Ok((key, ui_graph)) => {
                 let compiled_from =
                     (self.widget_renders.renders.get(at)).and_then(|render| render.compiled_from);
                 if compiled_from != Some(key) {
-                    let started = self.start_widget_compile(at, scene, node, debug_options);
+                    let started = self.start_widget_compile(at, ui_graph, debug_options);
                     let render = self.widget_renders.renders.entry(at.clone()).or_default();
                     render.compiled_from = Some(key);
                     match started {
@@ -216,18 +216,17 @@ impl EditorState {
         render.render_failure = bound.err();
     }
 
-    /// Compiles the UiNode `node` of `scene` placed alone, unwired: what it shows is the function
-    /// of the number its role input takes, which a wire into that input would otherwise give.
+    /// Compiles `ui_graph`, a UiNode placed alone, unwired (`Document::ui_graph_of_node_alone`):
+    /// what it shows is the function of the number its role input takes, which a wire into that
+    /// input would otherwise give.
     fn start_widget_compile(
         &self,
         at: &TableAt,
-        scene: SceneId,
-        node: NodeId,
+        ui_graph: UiGraph,
         debug_options: CompileDebugOptions,
     ) -> Result<TaskHandle<(Simulation, Vec<Error>, BakeDecisions)>> {
         // TODO(Editor) an input of the UiNode a wire feeds is read at its pin's value here, not as
         // the wire gives it: the render of a Keyframes whose extrapolation is wired shows its own.
-        let ui_graph = self.document.ui_graph_of_node_alone(scene, node)?;
         self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Widget(at.clone()),
             ui_graph,
@@ -239,29 +238,23 @@ impl EditorState {
     }
 }
 
-/// What the UiNode `node` of `scene` placed alone compiles from: its kind, its trade of quality
-/// for speed and its scene's resolution scale, and the scenes it places, as they compile
-/// (`Document::compiled_scene_key`), and the debug options its compile reads. An edit elsewhere in its scene, or that only its interface
+/// The UiNode `node` of `scene` placed alone, and what its compile depends on: the graph's compile
+/// hash, the scenes the UiNode places, as they compile (`Document::compiled_scene_key`), and the
+/// debug options its compile reads. An edit elsewhere in its scene, or that only its interface
 /// reads, recompiles nothing.
 fn widget_compile_key(
     document: &Document,
     scene: SceneId,
     node: NodeId,
     debug_options: CompileDebugOptions,
-) -> Result<u64> {
-    let placed = (document.node(node))
-        .with_internal_context(|| format!("node {node} is not in the document"))?;
-    let kind = placed.payload.kind();
-    let quality = placed.payload.quality();
-    let scene_scale = (document.scene(scene).and_then(|scene| scene.graph_source()))
-        .with_internal_context(|| format!("scene {scene} is no graph"))?
-        .resolution_scale();
+) -> Result<(u64, UiGraph)> {
+    let ui_graph = document.ui_graph_of_node_alone(scene, node)?;
     let mut hasher = DefaultHasher::new();
-    (scene, kind.compile_hash(), quality, scene_scale, debug_options).hash(&mut hasher);
-    if let Some(placed_scene) = kind.scene() {
+    (ui_graph.compile_hash(), debug_options).hash(&mut hasher);
+    for placed_scene in (ui_graph.nodes.iter()).filter_map(|ui_node| ui_node.kind.scene()) {
         document.compiled_scene_key(placed_scene)?.hash(&mut hasher);
     }
-    Ok(hasher.finish())
+    Ok((hasher.finish(), ui_graph))
 }
 
 impl WidgetRender {
