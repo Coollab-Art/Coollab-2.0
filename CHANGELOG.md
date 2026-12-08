@@ -22,6 +22,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 💥 Bricks declare a colour's encoding with `space` - `"LinearSrgb"`, `"Srgb"`, `"Oklab"` or `"OkLCh"` - replacing `transfer`: a Brick can read and write its colours in Oklab or OkLCh, converted from and into what is wired into it.
 - 💥 Colours mix with the new Mix Colors node, in Oklab - no dull, darker middle, and a colour fading toward transparent keeps its colour - and no longer with Mix. HDR colours wired into it are tonemapped first.
 - 💥 A Brick's slots of a generic type `T` share one encoding, that of what is wired into the first of them, and declare none of their own; Bricks mix with `coollab::mix::mix_values`, written for what they compute, which replaces `coollab::oklab::oklab_mix`.
+- 🟦 Mix Colors and Color Gradient get a Space input: they mix in Oklab by default, or in linear sRGB, sRGB or OkLCh, switched without recompiling.
+- ✨ A Brick can let the user pick the colour space its code works in: a `ColorSpace` input, which its colours name with `space: {input: "space"}`.
 
 ## 2.0.0-alpha.1
 

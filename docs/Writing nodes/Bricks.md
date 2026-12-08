@@ -79,12 +79,16 @@ Each input is an object:
 | `domain`      | The range of values it takes.                                                                                                                          |
 | `bounds`      | For an image input (a function of a `Position2D`): how far from the point it is computed at the code reads it, `{dilate: "{your_input} + {footprint}"}`, `"same"` or `"unbounded"` (see *Reading an image elsewhere: bounds*). |
 | `editing`     | How its slider edits it.                                                                                                                               |
-| `space`       | For a colour: the colour space the code reads it in, `"LinearSrgb"`, `"Srgb"`, `"Oklab"` or `"OkLCh"` (lightness, chroma, and hue in degrees). Required for a colour. |
+| `space`       | For a colour: the colour space the code reads it in, `"LinearSrgb"`, `"Srgb"`, `"Oklab"` or `"OkLCh"` (lightness, chroma, and hue in degrees). Required for a colour. Or the space a `ColorSpace` input picks, `{input: "space"}` (see *A colour space picked by an input*). |
 | `alpha`       | For a colour with alpha: `"Straight"` or `"Premultiplied"`. Absent, the colour is opaque.                                                              |
 | `unit`        | For an angle or a 2D rotation: `"Radians"`, `"Degrees"` or `"Turns"`. Required for one.                                                               |
 | `frame`       | For a 3D direction: the frame the code reads it in, `"World"` or `"Tangent"`. Required for one.                                                       |
 
 Whatever the space, alpha, unit or frame the code asks for, the value is converted to it before the code reads it: a Brick reading `alpha: "Straight"` gets a straight colour even when what is wired into it computes a premultiplied one.
+
+### A colour space picked by an input
+
+An input of type `ColorSpace` (`{id: "space", type: "ColorSpace", default: "oklab"}`) is an Enum whose options are the colour spaces - `linear_srgb`, `srgb`, `oklab`, `oklch`, in that order - and lists no `options` of its own. A colour slot naming it, `space: {input: "space"}`, is read in the space it picks, and an output naming it is computed in it: the code reads and returns its colours in whatever space the user picks, converted as the space changes, without recompiling. The output stays in that space, converted only where something reads it in another. Such a colour is held premultiplied or opaque, never `"Straight"`. A KeyframeTable of colours names it too (`type: "KeyframeTable<Color>", space: {input: "space"}`), each key read in the space picked. `coollab::mix` mixes in the space the output is computed in. Mix Colors and Color Gradient mix in the space their `Space` input picks.
 
 ### Reading an input
 
