@@ -431,21 +431,35 @@ fn colour_of(parameter: InputSlotContract) -> Signature {
     }
 }
 
-/// A parameter is taken by the input of its name, even one playing a role, before any input
-/// taking its type: Mix Colors' `a` would take a `t` as a grey, where its `t` makes it a gradient
-/// from `a` to `b`.
+/// A Number goes into Mix Colors' `t`, a Percentage it converts into, before its `a`, which would
+/// read it as a grey: Mix Colors passed as a gradient from `a` to `b`. Whatever the parameter's
+/// name: never matched by one.
 #[test]
-fn a_parameter_is_taken_by_the_input_of_its_name_before_one_of_its_type() {
-    let gradient = colour_of(input("t", ValueType::Percentage).contract);
+fn a_conversion_ranks_before_a_subtype_changing_the_meaning() {
     let mix = mix_colors();
-    let arguments = gradient.arguments_in(&mix).unwrap();
-    assert_eq!(arguments[0].contract.id, id("t"));
-    // An input of its name not taking it refuses it rather than leaving it to `a`.
-    let of_a_number = colour_of(input("t", ValueType::Number).contract);
-    assert!(matches!(
-        of_a_number.arguments_in(&mix_colors()),
-        Err(Blocked::Mistyped { .. })
-    ));
+    for name in ["t", "a", "position"] {
+        let gradient = colour_of(input(name, ValueType::Number).contract);
+        let arguments = gradient.arguments_in(&mix).unwrap();
+        assert_eq!(
+            arguments[0].contract.id,
+            id("t"),
+            "a parameter named '{name}'"
+        );
+    }
+}
+
+/// An input of the parameter's ValueType ranks before the main input taking it as a subtype.
+#[test]
+fn the_same_type_ranks_before_a_subtype_even_the_main_input_s() {
+    let mut sine = sine();
+    sine.inputs
+        .push(InputSlot::new(code_input("count", ValueType::Integer)));
+    let of_an_integer = Signature {
+        inputs: vec![input("n", ValueType::Integer).contract],
+        outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
+    };
+    let arguments = of_an_integer.arguments_in(&sine).unwrap();
+    assert_eq!(arguments[0].contract.id, id("count"));
 }
 
 /// A Sine, its `x` the input of the modifier it is, declared after its `frequency`.
@@ -492,19 +506,17 @@ fn a_percentage_parameter_goes_into_a_number_input() {
     assert_eq!(arguments[0].contract.id, id("x"));
 }
 
-/// A parameter playing a role is taken by the input playing it, whatever its name and wherever
-/// it is declared.
+/// A parameter playing a role is taken by the input playing it, whatever its name, wherever it is
+/// declared, and over an input of a better rank.
 #[test]
 fn a_parameter_playing_a_role_is_taken_by_the_input_playing_it() {
     let progress = playing(
-        input("progress", ValueType::Percentage).contract,
+        input("progress", ValueType::Number).contract,
         ArchetypePart::TransitionProgress,
     );
     let mut mix = mix_colors();
-    mix.inputs.insert(
-        0,
-        InputSlot::new(code_input("amount", ValueType::Percentage)),
-    );
+    mix.inputs
+        .insert(0, InputSlot::new(code_input("amount", ValueType::Number)));
     let arguments = colour_of(progress).arguments_in(&mix).unwrap();
     assert_eq!(arguments[0].contract.id, id("t"));
 }

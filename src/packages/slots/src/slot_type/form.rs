@@ -99,7 +99,8 @@ impl Form {
     /// (a colour into an image input). A function fits a function of as many
     /// parameters when each of the other's is a subtype of its own -
     /// contravariant, since the other's caller passes them - or a percentage
-    /// its own Number reads as is (a Keyframes of a Number called at an age).
+    /// its own Number reads as is (a Keyframes of a Number called at an age),
+    /// or the reverse ([`reads_as_is`]).
     /// A list fits only a list.
     pub fn fits_into(&self, other: &Form) -> bool {
         match (self, other) {
@@ -126,7 +127,8 @@ impl Form {
 
     /// Whether a function of it is called as a function of `other` with no code between them:
     /// each argument a caller of `other` passes its own parameter as it is - of its type, or a
-    /// percentage its Number reads as is. Any other form, only as the same form.
+    /// percentage its Number reads as is, or the reverse ([`reads_as_is`]). Any other form, only
+    /// as the same form.
     pub fn calls_unconverted_as(&self, other: &Form) -> bool {
         match (self, other) {
             (Form::Function { parameters }, Form::Function { parameters: others }) => {
@@ -138,11 +140,15 @@ impl Form {
 }
 
 /// Whether a parameter of `own` reads an argument of `passed` as it is: a percentage its Number
-/// reads as is, 50% its 0.5, though a `Percentage` is no subtype of a `Number`.
+/// reads as is, 50% its 0.5, and a Number its percentage, 0.5 its 50%, though neither is a
+/// subtype of the other - the same number, relabelled.
 // TODO(Slots) a parameter mismatch as a conversion with a chosen reading, like a wire's, once
 // something converts a function's parameters on a wire, instead of this one exception.
 pub(crate) fn reads_as_is(own: ValueType, passed: ValueType) -> bool {
-    own == ValueType::Number && passed.percentage_range().is_some()
+    let relabels = |number: ValueType, percentage: ValueType| {
+        number == ValueType::Number && percentage.percentage_range().is_some()
+    };
+    relabels(own, passed) || relabels(passed, own)
 }
 
 impl Parameters {
