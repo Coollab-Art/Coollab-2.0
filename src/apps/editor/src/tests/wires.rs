@@ -295,10 +295,9 @@ fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
     assert!(wires(&editor).is_empty());
 }
 
-/// A Table wired into an input taking one value of a row applies the UiNode
-/// to every row - which `slots::plug` alone refuses.
+/// A Table wired into an input taking one value is refused: no UiNode is applied to every row.
 #[test]
-fn a_table_into_a_value_input_is_an_implicit_map() {
+fn a_table_into_a_value_input_is_refused() {
     let mut editor = TestEditor::new();
     let table = new_table(&mut editor);
     let compare = place_built_in(&mut editor, "test.x_greater_than_y", Pos2::new(300.0, 0.0));
@@ -311,8 +310,8 @@ fn a_table_into_a_value_input_is_an_implicit_map() {
         output: output_id(table_output.as_str()),
     };
     let plug = editor.document().compute_plug(from, input(compare, "x"));
-    assert!(matches!(plug, WirePlug::RowsRead));
-    assert!(plug.may_connect());
+    assert!(matches!(plug, WirePlug::Refused { .. }));
+    assert!(!plug.may_connect());
 }
 
 /// A selected UiNode shows a widget for each value input nothing is wired

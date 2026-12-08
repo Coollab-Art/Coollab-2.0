@@ -98,7 +98,7 @@ fn placed_output_of(interface: &Interface, wired: &[(&str, LeafType)]) -> Result
             .find(|(name, _)| *name == input.as_str())
             .map(|(_, leaf)| Arriving::encoding_unknown(SlotType::Leaf(leaf.clone())))
     })?;
-    Ok(placement.output_types[0].clone().unwrap())
+    Ok(placement.output_types[0].clone())
 }
 
 #[test]

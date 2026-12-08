@@ -709,29 +709,19 @@ impl UiNode {
         pins
     }
 
-    /// Whether its input `input` reads one row at a time of what is wired
-    /// into it: the wire applies the UiNode to every row.
-    pub fn reads_rows(&self, input: InputId) -> bool {
-        self.placement
-            .rows_read
-            .keys()
-            .any(|id| input_id(id.as_str()) == input)
-    }
-
     /// The output pins to draw and wire, as [`Self::input_pins`]: each of
-    /// the type its placement gives it, none for an output it gives no type
-    /// (an image, applied to every row).
+    /// the type its placement gives it.
     pub fn output_pins(&self) -> Vec<Pin<OutputId>> {
-        let slots = self
-            .scene_outputs()
-            .zip(&self.placement.output_types)
-            .filter_map(|(slot, slot_type)| {
-                Some((
-                    &slot.contract.id,
-                    slot.label(self.dimension()).into_owned(),
-                    slot_type.clone()?,
-                ))
-            });
+        let slots =
+            self.scene_outputs()
+                .zip(&self.placement.output_types)
+                .map(|(slot, slot_type)| {
+                    (
+                        &slot.contract.id,
+                        slot.label(self.dimension()).into_owned(),
+                        slot_type.clone(),
+                    )
+                });
         self.pins_of(Side::Output, slots, |path| output_id(&path.to_string()))
     }
 

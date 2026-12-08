@@ -170,7 +170,7 @@ fn fit_of_output(
     wanted: &SlotType,
 ) -> Result<()> {
     let id = &output.contract.id;
-    let Some(given) = placement.output_types.get(index).cloned().flatten() else {
+    let Some(given) = placement.output_types.get(index).cloned() else {
         return Err(user_error!(
             "its output '{id}' gives no value one call can return"
         ));

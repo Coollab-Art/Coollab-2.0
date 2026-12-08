@@ -21,9 +21,6 @@ pub enum WirePlug {
     /// unless the wire chooses another; nothing when the two types are the
     /// same.
     Allowed(Offer),
-    /// The UiNode it feeds is applied to every row of what it carries (an
-    /// implicit map).
-    RowsRead,
     /// It does not plug: why, and the UiNodes that could bridge it.
     Refused { error: Error, fixes: Vec<QuickFix> },
     /// One of its pins is not known yet: its scene is missing, or does not
@@ -51,7 +48,6 @@ impl From<PlugInto> for WirePlug {
     fn from(plug: PlugInto) -> Self {
         match plug {
             PlugInto::Allowed(offer) => WirePlug::Allowed(offer),
-            PlugInto::RowsRead => WirePlug::RowsRead,
             PlugInto::Refused { error, fixes } => WirePlug::Refused { error, fixes },
         }
     }
@@ -63,7 +59,7 @@ impl WirePlug {
     /// offers on the drop, or not known yet.
     pub fn may_connect(&self) -> bool {
         match self {
-            WirePlug::Allowed(_) | WirePlug::RowsRead | WirePlug::Unknown => true,
+            WirePlug::Allowed(_) | WirePlug::Unknown => true,
             WirePlug::Refused { fixes, .. } => {
                 !fixes.is_empty() || self.input_to_unplug().is_some()
             }
@@ -77,7 +73,7 @@ impl WirePlug {
             WirePlug::Refused { error, .. } => {
                 error.find::<UnplugSourceInput>().map(|unplug| &unplug.0)
             }
-            WirePlug::Allowed(_) | WirePlug::RowsRead | WirePlug::Unknown => None,
+            WirePlug::Allowed(_) | WirePlug::Unknown => None,
         }
     }
 
@@ -86,14 +82,14 @@ impl WirePlug {
     pub fn verify_plugs_or_unknown(self) -> Result<()> {
         match self {
             WirePlug::Refused { error, .. } => Err(error),
-            WirePlug::Allowed(_) | WirePlug::RowsRead | WirePlug::Unknown => Ok(()),
+            WirePlug::Allowed(_) | WirePlug::Unknown => Ok(()),
         }
     }
 
-    /// Whether it is known to plug: allowed, or reading rows.
+    /// Whether it is known to plug.
     pub fn plugs(&self) -> bool {
         match self {
-            WirePlug::Allowed(_) | WirePlug::RowsRead => true,
+            WirePlug::Allowed(_) => true,
             WirePlug::Refused { .. } | WirePlug::Unknown => false,
         }
     }
@@ -455,7 +451,7 @@ impl GraphSource {
                         let reads_function = function_arguments.is_some();
                         wire_badge(offer, reads_function, self.conversion(wire.to), dimension)
                     }),
-                    WirePlug::RowsRead | WirePlug::Refused { .. } | WirePlug::Unknown => None,
+                    WirePlug::Refused { .. } | WirePlug::Unknown => None,
                 };
                 (
                     wire.to,

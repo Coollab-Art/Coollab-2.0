@@ -8,14 +8,11 @@ use slots::{
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
-/// A call made once per row - a UiNode applied to every row of a Table
-/// wired into an input taking one value (an implicit map). An argument fed
-/// a Table, or one of its columns, reads it one row at a time
-/// (`slots::Placement::rows_read`), the others are shared by every row; each
-/// output of its callee is gathered into a column of the Table it outputs.
-/// Its callee is compiled once, like a call's, then called per row on the
-/// CPU (`OpForEachRow`): one doing GPU work, or outputting an image, is
-/// refused, a column of images being undesigned.
+/// A call made once per row of a Table: a Filter's predicate (`HirCallOnEachRow`). An argument
+/// fed the Table reads it one row at a time (`slots::RowRead`), the others are shared by every
+/// row; each output of its callee is gathered into a column of the Table it outputs. Its callee is
+/// compiled once, like a call's, then called per row on the CPU (`OpForEachRow`): one doing GPU
+/// work, or outputting an image, is refused, a column of images being undesigned.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirForEachRow {
@@ -52,24 +49,23 @@ pub(crate) struct GatheredColumn {
 }
 
 impl HirForEachRow {
-    /// `call` made once per row of what `rows_read` says is wired into its
-    /// arguments reading rows, by id (`slots::Interface::placement`). Refuses
-    /// a call at a rate of its own - `OpForEachRow` steps each row's call
-    /// exactly once - and an output that is no single value a column holds.
+    /// `call` made once per row of the Table `rows_read` says is passed into its arguments
+    /// reading rows, by id. Refuses a call at a rate of its own - `OpForEachRow` steps each row's
+    /// call exactly once - and an output that is no single value a column holds.
     pub fn new(call: HirCall, rows_read: &BTreeMap<SlotId, RowRead>) -> Result<Self> {
         if !call.updates_every_frame() {
             return Err(unsupported_error!(
-                "a scene applied to every row updating at a rate of its own"
+                "a scene called on each row updating at a rate of its own"
             )
-            .fix("set it to update every frame, or wire single values into it"));
+            .fix("set it to update every frame"));
         }
         // TODO(Compiler) its callee specialized for the code crossing it, as a call's is
         // (`HirCall::expand_crossing`), and a function it returns per row gathered as code.
         if call.crosses_functions() {
             return Err(unsupported_error!(
-                "a scene applied to every row taking or returning a function"
+                "a scene called on each row taking or returning a function"
             )
-            .fix("wire single values into it"));
+            .fix("pick a scene of single values"));
         }
         if let Some(id) = rows_read
             .keys()
@@ -177,7 +173,7 @@ fn gathered_column(output: &OutputPinSpec, role: Option<slots::Role>) -> Result<
         .with_internal_context(|| format!("the call's output '{id}' is a {}", output.pin_type))?;
     let column = slot_type.gathered_into_column(&id)?;
     let held = column.column_storage().with_context(|| {
-        format!("applied to every row, its output '{id}' is gathered into a column")
+        format!("called on each row, its output '{id}' is gathered into a column")
     })?;
     Ok(GatheredColumn {
         member: Member {
@@ -292,15 +288,7 @@ mod tests {
             .iter()
             .map(|name| {
                 let contract = &interface.input(name).unwrap().contract;
-                let source = table()
-                    .row_source_for(&contract.as_member(contract.slot_type()))
-                    .unwrap()
-                    .unwrap();
-                let read = RowRead {
-                    wired: table(),
-                    source,
-                };
-                (id(name), read)
+                (id(name), table().row_read_for(contract).unwrap().unwrap())
             })
             .collect()
     }

@@ -33,14 +33,9 @@
 //! function is bound to the scene the user picked for each of its function
 //! inputs, which must fit its signature (`slots::FunctionSignature`), at the types bound.
 //!
-//! A Table, or one of its columns, wired into an input taking one value
-//! applies the UiNode to every row (an implicit map, `HirForEachRow`): that
-//! input reads one row at a time, the inputs wired a single value give it
-//! to every row, and each output of the UiNode is a column, one value per
-//! row - a wire from it carries the column, which a next UiNode taking one
-//! value applies itself to in turn. What is bound and which inputs read rows
-//! is the UiNode's `slots::Placement` (`Interface::placement`): the one rule
-//! its pins' types follow.
+//! What is bound is the UiNode's `slots::Placement` (`Interface::placement`): the one rule its
+//! pins' types follow. A Table, or one of its columns, wired into an input taking one value is
+//! refused there.
 //!
 //! A wire plugs as `slots::plug` says: a subtype as it is, the compiler
 //! converting it like every subtype (`insert_conversions`), a plug with

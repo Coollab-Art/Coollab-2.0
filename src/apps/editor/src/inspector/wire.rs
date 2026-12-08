@@ -30,12 +30,6 @@ pub(super) fn show_wire(
     };
     let offer = match &projected.plug {
         WirePlug::Allowed(offer) => offer,
-        WirePlug::RowsRead => {
-            return hint(
-                ui,
-                "It applies the node it feeds to every row of what it carries: nothing to convert.",
-            );
-        }
         WirePlug::Refused { error, .. } => {
             ui.label(RichText::new(error.headline()).color(ui.visuals().error_fg_color));
             // A scene passed as a function, a value wired into the input taking its argument.

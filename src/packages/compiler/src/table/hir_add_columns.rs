@@ -8,7 +8,7 @@ use utils::Result;
 
 /// Joins two Tables row by row - by their element ids when both have them,
 /// else by their index, both then counting as many rows (`HirPairRows`, the
-/// pairing of a UiNode applied to every row) - into a Table of the columns
+/// pairing of a scene called on each row) - into a Table of the columns
 /// of both, a column of `added` replacing one of `table` with its id
 /// (`Table::with_columns_of`). Built against the two Tables it is placed
 /// on; table-wide members are carried through, `added`'s replacing too.

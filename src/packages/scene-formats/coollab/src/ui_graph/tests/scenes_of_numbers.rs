@@ -6,7 +6,7 @@ use compiler::pin::InputPinGroup;
 use compiler::table::HirLoadCsv;
 use runtime::operations::prelude::DataType;
 use runtime::operations::prelude::{DataFunction, OpIndex, Operand, Operation};
-use runtime::operations::{OpCall, OpConvert, OpForEachRow, RowArgument};
+use runtime::operations::{OpCall, OpConvert};
 use scene_format::SceneFormat;
 use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
@@ -34,9 +34,6 @@ enum NumberScene {
     /// Outputs `rows`, a Table of a number column `x` and an integer
     /// column `n`, loaded from a CSV.
     Rows,
-    /// Outputs its number input `x` as `out`, and takes a number
-    /// `factor` it reads nothing of.
-    TakesNumberAndFactor,
     /// Outputs its input `level`, a Percentage, as `out`.
     TakesLevel,
     /// Outputs its number input `x`, its control showing 2 to 10, as `out`.
@@ -50,7 +47,6 @@ const TAKES_PAIR_ID: SceneId = SceneId::from_raw(13);
 const TAKES_NESTED_ID: SceneId = SceneId::from_raw(14);
 const ROWS_ID: SceneId = SceneId::from_raw(15);
 const FIRST_ROWS_ID: SceneId = SceneId::from_raw(16);
-const TAKES_NUMBER_AND_FACTOR_ID: SceneId = SceneId::from_raw(17);
 const ON_EACH_ROW_ID: SceneId = SceneId::from_raw(18);
 const DOUBLE_X_ID: SceneId = SceneId::from_raw(19);
 const DOUBLE_Z_ID: SceneId = SceneId::from_raw(20);
@@ -76,13 +72,6 @@ impl SceneFormat for NumberScene {
                 inputs: vec![
                     InputSlot::new(number_input("x"))
                         .with_editing_spec(EditingSpec::of_soft_range(2.0, 10.0)),
-                ],
-                outputs: vec![OutputSlot::new(number_output("out"))],
-            },
-            NumberScene::TakesNumberAndFactor => Interface {
-                inputs: vec![
-                    InputSlot::new(number_input("x")),
-                    InputSlot::new(number_input("factor")),
                 ],
                 outputs: vec![OutputSlot::new(number_output("out"))],
             },
@@ -148,9 +137,7 @@ impl SceneFormat for NumberScene {
                 let five = graph.add_node(HirConstant::new(NumberValue(5.0)));
                 graph.add_output("n", five);
             }
-            NumberScene::TakesNumber
-            | NumberScene::TakesRangedNumber
-            | NumberScene::TakesNumberAndFactor => {
+            NumberScene::TakesNumber | NumberScene::TakesRangedNumber => {
                 let x = graph.add_node(HirParameterDyn::new(0, DataType::NUMBER));
                 graph.add_output("out", x);
             }
@@ -266,11 +253,6 @@ fn number_scenes() -> Scenes {
         (TAKES_PAIR_ID, "takes pair", NumberScene::TakesPair),
         (TAKES_NESTED_ID, "takes nested", NumberScene::TakesNested),
         (ROWS_ID, "rows", NumberScene::Rows),
-        (
-            TAKES_NUMBER_AND_FACTOR_ID,
-            "takes number and factor",
-            NumberScene::TakesNumberAndFactor,
-        ),
         (TAKES_LEVEL_ID, "takes level", NumberScene::TakesLevel),
         (
             TAKES_RANGED_NUMBER_ID,
@@ -440,27 +422,11 @@ fn a_generic_input_is_bound_through_a_chain_of_ui_nodes() {
     compile_against(&previewed, &scenes).unwrap();
 }
 
-/// The calls per row of a compiled graph's entry function, in order.
-fn per_row_ops(previewed: &Previewed) -> Result<Vec<OpForEachRow>> {
-    let executable = compile_against(previewed, &number_scenes())?;
-    Ok(executable
-        .entry_function()
-        .code
-        .operations
-        .iter()
-        .filter_map(|operation| match operation {
-            Operation::ForEachRow(op) => Some(op.clone()),
-            _ => None,
-        })
-        .collect())
-}
-
-/// A Table wired into an input taking one number applies the UiNode
-/// to every row, the input reading the column of its id; its output
-/// is a column, one number per row.
+/// A Table, or one of its columns, wired into an input taking one number is the user's to fix:
+/// no UiNode is applied to every row.
 #[test]
-fn a_table_into_an_input_of_one_value_applies_the_ui_node_to_every_row() {
-    let previewed = Previewed {
+fn a_table_into_an_input_of_one_value_is_an_error() {
+    let table = Previewed {
         graph: UiGraph::new(
             GRAPH_ID,
             vec![
@@ -471,133 +437,25 @@ fn a_table_into_an_input_of_one_value_applies_the_ui_node_to_every_row() {
         ),
         shown: UiNodeIndex(1),
     };
-    let (graph, _) = build_preview(&previewed, &number_scenes()).unwrap();
-    let [output] = &graph.output_pin_specs()[..] else {
-        panic!("the graph has one output");
-    };
-    assert_eq!(output.pin_type, DataType::NUMBER_BUFFER.into());
-    let [per_row] = &per_row_ops(&previewed).unwrap()[..] else {
-        panic!("one UiNode is applied to every row");
-    };
-    assert!(matches!(per_row.arguments[..], [RowArgument::Row { .. }]));
-    assert_eq!(
-        per_row.call_site,
-        Some(UiNodePath::of_ui_node(previewed.graph.nodes[1].id))
-    );
-}
-
-/// The input wired one value gives it to every row.
-#[test]
-fn an_input_wired_one_value_is_shared_by_every_row() {
-    let previewed = Previewed {
+    let column = Previewed {
         graph: UiGraph::new(
             GRAPH_ID,
             vec![
                 ui_node(ROWS_ID, "rows"),
-                ui_node(FIVE_ID, "five"),
-                ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes number and factor"),
+                ui_node(FIRST_ROWS_ID, "first"),
+                ui_node(TAKES_NUMBER_ID, "takes number"),
             ],
             vec![
-                connection(0, "rows", 2, "x"),
-                connection(1, "n", 2, "factor"),
+                connection(0, "rows", 1, "table"),
+                connection(1, "kept.n", 2, "x"),
             ],
         ),
         shown: UiNodeIndex(2),
     };
-    let [per_row] = &per_row_ops(&previewed).unwrap()[..] else {
-        panic!("one UiNode is applied to every row");
-    };
-    assert!(matches!(
-        per_row.arguments[..],
-        [RowArgument::Row { .. }, RowArgument::Shared(_)]
-    ));
-}
-
-/// An input left unwired on a UiNode applied to every row reads the
-/// entry its pin sets, keyed as when it is not applied per row.
-#[test]
-fn an_unwired_input_of_a_ui_node_applied_per_row_reads_its_pins_entry() {
-    let previewed = Previewed {
-        graph: UiGraph::new(
-            GRAPH_ID,
-            vec![
-                ui_node(ROWS_ID, "rows"),
-                ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
-            ],
-            vec![connection(0, "rows", 1, "x")],
-        ),
-        shown: UiNodeIndex(1),
-    };
-    let executable = compile_against(&previewed, &number_scenes()).unwrap();
-    let factor = ValueKey::UnwiredNodeInput {
-        scene: GRAPH_ID,
-        node: previewed.graph.nodes[1].id,
-        slot: path("factor"),
-    };
-    assert!(
-        executable
-            .stored_reads()
-            .unwrap()
-            .iter()
-            .any(|read| read.key == factor)
-    );
-}
-
-/// A UiNode applied to every row gives a column, which applies the
-/// next UiNode taking one value to every row in turn.
-#[test]
-fn a_column_out_of_one_ui_node_applied_per_row_feeds_the_next_per_row() {
-    let previewed = Previewed {
-        graph: UiGraph::new(
-            GRAPH_ID,
-            vec![
-                ui_node(ROWS_ID, "rows"),
-                ui_node(TAKES_NUMBER_ID, "first"),
-                ui_node(TAKES_NUMBER_AND_FACTOR_ID, "second"),
-            ],
-            vec![connection(0, "rows", 1, "x"), connection(1, "out", 2, "x")],
-        ),
-        shown: UiNodeIndex(2),
-    };
-    assert_eq!(per_row_ops(&previewed).unwrap().len(), 2);
-}
-
-/// A Table with no column for the input is the user's to fix: by
-/// name, or a role; a column of integers does not feed a number.
-#[test]
-fn a_table_with_no_column_for_the_input_is_an_error() {
-    for input in ["factor", "x"] {
-        let previewed = Previewed {
-            graph: UiGraph::new(
-                GRAPH_ID,
-                vec![
-                    ui_node(ROWS_ID, "rows"),
-                    ui_node(FIRST_ROWS_ID, "first"),
-                    ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
-                ],
-                vec![
-                    connection(0, "rows", 1, "table"),
-                    connection(1, "kept.n", 2, input),
-                ],
-            ),
-            shown: UiNodeIndex(2),
-        };
+    for previewed in [table, column] {
         let error = build_preview(&previewed, &number_scenes()).unwrap_err();
-        assert_eq!(error.kind(), utils::ErrorKind::User, "{input}");
+        assert_eq!(error.kind(), utils::ErrorKind::User);
     }
-    let previewed = Previewed {
-        graph: UiGraph::new(
-            GRAPH_ID,
-            vec![
-                ui_node(ROWS_ID, "rows"),
-                ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
-            ],
-            vec![connection(0, "rows", 1, "factor")],
-        ),
-        shown: UiNodeIndex(1),
-    };
-    let error = build_preview(&previewed, &number_scenes()).unwrap_err();
-    assert_eq!(error.kind(), utils::ErrorKind::User);
 }
 
 /// A generic input wired nothing has no type to be bound to.

@@ -55,7 +55,7 @@
 //! once per [`BoundSlots`]: the types its generic inputs are bound to, the
 //! scenes fed to its function inputs - and a `HirCall`
 //! placing it links that executable in, each call keeping its own state; a
-//! `HirForEachRow` calls it once per row of a Table, each row keeping its
+//! `HirForEachRow` calls it once per row of a Table (a Filter's predicate), each row keeping its
 //! own. A HirNode generating code it must compile (`HirSideBySide`'s ISF) is
 //! a call too, of a [`Callee`] of its own, so that build runs in a task rather
 //! than within `expand`.

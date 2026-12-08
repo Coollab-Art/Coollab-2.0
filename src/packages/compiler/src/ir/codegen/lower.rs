@@ -773,8 +773,8 @@ impl Lower for HirForEachRow {
                 .any(Operation::records_gpu_work)
         }) {
             return Err(call.at_node(
-                unsupported_error!("a scene working on the GPU applied to every row")
-                    .fix("wire single values into it instead of a table"),
+                unsupported_error!("a scene working on the GPU called on each row")
+                    .fix("pick a scene computing on the CPU"),
             ));
         }
         let mut arguments = Vec::new();

@@ -143,8 +143,8 @@ pub fn role_defaults_arriving<D: DefaultFunctions>(
 }
 
 /// What the first output of the function `id` placed with nothing wired into it gives, each of
-/// its role inputs placing its default ([`role_defaults_arriving`]); `None` where its placement
-/// gives it no type. `placing` as [`role_defaults_arriving`] takes it.
+/// its role inputs placing its default ([`role_defaults_arriving`]); `None` where it has no
+/// output. `placing` as [`role_defaults_arriving`] takes it.
 pub fn placed_output<D: DefaultFunctions>(
     defaults: &D,
     id: &D::Id,
@@ -153,7 +153,7 @@ pub fn placed_output<D: DefaultFunctions>(
     let its_defaults = role_defaults_arriving(defaults, id, placing)?;
     let interface = defaults.interface_of(id)?;
     let placement = interface.placement(None, |input| its_defaults.get(input).cloned())?;
-    let (Some(output), Some(Some(slot_type))) = (
+    let (Some(output), Some(slot_type)) = (
         interface.outputs.first(),
         placement.output_types.into_iter().next(),
     ) else {
@@ -201,7 +201,7 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
         |_| None,
     ) {
         PlugInto::Allowed(offer) => offer.converts_nothing(),
-        PlugInto::RowsRead | PlugInto::Refused { .. } => false,
+        PlugInto::Refused { .. } => false,
     };
     match read {
         ReadAs::Function(function) => plugs_as_it_is(function.plug_end()),

@@ -312,8 +312,7 @@ fn output_plugging(
     for output in interface.main_outputs() {
         let position = (interface.outputs.iter())
             .position(|declared| declared.contract.id == output.contract.id);
-        let Some(Some(slot_type)) = position.map(|position| &placement.output_types[position])
-        else {
+        let Some(slot_type) = position.map(|position| &placement.output_types[position]) else {
             continue;
         };
         match (document.plug_entry_output_into(slot_type, &output.contract, to))

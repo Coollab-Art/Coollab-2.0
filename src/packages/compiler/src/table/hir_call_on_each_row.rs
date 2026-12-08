@@ -5,13 +5,14 @@ use crate::ir::UpdateRate;
 use crate::ir::{HirCall, HirForEachRow, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
-use slots::{Arriving, BoundTypes, SlotId, Table};
+use slots::{BoundTypes, SlotId, Table};
+use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
 
 /// Calls a function - a scene fed to a function input - on each row of a
 /// Table, built against the Table it is placed on: each input of the
-/// function reads the member of the row standing for it, as the implicit map
-/// finds one (`SlotType::row_source_for`), and each of its outputs is
+/// function reads the member of the row standing for it
+/// (`SlotType::row_source_for`), and each of its outputs is
 /// gathered into a column, its outputs in the function's order. What a
 /// Filter tells the rows it keeps with. Over a `HirForEachRow`, it takes the
 /// Table on one pin, feeding every argument, and gives each column as an
@@ -41,18 +42,22 @@ impl HirCallOnEachRow {
             function.callee().clone(),
             UpdateRate::EveryFrame,
         )?;
+        let rows = table.slot_type();
         function
             .interface
-            .verify_reads_rows(Some(&table.slot_type()))
+            .verify_reads_rows(Some(&rows))
             .fix("call a scene taking single values")?;
-        let placement = function.interface.placement(None, |_| {
-            Some(Arriving::encoding_unknown(table.slot_type()))
-        })?;
+        let mut rows_read = BTreeMap::new();
+        for input in function.interface.positional_inputs() {
+            if let Some(read) = rows.row_read_for(&input.contract)? {
+                rows_read.insert(input.contract.id.clone(), read);
+            }
+        }
         Ok(Self {
             label: None,
-            table: InputPin::new_typed(TABLE, DataType::Slot(table.slot_type())),
-            for_each_row: HirForEachRow::new(call, &placement.rows_read)?,
-            row_arguments: placement.rows_read.into_keys().collect(),
+            table: InputPin::new_typed(TABLE, DataType::Slot(rows)),
+            for_each_row: HirForEachRow::new(call, &rows_read)?,
+            row_arguments: rows_read.into_keys().collect(),
         })
     }
 

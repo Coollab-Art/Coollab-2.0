@@ -23,7 +23,7 @@ use runtime::{NodeId, UiNodePath, ValueKey};
 use slots::prelude::Value;
 use slots::{Dimension, Interface, SlotId, SlotPath, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
+use utils::{Error, OptionExt, Result, internal_error, user_error};
 
 /// What lowering a particle scene built: the graph, each output by id, and
 /// the warnings of its UiNodes' scenes and wires.
@@ -339,12 +339,6 @@ fn pack_parameters(
     let node = host.ui_node(pack.ui_node)?;
     let wired = host.wires_into(graph, pack.ui_node, Some(pins))?;
     let placement = placement_of(pins, &wired, None)?;
-    if let Some(input) = placement.rows_read.keys().next() {
-        return Err(unsupported_error!(
-            "a pack reading the rows of what is wired into '{input}' one at a time"
-        )
-        .fix("wire one value into it"));
-    }
     // The pins of its scene's run-time inputs, connected as a scene placed in a graph has its
     // inputs connected, then read by its Input UiNodes.
     let mut arguments: Vec<InputPin<TypedAtConstruction>> = (pins.inputs.iter())

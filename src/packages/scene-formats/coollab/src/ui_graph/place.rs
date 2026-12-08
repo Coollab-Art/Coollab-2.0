@@ -15,7 +15,7 @@ use crate::{
 };
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirScaledImageSize;
-use compiler::ir::{HirConstant, HirForEachRow, HirStored, ValueFunctionType};
+use compiler::ir::{HirConstant, HirStored, ValueFunctionType};
 use compiler::particles::{carried_shape, shape_member_contract};
 use compiler::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
@@ -511,14 +511,8 @@ impl<'a> SceneLowering<'a> {
             call.input_pin(implicit.id.as_str())?
                 .connect(implicit.producer)?;
         }
-        let outputs = if placement.is_per_row() {
-            let mut call = HirForEachRow::new(call, &placement.rows_read)?;
-            warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
-            call.add_split(graph)?
-        } else {
-            warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
-            graph.add_node(call)
-        };
+        warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
+        let outputs = graph.add_node(call);
         let outputs = match render_size {
             Some(size) if !scale.is_one() => outputs_stored_at(graph, &outputs, size)?,
             Some(_) | None => outputs,

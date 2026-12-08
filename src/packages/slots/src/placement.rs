@@ -4,37 +4,21 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    AppliedInput, Arriving, BoundTypes, Carrier, CodeEncoding, Dimension, Interface, Offer,
-    OutputSlotContract, Plug, PlugEnd, PlugTo, QuickFix, RowSource, SlotId, SlotPath, SlotType,
+    AppliedInput, Arriving, BoundTypes, Carrier, CodeEncoding, Dimension, Form, Interface, Offer,
+    OutputSlotContract, Plug, PlugEnd, PlugTo, QuickFix, SlotId, SlotPath, SlotType,
     applied_code_encoding, placed_output, plug, refusal_error,
 };
-use std::collections::BTreeMap;
-use utils::{Error, Result, ResultExt, internal_error, user_error};
+use utils::{Error, Result, internal_error, user_error};
 
-/// A scene's interface at one placement: its generic inputs bound, the
-/// inputs reading one row at a time of what is wired into them, and the type
-/// each output gives there.
+/// A scene's interface at one placement: its generic inputs bound, and the type each output gives
+/// there.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Placement {
     /// Its generic inputs bound, and the inputs whose code applies a function wired into it by
     /// type (lifted, or by the domain rule) bound to that function's type.
     pub bound_types: BoundTypes,
-    /// The inputs reading one row at a time of the Table, or the column,
-    /// wired into them: the scene is applied to every row (an implicit map).
-    pub rows_read: BTreeMap<SlotId, RowRead>,
-    /// Each output's type, in order: its bound one, or while applied to
-    /// every row the column of it, one value per row - `None` for an output
-    /// no column holds (`SlotType::gathered_into_column`: an image), which
-    /// the compile refuses.
-    pub output_types: Vec<Option<SlotType>>,
-}
-
-/// An input reading one row at a time of what is wired into it.
-#[derive(Clone, PartialEq, Debug)]
-pub struct RowRead {
-    /// What is wired into it: a Table, or a column.
-    pub wired: SlotType,
-    pub source: RowSource,
+    /// Each output's type, in order.
+    pub output_types: Vec<SlotType>,
 }
 
 /// What wiring an output into an input of an interface takes
@@ -44,9 +28,6 @@ pub enum PlugInto {
     /// Through what the offer offers, each part at its default unless the
     /// wire chooses another; nothing when the two types are the same.
     Allowed(Offer),
-    /// The scene is applied to every row of what the wire carries (an
-    /// implicit map).
-    RowsRead,
     /// It does not plug: why, and the scenes that could bridge it.
     Refused { error: Error, fixes: Vec<QuickFix> },
 }
@@ -57,13 +38,6 @@ impl PlugInto {
             error,
             fixes: Vec::new(),
         }
-    }
-}
-
-impl Placement {
-    /// Whether the scene is applied to every row.
-    pub fn is_per_row(&self) -> bool {
-        !self.rows_read.is_empty()
     }
 }
 
@@ -103,9 +77,6 @@ impl Interface {
             Ok(placement) => placement,
             Err(error) => return PlugInto::refused(error),
         };
-        if wired_whole && placement.rows_read.contains_key(&input.slot) {
-            return PlugInto::RowsRead;
-        }
         let Some(slot) = self.input(input.slot.as_str()) else {
             return PlugInto::refused(internal_error!(
                 "wiring into '{}', which its scene does not declare",
@@ -140,15 +111,14 @@ impl Interface {
     /// the scene placing it where it has one, and the encoding of each function it applies by the
     /// domain rule solved (`BoundTypes::applied_encoding`). Errs as the user's on a wire into an
     /// input no wire feeds ([`crate::InputSlotContract::takes_a_wire`]), a generic input it cannot
-    /// bind (`Self::bind`), or an input reading rows of a Table with no column for it
-    /// (`SlotType::row_source_for`).
+    /// bind (`Self::bind`), or a Table or a column wired into an input taking one value
+    /// ([`rows_into_one_value`]).
     pub fn placement(
         &self,
         placed_in: Option<Dimension>,
         arriving: impl Fn(&SlotId) -> Option<Arriving>,
     ) -> Result<Placement> {
         let mut bound_types = self.bind(placed_in, &arriving)?;
-        let mut rows_read = BTreeMap::new();
         // The inputs whose code applies a function wired into it by type, with what is wired.
         let mut applied = Vec::new();
         for input in self.positional_inputs() {
@@ -169,39 +139,26 @@ impl Interface {
                 bound_types.insert(contract.id.clone(), wired);
                 continue;
             }
-            let member = contract.as_member(contract.bound_type(&bound_types)?);
-            let source = wired
-                .row_source_for(&member)
-                .with_context(|| format!("the wire into '{}'", contract.id))?;
-            if let Some(source) = source {
-                rows_read.insert(contract.id.clone(), RowRead { wired, source });
+            let takes_one_value = (contract.bound_type(&bound_types)?.as_leaf())
+                .is_some_and(|leaf| *leaf.form() == Form::Value);
+            if takes_one_value && wired.is_rows() {
+                return Err(rows_into_one_value(&input.label(bound_types.dimension())));
             }
         }
         bound_types.applied_encodings = self.applied_encodings(&bound_types, &arriving)?;
         let output_types = self
             .outputs
             .iter()
-            .map(|output| {
-                let bound = output_type_where_applied(&output.contract, &bound_types, &applied)?;
-                Ok(if rows_read.is_empty() {
-                    Some(bound)
-                } else {
-                    bound
-                        .gathered_into_column(&output.contract.id)
-                        .ok()
-                        .map(SlotType::Leaf)
-                })
-            })
+            .map(|output| output_type_where_applied(&output.contract, &bound_types, &applied))
             .collect::<Result<_>>()?;
         Ok(Placement {
             bound_types,
-            rows_read,
             output_types,
         })
     }
 
     /// The type of its output `output` at a placement binding `bound_types`
-    /// ([`Placement::output_types`], before any row is read).
+    /// ([`Placement::output_types`]).
     pub fn placed_output_type(
         &self,
         output: &OutputSlotContract,
@@ -231,15 +188,14 @@ impl Interface {
     }
 
     /// Its placement while nothing binds it: each slot of the type it
-    /// declares, no input reading rows.
+    /// declares.
     pub fn unbound_placement(&self) -> Placement {
         Placement {
             bound_types: BoundTypes::default(),
-            rows_read: BTreeMap::new(),
             output_types: self
                 .outputs
                 .iter()
-                .map(|output| Some(output.contract.slot_type()))
+                .map(|output| output.contract.slot_type())
                 .collect(),
         }
     }
@@ -248,6 +204,17 @@ impl Interface {
 /// The user error of a wire into the input `label`, which no wire feeds.
 pub fn refused_wire_into_value_only(label: &str) -> Error {
     user_error!("'{label}' takes no wire").fix("set its value in the Inspector")
+}
+
+/// The user error of a Table, or a column, wired into the input `label`, which takes one value.
+// TODO(Tables) the implicit map: the UiNode applied to every row, each output a column, one value
+// per row (`HirForEachRow`, `Placement::rows_read`, `PlugInto::RowsRead`, the editor's double
+// wire), deleted while it matched columns by name; restore it from 47ccd16c4, its columns found
+// by role then by ranked type as a Filter's predicate's are.
+fn rows_into_one_value(label: &str) -> Error {
+    user_error!("a Table is wired into '{label}', which takes one value").fix(
+        "wire a single value; mapping a Table over a node's rows comes back with more Table work",
+    )
 }
 
 /// The type of `output` at a placement binding `bound_types` where `applied` apply a function
@@ -303,13 +270,13 @@ mod tests {
         adding().plug_into(&x, "x", PlugEnd::of_output(from, None), None, |_| None)
     }
 
-    /// A number plugs into `x`, a Table of numbers is read a row at a time,
-    /// a text is refused.
+    /// A number plugs into `x`; a Table of numbers and a text are refused.
     #[test]
-    fn a_wire_plugs_reads_rows_or_is_refused() {
+    fn a_wire_plugs_or_is_refused() {
         let number = SlotType::Leaf(LeafType::single(ValueType::Number));
         assert!(matches!(plugging_into_x(&number), PlugInto::Allowed(_)));
-        assert!(matches!(plugging_into_x(&table_of_x()), PlugInto::RowsRead));
+        let table = plugging_into_x(&table_of_x());
+        assert!(matches!(table, PlugInto::Refused { .. }));
         let text = SlotType::Leaf(LeafType::single(ValueType::Text));
         assert!(matches!(plugging_into_x(&text), PlugInto::Refused { .. }));
     }
@@ -344,60 +311,18 @@ mod tests {
         Table::new(vec![x], vec![]).unwrap().slot_type()
     }
 
-    /// A Table wired into `x` reads its rows; `y`, wired a single value,
-    /// gives it to every row; the output is a column.
+    /// A Table, or one of its columns, wired into `x`, which takes one value, is refused as the
+    /// user's: no UiNode is applied to every row.
     #[test]
-    fn a_table_into_an_input_taking_one_value_applies_it_per_row() {
-        let interface = adding();
-        let placement = interface
-            .placement(None, |input| match input.as_str() {
-                "x" => Some(Arriving::encoding_unknown(table_of_x())),
-                _ => Some(Arriving::encoding_unknown(SlotType::single(
-                    ValueType::Number,
-                ))),
-            })
-            .unwrap();
-        assert!(placement.is_per_row());
-        assert_eq!(placement.rows_read.keys().collect::<Vec<_>>(), [&id("x")]);
-        assert_eq!(
-            placement.output_types,
-            [Some(SlotType::Leaf(LeafType::list(ValueType::Number)))]
-        );
-    }
-
-    #[test]
-    fn single_values_keep_each_output_single() {
-        let placement = adding()
-            .placement(None, |_| {
-                Some(Arriving::encoding_unknown(SlotType::single(
-                    ValueType::Number,
-                )))
-            })
-            .unwrap();
-        assert!(!placement.is_per_row());
-        assert_eq!(
-            placement.output_types,
-            [Some(SlotType::single(ValueType::Number))]
-        );
-    }
-
-    /// Applied to every row, an image output would be a column of images:
-    /// it gives none, the input still reading rows.
-    #[test]
-    fn an_image_output_applied_per_row_gives_no_column() {
-        let mut interface = adding();
-        interface.outputs = vec![OutputSlot::new(OutputSlotContract::new(
-            id("image"),
-            LeafType::RADIANCE_IMAGE,
-            ProducedEncoding::AtRuntime,
-        ))];
-        let placement = interface
-            .placement(None, |input| {
-                (input.as_str() == "x").then(|| Arriving::encoding_unknown(table_of_x()))
-            })
-            .unwrap();
-        assert!(placement.is_per_row());
-        assert_eq!(placement.output_types, [None]);
+    fn a_table_into_an_input_taking_one_value_is_refused() {
+        let x_column = SlotType::column_of(ValueType::Number);
+        for wired in [table_of_x(), x_column] {
+            let placement = adding().placement(None, |input| match input.as_str() {
+                "x" => Some(Arriving::encoding_unknown(wired.clone())),
+                _ => None,
+            });
+            assert_eq!(placement.unwrap_err().kind(), utils::ErrorKind::User);
+        }
     }
 
     /// The placement refuses a wire into an input only a value set on it

@@ -55,7 +55,7 @@ impl Command for SetWireConversion {
             Some(WirePlug::Allowed(_)) => Availability::unavailable(
                 "the wire does not offer that conversion: only the parts its two types need, its kind read between those two kinds, and a wrap or a remap only into a range with both ends",
             ),
-            Some(WirePlug::RowsRead | WirePlug::Refused { .. } | WirePlug::Unknown) | None => {
+            Some(WirePlug::Refused { .. } | WirePlug::Unknown) | None => {
                 Availability::unavailable("that wire converts nothing there is a choice about")
             }
         }

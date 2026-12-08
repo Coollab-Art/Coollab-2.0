@@ -1,5 +1,5 @@
-//! A scene applied to every row of a Table (an implicit map,
-//! `HirForEachRow`): each row of an embedded CSV is a disc, at its
+//! A scene called on each row of a Table (`HirForEachRow`, as a Filter calls its
+//! predicate): each row of an embedded CSV is a disc, at its
 //! `position x` / `position y` (fractions of the image), read as one
 //! position column, gray the brighter the later its row. The scene, called
 //! once per row, takes the disc's `center` - found by the role the
@@ -20,10 +20,11 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
-    AcceptedEncodings, Arriving, BoundTypes, Bundle, ElementRole, Encoding, InputSlot,
-    InputSlotContract, Interface, LeafType, Member, OutputSlot, OutputSlotContract,
-    ProducedEncoding, Role, SlotId, SlotType, Table, ValueType,
+    AcceptedEncodings, BoundTypes, Bundle, ElementRole, Encoding, InputSlot, InputSlotContract,
+    Interface, LeafType, Member, OutputSlot, OutputSlotContract, ProducedEncoding, Role, SlotId,
+    SlotType, Table, ValueType,
 };
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -38,13 +39,13 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             Callee::compiling("disc", disc()?),
             UpdateRate::EveryFrame,
         )?;
-        let placement = interface.placement(None, |input| match input.as_str() {
-            "scale" => Some(Arriving::encoding_unknown(SlotType::single(
-                ValueType::Number,
-            ))),
-            _ => Some(Arriving::encoding_unknown(table.clone())),
-        })?;
-        let mut discs = HirForEachRow::new(disc, &placement.rows_read)?;
+        let mut rows_read = BTreeMap::new();
+        for input in ["center", "weight"] {
+            let contract = &interface.input(input).expect("the disc's input").contract;
+            let read = (table.row_read_for(contract)?).expect("a column for the input");
+            rows_read.insert(contract.id.clone(), read);
+        }
+        let mut discs = HirForEachRow::new(disc, &rows_read)?;
         discs.input_pin("center")?.connect(rows.clone())?;
         discs.input_pin("weight")?.connect(rows)?;
         let scale = graph.add_node(HirConstant::new(NumberValue(12.0)));
@@ -68,7 +69,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 }
 
 /// Binds the `center` and `radius` columns of `discs`, the Table a scene
-/// applied per row gives, to `pass`'s `centers` and `radii`.
+/// called on each row gives, to `pass`'s `centers` and `radii`.
 fn bind_disc_columns(
     graph: &mut HirGraph,
     pass: &mut HirAllInOneComputePass,
@@ -76,7 +77,7 @@ fn bind_disc_columns(
 ) -> Result<()> {
     let Some(table) = discs.pin_type().as_data_slot().and_then(SlotType::as_table) else {
         return Err(utils::internal_error!(
-            "a scene applied per row gives a Table"
+            "a scene called on each row gives a Table"
         ));
     };
     for (binding, column) in [("centers", "center"), ("radii", "radius")] {

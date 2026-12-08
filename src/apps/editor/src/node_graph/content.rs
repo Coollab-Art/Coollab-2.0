@@ -22,7 +22,7 @@ use crate::widgets::{icon_toggle, read_only_icon_toggle};
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
     ConnectionPolicy, InPin, InputId, InputSpec, NodeContent, NodeShape, OutPin, OutputId,
-    OutputSpec, PinLook, Tip, Wire, WireLine,
+    OutputSpec, PinLook, Tip, Wire,
 };
 use slots::prelude::{BoolValue, Value};
 
@@ -216,20 +216,6 @@ impl NodeContent for GraphContent<'_> {
                 Stroke::new(3.0, ui.visuals().warn_fg_color),
                 StrokeKind::Outside,
             );
-        }
-    }
-
-    /// A wire applying the UiNode it feeds to every row of what it carries
-    /// is drawn double.
-    fn wire_line(&mut self, wire: &Wire<NodeId>) -> WireLine {
-        let reads_rows = self
-            .document
-            .node(wire.to.node)
-            .is_some_and(|node| node.payload.reads_rows(wire.to.input));
-        if reads_rows {
-            WireLine::Double
-        } else {
-            WireLine::Single
         }
     }
 

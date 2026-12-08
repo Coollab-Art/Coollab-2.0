@@ -420,7 +420,7 @@ fn wired_into_output(
                     .filter_map(|(output, slot_type)| {
                         let contract = &output.contract;
                         let wired = Predicted {
-                            slot_type: slot_type?,
+                            slot_type,
                             encoding: (interface.arriving_encoding(contract, bound_types)).ok()?,
                             carrier: contract.carrier().unwrap_or_default(),
                         };
