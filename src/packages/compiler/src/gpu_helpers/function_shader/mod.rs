@@ -87,12 +87,16 @@ pub(crate) fn reference_footprint() -> f64 {
 /// `footprint()`, its widest side - to antialias an edge, pick a level of detail, size a filter -
 /// or `footprint_per_axis()`, its extent along each axis. It starts as one pixel of the reference
 /// frame ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`]), which an entry point replaces before it calls a
-/// ValueFunction ([`set_footprint_wgsl`]). See `321-Function Inputs in Particle Kernels.md`.
+/// ValueFunction ([`set_footprint_wgsl`]). Beside them `antialiased_step(edge, x)`: `step(edge,
+/// x)` softened over one footprint, which drawing a shape calls too. Set by the entry point
+/// rather than measured by a derivative, the footprint composes anywhere - in non-uniform control
+/// flow, in a compute kernel. See `321-Function Inputs in Particle Kernels.md`.
 pub(crate) fn footprint_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {
         let pixel = reference_footprint();
+        // The floor guards against a degenerate footprint.
         format!(
-            "var<private> {FOOTPRINT_VARIABLE}: vec2f = vec2f({pixel:?});\nfn footprint() -> f32 {{ return max({FOOTPRINT_VARIABLE}.x, {FOOTPRINT_VARIABLE}.y); }}\nfn footprint_per_axis() -> vec2f {{ return {FOOTPRINT_VARIABLE}; }}\n"
+            "var<private> {FOOTPRINT_VARIABLE}: vec2f = vec2f({pixel:?});\nfn footprint() -> f32 {{ return max({FOOTPRINT_VARIABLE}.x, {FOOTPRINT_VARIABLE}.y); }}\nfn footprint_per_axis() -> vec2f {{ return {FOOTPRINT_VARIABLE}; }}\nfn antialiased_step(edge: f32, x: f32) -> f32 {{ return clamp((x - edge) / max(footprint(), 1e-6) + 0.5, 0.0, 1.0); }}\n"
         )
     });
     &WGSL

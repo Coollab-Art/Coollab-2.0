@@ -272,13 +272,11 @@ fn read_as_value_type(
     let arguments = read.wgsl_argument_list()?;
     let (helpers, expression) = match value_read {
         ValueRead::AsComputed(encoding) => return Ok((called, encoding)),
-        // The footprint, the width of its edge: a true distance moves by as much over it. Set by
-        // the entry point, so the fill composes anywhere - in non-uniform control flow, in a
-        // compute kernel - which a derivative here could not. The floor guards against a
-        // degenerate one.
+        // Inside where the distance is negative, its edge softened over the footprint: a true
+        // distance moves by as much over it (`antialiased_step`, composing anywhere).
         ValueRead::Drawn => (
-            "fn coverage(distance: f32) -> f32 { return clamp(0.5 - distance / max(footprint(), 1e-6), 0.0, 1.0); }",
-            format!("vec4f(coverage(computed({arguments})))"),
+            "",
+            format!("vec4f(antialiased_step(0.0, -computed({arguments})))"),
         ),
         ValueRead::WhiteAtAlpha => ("", white_at_alpha_wgsl(&format!("computed({arguments})"))),
     };

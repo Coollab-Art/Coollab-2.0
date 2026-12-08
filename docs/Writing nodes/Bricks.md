@@ -248,6 +248,8 @@ In a node graph, the same Brick is placed as a scene: an output computing one va
 
 `footprint()` is the size of the area one evaluation stands for, in the unit of every 2D length (1 = half the image's height) - always greater than 0. A function reads it to antialias an edge, pick a level of detail, or size a step: drawing a shape fades its edge over one footprint, and Attractor to an SDF measures the slope of its shape over one. In an image it is one pixel (`fwidth` of the position); in a particle system, `2 / 1024`: one pixel of an image 1024 pixels high, whatever the resolution the scene is rendered at, so a simulation behaves the same in the preview and in a 4K export.
 
+`antialiased_step(edge, x)` is `step(edge, x)` softened over one footprint: 0 below `edge`, 1 above it, a ramp one footprint wide between. It is what drawing a shape calls (`antialiased_step(0.0, -distance)`), and a Brick calls it without importing anything. Unlike `smoothstep` over `fwidth`, it takes no derivative, so it works everywhere, a particle rule included.
+
 ## Lengths and positions: the scene frame
 
 Every 2D length and position is in the scene frame: `y` goes from -1 at the bottom of the image to 1 at its top, and `x` as far as the image's aspect takes it, `(0, 0)` the middle. A length of 1 is therefore half the image's height, and a disk is round whatever the aspect. The position an image or a shape is computed at is in this frame too. In 3D, every length and position is in meters, right-handed, `Z` up: the 2D frame is the ground plane `z = 0` seen from above.

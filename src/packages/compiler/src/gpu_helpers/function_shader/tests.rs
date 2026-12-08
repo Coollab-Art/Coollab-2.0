@@ -182,6 +182,38 @@ fn a_function_composes_into_a_compute_kernel_of_its_caller() {
     assert!(composed.is_ok(), "{:?}", composed.err());
 }
 
+/// `antialiased_step`, which code calls without importing it, takes no derivative: a function
+/// calling it composes into a compute kernel.
+#[test]
+fn antialiased_step_composes_into_a_compute_kernel() {
+    let mut graph = IrGraph::new();
+    let ring = function_of_a_position(
+        &mut graph,
+        "fn main(position: vec2f) -> f32 { return antialiased_step(0.5, length(position)); }",
+        NUMBER,
+    );
+    let shader = read_as(&mut graph, ring, &image_function_type(NUMBER));
+    let prelude = format!(
+        "struct Parameters {{ x: f32 }}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n@group(0) @binding(1) var<storage, read_write> out: array<f32>;\n{}{}",
+        footprint_wgsl(),
+        conversions_wgsl()
+    );
+    let mut composer = WgslComposer::new(&prelude).unwrap();
+    let names = LeafNames {
+        uniform_variable: "parameters",
+        prefix: "ring_".to_owned(),
+    };
+    let root = shader.add_to(&mut composer, &names).unwrap();
+    let composed = composer.finish(|written| {
+        Ok(format!(
+            "@compute @workgroup_size(1) fn main() {{ {} = vec2f(0.01); out[0] = {}(vec2f(parameters.x)); }}",
+            written.prelude_item(FOOTPRINT_VARIABLE)?,
+            written.function(root)?
+        ))
+    });
+    assert!(composed.is_ok(), "{:?}", composed.err());
+}
+
 /// Every image a ValueFunction pin connects to (`PinType::connection_into`) is read by the
 /// function its consumer composes, with either filter, at its base level or the one its footprint
 /// gives: none is refused only once it expands.
