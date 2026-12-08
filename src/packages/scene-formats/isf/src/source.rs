@@ -289,7 +289,9 @@ void main() { gl_FragColor = vec4(1.0); }"#
             image.image.connect(placed)?;
             let image = graph.add_node(image);
             graph.set_output(image);
-            let executable = compiler::compile_unit(Box::new(graph), &task).await?.executable;
+            let executable = compiler::compile_unit(Box::new(graph), &task)
+                .await?
+                .executable;
             Ok((Arc::unwrap_or_clone(executable), warnings))
         });
         tasks.shutdown();

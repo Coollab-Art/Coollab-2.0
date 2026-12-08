@@ -4,7 +4,6 @@
 //! as data. See `functions crossing calls` in `compiler/src/lib.rs`.
 
 use super::HirCall;
-use crate::{BakeSetting, Callee};
 use crate::compile::expand;
 use crate::encodings::{ProducedEncodings, produced_encoding_at};
 use crate::gpu_helpers::{
@@ -15,6 +14,7 @@ use crate::ir::{HirCapturedFunction, IrGraph, IrNode, output_spec};
 use crate::pin::{
     InputPin, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins, PinType, TypedAtConstruction,
 };
+use crate::{BakeSetting, Callee};
 use runtime::{NodeId, UiNodePath};
 use slots::{LeafProduction, ProducedEncoding};
 use utils::{OptionExt, Result, internal_error, session_hash};

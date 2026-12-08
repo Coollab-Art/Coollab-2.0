@@ -38,7 +38,9 @@ static TASKS: LazyLock<Tasks> = LazyLock::new(|| {
 pub(crate) fn codegen_blocking(graph: &IrGraph) -> Result<Executable> {
     let graph = graph.clone();
     TASKS.run_and_wait("codegen", |task| async move {
-        Ok(Arc::unwrap_or_clone(compile_expanded(graph, &task).await?.executable))
+        Ok(Arc::unwrap_or_clone(
+            compile_expanded(graph, &task).await?.executable,
+        ))
     })
 }
 
@@ -53,14 +55,18 @@ pub(crate) fn codegen_with_warnings(graph: &IrGraph) -> Result<Vec<Error>> {
 /// [`compile_unit`], its warnings dropped.
 pub(crate) fn compile_blocking(node: Box<dyn ErasedHirNode>) -> Result<Executable> {
     TASKS.run_and_wait("compile", |task| async move {
-        Ok(Arc::unwrap_or_clone(compile_unit(node, &task).await?.executable))
+        Ok(Arc::unwrap_or_clone(
+            compile_unit(node, &task).await?.executable,
+        ))
     })
 }
 
 /// [`compile_root`], its warnings dropped.
 pub(crate) fn compile_root_blocking(node: Box<dyn ErasedHirNode>) -> Result<Executable> {
     TASKS.run_and_wait("compile", |task| async move {
-        Ok(Arc::unwrap_or_clone(compile_root(node, &task).await?.executable))
+        Ok(Arc::unwrap_or_clone(
+            compile_root(node, &task).await?.executable,
+        ))
     })
 }
 

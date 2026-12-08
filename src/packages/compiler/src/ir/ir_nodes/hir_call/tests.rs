@@ -1,9 +1,9 @@
 use super::*;
+use crate::BakeSetting;
 use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirStored, HirValueFunction};
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::test_utils::{compile_root_blocking, image_function, image_function_type};
-use crate::BakeSetting;
 use runtime::operations::Executable;
 use runtime::operations::prelude::Operation;
 use slots::prelude::NumberValue;
@@ -286,6 +286,9 @@ fn a_call_s_bake_switch_reaches_the_function_it_returns() {
             .count()
     };
     let composed = render_passes(BakeSetting::Never, READ_NINE_TIMES);
-    assert_eq!(render_passes(BakeSetting::Auto, READ_NINE_TIMES), composed + 1);
+    assert_eq!(
+        render_passes(BakeSetting::Auto, READ_NINE_TIMES),
+        composed + 1
+    );
     assert_eq!(render_passes(BakeSetting::Always, READ_ONCE), composed + 1);
 }

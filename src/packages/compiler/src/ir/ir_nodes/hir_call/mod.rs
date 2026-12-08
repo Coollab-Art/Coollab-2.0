@@ -1,4 +1,3 @@
-use crate::{BakeSetting, Callee};
 use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::ir::{ValueFunctionType, placed_function_type};
@@ -6,6 +5,7 @@ use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, PinType, StaticPinKind,
     TypedAtConstruction,
 };
+use crate::{BakeSetting, Callee};
 use runtime::UiNodePath;
 use runtime::operations::prelude::{
     DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, StaticValueType,

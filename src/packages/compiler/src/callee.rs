@@ -8,10 +8,10 @@
 //! (`Executable::keep_alive`) - which is how a holder keeping its callees by weak reference
 //! ([`WeakCallees`]) compiles each once for as long as it is in use.
 
+use crate::BakeDecisions;
 use crate::compile::{
     BodySignature, compile_body, compile_expanded, compile_unit, verify_signature,
 };
-use crate::BakeDecisions;
 use crate::hir_graph::ErasedHirNode;
 use crate::ir::{IrGraph, ReturnedFunction};
 use derivative::Derivative;

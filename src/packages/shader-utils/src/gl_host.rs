@@ -2,9 +2,7 @@
 //! convention.
 
 use crate::ast;
-use crate::{
-    InitializerScope, TextureConvention, rewrite_unshadowed_variables,
-};
+use crate::{InitializerScope, TextureConvention, rewrite_unshadowed_variables};
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
     ColorRange, ColorSpaceId, Encoding, Format, InputSlotContract, LeafType, Part, RadianceToColor,

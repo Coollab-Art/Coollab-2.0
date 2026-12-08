@@ -10,8 +10,8 @@ use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::ImageStorageValue;
 use slots::{
     AcceptedAsItIs, AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, ColorSpace,
-    Encoding, Form, GridShape, Held, InputAdaptation, LeafType, RadianceToColor, SlotType, StorageFormats,
-    Stored, ValueType,
+    Encoding, Form, GridShape, Held, InputAdaptation, LeafType, RadianceToColor, SlotType,
+    StorageFormats, Stored, ValueType,
 };
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
 

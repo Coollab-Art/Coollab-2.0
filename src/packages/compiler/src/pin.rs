@@ -313,7 +313,9 @@ pub fn baked_image_type(function: &ValueFunctionType, reader: &DataType) -> Resu
         Form::Value => Form::IMAGE,
         form @ (Form::Function { .. } | Form::List) => form,
     };
-    Ok(DataType::Slot(SlotType::Leaf(baked.encoding.leaf_type(form))))
+    Ok(DataType::Slot(SlotType::Leaf(
+        baked.encoding.leaf_type(form),
+    )))
 }
 
 impl From<DataType> for PinType {

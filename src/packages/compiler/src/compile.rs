@@ -2,7 +2,6 @@
 //! body goes through. A scene format hands out a graph and never compiles it
 //! (`258-Scenes Hand Out a Graph.md`).
 
-use crate::{Callee, Compiled};
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
@@ -17,6 +16,8 @@ use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
     baked_image_type,
 };
+use crate::{Callee, Compiled};
+use runtime::NodeId;
 use runtime::operations::prelude::{
     DataType, DtyImageStorage, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
@@ -25,7 +26,6 @@ use slots::{
     ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, InheritedRole, LeafType, Part,
     RadianceToColor, SlotType, ValueType,
 };
-use runtime::NodeId;
 use std::sync::Arc;
 use tasks::TaskContext;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
@@ -39,10 +39,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 /// size (`253-Root Fitted to the Render Size.md`). Errors on a Bundle output holding an image,
 /// which is not fitted yet, and on a ValueFunction output no image shows
 /// ([`NotShownAsAnImage`]).
-pub async fn compile_root(
-    root: Box<dyn ErasedHirNode>,
-    task: &TaskContext,
-) -> Result<Compiled> {
+pub async fn compile_root(root: Box<dyn ErasedHirNode>, task: &TaskContext) -> Result<Compiled> {
     compile_unit(fitted_to_render_size(root)?, task).await
 }
 
@@ -55,10 +52,7 @@ pub async fn compile_root(
 ///
 /// [`Callee`]: crate::Callee
 #[tracing::instrument(skip_all)]
-pub async fn compile_unit(
-    node: Box<dyn ErasedHirNode>,
-    task: &TaskContext,
-) -> Result<Compiled> {
+pub async fn compile_unit(node: Box<dyn ErasedHirNode>, task: &TaskContext) -> Result<Compiled> {
     build_callees(node.callees(), task).await?;
     compile_expanded(expand(node)?, task).await
 }
@@ -151,10 +145,7 @@ pub(crate) async fn compile_body(
 
 /// [`compile_unit`] past the expansion: every pass between it and codegen
 /// runs here, so no graph reaches codegen without them.
-pub(crate) async fn compile_expanded(
-    mut graph: IrGraph,
-    task: &TaskContext,
-) -> Result<Compiled> {
+pub(crate) async fn compile_expanded(mut graph: IrGraph, task: &TaskContext) -> Result<Compiled> {
     let mut warnings = insert_bakes(&mut graph)?;
     verify_value_functions_stay_in_their_unit(&graph)?;
     warnings.extend(insert_conversions(&mut graph)?);

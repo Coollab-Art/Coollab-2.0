@@ -33,13 +33,13 @@ pub use ir_nodes::*;
 pub(crate) use mip_chains::place_mip_chains;
 pub use ubo_layout::*;
 
-use crate::{BakeDecision, BakeDecisions, Callee, RecordedBake};
 use crate::hir_graph::{AddressedOutputs, HirNode, TypedHirNode};
 use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
     PinType,
 };
 use crate::role_input;
+use crate::{BakeDecision, BakeDecisions, Callee, RecordedBake};
 use runtime::operations::prelude::*;
 use runtime::{NodeId, UiNodePath};
 use slots::{AcceptedEncodings, InheritedRole, Role};
@@ -636,7 +636,10 @@ impl IrGraph {
         let ui_node = (self.placed_for.get(&function.node).copied()).or(returned_by);
         let label = node.map_or_else(
             || "a function".to_owned(),
-            |node| node.label().map_or_else(|| node.display_name(), str::to_owned),
+            |node| {
+                node.label()
+                    .map_or_else(|| node.display_name(), str::to_owned)
+            },
         );
         self.bake_decisions.record(RecordedBake {
             ui_node,

@@ -75,11 +75,11 @@ pub(crate) use particles::{
 
 use crate::ui_node_kind::split_hashes;
 use crate::{AuthoredSceneKind, OutputDeclaration, UiNodeKind};
-use compiler::{BakeSetting, BoundSlots};
 use compiler::hir_graph::HirGraph;
 use compiler::ir::UpdateRate;
 use compiler::particles::ParticleFilter;
 use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::{BakeSetting, BoundSlots};
 use place::SceneLowering;
 use runtime::NodeId;
 use scene_format::{SceneId, Scenes};
