@@ -181,17 +181,19 @@ fn every_image_a_function_pin_takes_is_read() {
     use runtime::operations::prelude::DataType;
     use slots::{LeafType, SlotType, ValueType};
     use strum::IntoEnumIterator;
-    let of_working_encoding = |value_type: ValueType, form: Form| {
-        ValueFunctionType::in_working_encoding(&LeafType::of(value_type, form)).ok()
+    // Each ValueType in the encoding a value set on a slot is stored in, as code reads it.
+    let image_of = |value_type: ValueType| {
+        let encoding = slots::code_encoding_of_set_value(value_type).ok()?;
+        ValueFunctionType::of_code(&LeafType::of(value_type, Form::IMAGE), encoding).ok()
     };
     let mut failures = Vec::new();
     for produced in ValueType::iter() {
-        let Some(image) = of_working_encoding(produced, Form::IMAGE) else {
+        let Some(image) = image_of(produced) else {
             continue;
         };
         let produced_type: PinType = DataType::Slot(SlotType::Leaf(image.leaf_type())).into();
         for read_value_type in ValueType::iter() {
-            let Some(read) = of_working_encoding(read_value_type, Form::IMAGE) else {
+            let Some(read) = image_of(read_value_type) else {
                 continue;
             };
             if produced_type.connection_into(&read.pin_type()).is_none() {

@@ -144,6 +144,28 @@ fn the_domain_rule_applies_to_role_inputs_only() {
     assert_eq!(application(&center, "center", shape()), Application::Direct);
 }
 
+/// A Rotate called on a function computes that function's values in the encoding it arrives in,
+/// solved at its placement: the one a value set is stored in while that is known only as it runs.
+#[test]
+fn a_function_applied_by_the_domain_rule_keeps_the_encoding_it_arrives_in() {
+    let interface = rotate();
+    let heading = function_of(&[ValueType::Position2D], ValueType::Angle);
+    let wired = |input: &SlotId| (input.as_str() == "point").then(|| SlotType::Leaf(heading.clone()));
+    let mut placement = interface.placement(None, wired).unwrap();
+    let point = id("point");
+    let radians = Encoding::Angle {
+        unit: crate::AngleUnit::Radians,
+    };
+    assert_eq!(placement.bound_types.applied_encoding(&point), Some(radians));
+    let degrees = Encoding::Angle {
+        unit: crate::AngleUnit::Degrees,
+    };
+    let arriving = |input: &SlotId| (input.as_str() == "point").then_some(degrees);
+    (interface.solve_encodings(&mut placement.bound_types, arriving)).unwrap();
+    let applied = interface.applied_inputs(&placement.bound_types);
+    assert_eq!(applied[0].wired_encoding, Some(degrees));
+}
+
 /// A warp, a function of a point giving a point, fits both: it is lifted.
 #[test]
 fn lifting_comes_before_the_domain_rule() {

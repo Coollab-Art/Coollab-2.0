@@ -14,7 +14,7 @@ use crate::{
     VALUE_INPUT, own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirAsImage, HirConstant, HirForEachRow, ValueFunctionType};
+use compiler::ir::{HirAsImage, HirConstant, HirForEachRow};
 use compiler::particles::{carried_shape, shape_member_contract};
 use compiler::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
@@ -346,13 +346,11 @@ impl<'a> SceneLowering<'a> {
             );
         };
         let Some(interface) = interface else {
-            let function = returned.as_ref().internal_context("no function returned")?;
-            let returned_type = ValueFunctionType::in_working_encoding(function)?.pin_type();
+            let returned_type = returned.internal_context("no function returned")?.pin_type();
             let wired_type = wire.producer.pin_type();
+            // Its interface typed what is wired as the compile places it.
             if wired_type != returned_type {
-                // TODO(Compiler) a function computed in another encoding than its ValueType's
-                // working one, converted where it is returned: no Brick computes one yet.
-                return Err(unsupported_error!(
+                return Err(internal_error!(
                     "returning a {wired_type} from the output '{}', which returns a {returned_type}",
                     output.label
                 ));

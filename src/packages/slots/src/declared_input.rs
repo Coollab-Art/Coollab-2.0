@@ -210,35 +210,6 @@ impl DeclaredEncoding {
         listed_with_or(&named)
     }
 
-    /// What a slot declares to read a `value_type` as a shader works on it, which
-    /// [`working_shader_encoding`] reads it in: a colour in linear light,
-    /// its alpha premultiplied; an angle and a 2D rotation in radians; a 3D direction in the
-    /// scene's frame. Nothing for a ValueType of no choice.
-    pub fn working(value_type: ValueType) -> Self {
-        let none = Self::default();
-        match value_type {
-            ValueType::Color => Self {
-                space: Some(ColorSpaceId::LinearSrgb),
-                alpha: Some(AlphaEncoding::Premultiplied),
-                ..none
-            },
-            ValueType::Radiance => Self {
-                alpha: Some(AlphaEncoding::Premultiplied),
-                ..none
-            },
-            ValueType::Angle | ValueType::Rotation2D => Self {
-                unit: Some(DeclaredUnit::Angle(AngleUnit::Radians)),
-                ..none
-            },
-            ValueType::Direction3D => Self {
-                frame: Some(CoordinateFrame::World),
-                ..none
-            },
-            // A ValueType of no choice, which declares nothing (`chosen_shader_encoding`).
-            _ => none,
-        }
-    }
-
     /// The encoding a shader reads a value of `slot_type` in, as declared: a colour with its
     /// `space` (an RGB one overshooting), with its `alpha` when it has one; an angle or a 2D
     /// rotation in its `unit`; `Radiance` in its `unit`, relative to the reference white unless
@@ -411,18 +382,6 @@ impl DeclaredEncoding {
 pub fn code_encoding_nearest(encoding: &Encoding) -> Result<Encoding> {
     let leaf = LeafType::holding(encoding, Form::Value);
     DeclaredEncoding::nearest_to(encoding).shader_encoding(&leaf)
-}
-
-/// The encoding a shader works on a value of `leaf` in, as [`DeclaredEncoding::working`] declares
-/// it: a colour in linear light, its alpha premultiplied, light relative to the scene's, an angle
-/// in radians; its ValueType's own otherwise (`Encoding::of_shader_value`). An unsupported error
-/// for one a shader holds no way.
-pub fn working_shader_encoding(leaf: &LeafType) -> Result<Encoding> {
-    let mut declared = DeclaredEncoding::working(*leaf.value_type());
-    if !leaf.wrappers().with_alpha {
-        declared.alpha = None;
-    }
-    declared.shader_encoding(leaf)
 }
 
 /// `units` written as a file declares them, for a message: "`Radians`, `Degrees` or `Turns`".

@@ -22,7 +22,7 @@ use runtime::operations::prelude::{DataType, SamplerFilter};
 use slots::prelude::EnumOption;
 use slots::{
     Application, AppliedInput, Encoding, Form, InputKind, LeafType, Parameter, Parameters, SlotId,
-    Stored, ValueType, application_of_types, placed_output, working_shader_encoding,
+    Stored, ValueType, application_of_types, placed_output,
 };
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
@@ -210,8 +210,8 @@ pub(crate) struct RoleArgument {
 }
 
 /// What code declared to compute `declared` computes once `applied` apply what is wired into them
-/// ([`ValueFunctionType::applied`]): the function a domain input is called as, in its working
-/// encoding; else `declared` over the parameters merged with the lifted ones'
+/// ([`ValueFunctionType::applied`]): the function a domain input is called as, in the encoding it
+/// is wired in; else `declared` over the parameters merged with the lifted ones'
 /// (`slots::placed_output`). What a call's output and the ValueFunction it places both compute.
 pub fn placed_function_type(
     declared: &ValueFunctionType,
@@ -220,12 +220,23 @@ pub fn placed_function_type(
     let placed = placed_output(&declared.leaf_type(), applied)?;
     let encoding =
         match (applied.iter()).find(|input| input.application == Application::ByDomainRule) {
-            Some(domain) => ValueFunctionType::in_working_encoding(&domain.wired)?.encoding,
+            Some(domain) => domain_encoding(domain)?,
             None => declared.encoding,
         };
     Ok(ValueFunctionType {
         encoding,
         form: placed.form().clone(),
+    })
+}
+
+/// The encoding of the function wired into `domain`, which applies it by the domain rule: an
+/// internal error where no placement solved it (`slots::BoundTypes::applied_encoding`).
+fn domain_encoding(domain: &AppliedInput) -> Result<Encoding> {
+    domain.wired_encoding.with_internal_context(|| {
+        format!(
+            "the encoding of the function wired into `{}`, applied by the domain rule, is unknown",
+            domain.id
+        )
     })
 }
 
@@ -247,16 +258,6 @@ impl ValueFunctionType {
         PinType::ValueFunction(self.clone())
     }
 
-    /// A function of `leaf` held as a shader works on its ValueType (`working_shader_encoding`: a
-    /// colour in linear light, its alpha premultiplied) - what a function called by the domain
-    /// rule is read as, whatever computes it.
-    pub fn in_working_encoding(leaf: &LeafType) -> Result<Self> {
-        Ok(Self {
-            encoding: working_shader_encoding(leaf)?,
-            form: leaf.form().clone(),
-        })
-    }
-
     /// The function of `leaf` code reading or computing it in `encoding` holds - a contract's at
     /// its placement (`slots::InputSlotContract::bound_code_encoding`,
     /// `slots::OutputSlotContract::bound_code_encoding`). An internal error for an encoding of
@@ -275,17 +276,17 @@ impl ValueFunctionType {
         })
     }
 
-    /// The function an input whose code reads `declared` reads what is wired into it, of `wired`,
-    /// as, applied as `application`: `declared` read as it is, over `wired`'s parameters where
-    /// lifted, or `wired` in its working encoding by the domain rule.
-    pub fn applied(declared: &Self, application: Application, wired: &LeafType) -> Result<Self> {
-        match application {
+    /// The function an input whose code reads `declared` reads what is wired into it as, applied
+    /// as `applied` says: over the wired function's parameters where lifted, or that function in
+    /// the encoding it is wired in by the domain rule.
+    pub fn applied(declared: &Self, applied: &AppliedInput) -> Result<Self> {
+        match applied.application {
             Application::Direct => Ok(declared.clone()),
             Application::Lifted => Ok(Self {
                 encoding: declared.encoding,
-                form: wired.form().clone(),
+                form: applied.wired.form().clone(),
             }),
-            Application::ByDomainRule => Self::in_working_encoding(wired),
+            Application::ByDomainRule => Self::of_code(&applied.wired, domain_encoding(applied)?),
         }
     }
 
@@ -535,16 +536,28 @@ impl HirValueFunction {
             .collect()
     }
 
-    /// Reads what is wired into its input `input`, of `wired`, as [`application_of_types`] applies
-    /// it, and places what it computes again ([`placed_output`]). A user error where the
-    /// parameters do not merge, or two inputs are read by the domain rule.
-    pub fn apply_wired(&mut self, input: &str, wired: &LeafType) -> Result<()> {
+    /// Reads what is wired into its input `input`, of `wired`, in `wired_encoding` where known -
+    /// needed where it is called by the domain rule -, as [`application_of_types`] applies it,
+    /// and places what it computes again ([`placed_output`]). A user error where the parameters do
+    /// not merge, or two inputs are read by the domain rule.
+    pub fn apply_wired(
+        &mut self,
+        input: &str,
+        wired: &LeafType,
+        wired_encoding: Option<Encoding>,
+    ) -> Result<()> {
         let slot = self.input_mut(input)?;
         let application = application_of_types(&slot.reads.leaf_type(), slot.kind, wired);
         if application == Application::Direct {
             return Ok(());
         }
-        let pin_type = ValueFunctionType::applied(&slot.reads, application, wired)?;
+        let applied = AppliedInput {
+            id: slot.id.clone(),
+            application,
+            wired: wired.clone(),
+            wired_encoding,
+        };
+        let pin_type = ValueFunctionType::applied(&slot.reads, &applied)?;
         slot.pin = InputPin::new_typed(input, pin_type.pin_type());
         slot.application = application;
         self.computed_type = self.placed_type()?;
@@ -556,10 +569,12 @@ impl HirValueFunction {
         let applied: Vec<AppliedInput> = (self.inputs.iter())
             .filter(|input| input.application != Application::Direct)
             .map(|input| {
+                let wired = input.wired_type()?;
                 Ok(AppliedInput {
                     id: input.id.clone(),
                     application: input.application,
-                    wired: input.wired_type()?.leaf_type(),
+                    wired: wired.leaf_type(),
+                    wired_encoding: Some(wired.encoding),
                 })
             })
             .collect::<Result<_>>()?;

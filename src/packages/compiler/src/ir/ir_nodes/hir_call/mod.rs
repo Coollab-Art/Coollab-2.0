@@ -403,16 +403,13 @@ pub fn input_pin_type(contract: &InputSlotContract, bound_types: &BoundTypes) ->
     let encoding = (contract.bound_code_encoding(bound_types)?).with_internal_context(|| {
         format!("`{}`, read by code, declares no one encoding", contract.id)
     })?;
-    let applied =
-        (bound_types.type_of(&contract.id)).and_then(|wired| contract.applied(wired, dimension));
-    let function = match applied {
+    let function = match contract.applied_at(bound_types) {
         Some(applied) => ValueFunctionType::applied(
             &ValueFunctionType {
                 encoding,
                 form: read.slot_type.form().clone(),
             },
-            applied.application,
-            &applied.wired,
+            &applied,
         )?,
         // A generic input reads the type it is bound to, in its encoding.
         None => {

@@ -752,12 +752,14 @@ impl OutputDeclaration {
     }
 
     /// The output it declares in its graph's interface where its graph returns `function`
-    /// ([`crate::graph_scene::returned_function_type`]): computed by code, its caller composing it
-    /// where it reads it.
-    pub fn returned_function_slot(&self, function: &LeafType) -> Result<OutputSlot> {
-        let encoding = ValueFunctionType::in_working_encoding(function)?.encoding;
-        let mut contract =
-            OutputSlotContract::computed_by_code(self.id.clone(), function.clone(), encoding);
+    /// ([`crate::graph_scene::returned_function_type`]): computed by code in the encoding it is
+    /// computed in inside the graph, its caller composing it where it reads it.
+    pub fn returned_function_slot(&self, function: &ValueFunctionType) -> Result<OutputSlot> {
+        let mut contract = OutputSlotContract::computed_by_code(
+            self.id.clone(),
+            function.leaf_type(),
+            function.encoding,
+        );
         if let Some(part) = self.archetype_part {
             contract.role = Some(Role::Archetype(part));
         }

@@ -163,6 +163,8 @@ impl Interface {
                 rows_read.insert(contract.id.clone(), RowRead { wired, source });
             }
         }
+        // The encodings of the functions applied by the domain rule, with no wire's known.
+        self.solve_encodings(&mut bound_types, |_| None)?;
         let output_types = self
             .outputs
             .iter()

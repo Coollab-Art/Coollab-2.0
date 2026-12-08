@@ -11,8 +11,9 @@
 
 use crate::prelude::Value;
 use crate::{
-    AcceptedEncodings, Carrier, Dimension, Encoding, Generic, GenericBound, GenericName,
-    Genericity, Held, InputSlotContract, Interface, KeyframeTable, LeafAcceptance, LeafProduction,
+    AcceptedEncodings, AlphaEncoding, Application, Carrier, Dimension, Encoding, Generic,
+    GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface, KeyframeTable,
+    LeafAcceptance, LeafType, LeafProduction,
     MemberPath, OutputContent, OutputSlotContract, ParameterBindings, ParameterEncodings,
     ProducedEncoding, SlotId, SlotType, ValueType, code_encoding_nearest, columns_added_produces,
     same_as_produces,
@@ -35,6 +36,9 @@ pub struct BoundTypes {
     /// The encoding each generic parameter its slots of code name is bound to
     /// ([`Interface::solve_encodings`]).
     encodings: ParameterEncodings,
+    /// The encoding of the function wired into each input applying it by the domain rule
+    /// (`Application::ByDomainRule`), which its UiNode computes in ([`Interface::solve_encodings`]).
+    applied_encodings: BTreeMap<SlotId, Encoding>,
 }
 
 impl BoundTypes {
@@ -67,6 +71,12 @@ impl BoundTypes {
     /// shares; `None` for a parameter no slot of code names.
     pub fn parameter_encoding(&self, name: &GenericName) -> Option<Encoding> {
         self.encodings.get(name).copied()
+    }
+
+    /// The encoding of the function wired into `input`, which applies it by the domain rule;
+    /// `None` for an input applying nothing so.
+    pub fn applied_encoding(&self, input: &SlotId) -> Option<Encoding> {
+        self.applied_encodings.get(input).copied()
     }
 
     /// Each generic parameter named by slots of code and the encoding it is bound to, by name.
@@ -219,6 +229,7 @@ impl Interface {
             dimension: self.bound_dimension(placed_in, wired)?,
             encodings: self.solved_encodings(&parameters, &|_| None)?,
             parameters,
+            applied_encodings: BTreeMap::new(),
         })
     }
 
@@ -227,14 +238,44 @@ impl Interface {
     /// gives for the first slot of it, in declaration order, that a wire feeds a value of known
     /// encoding - the other slots converted into it, its outputs produced in it - else the one a
     /// value set on its first slot is stored in, each as near as code reads it
-    /// (`code_encoding_nearest`). [`Self::bind`] solves it with no wire known.
+    /// (`code_encoding_nearest`). And each input applying the function wired into it by the
+    /// domain rule to the encoding `arriving` gives for it, which its UiNode computes in - for
+    /// one known only as it runs, the one a value set is stored in, as for a parameter.
+    /// [`Self::bind`] and [`Self::placement`] solve it with no wire known.
     pub fn solve_encodings(
         &self,
         bound_types: &mut BoundTypes,
         arriving: impl Fn(&SlotId) -> Option<Encoding>,
     ) -> Result<()> {
         bound_types.encodings = self.solved_encodings(&bound_types.parameters, &arriving)?;
+        bound_types.applied_encodings = self.solved_applied_encodings(bound_types, &arriving)?;
         Ok(())
+    }
+
+    /// [`Self::solve_encodings`]'s encodings of the inputs applying a function by the domain
+    /// rule, at a placement binding `bound_types`.
+    fn solved_applied_encodings(
+        &self,
+        bound_types: &BoundTypes,
+        arriving: &impl Fn(&SlotId) -> Option<Encoding>,
+    ) -> Result<BTreeMap<SlotId, Encoding>> {
+        (self.applied_inputs(bound_types).into_iter())
+            .filter(|input| input.application == Application::ByDomainRule)
+            .map(|input| {
+                let value_type = *input.wired.value_type();
+                let encoding = match arriving(&input.id) {
+                    Some(encoding) if encoding.value_type() == value_type => {
+                        code_encoding_nearest(&encoding)
+                    }
+                    Some(_) | None => code_encoding_of_set_value(value_type)
+                        .map(|encoding| with_alpha_of(&input.wired, encoding)),
+                };
+                let encoding = encoding.with_context(|| {
+                    format!("the encoding of the function wired into '{}'", input.id)
+                })?;
+                Ok((input.id, encoding))
+            })
+            .collect()
     }
 
     /// [`Self::solve_encodings`]'s encodings, for `parameters` bound as they are.
@@ -322,6 +363,21 @@ pub fn code_encoding_of_set_value(value_type: ValueType) -> Result<Encoding> {
     let stored = Encoding::of_cpu_value(value_type)
         .with_internal_context(|| format!("no value set holds a {value_type:?}"))?;
     code_encoding_nearest(&stored)
+}
+
+/// `encoding`, a colour's alpha dropped where `leaf` has none.
+fn with_alpha_of(leaf: &LeafType, encoding: Encoding) -> Encoding {
+    if leaf.wrappers().with_alpha {
+        return encoding;
+    }
+    match encoding {
+        Encoding::Color { space, .. } => Encoding::color(space, AlphaEncoding::Opaque),
+        Encoding::Radiance { unit, .. } => Encoding::Radiance {
+            unit,
+            alpha: AlphaEncoding::Opaque,
+        },
+        encoding => encoding,
+    }
 }
 
 /// What the generic parameter `generic`, named by `input`, is bound to with `wired` wired into it:

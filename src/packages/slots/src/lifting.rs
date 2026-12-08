@@ -8,7 +8,7 @@
 //! `315-Lifting and the Domain Rule.md`.
 
 use crate::{
-    BoundTypes, Carrier, Dimension, Form, InputSlot, InputSlotContract, Interface, LeafOutput,
+    BoundTypes, Carrier, Dimension, Encoding, Form, InputSlot, InputSlotContract, Interface, LeafOutput,
     LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters, Plug, PlugEnd, PlugTo,
     Refusal, Role, Side, SlotId, SlotType, plug,
 };
@@ -45,6 +45,10 @@ pub struct AppliedInput {
     pub application: Application,
     /// The type of what is wired into it.
     pub wired: LeafType,
+    /// The encoding of the function wired into it, where it applies it by the domain rule: the
+    /// one its UiNode computes in (`BoundTypes::applied_encoding`). `None` where it lifts it, and
+    /// where no placement has solved it yet.
+    pub wired_encoding: Option<Encoding>,
 }
 
 impl InputSlotContract {
@@ -78,9 +82,20 @@ impl InputSlotContract {
                 id: self.id.clone(),
                 application,
                 wired: leaf.clone(),
+                wired_encoding: None,
             }),
             _ => None,
         }
+    }
+
+    /// What its code applies of what a placement binding `bound_types` binds it to
+    /// ([`Self::applied`]), with the encoding it solved for it.
+    pub fn applied_at(&self, bound_types: &BoundTypes) -> Option<AppliedInput> {
+        let applied = self.applied(bound_types.type_of(&self.id)?, bound_types.dimension())?;
+        Some(AppliedInput {
+            wired_encoding: bound_types.applied_encoding(&self.id),
+            ..applied
+        })
     }
 }
 
@@ -340,10 +355,7 @@ impl Interface {
     /// The inputs whose code applies what `bound_types` binds them to ([`InputSlotContract::applied`]).
     pub fn applied_inputs(&self, bound_types: &BoundTypes) -> Vec<AppliedInput> {
         (self.positional_inputs())
-            .filter_map(|input| {
-                let wired = bound_types.type_of(&input.contract.id)?;
-                input.contract.applied(wired, bound_types.dimension())
-            })
+            .filter_map(|input| input.contract.applied_at(bound_types))
             .collect()
     }
 

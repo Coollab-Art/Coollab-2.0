@@ -11,7 +11,7 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::NumberValue;
 use slots::{
-    AcceptedEncodings, Affine, AlphaEncoding, ArchetypePart, BoundTypes, ColorToNumber, Domain,
+    AcceptedEncodings, Affine, AlphaEncoding, ArchetypePart, ColorToNumber, Domain,
     Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
     OutputSlotContract, Parameter, Parameters, ResolvedConversion, ResolvedFit,
     ResolvedValueConversion, Role, Rounding, SlotId, SlotType, TruthThreshold, ValueType,
@@ -64,7 +64,7 @@ fn wired(
         panic!("data wired");
     };
     function
-        .apply_wired(input, &wired_type.leaf_type())
+        .apply_wired(input, &wired_type.leaf_type(), Some(wired_type.encoding))
         .unwrap();
     function.input_pin(input).unwrap().connect(wired).unwrap();
     graph.add_node(function)
@@ -237,8 +237,9 @@ fn two_inputs_called_by_the_domain_rule_are_refused() {
         ],
         &["a", "b"],
     );
-    two_points.apply_wired("a", &shape).unwrap();
-    assert!(two_points.apply_wired("b", &shape).is_err());
+    let distance = Some(Encoding::SignedDistance);
+    two_points.apply_wired("a", &shape, distance).unwrap();
+    assert!(two_points.apply_wired("b", &shape, distance).is_err());
 }
 
 /// Every conversion a wire from a ValueFunction applies to a number writes WGSL the shader
@@ -488,13 +489,16 @@ fn an_input_read_elsewhere_declares_its_bounds() {
 
 /// A call's output and the ValueFunction it places compute one function: where the function wired
 /// into a role input is called by the domain rule, at what the code computes, both compute that
-/// function's value in its working encoding, not the encoding the code declares.
+/// function's value in the encoding it is wired in, not the encoding the code declares.
 #[test]
 fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
     let point = typed(ValueType::Position2D, Form::Value);
     let mut rotate = rotate();
     let heading = LeafType::of(ValueType::Angle, Form::IMAGE);
-    rotate.apply_wired("point", &heading).unwrap();
+    let degrees = Encoding::Angle {
+        unit: slots::AngleUnit::Degrees,
+    };
+    rotate.apply_wired("point", &heading, Some(degrees)).unwrap();
 
     let code_input = |id: &str, reads: &ValueFunctionType| {
         InputSlotContract::new(
@@ -519,12 +523,17 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
             point.encoding,
         ))],
     };
-    let bound = BoundTypes::binding(SlotId::new("point").unwrap(), SlotType::Leaf(heading));
-    let output = callee_output_spec(&interface, &interface.outputs[0], &bound).unwrap();
-    assert_eq!(
-        rotate.computed_type().encoding,
-        (ValueFunctionType::in_working_encoding(&LeafType::single(ValueType::Angle)).unwrap())
-            .encoding
-    );
+    let is_point = |id: &SlotId| id.as_str() == "point";
+    let mut placement = interface
+        .placement(None, |id| is_point(id).then(|| SlotType::Leaf(heading.clone())))
+        .unwrap();
+    interface
+        .solve_encodings(&mut placement.bound_types, |id| {
+            is_point(id).then_some(degrees)
+        })
+        .unwrap();
+    let output =
+        callee_output_spec(&interface, &interface.outputs[0], &placement.bound_types).unwrap();
+    assert_eq!(rotate.computed_type().encoding, degrees);
     assert_eq!(output.pin_type, rotate.computed_type().pin_type());
 }
