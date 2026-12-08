@@ -103,6 +103,11 @@ pub(super) fn kernel_interface(
                                 rows.push(name.clone());
                                 InputBinding::Rows(layout.clone())
                             }
+                            LeafBindingKind::ConversionFlags { .. } => {
+                                return Err(unsupported_error!(
+                                    "a particle rule reading an image whose encoding is known only at runtime in a space chosen at runtime"
+                                ));
+                            }
                         };
                         bound_inputs.push(BoundInput {
                             name,

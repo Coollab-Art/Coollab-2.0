@@ -23,9 +23,9 @@ pub use crate::operations::gpu::{
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{
-    ClampedReading, FileDepth, FilePixels, FitTo, OpBakeRegion, OpConvertImage, OpDecodeImage,
-    OpFlatColorImage, OpFlatImage, OpImageSize, OpJoinImageStorage, OpMipmapped, OpReadImageSpan,
-    OpRegionCorners, OpResizeImage, OpSetImageSpan,
+    ClampedReading, FileDepth, FilePixels, FitTo, FlagsFiltering, OpBakeRegion, OpConversionFlags,
+    OpConvertImage, OpDecodeImage, OpFlatColorImage, OpFlatImage, OpImageSize, OpJoinImageStorage,
+    OpMipmapped, OpReadImageSpan, OpRegionCorners, OpResizeImage, OpSetImageSpan,
 };
 pub use crate::operations::input_pin::InputPins;
 pub use crate::operations::interpolation_filter::*;

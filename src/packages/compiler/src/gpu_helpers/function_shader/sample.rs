@@ -11,9 +11,10 @@ use crate::ir::argument_name;
 use crate::uniform_field::shader_type_of;
 use runtime::gpu::bilinear_filter::{FilterOutside, bilinear_filter_wgsl};
 use runtime::gpu::shader_type::ShaderType;
+use runtime::operations::prelude::FlagsFiltering;
 use runtime::operations::prelude::Outside;
 use shader_utils::TextureEdge;
-use slots::{AlphaEncoding, Encoding, EnumValueBridge};
+use slots::{AlphaEncoding, CodeEncoding, Encoding, EnumValueBridge};
 use utils::{Result, unsupported_error};
 
 /// What the constants of the [`Outside`] options a sample compares with are prefixed with.
@@ -53,12 +54,26 @@ pub(crate) enum ImageReading {
     AsATexture { edge: TextureEdge },
 }
 
+/// What the texels of an image a function samples are, and what its sample returns.
+pub(crate) enum SampledTexels<'a> {
+    /// Encoded as this: returned as filtered, premultiplied for a hardware sampler
+    /// (`ImageFilter`) filtering it premultiplied.
+    Encoded(&'a Encoding),
+    /// Colours in an encoding known only at runtime, returned converted into `read` by `flags`,
+    /// a `vec2<u32>` expression (`OpConversionFlags`): by hand, each texel by its first, the
+    /// filtered value by its second; else the filtered value by both.
+    ConvertedByFlags {
+        flags: &'a str,
+        filtering: FlagsFiltering,
+        read: &'a CodeEncoding,
+    },
+}
+
 /// The body of a function of the point `argument_0` reading the texture `texture` there, the
 /// texture spanning the frame as the fields `span` names say - fields of `uniform_variable` -
 /// filtered by its sampler where `span` names one, else by hand - past its region as `reading`
-/// says, so its edge is filtered, never cut - and returning it in `encoding`: what the texture
-/// holds, premultiplied for a hardware sampler (`ImageFilter`) filtering it premultiplied; and
-/// the WGSL constants it compares what the image is outside its region with. A hardware sampler
+/// says, so its edge is filtered, never cut - and returning what `texels` says; and the WGSL
+/// constants it compares what the image is outside its region with. A hardware sampler
 /// wraps as its address modes say, read from the same span, and fades out past the edge of an
 /// image transparent outside it as the hand filter does. It reads the base level, filtering its
 /// texels as `reading` says.
@@ -66,14 +81,18 @@ pub(crate) fn sample_body_wgsl(
     texture: &str,
     span: &ImageSpanNames,
     uniform_variable: &str,
-    encoding: &Encoding,
+    texels: &SampledTexels,
     reading: ImageReading,
 ) -> Result<(String, String)> {
     let point = argument_name(0);
-    let shader_type = shader_type_of(encoding)?;
-    let is_straight_colour = reading == ImageReading::OfTheScene
-        && shader_type == ShaderType::Vec4F32
-        && encoding.alpha() == Some(AlphaEncoding::Straight);
+    let shader_type = match texels {
+        SampledTexels::Encoded(encoding) => shader_type_of(encoding)?,
+        SampledTexels::ConvertedByFlags { .. } => ShaderType::Vec4F32,
+    };
+    let is_straight_colour = matches!(texels, SampledTexels::Encoded(encoding)
+        if reading == ImageReading::OfTheScene
+            && shader_type == ShaderType::Vec4F32
+            && encoding.alpha() == Some(AlphaEncoding::Straight));
     let field = |name: &str| format!("{uniform_variable}.{name}");
     let constant = |option: Outside| option_constant(OUTSIDE_PREFIX, option.label());
     let outside = match reading {
@@ -102,19 +121,45 @@ pub(crate) fn sample_body_wgsl(
                 format!("vec4<f32>({texel}.rgb * {texel}.a, {texel}.a)")
             })
         }
-        None => bilinear_filter_wgsl(texture, "uv", "0", read_outside, str::to_owned),
+        None => match texels {
+            SampledTexels::ConvertedByFlags {
+                flags,
+                filtering: FlagsFiltering::ByHand,
+                ..
+            } => bilinear_filter_wgsl(texture, "uv", "0", read_outside, |texel| {
+                format!("converted_by_flags({texel}, vec2<u32>({flags}.x, 0u))")
+            }),
+            SampledTexels::Encoded(_) | SampledTexels::ConvertedByFlags { .. } => {
+                bilinear_filter_wgsl(texture, "uv", "0", read_outside, str::to_owned)
+            }
+        },
     };
-    let result = if is_straight_colour {
-        // A fully transparent colour stays transparent black.
-        "vec4<f32>(filtered.rgb / max(filtered.a, 1e-20), filtered.a)".to_owned()
-    } else {
-        let Some(components) = texel_components(encoding) else {
-            return Err(unsupported_error!(
-                "reading an image of `{}`s",
-                shader_type.wgsl()
-            ));
-        };
-        format!("filtered{components}")
+    let result = match texels {
+        _ if is_straight_colour => {
+            // A fully transparent colour stays transparent black.
+            "vec4<f32>(filtered.rgb / max(filtered.a, 1e-20), filtered.a)".to_owned()
+        }
+        SampledTexels::Encoded(encoding) => {
+            let Some(components) = texel_components(encoding) else {
+                return Err(unsupported_error!(
+                    "reading an image of `{}`s",
+                    shader_type.wgsl()
+                ));
+            };
+            format!("filtered{components}")
+        }
+        SampledTexels::ConvertedByFlags {
+            flags,
+            filtering,
+            read,
+        } => {
+            let after = match filtering {
+                FlagsFiltering::ByHand => format!("vec2<u32>(0u, {flags}.y)"),
+                FlagsFiltering::AsStored => (*flags).to_owned(),
+            };
+            let components = if read.has_alpha() { "" } else { ".rgb" };
+            format!("converted_by_flags(filtered, {after}){components}")
+        }
     };
     Ok((
         enum_position_constants_wgsl::<Outside>(OUTSIDE_PREFIX),

@@ -12,7 +12,7 @@ mod value_read;
 use placed::add_placed_function;
 pub(crate) use sample::ImageReading;
 pub(crate) use sample::reads_images_of;
-use sample::{premultiplied, sample_body_wgsl};
+use sample::{SampledTexels, premultiplied, sample_body_wgsl};
 use value_read::{RuntimeSpaces, converted, read_as};
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
@@ -22,8 +22,9 @@ use crate::FRAME_WGSL;
 use crate::encodings::{ProducedEncodings, produced_encoding};
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
-    HirCapturedFunction, HirReadImageSpan, HirRegionCorners, HirValueFunction, IrGraph, IrNode,
-    RowLayout, TextureReadingCode, ValueFunctionTable, ValueFunctionType, output_spec,
+    HirCapturedFunction, HirConversionFlags, HirReadImageSpan, HirRegionCorners, HirValueFunction,
+    IrGraph, IrNode, RowLayout, TextureReadingCode, ValueFunctionTable, ValueFunctionType,
+    output_spec,
 };
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
@@ -35,12 +36,14 @@ use crate::wgsl_composer::{
 };
 use glam::DVec2;
 use runtime::NodeId;
-use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
-use runtime::operations::prelude::{DataType, Outside};
+use runtime::gpu::texel_conversion::{
+    converted_by_flags_wgsl, encoding_conversion_wgsl, value_conversion_wgsl,
+};
+use runtime::operations::prelude::{DataType, FlagsFiltering, Outside};
 
 use slots::pixels_per_scene_unit;
 use slots::{
-    AcceptedEncodings, AlphaEncoding, Application, CodeEncoding, Encoding, GridShape, SlotId,
+    AcceptedEncodings, Application, CodeEncoding, Encoding, GridShape, RadianceToColor, SlotId,
     ValueType,
 };
 use std::collections::HashMap;
@@ -190,7 +193,9 @@ impl FunctionCode {
         (self.capture_kinds.iter())
             .map(|kind| match kind {
                 LeafKind::Image(accepts) => accepts.clone(),
-                LeafKind::Value { .. } | LeafKind::Rows { .. } => AcceptedEncodings::Any,
+                LeafKind::Value { .. }
+                | LeafKind::Rows { .. }
+                | LeafKind::ConversionFlags { .. } => AcceptedEncodings::Any,
             })
             .collect()
     }
@@ -243,6 +248,15 @@ pub(crate) enum LeafKind {
         /// only at runtime are packed in.
         space: Option<usize>,
     },
+    /// The flags converting the texels of an image whose encoding is known only at runtime - its
+    /// producer - into `to` (`HirConversionFlags`), in the `ColorSpace` option the leaf `space`
+    /// holds where `to`'s space is known only at runtime: a field of the caller's uniform block,
+    /// a `vec2<i32>` whose bits are the flags.
+    ConversionFlags {
+        to: CodeEncoding,
+        space: Option<usize>,
+        filtering: FlagsFiltering,
+    },
 }
 
 /// One binding a shader composing a [`FunctionShader`] declares for its leaves, under its
@@ -272,6 +286,13 @@ pub(crate) enum LeafBindingKind<'a> {
         layout: &'a RowLayout,
         /// What holds the space its colour members are packed in, where known only at runtime.
         space: Option<&'a FunctionLeaf>,
+    },
+    /// A field of the uniform block holding the flags converting the leaf's producer, an image,
+    /// into `to` ([`LeafKind::ConversionFlags`]), computed in `graph` (`HirConversionFlags`).
+    ConversionFlags {
+        to: &'a CodeEncoding,
+        space: Option<&'a FunctionLeaf>,
+        filtering: FlagsFiltering,
     },
 }
 
@@ -405,10 +426,20 @@ enum Called {
         leaf: usize,
         read: ValueFunctionType,
         reading: ImageReading,
-        /// What its texels are sampled in, then converted into what `read` reads.
-        sampled: Encoding,
+        sampled: Sampled,
         spaces: SpaceLeaves,
     },
+}
+
+/// What the texels of an image a function samples are in, then converted into what its reader
+/// reads.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Sampled {
+    /// This encoding, known when compiling: converted by code written for it.
+    Known(Encoding),
+    /// The image's own, known only at runtime: converted by the flags the leaf at this index
+    /// holds ([`LeafKind::ConversionFlags`]), computed then from the image's `Stored`.
+    AtRuntime { flags: usize },
 }
 
 /// The leaves holding the spaces of the colours a call computes and is read in, where known only
@@ -507,7 +538,20 @@ impl Called {
                     moved_leaf(leaf)?;
                 }
             }
-            Called::Constant { leaf, .. } | Called::Sample { leaf, .. } => moved_leaf(leaf)?,
+            Called::Constant { leaf, .. }
+            | Called::Sample {
+                leaf,
+                sampled: Sampled::Known(_),
+                ..
+            } => moved_leaf(leaf)?,
+            Called::Sample {
+                leaf,
+                sampled: Sampled::AtRuntime { flags },
+                ..
+            } => {
+                moved_leaf(leaf)?;
+                moved_leaf(flags)?;
+            }
         }
         let spaces = self.spaces_mut();
         for leaf in spaces.computed.iter_mut().chain(&mut spaces.read) {
@@ -690,6 +734,19 @@ impl FunctionShader {
                         space: space.and_then(|space| self.leaves.get(space)),
                     },
                 }),
+                LeafKind::ConversionFlags {
+                    to,
+                    space,
+                    filtering,
+                } => bindings.push(LeafBinding {
+                    name,
+                    leaf,
+                    kind: LeafBindingKind::ConversionFlags {
+                        to,
+                        space: space.and_then(|space| self.leaves.get(space)),
+                        filtering: *filtering,
+                    },
+                }),
                 LeafKind::Image(accepts) => bindings.push(LeafBinding {
                     kind: LeafBindingKind::Image {
                         accepts,
@@ -719,7 +776,9 @@ impl FunctionShader {
                         reads.push((texture.to_owned(), accepts.clone()));
                     }
                 }
-                LeafBindingKind::Field { .. } | LeafBindingKind::Rows { .. } => {}
+                LeafBindingKind::Field { .. }
+                | LeafBindingKind::Rows { .. }
+                | LeafBindingKind::ConversionFlags { .. } => {}
             }
         }
         Ok(TextureReads::ByName(reads))
@@ -776,6 +835,29 @@ impl FunctionShader {
                         graph.add_node(rows)?
                     };
                     pass.input_pin(binding)?.connect(packed)?;
+                }
+                LeafBindingKind::ConversionFlags {
+                    to,
+                    space,
+                    filtering,
+                } => {
+                    let field = field_names.member(UNIFORM_STRUCT, &name)?;
+                    pass.declare_uniform_field_taking(
+                        field,
+                        ValueType::IntVector2,
+                        Encoding::IntVector2,
+                        None,
+                    )?;
+                    let flags = {
+                        let mut flags =
+                            HirConversionFlags::new(*to, filtering, RadianceToColor::default());
+                        flags.image.connect(leaf.producer.clone())?;
+                        if let Some(space) = space {
+                            flags.set_space(space.producer.clone())?;
+                        }
+                        graph.add_node(flags)
+                    };
+                    pass.input_pin(field)?.connect(flags)?;
                 }
             }
         }
@@ -868,6 +950,9 @@ pub(crate) fn prelude_wgsl_of(
                 }
                 LeafBindingKind::Rows { .. } => {
                     bindings.push(format!("var<storage, read> {name}: array<u32>;"));
+                }
+                LeafBindingKind::ConversionFlags { .. } => {
+                    members.push(format!("{name}: {}", wgsl_type_of(&Encoding::IntVector2)?));
                 }
             }
         }
@@ -1126,15 +1211,32 @@ impl Calls<'_> {
                         PinType::ValueFunction(read.clone())
                     ));
                 }
-                let sampled = match read.encoding {
-                    CodeEncoding::Fixed(encoding) => encoding,
-                    CodeEncoding::ColorSpaceAtRuntime { alpha } => {
-                        self.arriving_image_encoding(&image, alpha)?
+                let known = match read.encoding {
+                    CodeEncoding::Fixed(encoding) => Some(encoding),
+                    CodeEncoding::ColorSpaceAtRuntime { .. } => {
+                        self.arriving_color_encoding(&image)?
                     }
                 };
-                let accepts = sampled_accepts(self.filter, sampled, reading);
+                let (leaf, sampled) = match known {
+                    Some(encoding) => {
+                        let accepts = sampled_accepts(self.filter, encoding, reading);
+                        let leaf = self.leaf(image, LeafKind::Image(accepts), "image");
+                        (leaf, Sampled::Known(encoding))
+                    }
+                    None => {
+                        let flags = self.conversion_flags_leaf(
+                            image.clone(),
+                            read.encoding,
+                            read_space,
+                            reading,
+                        );
+                        let leaf =
+                            self.leaf(image, LeafKind::Image(AcceptedEncodings::Any), "image");
+                        (leaf, Sampled::AtRuntime { flags })
+                    }
+                };
                 Called::Sample {
-                    leaf: self.leaf(image, LeafKind::Image(accepts), "image"),
+                    leaf,
                     read: read.clone(),
                     reading,
                     sampled,
@@ -1151,25 +1253,39 @@ impl Calls<'_> {
         Ok(index)
     }
 
-    /// What the colours of `image`, read in a space known only at runtime with `alpha`, are sampled
-    /// in, then converted by flags from into that space: the encoding its producer gives, as it
-    /// is, where known when compiling.
-    fn arriving_image_encoding(
+    /// The encoding the colours of `image`, read in a space known only at runtime, are sampled in
+    /// when known when compiling: its producer's, as it is, then converted by the flags of each
+    /// space it may be read in. `None` for an image whose encoding only its data knows (a file
+    /// loaded), or of another ValueType (a radiance, tonemapped on the way): sampled as it
+    /// arrives, then converted by flags computed at runtime from its `Stored`.
+    fn arriving_color_encoding(
         &self,
         image: &OutputPin<TypedAtConstruction>,
-        alpha: AlphaEncoding,
-    ) -> Result<Encoding> {
+    ) -> Result<Option<Encoding>> {
         let produced =
             produced_encoding(self.graph, &mut ProducedEncodings::default(), image.address)?;
-        Ok(match produced {
-            Some(held) if held.encoding().value_type() == ValueType::Color => held.encoding(),
-            // TODO(Color) an image whose encoding is known only at runtime (a file loaded), or of
-            // another ValueType (a radiance, tonemapped on the way), is
-            // converted into linear sRGB, an encoding the compiler picks, where it should arrive
-            // as it is: its `Stored` known at runtime, the flags of its conversion into the space
-            // computed then and written into a uniform.
-            Some(_) | None => Encoding::linear_color(alpha),
-        })
+        Ok(produced
+            .map(|held| held.encoding())
+            .filter(|encoding| encoding.value_type() == ValueType::Color))
+    }
+
+    /// The leaf of the flags converting the texels of `image`, sampled as it arrives and read as
+    /// `reading` says by this shader's filter, into `to`, in the space the leaf `space` holds
+    /// where `to`'s is known only at runtime ([`LeafKind::ConversionFlags`]).
+    fn conversion_flags_leaf(
+        &mut self,
+        image: OutputPin<TypedAtConstruction>,
+        to: CodeEncoding,
+        space: Option<usize>,
+        reading: ImageReading,
+    ) -> usize {
+        let filtering = flags_filtering(self.filter, reading);
+        let kind = LeafKind::ConversionFlags {
+            to,
+            space,
+            filtering,
+        };
+        self.leaf(image, kind, "flags")
     }
 
     /// The leaf holding each input of `function` naming the space a colour of it is in, known
@@ -1236,16 +1352,29 @@ impl Calls<'_> {
             },
             called @ (Called::Code { .. } | Called::Constant { .. }) => called,
         };
-        let sampled_as = |leaf: usize| {
+        let sample_reading = |is_its: &dyn Fn(usize, Sampled) -> bool| {
             (before.iter().chain([&root])).find_map(|called| match called {
                 Called::Sample {
-                    leaf: of,
+                    leaf,
                     reading,
                     sampled,
                     ..
-                } if *of == leaf => Some((*sampled, *reading)),
+                } if is_its(*leaf, *sampled) => Some((*sampled, *reading)),
                 _ => None,
             })
+        };
+        // A capture before the one at `index`, already moved.
+        let moved_before = |leaves: &[usize], capture: usize, index: usize, what: &str| {
+            leaves.get(capture).copied().with_internal_context(|| {
+                format!("the space of the {what} {index} is no capture before them")
+            })
+        };
+        let root_flags = match root {
+            Called::Sample {
+                sampled: Sampled::AtRuntime { flags },
+                ..
+            } => Some(flags),
+            Called::Sample { .. } | Called::Code { .. } | Called::Constant { .. } => None,
         };
         let mut leaves = Vec::with_capacity(code.capture_kinds.len());
         for (index, (kind, pin)) in (code.capture_kinds.iter().zip(&captured.captures)).enumerate()
@@ -1254,24 +1383,42 @@ impl Calls<'_> {
             let (kind, name_prefix) = match kind {
                 LeafKind::Value { .. } => (kind.clone(), "value"),
                 LeafKind::Rows { layout, space } => {
-                    // Its space a capture before it, already moved.
                     let space = space
-                        .map(|space| {
-                            leaves.get(space).copied().with_internal_context(|| {
-                                format!("the space of the rows {index} is no capture before them")
-                            })
-                        })
+                        .map(|space| moved_before(&leaves, space, index, "rows"))
                         .transpose()?;
                     let layout = layout.clone();
                     (LeafKind::Rows { layout, space }, "rows")
                 }
+                LeafKind::ConversionFlags { to, space, .. } => {
+                    let (_, reading) = sample_reading(&|_, sampled| {
+                        sampled == Sampled::AtRuntime { flags: index }
+                    })
+                    .with_internal_context(|| format!("no call converts by the flags {index}"))?;
+                    // The root's, sampled as its image arrives, convert into what its new reader
+                    // reads, in the space its leaf `read_space` holds.
+                    let (to, space) = if root_flags == Some(index) {
+                        (read.encoding, read_space)
+                    } else {
+                        let space = space
+                            .map(|space| moved_before(&leaves, space, index, "flags"))
+                            .transpose()?;
+                        (*to, space)
+                    };
+                    let kind = LeafKind::ConversionFlags {
+                        to,
+                        space,
+                        filtering: flags_filtering(self.filter, reading),
+                    };
+                    (kind, "flags")
+                }
                 LeafKind::Image(_) => {
-                    let (encoding, reading) = sampled_as(index)
+                    let (sampled, reading) = sample_reading(&|leaf, _| leaf == index)
                         .with_internal_context(|| format!("no call samples the image {index}"))?;
-                    (
-                        LeafKind::Image(sampled_accepts(self.filter, encoding, reading)),
-                        "image",
-                    )
+                    let accepts = match sampled {
+                        Sampled::Known(encoding) => sampled_accepts(self.filter, encoding, reading),
+                        Sampled::AtRuntime { .. } => AcceptedEncodings::Any,
+                    };
+                    (LeafKind::Image(accepts), "image")
                 }
             };
             leaves.push(self.leaf(producer, kind, name_prefix));
@@ -1406,14 +1553,58 @@ fn add_part(
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
             let texture = names.binding(&leaf.name);
             let span = ImageSpanNames::of(&texture, shader.filter);
-            let (constants, body) =
-                sample_body_wgsl(&texture, &span, names.uniform_variable, sampled, *reading)?;
-            let held = ValueFunctionType {
-                encoding: (*sampled).into(),
-                form: read.form.clone(),
-            };
-            let part = add_leaf_function(composer, &held, "sample", &constants, &body)?;
-            converted(composer, part, held.encoding, read, runtime_spaces)
+            match sampled {
+                Sampled::Known(encoding) => {
+                    let (constants, body) = sample_body_wgsl(
+                        &texture,
+                        &span,
+                        names.uniform_variable,
+                        &SampledTexels::Encoded(encoding),
+                        *reading,
+                    )?;
+                    let held = ValueFunctionType {
+                        encoding: (*encoding).into(),
+                        form: read.form.clone(),
+                    };
+                    let part = add_leaf_function(composer, &held, "sample", &constants, &body)?;
+                    converted(composer, part, held.encoding, read, runtime_spaces)
+                }
+                // Converted into what it is read in by the flags computed for it.
+                Sampled::AtRuntime { flags } => {
+                    let flags_leaf = (shader.leaves.get(*flags))
+                        .with_internal_context(|| format!("no leaf {flags}"))?;
+                    let LeafKind::ConversionFlags { filtering, .. } = flags_leaf.kind else {
+                        return Err(internal_error!("the leaf {flags} holds no flags"));
+                    };
+                    let flags = format!(
+                        "bitcast<vec2<u32>>({}.{})",
+                        names.uniform_variable,
+                        names.binding(&flags_leaf.name)
+                    );
+                    let (constants, body) = sample_body_wgsl(
+                        &texture,
+                        &span,
+                        names.uniform_variable,
+                        &SampledTexels::ConvertedByFlags {
+                            flags: &flags,
+                            filtering,
+                            read: &read.encoding,
+                        },
+                        *reading,
+                    )?;
+                    let by_flags = composer
+                        .add_part(converted_by_flags_wgsl(), &[], &CodeEnvironment::none())?
+                        .function("converted_by_flags")?;
+                    let function = constants + &read.wgsl_function("sample", &body)?;
+                    composer
+                        .add_part(
+                            &function,
+                            &[("converted_by_flags".to_owned(), by_flags.into())],
+                            &CodeEnvironment::none(),
+                        )?
+                        .function("sample")
+                }
+            }
         }
     }
 }
@@ -1450,6 +1641,20 @@ fn sampled_accepts(
         (ImageFilter::ByHand, ImageReading::OfTheScene) | (_, ImageReading::AsATexture { .. }) => {
             AcceptedEncodings::only(encoding)
         }
+    }
+}
+
+/// Where a shader filtering by `filter` an image it reads as `reading` says, sampled as it arrives,
+/// filters the texels it converts by flags: by hand only where it weighs them by their alpha, as
+/// a texel premultiplied first; else as stored.
+// TODO(Color) a hardware sampler blends the texels of an image sampled as it arrives as they are
+// stored, a straight one's transparent colours bleeding into its neighbours: a sampler reading
+// such an image as an image of the scene would need it premultiplied first, in its own space.
+fn flags_filtering(filter: ImageFilter, reading: ImageReading) -> FlagsFiltering {
+    match (filter, reading) {
+        (ImageFilter::ByHand, ImageReading::OfTheScene) => FlagsFiltering::ByHand,
+        (ImageFilter::Hardware, ImageReading::OfTheScene)
+        | (_, ImageReading::AsATexture { .. }) => FlagsFiltering::AsStored,
     }
 }
 

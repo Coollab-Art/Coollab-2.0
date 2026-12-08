@@ -1,5 +1,6 @@
 mod hir_as_image;
 mod hir_bake_region;
+mod hir_conversion_flags;
 mod hir_convert_image;
 mod hir_decode_image;
 mod hir_flat_color_image;
@@ -12,6 +13,7 @@ mod hir_set_image_span;
 
 pub use hir_as_image::*;
 pub use hir_bake_region::*;
+pub use hir_conversion_flags::*;
 pub use hir_convert_image::*;
 pub use hir_decode_image::*;
 pub use hir_flat_color_image::*;

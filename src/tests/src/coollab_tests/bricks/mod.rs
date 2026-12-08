@@ -31,6 +31,7 @@ coollab_tests!(
     noise_radius_disk,
     outline_of_a_picked_graph_scene,
     outline_aligned,
+    png_mixed_toward_transparent,
     ring_of_diamonds,
     rotated_twice,
     screen_of_two_images,

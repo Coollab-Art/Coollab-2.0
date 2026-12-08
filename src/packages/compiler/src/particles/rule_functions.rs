@@ -19,7 +19,7 @@ use slots::{
     InputSlotContract, ResolutionSource, SampleType, SlotId, SlotType, StorageFormats,
     StorageRequirement, ValueType,
 };
-use utils::{OptionExt, Result, internal_error};
+use utils::{OptionExt, Result, internal_error, unsupported_error};
 
 /// How a rule reads one of its run-time inputs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -90,6 +90,13 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf, filter: ImageFilter) ->
         }
         LeafKind::Rows { .. } => {
             InputSlotContract::bundle(id, BundleContract::new(Vec::new(), true)?).generic()
+        }
+        // TODO(Color) bind it as `FunctionShader::plug_bindings` does, its flags computed for the
+        // kernel's uniform.
+        LeafKind::ConversionFlags { .. } => {
+            return Err(unsupported_error!(
+                "a particle rule reading an image whose encoding is known only at runtime in a space chosen at runtime"
+            ));
         }
     };
     Ok(InputSlot::new(contract))

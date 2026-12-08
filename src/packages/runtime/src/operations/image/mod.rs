@@ -1,4 +1,5 @@
 mod op_bake_region;
+mod op_conversion_flags;
 mod op_convert_image;
 mod op_decode_image;
 mod op_flat_color_image;
@@ -12,6 +13,7 @@ mod op_set_image_span;
 pub(crate) mod resize;
 
 pub use op_bake_region::*;
+pub use op_conversion_flags::*;
 pub use op_convert_image::*;
 pub use op_decode_image::*;
 pub use op_flat_color_image::*;
