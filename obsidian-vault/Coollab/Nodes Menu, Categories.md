@@ -139,3 +139,10 @@ Identify nodes by name only? This would allow to reorganize categories without b
 Category : "detection" (containing green screen, media pipe, etc)
 
 [[Automatically assign a category to nodes]]
+
+Mix Colors first when browsing from a dragged colour or radiance wire (8a, `335-Colour Spaces.md`): searching already ranks it first (`Taken`), but browsing opens the Images tab on Modifiers, while Mix Colors is under Other > Color. Options:
+- Mix Colors a modifier (`a` playing `modifier.input`), with a default function for `a`: changes its unwired preview.
+- Open the menu on the tab holding an entry taking the wire into its main input.
+- A "suggested" strip above the tabs for any dragged wire - recommended: serves every type, not only colours.
+
+A scene with no archetype "fits" a dragged wire through whichever input first accepts it, a side input included (the generic Mix took a colour into `t` as luminance); `Taken { IntoItsMainInput, IntoALaterInput }` only ranks around it. A main input every scene declares?
