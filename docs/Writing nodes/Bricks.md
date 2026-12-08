@@ -75,7 +75,8 @@ Each input is an object:
 | `role`        | The archetype part it plays, `"modifier.input"`: what it is to the node, which decides what can be wired into it (see *Roles*).                       |
 | `label`       | What the node shows; derived from the id when absent (`radius` shows "Radius").                                                                      |
 | `description` | A tooltip.                                                                                                                                             |
-| `default`     | For a value: its value while nothing is wired and the user set none (`0.5`, `[0, 0]`, `{r: 1, g: 1, b: 1, a: 1}`). For a function input or a role input: the function it places while nothing is wired, named with its package, `"coollab::Disk"` (see *Default functions*). |
+| `widget`      | What it shows while nothing is wired into it: `"function"`, a picker of the function it places, or `"value"`, its type's widget (a slider, a colour picker). Absent, its type and role choose (see *Default functions*). |
+| `default`     | Read as its widget says. Under a value widget: its value while nothing is wired and the user set none (`0.5`, `[0, 0]`, `{r: 1, g: 1, b: 1, a: 1}`). Under a picker: the function it places while nothing is wired, named with its package, `"coollab::Disk"` - often absent, the picker then placing its type's (see *Default functions*). |
 | `domain`      | The range of values it takes.                                                                                                                          |
 | `bounds`      | For an image input (a function of a `Position2D`): how far from the point it is computed at the code reads it, `{dilate: "{your_input} + {footprint}"}`, `"same"` or `"unbounded"` (see *Reading an image elsewhere: bounds*). |
 | `editing`     | How its slider edits it.                                                                                                                               |
@@ -180,16 +181,16 @@ A role input is the heart of most Bricks, and is declared as **a single value**:
 
 A function wired into an input declaring a single value is applied by type, two ways:
 
-- **Lifted**, into any input, when what the function computes fits the input: a noise of the position into a Disk's `radius`. The Brick is then a function of the noise's parameters, each of its values computed at its own point, with the radius the noise gives there: a disk with a wobbly edge. Two inputs lifting functions of different parameters (a position and a time) are refused. Invert Color wired an image lifts it: it inverts each of its colours.
+- **Lifted**, into any input, when what the function computes fits the input: a noise of the position into a Disk's `radius`. Each of the Brick's values is then computed with the radius the noise gives at its point: a disk with a wobbly edge. Lifting is only over the point the Brick is computed at - its own parameters (a Disk's position), else those every lifted function shares: a function of anything else (a curve of a `Number` into a Disk's radius) is refused, and so are two inputs lifting functions of different parameters (a position and a time). Invert Color wired an image lifts it: it inverts each of its colours.
 - **By the domain rule**, into a role input only, when the input's values fit the function's one parameter: a Disk wired into a Rotate's `point`. The Disk is then read at the point the Rotate computes, so the Rotate becomes the turned disk, a function of the position. A Brick takes at most one function by the domain rule.
 
 When both fit, the function is lifted. Either way, the Brick's code is unchanged: `point()` and `shape()` still read one value. Two Rotates in a chain turn by the sum of their angles; each instance reads its own point.
 
 ### A Brick passed as a function
 
-A Brick computing a single value is also a function of its inputs, to whatever reads a function: Sine, a `Number` of its `x`, is the curve `x -> sin(x)` to an input reading a function of a `Number`. Its output is wired as usual; the wire then reads "function", and the inputs taking the reader's arguments say "<- argument". Which inputs take them is the reader's to say, never the Brick's roles: for each of the reader's parameters, the input playing its role, else the input of its name, else the Brick's main input (the one playing a `modifier.input` or another archetype input part), else the first input left taking its type. So Mix Colors wired into a reader of `(t: Percentage) -> Color` is the gradient from `a` to `b`, its `t` the argument. An input is taken as it is, as a subtype or lifted, never converted: a reader of `(t: Number) -> Color` does not reach Mix Colors' `t`, a `Percentage`. Every other input keeps its value or its wire. Wiring a value into an argument makes the Brick a single value again, and wiring it as a function is then refused, with the fix "unplug `t`": a button on the refused wire in the Inspector, and an item of the menu opening where such a wire is dropped. A pick or a default in that input never blocks it.
+A Brick computing a single value is also a function of its inputs, to whatever reads a function: Sine, a `Number` of its `x`, is the curve `x -> sin(x)` to an input reading a function of a `Number`. Its output is wired as usual; the wire then reads "function", and the inputs taking the reader's arguments say "<- argument". Which inputs take them is the reader's to say, never by name - names are for users, renamed and translated: for each of the reader's parameters, the input playing its role, else the input taking its type best - of the same ValueType, then a subtype read as it is (an `Integer` into a `Number`), then a value converted as it is (a `Number` into a `Percentage`), then a subtype changing what it means (a `Number` read as a grey `Color`) - the Brick's main input (the one playing a `modifier.input` or another archetype input part) first among equals. So Mix Colors wired into a reader of `(t: Number) -> Color` is the gradient from `a` to `b`, its `t` the argument: a `Percentage` taking the number beats `a`, a colour reading it as a grey. Sine's `x` beats its `frequency`, both `Number`s, `x` being its main input. Every other input keeps its value or its wire. Wiring a value into an argument makes the Brick a single value again, and wiring it as a function is then refused, with the fix "unplug `t`": a button on the refused wire in the Inspector, and an item of the menu opening where such a wire is dropped. A pick or a default in that input never blocks it.
 
-A graph scene is passed the same way, when its Input is read as code all the way to its Output (a Sine, then a Smoothstep): the Input is the argument. One read as data on its way (a particle system, a bake) cannot be, the refusal naming the node in the way; a graph takes one argument for now.
+A graph scene is passed the same way, when its Inputs are read as code all the way to its Output (a Sine, then a Smoothstep): the Inputs matched to the reader's parameters, as a Brick's inputs are, are its arguments, as many as the reader passes. One read as data on its way (a particle system, a bake) cannot be, the refusal naming the node in the way.
 
 ## Simulation roles
 
@@ -279,16 +280,26 @@ A Brick computing a single value (a colour, a number) still plugs into a functio
 
 ## Default functions
 
-A function input, or a role input, nothing is wired into places a default function, so a Brick always shows something:
+An input nothing is wired into shows a **picker** of the function it places, or its type's **value widget**. Its `widget` says which; absent, its type and role choose:
 
-- the one it declares, named in full - its **package**, then its **id** - as an import names a module: `default: "coollab::Disk"` for the Disk Coollab ships, `default: "user::Star"` for a Brick of your own library (the package `user`). A default naming no package (`"Disk"`) is an error;
-- else its type's: a `Position2D -> SignedDistance` places `coollab::Disk`, a `Position2D -> Color` (an image) places `coollab::Checkerboard`. A role input's is chosen by its ValueType: a `SignedDistance` places `coollab::Disk`, a `Color` and a `Position2D` `coollab::Checkerboard` - so a lone Rotate shows a turned checkerboard. A role input of another ValueType (Sine's `Number`) places none: it keeps its value, its `default` then being a value (`default: 0`). A role input's `default` names a function only when written as one - a string with its package, or an object with a `function` - and one declaring a value keeps it, whatever its ValueType: Mix Colors' two colours (`{r: 1, g: 1, b: 1, a: 1}`) stay colours to pick while nothing is wired into them.
+- a function input is a picker - it has no value to edit, so `widget: "value"` on one is an error;
+- an input playing what an effect works on - a `modifier.input`, a `renderer.input` or an `analyzer.input`, a blend's `over` and `under`, a transition's `from` and `to` - is a picker when a function stands in for its type: a `SignedDistance` (a Disk), a `Color` and a `Position2D` (a Checkerboard). So Outline, Invert Color and Rotate write nothing: a lone Rotate shows a turned checkerboard;
+- every other input is a value widget: a subject no function stands in for (Sine's `Number` `x`), a parameter (a transition's `progress`), an input playing no role.
+
+Write `widget: "value"` where an effect's subject reads better as a value to set: Mix Colors' two colours and Screen's `under` are colours to pick while nothing is wired into them. Write `widget: "function"` for a picker on an input that would be a widget, an easing on a `Number`; it then names the function it places, since none stands in for a `Number`.
+
+A picker places, so a Brick always shows something:
+
+- the function its `default` names, in full - its **package**, then its **id** - as an import names a module: `default: "coollab::Disk"` for the Disk Coollab ships, `default: "user::Star"` for a Brick of your own library (the package `user`). A default naming no package (`"Disk"`), or a value under a picker, is an error;
+- else its type's, so most pickers write no `default`: a `Position2D -> SignedDistance` and a `SignedDistance` place `coollab::Disk`, a `Position2D -> Color` (an image), a `Color` and a `Position2D` `coollab::Checkerboard`. Write a `default` only to place another function than its type's.
+
+A value widget's `default` is a value (`default: 0`, `{r: 1, g: 1, b: 1, a: 1}`).
 
 An entry's id is the one it declares (`id` in its json5 block, or in a `.clbmeta` sidecar beside the file), else its file's name without the extension: moving the file into another folder never changes it.
 
 A default may also set the inputs of the function it places, each to a value or to a function of its own, nested as deep as needed: `default: {function: "coollab::Soft Shape", inputs: {align: "inside", shape: {function: "coollab::Particle Shape"}}}` - Sprites' default, a Soft Shape of the particles' own shape. An Enum's value names its option (`"inside"`), a Table's is its rows.
 
-The Inspector shows such an input as a dropdown of every scene fitting it - Bricks, graph scenes, any scene whose interface matches it the way a wire would - its default until another is picked there, searchable as you type. Below the dropdown, the inputs of what it places are shown and edited, nested for its own function inputs; "Expand into a node" makes it a node of its own on the canvas, wired into the input, and a node wired into a function input alone collapses back into it. A node can also be wired into a function input directly: its scene is then called as the function.
+The Inspector shows a picker as a dropdown of every scene fitting it - Bricks, graph scenes, any scene whose interface matches it the way a wire would - its default until another is picked there, searchable as you type. Below the dropdown, the inputs of what it places are shown and edited, nested for its own function inputs; "Expand into a node" makes it a node of its own on the canvas, wired into the input, and a node wired into a function input alone collapses back into it. A node can also be wired into a function input directly: its scene is then called as the function.
 
 An input playing the `particle_shape` role (`{id: "shape", type: "Enum", options: ["disk", "square"], role: "particle_shape"}`, as the shipped Particle Shape declares) takes, while nothing is wired into it, the shape of the particles drawn by the renderer it is a default of, or picked for: what their particle scene collides them as.
 
@@ -379,7 +390,7 @@ fn main() -> f32 {
 {
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
-        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
+        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 0}, role: "blend.under", widget: "value"},
         {id: "opacity", type: "Percentage", default: 1},
     ],
     outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
@@ -433,7 +444,7 @@ A shape read at points of its own choosing needs a function input, declaring how
 ```json5
 {
     inputs: [
-        {id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, default: "coollab::Disk", bounds: "unbounded"},
+        {id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, bounds: "unbounded"},
         {id: "count", type: "Integer", default: 6},
     ],
     outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
