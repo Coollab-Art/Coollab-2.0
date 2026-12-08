@@ -393,16 +393,6 @@ impl InputSlotContract {
         self.role.as_ref().is_some_and(Role::is_inherited)
     }
 
-    /// What a Bundle member standing for it is matched by, at the type
-    /// `slot_type` it takes (its bound one, for a generic input).
-    pub fn as_member(&self, slot_type: SlotType) -> Member {
-        Member {
-            id: self.id.clone(),
-            slot_type,
-            role: self.role.clone(),
-        }
-    }
-
     /// What its values travel as, the same in each dimension; `None` for a Bundle.
     pub fn carrier(&self) -> Option<Carrier> {
         self.leaves().next().map(|leaf| leaf.carrier())

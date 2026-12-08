@@ -8,6 +8,7 @@ use slots::{
     OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotType, Table, ValueType,
 };
 use std::sync::Arc;
+use utils::Result;
 
 pub(super) fn column(id: &str, value_type: ValueType) -> Member {
     Member {
@@ -17,8 +18,9 @@ pub(super) fn column(id: &str, value_type: ValueType) -> Member {
     }
 }
 
-/// A function taking the number `x` and giving it doubled, `twice`.
-pub(super) fn doubling_x() -> BoundFunction {
+/// A function taking the number `x` and giving it doubled, `twice`, called on the rows of
+/// `table`. A user error where `table` has no column for `x`.
+pub(super) fn doubling_x(table: &Table) -> Result<BoundFunction> {
     let number = LeafType::single(ValueType::Number);
     let interface = Interface {
         inputs: vec![InputSlot::new(InputSlotContract::new(
@@ -44,7 +46,8 @@ pub(super) fn doubling_x() -> BoundFunction {
         let body: Box<dyn ErasedHirNode> = Box::new(body);
         Box::pin(async move { Ok((body, Vec::new())) })
     });
-    BoundFunction::new(Arc::new(interface), callee).unwrap()
+    let rows_read = interface.rows_read(table)?;
+    BoundFunction::new(Arc::new(interface), rows_read, callee)
 }
 
 /// A Table of the number `x` and the text `label`, as parameter 0 of `graph`.

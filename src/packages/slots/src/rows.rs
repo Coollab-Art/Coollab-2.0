@@ -59,12 +59,11 @@ impl SlotType {
 /// a function of the Table's columns, one parameter per column, of the values it holds. `None`
 /// for a Table of no column; an error where a column's id names no parameter.
 pub fn row_function_type(table: &Table, returns: &LeafType) -> Result<Option<LeafType>> {
-    let parameters: Vec<Parameter> = (table.members().iter())
-        .filter_map(|member| {
-            let column = member.slot_type.column_type()?;
+    let parameters: Vec<Parameter> = (table.columns())
+        .filter_map(|column| {
             Some(Parameter {
-                id: member.id.to_string().into(),
-                value_type: *column.value_type(),
+                id: column.id.to_string().into(),
+                value_type: *column.slot_type.column_type()?.value_type(),
             })
         })
         .collect();
@@ -100,23 +99,23 @@ impl InputSlotContract {
         self.table_input_called_on().is_some()
     }
 
-    /// The types `candidate`, fed to it, is bound to, called on each row of the Table its input
-    /// [`Self::table_input_called_on`] is bound to in `bound_types`: the candidate's own declared
-    /// types, since each of its inputs reads one value. A user error unless `candidate` reads the
-    /// rows ([`Interface::verify_reads_rows`]) and gives exactly one value of a subtype of what it
-    /// returns; an internal one for an input taking no scene called on each row.
-    pub fn bound_types_called_on_rows(
+    /// Errs, as the user's, unless `candidate`, fed to it, can be called on each row of the Table
+    /// its input [`Self::table_input_called_on`] is bound to in `bound_types`: each of its inputs
+    /// reading a value of a row, and giving exactly one value of a subtype of what it returns.
+    /// Returns the column each of its inputs reads ([`Interface::rows_read`]); `None` while the
+    /// Table is unknown, any scene reading single values fitting. An internal error for an input
+    /// taking no scene called on each row.
+    pub fn verify_called_on_rows(
         &self,
         candidate: &Interface,
         bound_types: &BoundTypes,
-    ) -> Result<BoundTypes> {
+    ) -> Result<Option<BTreeMap<SlotId, RowSource>>> {
         let (Some(table), Some(returns)) = (self.table_input_called_on(), self.leaf()) else {
             return Err(internal_error!(
                 "'{}' takes no scene called on each row",
                 self.id
             ));
         };
-        // TODO(Functions) bind a generic candidate's inputs to the columns they read.
         if candidate.is_generic() {
             return Err(unsupported_error!(
                 "a scene taking any type, as a generic input does, called per row"
@@ -139,15 +138,22 @@ impl InputSlotContract {
                 candidate.outputs.len()
             ));
         };
-        let rows = match bound_types.type_of(table) {
-            Some(rows) => Some((rows.as_table()).with_internal_context(|| {
-                format!("'{table}' is bound to a {rows}, where a Table is called on")
-            })?),
-            None => None,
+        let rows_read = match bound_types.type_of(table) {
+            Some(rows) => {
+                let rows = (rows.as_table()).with_internal_context(|| {
+                    format!("'{table}' is bound to a {rows}, where a Table is called on")
+                })?;
+                Some(candidate.rows_read(&rows)?)
+            }
+            None => {
+                for input in candidate.positional_inputs() {
+                    single_value_read(&input.contract)?;
+                }
+                None
+            }
         };
-        candidate.verify_reads_rows(rows.as_ref())?;
-        let placement = candidate.unbound_placement();
-        let given = &placement.output_types[0];
+        // Not generic: it gives the type it declares.
+        let given = output.contract.slot_type();
         let wanted = SlotType::Leaf(returns.slot_type.clone().in_form(Form::Value));
         if !given.is_subtype_of(&wanted) {
             return Err(user_error!(
@@ -155,7 +161,7 @@ impl InputSlotContract {
                 output.contract.id
             ));
         }
-        Ok(placement.bound_types)
+        Ok(rows_read)
     }
 }
 
@@ -165,21 +171,15 @@ impl Interface {
         (self.inputs.iter()).filter(|input| input.contract.is_called_on_rows())
     }
 
-    /// What each of its inputs `reading` reads of `table`, called on each row: the column standing
-    /// for it ([`columns_read`]). A user error where no column, or several, stand for one, or
-    /// where the column playing its role holds values of another type than it takes - no
-    /// conversion runs per row.
-    pub fn rows_read(
-        &self,
-        table: &Table,
-        reading: &[&SlotId],
-    ) -> Result<BTreeMap<SlotId, RowSource>> {
-        let inputs = (reading.iter())
-            .map(|id| {
-                (self.input(id.as_str()).map(|input| &input.contract))
-                    .with_internal_context(|| format!("reading rows into '{id}', which it lacks"))
-            })
-            .collect::<Result<Vec<_>>>()?;
+    /// What each of its positional inputs - every input but those playing an inherited role,
+    /// which their caller fills - reads of `table`, called on each row: the column standing for
+    /// it ([`columns_read`]). A user error where no column, or several, stand for one, or where
+    /// the column playing its role holds values of another type than it takes - no conversion
+    /// runs per row.
+    pub fn rows_read(&self, table: &Table) -> Result<BTreeMap<SlotId, RowSource>> {
+        let inputs: Vec<&InputSlotContract> = (self.positional_inputs())
+            .map(|input| &input.contract)
+            .collect();
         let element_ids_leaf = (table.element_id_column())
             .map(|ids| table.leaf_of(ids))
             .transpose()?;
@@ -193,31 +193,6 @@ impl Interface {
                 Ok((input.id.clone(), source))
             })
             .collect()
-    }
-
-    /// [`Self::rows_read`] by each of its positional inputs: every input but those playing an
-    /// inherited role, which their caller fills.
-    pub fn rows_read_by_positional_inputs(
-        &self,
-        table: &Table,
-    ) -> Result<BTreeMap<SlotId, RowSource>> {
-        let reading: Vec<&SlotId> = (self.positional_inputs())
-            .map(|input| &input.contract.id)
-            .collect();
-        self.rows_read(table, &reading)
-    }
-
-    /// Errs, as the user's, on an input of a scene called on each row of `table` that reads no
-    /// value of a row ([`Self::rows_read_by_positional_inputs`]); while `table` is unknown, on one
-    /// taking more than one value.
-    pub fn verify_reads_rows(&self, table: Option<&Table>) -> Result<()> {
-        if let Some(table) = table {
-            return self.rows_read_by_positional_inputs(table).map(|_| ());
-        }
-        for input in self.positional_inputs() {
-            single_value_read(&input.contract)?;
-        }
-        Ok(())
     }
 
     /// Errors on the first input called on the rows of what is no generic Table input.
@@ -246,7 +221,7 @@ impl Interface {
 /// order with the columns of that type, more of them than inputs a user error
 /// ([`tied_columns`]).
 fn columns_read<'a>(table: &'a Table, inputs: &[&InputSlotContract]) -> Result<Vec<&'a Member>> {
-    let (columns, holding): (Vec<&Member>, Vec<ValueType>) = (table.members().iter())
+    let (columns, holding): (Vec<&Member>, Vec<ValueType>) = (table.columns())
         .filter_map(|member| Some((member, *member.slot_type.column_type()?.value_type())))
         .unzip();
     let wanted = (inputs.iter())
@@ -275,17 +250,7 @@ fn columns_read<'a>(table: &'a Table, inputs: &[&InputSlotContract]) -> Result<V
     )?;
     (inputs.iter().zip(&wanted).zip(matched))
         .map(|((input, wanted), at)| {
-            let at = at.ok_or_else(|| no_column_for(input, *wanted))?;
-            // Matched at `TypeRank::Same` alone.
-            if holding[at] != *wanted {
-                return Err(internal_error!(
-                    "'{}' reads the column '{}', which holds no {}",
-                    input.id,
-                    columns[at].id,
-                    wanted.label()
-                ));
-            }
-            Ok(columns[at])
+            (at.map(|at| columns[at])).ok_or_else(|| no_column_for(input, *wanted))
         })
         .collect()
 }

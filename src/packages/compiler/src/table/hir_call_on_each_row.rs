@@ -6,7 +6,7 @@ use crate::ir::{HirCall, HirForEachRow, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::{BoundTypes, SlotId, Table};
-use utils::{Result, ResultExt};
+use utils::Result;
 
 /// Calls a function - a scene fed to an input calling it on each row - on
 /// each row of a Table, built against the Table it is placed on: each input
@@ -30,9 +30,8 @@ pub struct HirCallOnEachRow {
 }
 
 impl HirCallOnEachRow {
-    /// `function` called on each row of `table`. A user error when the
-    /// function takes what no member of a row stands for, or gives what a
-    /// column cannot hold.
+    /// `function` called on each row of `table`, each of its inputs reading the column its
+    /// `rows_read` says. A user error when it gives what a column cannot hold.
     pub fn new(table: Table, function: &BoundFunction) -> Result<Self> {
         let call = HirCall::new(
             "on each row",
@@ -41,13 +40,11 @@ impl HirCallOnEachRow {
             function.callee().clone(),
             UpdateRate::EveryFrame,
         )?;
-        let rows_read = (function.interface.rows_read_by_positional_inputs(&table))
-            .fix("call a scene taking single values")?;
         Ok(Self {
             label: None,
             table: InputPin::new_typed(TABLE, DataType::Slot(table.slot_type())),
-            for_each_row: HirForEachRow::new(call, &table, &rows_read)?,
-            row_arguments: rows_read.into_keys().collect(),
+            for_each_row: HirForEachRow::new(call, &table, &function.rows_read)?,
+            row_arguments: function.rows_read.keys().cloned().collect(),
         })
     }
 
@@ -89,9 +86,8 @@ impl TypedHirNode for HirCallOnEachRow {
 mod tests {
     use super::*;
     use crate::hir_graph::HirGraph;
-    use crate::table::test_helpers::{column, doubling_x, x_and_label};
+    use crate::table::test_helpers::{doubling_x, x_and_label};
     use runtime::operations::prelude::Operation;
-    use slots::ValueType;
 
     /// The function reads the column of its input's type, once per row, and
     /// its output is a column of what it gave.
@@ -99,7 +95,8 @@ mod tests {
     fn a_function_called_on_each_row_gives_a_column_per_output() {
         let mut graph = HirGraph::new();
         let (table, rows) = x_and_label(&mut graph);
-        let mut called = HirCallOnEachRow::new(table, &doubling_x()).unwrap();
+        let doubling_x = doubling_x(&table).unwrap();
+        let mut called = HirCallOnEachRow::new(table, &doubling_x).unwrap();
         called.table.connect(rows).unwrap();
         let specs = called.output_pin_specs();
         assert_eq!(specs.len(), 1);
@@ -117,13 +114,5 @@ mod tests {
             .filter(|operation| matches!(operation, Operation::ForEachRow(_)))
             .count();
         assert_eq!(calls_per_row, 1);
-    }
-
-    /// A row with no column for what the function takes cannot call it.
-    #[test]
-    fn a_function_reading_a_value_the_rows_lack_is_refused() {
-        let table = Table::new(vec![column("x", ValueType::Text)], vec![]).unwrap();
-        let refused = HirCallOnEachRow::new(table, &doubling_x());
-        assert_eq!(refused.unwrap_err().kind(), utils::ErrorKind::User);
     }
 }

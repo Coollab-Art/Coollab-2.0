@@ -1,5 +1,5 @@
 use crate::Callee;
-use slots::{BoundTypes, Interface, SlotId};
+use slots::{BoundTypes, Interface, RowSource, SlotId};
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -42,11 +42,13 @@ impl OutputsAs {
     }
 }
 
-/// A scene fed to an input taking it as a function, ready to be called: its interface,
-/// and its compile. Told apart from another by its compile's key.
+/// A scene fed to an input calling it on each row, ready to be called: its interface, the column
+/// each of its inputs reads (`slots::InputSlotContract::verify_called_on_rows`), and its compile.
+/// Told apart from another by its compile's key.
 #[derive(Clone, Debug)]
 pub struct BoundFunction {
     pub interface: Arc<Interface>,
+    pub rows_read: BTreeMap<SlotId, RowSource>,
     callee: Callee,
     key: String,
 }
@@ -74,16 +76,21 @@ impl BoundSlots {
 }
 
 impl BoundFunction {
-    /// `callee`, taking and giving what `interface` says. Errs on a callee
-    /// with no key, which the compile of a scene calling it could not be
-    /// shared under.
-    pub fn new(interface: Arc<Interface>, callee: Callee) -> Result<Self> {
+    /// `callee`, taking and giving what `interface` says, its inputs reading the columns
+    /// `rows_read` says. Errs on a callee with no key, which the compile of a scene calling it
+    /// could not be shared under.
+    pub fn new(
+        interface: Arc<Interface>,
+        rows_read: BTreeMap<SlotId, RowSource>,
+        callee: Callee,
+    ) -> Result<Self> {
         let key = callee
             .key()
             .with_internal_context(|| format!("{callee:?} is picked, but has no key"))?
             .to_owned();
         Ok(Self {
             interface,
+            rows_read,
             callee,
             key,
         })

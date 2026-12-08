@@ -838,10 +838,10 @@ impl SceneLowering<'_> {
     }
 
     /// The scene of the UiNode at `index`, wired into `input`, calling it on each row, on a
-    /// placement binding `bound_types`: compiled for the types the call binds it to, and the
-    /// scenes fed to its own inputs calling one. A user error where it fits not, or where a wire
-    /// feeds one of its inputs that calls no scene: a scene called on each row reads its
-    /// arguments from what calls it.
+    /// placement binding `bound_types`: the column each of its inputs reads, and its compile at
+    /// the types it declares, the scenes fed to its own inputs calling one. A user error where it
+    /// fits not, or where a wire feeds one of its inputs that calls no scene: a scene called on
+    /// each row reads its arguments from what calls it.
     fn wired_function(
         &self,
         index: UiNodeIndex,
@@ -878,17 +878,18 @@ impl SceneLowering<'_> {
             )
             .fix("unwire it: a scene called as a function takes its inputs from what calls it"));
         }
-        let types = (input.bound_types_called_on_rows(interface, bound_types))
-            .with_context(|| format!("'{}' does not fit it", ui_node.instance_label))?;
-        let own = self.bound_slots_of(
-            index,
-            interface,
-            &Placement {
-                bound_types: types,
-                ..interface.unbound_placement()
-            },
-        )?;
-        BoundFunction::new(interface.clone(), scene.callee_for(&own))
+        let rows_read = (input.verify_called_on_rows(interface, bound_types))
+            .with_context(|| format!("'{}' does not fit it", ui_node.instance_label))?
+            .with_internal_context(|| {
+                format!(
+                    "'{}' is called on the rows of a Table its caller does not bind",
+                    ui_node.instance_label
+                )
+            })?;
+        // TODO(Functions) bind a generic scene's inputs to the columns they read, which
+        // `verify_called_on_rows` refuses until then.
+        let own = self.bound_slots_of(index, interface, &interface.unbound_placement())?;
+        BoundFunction::new(interface.clone(), rows_read, scene.callee_for(&own))
     }
 
     /// Whether every wire out of the UiNode at `index` goes into an input calling a scene on each

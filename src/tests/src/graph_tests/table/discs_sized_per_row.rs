@@ -38,8 +38,15 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             Callee::compiling("disc", disc()?),
             UpdateRate::EveryFrame,
         )?;
-        let rows_read =
-            interface.rows_read(&table, &[&SlotId::new("center")?, &SlotId::new("weight")?])?;
+        // Every row shares `scale`: only the other inputs read the rows.
+        let reading_rows = Interface {
+            inputs: (interface.inputs.iter())
+                .filter(|input| input.contract.id.as_str() != "scale")
+                .cloned()
+                .collect(),
+            outputs: Vec::new(),
+        };
+        let rows_read = reading_rows.rows_read(&table)?;
         let mut discs = HirForEachRow::new(disc, &table, &rows_read)?;
         discs.input_pin("center")?.connect(rows.clone())?;
         discs.input_pin("weight")?.connect(rows)?;

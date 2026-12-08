@@ -32,7 +32,7 @@ pub struct FunctionInput<'a> {
 /// How an input takes a function, which says what fits it.
 pub enum TakesAFunction<'a> {
     /// Calls a scene on each row of a Table, at the types its UiNode is bound to
-    /// (`slots::InputSlotContract::bound_types_called_on_rows`).
+    /// (`slots::InputSlotContract::verify_called_on_rows`).
     CalledOnEachRow { bound: &'a BoundTypes },
     /// Places a scene in place of its default, as an input of `holder`, its UiNode's entry, placed
     /// in `dimension`.

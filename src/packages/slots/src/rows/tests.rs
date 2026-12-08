@@ -59,8 +59,8 @@ fn bound_to(table: &SlotType) -> BoundTypes {
         .unwrap()
 }
 
-fn fit(candidate: &Interface, table: &SlotType) -> Result<BoundTypes> {
-    predicate_input(ValueType::Bool).bound_types_called_on_rows(candidate, &bound_to(table))
+fn fit(candidate: &Interface, table: &SlotType) -> Result<Option<BTreeMap<SlotId, RowSource>>> {
+    predicate_input(ValueType::Bool).verify_called_on_rows(candidate, &bound_to(table))
 }
 
 /// The column each input of `candidate` reads in `table`, by id.
@@ -69,7 +69,7 @@ fn columns_read_by(candidate: &Interface, table: &SlotType) -> Result<Vec<SlotId
         .map(|input| &input.contract.id)
         .collect();
     let rows = table.as_table().unwrap();
-    let read = candidate.rows_read(&rows, &reading)?;
+    let read = candidate.rows_read(&rows)?;
     Ok(reading
         .iter()
         .map(|input| {
@@ -123,9 +123,9 @@ fn a_scene_giving_a_subtype_fits() {
     let mut number = predicate(&["x"]);
     number.outputs = vec![output("doubled", LeafType::single(ValueType::Number))];
     gives_a_number
-        .bound_types_called_on_rows(&number, &bound)
+        .verify_called_on_rows(&number, &bound)
         .unwrap();
-    (gives_a_number.bound_types_called_on_rows(&predicate(&["x"]), &bound)).unwrap();
+    (gives_a_number.verify_called_on_rows(&predicate(&["x"]), &bound)).unwrap();
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn a_scene_of_code_alone_is_refused_with_its_reason() {
 fn an_unbound_row_takes_any_single_value() {
     let unbound = BoundTypes::default();
     let predicate_input = predicate_input(ValueType::Bool);
-    (predicate_input.bound_types_called_on_rows(&predicate(&["anything"]), &unbound)).unwrap();
+    (predicate_input.verify_called_on_rows(&predicate(&["anything"]), &unbound)).unwrap();
     let mut image = predicate(&[]);
     image.inputs.push(InputSlot::new(InputSlotContract::new(
         id("image"),
@@ -167,7 +167,7 @@ fn an_unbound_row_takes_any_single_value() {
     )));
     assert!(
         predicate_input
-            .bound_types_called_on_rows(&image, &unbound)
+            .verify_called_on_rows(&image, &unbound)
             .is_err()
     );
 }

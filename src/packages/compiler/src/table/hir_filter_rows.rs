@@ -4,10 +4,8 @@ use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirIndicesOfTrue, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
-use slots::{
-    AcceptedEncodings, BoundTypes, Encoding, InputSlotContract, LeafType, SlotId, Table, ValueType,
-};
-use utils::{Result, ResultExt};
+use slots::{AcceptedEncodings, Encoding, InputSlotContract, LeafType, SlotId, Table, ValueType};
+use utils::Result;
 
 /// Keeps the rows of a Table, whatever its columns, for which a predicate -
 /// a scene fed to its input `predicate`, reading a row and giving a Bool -
@@ -28,17 +26,9 @@ pub struct HirFilterRows {
 }
 
 impl HirFilterRows {
-    /// Built against `table`, the type it is placed on, calling `predicate`.
-    /// A user error when the predicate does not fit
-    /// [`Self::predicate_input`].
+    /// Built against `table`, the type it is placed on, calling `predicate`, verified to fit
+    /// [`Self::predicate_input`] (`slots::InputSlotContract::verify_called_on_rows`).
     pub fn new(table: Table, predicate: &BoundFunction) -> Result<Self> {
-        Self::predicate_input()?
-            .bound_types_called_on_rows(
-                &predicate.interface,
-                &BoundTypes::binding(SlotId::new(TABLE)?, table.slot_type()),
-            )
-            .context("its predicate does not fit it")
-            .fix("pick a scene reading values of a row and giving one Bool")?;
         Ok(Self {
             label: None,
             table: InputPin::new_typed(TABLE, DataType::Slot(table.slot_type())),
@@ -99,14 +89,16 @@ mod tests {
     use super::*;
     use crate::hir_graph::{ErasedHirNode, HirGraph};
     use crate::ir::{HirConstant, HirParameterDyn};
-    use crate::table::test_helpers::{count_of, doubling_x, x_and_label};
+    use crate::table::test_helpers::{count_of, x_and_label};
     use runtime::operations::prelude::OperationKind;
-    use slots::{InputSlot, Interface, OutputSlot, OutputSlotContract, ProducedEncoding};
+    use slots::{
+        BoundTypes, InputSlot, Interface, OutputSlot, OutputSlotContract, ProducedEncoding,
+    };
     use std::sync::Arc;
 
     /// A function taking the number `x` and telling whether it is
-    /// positive, `passes`.
-    fn x_is_positive() -> BoundFunction {
+    /// positive, `passes`, fed to a Filter of `table`.
+    fn x_is_positive(table: &Table) -> BoundFunction {
         let interface = Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("x").unwrap(),
@@ -135,7 +127,12 @@ mod tests {
             let body: Box<dyn ErasedHirNode> = Box::new(body);
             Box::pin(async move { Ok((body, Vec::new())) })
         });
-        BoundFunction::new(Arc::new(interface), callee).unwrap()
+        let bound = BoundTypes::binding(SlotId::new(TABLE).unwrap(), table.slot_type());
+        let rows_read = (HirFilterRows::predicate_input().unwrap())
+            .verify_called_on_rows(&interface, &bound)
+            .unwrap()
+            .unwrap();
+        BoundFunction::new(Arc::new(interface), rows_read, callee).unwrap()
     }
 
     /// The predicate is called per row, the rows it keeps chosen once, and
@@ -144,21 +141,12 @@ mod tests {
     fn filtering_any_table_calls_its_predicate_per_row() {
         let mut graph = HirGraph::new();
         let (table, rows) = x_and_label(&mut graph);
-        let mut kept = HirFilterRows::new(table.clone(), &x_is_positive()).unwrap();
+        let mut kept = HirFilterRows::new(table.clone(), &x_is_positive(&table)).unwrap();
         kept.table.connect(rows).unwrap();
         let kept = graph.add_node(kept);
         assert_eq!(kept.pin_type(), DataType::Slot(table.slot_type()).into());
         graph.set_output(kept);
         assert_eq!(count_of(graph.clone(), OperationKind::ForEachRow), 1);
         assert_eq!(count_of(graph, OperationKind::GatherElements), 2);
-    }
-
-    /// A predicate giving no Bool tells no row to keep.
-    #[test]
-    fn a_predicate_giving_a_number_is_refused() {
-        let mut graph = HirGraph::new();
-        let (table, _) = x_and_label(&mut graph);
-        let refused = HirFilterRows::new(table, &doubling_x());
-        assert_eq!(refused.unwrap_err().kind(), utils::ErrorKind::User);
     }
 }

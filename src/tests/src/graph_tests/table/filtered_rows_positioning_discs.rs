@@ -27,7 +27,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let (table, table_type) = table(&mut graph)?;
     let kept = {
-        let mut kept = HirFilterRows::new(table_type.clone(), &x_past_six_tenths()?)?;
+        let mut kept = HirFilterRows::new(table_type.clone(), &x_past_six_tenths(&table_type)?)?;
         kept.table.connect(table)?;
         graph.add_node(kept)
     };
@@ -53,7 +53,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 }
 
 /// The predicate: takes a row's `x`, tells whether it is greater than 0.6.
-fn x_past_six_tenths() -> Result<BoundFunction> {
+fn x_past_six_tenths(table: &Table) -> Result<BoundFunction> {
     let interface = Interface {
         inputs: vec![InputSlot::new(InputSlotContract::new(
             SlotId::new("x")?,
@@ -84,7 +84,8 @@ fn x_past_six_tenths() -> Result<BoundFunction> {
         let predicate: Box<dyn ErasedHirNode> = Box::new(predicate.clone());
         Box::pin(async move { Ok((predicate, Vec::new())) })
     });
-    BoundFunction::new(Arc::new(interface), callee)
+    let rows_read = interface.rows_read(table)?;
+    BoundFunction::new(Arc::new(interface), rows_read, callee)
 }
 
 /// `CSV` parsed into a Table, and its type.
