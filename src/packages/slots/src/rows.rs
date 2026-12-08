@@ -311,6 +311,9 @@ fn columns_read<'a>(table: &'a Table, inputs: &[&InputSlotContract]) -> Result<V
                 )
                 .fix("give a role to each column none of them should read, in the Table's tab"));
             }
+            // TODO(Tables) Equal counts pair by column order, so swapping two columns of a type in
+            // the Table flips which input reads which (a Filter's predicate compares the other way
+            // round): let the user see and pick the pairing in a later Table step.
             for (index, at) in unmatched.into_iter().zip(found) {
                 matched[index] = Some(at);
             }
