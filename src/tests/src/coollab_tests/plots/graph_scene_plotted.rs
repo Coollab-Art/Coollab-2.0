@@ -3,14 +3,13 @@
 //! identity the Sine and the Smoothstep lift: one period of the sine's upper half eased from 0 to
 //! 1 and back, flat at 0 over its lower half.
 
-use super::{DRAWING, ROOT, SHOWN};
+use super::{DRAWING, DrawnBy, ROOT, SHOWN, drawing_scene};
 use crate::Result;
 use crate::coollab_tests::{Project, shipped_brick, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, PlacedScene,
-    UiNodeKind,
+    GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, PlacedScene, UiNodeKind,
 };
 use scene_format::{Scene, SceneHashes, SceneId, Scenes};
 use slots::{EditingSpec, SlotId, SlotType, ValueType};
@@ -45,14 +44,7 @@ pub fn test() -> Result<Project> {
         SceneHashes::of_whole_source(0),
         GraphScene::new(eased_wave, scenes.clone()),
     ));
-    scenes.insert_keeping_compiles(Scene::from_source(
-        DRAWING,
-        "view.plot",
-        SceneHashes::of_whole_source(0),
-        BuiltInSource {
-            id: "view.plot".to_owned(),
-        },
-    ));
+    scenes.insert_keeping_compiles(drawing_scene(DrawnBy::Plot));
     let graph = UiGraph::new(
         ROOT,
         vec![

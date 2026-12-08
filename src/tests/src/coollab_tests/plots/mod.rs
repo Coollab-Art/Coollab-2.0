@@ -2,9 +2,9 @@
 //! over grey axes, from the left edge to the right over the arguments its caller gives, bottom to
 //! top over the values (`HirPlot`), or into Color Ramp, which draws a colour's as a ramp, each
 //! column the colour of its argument (`HirColorRamp`): a Brick, or a graph scene, passed as the
-//! function of the input taking the number. Most are the shipped Keyframes, its keys a table its UiNode holds: each segment's
-//! interpolation, the degenerate Bezier curves its code solves apart, and each extrapolation past
-//! its keys, seen through a view wider than them.
+//! function of the input taking the number. Most are the shipped Keyframes, its keys a table its
+//! UiNode holds: each segment's interpolation, the degenerate Bezier curves its code solves apart,
+//! and each extrapolation past its keys, seen through a view wider than them.
 
 use crate::Result;
 use crate::coollab_tests;
@@ -39,11 +39,32 @@ const ROOT: SceneId = SceneId::from_raw(0);
 const SHOWN: SceneId = SceneId::from_raw(1);
 const DRAWING: SceneId = SceneId::from_raw(2);
 
-/// What draws a function of a number: the built-in scene of this id.
+/// What draws a function of a number: the built-in scene of its [`DrawnBy::id`].
 #[derive(Clone, Copy)]
 enum DrawnBy {
     Plot,
     ColorRamp,
+}
+
+impl DrawnBy {
+    fn id(self) -> &'static str {
+        match self {
+            DrawnBy::Plot => "view.plot",
+            DrawnBy::ColorRamp => "view.color_ramp",
+        }
+    }
+}
+
+/// The built-in scene `drawn_by` names, as the scene [`DRAWING`].
+fn drawing_scene(drawn_by: DrawnBy) -> Scene {
+    Scene::from_source(
+        DRAWING,
+        drawn_by.id(),
+        SceneHashes::of_whole_source(0),
+        BuiltInSource {
+            id: drawn_by.id().to_owned(),
+        },
+    )
 }
 
 /// How the Keyframes extends its keys, by its option's position.
@@ -119,25 +140,14 @@ fn shipped_drawn(
             Ok((key, value))
         })
         .collect::<Result<_>>()?;
-    let drawing_id = match drawn_by {
-        DrawnBy::Plot => "view.plot",
-        DrawnBy::ColorRamp => "view.color_ramp",
-    };
     let drawing = UiNode::new(
-        NodeId::new(0, utils::stable_hash(drawing_id)),
-        drawing_id,
+        NodeId::new(0, utils::stable_hash(drawn_by.id())),
+        drawn_by.id(),
         UiNodeKind::Scene(PlacedScene::new(DRAWING)),
     );
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(shipped_brick(SHOWN, name)?);
-    scenes.insert_keeping_compiles(Scene::from_source(
-        DRAWING,
-        drawing_id,
-        SceneHashes::of_whole_source(0),
-        BuiltInSource {
-            id: drawing_id.to_owned(),
-        },
-    ));
+    scenes.insert_keeping_compiles(drawing_scene(drawn_by));
     Ok(Project {
         graph: UiGraph::new(
             ROOT,
