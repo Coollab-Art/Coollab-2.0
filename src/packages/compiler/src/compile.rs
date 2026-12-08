@@ -6,11 +6,12 @@ use crate::Callee;
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
-    HirPlot, HirRamp, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
+    HirPlot, HirRamp, code_encoding_read_as, is_a_plot, is_a_ramp, is_shown_as_a_plot,
+    is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
-    HirAsImage, HirConvertImage, IrGraph, ValueFunctionType, codegen,
+    HirAsImage, HirConvertImage, IrGraph, codegen,
     verify_value_functions_stay_in_their_unit,
 };
 use crate::pin::{
@@ -22,7 +23,7 @@ use runtime::operations::prelude::{
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts,
-    ColorLosses, ColorParts, ColorSpaceId, Encoding, InheritedRole, LeafType, Part,
+    CodeEncoding, ColorLosses, ColorParts, ColorSpaceId, InheritedRole, LeafType, Part,
     RadianceToColor, SlotType, ValueType,
 };
 use tasks::TaskContext;
@@ -280,7 +281,7 @@ impl Rendered {
             }
             // TODO(Editor) a value readout: the previews by type of the functions plan.
             PinType::ValueFunction(function_type)
-                if !is_shown_as_an_image(&function_type.encoding.in_transit()) =>
+                if !is_shown_as_an_image(&function_type.encoding) =>
             {
                 Err(unsupported_error!(
                     "showing the output `{name}`, a {} computed by a function: only colours, shapes and functions of one number are shown yet",
@@ -310,17 +311,17 @@ impl Rendered {
     }
 }
 
-/// Whether the root shows a ValueFunction of `function` along the arguments its driver gives
-/// (`InheritedRole::ViewedArguments`): plotted, or as a ramp of colours. A UiNode passable as the
-/// function of its role inputs is previewed as that function where this holds.
-pub fn is_shown_as_a_plot_or_ramp(function: &ValueFunctionType) -> bool {
-    is_shown_as_a_plot(function) || is_shown_as_a_ramp(function)
+/// Whether the root shows a ValueFunction computing values of `leaf` along the arguments its
+/// driver gives (`InheritedRole::ViewedArguments`): plotted, or as a ramp of colours. A UiNode
+/// passable as the function of its role inputs is previewed as that function where this holds.
+pub fn is_shown_as_a_plot_or_ramp(leaf: &LeafType) -> bool {
+    is_a_plot(leaf) || is_a_ramp(leaf)
 }
 
 /// Whether a function computing `computed` reads as a colour: a colour, or a shape, drawn
-/// ([`encoding_read_as`]).
-fn is_shown_as_an_image(computed: &Encoding) -> bool {
-    encoding_read_as(computed, ValueType::Color).is_ok()
+/// ([`code_encoding_read_as`]).
+fn is_shown_as_an_image(computed: &CodeEncoding) -> bool {
+    code_encoding_read_as(computed, ValueType::Color).is_ok()
 }
 
 /// A Bundle with an image among its leaves.

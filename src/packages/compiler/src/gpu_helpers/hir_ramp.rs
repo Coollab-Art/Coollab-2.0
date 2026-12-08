@@ -1,5 +1,6 @@
 use super::function_pass::{EntryNames, FunctionPass};
 use super::hir_plot::{ARGUMENTS_FIELD, is_of_one_number};
+use slots::{CodeEncoding, Encoding};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
@@ -23,7 +24,10 @@ pub struct HirRamp {
     pub render_size: InputPin<DtyImageSize>,
     #[hir_node(inherited_role = InheritedRole::ViewedArguments)]
     pub viewed_arguments: InputPin<DtyVector2>,
+    /// The function, read in `encoding`.
     function_type: ValueFunctionType,
+    /// What it draws in.
+    encoding: Encoding,
 }
 
 impl HirRamp {
@@ -37,14 +41,20 @@ impl HirRamp {
             ));
         }
         let pin_type = function_type.pin_type();
+        // A colour in a space known only at runtime is drawn converted into linear sRGB, which
+        // the preview shows without converting it.
+        let encoding = match function_type.encoding {
+            CodeEncoding::Fixed(encoding) => encoding,
+            CodeEncoding::ColorSpaceAtRuntime { alpha } => Encoding::linear_color(alpha),
+        };
         Ok(hir_ramp_with_pins!({
             label: None,
             function: InputPin::new_typed("function", pin_type),
-            // A colour in a space known only at runtime is drawn converted out of it.
             function_type: ValueFunctionType {
-                encoding: function_type.encoding.in_transit().into(),
+                encoding: encoding.into(),
                 ..function_type
             },
+            encoding,
         }))
     }
 
@@ -57,13 +67,18 @@ impl HirRamp {
 /// Whether a ValueFunction of `function` is shown as a ramp: a function of one number computing a
 /// colour.
 pub(crate) fn is_shown_as_a_ramp(function: &ValueFunctionType) -> bool {
-    is_of_one_number(function) && function.encoding.value_type().is_color()
+    is_a_ramp(&function.encoding.leaf_type(function.form.clone()))
+}
+
+/// Whether a function of `leaf` is shown as a ramp ([`is_shown_as_a_ramp`]).
+pub(crate) fn is_a_ramp(leaf: &LeafType) -> bool {
+    is_of_one_number(leaf.form()) && leaf.value_type().is_color()
 }
 
 impl DataOutputNode for HirRamp {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
-            &self.function_type.encoding.in_transit(),
+            &self.encoding,
             Form::IMAGE,
         )))
     }
@@ -72,7 +87,7 @@ impl DataOutputNode for HirRamp {
 impl TypedHirNode for HirRamp {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
-        let encoding = self.function_type.encoding.in_transit();
+        let encoding = self.encoding;
         let output = wgsl_type_of(&encoding)?;
         let pass = FunctionPass {
             function: &self.function,

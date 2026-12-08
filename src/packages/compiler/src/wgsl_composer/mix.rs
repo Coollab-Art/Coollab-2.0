@@ -59,25 +59,29 @@ fn fixed_body(encoding: &Encoding) -> Result<String> {
 }
 
 /// The body mixing two colours of `encoding`, in a space known only at runtime: in the one
-/// [`MIX_SPACE_FUNCTION`] names, as the module for that space mixes them, an option past the last
-/// as the last. And the function mixing in each space it may be in, which it calls.
+/// [`MIX_SPACE_FUNCTION`] names, as the module for that space mixes them. And the function mixing
+/// in each space it may be in, which it calls.
 fn runtime_space_body(encoding: &CodeEncoding, wgsl_type: &str) -> Result<(String, String)> {
     let possible = encoding.possible();
     let mut functions = String::new();
-    let mut body = format!("    let space = u32({MIX_SPACE_FUNCTION}());\n");
+    let mut cases = String::new();
     for (index, in_space) in possible.iter().enumerate() {
         functions += &format!(
             "fn mix_in_space_{index}(a: {wgsl_type}, b: {wgsl_type}, t: f32) -> {wgsl_type} {{\n{}}}\n",
             axis_by_axis_body(in_space)?
         );
-        body += &if index + 1 == possible.len() {
-            format!("    return mix_in_space_{index}(a, b, t);\n")
+        // The options are generated, so no number is past the last: the `default` WGSL requires
+        // shares the last's case.
+        let selector = if index + 1 == possible.len() {
+            format!("{index}u, default")
         } else {
-            format!(
-                "    if space == {index}u {{\n        return mix_in_space_{index}(a, b, t);\n    }}\n"
-            )
+            format!("{index}u")
         };
+        cases += &format!(
+            "        case {selector}: {{\n            return mix_in_space_{index}(a, b, t);\n        }}\n"
+        );
     }
+    let body = format!("    switch u32({MIX_SPACE_FUNCTION}()) {{\n{cases}    }}\n");
     Ok((body, functions))
 }
 

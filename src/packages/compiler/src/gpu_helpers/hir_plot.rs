@@ -2,8 +2,6 @@ use super::function_pass::{EntryNames, FunctionPass};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
-use crate::uniform_field::shader_type_of;
-use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyVector2};
 use slots::{AlphaEncoding, Encoding, Form, GridShape, InheritedRole, LeafType, SlotType, Stored};
 use utils::{Result, internal_error};
@@ -62,14 +60,23 @@ impl HirPlot {
 /// Whether a ValueFunction of `function` is plotted: a function of one number - a `Number`, a
 /// `Percentage`, a `Length`... - computing one.
 pub(crate) fn is_shown_as_a_plot(function: &ValueFunctionType) -> bool {
-    is_of_one_number(function)
-        && shader_type_of(&function.encoding.in_transit()).ok() == Some(ShaderType::F32)
+    is_a_plot(&function.encoding.leaf_type(function.form.clone()))
 }
 
-/// Whether `function` is a function of one number, which a plot or a ramp shows along its width,
-/// as a bake lays it on a row (`GridShape::Texture1D`).
-pub(super) fn is_of_one_number(function: &ValueFunctionType) -> bool {
-    GridShape::of_function(&function.form).is_ok_and(|grid| grid == GridShape::Texture1D)
+/// Whether a function of `leaf` is plotted ([`is_shown_as_a_plot`]): one number of one
+/// component - interpolable, so no integer, bool nor event - with no alpha.
+pub(crate) fn is_a_plot(leaf: &LeafType) -> bool {
+    let value_type = *leaf.value_type();
+    is_of_one_number(leaf.form())
+        && !leaf.wrappers().with_alpha
+        && value_type.component_count() == Some(1)
+        && value_type.is_interpolable()
+}
+
+/// Whether `form` is a function of one number, which a plot or a ramp shows along its width, as
+/// a bake lays it on a row (`GridShape::Texture1D`).
+pub(super) fn is_of_one_number(form: &Form) -> bool {
+    GridShape::of_function(form).is_ok_and(|grid| grid == GridShape::Texture1D)
 }
 
 impl DataOutputNode for HirPlot {

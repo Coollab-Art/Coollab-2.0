@@ -15,7 +15,8 @@ pub(crate) use sample::reads_images_of;
 use sample::{premultiplied, sample_body_wgsl};
 use value_read::{RuntimeSpaces, converted, read_as};
 pub(crate) use value_read::{
-    WHITE_AT_ALPHA_ENCODING, encoding_read_as, flags_table_wgsl, white_at_alpha_wgsl,
+    WHITE_AT_ALPHA_ENCODING, code_encoding_read_as, encoding_read_as, flags_table_wgsl,
+    white_at_alpha_wgsl,
 };
 
 use super::texture_style_reads::{ReadAdapters, SampledRegion, add_texture_reading_part};

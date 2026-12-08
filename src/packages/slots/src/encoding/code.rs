@@ -1,5 +1,5 @@
 use super::{AlphaEncoding, ColorSpace, ColorSpaceId, Encoding};
-use crate::ValueType;
+use crate::{Form, LeafType, ValueType};
 use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
 
@@ -40,6 +40,12 @@ impl CodeEncoding {
 
     pub fn has_alpha(&self) -> bool {
         self.alpha().is_some_and(AlphaEncoding::has_alpha)
+    }
+
+    /// Values of its ValueType in `form`, with alpha where it holds one: the type of what code
+    /// holding values in it computes, whichever encoding it is at runtime.
+    pub fn leaf_type(&self, form: Form) -> LeafType {
+        LeafType::of(self.value_type(), form).with_alpha_if(self.has_alpha())
     }
 
     /// What a value held in it is carried in before its space is known - an image sampled, a

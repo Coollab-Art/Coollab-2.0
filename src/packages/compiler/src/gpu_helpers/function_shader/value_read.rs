@@ -173,9 +173,8 @@ pub(crate) fn flags_table_wgsl(
     } else {
         format!("vec4<f32>({computed}, 1.0)")
     };
-    // An option past the last, of no space, converts as the last.
-    let last = entries.len() - 1;
-    let texel = format!("converted_by_flags({as_texel}, flags[min({index}, {last}u)])");
+    // The options are generated, so no number is past the last.
+    let texel = format!("converted_by_flags({as_texel}, flags[{index}])");
     let converted = if to.has_alpha() {
         texel
     } else {
@@ -249,9 +248,17 @@ impl ValueRead {
 /// The encoding a ValueFunction computing `computed` gives once read as a `value_type`
 /// ([`ValueRead::of`]), which is then converted to the encoding it is read in.
 pub(crate) fn encoding_read_as(computed: &Encoding, value_type: ValueType) -> Result<Encoding> {
-    let read = ValueRead::of(&CodeEncoding::Fixed(*computed), value_type)?.encoding();
+    let read = code_encoding_read_as(&CodeEncoding::Fixed(*computed), value_type)?;
     read.fixed()
         .with_internal_context(|| format!("{computed:?} read as a {value_type:?}"))
+}
+
+/// [`encoding_read_as`] of an encoding code holds a value in.
+pub(crate) fn code_encoding_read_as(
+    computed: &CodeEncoding,
+    value_type: ValueType,
+) -> Result<CodeEncoding> {
+    Ok(ValueRead::of(computed, value_type)?.encoding())
 }
 
 /// `called`, computing `computed`, read as a value of `read`'s ValueType ([`ValueRead::of`]): the

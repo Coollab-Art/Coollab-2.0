@@ -2,7 +2,7 @@ use super::place::SceneLowering;
 use super::{UiNode, UiNodeIndex, interface_of};
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
-use compiler::ir::{HirBundle, HirBundleMember, ValueFunctionType};
+use compiler::ir::{HirBundle, HirBundleMember};
 use compiler::pin::{
     InputPinGroup, OutputPin, OutputPins, PinType, TypedAtConstruction, produced_slot_type,
 };
@@ -17,7 +17,7 @@ use slots::{
     AcceptedEncodings, Bundle, Carrier, Conversion, ConvertedInto, Encoding, InputSlotContract,
     Interface, LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd,
     PlugTo, ProducedEncoding, ResolutionSource, SlotId, SlotPath, SlotType, StorageRequirement,
-    Stored, code_encoding_of_set_value, plug, refusal_error,
+    Stored, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use table::named_table_read;
@@ -259,12 +259,7 @@ pub(super) fn is_shown_by_the_root(passed: &PassedAsFunction) -> bool {
     let Passability::Passable(function) = &passed.passability else {
         return false;
     };
-    (function.as_leaf())
-        .and_then(|leaf| {
-            let encoding = code_encoding_of_set_value(*leaf.value_type()).ok()?;
-            ValueFunctionType::of_code(leaf, encoding).ok()
-        })
-        .is_some_and(|function| compiler::is_shown_as_a_plot_or_ramp(&function))
+    (function.as_leaf()).is_some_and(compiler::is_shown_as_a_plot_or_ramp)
 }
 
 /// Connects each input of `node` that `wiring` wires or composes: from its
