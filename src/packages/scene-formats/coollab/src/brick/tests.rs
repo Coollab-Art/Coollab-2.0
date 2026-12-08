@@ -331,9 +331,9 @@ fn a_function_input_declaring_no_default_takes_its_types() {
     assert_eq!(defaults, ["coollab::Checkerboard".parse().unwrap()]);
 }
 
-/// An unwired role input of a single value places its type's function - an image for a
-/// colour - or the one its `default` names; a number keeps its value, and so does a colour
-/// declaring one.
+/// An unwired subject of a single value places its type's function - an image for a colour - or
+/// the one its `default` names; a number keeps its value, and so does a colour writing
+/// `widget: "value"`, whose `default` is then a value - a picker's being a function.
 #[test]
 fn a_role_input_places_a_function_by_its_type() {
     let brick = read(INVERT).unwrap();
@@ -343,11 +343,16 @@ fn a_role_input_places_a_function_by_its_type() {
     );
     let valued = INVERT.replace(
         r#"role: "modifier.input""#,
-        r#"role: "modifier.input", default: {r: 1, g: 0, b: 0, a: 1}"#,
+        r#"role: "modifier.input", widget: "value", default: {r: 1, g: 0, b: 0, a: 1}"#,
     );
     let valued = read(&valued).unwrap();
     assert_eq!(valued.inputs[0].default_function, None);
     assert!(valued.inputs[0].fields(Dimension::Two).default.is_some());
+    let picker_valued = INVERT.replace(
+        r#"role: "modifier.input""#,
+        r#"role: "modifier.input", default: {r: 1, g: 0, b: 0, a: 1}"#,
+    );
+    assert!(read(&picker_valued).is_err());
     let named = INVERT.replace(
         r#"role: "modifier.input""#,
         r#"role: "modifier.input", default: "user::Gradient""#,

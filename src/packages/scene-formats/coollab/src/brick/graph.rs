@@ -1,7 +1,7 @@
 use super::declaration::{DeclaredOutput, DeclaredOutputKind, DeclaredRuleOutput};
 use super::generics::{Bindings, is_bound_otherwise_by};
 use super::{Brick, BrickOutput};
-use crate::default_function::{role_default_function, type_default_function};
+use crate::default_function::role_default_function;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, RowLayout, ValueFunctionType};
 use compiler::particles::{Dimension, RuleOutput};
@@ -11,9 +11,9 @@ use slots::prelude::EnumOption;
 use slots::{
     BoundTypes, Bounds, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
     DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType,
-    DefaultFunction, ElementRole, InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot,
-    OutputSlotContract, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose,
-    declared_input_slots,
+    DefaultFunction, ElementRole, Form, InputKind, InputSlot, LeafOutput, LeafType, OutputFields,
+    OutputSlot, OutputSlotContract, Role, SimulationRole, SlotId, SlotType, ValueRole,
+    ValueTypeFamily, Whose, Widget, declared_input_slots,
 };
 use std::sync::Arc;
 use utils::{Result, ResultExt, unsupported_error, user_error};
@@ -365,21 +365,29 @@ fn vector_field_declaration(output: &RuleOutput) -> Option<(DeclaredType, Declar
 }
 
 /// The inputs `declared` as a graph reads them, following the dimension
-/// (`declared_input_slots`): each read by its code's calls, a function input's and a
-/// role input's default function the one it declares, else its type's - none for a role input
-/// declaring a value, which keeps it.
+/// (`declared_input_slots`): each read by its code's calls, a picker's default function the one it
+/// declares, else its type's ([`role_default_function`]); a value widget's none. A user error on a
+/// picker of a single value declaring no function where none stands in for its type.
 pub(super) fn graph_inputs(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
-    let slots = declared_input_slots(declared, Carrier::Code).context("in the json5 block")?;
+    let has_stand_in = |leaf: &LeafType| matches!(role_default_function(leaf), Ok(Some(_)));
+    let slots = declared_input_slots(declared, Carrier::Code, &has_stand_in)
+        .context("in the json5 block")?;
     (slots.into_iter().zip(declared))
         .map(|(mut slot, declared)| {
-            if slot.default_function.is_none()
+            let is_picker = declared.widget(&has_stand_in)? == Widget::Function;
+            if is_picker
+                && slot.default_function.is_none()
                 && let Some(leaf) = slot.contract.leaf_in(Dimension::Two)
             {
-                let entry = match slot.contract.input_kind() {
-                    InputKind::Role if declared.written_default.is_some() => None,
-                    InputKind::Role => role_default_function(&leaf.slot_type)?,
-                    InputKind::Ordinary => type_default_function(&leaf.slot_type)?,
-                };
+                let entry = role_default_function(&leaf.slot_type)?;
+                if entry.is_none() && *leaf.slot_type.form() == Form::Value {
+                    return Err(user_error!(
+                        "its input '{}' is a picker, but no function stands in for a {}",
+                        declared.id,
+                        leaf.slot_type.value_type().label()
+                    )
+                    .fix("write the function it places as its `default`"));
+                }
                 slot.default_function = entry.map(DefaultFunction::of_entry);
             }
             Ok(slot)

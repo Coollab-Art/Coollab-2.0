@@ -6,8 +6,8 @@
 
 use scene_format::{SceneId, Scenes};
 use slots::{
-    Arriving, Carrier, Dimension, EntryId, Form, InputKind, InputSlot, Interface, LeafType,
-    LibraryEntryId, PlugEnd, PlugInto, ReadAs, SlotId, SlotPath, UsersWires, ValueType,
+    Arriving, Carrier, Dimension, EntryId, Form, InputSlot, Interface, LeafType, LibraryEntryId,
+    PlugEnd, PlugInto, ReadAs, SlotId, SlotPath, UsersWires, ValueType,
 };
 use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
@@ -21,12 +21,16 @@ const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 2] = [
     (ValueType::Position2D, ValueType::Color, "Checkerboard"),
 ];
 
-/// What an unwired role input of a single value declaring no default places, by its ValueType:
-/// the function lifted into it (a shape outlined), or read by the domain rule (an image's point
-/// turned), an entry of the package `coollab`. A ValueType missing from it, a `Number`, keeps its
-/// value's widget, as does a role input declaring a value (Mix Colors' two colours).
+/// What an unwired picker of a single value declaring no default places, by its ValueType: the
+/// function lifted into it (a shape outlined), or read by the domain rule (an image's point
+/// turned), an entry of the package `coollab`. The one table an input playing what an effect
+/// works on reads to be a picker (`slots::DeclaredInput::widget`): a ValueType missing from it, a
+/// `Number`, keeps its value's widget, as does an input writing `widget: "value"` (Mix Colors' two
+/// colours).
 // TODO(Functions) the designed test card in place of the Checkerboard, once the shipped library
 // has it.
+// TODO(3D) stand-ins for the 3D subjects (a Position3D, a 3D signed distance), which keep a value
+// widget until the 3D plan picks them.
 const ROLE_DEFAULT_FUNCTIONS: [(ValueType, &str); 3] = [
     (ValueType::SignedDistance, "Disk"),
     (ValueType::Color, "Checkerboard"),
@@ -61,21 +65,15 @@ pub fn role_default_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> 
 }
 
 /// Whether the input `slot`, nothing wired into it, places a function, which a UiNode may pick
-/// in place of its default: an input of a function read by code, or a role input of a single
-/// value with a default function (an Outline's shape). A role input whose ValueType no function
-/// stands in for (a Sine's `x`) keeps its value.
+/// in place of its default: an input of a function read by code, or a picker of a single value,
+/// with a default function its code lifts, or reads by the domain rule (an Outline's shape). A
+/// value widget (a Sine's `x`) keeps its value.
 pub fn places_a_function(slot: &InputSlot) -> bool {
     match form_read_by_code(slot) {
-        Some(Form::Value) => is_role_input_with_default_function(slot),
+        Some(Form::Value) => slot.default_function.is_some(),
         Some(Form::Function { .. }) => true,
         Some(Form::List) | None => false,
     }
-}
-
-/// Whether `slot`, an input of a single value read by code, is a role input declaring a default
-/// function: what its code lifts, or reads by the domain rule, while nothing is wired into it.
-fn is_role_input_with_default_function(slot: &InputSlot) -> bool {
-    slot.default_function.is_some() && slot.contract.input_kind() == InputKind::Role
 }
 
 /// The form of what `slot`'s code reads; `None` for an input of data.
@@ -110,7 +108,7 @@ impl DefaultFunctions for Scenes {
     }
 }
 
-/// What arrives into each role input of a single value of `holder` from the function it places
+/// What arrives into each picker of a single value of `holder` from the function it places
 /// while nothing is wired into it, by input: what its placement lifts, or reads by the domain
 /// rule - its default, itself placed with its own defaults ([`placed_output`]). Where no graph is
 /// lowered: the compile places the functions themselves. `placing` are the defaults being placed,
@@ -124,7 +122,7 @@ pub fn role_defaults_arriving<D: DefaultFunctions>(
     let interface = defaults.interface_of(holder)?;
     let mut arriving = BTreeMap::new();
     let lifts_or_reads_by_domain = |slot: &&InputSlot| {
-        form_read_by_code(slot) == Some(&Form::Value) && is_role_input_with_default_function(slot)
+        form_read_by_code(slot) == Some(&Form::Value) && slot.default_function.is_some()
     };
     for slot in (interface.inputs.iter()).filter(lifts_or_reads_by_domain) {
         let id = &slot.contract.id;
@@ -327,6 +325,31 @@ mod tests {
         assert!(places_a_function(input(&outline, "shape")));
         assert!(!places_a_function(input(&outline, "thickness")));
         assert!(!places_a_function(input(&sine(), "x")));
+    }
+
+    /// A picker declaring no default places its type's default function; a value widget, though
+    /// it plays a subject whose type one stands in for, keeps its value and is never a pick.
+    #[test]
+    fn a_picker_places_its_type_s_function_a_value_widget_never_does() {
+        let mix = brick(
+            r#"{
+                inputs: [
+                    {id: "a", type: "Color", space: "srgb", alpha: "Straight", default: {r: 0, g: 0, b: 0, a: 1}, role: "transition.from", widget: "value"},
+                    {id: "b", type: "Color", space: "srgb", alpha: "Straight", role: "transition.to"},
+                    {id: "t", type: "Percentage", default: 0.5, role: "transition.progress"},
+                ],
+                outputs: [{id: "main", type: "Color", space: "srgb", alpha: "Straight", role: "transition.output"}],
+            }"#,
+            "fn main() -> vec4f { return mix(a(), b(), t()); }",
+        );
+        assert!(!places_a_function(input(&mix, "a")));
+        assert!(input(&mix, "a").fields(Dimension::Two).default.is_some());
+        let picked = input(&mix, "b").default_entry().map(ToString::to_string);
+        assert_eq!(picked.as_deref(), Some("coollab::Checkerboard"));
+        assert!(!places_a_function(input(&mix, "t")));
+        // A picker of a Number, which no function stands in for, names the one it places.
+        let text = "```json5\n{inputs: [{id: \"x\", type: \"Number\", widget: \"function\"}], outputs: [{id: \"main\", type: \"Number\"}]}\n```\n\n```wgsl\nfn main() -> f32 { return x(); }\n```\n";
+        assert!(read_brick(text, &SharedModuleResolver::none()).is_err());
     }
 
     /// A ring of copies of a shape: reads a function of a position.

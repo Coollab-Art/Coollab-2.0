@@ -19,8 +19,11 @@
 //! wired into an input reading one value is lifted, the Brick then computing over its parameters
 //! (a noise into a disk's radius), or for a role input, called at the value the Brick computes
 //! from it by the domain rule (a shape into a point turned) - `slots::Application`. An unwired
-//! role input places a function, as a function input does: the entry its `default` names
-//! (`default: "coollab::Disk"`), else its type's (`default_function`). A Brick computing a single
+//! picker places a function: the entry its `default` names (`default: "coollab::Disk"`), else its
+//! type's (`default_function`). A function input is a picker, and so is an input playing what an
+//! effect works on (a modifier's input, a blend's over) whose type a function stands in for;
+//! `widget: "function"` or `widget: "value"` overrides it (`slots::DeclaredInput::widget`), a
+//! value widget's `default` a value. A Brick computing a single
 //! value is also a function of its inputs, which a reader of a function takes as the reader's
 //! signature picks its arguments (`slots::Interface::arguments_for`,
 //! `compiler::OutputsAs::FunctionOf`).
@@ -114,8 +117,8 @@ pub struct Brick {
     /// another binding; `None` for a Brick of none.
     generic_reading: Option<GenericReading>,
     /// As a graph reads them, following the dimension (`slots::declared_input_slots`). A
-    /// function input's, or a role input's, `default_function` is the one it declares, else its
-    /// type's ([`role_default_function`]).
+    /// picker's `default_function` is the one it declares, else its type's
+    /// ([`role_default_function`]).
     pub inputs: Vec<InputSlot>,
     /// Those a graph wires: an output playing a simulation role only when it is a value function
     /// of what a graph knows ([`wired_as`]).

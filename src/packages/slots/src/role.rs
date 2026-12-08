@@ -507,6 +507,28 @@ impl ElementRole {
 }
 
 impl ArchetypePart {
+    /// Whether it is what an effect works on: a modifier's, a renderer's or an analyzer's input, a
+    /// blend's over and under, a transition's from and to - never a parameter, as a transition's
+    /// progress is, nor an output.
+    pub fn is_subject(self) -> bool {
+        match self {
+            ArchetypePart::ModifierInput
+            | ArchetypePart::RendererInput
+            | ArchetypePart::AnalyzerInput
+            | ArchetypePart::BlendOver
+            | ArchetypePart::BlendUnder
+            | ArchetypePart::TransitionFrom
+            | ArchetypePart::TransitionTo => true,
+            ArchetypePart::SinkInput
+            | ArchetypePart::TransitionProgress
+            | ArchetypePart::GeneratorOutput
+            | ArchetypePart::ModifierOutput
+            | ArchetypePart::RendererOutput
+            | ArchetypePart::TransitionOutput
+            | ArchetypePart::BlendOutput => false,
+        }
+    }
+
     /// The part a file writes `name`, its [`fmt::Display`]: `modifier.input`.
     pub fn from_name(name: &str) -> Result<Self> {
         parse_one_of(name, "archetype part")
