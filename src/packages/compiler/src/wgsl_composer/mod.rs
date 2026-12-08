@@ -27,8 +27,8 @@ use modules::Modules;
 #[cfg(any(test, feature = "test-support"))]
 pub use modules::StaticModules;
 pub use modules::{
-    CodeEnvironment, GenericBindings, ModuleResolver, ModuleVariant, ResolvedModule,
-    SharedModuleResolver, module_file_read_by,
+    CodeEnvironment, GenericBindings, ModuleResolver, ResolvedModule, SharedModuleResolver,
+    module_file_dimension, module_file_read_by,
 };
 use naga::common::wgsl::TypeContext;
 use naga::compact::{KeepUnused, compact};

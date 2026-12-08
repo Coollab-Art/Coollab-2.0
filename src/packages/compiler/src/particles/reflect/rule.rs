@@ -110,7 +110,7 @@ impl RuleDeclaration {
     }
 
     /// What a kernel composes its code in, in `dimension` (`ParticleRuleSource::environment`).
-    pub(crate) fn environment(&self, dimension: Dimension) -> CodeEnvironment {
+    pub(crate) fn environment(&self, dimension: Dimension) -> Result<CodeEnvironment> {
         self.source.environment(dimension)
     }
 

@@ -23,7 +23,8 @@ use shader_utils::TextureConvention;
 use slots::prelude::EnumOption;
 use slots::{
     Application, AppliedInput, CodeEncoding, Encoding, Form, InputKind, LeafType, Parameter,
-    Parameters, SlotId, Stored, ValueType, application_of_types, placed_output,
+    Parameters, SlotId, Stored, ValueType, application_of_types, applied_code_encoding,
+    placed_output,
 };
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
@@ -242,25 +243,9 @@ pub fn placed_function_type(
     applied: &[AppliedInput],
 ) -> Result<ValueFunctionType> {
     let placed = placed_output(&declared.leaf_type(), applied)?;
-    let encoding =
-        match (applied.iter()).find(|input| input.application == Application::ByDomainRule) {
-            Some(domain) => domain_encoding(domain)?,
-            None => declared.encoding,
-        };
     Ok(ValueFunctionType {
-        encoding,
+        encoding: applied_code_encoding(declared.encoding, applied)?,
         form: placed.form().clone(),
-    })
-}
-
-/// The encoding of the function wired into `domain`, which applies it by the domain rule: an
-/// internal error where no placement solved it (`slots::BoundTypes::applied_encoding`).
-fn domain_encoding(domain: &AppliedInput) -> Result<CodeEncoding> {
-    domain.wired_encoding.with_internal_context(|| {
-        format!(
-            "the encoding of the function wired into `{}`, applied by the domain rule, is unknown",
-            domain.id
-        )
     })
 }
 
@@ -312,7 +297,10 @@ impl ValueFunctionType {
                 encoding: declared.encoding,
                 form: applied.wired.form().clone(),
             }),
-            Application::ByDomainRule => Self::of_code(&applied.wired, domain_encoding(applied)?),
+            Application::ByDomainRule => Self::of_code(
+                &applied.wired,
+                applied_code_encoding(declared.encoding, std::slice::from_ref(applied))?,
+            ),
         }
     }
 

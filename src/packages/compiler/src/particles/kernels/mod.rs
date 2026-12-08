@@ -603,7 +603,7 @@ fn compose_kernel(
         let part = composer.add_part(
             &format!("{}\n{slot_functions}", rule.declaration.wgsl()),
             &composed,
-            &rule.declaration.environment(source.dimension),
+            &rule.declaration.environment(source.dimension)?,
         )?;
         parts.insert(rule.id.clone(), (index, part));
         let filters_a_called_stage =

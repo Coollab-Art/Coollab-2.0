@@ -118,7 +118,8 @@ impl AngleUnit {
         angle * to.per_turn() / self.per_turn()
     }
 
-    fn per_turn(self) -> f64 {
+    /// A full turn, in this unit.
+    pub fn per_turn(self) -> f64 {
         match self {
             AngleUnit::Radians => std::f64::consts::TAU,
             AngleUnit::Degrees => 360.,

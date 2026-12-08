@@ -634,7 +634,7 @@ mod tests {
             metadata: EntryMetadata::default(),
             source: CopySource::Module(coollab_formats::ModuleText {
                 text: text.into(),
-                variant: None,
+                dimension: None,
             }),
             dependencies: Dependencies::default(),
         };

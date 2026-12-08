@@ -328,7 +328,10 @@ pub(super) fn leaf_conversion(
         )),
         // Accepted in the space another input names, known only at runtime: its code converts
         // what arrives (`slots::CodeEncoding::ColorSpaceAtRuntime`).
-        InputAdaptation::AtRuntime => Ok(None),
+        InputAdaptation::AtRuntime if accepts.reads_color_in_a_space_at_runtime() => Ok(None),
+        InputAdaptation::AtRuntime => Err(unsupported_error!(
+            "converting a colour value at the input `{name}`, whose encoding is known only at runtime"
+        )),
     }
 }
 

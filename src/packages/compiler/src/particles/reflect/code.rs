@@ -42,7 +42,7 @@ pub(super) fn reflect_code(
     // declared names and types.
     let (composer, part) = {
         let mut composer = WgslComposer::new(rule_prelude_wgsl())?;
-        let environment = source.environment(dimension);
+        let environment = source.environment(dimension)?;
         let part =
             (composer.add_part(&part_wgsl, &[], &environment)).context("in the wgsl block")?;
         (composer, part)

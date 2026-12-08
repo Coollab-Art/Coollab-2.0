@@ -124,33 +124,33 @@ impl ParticleRuleSource {
     /// What its code is composed in, in `dimension`: its modules, `coollab::mix` mixing in the
     /// one encoding its outputs write their value in, where they write one
     /// ([`Self::computed_encoding`]).
-    pub(crate) fn environment(&self, dimension: Dimension) -> CodeEnvironment {
+    pub(crate) fn environment(&self, dimension: Dimension) -> Result<CodeEnvironment> {
         let environment = CodeEnvironment::new(self.modules.clone(), Some(dimension));
-        match self.computed_encoding(dimension) {
+        Ok(match self.computed_encoding(dimension)? {
             Some(encoding) => environment.computing(encoding, None),
             None => environment,
-        }
+        })
     }
 
     /// The one encoding its outputs write their value in, in `dimension`: each writing one
     /// element role, all in one encoding. `None` otherwise.
-    fn computed_encoding(&self, dimension: Dimension) -> Option<Encoding> {
+    fn computed_encoding(&self, dimension: Dimension) -> Result<Option<Encoding>> {
         let mut computed = None;
         for output in &self.outputs {
             let members = output.function.returned_members(output.role);
             let [member] = &*members else {
-                return None;
+                return Ok(None);
             };
             let ValueRole::Element(role) = member.role else {
-                return None;
+                return Ok(None);
             };
-            let encoding = role_code_encoding(role, dimension, &member.encoding).ok()?;
+            let encoding = role_code_encoding(role, dimension, &member.encoding)?;
             if computed.is_some_and(|computed| computed != encoding) {
-                return None;
+                return Ok(None);
             }
             computed = Some(encoding);
         }
-        computed
+        Ok(computed)
     }
 }
 
@@ -476,12 +476,12 @@ fn random_in_ball(rng: ptr<function, u32>) -> Vector { return Vector(random(rng)
         ),
         (
             "test::dimension",
-            Some(crate::ModuleVariant::Dimension(Dimension::Two)),
+            Some(Dimension::Two),
             "fn largest_side(size: vec2<f32>) -> f32 { return max(size.x, size.y); }\n",
         ),
         (
             "test::dimension",
-            Some(crate::ModuleVariant::Dimension(Dimension::Three)),
+            Some(Dimension::Three),
             "fn largest_side(size: vec3<f32>) -> f32 { return max(max(size.x, size.y), size.z); }\n",
         ),
     ]))

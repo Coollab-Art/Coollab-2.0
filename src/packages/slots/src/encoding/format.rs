@@ -91,11 +91,17 @@ impl Format {
     pub const IMAGE_FORMATS: [Format; 4] =
         [Format::UNORM8, Format::UNORM16, Format::F16, Format::F32];
 
-    /// [`Self::IMAGE_FORMATS`], 16-bit floats first, which hold a colour past 1 and below 0: what
-    /// stored data no reader asks a format of is put in, best first.
+    /// What a colour, and any image no reader asks a format of, is stored in: 16-bit floats, which
+    /// hold a colour past 1 and below 0 at half the size of 32-bit ones.
+    pub const OVERSHOOTING_IMAGE: Format = Format::F16;
+
+    /// [`Self::IMAGE_FORMATS`], [`Self::OVERSHOOTING_IMAGE`] first: what stored data no reader
+    /// asks a format of is put in, best first.
     pub fn image_formats_best_first() -> impl Iterator<Item = Format> {
-        std::iter::once(Format::F16)
-            .chain((Format::IMAGE_FORMATS.into_iter()).filter(|format| *format != Format::F16))
+        std::iter::once(Format::OVERSHOOTING_IMAGE).chain(
+            (Format::IMAGE_FORMATS.into_iter())
+                .filter(|format| *format != Format::OVERSHOOTING_IMAGE),
+        )
     }
 
     /// Components of `bits` each, in RGBA order, unpacked.

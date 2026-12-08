@@ -70,6 +70,11 @@ pub enum GenericBound {
     ColorOrRadiance,
 }
 
+/// Attached to the refusal of a colour where an Interpolable is taken, for an app to name what
+/// mixes colours in a space the user picks.
+#[derive(Debug)]
+pub struct ColorsMixInAPickedSpace;
+
 impl GenericBound {
     /// What the user reads it as, on a pin nothing binds yet.
     pub fn label(self) -> &'static str {
@@ -86,14 +91,14 @@ impl GenericBound {
         }
     }
 
-    /// What a user wiring `value_type`, which it admits not, into a slot naming it can do
-    /// instead; `None` where nothing can.
-    pub fn refusal_fix(self, value_type: ValueType) -> Option<&'static str> {
+    /// `refusal`, of `value_type`, which it admits not, in a slot naming it, with what a user can
+    /// do instead where something can.
+    pub fn explain_refusal(self, value_type: ValueType, refusal: Error) -> Error {
         match self {
-            GenericBound::Interpolable if value_type.is_color() => {
-                Some("mix colours with Mix Colors, which mixes them in Oklab")
-            }
-            GenericBound::Interpolable | GenericBound::ColorOrRadiance => None,
+            GenericBound::Interpolable if value_type.is_color() => refusal
+                .fix("mix colours with what mixes them in a colour space you pick")
+                .attach(ColorsMixInAPickedSpace),
+            GenericBound::Interpolable | GenericBound::ColorOrRadiance => refusal,
         }
     }
 
@@ -186,10 +191,7 @@ impl Generic {
                 binding.label(),
                 self.bound.label()
             );
-            return Err(match self.bound.refusal_fix(binding) {
-                Some(fix) => error.fix(fix),
-                None => error,
-            });
+            return Err(self.bound.explain_refusal(binding, error));
         }
         Ok(binding)
     }

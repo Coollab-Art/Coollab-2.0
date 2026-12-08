@@ -383,7 +383,7 @@ fn compose_importing(parts: &[(&str, &SharedModuleResolver)]) -> Result<String> 
 }
 
 fn test_modules(
-    modules: &'static [(&'static str, Option<ModuleVariant>, &'static str)],
+    modules: &'static [(&'static str, Option<Dimension>, &'static str)],
 ) -> SharedModuleResolver {
     SharedModuleResolver::new(StaticModules(modules))
 }
@@ -641,15 +641,15 @@ fn entry_calling(written: &WrittenNames, parts: &[PartNames]) -> Result<String> 
 }
 
 /// `user::turn`, of a file per dimension.
-const DIMENSION_MODULES: &[(&str, Option<ModuleVariant>, &str)] = &[
+const DIMENSION_MODULES: &[(&str, Option<Dimension>, &str)] = &[
     (
         "user::turn",
-        Some(ModuleVariant::Dimension(Dimension::Two)),
+        Some(Dimension::Two),
         "fn perpendicular(v: Vector) -> Vector { return Vector(-v.y, v.x); }",
     ),
     (
         "user::turn",
-        Some(ModuleVariant::Dimension(Dimension::Three)),
+        Some(Dimension::Three),
         "fn perpendicular(v: Vector) -> Vector { return Vector(-v.y, v.x, 0.0); }",
     ),
 ];
@@ -705,7 +705,7 @@ fn main() {{
 fn a_module_s_file_is_the_one_of_its_importer_s_dimension() {
     let path: ModulePath = "user::shapes".parse().unwrap();
     let in_2d = GenericBindings::of_dimension(Some(Dimension::Two));
-    let dimension = |dimension| Some(ModuleVariant::Dimension(dimension));
+    let dimension = |dimension| Some(dimension);
     let per_dimension = [
         (dimension(Dimension::Two), "2d"),
         (dimension(Dimension::Three), "3d"),

@@ -4,12 +4,12 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    Application, AppliedInput, Arriving, BoundTypes, Carrier, CodeEncoding, Dimension, Interface,
-    Offer, OutputSlotContract, Plug, PlugEnd, PlugTo, ProducedEncoding, QuickFix, RowSource,
-    SlotId, SlotPath, SlotType, placed_output, plug, refusal_error,
+    AppliedInput, Arriving, BoundTypes, Carrier, CodeEncoding, Dimension, Interface, Offer,
+    OutputSlotContract, Plug, PlugEnd, PlugTo, QuickFix, RowSource, SlotId, SlotPath, SlotType,
+    applied_code_encoding, placed_output, plug, refusal_error,
 };
 use std::collections::BTreeMap;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{Error, Result, ResultExt, internal_error, user_error};
 
 /// A scene's interface at one placement: its generic inputs bound, the
 /// inputs reading one row at a time of what is wired into them, and the type
@@ -222,23 +222,12 @@ impl Interface {
         bound_types: &BoundTypes,
     ) -> Result<Option<CodeEncoding>> {
         if let Some(computed) = output.bound_code_encoding(bound_types)? {
-            let applied = self.applied_inputs(bound_types);
-            let Some(domain) =
-                (applied.iter()).find(|input| input.application == Application::ByDomainRule)
-            else {
-                return Ok(Some(computed));
-            };
-            return (domain.wired_encoding.map(Some)).with_internal_context(|| {
-                format!("`{}` applies a function of no known encoding", domain.id)
-            });
+            return applied_code_encoding(computed, &self.applied_inputs(bound_types)).map(Some);
         }
         let Some(leaf) = output.leaf_in(bound_types.dimension()) else {
             return Ok(None);
         };
-        Ok(match &leaf.encoding {
-            ProducedEncoding::Fixed(held) => Some(held.encoding().into()),
-            _ => None,
-        })
+        Ok(leaf.encoding.fixed_encoding().map(CodeEncoding::from))
     }
 
     /// Its placement while nothing binds it: each slot of the type it

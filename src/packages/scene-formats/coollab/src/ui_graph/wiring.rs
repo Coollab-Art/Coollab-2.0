@@ -16,8 +16,8 @@ use slots::prelude::ColorValue;
 use slots::{
     AcceptedEncodings, Bundle, Carrier, CodeEncoding, Conversion, ConvertedInto, InputSlotContract,
     Interface, LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd,
-    PlugTo, ProducedEncoding, ResolutionSource, SlotId, SlotPath, SlotType, StorageRequirement,
-    Stored, plug, refusal_error,
+    PlugTo, ResolutionSource, SlotId, SlotPath, SlotType, StorageRequirement, Stored, plug,
+    refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use table::named_table_read;
@@ -695,10 +695,7 @@ pub(super) fn wired_encoding(
         return Some(function.encoding);
     }
     let produced = wire.from_contract.as_ref()?.leaf()?;
-    match &produced.encoding {
-        ProducedEncoding::Fixed(held) => Some(held.encoding().into()),
-        _ => None,
-    }
+    Some(produced.encoding.fixed_encoding()?.into())
 }
 
 /// The Bundles `path` is a member of, at every depth.

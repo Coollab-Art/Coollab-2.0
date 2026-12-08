@@ -27,6 +27,7 @@ use crate::document::{AssetId, Document, NodeId};
 use crate::node_graph::shown_nodes;
 use coollab_formats::ui_graph::ParticleHint;
 use coollab_scenes::EntryLocation;
+use slots::ColorsMixInAPickedSpace;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use utils::{Error, ErrorKind, session_hash};
@@ -357,7 +358,7 @@ impl Errors {
         self.next_id += 1;
         let report = Report {
             id: self.next_id,
-            error: vet(error, location.as_ref(), status),
+            error: vet(with_coollab_fixes(error), location.as_ref(), status),
             location,
         };
         self.history.push_back(HistoryEntry {
@@ -371,6 +372,16 @@ impl Errors {
         self.unclaimed.push(report.clone());
         report
     }
+}
+
+/// `error`, with the fixes naming what Coollab offers that the packages raising it, which know
+/// no product, cannot name.
+fn with_coollab_fixes(error: Error) -> Error {
+    if error.find::<ColorsMixInAPickedSpace>().is_some() {
+        return error
+            .fix("mix them with Mix Colors, which mixes them in the colour space it picks");
+    }
+    error
 }
 
 /// A user error must reach the user with something to do: a fix, or the

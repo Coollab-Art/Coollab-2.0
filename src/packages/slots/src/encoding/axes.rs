@@ -1,5 +1,4 @@
-use super::{AngleUnit, ColorSpace, Encoding};
-use crate::ValueType;
+use super::{ColorSpace, Encoding};
 
 /// One coordinate of a value described axis by axis (`Encoding::axes`): how it varies, and the
 /// axis that makes it meaningless while about 0.
@@ -35,20 +34,6 @@ impl Axis {
             undefined_when: None,
         }
     }
-
-    pub fn is_periodic(&self) -> bool {
-        match self.kind {
-            AxisKind::Linear => false,
-            AxisKind::Periodic { .. } => true,
-        }
-    }
-}
-
-impl AngleUnit {
-    /// A full turn, in this unit.
-    pub fn turn(self) -> f64 {
-        self.per_turn()
-    }
 }
 
 impl ColorSpace {
@@ -81,7 +66,7 @@ impl Encoding {
             Encoding::Color { space, .. } => Some(space.axes().to_vec()),
             Encoding::Radiance { .. } => linear(3),
             Encoding::Angle { unit } | Encoding::Rotation2D { unit } => {
-                Some(vec![Axis::periodic(unit.turn())])
+                Some(vec![Axis::periodic(unit.per_turn())])
             }
             Encoding::Direction2D | Encoding::Direction3D { .. } | Encoding::Rotation3D => None,
             encoding if encoding.value_type().is_interpolable() => {
@@ -93,21 +78,10 @@ impl Encoding {
     }
 }
 
-impl ValueType {
-    /// Whether two values of it mix along their axes (`Encoding::axes`), rather than along a
-    /// circle or a sphere as a whole (a direction, a 3D rotation).
-    pub fn mixes_by_axes(self) -> bool {
-        !matches!(
-            self,
-            ValueType::Direction2D | ValueType::Direction3D | ValueType::Rotation3D
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::AlphaEncoding;
+    use crate::{AlphaEncoding, AngleUnit};
 
     /// OkLCh's hue is periodic, 360 degrees, and means nothing where its chroma is 0.
     #[test]
@@ -116,7 +90,8 @@ mod tests {
             .axes()
             .unwrap();
         assert_eq!(axes.len(), 3);
-        assert!(!axes[0].is_periodic() && !axes[1].is_periodic());
+        assert_eq!(axes[0].kind, AxisKind::Linear);
+        assert_eq!(axes[1].kind, AxisKind::Linear);
         assert_eq!(axes[2].kind, AxisKind::Periodic { period: 360. });
         assert_eq!(axes[2].undefined_when, Some(1));
     }

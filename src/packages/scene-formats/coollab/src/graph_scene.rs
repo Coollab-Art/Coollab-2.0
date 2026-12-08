@@ -14,8 +14,7 @@ use compiler::ir::ValueFunctionType;
 use scene_format::{SceneFormat, Scenes};
 use slots::{
     Arriving, Carrier, CodeEncoding, Dimension, Form, InheritedRole, InputSlot, InputSlotContract,
-    Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotPath,
-    SlotType, ValueType,
+    Interface, LeafType, OutputSlot, OutputSlotContract, SlotId, SlotPath, SlotType, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -329,10 +328,7 @@ fn own_outputs(kind: &UiNodeKind) -> Option<Vec<(SlotId, SlotType, Option<CodeEn
 
 /// The encoding `output` declares it produces whole, where it is fixed.
 fn declared_encoding(output: &OutputSlotContract) -> Option<CodeEncoding> {
-    match &output.leaf()?.encoding {
-        ProducedEncoding::Fixed(held) => Some(held.encoding().into()),
-        _ => None,
-    }
+    Some(output.leaf()?.encoding.fixed_encoding()?.into())
 }
 
 /// The Output UiNodes of `ui_graph`: what a graph scene's lowering wants.

@@ -2,14 +2,13 @@
 //! package, and its modules are the `.wgsl` files under its `Modules/` folder, named by their
 //! path there (`Modules/noise/value.wgsl` of the shipped library is `coollab::noise::value`). An
 //! import names its package in full, so a user's Brick imports `coollab::...` as a shipped one
-//! does. A module written once per dimension is a folder of files (`compiler::ModuleVariant`),
+//! does. A module written once per dimension is a folder of files (`compiler::module_file_dimension`),
 //! `2d.wgsl` and `3d.wgsl`, of which an import reads the one of its importer's dimension. See
 //! `313-Entry Ids and Packages.md`.
 
 use crate::LibraryEntry;
-use compiler::{
-    GenericBindings, ModulePath, ModuleResolver, ModuleVariant, ResolvedModule, module_file_read_by,
-};
+use compiler::{GenericBindings, ModulePath, ModuleResolver, ResolvedModule, module_file_read_by};
+use slots::Dimension;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use utils::Result;
@@ -23,7 +22,7 @@ pub const MODULES_FOLDER: &str = "Modules";
 pub struct LibraryModules {
     /// Each module's text, shared with its entry's source: never copied. By its path, then by the
     /// dimension its file is written for, `None` for a module of one file.
-    texts: HashMap<ModulePath, BTreeMap<Option<ModuleVariant>, Arc<str>>>,
+    texts: HashMap<ModulePath, BTreeMap<Option<Dimension>, Arc<str>>>,
 }
 
 impl LibraryModules {
@@ -40,15 +39,15 @@ impl LibraryModules {
     pub fn insert(&mut self, entry: &LibraryEntry) {
         if let Some((path, module)) = entry.module() {
             (self.texts.entry(path.clone()).or_default())
-                .insert(module.variant.clone(), module.text.clone());
+                .insert(module.dimension, module.text.clone());
         }
     }
 
-    /// Removes the module at `path`, the file of `variant` of one written once per variant, if
+    /// Removes the module at `path`, the file of `dimension` of one written once per dimension, if
     /// it has it.
-    pub fn remove(&mut self, path: &ModulePath, variant: Option<ModuleVariant>) {
+    pub fn remove(&mut self, path: &ModulePath, dimension: Option<Dimension>) {
         if let Some(files) = self.texts.get_mut(path) {
-            files.remove(&variant);
+            files.remove(&dimension);
             if files.is_empty() {
                 self.texts.remove(path);
             }

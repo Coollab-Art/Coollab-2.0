@@ -129,7 +129,7 @@ pub use roles::{RoleProducers, connect_role_inputs, role_input};
 #[cfg(any(test, feature = "test-support"))]
 pub use wgsl_composer::StaticModules;
 pub use wgsl_composer::{
-    CodeEnvironment, GenericBindings, ModulePath, ModuleResolver, ModuleVariant, PartNames,
-    ResolvedModule, SharedModuleResolver, WgslComposer, WrittenNames, family_aliases_wgsl,
-    imported_modules, module_file_read_by,
+    CodeEnvironment, GenericBindings, ModulePath, ModuleResolver, PartNames, ResolvedModule,
+    SharedModuleResolver, WgslComposer, WrittenNames, family_aliases_wgsl, imported_modules,
+    module_file_dimension, module_file_read_by,
 };

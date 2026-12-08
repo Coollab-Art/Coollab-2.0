@@ -113,13 +113,12 @@ impl Stored {
     }
 
     /// What a function computing `encoding` is baked into, for a reader storing it in `formats`
-    /// (`None`: any): a colour or a radiance in 16-bit floats, which hold one past 1 and below 0;
-    /// anything else as a shader computes it (`of_shader_encoding`: a number, a signed distance
+    /// (`None`: any): a colour or a radiance in `Format::OVERSHOOTING_IMAGE`; anything else as a shader computes it (`of_shader_encoding`: a number, a signed distance
     /// in 32-bit floats) - else the first format `formats` allows admitting it. Never a format
     /// of another meaning: a signed distance is no colour.
     pub fn baked(encoding: Encoding, formats: Option<&StorageFormats>) -> Result<Stored> {
         let own = if encoding.value_type().is_color() {
-            Stored::new(encoding, Format::F16)?
+            Stored::new(encoding, Format::OVERSHOOTING_IMAGE)?
         } else {
             Stored::of_shader_encoding(encoding)?
         };
@@ -176,8 +175,8 @@ impl Stored {
     /// What a conversion into `encoding` writes, data `arriving` (`None`: known only at runtime)
     /// read by an input storing it in `formats`: in the arriving format where `formats` allows it
     /// and `encoding` admits it, else in the first format `formats` allows admitting it, else
-    /// as `converted_to` writes it, else - nothing known of what arrives - in 16-bit floats
-    /// or the first image format admitting it. An internal error where no format of
+    /// as `converted_to` writes it, else - nothing known of what arrives - in the first image
+    /// format admitting it (`Format::image_formats_best_first`). An internal error where no format of
     /// `formats` admits `encoding`.
     pub fn conversion_target(
         encoding: Encoding,

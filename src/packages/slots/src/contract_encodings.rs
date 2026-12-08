@@ -281,6 +281,14 @@ impl ProducedEncoding {
     pub fn stored(stored: Stored) -> Self {
         ProducedEncoding::Fixed(Held::Stored(stored))
     }
+
+    /// The encoding it produces, where fixed.
+    pub fn fixed_encoding(&self) -> Option<Encoding> {
+        let ProducedEncoding::Fixed(held) = self else {
+            return None;
+        };
+        Some(held.encoding())
+    }
 }
 
 /// How a value arriving at an input is adapted to it, its encoding and its format told apart: a
@@ -328,6 +336,21 @@ impl AcceptedEncodings {
             AcceptedEncodings::Any | AcceptedEncodings::List(_) => RadianceToColor::default(),
             AcceptedEncodings::Color(colors) => colors.radiance_to_color,
         }
+    }
+
+    /// Whether it reads a `Color` in the space another input names, known only at runtime:
+    /// what code converting what arrives itself accepts (`ColorAccepts::in_space_of`).
+    pub fn reads_color_in_a_space_at_runtime(&self) -> bool {
+        matches!(
+            self,
+            AcceptedEncodings::Color(ColorAccepts {
+                color: Some(ColorParts {
+                    spaces: Part::NamedBy(_),
+                    ..
+                }),
+                ..
+            })
+        )
     }
 
     /// The encodings it accepts for `value_type`, best first, none for a ValueType it

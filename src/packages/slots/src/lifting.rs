@@ -12,7 +12,7 @@ use crate::{
     LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters, Plug, PlugEnd, PlugTo,
     Refusal, Role, Side, SlotId, SlotType, plug,
 };
-use utils::{Result, user_error};
+use utils::{OptionExt, Result, user_error};
 
 /// How the code of an input reads what is wired into it ([`crate::Offer::application`]).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -176,6 +176,27 @@ pub fn merged_form(own: &Form, lifted: &[(&SlotId, &Form)]) -> Result<Form> {
         }
     }
     Ok(merged.map_or(Form::Value, |(_, form)| form.clone()))
+}
+
+/// The encoding code computing in `computed` gives its value in once its inputs are `applied`:
+/// that of the function a domain input applies by the domain rule, which the UiNode becomes,
+/// else `computed`. An internal error where no placement has solved that function's encoding
+/// (`BoundTypes::applied_encoding`).
+pub fn applied_code_encoding(
+    computed: CodeEncoding,
+    applied: &[AppliedInput],
+) -> Result<CodeEncoding> {
+    let Some(domain) =
+        (applied.iter()).find(|input| input.application == Application::ByDomainRule)
+    else {
+        return Ok(computed);
+    };
+    domain.wired_encoding.with_internal_context(|| {
+        format!(
+            "the encoding of the function wired into `{}`, applied by the domain rule, is unknown",
+            domain.id
+        )
+    })
 }
 
 /// The type an output declared `declared` gives once its inputs are `applied`: the function a

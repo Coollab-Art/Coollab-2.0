@@ -73,8 +73,6 @@ pub enum ColorSpace {
     Serialize,
     Deserialize,
     strum::EnumIter,
-    strum::IntoStaticStr,
-    strum::EnumString,
 )]
 pub enum ColorSpaceId {
     LinearSrgb,
@@ -127,11 +125,6 @@ impl ColorSpaceId {
             ColorSpaceId::Oklab => ColorSpace::Oklab,
             ColorSpaceId::OkLCh => ColorSpace::OkLCh,
         }
-    }
-
-    /// The name a file writes it by.
-    pub fn name(self) -> &'static str {
-        self.into()
     }
 
     /// The id of its option in a `ColorSpace` Enum (`slots::DeclaredValueType::ColorSpace`).

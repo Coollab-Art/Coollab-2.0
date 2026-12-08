@@ -444,10 +444,14 @@ fn binding_of(input: &InputSlotContract, generic: &Generic, wired: &SlotType) ->
             input.id,
             generic.bound.label()
         );
-        let fix = (wired.as_leaf()).and_then(|leaf| generic.bound.refusal_fix(*leaf.value_type()));
-        match fix {
-            Some(fix) => error.fix(fix),
-            None => error.fix(format!("wire a {} into it", generic.bound.label())),
+        let error = match wired.as_leaf() {
+            Some(leaf) => generic.bound.explain_refusal(*leaf.value_type(), error),
+            None => error,
+        };
+        if error.fixes().is_empty() {
+            error.fix(format!("wire a {} into it", generic.bound.label()))
+        } else {
+            error
         }
     })
 }

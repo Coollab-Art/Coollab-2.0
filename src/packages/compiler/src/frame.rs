@@ -105,11 +105,6 @@ mod tests {
                         &slots::gl_uv_from_scene(point, size).to_array(),
                     ),
                     call(
-                        "scene_from_gl_uv",
-                        arguments,
-                        &slots::scene_from_gl_uv(point, size).to_array(),
-                    ),
-                    call(
                         "clip_from_scene",
                         arguments,
                         &slots::clip_from_scene(point, size).to_array(),

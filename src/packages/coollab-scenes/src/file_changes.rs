@@ -130,7 +130,7 @@ pub fn read_file_changes(
             LibraryFileChange::Upsert { entry, .. } => Arc::make_mut(&mut modules).insert(entry),
             LibraryFileChange::Remove(location) => {
                 if let Ok(module) = location.module_path() {
-                    Arc::make_mut(&mut modules).remove(&module, location.module_variant());
+                    Arc::make_mut(&mut modules).remove(&module, location.module_dimension());
                 }
             }
             LibraryFileChange::Invalid { .. } | LibraryFileChange::Sidecar { .. } => {}

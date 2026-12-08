@@ -1,7 +1,5 @@
 //! How a shader written for a GL host (ISF, Shadertoy) reads and writes images, by its host's
-//! convention: what it accepts of an image it samples, the texture and sampler it is declared as,
-//! its bare name in the shader's code made the `sampler2D` those two combine into, the
-//! [`TextureConvention`] it reads a function through its read functions by, and what it writes.
+//! convention.
 
 use crate::ast;
 use crate::{
@@ -9,8 +7,8 @@ use crate::{
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
-    ColorRange, ColorSpace, ColorSpaceId, Encoding, Format, InputSlotContract, LeafType, Part,
-    RadianceToColor, SampleType, SlotId, StorageFormats, StorageRequirement, Stored,
+    ColorRange, ColorSpaceId, Encoding, Format, InputSlotContract, LeafType, Part, RadianceToColor,
+    SampleType, SlotId, StorageFormats, StorageRequirement, Stored,
 };
 use utils::{Result, ResultExt, internal_error};
 
@@ -24,8 +22,8 @@ use utils::{Result, ResultExt, internal_error};
 pub fn gl_texture_accepts() -> AcceptedEncodings {
     AcceptedEncodings::Color(ColorAccepts {
         color: Some(ColorParts {
-            spaces: Part::List(vec![ColorSpaceId::Srgb]),
-            alphas: Part::List(vec![AlphaEncoding::Straight]),
+            spaces: Part::List(vec![GL_SHADER_SPACE]),
+            alphas: Part::List(vec![GL_SHADER_ALPHA]),
             range: AcceptedRange::Overshoot,
         }),
         radiance: None,
@@ -47,12 +45,10 @@ pub fn gl_texture_input(id: SlotId) -> InputSlotContract {
 
 /// The colour a shader written for a GL host (VVISF-GL, WebGL) reads from a texture and writes
 /// into `gl_FragColor`, before its target stores it: sRGB with straight alpha, an overshoot kept.
-pub const GL_SHADER_COLOR: Encoding = Encoding::color(
-    ColorSpace::Srgb {
-        range: ColorRange::Overshoot,
-    },
-    AlphaEncoding::Straight,
-);
+pub const GL_SHADER_COLOR: Encoding =
+    Encoding::color(GL_SHADER_SPACE.overshooting(), GL_SHADER_ALPHA);
+const GL_SHADER_SPACE: ColorSpaceId = ColorSpaceId::Srgb;
+const GL_SHADER_ALPHA: AlphaEncoding = AlphaEncoding::Straight;
 
 /// How a shader written for a GL host reads a texture through its read functions
 /// (`rewrite_image_reads`): its uv's origin bottom-left, clamped to its edge texels, in
@@ -76,7 +72,7 @@ pub fn gl_target_color(format: Format) -> Result<Stored> {
             ));
         }
     };
-    let encoding = Encoding::color(ColorSpace::Srgb { range }, AlphaEncoding::Straight);
+    let encoding = Encoding::color(GL_SHADER_SPACE.with_range(range), GL_SHADER_ALPHA);
     Stored::new(encoding, format).internal_context("a GL-hosted shader's target")
 }
 

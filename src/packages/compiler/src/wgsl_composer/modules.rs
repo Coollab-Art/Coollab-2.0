@@ -8,7 +8,6 @@ use super::stubs::stubs_of;
 use super::{WgslComposer, aliases_wgsl, verify_declares_no_interface};
 use crate::parse_wgsl::parse_validated_wgsl;
 use naga::front::wgsl::parse_str;
-use serde::{Deserialize, Serialize};
 use slots::{CodeEncoding, Dimension, ParameterEncodings};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -31,7 +30,7 @@ pub trait ModuleResolver {
 /// What code is composed for: the dimension it is placed in, `None` for code of no dimension,
 /// the encoding each of its generic parameters is bound to, and the encoding it computes its value
 /// in. Code names the ValueType families and its parameters as WGSL types (`aliases_wgsl`), a
-/// module written per dimension is read in the file of its dimension ([`ModuleVariant`]), and
+/// module written per dimension is read in the file of its dimension ([`module_file_dimension`]), and
 /// `coollab::mix` is written for the encoding it computes (`mix.rs`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GenericBindings {
@@ -55,46 +54,14 @@ impl GenericBindings {
     }
 }
 
-/// What a file of a module written in variants - a folder of files - is written for, told by its
-/// name without the extension: `2d` and `3d` a dimension. See `317-Dimension Generic.md`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(into = "String", try_from = "String")]
-pub enum ModuleVariant {
-    Dimension(Dimension),
-}
-
-impl ModuleVariant {
-    /// The variant a module's file named `file_stem` is written for; `None` for a module of one
-    /// file.
-    pub fn of_file_stem(file_stem: &str) -> Option<Self> {
-        match file_stem {
-            "2d" => Some(Self::Dimension(Dimension::Two)),
-            "3d" => Some(Self::Dimension(Dimension::Three)),
-            _ => None,
-        }
-    }
-
-    /// The name of its file without the extension.
-    pub fn file_stem(&self) -> &str {
-        match self {
-            Self::Dimension(Dimension::Two) => "2d",
-            Self::Dimension(Dimension::Three) => "3d",
-        }
-    }
-}
-
-impl From<ModuleVariant> for String {
-    fn from(variant: ModuleVariant) -> String {
-        variant.file_stem().to_owned()
-    }
-}
-
-impl TryFrom<String> for ModuleVariant {
-    type Error = Error;
-    fn try_from(file_stem: String) -> Result<Self> {
-        Self::of_file_stem(&file_stem).ok_or_else(|| {
-            user_error!("`{file_stem}` names no variant of a module").fix("name it `2d` or `3d`")
-        })
+/// The dimension a file of a module written once per dimension - a folder of files - is written
+/// for, told by its name without the extension, `2d` or `3d`; `None` for a module of one file.
+/// See `317-Dimension Generic.md`.
+pub fn module_file_dimension(file_stem: &str) -> Option<Dimension> {
+    match file_stem {
+        "2d" => Some(Dimension::Two),
+        "3d" => Some(Dimension::Three),
+        _ => None,
     }
 }
 
@@ -143,15 +110,15 @@ fn resolve_module<'a>(
 }
 
 /// The file of the module `path` that code bound as `bindings` reads, among its `files`, each
-/// with the variant it is written for - `None` for a module of one file. A user error for a module
+/// with the dimension it is written for - `None` for a module of one file. A user error for a module
 /// of one file beside the files of one written per dimension, two modules of one path, and for
 /// one written per dimension imported by code of no dimension. `None` when it has no file.
 pub fn module_file_read_by<T>(
     path: &ModulePath,
-    files: impl IntoIterator<Item = (Option<ModuleVariant>, T)>,
+    files: impl IntoIterator<Item = (Option<Dimension>, T)>,
     bindings: &GenericBindings,
 ) -> Result<Option<T>> {
-    let files: Vec<(Option<ModuleVariant>, T)> = files.into_iter().collect();
+    let files: Vec<(Option<Dimension>, T)> = files.into_iter().collect();
     let is_of_one_file = files.iter().any(|(written_for, _)| written_for.is_none());
     let is_per_dimension = (files.iter()).any(|(written_for, _)| written_for.is_some());
     if is_of_one_file && is_per_dimension {
@@ -165,7 +132,7 @@ pub fn module_file_read_by<T>(
             user_error!("`{path}`, written once per dimension, is imported by code of no dimension")
                 .fix("import it from code naming a ValueType without its dimension, which a placement binds to one")
         })?;
-        Some(ModuleVariant::Dimension(dimension))
+        Some(dimension)
     } else {
         None
     };
@@ -311,7 +278,7 @@ impl ModuleResolver for SharedModuleResolver {
 /// Modules by path, each file with the variant it is written for - `None` for a module of one
 /// file - and its WGSL, resolved as a library resolves its own ([`module_file_read_by`]).
 #[cfg(any(test, feature = "test-support"))]
-pub struct StaticModules(pub &'static [(&'static str, Option<ModuleVariant>, &'static str)]);
+pub struct StaticModules(pub &'static [(&'static str, Option<Dimension>, &'static str)]);
 
 #[cfg(any(test, feature = "test-support"))]
 impl ModuleResolver for StaticModules {

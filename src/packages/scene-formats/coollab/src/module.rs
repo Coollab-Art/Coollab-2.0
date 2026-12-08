@@ -2,14 +2,15 @@
 //! Bricks and other modules import, never placed. Its own imports are at its top, in WESL's
 //! syntax (`compiler::imported_modules`).
 //!
-//! A module may be written once per dimension, as a folder of files (`compiler::ModuleVariant`):
+//! A module may be written once per dimension, as a folder of files (`compiler::module_file_dimension`):
 //! `Modules/dimension/2d.wgsl` and `3d.wgsl` are the one module
 //! `coollab::dimension`, whose importer reads the file of its own dimension. `coollab::mix` is
 //! no file: the composer writes it (`compiler`'s `wgsl_composer/mix.rs`).
 
-use compiler::{ModulePath, ModuleVariant, imported_modules};
+use compiler::{ModulePath, imported_modules, module_file_dimension};
 use scene_format::{EntryDeclaration, FileFormat, ReadBy};
 use serde::{Deserialize, Serialize};
+use slots::Dimension;
 use std::path::Path;
 use std::sync::Arc;
 use utils::{Result, ResultExt, without_bom};
@@ -19,11 +20,10 @@ use utils::{Result, ResultExt, without_bom};
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ModuleText {
     pub text: Arc<str>,
-    /// What it is written for, for a file of a module written once per variant; `None` for a
+    /// The dimension it is written for, for a file of a module written once per dimension; `None` for a
     /// module of one file.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<String>")]
-    pub variant: Option<ModuleVariant>,
+    pub dimension: Option<Dimension>,
 }
 
 impl ModuleText {
@@ -56,8 +56,8 @@ impl FileFormat for ModuleText {
             .with_context(|| format!("could not read '{}'", path.display()))?;
         Ok(Self {
             text: Arc::from(without_bom(&text)),
-            variant: (path.file_stem().and_then(|stem| stem.to_str()))
-                .and_then(ModuleVariant::of_file_stem),
+            dimension: (path.file_stem().and_then(|stem| stem.to_str()))
+                .and_then(module_file_dimension),
         })
     }
 
@@ -72,7 +72,6 @@ impl FileFormat for ModuleText {
 /// `coollab::mix` is none of them, the composer writing it.
 #[cfg(any(test, feature = "test-support"))]
 pub fn shipped_modules() -> compiler::SharedModuleResolver {
-    use compiler::particles::Dimension;
     compiler::SharedModuleResolver::new(compiler::StaticModules(&[
         (
             "coollab::angle",
@@ -91,12 +90,12 @@ pub fn shipped_modules() -> compiler::SharedModuleResolver {
         ),
         (
             "coollab::dimension",
-            Some(ModuleVariant::Dimension(Dimension::Two)),
+            Some(Dimension::Two),
             include_str!("../../../../apps/editor/res/Library/Modules/dimension/2d.wgsl"),
         ),
         (
             "coollab::dimension",
-            Some(ModuleVariant::Dimension(Dimension::Three)),
+            Some(Dimension::Three),
             include_str!("../../../../apps/editor/res/Library/Modules/dimension/3d.wgsl"),
         ),
         (

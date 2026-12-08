@@ -34,11 +34,6 @@ fn gl_uv_from_scene(position: vec2f, size: vec2f) -> vec2f {
     return vec2f(uv.x, 1.0 - uv.y);
 }
 
-// The point of the scene frame at the GL normalized coordinate `gl_uv`.
-fn scene_from_gl_uv(gl_uv: vec2f, size: vec2f) -> vec2f {
-    return scene_from_uv(vec2f(gl_uv.x, 1.0 - gl_uv.y), size);
-}
-
 // The texture uv of `position`, a point of the scene frame, over an image spanning the region
 // from `min` to `max` of it.
 fn uv_from_scene_in_region(position: vec2f, min: vec2f, max: vec2f) -> vec2f {
