@@ -104,7 +104,9 @@ fn write_values_set_by_owner_onto_pins(node: &mut PortableNode, interface: Optio
         }
         // One that no longer reads was left for the scene's default already.
         if let Ok(value) = input.value_from_written(&written) {
-            node.pin_values.entry(input_id(slot.as_str())).or_insert(value);
+            node.pin_values
+                .entry(input_id(slot.as_str()))
+                .or_insert(value);
         }
     }
 }
