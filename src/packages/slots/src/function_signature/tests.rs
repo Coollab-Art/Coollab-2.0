@@ -546,7 +546,7 @@ fn an_input_read_as_data_cannot_be_an_argument() {
     assert!(matches!(
         sine.passed_as(&curve, |_| false),
         PassedAs::Blocked(Blocked::NotAnArgument {
-            why: NotAnArgument::ReadAsData,
+            why: NotAnArgument::ReadAsData { by: None },
             ..
         })
     ));

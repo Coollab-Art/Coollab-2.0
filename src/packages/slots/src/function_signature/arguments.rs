@@ -45,14 +45,17 @@ pub enum Blocked {
 }
 
 /// Why an input cannot take the argument of a function its scene is passed as
-/// ([`InputSlotContract::can_be_argument`]).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// ([`InputSlot::can_be_argument`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum NotAnArgument {
     /// Its scene reads it as data, computed before any point is: no code a reader calls per point
-    /// can give it.
-    ReadAsData,
+    /// can give it. `by` names what of its scene reads it so, where its scene says: a graph's
+    /// UiNode (a particle system, a bake).
+    ReadAsData { by: Option<String> },
     /// It takes more than one value: an image, a function, a Table.
     NotOneValue,
+    /// Nothing its scene gives depends on it: there is no function of it to pass.
+    Unused,
 }
 
 /// How far [`matched_inputs`] looks for the input of a parameter.
@@ -84,8 +87,7 @@ impl Interface {
             if is_users_wire(&input) {
                 return PassedAs::Blocked(Blocked::Wired { parameter, input });
             }
-            let contract = (self.input(input.as_str())).map(|input| &input.contract);
-            if let Some(Err(why)) = contract.map(InputSlotContract::can_be_argument) {
+            if let Some(Err(why)) = (self.input(input.as_str())).map(InputSlot::can_be_argument) {
                 return PassedAs::Blocked(Blocked::NotAnArgument {
                     parameter,
                     input,
@@ -94,6 +96,18 @@ impl Interface {
             }
         }
         PassedAs::Passable { arguments }
+    }
+}
+
+impl InputSlot {
+    /// Whether it can take the argument of a function its scene is passed as: as its scene's
+    /// format decided ([`InputSlot::as_argument`]), else as its contract says
+    /// ([`InputSlotContract::can_be_argument`]).
+    pub fn can_be_argument(&self) -> Result<(), NotAnArgument> {
+        match &self.as_argument {
+            Some(decided) => decided.clone(),
+            None => self.contract.can_be_argument(),
+        }
     }
 }
 
@@ -110,7 +124,7 @@ impl InputSlotContract {
                 return Err(NotAnArgument::NotOneValue);
             }
             if leaf.carrier() != Carrier::Code {
-                return Err(NotAnArgument::ReadAsData);
+                return Err(NotAnArgument::ReadAsData { by: None });
             }
         }
         Ok(())
@@ -258,8 +272,14 @@ impl Blocked {
                 why,
             } => {
                 let why = match why {
-                    NotAnArgument::ReadAsData => "is read as data, computed once",
-                    NotAnArgument::NotOneValue => "takes more than one value",
+                    NotAnArgument::ReadAsData { by: Some(by) } => {
+                        format!("is read as data by '{by}', computed once")
+                    }
+                    NotAnArgument::ReadAsData { by: None } => {
+                        "is read as data, computed once".to_owned()
+                    }
+                    NotAnArgument::NotOneValue => "takes more than one value".to_owned(),
+                    NotAnArgument::Unused => "is used by nothing it gives".to_owned(),
                 };
                 user_error!("its input '{input}', which would take '{parameter}', {why}")
             }

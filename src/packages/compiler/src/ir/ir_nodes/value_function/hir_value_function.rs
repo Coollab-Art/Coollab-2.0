@@ -733,6 +733,23 @@ impl HirValueFunction {
         Ok(passed)
     }
 
+    /// The function of its one parameter `parameter`, a single value its code holds in `encoding`,
+    /// returning it: what a scene passed as the function of its input `parameter` reads that input
+    /// as, where its format composes no code of its own around it (a graph's Input UiNode).
+    pub fn identity(parameter: SlotId, encoding: CodeEncoding) -> Result<Self> {
+        let value = ValueFunctionType {
+            encoding,
+            form: Form::Value,
+        };
+        let wgsl = format!(
+            "fn main() -> {} {{ return {parameter}(); }}",
+            wgsl_type_of_code(&encoding)?
+        );
+        let inputs = vec![(parameter.clone(), value.clone(), InputKind::Ordinary)];
+        Self::new(wgsl, "main", value, inputs, CodeEnvironment::none())?
+            .as_function_of(&[parameter])
+    }
+
     /// Errs on code that does not compile, each input bound to a stub of its type, or declares no
     /// `fn <function>` of its declared type's parameters and result, naming its line in its WGSL;
     /// and where its code calls an image input - a function of a 2D position, which a bake of

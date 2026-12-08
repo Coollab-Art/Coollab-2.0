@@ -1078,7 +1078,7 @@ fn produces(leaf: &LeafType) -> Result<ProducedEncoding> {
 }
 
 /// The encoding a graph's input or output of a single value of `leaf` holds it in.
-fn value_encoding(leaf: &LeafType) -> Result<Encoding> {
+pub(crate) fn value_encoding(leaf: &LeafType) -> Result<Encoding> {
     match leaf.form() {
         Form::Value => Ok(leaf.value_storage()?.encoding()),
         Form::Function { .. } | Form::List => Err(unsupported_error!(

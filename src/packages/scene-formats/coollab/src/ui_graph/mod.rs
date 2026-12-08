@@ -73,20 +73,20 @@ pub(crate) use particles::{
     particle_scene_interface, particle_sources,
 };
 
-use crate::ui_node_kind::split_hashes;
+use crate::ui_node_kind::{split_hashes, value_encoding};
 use crate::{AuthoredSceneKind, OutputDeclaration, UiNodeKind};
 use compiler::hir_graph::HirGraph;
-use compiler::ir::UpdateRate;
+use compiler::ir::{HirValueFunction, UpdateRate};
 use compiler::particles::ParticleFilter;
-use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::{BakeSetting, BoundSlots};
+use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
+use compiler::{BakeSetting, BoundSlots, OutputsAs};
 use place::{SceneLowering, output_stored_at};
 use runtime::NodeId;
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{
-    BoundTypes, Conversion, InheritedRole, Interface, LeafType, OutputSlot, ResolutionScale, Role,
-    SlotId, SlotPath, SlotType,
+    BoundTypes, Conversion, InheritedRole, InputSlot, Interface, LeafType, OutputSlot,
+    ResolutionScale, Role, SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -374,7 +374,9 @@ enum InputsFrom {
 /// `interface`, in order, read by its Input UiNode; an output per output, what is wired into its Output
 /// UiNode. UiNodes no output depends on are ignored rather than compiled and
 /// discarded. A user error for a graph with no Output UiNode, or one with
-/// nothing wired into it.
+/// nothing wired into it. Built as [`OutputsAs::FunctionOf`] some of its inputs, those have no
+/// parameter: their Input UiNodes give the identity of each, and its one Output returns the
+/// function of them its UiNodes compute.
 ///
 /// Each UiNode calls its scene, which compiles with the graph, the first time
 /// a compile reaches it, and once for every compile against the same
@@ -391,14 +393,41 @@ pub fn build_scene_graph(
     bound: &BoundSlots,
 ) -> Result<(HirGraph, Vec<Error>)> {
     let mut graph = HirGraph::new();
-    // Its inherited roles too, before any UiNode is lowered, in the
-    // interface's order: what a call passes them by.
-    let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
-    let parameters = interface
-        .positional_inputs()
-        .map(|input| input.contract.id.clone())
-        .zip(parameters)
+    let arguments = match &bound.outputs {
+        OutputsAs::Computed => &[][..],
+        OutputsAs::FunctionOf(arguments) => arguments.as_slice(),
+    };
+    // Its inherited roles too, before any UiNode is lowered, in the interface's order: what a
+    // call passes them by. An argument has none: the function its graph returns takes it.
+    let declared: Vec<InputSlot> = (interface.inputs.iter())
+        .filter(|input| !arguments.contains(&input.contract.id))
+        .cloned()
         .collect();
+    let (parameters, _) = graph.declare_parameters(&declared, &bound.types)?;
+    let ids = (interface.positional_inputs())
+        .map(|input| input.contract.id.clone())
+        .filter(|id| !arguments.contains(id));
+    let mut parameters: BTreeMap<SlotId, OutputPin<TypedAtConstruction>> =
+        ids.zip(parameters).collect();
+    // Its Input UiNode gives an argument as the identity of it, which the UiNodes reading it lift,
+    // making what they compute a function of it, up to the Output returning it.
+    for argument in arguments {
+        let leaf = (interface.input(argument.as_str()))
+            .and_then(|input| input.contract.slot_type().as_leaf().cloned())
+            .with_internal_context(|| format!("passed as a function of '{argument}', no input"))?;
+        let identity = HirValueFunction::identity(argument.clone(), value_encoding(&leaf)?.into())?;
+        parameters.insert(argument.clone(), graph.add_node(identity).into_output_pin());
+    }
+    let passed_as_function_of = match arguments {
+        [] => None,
+        arguments => {
+            let as_function = interface.as_function_of(arguments, bound.types.dimension())?;
+            let returned = (as_function.outputs.first())
+                .and_then(|output| output.contract.leaf_in(bound.types.dimension()))
+                .internal_context("a scene passed as a function returns none")?;
+            returned.slot_type.form().parameters().cloned()
+        }
+    };
     let outputs: BTreeMap<&SlotId, (UiNodeIndex, &OutputDeclaration)> = ui_graph
         .output_nodes()
         .map(|(index, output)| (&output.id, (index, output)))
@@ -415,6 +444,7 @@ pub fn build_scene_graph(
         Vec::new(),
         InputsFrom::Parameters(parameters),
     );
+    lowering.passed_as_function_of = passed_as_function_of;
     let warnings = lowering.lower(&mut graph, &wanted)?;
     for output in &interface.outputs {
         let (index, declaration) =

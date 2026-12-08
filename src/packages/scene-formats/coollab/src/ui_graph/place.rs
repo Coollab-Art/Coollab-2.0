@@ -58,6 +58,9 @@ pub(super) struct SceneLowering<'a> {
     /// The render size times the scene's resolution scale, where that is not 1, made by the
     /// first [`Self::lower`]: what its image Outputs, and what the preview shows, are stored at.
     pub(super) scene_render_size: Option<OutputPin<DtyImageSize>>,
+    /// The parameters its graph is passed as a function of (`compiler::OutputsAs::FunctionOf`),
+    /// which its Output returns a function of; `None` for a graph computing its outputs.
+    pub(super) passed_as_function_of: Option<Parameters>,
 }
 
 /// The wires of a scene's UiNodes, and what each UiNode owns, indexed once per lowering: placing
@@ -142,6 +145,7 @@ impl<'a> SceneLowering<'a> {
             placing_owned_of: Vec::new(),
             index: GraphIndex::of(ui_graph),
             scene_render_size: None,
+            passed_as_function_of: None,
         }
     }
 
@@ -359,10 +363,24 @@ impl<'a> SceneLowering<'a> {
             );
         };
         let Some(interface) = interface else {
-            let returned_type = returned
-                .internal_context("no function returned")?
-                .pin_type();
+            let mut returned = returned.internal_context("no function returned")?;
+            if let Some(parameters) = &self.passed_as_function_of {
+                returned.form = Form::Function {
+                    parameters: parameters.clone(),
+                };
+            }
+            let returned_type = returned.pin_type();
             let wired_type = wire.producer.pin_type();
+            // Its graph passed as a function of its arguments, whose identities its UiNodes
+            // lifted: they merge the parameters of one ValueType into one.
+            if wired_type != returned_type && self.passed_as_function_of.is_some() {
+                // TODO(Functions) a graph passed as a function of several parameters of one
+                // ValueType, each read apart.
+                return Err(unsupported_error!(
+                    "returning a {wired_type} from the output '{}', passed as a {returned_type}",
+                    output.label
+                ));
+            }
             // Its interface typed what is wired as the compile places it.
             if wired_type != returned_type {
                 return Err(internal_error!(

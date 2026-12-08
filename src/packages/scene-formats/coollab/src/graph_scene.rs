@@ -14,7 +14,8 @@ use compiler::ir::ValueFunctionType;
 use scene_format::{SceneFormat, Scenes};
 use slots::{
     Arriving, Carrier, CodeEncoding, Dimension, Form, InheritedRole, InputSlot, InputSlotContract,
-    Interface, LeafType, OutputSlot, OutputSlotContract, SlotId, SlotPath, SlotType, ValueType,
+    Interface, LeafType, NotAnArgument, OutputSlot, OutputSlotContract, SlotId, SlotPath, SlotType,
+    ValueType,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -73,9 +74,13 @@ impl SceneFormat for GraphScene {
 pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface> {
     let mut inputs = input_slots(ui_graph)?;
     let mut outputs: Vec<OutputSlot> = Vec::new();
+    let mut returning_code = HashSet::new();
     for (index, output) in ui_graph.output_nodes() {
         let slot = match returned_function_type(ui_graph, scenes, index, output) {
-            Ok(Some(function)) => output.returned_function_slot(&function),
+            Ok(Some(function)) => {
+                returning_code.insert(index);
+                output.returned_function_slot(&function)
+            }
             Ok(None) => {
                 let shown = shown_value_type(ui_graph, scenes, index, output, &inputs);
                 output.interface_slot(shown)
@@ -94,6 +99,7 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
     sort_in_interface_order(&mut outputs, |output| {
         (output.label(Dimension::Two), &output.contract.id)
     });
+    decide_arguments(ui_graph, scenes, &returning_code, &mut inputs)?;
     inputs.extend(
         inherited_roles(ui_graph, scenes, &outputs_of(ui_graph))?
             .into_iter()
@@ -122,6 +128,92 @@ pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
         (input.label(Dimension::Two), &input.contract.id)
     });
     Ok(inputs)
+}
+
+/// Decides whether each of `inputs`, those of `ui_graph`'s Input UiNodes taking a single value,
+/// can take the argument of a function its graph is passed as (`InputSlot::as_argument`): where
+/// every UiNode between its Input and the Outputs reads it as code, and the Output it reaches
+/// returns code (`returning_code`, as [`returned_function_type`] says) - the identity of the
+/// argument the lowering gives in its place is then lifted through them
+/// (`ui_graph::build_scene_graph`). Else not, naming the first UiNode reading it as data (a
+/// particle system, a bake), or as one reaching no Output.
+fn decide_arguments(
+    ui_graph: &UiGraph,
+    scenes: &Scenes,
+    returning_code: &HashSet<UiNodeIndex>,
+    inputs: &mut [InputSlot],
+) -> Result<()> {
+    // What the Outputs are built of, the UiNodes owned by them included: no other UiNode is
+    // lowered, whatever it reads.
+    let mut built: HashSet<UiNodeIndex> = upstream_of(ui_graph, &outputs_of(ui_graph))?
+        .into_iter()
+        .collect();
+    for (index, node) in ui_graph.nodes.iter().enumerate() {
+        if node.owner.is_some() {
+            built.insert(UiNodeIndex(index));
+        }
+    }
+    for (index, node) in ui_graph.nodes.iter().enumerate() {
+        let UiNodeKind::Input(input) = &node.kind else {
+            continue;
+        };
+        let Some(slot) = (inputs.iter_mut()).find(|slot| slot.contract.id == input.id) else {
+            continue;
+        };
+        if (input.slot_type.as_leaf()).is_none_or(|leaf| *leaf.form() != Form::Value) {
+            continue;
+        }
+        let read = read_by_code(ui_graph, scenes, UiNodeIndex(index), &built, returning_code);
+        slot.as_argument = Some(read);
+    }
+    Ok(())
+}
+
+/// Whether every UiNode `built` reads what comes of the UiNode at `from` as code, until an Output,
+/// which returns it as code where `returning_code` says, and one does.
+fn read_by_code(
+    ui_graph: &UiGraph,
+    scenes: &Scenes,
+    from: UiNodeIndex,
+    built: &HashSet<UiNodeIndex>,
+    returning_code: &HashSet<UiNodeIndex>,
+) -> std::result::Result<(), NotAnArgument> {
+    let mut reaches_an_output = false;
+    let mut to_visit = vec![from];
+    let mut visited = HashSet::new();
+    while let Some(producer) = to_visit.pop() {
+        if !visited.insert(producer) {
+            continue;
+        }
+        let wires = (ui_graph.connections.iter())
+            .filter(|wire| wire.from == producer && built.contains(&wire.to));
+        for wire in wires {
+            let Some(reader) = ui_graph.nodes.get(wire.to.0) else {
+                continue;
+            };
+            let read_as_data = || NotAnArgument::ReadAsData {
+                by: Some(reader.instance_label.clone()),
+            };
+            if let UiNodeKind::Output(_) = reader.kind {
+                if !returning_code.contains(&wire.to) {
+                    return Err(read_as_data());
+                }
+                reaches_an_output = true;
+                continue;
+            }
+            let carrier = (interface_of(&reader.kind, scenes).ok()).and_then(|interface| {
+                (interface.input_contract_at(&wire.to_input)).and_then(InputSlotContract::carrier)
+            });
+            if carrier != Some(Carrier::Code) {
+                return Err(read_as_data());
+            }
+            to_visit.push(wire.to);
+        }
+    }
+    if !reaches_an_output {
+        return Err(NotAnArgument::Unused);
+    }
+    Ok(())
 }
 
 /// The colour ValueType of what the image Output UiNode at `index`, declaring
@@ -165,10 +257,11 @@ fn shown_value_type<'a>(
 }
 
 /// The function the Output UiNode at `index`, declaring `output`, returns: what is wired into it
-/// where that is a function computing the single value it declares, which its graph returns as
-/// code for its caller to compose, in the encoding it is computed in. `None` for an image output -
-/// a function wired into one is baked - and for anything else wired. An unsupported error for a
-/// function of another colour ValueType, or of an encoding known only as it runs.
+/// where code computes it - a function, or a single value as a Brick computes one - of the single
+/// value it declares, which its graph returns as code for its caller to compose, in the encoding
+/// it is computed in. `None` for an image output - a function wired into one is baked - and for
+/// anything else wired. An unsupported error for a function of another colour ValueType, or of an
+/// encoding known only as it runs.
 pub(crate) fn returned_function_type(
     ui_graph: &UiGraph,
     scenes: &Scenes,
@@ -184,8 +277,11 @@ pub(crate) fn returned_function_type(
     // TODO(Compiler) a generic image input is typed a Color only to type what is wired; the
     // Output's pin typed through `slots::plug` like any input would return any function
     // convertible to the declared type, the conversion composed into the returned code.
-    let Some((wired, encoding)) =
-        wired_type_and_encoding(ui_graph, scenes, index, &|_| ValueType::Color)
+    let Some(Wired {
+        slot_type: wired,
+        encoding,
+        carrier,
+    }) = wired_into_output(ui_graph, scenes, index, &|_| ValueType::Color)
     else {
         return Ok(None);
     };
@@ -194,7 +290,7 @@ pub(crate) fn returned_function_type(
     };
     let (from, to) = (wired.value_type(), declared.value_type());
     let computes_it = from == to || (from.is_color() && to.is_color());
-    if !matches!(wired.form(), Form::Function { .. }) || !computes_it {
+    if carrier != Carrier::Code || !computes_it {
         return Ok(None);
     }
     let returned = || {
@@ -230,33 +326,54 @@ pub(crate) fn wired_type(
     index: UiNodeIndex,
     input_value_type: &dyn Fn(&SlotId) -> ValueType,
 ) -> Option<SlotType> {
-    wired_type_and_encoding(ui_graph, scenes, index, input_value_type)
-        .map(|(slot_type, _)| slot_type)
+    wired_into_output(ui_graph, scenes, index, input_value_type).map(|wired| wired.slot_type)
 }
 
-/// [`wired_type`], and the encoding of what is wired where it is known before it runs - as the
+/// What is wired into an Output UiNode, as its graph's interface predicts it
+/// ([`wired_into_output`]).
+struct Wired {
+    slot_type: SlotType,
+    /// Where it is known before it runs.
+    encoding: Option<CodeEncoding>,
+    /// What it travels as: code where code computes it, a Brick's single value or function.
+    carrier: Carrier,
+}
+
+/// The output of a UiNode, as [`wired_into_output`] predicts it: its id, and what it gives.
+type PredictedOutput = (SlotId, Wired);
+
+/// [`wired_type`], the encoding of what is wired where it is known before it runs - as the
 /// placement of the UiNode it comes from, solved from what arrives into it, says
 /// (`Interface::arriving_encoding`), as the compile solves it; else, for a UiNode running no
-/// scene, the one its output declares it produces.
-pub(crate) fn wired_type_and_encoding(
+/// scene, the one its output declares it produces - and what it travels as, as the output it
+/// comes from declares.
+fn wired_into_output(
     ui_graph: &UiGraph,
     scenes: &Scenes,
     index: UiNodeIndex,
     input_value_type: &dyn Fn(&SlotId) -> ValueType,
-) -> Option<(SlotType, Option<CodeEncoding>)> {
-    type Outputs = HashMap<UiNodeIndex, Vec<(SlotId, SlotType, Option<CodeEncoding>)>>;
+) -> Option<Wired> {
+    type Outputs = HashMap<UiNodeIndex, Vec<PredictedOutput>>;
     let order = upstream_of(ui_graph, &[index]).ok()?;
     let mut outputs: Outputs = HashMap::new();
     let wired_into = |outputs: &Outputs, to: UiNodeIndex, input: &SlotId| {
         let wire = ui_graph.connections.iter().find(|wire| {
             wire.to == to && wire.to_input.member.is_root() && wire.to_input.slot == *input
         })?;
-        let (_, slot_type, encoding) = outputs
+        let (_, wired) = outputs
             .get(&wire.from)?
             .iter()
-            .find(|(id, _, _)| *id == wire.from_output.slot)?;
-        let encoding = encoding.filter(|_| wire.from_output.member.is_root());
-        Some((slot_type.member_type(&wire.from_output.member)?, encoding))
+            .find(|(id, _)| *id == wire.from_output.slot)?;
+        let is_root = wire.from_output.member.is_root();
+        Some(Wired {
+            slot_type: wired.slot_type.member_type(&wire.from_output.member)?,
+            encoding: wired.encoding.filter(|_| is_root),
+            carrier: if is_root {
+                wired.carrier
+            } else {
+                Carrier::Data
+            },
+        })
     };
     for upstream in order {
         let node = ui_graph.nodes.get(upstream.0)?;
@@ -269,10 +386,10 @@ pub(crate) fn wired_type_and_encoding(
                 let interface = scenes.interface(call.scene)?;
                 let placement = interface
                     .placement(None, |input| {
-                        let (slot_type, encoding) = wired_into(&outputs, upstream, input)?;
+                        let wired = wired_into(&outputs, upstream, input)?;
                         Some(Arriving {
-                            slot_type,
-                            encoding,
+                            slot_type: wired.slot_type,
+                            encoding: wired.encoding,
                         })
                     })
                     .ok()?;
@@ -282,9 +399,13 @@ pub(crate) fn wired_type_and_encoding(
                     .iter()
                     .zip(placement.output_types)
                     .filter_map(|(output, slot_type)| {
-                        let encoding =
-                            (interface.arriving_encoding(&output.contract, bound_types)).ok()?;
-                        Some((output.contract.id.clone(), slot_type?, encoding))
+                        let contract = &output.contract;
+                        let wired = Wired {
+                            slot_type: slot_type?,
+                            encoding: (interface.arriving_encoding(contract, bound_types)).ok()?,
+                            carrier: contract.carrier().unwrap_or_default(),
+                        };
+                        Some((contract.id.clone(), wired))
                     })
                     .collect()
             }
@@ -297,7 +418,12 @@ pub(crate) fn wired_type_and_encoding(
                         leaf.wrappers(),
                     )
                     .ok()?;
-                    vec![(graph_ui_node_pin_id(), SlotType::Leaf(slot_type), None)]
+                    let wired = Wired {
+                        slot_type: SlotType::Leaf(slot_type),
+                        encoding: None,
+                        carrier: Carrier::Data,
+                    };
+                    vec![(graph_ui_node_pin_id(), wired)]
                 }
                 Some(_) | None => own_outputs(&node.kind)?,
             },
@@ -310,17 +436,18 @@ pub(crate) fn wired_type_and_encoding(
 
 /// The outputs of a UiNode of `kind` running no scene, each its type and the encoding it declares
 /// it produces ([`declared_encoding`]). `None` for one of no interface of its own.
-fn own_outputs(kind: &UiNodeKind) -> Option<Vec<(SlotId, SlotType, Option<CodeEncoding>)>> {
+fn own_outputs(kind: &UiNodeKind) -> Option<Vec<PredictedOutput>> {
     let interface = kind.own_interface()?.ok()?;
     Some(
         (interface.outputs.iter())
             .map(|output| {
                 let contract = &output.contract;
-                (
-                    contract.id.clone(),
-                    contract.slot_type(),
-                    declared_encoding(contract),
-                )
+                let wired = Wired {
+                    slot_type: contract.slot_type(),
+                    encoding: declared_encoding(contract),
+                    carrier: contract.carrier().unwrap_or_default(),
+                };
+                (contract.id.clone(), wired)
             })
             .collect(),
     )
@@ -381,6 +508,12 @@ pub(crate) fn inherited_roles(
         ) else {
             return false;
         };
+        // An Output returning what code computes returns it as code.
+        if let UiNodeKind::Output(output) = &to.kind
+            && let Ok(Some(_)) = returned_function_type(ui_graph, scenes, wire.to, output)
+        {
+            return false;
+        }
         let (Ok(from), Ok(to)) = (
             interface_of(&from.kind, scenes),
             interface_of(&to.kind, scenes),

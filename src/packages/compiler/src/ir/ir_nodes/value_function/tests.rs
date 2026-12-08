@@ -260,6 +260,41 @@ fn a_function_passed_reads_its_argument_and_keeps_its_other_inputs() {
     compiles(graph, plot);
 }
 
+/// The identity of `x`, lifted into a wave's `x`, makes the wave a function of `x`: what a graph
+/// passed as a function of its Input gives that Input's readers.
+#[test]
+fn the_identity_of_a_parameter_lifted_makes_its_reader_a_function_of_it() {
+    let mut graph = HirGraph::new();
+    let number = typed(ValueType::Number, Form::Value);
+    let x = HirValueFunction::identity(SlotId::new("x").unwrap(), number.encoding).unwrap();
+    let x = graph.add_node(x);
+    let sine = function(
+        "fn main() -> f32 { return 0.2 * sin(x() * 10.0); }",
+        number.clone(),
+        &[("x", number)],
+    );
+    let sine = wired(&mut graph, sine, "x", x);
+    let of_x = Form::Function {
+        parameters: Parameters::new(vec![Parameter {
+            id: "x".into(),
+            value_type: ValueType::Number,
+        }])
+        .unwrap(),
+    };
+    assert_eq!(
+        sine.pin_type(),
+        typed(ValueType::Number, of_x.clone()).pin_type()
+    );
+    let mut plot = function(
+        "fn main(position: vec2f) -> f32 { return position.y - curve(position.x); }",
+        typed(ValueType::SignedDistance, Form::IMAGE),
+        &[("curve", typed(ValueType::Number, of_x))],
+    );
+    plot.input_pin("curve").unwrap().connect(sine).unwrap();
+    let plot = graph.add_node(plot);
+    compiles(graph, plot);
+}
+
 #[test]
 fn a_function_is_not_passed_as_one_of_an_input_it_lacks() {
     let radius_only = disk();

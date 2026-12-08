@@ -1165,3 +1165,193 @@ fn colours_into_a_generic_mix_are_refused() {
     scenes.insert_keeping_compiles(brick_scene(MIX_ID, "Mix", MIX));
     assert!(compile_against(&previewed, &scenes).is_err());
 }
+
+const SMOOTH_ID: SceneId = SceneId::from_raw(46);
+const DOUBLE_ID: SceneId = SceneId::from_raw(47);
+
+/// A number smoothed into 0..1.
+const SMOOTH: &str = r#"
+```json5
+{
+    inputs: [{id: "value", type: "Number", default: 0.0, role: "modifier.input"}],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return smoothstep(-0.2, 0.2, value());
+}
+```
+"#;
+
+/// The Input UiNode of a graph of a number, `id`.
+fn number_input(id: &str) -> UiNode {
+    let input = crate::InputDeclaration {
+        id: SlotId::new(id).unwrap(),
+        label: id.to_owned(),
+        slot_type: SlotType::single(slots::ValueType::Number),
+        editing_spec: slots::EditingSpec::default(),
+        archetype_part: None,
+    };
+    ui_node_of(UiNodeKind::Input(input), id)
+}
+
+/// The Output UiNode of a graph of a number, `y`.
+fn number_output() -> UiNode {
+    let output = OutputDeclaration {
+        id: SlotId::new("y").unwrap(),
+        label: "y".to_owned(),
+        slot_type: SlotType::single(slots::ValueType::Number),
+        archetype_part: None,
+    };
+    ui_node_of(UiNodeKind::Output(output), "y")
+}
+
+/// [`lifting_scenes`], with Smooth, Double x, and the graph of `child` wired by `connections` as
+/// the scene [`CHILD_ID`].
+fn with_child(child: Vec<UiNode>, connections: Vec<UiConnection>) -> Scenes {
+    let mut scenes = lifting_scenes();
+    scenes.insert_keeping_compiles(brick_scene(SMOOTH_ID, "Smooth", SMOOTH));
+    scenes.insert_keeping_compiles(Scene::from_source(
+        DOUBLE_ID,
+        "Double x",
+        SceneHashes::of_whole_source(0),
+        crate::BuiltInSource {
+            id: "test.double_x".to_owned(),
+        },
+    ));
+    let child = UiGraph::new(CHILD_ID, child, connections);
+    let child = crate::GraphScene::new(child, scenes.clone());
+    scenes.insert_keeping_compiles(Scene::from_source(
+        CHILD_ID,
+        "child",
+        SceneHashes::of_whole_source(0),
+        child,
+    ));
+    scenes
+}
+
+/// Whether the input `id` of the scene [`CHILD_ID`] can take an argument.
+fn child_input_as_argument(
+    scenes: &Scenes,
+    id: &str,
+) -> std::result::Result<(), slots::NotAnArgument> {
+    let interface = scenes
+        .get(CHILD_ID)
+        .unwrap()
+        .interface()
+        .ready_or_error()
+        .unwrap();
+    interface.input(id).unwrap().can_be_argument()
+}
+
+/// A graph scene of Bricks - its Input into a Sine, smoothed - is passed into a Plot as the
+/// function of its Input, which its interface says can take an argument: the Sine and the Smooth
+/// lift its identity.
+#[test]
+fn a_graph_scene_of_bricks_is_passed_as_the_function_of_its_input() {
+    let scenes = with_child(
+        vec![
+            number_input("x"),
+            ui_node(SINE_ID, "sine"),
+            ui_node(SMOOTH_ID, "smooth"),
+            number_output(),
+        ],
+        vec![
+            connection(0, GRAPH_UI_NODE_PIN, 1, "x"),
+            connection(1, "main", 2, "value"),
+            connection(2, "main", 3, GRAPH_UI_NODE_PIN),
+        ],
+    );
+    assert_eq!(child_input_as_argument(&scenes, "x"), Ok(()));
+    let plotted = shown_last(
+        vec![ui_node(CHILD_ID, "child"), ui_node(PLOT_ID, "plot")],
+        vec![connection(0, "y", 1, "curve")],
+    );
+    assert!(places_as_function_of(&plotted, &scenes, "x"));
+    compile_against(&plotted, &scenes).unwrap();
+}
+
+/// Whether `previewed` places the UiNode "child" as the function of its input `argument`: a call
+/// with no pin of it, which its reader passes.
+fn places_as_function_of(previewed: &Previewed, scenes: &Scenes, argument: &str) -> bool {
+    use compiler::ir::HirCall;
+    let (graph, _) = build_preview(previewed, scenes).unwrap();
+    (graph.nodes().iter())
+        .filter_map(|node| node.as_any().downcast_ref::<HirCall>())
+        .filter(|call| call.label == "child")
+        .any(|call| !(call.arguments().iter()).any(|pin| pin.name == argument))
+}
+
+/// A graph scene whose Input is read as data on its way to the Output - doubled once, before any
+/// point is - cannot take an argument: the wire passing it as a function is refused, naming the
+/// UiNode in the way.
+#[test]
+fn a_graph_scene_input_read_as_data_is_refused_at_the_wire_naming_its_reader() {
+    let scenes = with_child(
+        vec![
+            number_input("x"),
+            ui_node(DOUBLE_ID, "double"),
+            ui_node(SINE_ID, "sine"),
+            number_output(),
+        ],
+        vec![
+            connection(0, GRAPH_UI_NODE_PIN, 1, "x"),
+            connection(1, "twice", 2, "x"),
+            connection(2, "main", 3, GRAPH_UI_NODE_PIN),
+        ],
+    );
+    let by = Some("double".to_owned());
+    let read_as_data = slots::NotAnArgument::ReadAsData { by };
+    assert_eq!(child_input_as_argument(&scenes, "x"), Err(read_as_data));
+    let plotted = shown_last(
+        vec![ui_node(CHILD_ID, "child"), ui_node(PLOT_ID, "plot")],
+        vec![connection(0, "y", 1, "curve")],
+    );
+    let error = build_preview(&plotted, &scenes).unwrap_err();
+    assert_eq!(error.kind(), utils::ErrorKind::User, "{error:?}");
+    assert!(format!("{error:?}").contains("double"), "{error:?}");
+}
+
+/// A graph scene passed as the function of its `t` keeps the wire into its other input: a number
+/// wired into its amplitude is captured with the function the Plot reads, never read unwired.
+#[test]
+fn a_graph_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
+    let scenes = with_child(
+        vec![
+            number_input("t"),
+            number_input("amplitude"),
+            ui_node(SINE_ID, "sine"),
+            number_output(),
+        ],
+        vec![
+            connection(0, GRAPH_UI_NODE_PIN, 2, "x"),
+            connection(1, GRAPH_UI_NODE_PIN, 2, "amplitude"),
+            connection(2, "main", 3, GRAPH_UI_NODE_PIN),
+        ],
+    );
+    let number = crate::ValueDeclaration {
+        label: "number".to_owned(),
+        slot_type: SlotType::single(slots::ValueType::Number),
+        editing_spec: slots::EditingSpec::default(),
+    };
+    let plotted = shown_last(
+        vec![
+            ui_node_of(UiNodeKind::Value(number), "number"),
+            ui_node(CHILD_ID, "child"),
+            ui_node(PLOT_ID, "plot"),
+        ],
+        vec![
+            connection(0, GRAPH_UI_NODE_PIN, 1, "amplitude"),
+            connection(1, "y", 2, "curve"),
+        ],
+    );
+    assert!(places_as_function_of(&plotted, &scenes, "t"));
+    let executable = compile_against(&plotted, &scenes).unwrap();
+    let read = unwired_inputs_read(&executable);
+    assert!(
+        !read.iter().any(|(_, input)| input == "amplitude"),
+        "the wire into the amplitude is read, not its value: {read:?}"
+    );
+}
