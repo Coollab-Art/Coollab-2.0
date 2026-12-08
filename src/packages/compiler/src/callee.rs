@@ -9,6 +9,7 @@
 //! ([`WeakCallees`]) compiles each once for as long as it is in use.
 
 use crate::BakeDecisions;
+use crate::debug_options::CompileDebugOptions;
 use crate::compile::{
     BodySignature, compile_body, compile_expanded, compile_unit, verify_signature,
 };
@@ -45,12 +46,12 @@ struct WeakCallee(Weak<CalleeData>);
 
 /// Callees by what they are made for, each held without keeping it alive: made on the first ask
 /// for its key, and found again while something holds it (a graph placing it, an executable
-/// linking it).
+/// linking it) and the compiler's debug options are those it was made under.
 #[derive(Derivative)]
 #[derivative(Debug(bound = ""), Default(bound = ""))]
 pub struct WeakCallees<K> {
     #[derivative(Debug = "ignore")]
-    callees: Mutex<HashMap<K, WeakCallee>>,
+    callees: Mutex<HashMap<(K, CompileDebugOptions), WeakCallee>>,
 }
 
 impl<K: Eq + Hash> WeakCallees<K> {
@@ -62,6 +63,16 @@ impl<K: Eq + Hash> WeakCallees<K> {
         key: K,
         make: impl FnOnce() -> std::result::Result<Callee, E>,
     ) -> std::result::Result<Callee, E> {
+        self.get_or_make_under(CompileDebugOptions::current(), key, make)
+    }
+
+    fn get_or_make_under<E>(
+        &self,
+        options: CompileDebugOptions,
+        key: K,
+        make: impl FnOnce() -> std::result::Result<Callee, E>,
+    ) -> std::result::Result<Callee, E> {
+        let key = (key, options);
         if let Some(callee) = utils::lock(&self.callees)
             .get(&key)
             .and_then(WeakCallee::upgrade)
@@ -179,12 +190,14 @@ impl Callee {
     /// format compiling its shaders) and split its work into slices of the
     /// task. `name` says what it is, and heads the error of a compile that
     /// fails; `key`, when the unit depends only on it, shares the compile
-    /// with every callee of the same key.
+    /// with every callee of the same key made under the same debug options.
     pub fn new(
         name: impl Into<String>,
         key: Option<String>,
         build: impl for<'a> Fn(&'a TaskContext) -> BuildFuture<'a> + Send + Sync + 'static,
     ) -> Self {
+        let suffix = CompileDebugOptions::current().key_suffix();
+        let key = key.map(|key| key + &suffix);
         Self::of_unit(name.into(), key, Unit::to_build(build), None, None)
     }
 
@@ -568,5 +581,38 @@ impl<S: Stage> Task for StageTask<S> {
             }
         };
         Ok(S::cell(&self.callee.0).get_or_init(|| done).clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::BakeSetting;
+    use std::convert::Infallible;
+
+    fn under(forced_bakes: Option<BakeSetting>) -> CompileDebugOptions {
+        CompileDebugOptions { forced_bakes }
+    }
+
+    fn new_callee() -> std::result::Result<Callee, Infallible> {
+        Ok(Callee::new("a scene", Some("a scene".to_owned()), |_| {
+            Box::pin(async { Err(internal_error!("never built")) })
+        }))
+    }
+
+    /// A placed scene's compile reads `bakes.force`: switching it makes the scene a new callee,
+    /// which compiles again, and switching it back finds the first while it is held.
+    #[test]
+    fn a_callee_is_found_again_only_under_the_debug_options_it_was_made_under() {
+        let callees = WeakCallees::<u32>::default();
+        let get = |options| {
+            let Ok(callee) = callees.get_or_make_under(options, 0, new_callee);
+            callee
+        };
+        let as_set = get(under(None));
+        let never = get(under(Some(BakeSetting::Never)));
+        assert!(!as_set.is_same(&never));
+        assert!(as_set.is_same(&get(under(None))));
+        assert!(never.is_same(&get(under(Some(BakeSetting::Never)))));
     }
 }
