@@ -257,18 +257,22 @@ impl ValueFunctionType {
         })
     }
 
-    /// The function of `leaf` code declared in `encoding` holds - a contract's
-    /// (`slots::LeafInput::code_encoding`, `slots::LeafOutput::code_encoding`): in it while it is
-    /// of `leaf`'s ValueType, else in the working encoding - a generic slot bound to another
-    /// ValueType is read in that one's.
-    pub fn of_code(leaf: &LeafType, encoding: Option<Encoding>) -> Result<Self> {
-        match encoding {
-            Some(encoding) if encoding.value_type() == *leaf.value_type() => Ok(Self {
-                encoding,
-                form: leaf.form().clone(),
-            }),
-            Some(_) | None => Self::in_working_encoding(leaf),
+    /// The function of `leaf` code reading or computing it in `encoding` holds - a contract's at
+    /// its placement (`slots::InputSlotContract::bound_code_encoding`,
+    /// `slots::OutputSlotContract::bound_code_encoding`). An internal error for an encoding of
+    /// another ValueType.
+    pub fn of_code(leaf: &LeafType, encoding: Encoding) -> Result<Self> {
+        if encoding.value_type() != *leaf.value_type() {
+            return Err(internal_error!(
+                "a {:?} held by code in an encoding of a {:?}",
+                leaf.value_type(),
+                encoding.value_type()
+            ));
         }
+        Ok(Self {
+            encoding,
+            form: leaf.form().clone(),
+        })
     }
 
     /// The function an input whose code reads `declared` reads what is wired into it, of `wired`,

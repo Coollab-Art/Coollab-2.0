@@ -97,6 +97,8 @@ pub enum RadianceToColor {
     Tonemap,
     /// Each channel into [0, 1], a highlight's hue shifting as it clips.
     Clamp,
+    // TODO(Color) an "as is" reading, its channels kept past 1 (a Color of `Overshoot` range),
+    // once HDR effect chains exist: a Radiance into Mix Colors is tonemapped before it mixes.
 }
 
 /// Read in linear light.

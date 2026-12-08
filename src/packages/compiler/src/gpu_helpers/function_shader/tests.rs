@@ -266,7 +266,11 @@ fn reading_keys(
     graph: &mut IrGraph,
     table: OutputPin<TypedAtConstruction>,
 ) -> OutputPin<TypedAtConstruction> {
-    let layout = RowLayout::of_named(&NamedTable::KeyframeTable(ValueType::Number)).unwrap();
+    let layout = RowLayout::of_named(
+        &NamedTable::KeyframeTable(ValueType::Number),
+        &slots::DeclaredEncoding::default(),
+    )
+    .unwrap();
     let mut function = HirValueFunction::new(
         "fn main(position: vec2f) -> f32 { return f32(keys_count()) + keys_value(0u); }",
         "main",

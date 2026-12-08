@@ -4,6 +4,7 @@ use compiler::SharedModuleResolver;
 use compiler::pin::PinType;
 use runtime::operations::prelude::{OpReadTable, Operation};
 use runtime::{TableCellsSource, TableId};
+use slots::{RadianceToColor, ValueTypeStep, WireReading};
 use std::collections::BTreeMap;
 
 const DISK_ID: SceneId = SceneId::from_raw(30);
@@ -1043,6 +1044,48 @@ fn a_value_set_on_an_input_nothing_plugs_is_an_error() {
     assert!(compile_against(&previewed, &scenes).is_err());
 }
 
+const MIX_COLORS_ID: SceneId = SceneId::from_raw(46);
+
+/// Two Radiances wired into Mix Colors are each tonemapped on their wire, then mixed as colours.
+#[test]
+fn radiances_into_mix_colors_are_tonemapped_then_mixed() {
+    let radiance = crate::ValueDeclaration {
+        label: "radiance".to_owned(),
+        slot_type: SlotType::Leaf(slots::LeafType::single(slots::ValueType::Radiance).with_alpha()),
+        editing_spec: slots::EditingSpec::default(),
+    };
+    let previewed = shown_last(
+        vec![
+            ui_node_of(UiNodeKind::Value(radiance.clone()), "a"),
+            ui_node_of(UiNodeKind::Value(radiance), "b"),
+            ui_node(MIX_COLORS_ID, "mix colors"),
+        ],
+        vec![
+            connection(0, GRAPH_UI_NODE_PIN, 2, "a"),
+            connection(1, GRAPH_UI_NODE_PIN, 2, "b"),
+        ],
+    );
+    let mut scenes = scenes();
+    scenes.insert_keeping_compiles(brick_scene(
+        MIX_COLORS_ID,
+        "Mix Colors",
+        include_str!("../../../../../../apps/editor/res/Library/Bricks/Mix Colors.clbbrick"),
+    ));
+    let executable = compile_against(&previewed, &scenes).unwrap();
+    let tonemapped = (executable.entry_function().code.operations.iter())
+        .filter(|operation| {
+            matches!(
+                operation,
+                Operation::Convert(convert) if convert.conversion.value.value_type_step
+                    == Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
+                        RadianceToColor::Tonemap
+                    )))
+            )
+        })
+        .count();
+    assert_eq!(tonemapped, 2);
+}
+
 /// `a` and `b` mixed by `t`, of any Interpolable `T`.
 const MIX: &str = r#"
 ```json5
@@ -1064,10 +1107,10 @@ fn main() -> T {
 ```
 "#;
 
-/// Colours wired into a generic Mix bind its `T` to a colour, which its code reads as it is: no
-/// reading of the colour as its declared, unbound, number.
+/// Colours wired into a generic Mix are refused: a colour mixes in a space chosen for it, which
+/// Mix Colors takes.
 #[test]
-fn colours_into_a_generic_brick_are_read_as_they_are() {
+fn colours_into_a_generic_mix_are_refused() {
     let colour = crate::ValueDeclaration {
         label: "colour".to_owned(),
         slot_type: SlotType::Leaf(slots::LeafType::single(slots::ValueType::Color).with_alpha()),
@@ -1086,5 +1129,5 @@ fn colours_into_a_generic_brick_are_read_as_they_are() {
     );
     let mut scenes = scenes();
     scenes.insert_keeping_compiles(brick_scene(MIX_ID, "Mix", MIX));
-    compile_against(&previewed, &scenes).unwrap();
+    assert!(compile_against(&previewed, &scenes).is_err());
 }

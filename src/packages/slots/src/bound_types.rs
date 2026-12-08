@@ -6,18 +6,19 @@
 //! types. A generic input is a Bundle (any Table holding its members), or a slot naming a
 //! generic parameter (`T`, `KeyframeTable<T>`), every slot naming it bound to the same type within
 //! its bound - "any colour" (a `Color` or `Radiance`, one value or an image), anything
-//! `Interpolable`. The encodings those parts are produced in are resolved later, after expansion
+//! `Interpolable` but a colour - and, for slots of code, to one encoding (`Interface::solve_encodings`). The encodings the other parts are produced in are resolved later, after expansion
 //! (`resolve_produced`). See `260-Generic Interfaces.md`.
 
 use crate::prelude::Value;
 use crate::{
-    AcceptedEncodings, Dimension, Generic, GenericBound, GenericName, Genericity, Held,
-    InputSlotContract, Interface, KeyframeTable, LeafAcceptance, LeafProduction, MemberPath,
-    OutputContent, OutputSlotContract, ParameterBindings, ProducedEncoding, SlotId, SlotType,
-    ValueType, columns_added_produces, same_as_produces, working_shader_encoding,
+    AcceptedEncodings, Carrier, Dimension, Encoding, Generic, GenericBound, GenericName,
+    Genericity, Held, InputSlotContract, Interface, KeyframeTable, LeafAcceptance, LeafProduction,
+    MemberPath, OutputContent, OutputSlotContract, ParameterBindings, ParameterEncodings,
+    ProducedEncoding, SlotId, SlotType, ValueType, code_encoding_nearest, columns_added_produces,
+    same_as_produces,
 };
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, internal_error, user_error};
+use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// The types a placement binds its scene's generic inputs to
 /// (`InputSlotContract::generic`), and the inputs whose code applies a function wired into them
@@ -31,6 +32,9 @@ pub struct BoundTypes {
     dimension: Option<Dimension>,
     /// What each generic parameter its slots name is bound to.
     parameters: ParameterBindings,
+    /// The encoding each generic parameter its slots of code name is bound to
+    /// ([`Interface::solve_encodings`]).
+    encodings: ParameterEncodings,
 }
 
 impl BoundTypes {
@@ -57,6 +61,17 @@ impl BoundTypes {
 
     pub fn is_empty(&self) -> bool {
         self.types.is_empty() && self.dimension.is_none() && self.parameters.is_empty()
+    }
+
+    /// The encoding the generic parameter `name` is bound to, which every slot of code naming it
+    /// shares; `None` for a parameter no slot of code names.
+    pub fn parameter_encoding(&self, name: &GenericName) -> Option<Encoding> {
+        self.encodings.get(name).copied()
+    }
+
+    /// Each generic parameter named by slots of code and the encoding it is bound to, by name.
+    pub fn parameter_encodings(&self) -> &ParameterEncodings {
+        &self.encodings
     }
 
     /// What the generic parameter `name` is bound to; `None` for a parameter its scene's slots do
@@ -202,8 +217,64 @@ impl Interface {
         Ok(BoundTypes {
             types,
             dimension: self.bound_dimension(placed_in, wired)?,
+            encodings: self.solved_encodings(&parameters, &|_| None)?,
             parameters,
         })
+    }
+
+    /// Binds each generic parameter its slots of code name, in `bound_types`, to one encoding,
+    /// which every slot of it shares, solved from what producers declare: the encoding `arriving`
+    /// gives for the first slot of it, in declaration order, that a wire feeds a value of known
+    /// encoding - the other slots converted into it, its outputs produced in it - else the one a
+    /// value set on its first slot is stored in, each as near as code reads it
+    /// (`code_encoding_nearest`). [`Self::bind`] solves it with no wire known.
+    pub fn solve_encodings(
+        &self,
+        bound_types: &mut BoundTypes,
+        arriving: impl Fn(&SlotId) -> Option<Encoding>,
+    ) -> Result<()> {
+        bound_types.encodings = self.solved_encodings(&bound_types.parameters, &arriving)?;
+        Ok(())
+    }
+
+    /// [`Self::solve_encodings`]'s encodings, for `parameters` bound as they are.
+    fn solved_encodings(
+        &self,
+        parameters: &ParameterBindings,
+        arriving: &impl Fn(&SlotId) -> Option<Encoding>,
+    ) -> Result<ParameterEncodings> {
+        let mut encodings = ParameterEncodings::new();
+        for (name, &value_type) in parameters {
+            let slots: Vec<&InputSlotContract> = (self.inputs.iter())
+                .map(|input| &input.contract)
+                .filter(|contract| {
+                    contract
+                        .parameter()
+                        .is_some_and(|generic| generic.name == *name)
+                        && contract
+                            .leaf()
+                            .is_some_and(|leaf| leaf.carrier == Carrier::Code)
+                })
+                .collect();
+            if slots.is_empty() {
+                continue;
+            }
+            // TODO(Compiler) the encoding most slots of the parameter already share, ties broken
+            // by declaration order: no Brick file changes for it, worth it once a Brick has three
+            // slots of one `T` (a Select among N); for two it always agrees or ties, and saves a
+            // unit multiply or a frame matrix per read.
+            let wired = (slots.iter())
+                .filter_map(|slot| arriving(&slot.id))
+                .find(|encoding| encoding.value_type() == value_type);
+            let encoding = match wired {
+                Some(encoding) => code_encoding_nearest(&encoding),
+                None => unwired_parameter_encoding(value_type),
+            };
+            let encoding =
+                encoding.with_context(|| format!("the encoding `{name}` is bound to"))?;
+            encodings.insert(name.clone(), encoding);
+        }
+        Ok(encodings)
     }
 
     /// What each generic parameter its inputs name is bound to by what `wired` wires into them.
@@ -243,6 +314,15 @@ impl Interface {
     }
 }
 
+/// The encoding a generic parameter bound to `value_type` is bound to where no wire into its slots
+/// gives one: the one a value set on a slot is stored in, as near as code reads it
+/// (`code_encoding_nearest`).
+pub fn unwired_parameter_encoding(value_type: ValueType) -> Result<Encoding> {
+    let stored = Encoding::of_cpu_value(value_type)
+        .with_internal_context(|| format!("no value set holds a {value_type:?}"))?;
+    code_encoding_nearest(&stored)
+}
+
 /// What the generic parameter `generic`, named by `input`, is bound to with `wired` wired into it:
 /// a leaf's ValueType, or the parameter of the named Table (`KeyframeTable<T>`) wired - the
 /// ValueType of its values for a Table of the same members known by no name. A user error where
@@ -268,12 +348,16 @@ fn binding_of(input: &InputSlotContract, generic: &Generic, wired: &SlotType) ->
         | (_, SlotType::Function(_)) => None,
     };
     binding.ok_or_else(|| {
-        user_error!(
+        let error = user_error!(
             "'{}' takes any {}, but a {wired} is wired into it",
             input.id,
             generic.bound.label()
-        )
-        .fix(format!("wire a {} into it", generic.bound.label()))
+        );
+        let fix = (wired.as_leaf()).and_then(|leaf| generic.bound.refusal_fix(*leaf.value_type()));
+        match fix {
+            Some(fix) => error.fix(fix),
+            None => error.fix(format!("wire a {} into it", generic.bound.label())),
+        }
     })
 }
 
@@ -304,6 +388,24 @@ impl InputSlotContract {
         match self.bound_type_if_bound(bound_types) {
             Some(bound) => Ok(bound),
             None => bound_types.require(&self.id).cloned(),
+        }
+    }
+
+    /// The encoding its code reads values in at a placement binding `bound_types`: the one its
+    /// generic parameter is bound to (`BoundTypes::parameter_encoding`), for one naming one, else
+    /// the one it declares (`LeafInput::code_encoding`). `None` for data.
+    pub fn bound_code_encoding(&self, bound_types: &BoundTypes) -> Result<Option<Encoding>> {
+        let Some(leaf) = self.leaf_in(bound_types.dimension()) else {
+            return Ok(None);
+        };
+        let Some(declared) = leaf.code_encoding() else {
+            return Ok(None);
+        };
+        match self.parameter() {
+            Some(generic) => (bound_types.parameter_encoding(&generic.name))
+                .with_internal_context(|| format!("`{}` is bound to no encoding", generic.name))
+                .map(Some),
+            None => Ok(Some(declared)),
         }
     }
 
@@ -361,8 +463,8 @@ impl InputSlotContract {
     /// in the type it is bound to, which may find a member by its role under
     /// another id - its other parts are listed nowhere: they take what
     /// arrives; "any colour" what it declares, for the colour ValueType it is
-    /// bound to (`ColorAccepts::of_value_type`); any other leaf naming a generic parameter the
-    /// encoding a shader works on its binding in (`working_shader_encoding`); a named Table naming
+    /// bound to (`ColorAccepts::of_value_type`); a leaf of code naming a generic parameter the
+    /// encoding the parameter is bound to (`BoundTypes::parameter_encoding`); a named Table naming
     /// one what each of its columns declares.
     pub fn bound_leaf_accepts(&self, bound_types: &BoundTypes) -> Result<Vec<LeafAcceptance>> {
         let leaf = self.leaf_in(bound_types.dimension());
@@ -377,15 +479,13 @@ impl InputSlotContract {
             });
         }
         let bound = self.bound_type(bound_types)?;
-        if let Some(Generic {
-            bound: GenericBound::Interpolable,
-            ..
-        }) = self.parameter()
+        if let Some(generic) = self.parameter()
+            && let Some(encoding) = bound_types.parameter_encoding(&generic.name)
         {
             return match &bound {
-                SlotType::Leaf(leaf) => Ok(vec![(
+                SlotType::Leaf(_) => Ok(vec![(
                     MemberPath::root(),
-                    AcceptedEncodings::only(working_shader_encoding(leaf)?),
+                    AcceptedEncodings::only(encoding),
                     None,
                 )]),
                 SlotType::Bundle { .. } | SlotType::Function(_) => Ok(self.leaf_accepts()),
@@ -442,6 +542,24 @@ impl OutputSlotContract {
         }
     }
 
+    /// The encoding its code computes it in at a placement binding `bound_types`: the one its
+    /// generic parameter is bound to (`BoundTypes::parameter_encoding`), for one naming one, else
+    /// the one it declares (`LeafOutput::code_encoding`). `None` for data.
+    pub fn bound_code_encoding(&self, bound_types: &BoundTypes) -> Result<Option<Encoding>> {
+        let Some(leaf) = self.leaf_in(bound_types.dimension()) else {
+            return Ok(None);
+        };
+        let Some(declared) = leaf.code_encoding() else {
+            return Ok(None);
+        };
+        match &self.generic {
+            Some(generic) => (bound_types.parameter_encoding(&generic.name))
+                .with_internal_context(|| format!("`{}` is bound to no encoding", generic.name))
+                .map(Some),
+            None => Ok(Some(declared)),
+        }
+    }
+
     /// Its generic parameter and what `bound_types` binds it to; `None` for an output naming none.
     fn bound_parameter(&self, bound_types: &BoundTypes) -> Result<Option<(&Generic, ValueType)>> {
         let Some(generic) = &self.generic else {
@@ -469,14 +587,9 @@ impl OutputSlotContract {
             )),
             OutputContent::Leaf(leaves) => {
                 let leaf = leaves.get(bound_types.dimension());
-                // What a generic one computes is in the encoding a shader works on its binding in.
-                let encoding = match (&leaf.encoding, &self.bound_type(bound_types)?) {
-                    (ProducedEncoding::Fixed(_), SlotType::Leaf(bound))
-                        if self.generic.is_some() =>
-                    {
-                        ProducedEncoding::Fixed(Held::Value(working_shader_encoding(bound)?))
-                    }
-                    (encoding, _) => encoding.clone(),
+                let encoding = match self.bound_code_encoding(bound_types)? {
+                    Some(encoding) => ProducedEncoding::Fixed(Held::Value(encoding)),
+                    None => leaf.encoding.clone(),
                 };
                 Ok(vec![(MemberPath::root(), encoding)])
             }
@@ -519,11 +632,13 @@ mod tests {
                 AcceptedEncodings::only(Encoding::Number),
             )
             .generic_over(generic(GenericBound::Interpolable))
+            .carried_as_code()
+            .unwrap()
         };
-        let mixed = OutputSlotContract::new(
+        let mixed = OutputSlotContract::computed_by_code(
             id("mixed"),
             LeafType::single(ValueType::Number),
-            ProducedEncoding::Fixed(Held::Value(Encoding::Number)),
+            Encoding::Number,
         )
         .generic_over(generic(GenericBound::Interpolable));
         Interface {
@@ -550,9 +665,9 @@ mod tests {
             SlotType::single(ValueType::Angle)
         );
         let one_wired = interface
-            .bind(None, wired(None, Some(ValueType::Color)))
+            .bind(None, wired(None, Some(ValueType::Length)))
             .unwrap();
-        assert_eq!(one_wired.parameter(&t()), Some(ValueType::Color));
+        assert_eq!(one_wired.parameter(&t()), Some(ValueType::Length));
         let none_wired = interface.bind(None, wired(None, None)).unwrap();
         assert_eq!(none_wired.parameter(&t()), Some(ValueType::Number));
     }
@@ -560,11 +675,63 @@ mod tests {
     #[test]
     fn a_parameter_wired_two_types_is_refused() {
         let interface = mixes();
-        let disagreeing = wired(Some(ValueType::Angle), Some(ValueType::Color));
+        let disagreeing = wired(Some(ValueType::Angle), Some(ValueType::Length));
         assert!(interface.bind(None, disagreeing).is_err());
     }
 
-    /// An opacity mixes, as the number it is (`coollab::mix`'s `Any`, a straight line).
+    /// A colour mixes in a space chosen for it: Mix Colors', never the generic Mix's.
+    #[test]
+    fn interpolable_refuses_a_colour_and_a_radiance() {
+        for colour in [ValueType::Color, ValueType::Radiance] {
+            assert!(mixes().bind(None, wired(Some(colour), None)).is_err());
+        }
+    }
+
+    /// Every slot of `T` shares one encoding: the one arriving into the first wired, `b`
+    /// converted into it, the output produced in it.
+    #[test]
+    fn a_parameter_shares_the_encoding_arriving_into_its_first_wired_slot() {
+        let interface = mixes();
+        let angles = wired(Some(ValueType::Angle), Some(ValueType::Angle));
+        let mut bound = interface.bind(None, angles).unwrap();
+        let unit = |unit| Encoding::Angle { unit };
+        interface
+            .solve_encodings(&mut bound, |slot| match slot.as_str() {
+                "a" => Some(unit(crate::AngleUnit::Degrees)),
+                _ => Some(unit(crate::AngleUnit::Radians)),
+            })
+            .unwrap();
+        let degrees = unit(crate::AngleUnit::Degrees);
+        assert_eq!(bound.parameter_encoding(&t()), Some(degrees));
+        let [(_, b_accepts, _)] = &interface.inputs[1]
+            .contract
+            .bound_leaf_accepts(&bound)
+            .unwrap()[..]
+        else {
+            panic!("a leaf input has one leaf");
+        };
+        assert_eq!(*b_accepts, AcceptedEncodings::only(degrees));
+        assert_eq!(
+            interface.outputs[0]
+                .contract
+                .bound_leaf_produces(&bound)
+                .unwrap(),
+            [(
+                MemberPath::root(),
+                ProducedEncoding::Fixed(Held::Value(degrees))
+            )]
+        );
+        // Nothing of a known encoding wired: the one a value set on `a` is stored in.
+        let unknown = interface
+            .bind(None, wired(None, Some(ValueType::Angle)))
+            .unwrap();
+        assert_eq!(
+            unknown.parameter_encoding(&t()),
+            Some(unit(crate::AngleUnit::Radians))
+        );
+    }
+
+    /// An opacity mixes, as the number it is, along a straight line.
     #[test]
     fn interpolable_takes_an_opacity() {
         let opacities = wired(Some(ValueType::Opacity), None);

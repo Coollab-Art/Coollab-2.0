@@ -20,7 +20,7 @@ mod crossing;
 #[cfg(test)]
 mod tests;
 pub(crate) use crossing::ReturnedFunction;
-use utils::{Result, internal_error};
+use utils::{OptionExt, Result, internal_error};
 
 /// How often a call steps its callee, at the rate `Rate` gives: the producer
 /// a `HirCall` wires into its rate pin, or the value a UI sets. The rate is
@@ -363,15 +363,18 @@ pub fn callee_output_spec(
 ) -> Result<OutputPinSpec> {
     let id = slot.contract.id.as_str();
     let code = (slot.contract.leaf_in(bound_types.dimension()))
-        .and_then(|leaf| Some((leaf, leaf.code_encoding()?)));
+        .zip(slot.contract.bound_code_encoding(bound_types)?);
     if let Some((leaf, encoding)) = code {
         let applied = interface.applied_inputs(bound_types);
         let function = if applied.is_empty() {
             let bound = slot.contract.bound_type(bound_types)?;
             let bound = bound.as_leaf().unwrap_or(&leaf.slot_type);
-            ValueFunctionType::of_code(bound, Some(encoding))?
+            ValueFunctionType::of_code(bound, encoding)?
         } else {
-            let declared = ValueFunctionType::of_code(&leaf.slot_type, Some(encoding))?;
+            let declared = ValueFunctionType {
+                encoding,
+                form: leaf.slot_type.form().clone(),
+            };
             placed_function_type(&declared, &applied)?
         };
         return Ok(OutputPinSpec::new(id, function.pin_type()));
@@ -397,19 +400,24 @@ pub fn input_pin_type(contract: &InputSlotContract, bound_types: &BoundTypes) ->
         }
         Some(_) | None => return Ok(DataType::Slot(bound_type).into()),
     };
+    let encoding = (contract.bound_code_encoding(bound_types)?).with_internal_context(|| {
+        format!("`{}`, read by code, declares no one encoding", contract.id)
+    })?;
     let applied =
         (bound_types.type_of(&contract.id)).and_then(|wired| contract.applied(wired, dimension));
     let function = match applied {
         Some(applied) => ValueFunctionType::applied(
-            &ValueFunctionType::of_code(&read.slot_type, read.code_encoding())?,
+            &ValueFunctionType {
+                encoding,
+                form: read.slot_type.form().clone(),
+            },
             applied.application,
             &applied.wired,
         )?,
-        // A generic input reads the type it is bound to.
-        None => ValueFunctionType::of_code(
-            bound_type.as_leaf().unwrap_or(&read.slot_type),
-            read.code_encoding(),
-        )?,
+        // A generic input reads the type it is bound to, in its encoding.
+        None => {
+            ValueFunctionType::of_code(bound_type.as_leaf().unwrap_or(&read.slot_type), encoding)?
+        }
     };
     Ok(function.pin_type())
 }

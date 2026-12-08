@@ -1,38 +1,49 @@
 //! A Brick's generic parameters (`generics: {T: "Interpolable"}`): the slots naming one (`type:
 //! "T"`, `"KeyframeTable<T>"`, `slots::DeclaredType::generic`) take any ValueType its bound
-//! admits, all the same one at a placement. A Brick is read for one binding of its parameters,
-//! each slot naming one read as the ValueType it is bound to (`slots::DeclaredType::bound`), its
-//! code naming it as that ValueType's WGSL type (`compiler::GenericBindings`). Its interface is
-//! read for each bound's unbound ValueType ([`slots::GenericBound::unbound_value_type`]), its slots
-//! naming a parameter marked generic over it, and a placement binding it to another ValueType
-//! reads the Brick again for that binding ([`super::Brick::graph`]).
+//! admits, all the same one and in the same encoding at a placement. A Brick is read for one
+//! binding of its parameters, each slot naming one read in the encoding it is bound to
+//! (`slots::DeclaredType::bound`), its code naming it as that encoding's WGSL type
+//! (`compiler::GenericBindings`). Its interface is read for each bound's unbound ValueType
+//! ([`slots::GenericBound::unbound_value_type`]), its slots naming a parameter marked generic
+//! over it, and a placement binding it otherwise reads the Brick again for that binding
+//! ([`super::Brick::graph`]).
 
-use slots::{Generic, GenericBound, GenericName, ParameterBindings, ValueType, unbound_generic};
+use slots::{
+    Encoding, Generic, GenericBound, GenericName, ParameterEncodings, unbound_generic,
+    unwired_parameter_encoding,
+};
 use std::collections::BTreeMap;
 use utils::Result;
 
 /// The generic parameters a Brick declares, by name, with their bounds.
 pub(super) type DeclaredGenerics = BTreeMap<GenericName, GenericBound>;
 
-/// The ValueType each of a Brick's generic parameters is read as, in one reading of it.
-pub(super) type Bindings = ParameterBindings;
+/// The encoding each of a Brick's generic parameters is read in, in one reading of it.
+pub(super) type Bindings = ParameterEncodings;
 
-/// Each of `declared` bound as `placed` binds it, else to its bound's unbound ValueType. A user
-/// error for a binding its bound admits not, and for one of a parameter `declared` lacks.
+/// Each of `declared` bound as `placed` binds it, else to its bound's unbound ValueType, in the
+/// encoding a value set on it is read in. A user error for a binding its bound admits not, and for
+/// one of a parameter `declared` lacks.
 pub(super) fn bindings_of(declared: &DeclaredGenerics, placed: &Bindings) -> Result<Bindings> {
     if let Some(name) = (placed.keys()).find(|name| !declared.contains_key(*name)) {
         return Err(unbound_generic(name));
     }
     (declared.iter())
         .map(|(name, bound)| {
-            let binding = Generic::new(name.clone(), *bound).binding(placed.get(name).copied())?;
-            Ok((name.clone(), binding))
+            let placed = placed.get(name).copied();
+            let binding = Generic::new(name.clone(), *bound)
+                .binding(placed.as_ref().map(Encoding::value_type))?;
+            let encoding = match placed {
+                Some(encoding) => encoding,
+                None => unwired_parameter_encoding(binding)?,
+            };
+            Ok((name.clone(), encoding))
         })
         .collect()
 }
 
 /// What `bindings` binds `name` to: a user error for a parameter the Brick declares not.
-pub(super) fn binding_of(bindings: &Bindings, name: &GenericName) -> Result<ValueType> {
+pub(super) fn binding_of(bindings: &Bindings, name: &GenericName) -> Result<Encoding> {
     (bindings.get(name).copied()).ok_or_else(|| unbound_generic(name))
 }
 
@@ -42,10 +53,10 @@ pub(super) fn generic_named(declared: &DeclaredGenerics, name: &GenericName) -> 
     Ok(Generic::new(name.clone(), *bound))
 }
 
-/// Whether `binding_of` it, a placement's, binds a parameter to another ValueType than `bindings`.
+/// Whether `binding_of` it, a placement's, binds a parameter otherwise than `bindings`.
 pub(super) fn is_bound_otherwise_by(
     bindings: &Bindings,
-    binding_of: impl Fn(&GenericName) -> Option<ValueType>,
+    binding_of: impl Fn(&GenericName) -> Option<Encoding>,
 ) -> bool {
     (bindings.iter())
         .any(|(name, binding)| binding_of(name).is_some_and(|placed| placed != *binding))

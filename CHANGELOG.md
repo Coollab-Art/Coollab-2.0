@@ -20,6 +20,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 The performance badges and the op profile no longer read zero for a preview with feedback or particles.
 - 🐛 An ISF reading its image at a level of detail of its choosing (`textureLod`, a bias) reads it at full resolution, as in other ISF apps, instead of blurred.
 - 💥 Bricks declare a colour's encoding with `space` - `"LinearSrgb"`, `"Srgb"`, `"Oklab"` or `"OkLCh"` - replacing `transfer`: a Brick can read and write its colours in Oklab or OkLCh, converted from and into what is wired into it.
+- 💥 Colours mix with the new Mix Colors node, in Oklab - no dull, darker middle, and a colour fading toward transparent keeps its colour - and no longer with Mix. HDR colours wired into it are tonemapped first.
+- 💥 A Brick's slots of a generic type `T` share one encoding, that of what is wired into the first of them, and declare none of their own; Bricks mix with `coollab::mix::mix_values`, written for what they compute, which replaces `coollab::oklab::oklab_mix`.
 
 ## 2.0.0-alpha.1
 

@@ -2,7 +2,12 @@ use super::*;
 use crate::test_utils::run_on_the_gpu;
 
 fn keys_of_colours() -> RowLayout {
-    RowLayout::of_named(&NamedTable::KeyframeTable(ValueType::Color)).unwrap()
+    let oklab = slots::DeclaredEncoding {
+        space: Some(slots::ColorSpaceId::Oklab),
+        alpha: Some(slots::AlphaEncoding::Premultiplied),
+        ..slots::DeclaredEncoding::default()
+    };
+    RowLayout::of_named(&NamedTable::KeyframeTable(ValueType::Color), &oklab).unwrap()
 }
 
 /// What `call` - an expression of the accessors of a Table input `keys` and of `x`, a `u32` - gives

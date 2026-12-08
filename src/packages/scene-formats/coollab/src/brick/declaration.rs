@@ -11,8 +11,8 @@ use serde::Deserialize;
 use slots::prelude::FrequencyValue;
 use slots::{
     ArchetypePart, ByDimension, DeclaredEncoding, DeclaredInput, DeclaredType, DeclaredValueType,
-    EntryId, GenericBound, GenericName, OutputPart, SimulationFunction, SimulationFunctionShape,
-    SimulationRole, SlotId, ValueType, names_of, read_optional_by_dimension,
+    Encoding, EntryId, GenericBound, GenericName, OutputPart, SimulationFunction,
+    SimulationFunctionShape, SimulationRole, SlotId, names_of, read_optional_by_dimension,
 };
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -61,7 +61,7 @@ impl DeclaredOutputKind {
     /// ([`DeclaredOutput::bound`]); one playing a simulation role names none.
     pub(super) fn bound(
         &self,
-        binding_of: impl Fn(&GenericName) -> Result<ValueType>,
+        binding_of: impl Fn(&GenericName) -> Result<Encoding>,
     ) -> Result<Self> {
         Ok(match self {
             DeclaredOutputKind::Plain(output) => {
@@ -277,7 +277,7 @@ impl DeclaredOutput {
     /// (`DeclaredType::bound`).
     pub(super) fn bound(
         &self,
-        binding_of: impl Fn(&GenericName) -> Result<ValueType>,
+        binding_of: impl Fn(&GenericName) -> Result<Encoding>,
     ) -> Result<Self> {
         let (declared_type, encoding) = (self.declared_type)
             .bound(self.encoding, binding_of)

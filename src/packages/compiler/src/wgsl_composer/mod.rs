@@ -12,6 +12,7 @@
 
 mod copy;
 mod imports;
+mod mix;
 mod modules;
 mod stubs;
 #[cfg(test)]
@@ -26,8 +27,8 @@ use modules::Modules;
 #[cfg(any(test, feature = "test-support"))]
 pub use modules::StaticModules;
 pub use modules::{
-    ANY_BINDING_FILE, CodeEnvironment, GenericBindings, ModuleResolver, ModuleVariant,
-    ResolvedModule, SharedModuleResolver, module_file_read_by,
+    CodeEnvironment, GenericBindings, ModuleResolver, ModuleVariant, ResolvedModule,
+    SharedModuleResolver, module_file_read_by,
 };
 use naga::common::wgsl::TypeContext;
 use naga::compact::{KeepUnused, compact};
@@ -36,7 +37,7 @@ use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::proc::{CaseInsensitiveKeywordSet, NameKey, Namer};
 use naga::{FastHashMap, Function, Handle, Module, TypeInner};
 use shader_utils::naga_module_to_wgsl;
-use slots::{Dimension, GenericBound, LeafType, ValueTypeFamily, working_shader_encoding};
+use slots::{Dimension, ValueTypeFamily};
 use std::collections::HashMap;
 use strum::IntoEnumIterator;
 use stubs::stubs_of;
@@ -326,15 +327,12 @@ fn bound_map(bound_items: &[(String, PartItem)]) -> Result<HashMap<String, Item>
 
 /// The WGSL naming, as `bindings` binds them, each ValueType family ([`family_aliases_wgsl`]) in
 /// its dimension, and each generic parameter: `alias T = f32;` for a `T` bound to a `Number`, the
-/// WGSL type of its ValueType in the encoding a shader works on it in
-/// (`slots::working_shader_encoding`, a colour linear and premultiplied).
+/// WGSL type of the encoding it is bound to.
 pub(crate) fn aliases_wgsl(bindings: &GenericBindings) -> Result<String> {
     let mut aliases =
         (bindings.dimension.map(family_aliases_wgsl).transpose()?).unwrap_or_default();
-    for (name, value_type) in &bindings.parameters {
-        let leaf =
-            GenericBound::Interpolable.bound_leaf(&LeafType::single(*value_type), *value_type)?;
-        let wgsl_type = wgsl_type_of(&working_shader_encoding(&leaf)?)?;
+    for (name, encoding) in &bindings.parameters {
+        let wgsl_type = wgsl_type_of(encoding)?;
         aliases += &format!("alias {name} = {wgsl_type};\n");
     }
     Ok(aliases)

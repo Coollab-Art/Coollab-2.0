@@ -10,13 +10,11 @@ use crate::gpu_helpers::option_constants_wgsl;
 use crate::uniform_field::shader_type_of;
 use runtime::gpu::shader_type::ShaderType;
 use slots::prelude::EnumOption;
-use slots::{
-    Encoding, KeyframeTable, NamedTable, SlotId, Table, ValueType, working_shader_encoding,
-};
-use utils::{OptionExt, Result, internal_error, unsupported_error};
+use slots::{DeclaredEncoding, Encoding, KeyframeTable, NamedTable, SlotId, Table, ValueType};
+use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// How the rows of a Table are packed: its row count, then each row's members one after the other,
-/// each in the encoding a shader works on it in (`slots::working_shader_encoding`: an option as
+/// each in the encoding its reader's code declares (`RowLayout::of_named`: an option as
 /// its number).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RowLayout {
@@ -40,16 +38,26 @@ pub(crate) struct RowMember {
 }
 
 impl RowLayout {
-    /// The layout of the Table `named` names: each of its columns in the encoding a shader works
-    /// on it in, its rows sorted as its code expects them.
-    pub fn of_named(named: &NamedTable) -> Result<Self> {
+    /// The layout of the Table `named` names, read by code declaring `declared` beside its type:
+    /// each of its columns in the encoding the code reads it in - `declared`, for a column of an
+    /// encoding choice (a KeyframeTable's colour value, `space` and `alpha`), its ValueType's own
+    /// otherwise, an option as its number - its rows sorted as its code expects them. A user error
+    /// naming what a column of an encoding choice lacks.
+    pub fn of_named(named: &NamedTable, declared: &DeclaredEncoding) -> Result<Self> {
         let table = (named.slot_type()?.as_table())
             .with_internal_context(|| format!("the {} is no Table", named.label()))?;
         let members: Vec<_> = (named.columns()?.into_iter())
             .map(|(id, leaf, options)| {
+                let read_as = if leaf.value_type().has_encoding_choice() {
+                    *declared
+                } else {
+                    DeclaredEncoding::default()
+                };
+                let encoding = (read_as.shader_encoding(&leaf))
+                    .with_context(|| format!("its column `{id}`"))?;
                 Ok(RowMember {
                     id,
-                    encoding: working_shader_encoding(&leaf)?,
+                    encoding,
                     options,
                 })
             })

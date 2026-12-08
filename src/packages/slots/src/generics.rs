@@ -3,7 +3,7 @@
 //! what is wired into them (`Interface::bind`). A Bundle input taking any Table holding its
 //! members is generic too, structurally ([`Genericity::Subtype`]). See `260-Generic Interfaces.md`.
 
-use crate::{LeafType, SlotId, SlotType, ValueType, ValueTypeStep, Wrappers};
+use crate::{Encoding, LeafType, SlotId, SlotType, ValueType, ValueTypeStep};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -62,7 +62,8 @@ impl fmt::Display for GenericName {
 )]
 pub enum GenericBound {
     /// A ValueType two values of which mix into one between them
-    /// (`ValueType::is_interpolable`): what a Mix or a Keyframes takes.
+    /// (`ValueType::is_interpolable`), but a colour: what a Mix takes. A colour mixes in a space
+    /// chosen for it, which Mix Colors takes.
     Interpolable,
     /// A `Color` or a `Radiance`, one value or an image: a blur of a `Color` gives one, of
     /// `Radiance` `Radiance`. A number reaches it through the wire's grey, binding it to `Color`.
@@ -80,8 +81,19 @@ impl GenericBound {
 
     pub fn admits(self, value_type: ValueType) -> bool {
         match self {
-            GenericBound::Interpolable => value_type.is_interpolable(),
+            GenericBound::Interpolable => value_type.is_interpolable() && !value_type.is_color(),
             GenericBound::ColorOrRadiance => value_type.is_color(),
+        }
+    }
+
+    /// What a user wiring `value_type`, which it admits not, into a slot naming it can do
+    /// instead; `None` where nothing can.
+    pub fn refusal_fix(self, value_type: ValueType) -> Option<&'static str> {
+        match self {
+            GenericBound::Interpolable if value_type.is_color() => {
+                Some("mix colours with Mix Colors, which mixes them in Oklab")
+            }
+            GenericBound::Interpolable | GenericBound::ColorOrRadiance => None,
         }
     }
 
@@ -101,7 +113,7 @@ impl GenericBound {
     pub fn binding_of(self, declared: &LeafType, wired: &LeafType) -> Option<ValueType> {
         let value_type = *wired.value_type();
         match self {
-            GenericBound::Interpolable => value_type.is_interpolable().then_some(value_type),
+            GenericBound::Interpolable => self.admits(value_type).then_some(value_type),
             GenericBound::ColorOrRadiance => {
                 if value_type == ValueType::Radiance {
                     return Some(ValueType::Radiance);
@@ -122,18 +134,9 @@ impl GenericBound {
         }
     }
 
-    /// `declared`, a leaf naming it, once bound to `value_type`: of its form, with alpha for a
-    /// colour - a colour mixes, blends and fades with its alpha - or as declared for "any colour",
-    /// whose declaration says.
+    /// `declared`, a leaf naming it, once bound to `value_type`: of its form and wrappers.
     pub fn bound_leaf(self, declared: &LeafType, value_type: ValueType) -> Result<LeafType> {
-        let wrappers = match self {
-            GenericBound::Interpolable => Wrappers {
-                with_alpha: value_type.is_color(),
-                ..declared.wrappers()
-            },
-            GenericBound::ColorOrRadiance => declared.wrappers(),
-        };
-        LeafType::new(value_type, declared.form().clone(), wrappers)
+        LeafType::new(value_type, declared.form().clone(), declared.wrappers())
     }
 }
 
@@ -156,6 +159,10 @@ impl FromStr for GenericBound {
 /// The ValueType each generic parameter is bound to, by name: a placement's, or a reading's.
 pub type ParameterBindings = BTreeMap<GenericName, ValueType>;
 
+/// The encoding each generic parameter named by slots of code is bound to, by name, which every
+/// slot naming it shares, its ValueType the parameter's (`Encoding::value_type`).
+pub type ParameterEncodings = BTreeMap<GenericName, Encoding>;
+
 /// A generic parameter: its name, and what it may be bound to.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct Generic {
@@ -173,12 +180,16 @@ impl Generic {
     pub fn binding(&self, placed: Option<ValueType>) -> Result<ValueType> {
         let binding = placed.unwrap_or_else(|| self.bound.unbound_value_type());
         if !self.bound.admits(binding) {
-            return Err(user_error!(
+            let error = user_error!(
                 "`{}` is bound to a {}, which is not {}",
                 self.name,
                 binding.label(),
                 self.bound.label()
-            ));
+            );
+            return Err(match self.bound.refusal_fix(binding) {
+                Some(fix) => error.fix(fix),
+                None => error,
+            });
         }
         Ok(binding)
     }

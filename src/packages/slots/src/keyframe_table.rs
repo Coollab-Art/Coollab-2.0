@@ -28,7 +28,8 @@ pub struct KeyframeTable;
 impl KeyframeTable {
     pub const POSITION: &str = "position";
     /// The key's value: a colour's cell sRGB, straight, in [0, 1] (`LeafType::column_storage`),
-    /// packed for a shader linear and premultiplied (`working_shader_encoding`).
+    /// packed for a shader into the encoding its reader declares beside its Table (`compiler`'s
+    /// `RowLayout::of_named`).
     // TODO(Tables) a colour key past 1 (HDR): `Color Ramp.md`.
     pub const VALUE: &str = "value";
     /// How the segment the key starts goes to the next key ([`Interpolation`]).
@@ -50,7 +51,8 @@ impl KeyframeTable {
 pub enum Interpolation {
     /// The key's value, up to the next key: a jump there.
     Constant,
-    /// A straight mix of the two keys' values (`coollab::mix`).
+    /// A mix of the two keys' values (`coollab::mix`): a straight line, the short way round for a
+    /// periodic axis.
     Linear,
     /// A cubic Bezier curve through the two keys, shaped by their handles: a scalar `T`'s only.
     Bezier,

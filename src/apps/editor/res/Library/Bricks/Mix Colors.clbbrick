@@ -1,0 +1,27 @@
+```md
+Between two colours: `a` at 0, `b` at 1, and a blend of the two in between, mixed in Oklab, where a colour halfway between two looks halfway - no dull, darker middle - and a colour fading toward transparent keeps its colour. Wired images, it mixes each of their colours.
+
+- **A** and **B**: the two colours.
+- **T**: how far from `a` to `b`.
+```
+
+```json5
+{
+    inputs: [
+        {id: "a", type: "Color", space: "Oklab", alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 1}},
+        {id: "b", type: "Color", space: "Oklab", alpha: "Premultiplied", default: {r: 1, g: 1, b: 1, a: 1}},
+        {id: "t", type: "Percentage", default: 0.5},
+    ],
+    outputs: [{id: "main", type: "Color", space: "Oklab", alpha: "Premultiplied"}],
+    categories: ["Color"],
+    keywords: ["blend", "lerp", "interpolate", "fade"],
+}
+```
+
+```wgsl
+import coollab::mix::mix_values;
+
+fn main() -> vec4f {
+    return mix_values(a(), b(), t());
+}
+```

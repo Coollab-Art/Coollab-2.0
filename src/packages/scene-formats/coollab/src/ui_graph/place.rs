@@ -1,6 +1,6 @@
 use super::wiring::{
     NodeWires, Target, Wire, connect_and_plug, converted_producer, is_shown_by_the_root,
-    unwired_image, wired_slot_type,
+    unwired_image, wired_encoding, wired_slot_type,
 };
 use super::{
     InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
@@ -673,7 +673,8 @@ fn drawn_particles(
 
 /// The placement of a UiNode of `interface` that `wired` wires into: each generic input bound to
 /// the type of what is wired into it whole - an output of a UiNode placed before it, and so
-/// already bound, or a default function - or what `implicit` feeds into it.
+/// already bound, or a default function - or what `implicit` feeds into it; each generic
+/// parameter its code names to the encoding its producers declare (`Interface::solve_encodings`).
 pub(super) fn placement_of(
     interface: &Interface,
     wired: &BTreeMap<SlotPath, Wire>,
@@ -687,10 +688,14 @@ pub(super) fn placement_of(
         )),
         None => None,
     };
-    interface.placement(None, |input| match &implicit_type {
+    let mut placement = interface.placement(None, |input| match &implicit_type {
         Some((id, slot_type)) if *id == input => Some(slot_type.clone()),
         _ => wired_slot_type(wired, input),
-    })
+    })?;
+    interface.solve_encodings(&mut placement.bound_types, |input| {
+        wired_encoding(wired, input)
+    })?;
+    Ok(placement)
 }
 
 /// Whether a wire goes into the input `slot` of the UiNode at `index` of `ui_graph`, whole or

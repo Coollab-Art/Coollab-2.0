@@ -1,5 +1,5 @@
 ```md
-Between two values: `a` at 0, `b` at 1, and a blend of the two in between - of numbers, colours, angles, positions, directions or rotations, each mixed its own way. Two colours mix as the eye sees a blend, without darkening on the way; two angles go around the circle the shortest way.
+Between two values: `a` at 0, `b` at 1, and a blend of the two in between - of numbers, angles, positions, directions or rotations, each mixed its own way: two angles go around the circle the shortest way, two directions along the arc between them. Colours mix with Mix Colors.
 
 - **A** and **B**: the two values, of one type.
 - **T**: how far from `a` to `b`.

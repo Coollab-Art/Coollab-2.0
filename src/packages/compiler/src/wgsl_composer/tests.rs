@@ -4,7 +4,7 @@ use crate::ir::*;
 use crate::shader_interface::TextureReads;
 use crate::test_utils::codegen_blocking;
 use slots::prelude::IntegerValue;
-use slots::{AcceptedEncodings, Encoding, GenericName, Stored, ValueType};
+use slots::{AcceptedEncodings, Encoding, GenericName, Stored};
 
 const PRELUDE: &str = r"
 struct Settings { gravity: f32 }
@@ -727,70 +727,26 @@ fn a_module_s_file_is_the_one_of_its_importer_s_dimension() {
     assert!(module_file_read_by(&path, both, &in_2d).is_err());
 }
 
-/// Code of one generic parameter reads the file of a module written per binding named after its
-/// binding's ValueType, else its family, else `Any`; code of none, or of two, refuses it.
+/// `coollab::mix` is written for the encoding the importing code computes: composed for an angle
+/// and for a colour, each part calls its own; code computing nothing imports none.
 #[test]
-fn a_module_s_file_is_the_one_of_its_importer_s_binding() {
-    let path: ModulePath = "coollab::mix".parse().unwrap();
-    let binding = |name: &'static str| Some(ModuleVariant::Binding(name.into()));
-    let files = [
-        (binding("Angle"), "angle"),
-        (binding("Direction"), "direction"),
-        (binding("Any"), "any"),
-    ];
-    let t = |name: &str| GenericName::new(name).unwrap();
-    let bound_to = |value_type| GenericBindings {
-        dimension: Some(Dimension::Two),
-        parameters: [(t("T"), value_type)].into(),
-    };
-    let read_by = |bindings: &GenericBindings| module_file_read_by(&path, files.clone(), bindings);
-    assert_eq!(read_by(&bound_to(ValueType::Angle)).unwrap(), Some("angle"));
-    assert_eq!(
-        read_by(&bound_to(ValueType::Direction3D)).unwrap(),
-        Some("direction")
-    );
-    assert_eq!(read_by(&bound_to(ValueType::Number)).unwrap(), Some("any"));
-    assert!(read_by(&GenericBindings::of_dimension(Some(Dimension::Two))).is_err());
-    let two_parameters = GenericBindings {
-        dimension: None,
-        parameters: [(t("T"), ValueType::Angle), (t("U"), ValueType::Angle)].into(),
-    };
-    assert!(read_by(&two_parameters).is_err());
-    let without_any = [(binding("Angle"), "angle")];
-    assert!(module_file_read_by(&path, without_any, &bound_to(ValueType::Number)).is_err());
-}
-
-/// `coollab::mix`, one file per binding: the circular one for an `Angle`, the linear one for any
-/// other.
-const MIX_MODULES: &[(&str, Option<ModuleVariant>, &str)] = &[
-    (
-        "coollab::mix",
-        Some(ModuleVariant::Binding(std::borrow::Cow::Borrowed("Angle"))),
-        "fn mix_values(a: T, b: T, t: f32) -> T { let d = fract((b - a) / 6.2831853 + 0.5) - 0.5; return a + d * 6.2831853 * t; }",
-    ),
-    (
-        "coollab::mix",
-        Some(ModuleVariant::Binding(std::borrow::Cow::Borrowed("Any"))),
-        "fn mix_values(a: T, b: T, t: f32) -> T { return mix(a, b, T(t)); }",
-    ),
-];
-
-/// A part generic over `T` names it as the WGSL type of its binding, and imports the file of
-/// `coollab::mix` of that binding: bound to two ValueTypes, it composes twice, each its own mix.
-#[test]
-fn coollab_mix_is_resolved_per_binding() {
+fn coollab_mix_is_written_per_encoding_computed() {
     let part = "import coollab::mix::mix_values;\nfn halfway(a: T, b: T) -> T { return mix_values(a, b, 0.5); }";
     let mut composer = WgslComposer::new("").unwrap();
-    let environment = |value_type| {
-        CodeEnvironment::new(test_modules(MIX_MODULES), None)
-            .with_parameters([(GenericName::new("T").unwrap(), value_type)].into())
+    let environment = |encoding: Encoding| {
+        CodeEnvironment::none()
+            .with_parameters([(GenericName::new("T").unwrap(), encoding)].into())
+            .computing(encoding)
     };
-    let angle = composer
-        .add_part(part, &[], &environment(ValueType::Angle))
-        .unwrap();
-    let colour = composer
-        .add_part(part, &[], &environment(ValueType::Color))
-        .unwrap();
+    let degrees = Encoding::Angle {
+        unit: slots::AngleUnit::Degrees,
+    };
+    let oklch = Encoding::color(
+        slots::ColorSpace::OkLCh,
+        slots::AlphaEncoding::Premultiplied,
+    );
+    let angle = composer.add_part(part, &[], &environment(degrees)).unwrap();
+    let colour = composer.add_part(part, &[], &environment(oklch)).unwrap();
     let wgsl = composer
         .finish(|written| {
             let halfway = |part: &PartNames| written.part_item(part, "halfway").map(str::to_owned);
@@ -809,7 +765,13 @@ fn main() {{
         .wgsl;
     parse_validated_wgsl(&wgsl, "the composed shader").unwrap();
     assert_eq!(functions_named(&wgsl, "mix_values"), 2, "{wgsl}");
-    assert!(wgsl.contains("fract"), "the Angle's own mix: {wgsl}");
+    let computing_nothing = "import coollab::mix::mix_values;\nfn halfway() -> f32 { return mix_values(0.0, 1.0, 0.5); }";
+    let mut composer = WgslComposer::new("").unwrap();
+    assert!(
+        composer
+            .add_part(computing_nothing, &[], &CodeEnvironment::none())
+            .is_err()
+    );
 }
 
 /// Foreign code lowered by naga, declaring `read` as a stub and a global of its own; as an entry,

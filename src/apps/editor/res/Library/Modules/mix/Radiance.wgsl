@@ -1,8 +1,0 @@
-// `coollab::mix` for a radiance, linear and premultiplied: through Oklab, as a colour mixes.
-
-import coollab::oklab::oklab_mix;
-
-/// The radiance a fraction `t` of the way from `a` to `b`.
-fn mix_values(a: T, b: T, t: f32) -> T {
-    return oklab_mix(a, b, t);
-}

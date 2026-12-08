@@ -238,7 +238,7 @@ fn a_colour_transition_brick_fits_an_image_transition_by_lifting() {
 }
 
 /// A generic candidate is bound by the signature's parameters, as by a wire: a Mix of any `T`
-/// called with two colours mixes colours.
+/// called with two 2D vectors mixes 2D vectors.
 #[test]
 fn a_generic_candidate_binds_to_the_signature_s_types() {
     let t = GenericName::new("T").unwrap();
@@ -261,20 +261,20 @@ fn a_generic_candidate_binds_to_the_signature_s_types() {
         ],
         outputs: vec![OutputSlot::new(mixed)],
     };
-    let color = LeafType::single(ValueType::Color).with_alpha();
-    let mut colors = transition_of(color.clone());
-    for parameter in &mut colors.inputs {
+    let vector = LeafType::single(ValueType::Vector2);
+    let mut vectors = transition_of(vector.clone());
+    for parameter in &mut vectors.inputs {
         parameter.role = None;
     }
-    colors.outputs = vec![OutputSlotContract::new(
+    vectors.outputs = vec![OutputSlotContract::new(
         id("mixed"),
-        color,
+        vector,
         ProducedEncoding::AtRuntime,
     )];
-    let (_, bound) = FunctionSignature::Of(colors)
+    let (_, bound) = FunctionSignature::Of(vectors)
         .fit(&mix, &BoundTypes::default())
         .unwrap();
-    assert_eq!(bound.parameter(&t), Some(ValueType::Color));
+    assert_eq!(bound.parameter(&t), Some(ValueType::Vector2));
 }
 
 #[test]

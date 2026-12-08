@@ -33,10 +33,10 @@ impl Brick {
         output: OutputsAs,
     ) -> Result<HirGraph> {
         if let Some(reading) = &self.generic_reading
-            && is_bound_otherwise_by(&reading.bindings, |name| bound.parameter(name))
+            && is_bound_otherwise_by(&reading.bindings, |name| bound.parameter_encoding(name))
         {
             let placed = (reading.bindings.keys())
-                .filter_map(|name| Some((name.clone(), bound.parameter(name)?)))
+                .filter_map(|name| Some((name.clone(), bound.parameter_encoding(name)?)))
                 .collect();
             return (reading.parsed.brick_bound(&reading.modules, &placed)?)
                 .graph(scene_name, bound, output);
@@ -147,7 +147,10 @@ pub(super) fn brick_outputs(
     for input in declared {
         match &input.declared_type {
             DeclaredType::Table(table) => {
-                (inputs.tables).push((input.id.clone(), RowLayout::of_named(&table.named()?)?));
+                let layout = RowLayout::of_named(&table.named()?, &input.encoding)
+                    .with_context(|| format!("in input `{}`", input.id))
+                    .context("in the json5 block")?;
+                (inputs.tables).push((input.id.clone(), layout));
             }
             DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Generic(_) => {
                 values.push(input);
@@ -219,6 +222,7 @@ fn output_function(
     let computed_type = (declared.computed_type(dimension))
         .with_context(|| format!("in the output `{}`", declared.id))
         .context("in the json5 block")?;
+    let environment = environment.computing(computed_type.encoding);
     let mut function = HirValueFunction::new(
         wgsl.clone(),
         declared.id.as_str(),

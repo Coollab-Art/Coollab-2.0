@@ -287,6 +287,18 @@ When a Brick is placed, the default functions it may use are copied into the pro
 
 A default that places itself (its own default is itself, directly or through others) is an error.
 
+## Generic types
+
+A Brick may take a value of any of several types: `generics: {T: "Interpolable"}` declares a type `T`, which a slot names as its `type` (`type: "T"`, or `"KeyframeTable<T>"` for keys of it), and its code as a WGSL type (`fn main() -> T`). `Interpolable` is any value two of which mix - a number, a position, an angle, a direction, a rotation - but a colour: colours mix in a space chosen for them, which **Mix Colors** does.
+
+Where the Brick is placed, every slot of `T` holds one type, in one encoding: that of what is wired into its first wired slot of `T`, in the order they are declared - an angle in degrees wired into `a` makes `T` an angle in degrees for `b` and the output too, `b` converting what is wired into it - else that of the value set on it. A slot of `T` therefore declares no encoding of its own (`unit`, `space`, ...).
+
+```wgsl
+import coollab::mix::mix_values;
+```
+
+`mix_values(a, b, t)` mixes two values of what the Brick's output computes, a fraction `t` of the way from `a` to `b`, each the way it mixes: a number or a position along a straight line, an angle or a hue the short way round, a direction or a rotation along its arc, a colour premultiplied, so that it keeps its colour fading toward transparent. Mix, Mix Colors and Color Gradient all mix with it.
+
 ## Importing modules
 
 Code shared by several Bricks lives in a module, a `.wgsl` file in a library's `Modules/` folder, which a Brick imports at the top of its wgsl block:
@@ -435,4 +447,4 @@ fn main(p: vec2f) -> f32 {
 
 ## Not yet
 
-A Brick has a single output playing no simulation role; several outputs and generic types come later. In a node graph, a Brick playing simulation roles shows only its outputs of the 2D roles a graph holds.
+A Brick has a single output playing no simulation role; several outputs come later. In a node graph, a Brick playing simulation roles shows only its outputs of the 2D roles a graph holds.

@@ -2,9 +2,8 @@
 //! package, and its modules are the `.wgsl` files under its `Modules/` folder, named by their
 //! path there (`Modules/noise/value.wgsl` of the shipped library is `coollab::noise::value`). An
 //! import names its package in full, so a user's Brick imports `coollab::...` as a shipped one
-//! does. A module written once per variant is a folder of files (`compiler::ModuleVariant`): per
-//! dimension `2d.wgsl` and `3d.wgsl`, per binding of a generic parameter `Angle.wgsl`, ...,
-//! `Any.wgsl`, of which an import reads the one of its importer's dimension or binding. See
+//! does. A module written once per dimension is a folder of files (`compiler::ModuleVariant`),
+//! `2d.wgsl` and `3d.wgsl`, of which an import reads the one of its importer's dimension. See
 //! `313-Entry Ids and Packages.md`.
 
 use crate::LibraryEntry;

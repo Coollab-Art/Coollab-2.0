@@ -10,8 +10,8 @@
 //! (`"KeyframeTable<T>"`), each read once a placement binds it ([`DeclaredType::bound`]).
 
 use crate::{
-    AlphaEncoding, DeclaredEncoding, DeclaredValueType, Dimension, Form, GenericName, LeafType,
-    NamedTable, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
+    AlphaEncoding, DeclaredEncoding, DeclaredValueType, Dimension, Encoding, Form, GenericName,
+    LeafType, NamedTable, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
 };
 use serde::Deserialize;
 use std::borrow::Cow;
@@ -124,14 +124,14 @@ impl DeclaredType {
     }
 
     /// It and `beside`, the encoding declared beside it, once the generic parameter it names is
-    /// bound to `binding_of` it: a value of that ValueType, read as a shader works on it
-    /// ([`DeclaredEncoding::working`]); a named Table of it. As it is where it names none. A user
-    /// error on a value of a parameter declaring an encoding beside it, which only its binding
-    /// knows.
+    /// bound to the encoding `binding_of` it: a value of its ValueType, read in it, which every
+    /// slot of the parameter shares; a named Table of that ValueType. As it is where it names
+    /// none. A user error on a value of a parameter declaring an encoding beside it, which only
+    /// its binding knows.
     pub fn bound(
         &self,
         beside: DeclaredEncoding,
-        binding_of: impl Fn(&GenericName) -> Result<ValueType>,
+        binding_of: impl Fn(&GenericName) -> Result<Encoding>,
     ) -> Result<(DeclaredType, DeclaredEncoding)> {
         match self {
             DeclaredType::Generic(name) => {
@@ -141,18 +141,34 @@ impl DeclaredType {
                         DeclaredEncoding::keys_listed()
                     )
                     .fix(format!(
-                        "remove them: its code reads `{name}` as a shader works on what it is bound to"
+                        "remove them: its code reads `{name}` in the encoding every slot of `{name}` shares"
                     )));
                 }
                 let binding = binding_of(name)?;
+                let leaf = DeclaredLeaf::single(binding.value_type());
+                let wrappers = LeafType::holding(&binding, Form::Value).wrappers();
                 Ok((
-                    DeclaredType::Value(DeclaredLeaf::single(binding)),
-                    DeclaredEncoding::working(binding),
+                    DeclaredType::Value(DeclaredLeaf { wrappers, ..leaf }),
+                    DeclaredEncoding::nearest_to(&binding),
                 ))
             }
             DeclaredType::Table(table) if let Some(name) = table.argument().generic() => {
-                let argument = TypeArgument::ValueType(binding_of(name)?);
-                Ok((DeclaredType::Table(table.with_argument(argument)), beside))
+                if beside != DeclaredEncoding::default() {
+                    return Err(user_error!(
+                        "it declares {} beside `{}`",
+                        DeclaredEncoding::keys_listed(),
+                        table.label()
+                    )
+                    .fix(format!(
+                        "remove them: its code reads its values in the encoding every slot of `{name}` shares"
+                    )));
+                }
+                let binding = binding_of(name)?;
+                let argument = TypeArgument::ValueType(binding.value_type());
+                Ok((
+                    DeclaredType::Table(table.with_argument(argument)),
+                    DeclaredEncoding::nearest_to(&binding),
+                ))
             }
             DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Table(_) => {
                 Ok((self.clone(), beside))

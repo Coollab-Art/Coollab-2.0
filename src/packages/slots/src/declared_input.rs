@@ -374,6 +374,43 @@ impl DeclaredEncoding {
             }
         }
     }
+
+    /// What a slot declares to read a value of `encoding` in as near it as a declaration can say:
+    /// its space and alpha, its unit, its frame. A time is read in seconds, the one unit code reads
+    /// it in, and a direction's remap is left out, which no declaration names.
+    pub fn nearest_to(encoding: &Encoding) -> Self {
+        let none = Self::default();
+        match *encoding {
+            Encoding::Color { space, alpha } => Self {
+                space: Some(space.id()),
+                alpha: alpha.has_alpha().then_some(alpha),
+                ..none
+            },
+            Encoding::Radiance { unit, alpha } => Self {
+                unit: Some(DeclaredUnit::Radiance(unit)),
+                alpha: alpha.has_alpha().then_some(alpha),
+                ..none
+            },
+            Encoding::Angle { unit } | Encoding::Rotation2D { unit } => Self {
+                unit: Some(DeclaredUnit::Angle(unit)),
+                ..none
+            },
+            Encoding::Direction3D { frame, .. } => Self {
+                frame: Some(frame),
+                ..none
+            },
+            // An encoding of no choice code declares, which its ValueType says.
+            _ => none,
+        }
+    }
+}
+
+/// The encoding code reads a value of `encoding`'s ValueType in nearest `encoding`
+/// ([`DeclaredEncoding::nearest_to`]): `encoding` itself where code can read it. An unsupported
+/// error for a ValueType a shader holds no way.
+pub fn code_encoding_nearest(encoding: &Encoding) -> Result<Encoding> {
+    let leaf = LeafType::holding(encoding, Form::Value);
+    DeclaredEncoding::nearest_to(encoding).shader_encoding(&leaf)
 }
 
 /// The encoding a shader works on a value of `leaf` in, as [`DeclaredEncoding::working`] declares
@@ -457,7 +494,7 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
 
 impl DeclaredInput {
     /// It, the generic parameter its type names bound to `binding_of` it ([`DeclaredType::bound`]).
-    pub fn bound(&self, binding_of: impl Fn(&GenericName) -> Result<ValueType>) -> Result<Self> {
+    pub fn bound(&self, binding_of: impl Fn(&GenericName) -> Result<Encoding>) -> Result<Self> {
         let (declared_type, encoding) = (self.declared_type)
             .bound(self.encoding, binding_of)
             .with_context(|| format!("in input `{}`", self.id))?;
@@ -1395,21 +1432,20 @@ mod tests {
         assert!(declared_input_slots(&mixed).is_err());
     }
 
-    /// `T` reads as a generic parameter, bound to a colour a value of it read in linear light,
-    /// premultiplied; one declaring an encoding beside it is refused.
+    /// `T` reads as a generic parameter, bound to an angle in degrees a value of it read in
+    /// degrees; one declaring an encoding beside it is refused.
     #[test]
     fn a_generic_input_is_read_once_bound() {
         let declared = &read(r#"[{"id": "a", "type": "T"}]"#)[0];
         assert!(declared.declared_type.generic().is_some());
         assert!(declared_input_slots(std::slice::from_ref(declared)).is_err());
-        let as_colour = declared.bound(|_| Ok(ValueType::Color)).unwrap();
-        let encoding = as_colour.shader_encoding(Dimension::Two).unwrap();
-        assert_eq!(
-            encoding,
-            working_shader_encoding(&LeafType::single(ValueType::Color).with_alpha()).unwrap()
-        );
-        let with_space = &read(r#"[{"id": "a", "type": "T", "space": "Srgb"}]"#)[0];
-        assert!(with_space.bound(|_| Ok(ValueType::Color)).is_err());
+        let degrees = Encoding::Angle {
+            unit: AngleUnit::Degrees,
+        };
+        let as_angle = declared.bound(|_| Ok(degrees)).unwrap();
+        assert_eq!(as_angle.shader_encoding(Dimension::Two).unwrap(), degrees);
+        let with_unit = &read(r#"[{"id": "a", "type": "T", "unit": "Degrees"}]"#)[0];
+        assert!(with_unit.bound(|_| Ok(degrees)).is_err());
     }
 
     /// A `unit` is read on the declared ValueType's own axis: `Radiance` in nits, an angle in

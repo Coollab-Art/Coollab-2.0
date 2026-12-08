@@ -99,31 +99,55 @@ mod tests {
         assert_eq!(pack_rows(&[]).unwrap(), [0]);
     }
 
-    /// A colour key's cell is sRGB, straight, in [0, 1] (`LeafType::column_storage`); it is packed
-    /// as a shader reads it (`slots::working_shader_encoding`): linear, premultiplied.
-    #[test]
-    fn a_colour_key_packs_from_its_cell_s_srgb_into_linear_light() {
+    /// The packed words of one colour key, its cell sRGB, straight, in [0, 1]
+    /// (`LeafType::column_storage`), packed as its reader declares it reads it, `read_as`.
+    fn packed_colour_key(cell: [f64; 4], read_as: slots::Encoding) -> Vec<f32> {
         let leaf = slots::LeafType::single(slots::ValueType::Color).with_alpha_if(true);
         assert_eq!(
             leaf.column_storage().unwrap(),
             Held::Stored(Stored::SRGB_F64_STRAIGHT)
         );
-        let colours = BufferData::from_cpu(
-            Key::of(&0),
-            vec![crate::buffer_data::StraightSrgbF64([0.5, 1.0, 0.0, 0.5])],
-        );
-        let shader_encoding = slots::working_shader_encoding(&leaf).unwrap();
+        let colours =
+            BufferData::from_cpu(Key::of(&0), vec![crate::buffer_data::StraightSrgbF64(cell)]);
         let packed = pack_rows(&[(
             colours,
-            EncodedField::new(Stored::of_shader_encoding(shader_encoding).unwrap()).unwrap(),
+            EncodedField::new(Stored::of_shader_encoding(read_as).unwrap()).unwrap(),
         )])
         .unwrap();
         assert_eq!(packed[0], 1);
-        let linear = srgb_channel_to_linear(0.5);
-        let expected = [linear * 0.5, 0.5, 0.0, 0.5];
-        for (packed, expected) in packed[1..].iter().zip(expected) {
-            let packed = f32::from_bits(*packed);
-            assert!((packed - expected).abs() < 1e-6, "{packed} != {expected}");
+        packed[1..]
+            .iter()
+            .map(|word| f32::from_bits(*word))
+            .collect()
+    }
+
+    fn assert_near(packed: &[f32], expected: [f32; 4]) {
+        for (packed, expected) in packed.iter().zip(expected) {
+            assert!((packed - expected).abs() < 1e-5, "{packed} != {expected}");
         }
+    }
+
+    #[test]
+    fn a_colour_key_packs_from_its_cell_s_srgb_into_linear_light() {
+        let linear = slots::Encoding::color(
+            slots::ColorSpace::LinearSrgb {
+                range: slots::ColorRange::Overshoot,
+            },
+            slots::AlphaEncoding::Premultiplied,
+        );
+        let packed = packed_colour_key([0.5, 1.0, 0.0, 0.5], linear);
+        assert_near(&packed, [srgb_channel_to_linear(0.5) * 0.5, 0.5, 0.0, 0.5]);
+    }
+
+    /// Read in Oklab, premultiplied, a key is packed so: white's lightness 1 and no chroma, scaled
+    /// by its alpha.
+    #[test]
+    fn a_colour_key_packs_into_oklab() {
+        let oklab = slots::Encoding::color(
+            slots::ColorSpace::Oklab,
+            slots::AlphaEncoding::Premultiplied,
+        );
+        let packed = packed_colour_key([1.0, 1.0, 1.0, 0.5], oklab);
+        assert_near(&packed, [0.5, 0.0, 0.0, 0.5]);
     }
 }

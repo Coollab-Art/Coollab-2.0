@@ -8,7 +8,10 @@ use compiler::particles::{
 use compiler::pin::{InputPinGroup, PinType};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
-use slots::{BoundTypes, DeclaredInput, Form, SimulationRole, SlotId, SlotType, ValueType};
+use slots::{
+    BoundTypes, DeclaredInput, Form, SimulationRole, SlotId, SlotType, ValueType,
+    unwired_parameter_encoding,
+};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
@@ -839,7 +842,8 @@ fn t() -> slots::GenericName {
 }
 
 /// Its slots naming `T` are generic over it, read as a `Number` until a placement binds it; bound
-/// to a `Color` by what is wired into `a`, it is read again with `T` a colour, which composes.
+/// to an angle by what is wired into `a`, it is read again with `T` an angle in the encoding `T`
+/// is bound to, which composes.
 #[test]
 fn a_brick_with_generics_binds_its_slots_to_what_is_wired() {
     let brick = read(GENERIC_MIX).unwrap();
@@ -854,21 +858,21 @@ fn a_brick_with_generics_binds_its_slots_to_what_is_wired() {
     );
 
     let a = SlotId::new("a").unwrap();
-    let colour = SlotType::Leaf(slots::LeafType::single(ValueType::Color).with_alpha());
+    let angle = SlotType::single(ValueType::Angle);
     let bound = interface
-        .bind(None, |id| (*id == a).then(|| colour.clone()))
+        .bind(None, |id| (*id == a).then(|| angle.clone()))
         .unwrap();
-    assert_eq!(bound.parameter(&t()), Some(ValueType::Color));
+    assert_eq!(bound.parameter(&t()), Some(ValueType::Angle));
     brick.graph("mix", &bound, OutputsAs::Computed).unwrap();
-    let as_colours = parse_brick(GENERIC_MIX)
+    let degrees = slots::Encoding::Angle {
+        unit: slots::AngleUnit::Degrees,
+    };
+    let in_degrees = parse_brick(GENERIC_MIX)
         .unwrap()
-        .brick_bound(&shipped_modules(), &[(t(), ValueType::Color)].into())
+        .brick_bound(&shipped_modules(), &[(t(), degrees)].into())
         .unwrap();
-    verify_functions(&as_colours, |_| true).unwrap();
-    assert_eq!(
-        computed(&as_colours, "main").encoding.value_type(),
-        ValueType::Color
-    );
+    verify_functions(&in_degrees, |_| true).unwrap();
+    assert_eq!(computed(&in_degrees, "main").encoding, degrees);
 }
 
 #[test]
@@ -929,7 +933,7 @@ fn main() -> T {
 "#;
 
 /// A Table input is read through its accessors, its default rows kept; placed, the graph takes
-/// the Table, and bound to colours its code is read again over a Table of colours.
+/// the Table, and bound to 2D positions its code is read again over a Table of positions.
 #[test]
 fn a_brick_with_generics_and_a_table_input_reads() {
     let brick = read(FIRST_KEY).unwrap();
@@ -944,11 +948,18 @@ fn a_brick_with_generics_and_a_table_input_reads() {
         pin.pin_type().as_data(),
         Some(DataType::Slot(slot_type)) if slot_type.named_table().is_some()
     ));
-    let as_colours = parse_brick(FIRST_KEY)
+    let as_positions = parse_brick(FIRST_KEY)
         .unwrap()
-        .brick_bound(&shipped_modules(), &[(t(), ValueType::Color)].into())
+        .brick_bound(
+            &shipped_modules(),
+            &[(
+                t(),
+                unwired_parameter_encoding(ValueType::Position2D).unwrap(),
+            )]
+            .into(),
+        )
         .unwrap();
-    verify_functions(&as_colours, |_| true).unwrap();
+    verify_functions(&as_positions, |_| true).unwrap();
     assert!(read(&FIRST_KEY.replace("keys_value", "keys_colour")).is_err());
 }
 
@@ -997,7 +1008,7 @@ fn the_shipped_rules_point_up_in_each_dimension() {
     }
 }
 
-/// The shipped Keyframes, Color Gradient and Mix read - Mix bound to each family of mix - and so
+/// The shipped Keyframes, Color Gradient, Mix and Mix Colors read - Mix bound to each family of mix - and so
 /// do the rules over a particle's life, which take one as their functions' defaults.
 #[test]
 fn the_shipped_keyframes_gradient_and_mix_read() {
@@ -1005,13 +1016,13 @@ fn the_shipped_keyframes_gradient_and_mix_read() {
         shipped!("Bricks/Keyframes"),
         shipped!("Bricks/Color Gradient"),
         shipped!("Bricks/Mix"),
+        shipped!("Bricks/Mix Colors"),
     ] {
         read(text).unwrap();
     }
     for value_type in [
         ValueType::Angle,
-        ValueType::Color,
-        // TODO(Bricks) a Radiance, once a Brick reads one (`DeclaredEncoding::chosen_shader_encoding`).
+        ValueType::Opacity,
         ValueType::Direction3D,
         ValueType::Rotation2D,
         ValueType::Rotation3D,
@@ -1019,7 +1030,10 @@ fn the_shipped_keyframes_gradient_and_mix_read() {
     ] {
         let bound = parse_brick(shipped!("Bricks/Mix"))
             .unwrap()
-            .brick_bound(&shipped_modules(), &[(t(), value_type)].into())
+            .brick_bound(
+                &shipped_modules(),
+                &[(t(), unwired_parameter_encoding(value_type).unwrap())].into(),
+            )
             .unwrap();
         verify_functions(&bound, |_| true)
             .unwrap_or_else(|error| panic!("{value_type:?}: {error}"));
