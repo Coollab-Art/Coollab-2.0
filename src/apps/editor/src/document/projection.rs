@@ -493,12 +493,13 @@ impl Document {
                         .map(|(node, shown)| {
                             let payload = &shown.payload;
                             let pin_values_and_split_pins = format!(
-                                "{:?} {:?} {:?} {} {:?}",
+                                "{:?} {:?} {:?} {} {:?} {:?}",
                                 payload.pin_values,
                                 payload.split_pins,
                                 payload.placement(),
                                 payload.enabled,
-                                payload.filter
+                                payload.filter,
+                                payload.quality
                             );
                             let has_interface = payload.interface().is_some();
                             (
@@ -615,6 +616,7 @@ impl GraphSource {
                         || compile_time_changed
                         || existing.payload.enabled != node.enabled
                         || existing.payload.filter != node.filter
+                        || existing.payload.quality != node.quality
                         || existing.payload.owner != node.owner
                         || existing.payload.values_set_by_owner != node.values_set_by_owner,
                 ) {
@@ -636,6 +638,7 @@ impl GraphSource {
                 existing.payload.tables = tables;
                 existing.payload.enabled = node.enabled;
                 existing.payload.filter = node.filter;
+                existing.payload.quality = node.quality;
                 existing.payload.owner = node.owner;
                 existing.payload.values_set_by_owner = node.values_set_by_owner;
                 if pins_changed {
@@ -656,6 +659,7 @@ impl GraphSource {
                     tables,
                     enabled: node.enabled,
                     filter: node.filter,
+                    quality: node.quality,
                     owner: node.owner,
                     values_set_by_owner: node.values_set_by_owner,
                 };

@@ -37,7 +37,7 @@ pub mod window;
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
     AssetFile, AssetId, AssetPlan, Document, Edit, NewVersion, NodeId, NodeIdMinter, PortableAsset,
-    PortableNode, PortableNodes, PortableScene, PortableWire, SceneId, UiNodeKind, new_scene_id,
+    PortableNode, PortableNodes, PortableScene, PortableWire, QualityTrade, SceneId, UiNodeKind, new_scene_id,
 };
 use coollab_formats::ui_graph::{Owner, owned_id};
 use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};
@@ -540,6 +540,19 @@ fn add_portable_nodes(
         }
         if !node.enabled {
             ctx.apply(Edit::SetEnabled { id, enabled: false })?;
+        }
+        let QualityTrade {
+            resolution_scale,
+            bake,
+        } = node.quality;
+        if resolution_scale != QualityTrade::default().resolution_scale {
+            ctx.apply(Edit::SetResolutionScale {
+                id,
+                scale: resolution_scale,
+            })?;
+        }
+        if bake != QualityTrade::default().bake {
+            ctx.apply(Edit::SetBake { id, bake })?;
         }
         // Owned by its owner's copy; one whose owner stays behind is a UiNode of its own.
         let owner = (node.owner).and_then(|owner| match owner {

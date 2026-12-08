@@ -7,6 +7,7 @@ use super::{
     Asset, AssetId, AuthoredSceneSpec, Dependencies, Document, NodeId, Origin, Person, PinAddress,
     PortableScene, SceneId, TableAt, UiNodeKind, store,
 };
+use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::Owner;
@@ -235,6 +236,18 @@ pub enum Edit {
     SetFilter {
         id: NodeId,
         filter: ParticleFilter<NodeId>,
+    },
+    /// What the UiNode places renders at, times the graph's render size
+    /// (`QualityTrade::resolution_scale`). Recompiles.
+    SetResolutionScale {
+        id: NodeId,
+        scale: f64,
+    },
+    /// Whether a function the UiNode outputs is read baked
+    /// (`QualityTrade::bake`). Recompiles.
+    SetBake {
+        id: NodeId,
+        bake: BakeSetting,
     },
     /// Whether one of the UiNode's Bundle pins is split into its members'
     /// pins. The wires into or out of its members are separate edits.
@@ -595,6 +608,13 @@ impl Edit {
             }
             Edit::SetFilter { id, filter } => {
                 store::set_filter(loro, scene_of(id, "filtering")?, id, &filter)?;
+            }
+            Edit::SetResolutionScale { id, scale } => {
+                let scene = scene_of(id, "setting the resolution scale of")?;
+                store::set_resolution_scale(loro, scene, id, scale)?;
+            }
+            Edit::SetBake { id, bake } => {
+                store::set_bake(loro, scene_of(id, "setting the bake switch of")?, id, bake)?;
             }
             Edit::SetOwner {
                 id,

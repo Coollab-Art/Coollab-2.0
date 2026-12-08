@@ -1,5 +1,6 @@
 use super::editing_spec::editing_spec_editor;
 use super::hint;
+use super::quality::quality_editor;
 use super::table_input::table_inputs;
 use super::value_widgets::value_widget;
 use crate::command::commands::graph::{PLAYS_A_PART, SetPlacedAs, placed_as_label};
@@ -15,6 +16,7 @@ use crate::node_graph::node_toggles;
 use crate::placeable::FittingScene;
 use crate::searchable_dropdown::{DropdownEntry, searchable_dropdown};
 use crate::widgets::{self, Enabled};
+use compiler::BakeDecisions;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse, places_a_function};
 use coollab_scenes::SceneLibrary;
@@ -32,6 +34,7 @@ pub(super) fn show_node(
     library: &SceneLibrary,
     id: NodeId,
     widget_renders: &mut WidgetRenders,
+    bake_decisions: &BakeDecisions,
     commands: &mut CommandQueue,
 ) {
     let Some(node) = document.node(id) else {
@@ -105,20 +108,25 @@ pub(super) fn show_node(
             );
         }
     }
-    if let Some(why) = why_nothing_loaded(node) {
-        return hint(ui, why);
+    match why_nothing_loaded(node) {
+        Some(why) => hint(ui, why),
+        None => {
+            let context = InspectorContext {
+                document,
+                library,
+                depth: 0,
+            };
+            let shown = show_inputs(ui, &context, (id, node), wired, widget_renders, commands);
+            if shown == 0 {
+                hint(
+                    ui,
+                    "Nothing to set: each of its inputs is wired, or takes what only a wire gives.",
+                );
+            }
+        }
     }
-    let context = InspectorContext {
-        document,
-        library,
-        depth: 0,
-    };
-    let shown = show_inputs(ui, &context, (id, node), wired, widget_renders, commands);
-    if shown == 0 {
-        hint(
-            ui,
-            "Nothing to set: each of its inputs is wired, or takes what only a wire gives.",
-        );
+    if matches!(node.kind(), UiNodeKind::Scene(_)) {
+        quality_editor(ui, id, node.quality(), bake_decisions, commands);
     }
 }
 

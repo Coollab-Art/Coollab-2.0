@@ -7,7 +7,7 @@
 
 use super::{
     Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, NodeId, Origin, PinAddress,
-    PortableScene, SceneId, UiNodeKind,
+    PortableScene, QualityTrade, SceneId, UiNodeKind,
 };
 use compiler::particles::ParticleFilter;
 use coollab_formats::ui_graph::Owner;
@@ -99,6 +99,7 @@ pub struct PortableNode {
     /// to its copy's.
     pub owner: Option<Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
+    pub quality: QualityTrade,
 }
 
 impl SceneFile {
@@ -148,6 +149,7 @@ impl PortableNodes {
                     filter: node.payload.filter.clone(),
                     owner: node.payload.owner.clone(),
                     values_set_by_owner: node.payload.values_set_by_owner.clone(),
+                    quality: node.payload.quality,
                 })
             })
             .collect();

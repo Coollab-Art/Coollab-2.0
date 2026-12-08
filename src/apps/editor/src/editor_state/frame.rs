@@ -349,6 +349,7 @@ impl EditorState {
         let preview_values = preview_source.values;
         let preview_size = &mut self.preview_size;
         let widget_renders = &mut self.widget_renders;
+        let bake_decisions = &self.preview_bake_decisions;
         let errors = &mut self.errors;
         let toasts = &mut self.toasts;
         let frames_per_second = self.frame_times.frames_per_second() as f32;
@@ -458,6 +459,7 @@ impl EditorState {
             preview_texture,
             preview_size,
             widget_renders,
+            bake_decisions,
             errors,
             origins,
             frames_per_second,

@@ -121,6 +121,7 @@ fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
         "split_pins": node.payload.split_pins(),
         "enabled": node.payload.enabled(),
         "filter": node.payload.filter(),
+        "quality": node.payload.quality(),
     })
 }
 

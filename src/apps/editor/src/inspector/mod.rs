@@ -15,6 +15,7 @@ mod editing_spec;
 mod keyframe_editor;
 mod keys;
 mod node;
+mod quality;
 mod scene;
 mod table_input;
 mod value_widgets;
@@ -24,6 +25,7 @@ use crate::command::CommandQueue;
 use crate::document::Document;
 use crate::editor_state::WidgetRenders;
 use crate::node_graph::NodeGraphState;
+use compiler::BakeDecisions;
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
 use node::show_node;
@@ -36,12 +38,21 @@ pub fn show_inspector(
     node_graph: &NodeGraphState,
     library: &SceneLibrary,
     widget_renders: &mut WidgetRenders,
+    bake_decisions: &BakeDecisions,
     commands: &mut CommandQueue,
 ) {
     let selection = node_graph.canvas.selection();
     match (selection.nodes.first(), selection.wires.first()) {
         (Some(node), None) if selection.nodes.len() == 1 => {
-            show_node(ui, document, library, *node, widget_renders, commands);
+            show_node(
+                ui,
+                document,
+                library,
+                *node,
+                widget_renders,
+                bake_decisions,
+                commands,
+            );
         }
         (None, Some(wire)) if selection.wires.len() == 1 => {
             show_wire(ui, document, *wire, commands);

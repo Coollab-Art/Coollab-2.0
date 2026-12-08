@@ -50,6 +50,7 @@ fn paste(editor: &mut TestEditor, scene: SceneId, kind: UiNodeKind) {
             filter: Default::default(),
             owner: None,
             values_set_by_owner: Default::default(),
+            quality: Default::default(),
         }],
         ..PortableNodes::default()
     };

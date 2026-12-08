@@ -22,6 +22,7 @@ pub(crate) fn baked_read_cost(filter: ImageFilter) -> f64 {
 /// How a UiNode's output is read where something composes it: the user's trade of the image
 /// against speed, where [`worth_baking`]'s estimate is wrong.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BakeSetting {
     /// Baked where reading it baked is estimated cheaper and loses no detail.
     #[default]

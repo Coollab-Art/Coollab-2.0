@@ -13,6 +13,7 @@ use crate::preview::{BoundTexture, Busy, show_preview, show_preview_overlay};
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;
 use crate::table_tab::show_table_tab;
+use compiler::BakeDecisions;
 use coollab_scenes::SceneLibrary;
 
 pub enum Tab {
@@ -36,6 +37,9 @@ pub struct TabViewerImpl<'a> {
     pub preview_size: &'a mut Option<ImageSize>,
     /// The renders the Inspector's widgets draw over.
     pub widget_renders: &'a mut WidgetRenders,
+    /// Whether each function the preview reads is read baked, and why: beside a UiNode's bake
+    /// switch in the Inspector.
+    pub bake_decisions: &'a BakeDecisions,
     pub errors: &'a mut Errors,
     /// What the files the project's scenes came from hold now.
     pub origins: &'a Origins,
@@ -89,6 +93,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 self.node_graph,
                 self.library,
                 self.widget_renders,
+                self.bake_decisions,
                 self.commands,
             ),
             Tab::Project => show_project_tab(ui, self.document, self.origins, self.commands),

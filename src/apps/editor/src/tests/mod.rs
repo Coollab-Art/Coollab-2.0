@@ -27,6 +27,7 @@ mod pin_values;
 mod placeable;
 mod preview;
 mod profiler;
+mod quality;
 mod project;
 mod quit;
 mod role_inputs;

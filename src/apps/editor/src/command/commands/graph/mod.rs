@@ -19,6 +19,8 @@ pub(in crate::command) mod reset_wire_conversion;
 pub(in crate::command) mod set_editing_spec;
 pub(in crate::command) mod set_enabled;
 pub(in crate::command) mod set_filter;
+pub(in crate::command) mod set_bake;
+pub(in crate::command) mod set_resolution_scale;
 pub(in crate::command) mod set_label;
 pub(in crate::command) mod set_pin_value;
 pub(in crate::command) mod set_placed_as;
@@ -48,6 +50,8 @@ pub use reset_wire_conversion::ResetWireConversion;
 pub use set_editing_spec::SetEditingSpec;
 pub use set_enabled::SetEnabled;
 pub use set_filter::SetFilter;
+pub use set_bake::SetBake;
+pub use set_resolution_scale::SetResolutionScale;
 pub use set_label::SetLabel;
 pub use set_pin_value::SetPinValue;
 pub use set_placed_as::{SetPlacedAs, placed_as_label};
@@ -418,4 +422,18 @@ fn into_wire_edits(
         .into_iter()
         .flat_map(|connecting| connect_edits(document, connecting))
         .collect()
+}
+
+/// Available only while `node` is in the document and places a scene: what renders, and outputs
+/// what others read, at a resolution and baked or not.
+fn require_scene_node(ctx: &CommandContext, node: NodeId) -> Availability {
+    let Some(placed) = ctx.document.node(node) else {
+        return require_nodes(ctx, [&node]);
+    };
+    if !matches!(placed.payload.kind(), UiNodeKind::Scene(_)) {
+        return Availability::unavailable(format!(
+            "node {node} places no scene: only a node placing one renders at a resolution of its own, or outputs what others read baked"
+        ));
+    }
+    Availability::Available
 }

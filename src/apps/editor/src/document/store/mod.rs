@@ -36,8 +36,9 @@ mod wires;
 
 pub(super) use assets::{assets, insert_asset, missing, remove_asset, set_missing, update_asset};
 pub(super) use nodes::{
-    StoredNode, insert_node, kind_with_field, node_read, parse_node, remove_node, set_enabled,
-    set_filter, set_kind, set_owner, set_pin_value, set_pos, set_split,
+    StoredNode, insert_node, kind_with_field, node_read, parse_node, remove_node, set_bake,
+    set_enabled, set_filter, set_kind, set_owner, set_pin_value, set_pos, set_resolution_scale,
+    set_split,
 };
 pub(super) use tables::{
     add_column, convert_to_authored_table, insert_node_table, insert_row, insert_table_scene,
@@ -97,6 +98,8 @@ const SPLIT_PINS: &str = "split_pins";
 const TABLES: &str = "tables";
 const ENABLED: &str = "enabled";
 const FILTER: &str = "filter";
+const RESOLUTION_SCALE: &str = "resolution_scale";
+const BAKE: &str = "bake";
 /// The input of another UiNode a UiNode feeds as its function (`ui_graph::Owner`).
 const OWNER: &str = "owner";
 /// The values its owner's default sets on an owned UiNode's inputs.
@@ -406,6 +409,10 @@ pub(super) fn field_at(path: &[Index]) -> Field {
         [SCENES, _, NODES, node, POS] => node.parse().ok().map(Field::NodePosition),
         [SCENES, _, NODES, node, ENABLED] => node.parse().ok().map(Field::NodeEnabled),
         [SCENES, _, NODES, node, FILTER] => node.parse().ok().map(Field::NodeFilter),
+        [SCENES, _, NODES, node, RESOLUTION_SCALE] => {
+            node.parse().ok().map(Field::NodeResolutionScale)
+        }
+        [SCENES, _, NODES, node, BAKE] => node.parse().ok().map(Field::NodeBake),
         [SCENES, _, NODES, node, NODE_KIND, key] => node
             .parse()
             .ok()

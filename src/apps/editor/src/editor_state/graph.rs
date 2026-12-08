@@ -15,6 +15,7 @@ use crate::document::{NodeId, SceneId, TableAt, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
 use crate::preview_png::{GraphPng, PNG_STORAGE};
+use compiler::BakeDecisions;
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
     shows_only_with_its_particle_scene,
@@ -53,7 +54,7 @@ pub(super) fn node_of(error: &Error, node_ids: &[NodeId]) -> Option<NodeId> {
 
 /// The preview's compile in flight.
 pub(super) struct Compiling {
-    handle: TaskHandle<(Simulation, Vec<Error>)>,
+    handle: TaskHandle<(Simulation, Vec<Error>, BakeDecisions)>,
     /// The UiNodes of the graph it builds: where a failure points.
     node_ids: Vec<NodeId>,
 }
@@ -114,7 +115,7 @@ impl std::fmt::Debug for GraphCompile {
 }
 
 impl Task for GraphCompile {
-    type Output = (Simulation, Vec<Error>);
+    type Output = (Simulation, Vec<Error>, BakeDecisions);
 
     fn name(&self) -> String {
         match &self.compiled_for {
@@ -168,7 +169,7 @@ impl Task for GraphCompile {
     /// Its scenes compile in tasks of their own, which the compile awaits;
     /// the rest of the body runs on the Cpu lane, with a checkpoint between
     /// its three stages.
-    async fn run(self, task: TaskContext) -> Result<(Simulation, Vec<Error>)> {
+    async fn run(self, task: TaskContext) -> Result<(Simulation, Vec<Error>, BakeDecisions)> {
         // Timed by its scopes, and the compile and the instantiation by theirs
         // (`guidelines/profiling.md`); the whole task by its kind's statistics.
         let (graph, mut warnings) = {
@@ -193,12 +194,11 @@ impl Task for GraphCompile {
             }
         };
         task.checkpoint()?;
-        // TODO(Editor) `compiled.bake_decisions`: the reason beside a UiNode's bake switch, and
-        // the bakes viewer.
         let compiled = compiler::compile_root(Box::new(graph), &task).await?;
         warnings.extend(compiled.warnings);
         task.checkpoint()?;
-        Ok((self.runtime.instantiate(compiled.executable)?, warnings))
+        let simulation = self.runtime.instantiate(compiled.executable)?;
+        Ok((simulation, warnings, compiled.bake_decisions))
     }
 }
 
@@ -417,8 +417,9 @@ impl EditorState {
             return;
         };
         match end {
-            TaskEnd::Done((simulation, warnings)) => {
+            TaskEnd::Done((simulation, warnings, bake_decisions)) => {
                 self.show_scene_warnings(warnings, &node_ids);
+                self.preview_bake_decisions = bake_decisions;
                 self.install_simulation(simulation);
                 self.simulated_node_ids = node_ids;
                 self.preview_compiled_at = Some(Instant::now());

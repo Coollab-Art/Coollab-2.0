@@ -1413,6 +1413,7 @@ fn paste_rule_holding(
             filter: Default::default(),
             owner: None,
             values_set_by_owner: Default::default(),
+            quality: Default::default(),
         }],
         ..PortableNodes::default()
     };

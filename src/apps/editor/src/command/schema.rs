@@ -65,6 +65,16 @@ pub enum Dimension {
     Three,
 }
 
+/// `compiler::BakeSetting`, which serde writes as `"auto"`, `"always"` or `"never"`.
+#[derive(JsonSchema)]
+#[schemars(rename = "BakeSetting")]
+#[serde(rename_all = "snake_case")]
+pub enum BakeSetting {
+    Auto,
+    Always,
+    Never,
+}
+
 /// `coollab_formats::PlacedAs`, which serde writes as `"scene"` or `"pack"`.
 #[derive(JsonSchema)]
 #[schemars(rename = "PlacedAs")]

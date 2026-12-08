@@ -7,6 +7,7 @@
 //! split, drawn under it (`PinAddress`).
 
 use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
+use compiler::BakeSetting;
 use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
@@ -67,6 +68,8 @@ pub struct UiNode {
     /// particle for any other UiNode. Beside `kind`, like `enabled`.
     /// Recompiles when it changes.
     pub(super) filter: ParticleFilter<NodeId>,
+    /// Beside `kind`, like `enabled`. Recompiles when it changes.
+    pub(super) quality: QualityTrade,
     /// The input of another UiNode it feeds as the function placed there - its default, or a
     /// scene picked (`ui_graph::UiNode::owner`) -, which the canvas hides it inside; `None` for a
     /// UiNode the user placed. Recompiles when it changes.
@@ -193,6 +196,23 @@ pub enum PinKind {
     Inherited,
 }
 
+/// The user's trade of a UiNode's image for speed (`ui_graph::UiNode::resolution_scale`, `bake`).
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct QualityTrade {
+    /// What it places renders at, times its graph's render size: greater than 0.
+    pub resolution_scale: f64,
+    pub bake: BakeSetting,
+}
+
+impl Default for QualityTrade {
+    fn default() -> Self {
+        Self {
+            resolution_scale: 1.,
+            bake: BakeSetting::Auto,
+        }
+    }
+}
+
 /// What the user authored on a UiNode, as the document stores it: what [`UiNode::new`] takes.
 pub struct AuthoredUiNode {
     pub kind: UiNodeKind,
@@ -201,6 +221,7 @@ pub struct AuthoredUiNode {
     pub tables: BTreeMap<SlotPath, AuthoredTable>,
     pub enabled: bool,
     pub filter: ParticleFilter<NodeId>,
+    pub quality: QualityTrade,
     pub owner: Option<Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
 }
@@ -216,6 +237,7 @@ impl AuthoredUiNode {
             tables: BTreeMap::new(),
             enabled: true,
             filter: ParticleFilter::default(),
+            quality: QualityTrade::default(),
             owner: None,
             values_set_by_owner: BTreeMap::new(),
         }
@@ -240,6 +262,7 @@ impl UiNode {
             tables,
             enabled,
             filter,
+            quality,
             owner,
             values_set_by_owner,
         } = authored;
@@ -250,6 +273,7 @@ impl UiNode {
             tables,
             enabled,
             filter,
+            quality,
             owner,
             values_set_by_owner,
             // Read just below.
@@ -417,6 +441,10 @@ impl UiNode {
 
     pub fn filter(&self) -> &ParticleFilter<NodeId> {
         &self.filter
+    }
+
+    pub fn quality(&self) -> QualityTrade {
+        self.quality
     }
 
     /// Whether it holds a filter it may not (`ParticleRole::may_hold_a_filter`): a rule become a

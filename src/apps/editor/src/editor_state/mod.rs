@@ -41,6 +41,7 @@ pub(crate) use graph::PreviewClock;
 pub use painting::PaintTarget;
 pub use widget_renders::{WidgetImage, WidgetRenders, WidgetRequest};
 
+use compiler::BakeDecisions;
 use coollab_formats::GraphTemplate;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -223,6 +224,9 @@ pub struct EditorState {
     /// The UiNodes of the graph the preview's simulation was compiled from:
     /// where a render error or warning points.
     simulated_node_ids: Vec<NodeId>,
+    /// Whether each function the preview's simulation reads is read baked, and why: what a
+    /// UiNode's Inspector says beside its bake switch, and the bakes viewer lists.
+    preview_bake_decisions: BakeDecisions,
     /// The runtime and the preview's simulation: what the
     /// Gpu lane's slices are handed.
     gpu_lane: GpuLane,
@@ -475,6 +479,7 @@ impl EditorState {
             tasks,
             compiling: None,
             simulated_node_ids: Vec::new(),
+            preview_bake_decisions: BakeDecisions::default(),
             gpu_lane: GpuLane {
                 runtime,
                 preview: DrivenSimulation::default(),

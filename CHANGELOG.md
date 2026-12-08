@@ -26,6 +26,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ✨ A Brick can let the user pick the colour space its code works in: a `ColorSpace` input, which its colours name with `space: {input: "space"}`.
 - 🤏 A search in the nodes menu opened by dragging a wire lists first the nodes taking it into their main input: dragging a colour and typing "mix" offers Mix Colors before Mix, which would read the colour as a number.
 - ⚡ An ISF filter or a Brick reading an expensive function at many points (a blur of a heavy shape) computes it once into an image and reads that, when it is estimated cheaper and loses no detail.
+- ✨ A node's Resolution, in the Inspector: what it computes renders at a fraction of the scene's resolution - 50% computes four times fewer pixels - and the nodes reading it read it upscaled. Trade a heavy node's sharpness for speed, or go above 100% to supersample.
+- ✨ A node's Bake switch, under Advanced in the Inspector: whether the nodes reading it read it from an image computed once per pixel, or compute it at each read. Auto decides by an estimate of the cost, and says why beside the switch; Always and Never override it where the estimate is wrong.
 
 ## 2.0.0-alpha.1
 

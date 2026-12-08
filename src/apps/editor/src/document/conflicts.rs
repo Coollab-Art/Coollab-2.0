@@ -45,6 +45,9 @@ pub enum Field {
     NodeEnabled(NodeId),
     /// Which particles the UiNode's stages run on, or it draws.
     NodeFilter(NodeId),
+    NodeResolutionScale(NodeId),
+    /// Whether a function the UiNode outputs is read baked.
+    NodeBake(NodeId),
     /// One field of what the UiNode is (`UiNodeKind`), by its key: its
     /// variant (`kind`), what it runs, an Input's label...
     NodeKind(NodeId, String),
@@ -103,6 +106,14 @@ fn edit_setting(
         Field::NodeFilter(id) => Edit::SetFilter {
             id: *id,
             filter: store::from_loro(value)?,
+        },
+        Field::NodeResolutionScale(id) => Edit::SetResolutionScale {
+            id: *id,
+            scale: store::from_loro(value)?,
+        },
+        Field::NodeBake(id) => Edit::SetBake {
+            id: *id,
+            bake: store::from_loro(value)?,
         },
         Field::PinValue(id, input) => Edit::SetPinValue {
             id: *id,

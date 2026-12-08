@@ -1,8 +1,10 @@
 use super::{
-    ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, PIN_VALUES, POS, SPLIT_PINS, TABLES,
-    TableFields, VALUES_SET_BY_OWNER, child_map, from_loro, scene_child, to_loro,
+    BAKE, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, PIN_VALUES, POS,
+    RESOLUTION_SCALE, SPLIT_PINS, TABLES, TableFields, VALUES_SET_BY_OWNER, child_map, from_loro,
+    scene_child, to_loro,
 };
-use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind};
+use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, UiNodeKind};
+use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use coollab_formats::ui_graph::Owner;
 use egui::Pos2;
@@ -31,6 +33,9 @@ pub(in crate::document) struct StoredNode {
     pub filter: ParticleFilter<NodeId>,
     pub owner: Option<Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
+    /// Under the keys [`RESOLUTION_SCALE`] and [`BAKE`], each written alone.
+    #[serde(flatten)]
+    pub quality: QualityTrade,
 }
 
 impl StoredNode {
@@ -70,7 +75,28 @@ pub(in crate::document) fn insert_node(
         .internal_context("could not write a node's tables")?;
     write_enabled(&node, true)?;
     write_filter(&node, &ParticleFilter::default())?;
+    let quality = QualityTrade::default();
+    write_resolution_scale(&node, quality.resolution_scale)?;
+    write_bake(&node, quality.bake)?;
     write_owner(&node, None, &BTreeMap::new())
+}
+
+pub(in crate::document) fn set_resolution_scale(
+    doc: &LoroDoc,
+    scene: SceneId,
+    id: NodeId,
+    scale: f64,
+) -> Result<()> {
+    write_resolution_scale(&node(doc, scene, id)?, scale)
+}
+
+pub(in crate::document) fn set_bake(
+    doc: &LoroDoc,
+    scene: SceneId,
+    id: NodeId,
+    bake: BakeSetting,
+) -> Result<()> {
+    write_bake(&node(doc, scene, id)?, bake)
 }
 
 pub(in crate::document) fn set_owner(
@@ -278,6 +304,16 @@ pub(in crate::document) fn kind_with_field(
 fn write_enabled(node: &LoroMap, enabled: bool) -> Result<()> {
     node.insert(ENABLED, enabled)
         .internal_context("could not write whether a node is enabled")
+}
+
+fn write_resolution_scale(node: &LoroMap, scale: f64) -> Result<()> {
+    node.insert(RESOLUTION_SCALE, scale)
+        .internal_context("could not write a node's resolution scale")
+}
+
+fn write_bake(node: &LoroMap, bake: BakeSetting) -> Result<()> {
+    node.insert(BAKE, to_loro(&bake)?)
+        .internal_context("could not write a node's bake switch")
 }
 
 /// Written whole, with the values it declares: set together, when the UiNode is placed for its

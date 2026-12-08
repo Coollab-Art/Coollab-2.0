@@ -446,6 +446,8 @@ pub enum CoalesceKey {
     WireConversion(#[schemars(with = "schema::InPin")] InPin<NodeId>),
     /// How the value of a Value or an Input UiNode is edited.
     EditingSpec(NodeId),
+    /// What a UiNode places renders at, times the render size.
+    ResolutionScale(NodeId),
     /// A row of a table: a drag of a key moves its position and its value at once, one undo
     /// entry.
     TableRow {
