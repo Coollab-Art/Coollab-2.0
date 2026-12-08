@@ -405,7 +405,7 @@ impl Interface {
     }
 
     /// [`Self::read_as_function_by`] a reader whose code takes a function of one of `read_forms`,
-    /// the first it can be passed as: a widget drawing a function of a number reads a scene so.
+    /// the first it can be passed as.
     pub fn read_as_first_function_of<'a>(
         &self,
         read_forms: impl IntoIterator<Item = &'a Form>,

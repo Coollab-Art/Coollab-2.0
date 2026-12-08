@@ -38,7 +38,7 @@ pub(super) fn show_wire(
         }
         WirePlug::Refused { error, .. } => {
             ui.label(RichText::new(error.headline()).color(ui.visuals().error_fg_color));
-            // A Brick passed as a function, a value wired into one of its role inputs.
+            // A scene passed as a function, a value wired into the input taking its argument.
             if let Some(input) = projected.plug.input_to_unplug() {
                 let button = ui.button(format!("Unplug `{input}`"));
                 let button = match error.fixes().first() {

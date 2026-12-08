@@ -387,24 +387,7 @@ fn what_fails_in_a_pick_is_shown_on_its_owner() {
         vec![brick_entry("Bricks/Plot.clbbrick", PLOT_BRICK)],
     );
     let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
-    // Previewed alone, the Outline shows the curve of its role input, which reads no shape:
-    // something must read its value.
-    let soft_shape = place(
-        &mut editor,
-        "Bricks/Soft Shape.clbbrick",
-        Pos2::new(300.0, 0.0),
-    );
-    editor
-        .run_command(Connect {
-            from: egui_noodle::OutPin {
-                node: outline,
-                output: output_id("main"),
-            },
-            to: input(soft_shape, "shape"),
-            quick_fix: None,
-        })
-        .unwrap();
-    super::preview(&mut editor, soft_shape);
+    super::preview(&mut editor, outline);
     editor.settle();
     assert!(editor.take_error().is_none());
 

@@ -503,9 +503,12 @@ fn function_of_a_number(computed: Encoding) -> ValueFunctionType {
 }
 
 /// A function of a number computing values of `computed`, read by code; the image drawing it
-/// out, in `drawn`, at the render size, over the arguments - and for `views_values`, the values -
-/// the driver views.
-fn drawing_interface(computed: Encoding, drawn: Encoding, views_values: bool) -> Result<Interface> {
+/// out, in `drawn`, at the render size, over what the driver views of it, `viewed`.
+fn drawing_interface(
+    computed: Encoding,
+    drawn: Encoding,
+    viewed: &[InheritedRole],
+) -> Result<Interface> {
     let function = function_of_a_number(computed);
     let input = InputSlotContract::read_by_code(
         SlotId::new(DRAWN_FUNCTION_INPUT)?,
@@ -520,11 +523,8 @@ fn drawing_interface(computed: Encoding, drawn: Encoding, views_values: bool) ->
     let mut inputs = vec![
         InputSlot::new(input),
         InputSlot::of_inherited_role(InheritedRole::render_size()),
-        InputSlot::of_inherited_role(InheritedRole::ViewedArguments),
     ];
-    if views_values {
-        inputs.push(InputSlot::of_inherited_role(InheritedRole::ViewedValues));
-    }
+    inputs.extend((viewed.iter().cloned()).map(InputSlot::of_inherited_role));
     Ok(Interface {
         inputs,
         outputs: vec![OutputSlot::new(image)],
@@ -533,12 +533,14 @@ fn drawing_interface(computed: Encoding, drawn: Encoding, views_values: bool) ->
 
 /// A curve, `(x: Number) -> Number`; its graph out.
 fn plot_interface() -> Result<Interface> {
-    drawing_interface(Encoding::Number, HirPlot::ENCODING, true)
+    let viewed = [InheritedRole::ViewedArguments, InheritedRole::ViewedValues];
+    drawing_interface(Encoding::Number, HirPlot::ENCODING, &viewed)
 }
 
 /// Colours along a number, `(x: Number) -> Color`; a ramp of them out.
 fn color_ramp_interface() -> Result<Interface> {
-    drawing_interface(HirColorRamp::ENCODING, HirColorRamp::ENCODING, false)
+    let viewed = [InheritedRole::ViewedArguments];
+    drawing_interface(HirColorRamp::ENCODING, HirColorRamp::ENCODING, &viewed)
 }
 
 /// What Sprites draw each particle as by default: the shipped Soft Shape, `align: inside` so it

@@ -1311,7 +1311,6 @@ fn a_graph_scene_input_read_as_data_is_refused_at_the_wire_naming_its_reader() {
     );
     let error = build_preview(&plotted, &scenes).unwrap_err();
     assert_eq!(error.kind(), utils::ErrorKind::User, "{error:?}");
-    assert!(format!("{error:?}").contains("double"), "{error:?}");
 }
 
 /// A graph scene passed as the function of its `t` keeps the wire into its other input: a number

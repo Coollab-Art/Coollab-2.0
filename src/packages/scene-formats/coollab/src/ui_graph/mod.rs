@@ -505,7 +505,7 @@ pub enum PreviewedAs {
     Value,
     /// The function of a number a reader of one passes it as
     /// (`slots::Interface::read_as_first_function_of`): a Keyframes' curve, a Color Gradient's
-    /// ramp, which the Inspector draws its widget over.
+    /// ramp.
     FunctionOfANumber,
 }
 

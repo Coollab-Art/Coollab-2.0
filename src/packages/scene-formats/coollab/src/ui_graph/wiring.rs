@@ -56,8 +56,8 @@ fn plug_unwired_values(
 ) -> Result<()> {
     plug_unwired_tables(graph, node, wiring, path)?;
     let set = wiring.values_set_by_owner;
-    // A value set on an input it has no pin of - a role input of a Brick passed as the function
-    // of it - would be dropped. A pin named as no slot is (a call's own `update_rate.rate`) is no
+    // A value set on an input it has no pin of - the argument of a scene passed as a function -
+    // would be dropped. A pin named as no slot is (a call's own `update_rate.rate`) is no
     // input to set.
     let pins: BTreeSet<SlotId> = (node.input_pins().iter())
         .filter_map(|pin| Some(path(SlotId::new(pin.name()).ok()?).slot))
@@ -208,7 +208,9 @@ impl SceneLowering<'_> {
                     let input = connection.to_input.to_string();
                     return Err(refusal_error(&from, &reads.slot_type(), &input, refusal));
                 }
-                (Some(_) | None, _) => value,
+                // Given no `reader`, the UiNode reads no function: asking its interface,
+                // `SceneLowering::functions_by_wire` read none for it either.
+                (Some(_), None) | (None, _) => value,
             };
             let from_interface = interface_of(&self.ui_node(connection.from)?.kind, self.scenes)?;
             wired.insert(

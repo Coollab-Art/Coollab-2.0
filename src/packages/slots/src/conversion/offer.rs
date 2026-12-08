@@ -36,8 +36,8 @@ pub struct Offer {
     fit_into: Option<FitTarget>,
     /// The ValueTypes the wire converts between; `None` for a Bundle, which converts nothing.
     value_types: Option<WireValueTypes>,
-    /// How the input's code reads what the wire carries: as it is, lifted, at its value, or a
-    /// Brick passed as a function.
+    /// How the input's code reads what the wire carries: as it is - a scene passed as a function
+    /// included -, lifted, or by the domain rule.
     application: Application,
     /// Where a function it carries into stored data may be baked at instead of the input's own
     /// resolution, where that one falls back.
