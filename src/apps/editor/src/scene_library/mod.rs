@@ -343,7 +343,8 @@ void main() { gl_FragColor = vec4(1.0); }
                     // Only what is wired into it binds a generic scene, and
                     // only a pick an input calling one on each row: the built-in ones' own
                     // tests place them on a Table, their functions picked. Nor does a function
-                    // input with no default compile unwired (a Plot's): their own tests wire one.
+                    // input with no default compile unwired (a Color Ramp's): their own tests wire
+                    // one.
                     if scenes.interface(scene).is_some_and(|interface| {
                         interface.is_generic()
                             || interface.inputs_called_on_rows().next().is_some()

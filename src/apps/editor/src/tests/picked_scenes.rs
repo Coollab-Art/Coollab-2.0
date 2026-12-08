@@ -13,7 +13,7 @@ use crate::command::commands::graph::{
     self, AddNode, CollapseIntoInput, Connect, PickScene, SetPinValue,
 };
 use crate::command::commands::{canvas, preview, scene, table};
-use crate::document::test_support::{PLOT_BRICK, brick_entry, entry_id, input};
+use crate::document::test_support::{brick_entry, entry_id, input};
 use crate::document::{NodeId, SceneId, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
@@ -381,28 +381,45 @@ fn assert_copied_with_its_square(editor: &TestEditor, copy: NodeId, square: Node
     assert!(!selection(editor).contains(&copied));
 }
 
-/// What fails in a UiNode another owns - a Plot picked, nothing wired into its curve - is shown on
-/// its owner, the UiNode the canvas shows it inside.
+/// What fails in a UiNode another owns - a Banded picked, nothing wired into its ramp, a type no
+/// function stands in for - is shown on its owner, the UiNode the canvas shows it inside.
 #[test]
 fn what_fails_in_a_pick_is_shown_on_its_owner() {
     let mut editor = TestEditor::new();
     reload_entries(
         &mut editor,
-        vec![brick_entry("Bricks/Plot.clbbrick", PLOT_BRICK)],
+        vec![brick_entry("Bricks/Banded.clbbrick", BANDED_BRICK)],
     );
     let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
     super::preview(&mut editor, outline);
     editor.settle();
     assert!(editor.take_error().is_none());
 
-    pick_entry(&mut editor, outline, "shape", "Bricks/Plot.clbbrick");
-    let plot = owned(&editor, outline, "shape");
+    pick_entry(&mut editor, outline, "shape", "Bricks/Banded.clbbrick");
+    let banded = owned(&editor, outline, "shape");
     assert!(editor.take_error().is_some());
     while editor.take_error().is_some() {}
     let shown_on = editor.errors.node_errors(editor.document());
     assert!(shown_on.contains_key(&outline), "{shown_on:?}");
-    assert!(!shown_on.contains_key(&plot), "{shown_on:?}");
+    assert!(!shown_on.contains_key(&banded), "{shown_on:?}");
 }
+
+/// A shape of the bands a ramp of colours makes: reads a `Number -> Color`, which no function
+/// stands in for.
+const BANDED_BRICK: &str = r#"
+```json5
+{
+    inputs: [{id: "ramp", type: {parameters: [{id: "t", type: "Number"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return ramp(p.x).r - 0.5;
+}
+```
+"#;
 
 /// The one UiNode selected.
 fn selected(editor: &TestEditor) -> NodeId {

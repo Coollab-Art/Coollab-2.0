@@ -16,9 +16,10 @@ use utils::{Result, ResultExt};
 /// the function, an entry of the package `coollab`.
 // TODO(Functions) the designed test card in place of the Checkerboard, once the shipped library
 // has it.
-const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 2] = [
+const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 3] = [
     (ValueType::Position2D, ValueType::SignedDistance, "Disk"),
     (ValueType::Position2D, ValueType::Color, "Checkerboard"),
+    (ValueType::Number, ValueType::Number, "Sine"),
 ];
 
 /// What an unwired picker of a single value declaring no default places, by its ValueType: the
@@ -240,7 +241,7 @@ mod tests {
     use utils::OptionExt;
 
     #[test]
-    fn a_shape_defaults_to_a_disk_and_a_single_value_to_nothing() {
+    fn a_shape_defaults_to_a_disk_a_curve_to_a_sine_and_a_single_value_to_nothing() {
         let shape = LeafType::of(ValueType::SignedDistance, Form::IMAGE);
         let default = type_default_function(&shape)
             .unwrap()
@@ -250,6 +251,11 @@ mod tests {
         assert_eq!(type_default_function(&distance).unwrap(), None);
         let curve = LeafType::of(ValueType::SignedDistance, Form::FUNCTION_OF_A_NUMBER);
         assert_eq!(type_default_function(&curve).unwrap(), None);
+        let curve = LeafType::of(ValueType::Number, Form::FUNCTION_OF_A_NUMBER);
+        let default = type_default_function(&curve)
+            .unwrap()
+            .map(|id| id.to_string());
+        assert_eq!(default.as_deref(), Some("coollab::Sine"));
     }
 
     /// A shape outlined while nothing is wired is a disk's outline; a number keeps its widget.

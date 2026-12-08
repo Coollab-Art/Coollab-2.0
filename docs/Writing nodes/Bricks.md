@@ -102,7 +102,7 @@ There is no global to declare: the call is all it takes.
 
 ### Function inputs
 
-An input whose type is a function (`{parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, a single value (a colour plugged into an image input reads as that colour everywhere), or an image, read at each point between its pixels. Left unplugged, it takes the default function of its type (a Checkerboard for an image, a Disk for a shape). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
+An input whose type is a function (`{parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, a single value (a colour plugged into an image input reads as that colour everywhere), or an image, read at each point between its pixels. Left unplugged, it takes the default function of its type (a Checkerboard for an image, a Disk for a shape, a Sine for a curve of a `Number`). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
 
 ### Reading an image elsewhere: bounds
 
@@ -288,10 +288,10 @@ An input nothing is wired into shows a **picker** of the function it places, or 
 
 Write `widget: "value"` where an effect's subject reads better as a value to set: Mix Colors' two colours and Screen's `under` are colours to pick while nothing is wired into them. Write `widget: "function"` for a picker on an input that would be a widget, an easing on a `Number`; it then names the function it places, since none stands in for a `Number`.
 
-A picker places, so a Brick always shows something:
+A picker places:
 
 - the function its `default` names, in full - its **package**, then its **id** - as an import names a module: `default: "coollab::Disk"` for the Disk Coollab ships, `default: "user::Star"` for a Brick of your own library (the package `user`). A default naming no package (`"Disk"`), or a value under a picker, is an error;
-- else its type's, so most pickers write no `default`: a `Position2D -> SignedDistance` and a `SignedDistance` place `coollab::Disk`, a `Position2D -> Color` (an image), a `Color` and a `Position2D` `coollab::Checkerboard`. Write a `default` only to place another function than its type's.
+- else its type's, so most pickers write no `default`: a `Position2D -> SignedDistance` and a `SignedDistance` place `coollab::Disk`, a `Position2D -> Color` (an image), a `Color` and a `Position2D` `coollab::Checkerboard`, a `Number -> Number` (a curve) `coollab::Sine`. Write a `default` only to place another function than its type's. A function input of a type no function stands in for (a `Number -> Color`) places nothing: its Brick shows nothing until one is wired.
 
 A value widget's `default` is a value (`default: 0`, `{r: 1, g: 1, b: 1, a: 1}`).
 
