@@ -9,7 +9,7 @@
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::DataType;
 use slots::{CodeEncoding, Encoding, Form, LeafType, SlotType, Stored, ValueType};
-use utils::{Result, unsupported_error};
+use utils::{OptionExt, Result, internal_error, unsupported_error};
 
 /// Errors for data no uniform holds (a 64-bit format, a text).
 pub(crate) fn glsl_type_of(stored: &Stored) -> Result<&'static str> {
@@ -22,10 +22,27 @@ pub(crate) fn wgsl_type_of(encoding: &Encoding) -> Result<&'static str> {
     shader_type_of(encoding).map(ShaderType::wgsl)
 }
 
-/// The WGSL type of a value code holds in `encoding`: a colour in a space known only at runtime
-/// is held as one in any space ([`CodeEncoding::in_transit`]).
+/// The WGSL type of a value code holds in `encoding` ([`shader_type_of_code`]).
 pub(crate) fn wgsl_type_of_code(encoding: &CodeEncoding) -> Result<&'static str> {
-    wgsl_type_of(&encoding.in_transit())
+    shader_type_of_code(encoding).map(ShaderType::wgsl)
+}
+
+/// The shader type holding a value code holds in `encoding`: that of each encoding it may be at
+/// runtime, which all agree, a colour's space being no part of its type.
+pub(crate) fn shader_type_of_code(encoding: &CodeEncoding) -> Result<ShaderType> {
+    let possible = encoding.possible();
+    let mut types = possible.iter().map(shader_type_of);
+    let first = types
+        .next()
+        .with_internal_context(|| format!("{encoding:?} may be in no encoding"))??;
+    for other in types {
+        if other? != first {
+            return Err(internal_error!(
+                "the encodings {encoding:?} may be in are held in different shader types"
+            ));
+        }
+    }
+    Ok(first)
 }
 
 /// The shader type holding a shader's value in `encoding` (`Stored::of_shader_encoding`); an

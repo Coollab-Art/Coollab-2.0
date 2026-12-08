@@ -88,7 +88,7 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf, filter: ImageFilter) ->
             let storage = StorageRequirement::native(sampled_by(filter));
             InputSlotContract::new(id, produced()?, accepts.clone()).with_storage(storage)
         }
-        LeafKind::Rows(_) => {
+        LeafKind::Rows { .. } => {
             InputSlotContract::bundle(id, BundleContract::new(Vec::new(), true)?).generic()
         }
     };

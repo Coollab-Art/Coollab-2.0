@@ -1,4 +1,4 @@
-use super::{AlphaEncoding, ColorSpace, ColorSpaceId, Encoding};
+use super::{AlphaEncoding, ColorSpaceId, Encoding};
 use crate::{Form, LeafType, ValueType};
 use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
@@ -48,14 +48,14 @@ impl CodeEncoding {
         LeafType::of(self.value_type(), form).with_alpha_if(self.has_alpha())
     }
 
-    /// What a value held in it is carried in before its space is known - an image sampled, a
-    /// value written into a uniform, a Table's cells packed, a bake - converted from it into the
-    /// space at runtime: Oklab, where the code it feeds is read by default, so that conversion
-    /// is none. Itself when fixed.
-    pub fn in_transit(&self) -> Encoding {
+    /// The encoding it is in when the input naming its space holds the option numbered `number`:
+    /// itself when fixed; `None` for a number of no option.
+    pub fn in_option(&self, number: i64) -> Option<Encoding> {
         match self {
-            CodeEncoding::Fixed(encoding) => *encoding,
-            CodeEncoding::ColorSpaceAtRuntime { alpha } => Encoding::color(TRANSIT_SPACE, *alpha),
+            CodeEncoding::Fixed(encoding) => Some(*encoding),
+            CodeEncoding::ColorSpaceAtRuntime { .. } => {
+                self.possible().get(usize::try_from(number).ok()?).copied()
+            }
         }
     }
 
@@ -71,9 +71,6 @@ impl CodeEncoding {
         }
     }
 }
-
-/// The space [`CodeEncoding::in_transit`] carries a colour in.
-const TRANSIT_SPACE: ColorSpace = ColorSpace::Oklab;
 
 impl From<Encoding> for CodeEncoding {
     fn from(encoding: Encoding) -> Self {

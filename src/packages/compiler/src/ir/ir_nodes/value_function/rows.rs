@@ -6,13 +6,12 @@
 //! for a Table packed sorted, `keys_segment(x)`; and each option of an Enum member as a constant
 //! (`keys_LINEAR`).
 
-use crate::gpu_helpers::flags_table_wgsl;
 use crate::gpu_helpers::option_constants_wgsl;
-use crate::uniform_field::shader_type_of;
+use crate::uniform_field::shader_type_of_code;
 use runtime::gpu::shader_type::ShaderType;
 use slots::prelude::EnumOption;
 use slots::{
-    CodeEncoding, DeclaredEncoding, Encoding, KeyframeTable, NamedTable, SlotId, Table, ValueType,
+    CodeEncoding, DeclaredEncoding, KeyframeTable, NamedTable, SlotId, Table, ValueType,
 };
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -34,11 +33,10 @@ pub struct RowLayout {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct RowMember {
     pub(crate) id: SlotId,
-    /// What it is packed in.
-    pub(crate) encoding: Encoding,
-    /// What its code reads it in: `encoding`, or a colour in a space known only at runtime, packed
-    /// in transit (`CodeEncoding::in_transit`) and converted into it by its accessor.
-    pub(crate) read: CodeEncoding,
+    /// What its code reads it in, and so what it is packed in: a colour in a space known only at
+    /// runtime packed again into it each time it changes (`OpPackRows::space`), so its accessor
+    /// converts nothing.
+    pub(crate) encoding: CodeEncoding,
     /// An Enum's options, each a constant its code compares the member with; none for any other
     /// ValueType.
     pub(crate) options: Vec<EnumOption>,
@@ -60,12 +58,11 @@ impl RowLayout {
                 } else {
                     DeclaredEncoding::default()
                 };
-                let read =
+                let encoding =
                     (read_as.code_encoding(&leaf)).with_context(|| format!("its column `{id}`"))?;
                 Ok(RowMember {
                     id,
-                    encoding: read.in_transit(),
-                    read,
+                    encoding,
                     options,
                 })
             })
@@ -102,24 +99,17 @@ impl RowLayout {
         self.members.get(index).map(|member| &member.id)
     }
 
-    /// Whether its code reads a member in a space known only at runtime, which its accessor
-    /// converts into by `converted_by_flags`.
+    /// Whether its code reads a member in a space known only at runtime, which its rows are packed
+    /// in again each time it changes (`HirPackTable::space`).
     pub(crate) fn reads_a_runtime_space(&self) -> bool {
-        (self.members.iter()).any(|member| member.read.fixed().is_none())
+        (self.members.iter()).any(|member| member.encoding.fixed().is_none())
     }
 
     /// Its accessors over `rows`, an `array<u32>` it is packed into, each named after the Table
     /// input `table` and its WGSL: `<table>_count()`, a function per member of a row's index,
     /// `<table>_segment(x)` for a Table packed sorted, and the options of each Enum member as
-    /// constants. A member read in a space known only at runtime is converted into the one
-    /// `space`, a WGSL expression of a `ColorSpace` option's number, names. An internal error on two
-    /// of one name.
-    pub(crate) fn accessors(
-        &self,
-        table: &str,
-        rows: &str,
-        space: Option<&str>,
-    ) -> Result<Vec<(String, String)>> {
+    /// constants. An internal error on two of one name.
+    pub(crate) fn accessors(&self, table: &str, rows: &str) -> Result<Vec<(String, String)>> {
         let name = |accessor: &str| format!("{table}_{accessor}");
         let count = name("count");
         let mut accessors = vec![(
@@ -139,22 +129,10 @@ impl RowLayout {
                 format!("{rows}[start + {component}u]")
             });
             let wgsl_type = shader_type.wgsl();
-            let returned = match member.read {
-                CodeEncoding::Fixed(_) => format!("return {read};"),
-                CodeEncoding::ColorSpaceAtRuntime { .. } => flags_table_wgsl(
-                    &CodeEncoding::Fixed(member.encoding),
-                    &member.read,
-                    None,
-                    Some(space.with_internal_context(|| {
-                        format!("the member `{}` is read in no space", member.id)
-                    })?),
-                    &read,
-                )?,
-            };
             accessors.push((
                 accessor.clone(),
                 format!(
-                    "fn {accessor}(row: u32) -> {wgsl_type} {{ let start = 1u + row * {stride}u + {offset}u; {returned} }}"
+                    "fn {accessor}(row: u32) -> {wgsl_type} {{ let start = 1u + row * {stride}u + {offset}u; return {read}; }}"
                 ),
             ));
             let options =
@@ -181,8 +159,8 @@ impl RowLayout {
 
 /// The shader type a member of `encoding` is read as from the words it is packed into: an
 /// unsupported error for one of several columns (a matrix).
-fn packed_type(encoding: &Encoding) -> Result<ShaderType> {
-    let shader_type = shader_type_of(encoding)?;
+fn packed_type(encoding: &CodeEncoding) -> Result<ShaderType> {
+    let shader_type = shader_type_of_code(encoding)?;
     match shader_type {
         ShaderType::F32
         | ShaderType::I32

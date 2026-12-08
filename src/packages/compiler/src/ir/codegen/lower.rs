@@ -373,10 +373,13 @@ impl Lower for HirPackRows {
                 .map(|packed| {
                     Ok(PackedColumn {
                         column: InputPin::new(codegen.lower_untyped_pin(&packed.column)?.from),
-                        packed: EncodedField::new(packed.stored)?,
+                        packed: packed.packed,
                     })
                 })
                 .collect::<Result<_>>()?,
+            space: (self.space.as_ref())
+                .map(|space| codegen.lower_pin(space))
+                .transpose()?,
         };
         Ok(codegen.add_operation(Operation::PackRows(operation), self.label.clone()))
     }

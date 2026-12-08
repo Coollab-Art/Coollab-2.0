@@ -297,7 +297,7 @@ fn keyframe_table(graph: &mut IrGraph, index: usize) -> OutputPin<TypedAtConstru
 
 fn rows_bindings(shader: &FunctionShader) -> usize {
     (shader.bindings(&LeafNames::own()).iter())
-        .filter(|binding| matches!(binding.kind, LeafBindingKind::Rows(_)))
+        .filter(|binding| matches!(binding.kind, LeafBindingKind::Rows { .. }))
         .count()
 }
 

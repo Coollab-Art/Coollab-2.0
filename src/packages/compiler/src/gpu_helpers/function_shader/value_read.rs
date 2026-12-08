@@ -247,14 +247,7 @@ impl ValueRead {
 
 /// The encoding a ValueFunction computing `computed` gives once read as a `value_type`
 /// ([`ValueRead::of`]), which is then converted to the encoding it is read in.
-pub(crate) fn encoding_read_as(computed: &Encoding, value_type: ValueType) -> Result<Encoding> {
-    let read = code_encoding_read_as(&CodeEncoding::Fixed(*computed), value_type)?;
-    read.fixed()
-        .with_internal_context(|| format!("{computed:?} read as a {value_type:?}"))
-}
-
-/// [`encoding_read_as`] of an encoding code holds a value in.
-pub(crate) fn code_encoding_read_as(
+pub(crate) fn encoding_read_as(
     computed: &CodeEncoding,
     value_type: ValueType,
 ) -> Result<CodeEncoding> {
@@ -306,18 +299,18 @@ mod tests {
     use crate::test_utils::run_on_the_gpu;
     use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
 
-    /// A colour in transit, read in a space known only at runtime, is converted by the flags of
-    /// that space into what the conversion written for it gives, for each space it may be in.
+    /// A colour of a known encoding, read in a space known only at runtime, is converted by the
+    /// flags of that space into what the conversion written for it gives, for each space.
     #[test]
     fn a_colour_converted_by_flags_is_as_converted_for_its_space() {
         let read = CodeEncoding::ColorSpaceAtRuntime {
             alpha: AlphaEncoding::Premultiplied,
         };
-        let transit = read.in_transit();
+        let from = Encoding::color(slots::ColorSpace::Oklab, AlphaEncoding::Premultiplied);
         // An orange in Oklab, premultiplied at 0.8.
         let colour = "vec4f(0.6, 0.08, 0.1, 0.8)";
         let by_flags = flags_table_wgsl(
-            &CodeEncoding::Fixed(transit),
+            &CodeEncoding::Fixed(from),
             &read,
             None,
             Some("space"),
@@ -333,7 +326,7 @@ mod tests {
         let possible = read.possible();
         let mut body = String::new();
         for (index, to) in possible.iter().enumerate() {
-            let fixed = (EncodingConversion::between(&transit, to).unwrap())
+            let fixed = (EncodingConversion::between(&from, to).unwrap())
                 .wgsl("computed()")
                 .unwrap();
             declarations += &format!("fn fixed_{index}() -> vec4f {{ return {fixed}; }}\n");

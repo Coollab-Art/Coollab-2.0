@@ -2,7 +2,7 @@ use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{AcceptedEncodings, Stored};
+use slots::{AcceptedEncodings, CodeEncoding};
 use utils::Result;
 
 /// The rows of a Table's columns packed into one buffer of 32-bit words (`OpPackRows`): each
@@ -13,13 +13,15 @@ pub struct HirPackRows {
     pub label: Option<String>,
     #[hir_node(pin_in = "column")]
     pub(crate) columns: Vec<PackedColumnSlot>,
+    /// The `ColorSpace` option a column packed in a space known only at runtime is packed in.
+    pub(crate) space: Option<InputPin<DtyEnum>>,
 }
 
-/// A column [`HirPackRows`] packs, and how it stores it.
+/// A column [`HirPackRows`] packs, and the encoding it packs it in.
 #[derive(Debug, Clone)]
 pub(crate) struct PackedColumnSlot {
     pub(crate) column: InputPin<TypedAtConstruction>,
-    pub(crate) stored: Stored,
+    pub(crate) packed: CodeEncoding,
 }
 
 impl HirPackRows {
@@ -28,19 +30,19 @@ impl HirPackRows {
         Self::default()
     }
 
-    /// Packs `column`, of `data_type`, stored as `stored`, after the columns added before it.
+    /// Packs `column`, of `data_type`, in `packed`, after the columns added before it.
     pub fn add_column(
         &mut self,
         column: OutputPin<TypedAtConstruction>,
         data_type: DataType,
-        stored: Stored,
+        packed: CodeEncoding,
     ) -> Result<()> {
         let mut pin = InputPin::new_typed(format!("column_{}", self.columns.len()), data_type)
             .with_part_accepts(AcceptedEncodings::Any);
         pin.connect(column)?;
         self.columns.push(PackedColumnSlot {
             column: pin,
-            stored,
+            packed,
         });
         Ok(())
     }

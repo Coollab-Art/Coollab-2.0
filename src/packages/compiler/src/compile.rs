@@ -6,7 +6,7 @@ use crate::Callee;
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
-    HirPlot, HirRamp, code_encoding_read_as, is_a_plot, is_a_ramp, is_shown_as_a_plot,
+    HirPlot, HirRamp, encoding_read_as, is_a_plot, is_a_ramp, is_shown_as_a_plot,
     is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
@@ -319,9 +319,9 @@ pub fn is_shown_as_a_plot_or_ramp(leaf: &LeafType) -> bool {
 }
 
 /// Whether a function computing `computed` reads as a colour: a colour, or a shape, drawn
-/// ([`code_encoding_read_as`]).
+/// ([`encoding_read_as`]).
 fn is_shown_as_an_image(computed: &CodeEncoding) -> bool {
-    code_encoding_read_as(computed, ValueType::Color).is_ok()
+    encoding_read_as(computed, ValueType::Color).is_ok()
 }
 
 /// A Bundle with an image among its leaves.

@@ -172,10 +172,7 @@ fn not_data(function: &ValueFunctionType) -> Error {
 
 /// The single value a ValueFunction of `function` is called as a constant function of.
 fn value_called_as(function: &ValueFunctionType) -> DataType {
-    DataType::Slot(SlotType::Leaf(LeafType::holding(
-        &function.encoding.in_transit(),
-        Form::Value,
-    )))
+    DataType::Slot(SlotType::Leaf(function.encoding.leaf_type(Form::Value)))
 }
 
 /// Whether `produced` is a single value of a ValueType a shader holds as what `expected` computes
@@ -195,7 +192,7 @@ fn is_value_held_as(produced: &DataType, expected: &ValueFunctionType) -> bool {
 /// ValueType - or of any colour, for one of a colour - read by a function of one 2D position,
 /// of what a texture of floats gives.
 fn is_image_read_as_function(produced: &DataType, expected: &ValueFunctionType) -> bool {
-    if !reads_images_of(&expected.encoding.in_transit()) {
+    if !expected.encoding.possible().iter().all(reads_images_of) {
         return false;
     }
     let expected = expected.leaf_type();
@@ -287,7 +284,7 @@ pub(crate) fn baked_function_type(
         )
     })?;
     Ok(ValueFunctionType {
-        encoding: encoding_read_as(&function.encoding.in_transit(), value_type)?.into(),
+        encoding: encoding_read_as(&function.encoding, value_type)?,
         form: function.form.clone(),
     })
 }
@@ -296,10 +293,9 @@ pub(crate) fn baked_function_type(
 /// ([`baked_function_type`]), whatever its grid.
 pub fn baked_image_type(function: &ValueFunctionType, reader: &DataType) -> Result<DataType> {
     let baked = baked_function_type(function, reader)?;
-    Ok(DataType::Slot(SlotType::Leaf(LeafType::holding(
-        &baked.encoding.in_transit(),
-        Form::IMAGE,
-    ))))
+    Ok(DataType::Slot(SlotType::Leaf(
+        baked.encoding.leaf_type(Form::IMAGE),
+    )))
 }
 
 impl From<DataType> for PinType {

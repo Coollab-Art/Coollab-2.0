@@ -18,7 +18,6 @@ use crate::wgsl_composer::{
     WgslComposer,
 };
 use runtime::gpu::shader_type::ShaderType;
-use runtime::gpu::texel_conversion::converted_by_flags_wgsl;
 use runtime::operations::prelude::{DataType, SamplerFilter};
 use shader_utils::TextureConvention;
 use slots::prelude::EnumOption;
@@ -204,28 +203,20 @@ impl ValueFunctionTable {
     /// Its accessors over `rows`, the `array<u32>` its rows are packed into, which
     /// `rows_declaration` declares when the composer's prelude does not, added to `composer` as one
     /// part: each under the name its code calls it by (`keys_count`, `keys_position`,
-    /// `keys_LINEAR`). A colour member read in a space known only at runtime is converted into the
-    /// one `space`, a WGSL expression of a `ColorSpace` option's number, names.
+    /// `keys_LINEAR`). A colour member read in a space known only at runtime is packed in it,
+    /// read as it is.
     pub(crate) fn add_accessors(
         &self,
         composer: &mut WgslComposer,
         rows: &str,
         rows_declaration: &str,
-        space: Option<&str>,
     ) -> Result<Vec<(String, PartItem)>> {
-        let accessors = self.layout.accessors(self.id.as_str(), rows, space)?;
-        let mut bound = Vec::new();
-        if self.layout.reads_a_runtime_space() {
-            let by_flags = composer
-                .add_part(converted_by_flags_wgsl(), &[], &CodeEnvironment::none())?
-                .function("converted_by_flags")?;
-            bound.push(("converted_by_flags".to_owned(), by_flags.into()));
-        }
+        let accessors = self.layout.accessors(self.id.as_str(), rows)?;
         let wgsl = std::iter::once(rows_declaration)
             .chain(accessors.iter().map(|(_, wgsl)| wgsl.as_str()))
             .collect::<Vec<_>>()
             .join("\n");
-        let part = composer.add_part(&wgsl, &bound, &CodeEnvironment::none())?;
+        let part = composer.add_part(&wgsl, &[], &CodeEnvironment::none())?;
         (accessors.into_iter())
             .map(|(name, _)| {
                 let item = part.bindable_item(&name)?;
@@ -285,7 +276,7 @@ pub struct ValueFunctionType {
 
 impl ValueFunctionType {
     pub fn leaf_type(&self) -> LeafType {
-        LeafType::holding(&self.encoding.in_transit(), self.form.clone())
+        self.encoding.leaf_type(self.form.clone())
     }
 
     pub fn pin_type(&self) -> PinType {
@@ -838,8 +829,6 @@ impl HirValueFunction {
                 &mut composer,
                 "stub_rows",
                 "var<private> stub_rows: array<u32, 1>;",
-                // Converted into the first space: any would do to verify it.
-                table.space.as_ref().map(|_| "0"),
             )?);
         }
         stubs.extend(self.add_option_constants(&mut composer)?);

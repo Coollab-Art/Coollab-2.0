@@ -6,7 +6,10 @@ use crate::pin::*;
 use crate::uniform_field::wgsl_type_of;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyRegion2D, Outside};
 use slots::prelude::IntegerValue;
-use slots::{Form, GridShape, InheritedRole, LeafType, SlotType, StorageFormats, Stored};
+use slots::{
+    CodeEncoding, Encoding, Form, GridShape, InheritedRole, LeafType, SlotType, StorageFormats,
+    Stored,
+};
 use utils::{Result, internal_error};
 
 /// A ValueFunction made data: evaluated at the centre of each texel of a grid, in the encoding
@@ -55,12 +58,18 @@ impl HirBake {
         };
         let grid = GridShape::of_function(&function_type.form)?;
         let pin_type = function_type.pin_type();
-        // A colour in a space known only at runtime is baked converted out of it.
+        let encoding = match function_type.encoding {
+            CodeEncoding::Fixed(encoding) => encoding,
+            // TODO(Color) keep the space: stored in F16 as every colour bake, its `Stored` built
+            // at runtime from the value of the input naming the space, so readers in that space
+            // convert nothing. Converted into linear sRGB here, an encoding the compiler picks.
+            CodeEncoding::ColorSpaceAtRuntime { alpha } => Encoding::linear_color(alpha),
+        };
         let function_type = ValueFunctionType {
-            encoding: function_type.encoding.in_transit().into(),
+            encoding: encoding.into(),
             ..function_type
         };
-        let stored = Stored::baked(function_type.encoding.in_transit(), formats)?;
+        let stored = Stored::baked(encoding, formats)?;
         Ok(hir_bake_with_pins!({
             label: None,
             function: InputPin::new_typed("function", pin_type),
@@ -101,7 +110,7 @@ impl DataOutputNode for HirBake {
     /// Its image: of its encoding, whatever its grid.
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
-            &self.function_type.encoding.in_transit(),
+            &self.stored.encoding(),
             Form::IMAGE,
         )))
     }
@@ -110,7 +119,7 @@ impl DataOutputNode for HirBake {
 impl TypedHirNode for HirBake {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let encoding = self.function_type.encoding.in_transit();
+        let encoding = self.stored.encoding();
         let grid = self.grid;
         let size = match grid {
             GridShape::Texture2D => self.resolution.require_producer()?,
@@ -430,8 +439,8 @@ mod tests {
     #[test]
     fn an_opacity_read_as_a_colour_is_white_at_its_alpha() {
         assert_eq!(
-            encoding_read_as(&Encoding::Opacity, ValueType::Color).unwrap(),
-            COLOR,
+            encoding_read_as(&Encoding::Opacity.into(), ValueType::Color).unwrap(),
+            slots::CodeEncoding::Fixed(COLOR),
             "`vec4f(alpha)`, not an opaque grey"
         );
         for alpha in [AlphaEncoding::Premultiplied, AlphaEncoding::Straight] {

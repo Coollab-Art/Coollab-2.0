@@ -506,7 +506,7 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
         InputSlotContract::new(
             SlotId::new(id).unwrap(),
             reads.leaf_type(),
-            AcceptedEncodings::only(reads.encoding.in_transit()),
+            AcceptedEncodings::only(reads.encoding.fixed().unwrap()),
         )
         .carried_as_code()
         .unwrap()

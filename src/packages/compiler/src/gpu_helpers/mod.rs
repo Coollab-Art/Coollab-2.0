@@ -31,7 +31,7 @@ pub(crate) use function_shader::{
     FunctionCode, FunctionLeaf, FunctionShader, HEIGHT_FIELD, ImageSpanNames, LeafBinding,
     LeafBindingKind, LeafKind, LeafName, LeafNames, REFERENCE_FRAME_HEIGHT_IN_PIXELS,
     UNIFORM_STRUCT, UNIFORM_VARIABLE, WHITE_AT_ALPHA_ENCODING, WIDTH_FIELD, bind_image_span,
-    code_encoding_read_as, conversions_wgsl, encoding_read_as, flags_table_wgsl, footprint_wgsl,
+    encoding_read_as, conversions_wgsl, footprint_wgsl,
     needs_the_fragment_stage_error, reads_images_of, reference_footprint, set_footprint_wgsl,
     white_at_alpha_wgsl,
 };

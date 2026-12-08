@@ -15,7 +15,7 @@ pub(crate) use sample::reads_images_of;
 use sample::{premultiplied, sample_body_wgsl};
 use value_read::{RuntimeSpaces, converted, read_as};
 pub(crate) use value_read::{
-    WHITE_AT_ALPHA_ENCODING, code_encoding_read_as, encoding_read_as, flags_table_wgsl,
+    WHITE_AT_ALPHA_ENCODING, encoding_read_as,
     white_at_alpha_wgsl,
 };
 
@@ -30,6 +30,7 @@ use crate::ir::{
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
+use crate::encodings::{ProducedEncodings, produced_encoding};
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
@@ -41,7 +42,10 @@ use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_
 use runtime::operations::prelude::{DataType, Outside};
 
 use slots::pixels_per_scene_unit;
-use slots::{AcceptedEncodings, Application, CodeEncoding, Encoding, GridShape, SlotId, ValueType};
+use slots::{
+    AcceptedEncodings, AlphaEncoding, Application, CodeEncoding, Encoding, GridShape, SlotId,
+    ValueType,
+};
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -189,7 +193,7 @@ impl FunctionCode {
         (self.capture_kinds.iter())
             .map(|kind| match kind {
                 LeafKind::Image(accepts) => accepts.clone(),
-                LeafKind::Value { .. } | LeafKind::Rows(_) => AcceptedEncodings::Any,
+                LeafKind::Value { .. } | LeafKind::Rows { .. } => AcceptedEncodings::Any,
             })
             .collect()
     }
@@ -236,7 +240,12 @@ pub(crate) enum LeafKind {
     /// A Table's rows packed into one buffer of 32-bit words as this lays them out (`HirPackTable`),
     /// read through accessors: a read-only storage `array<u32>`. Its producer is the Table, packed
     /// by the pass binding it, so only a Table ever crosses a call.
-    Rows(RowLayout),
+    Rows {
+        layout: RowLayout,
+        /// The leaf holding the `ColorSpace` option its colour members read in a space known
+        /// only at runtime are packed in.
+        space: Option<usize>,
+    },
 }
 
 /// One binding a shader composing a [`FunctionShader`] declares for its leaves, under its
@@ -262,7 +271,11 @@ pub(crate) enum LeafBindingKind<'a> {
     },
     /// A read-only storage `array<u32>` of a Table's rows packed as this lays them out, fed by the
     /// leaf's producer, a Table, packed (`HirPackTable`).
-    Rows(&'a RowLayout),
+    Rows {
+        layout: &'a RowLayout,
+        /// What holds the space its colour members are packed in, where known only at runtime.
+        space: Option<&'a FunctionLeaf>,
+    },
 }
 
 /// The names a shader reading an image as a function gives what it reads of how the image spans
@@ -378,10 +391,8 @@ enum Called {
         /// The type its caller reads it as, which differs from what it computes only when a
         /// single value is called as a function, whose arguments it then ignores.
         read: ValueFunctionType,
-        /// Each Table input, and the index of the leaf of its rows.
-        /// Each Table it reads, the leaf of its rows, and the leaf of the space it reads a colour
-        /// member in where known only at runtime.
-        tables: Vec<(ValueFunctionTable, usize, Option<usize>)>,
+        /// Each Table it reads, and the leaf of its rows.
+        tables: Vec<(ValueFunctionTable, usize)>,
         spaces: SpaceLeaves,
     },
     /// The single value of the leaf at this index, called as a constant function of what its
@@ -397,6 +408,8 @@ enum Called {
         leaf: usize,
         read: ValueFunctionType,
         reading: ImageReading,
+        /// What its texels are sampled in, then converted into what `read` reads.
+        sampled: Encoding,
         spaces: SpaceLeaves,
     },
 }
@@ -426,8 +439,8 @@ impl Called {
                 0_u8.hash(hasher);
                 function.hash_code(hasher)?;
                 (bound_functions, read, spaces).hash(hasher);
-                for (table, leaf, space) in tables {
-                    (&table.id, &table.layout, leaf, space).hash(hasher);
+                for (table, leaf) in tables {
+                    (&table.id, &table.layout, leaf).hash(hasher);
                 }
             }
             Called::Constant { leaf, read, spaces } => (1_u8, leaf, read, spaces).hash(hasher),
@@ -435,8 +448,9 @@ impl Called {
                 leaf,
                 read,
                 reading,
+                sampled,
                 spaces,
-            } => (2_u8, leaf, read, reading, spaces).hash(hasher),
+            } => (2_u8, leaf, read, reading, sampled, spaces).hash(hasher),
         }
         Ok(())
     }
@@ -492,11 +506,8 @@ impl Called {
                 for (_, index) in bound_functions {
                     *index += calls_offset;
                 }
-                for (_, leaf, space) in tables {
+                for (_, leaf) in tables {
                     moved_leaf(leaf)?;
-                    if let Some(space) = space {
-                        moved_leaf(space)?;
-                    }
                 }
             }
             Called::Constant { leaf, .. } | Called::Sample { leaf, .. } => moved_leaf(leaf)?,
@@ -674,10 +685,13 @@ impl FunctionShader {
                         encoding,
                     },
                 }),
-                LeafKind::Rows(layout) => bindings.push(LeafBinding {
+                LeafKind::Rows { layout, space } => bindings.push(LeafBinding {
                     name,
                     leaf,
-                    kind: LeafBindingKind::Rows(layout),
+                    kind: LeafBindingKind::Rows {
+                        layout,
+                        space: space.and_then(|space| self.leaves.get(space)),
+                    },
                 }),
                 LeafKind::Image(accepts) => bindings.push(LeafBinding {
                     kind: LeafBindingKind::Image {
@@ -708,7 +722,7 @@ impl FunctionShader {
                         reads.push((texture.to_owned(), accepts.clone()));
                     }
                 }
-                LeafBindingKind::Field { .. } | LeafBindingKind::Rows(_) => {}
+                LeafBindingKind::Field { .. } | LeafBindingKind::Rows { .. } => {}
             }
         }
         Ok(TextureReads::ByName(reads))
@@ -750,7 +764,7 @@ impl FunctionShader {
                     )?;
                     bind_image_span(graph, pass, leaf.producer.clone(), &span)?;
                 }
-                LeafBindingKind::Rows(layout) => {
+                LeafBindingKind::Rows { layout, space } => {
                     // Compacted away where no accessor of it is called.
                     let Some(binding) = binding_names.binding_if_kept(&name) else {
                         continue;
@@ -759,6 +773,9 @@ impl FunctionShader {
                     let packed = {
                         let mut rows = HirPackTable::new(layout.clone());
                         rows.table.connect(leaf.producer.clone())?;
+                        if let Some(space) = space {
+                            rows.pack_in_space_of(space.producer.clone())?;
+                        }
                         graph.add_node(rows)?
                     };
                     pass.input_pin(binding)?.connect(packed)?;
@@ -852,7 +869,7 @@ pub(crate) fn prelude_wgsl_of(
                     members
                         .extend((span.fields().iter()).map(|(field, ty)| format!("{field}: {ty}")));
                 }
-                LeafBindingKind::Rows(_) => {
+                LeafBindingKind::Rows { .. } => {
                     bindings.push(format!("var<storage, read> {name}: array<u32>;"));
                 }
             }
@@ -1057,12 +1074,11 @@ impl Calls<'_> {
                 let tables = (function.tables.iter())
                     .map(|table| {
                         let producer = table.pin.require_producer()?;
-                        let rows = LeafKind::Rows(table.layout.clone());
-                        Ok((
-                            table.clone(),
-                            self.leaf(producer, rows, "rows"),
-                            space_leaf(table.space.as_ref())?,
-                        ))
+                        let rows = LeafKind::Rows {
+                            layout: table.layout.clone(),
+                            space: space_leaf(table.space.as_ref())?,
+                        };
+                        Ok((table.clone(), self.leaf(producer, rows, "rows")))
                     })
                     .collect::<Result<_>>()?;
                 Called::Code {
@@ -1082,9 +1098,17 @@ impl Calls<'_> {
                     .with_internal_context(|| {
                         format!("the value wired into `{}` is of no ValueType", pin.name)
                     })?;
-                // A colour read in a space known only at runtime is written in transit, then
-                // converted into it.
-                let encoding = read.encoding.in_transit();
+                // A colour read in a space known only at runtime is written as a CPU value holds
+                // it, then converted into that space.
+                let encoding = match read.encoding {
+                    CodeEncoding::Fixed(encoding) => encoding,
+                    CodeEncoding::ColorSpaceAtRuntime { .. } => {
+                        Encoding::of_cpu_value(read.encoding.value_type())
+                            .with_internal_context(|| {
+                                format!("a {} has no CPU encoding", read.encoding.value_type().label())
+                            })?
+                    }
+                };
                 Called::Constant {
                     leaf: self.leaf(producer, LeafKind::Value { takes, encoding }, "value"),
                     read: read.clone(),
@@ -1102,13 +1126,18 @@ impl Calls<'_> {
                         PinType::ValueFunction(read.clone())
                     ));
                 }
-                // A colour read in a space known only at runtime is sampled in transit, then
-                // converted into it.
-                let accepts = sampled_accepts(self.filter, read.encoding.in_transit(), reading);
+                let sampled = match read.encoding {
+                    CodeEncoding::Fixed(encoding) => encoding,
+                    CodeEncoding::ColorSpaceAtRuntime { alpha } => {
+                        self.arriving_image_encoding(&image, alpha)?
+                    }
+                };
+                let accepts = sampled_accepts(self.filter, sampled, reading);
                 Called::Sample {
                     leaf: self.leaf(image, LeafKind::Image(accepts), "image"),
                     read: read.clone(),
                     reading,
+                    sampled,
                     spaces: SpaceLeaves {
                         computed: None,
                         read: read_space,
@@ -1120,6 +1149,26 @@ impl Calls<'_> {
         let index = self.calls.len() - 1;
         self.resolved.insert(key, index);
         Ok(index)
+    }
+
+    /// What the colours of `image`, read in a space known only at runtime with `alpha`, are sampled
+    /// in, then converted by flags from into that space: the encoding its producer gives, as it
+    /// is, where known when compiling.
+    fn arriving_image_encoding(
+        &self,
+        image: &OutputPin<TypedAtConstruction>,
+        alpha: AlphaEncoding,
+    ) -> Result<Encoding> {
+        let produced = produced_encoding(self.graph, &mut ProducedEncodings::default(), image.address)?;
+        Ok(match produced {
+            Some(held) if held.encoding().value_type() == ValueType::Color => held.encoding(),
+            // TODO(Color) an image whose encoding is known only at runtime (a file loaded), or of
+            // another ValueType (a radiance, tonemapped on the way), is
+            // converted into linear sRGB, an encoding the compiler picks, where it should arrive
+            // as it is: its `Stored` known at runtime, the flags of its conversion into the space
+            // computed then and written into a uniform.
+            Some(_) | None => Encoding::linear_color(alpha),
+        })
     }
 
     /// The leaf holding each input of `function` naming the space a colour of it is in, known
@@ -1172,11 +1221,16 @@ impl Calls<'_> {
         // reader reads it.
         let root = match root.clone() {
             Called::Sample {
-                leaf, read, spaces, ..
+                leaf,
+                read,
+                sampled,
+                spaces,
+                ..
             } => Called::Sample {
                 leaf,
                 read,
                 reading,
+                sampled,
                 spaces,
             },
             called @ (Called::Code { .. } | Called::Constant { .. }) => called,
@@ -1185,10 +1239,10 @@ impl Calls<'_> {
             (before.iter().chain([&root])).find_map(|called| match called {
                 Called::Sample {
                     leaf: of,
-                    read,
                     reading,
+                    sampled,
                     ..
-                } if *of == leaf => Some((read.encoding.in_transit(), *reading)),
+                } if *of == leaf => Some((*sampled, *reading)),
                 _ => None,
             })
         };
@@ -1198,7 +1252,18 @@ impl Calls<'_> {
             let producer = pin.require_producer()?;
             let (kind, name_prefix) = match kind {
                 LeafKind::Value { .. } => (kind.clone(), "value"),
-                LeafKind::Rows(_) => (kind.clone(), "rows"),
+                LeafKind::Rows { layout, space } => {
+                    // Its space a capture before it, already moved.
+                    let space = space
+                        .map(|space| {
+                            leaves.get(space).copied().with_internal_context(|| {
+                                format!("the space of the rows {index} is no capture before them")
+                            })
+                        })
+                        .transpose()?;
+                    let layout = layout.clone();
+                    (LeafKind::Rows { layout, space }, "rows")
+                }
                 LeafKind::Image(_) => {
                     let (encoding, reading) = sampled_as(index)
                         .with_internal_context(|| format!("no call samples the image {index}"))?;
@@ -1269,17 +1334,6 @@ fn add_part(
         from: computed_space.as_deref(),
         to: read_space.as_deref(),
     };
-    // A leaf holds a colour read in a space known only at runtime in transit.
-    let leaf_read_in_transit =
-        |composer: &mut WgslComposer, part: PartFunction, read: &ValueFunctionType| {
-            converted(
-                composer,
-                part,
-                CodeEncoding::Fixed(read.encoding.in_transit()),
-                read,
-                runtime_spaces,
-            )
-        };
     match called {
         Called::Code {
             function,
@@ -1292,15 +1346,13 @@ fn add_part(
                 .map(|(id, index)| Ok((id.clone(), part_of(parts, *index)?)))
                 .collect::<Result<Vec<_>>>()?;
             let mut accessors = function.add_option_constants(composer)?;
-            for (table, leaf, space) in tables {
+            for (table, leaf) in tables {
                 let leaf = (shader.leaves.get(*leaf))
                     .with_internal_context(|| format!("no leaf {leaf}"))?;
-                let space = space_numbers(*space)?;
                 accessors.extend(table.add_accessors(
                     composer,
                     &names.binding(&leaf.name),
                     "",
-                    space.as_deref(),
                 )?);
             }
             if let Some(code) = function.texture_reading_code() {
@@ -1336,28 +1388,35 @@ fn add_part(
                 names.uniform_variable,
                 names.binding(&leaf.name)
             );
-            let part = add_leaf_function(composer, read, "constant", "", &body)?;
-            leaf_read_in_transit(composer, part, read)
+            let LeafKind::Value { encoding, .. } = leaf.kind else {
+                return Err(internal_error!("the constant `{}` is no value", leaf.name));
+            };
+            let held = ValueFunctionType {
+                encoding: encoding.into(),
+                form: read.form.clone(),
+            };
+            let part = add_leaf_function(composer, &held, "constant", "", &body)?;
+            converted(composer, part, held.encoding, read, runtime_spaces)
         }
         Called::Sample {
             leaf,
             read,
             reading,
+            sampled,
             ..
         } => {
             let leaf =
                 (shader.leaves.get(*leaf)).with_internal_context(|| format!("no leaf {leaf}"))?;
             let texture = names.binding(&leaf.name);
             let span = ImageSpanNames::of(&texture, shader.filter);
-            let (constants, body) = sample_body_wgsl(
-                &texture,
-                &span,
-                names.uniform_variable,
-                &read.encoding.in_transit(),
-                *reading,
-            )?;
-            let part = add_leaf_function(composer, read, "sample", &constants, &body)?;
-            leaf_read_in_transit(composer, part, read)
+            let (constants, body) =
+                sample_body_wgsl(&texture, &span, names.uniform_variable, sampled, *reading)?;
+            let held = ValueFunctionType {
+                encoding: (*sampled).into(),
+                form: read.form.clone(),
+            };
+            let part = add_leaf_function(composer, &held, "sample", &constants, &body)?;
+            converted(composer, part, held.encoding, read, runtime_spaces)
         }
     }
 }

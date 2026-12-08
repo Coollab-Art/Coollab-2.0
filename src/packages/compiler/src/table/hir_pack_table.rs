@@ -2,8 +2,7 @@ use super::{TABLE, member_of, rows_picked};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirConstant, HirPackRows, HirSortOrder, IrGraph, RowLayout};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::prelude::DataType;
-use slots::Stored;
+use runtime::operations::prelude::{DataType, DtyEnum};
 use slots::prelude::{BoolValue, TextValue};
 use utils::{OptionExt, Result};
 
@@ -11,12 +10,15 @@ use utils::{OptionExt, Result};
 /// ValueFunction reads a Table input through (`RowLayout`): built against `layout`'s Table, it
 /// sorts its rows by the member `layout` sorts them by, as `HirSortRows` does (`HirSortOrder`,
 /// then each column gathered in that order), and packs each of its columns (`HirPackRows`),
-/// recomputed only when one changes.
+/// recomputed only when one changes, or the space it packs a colour member in (`space`).
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirPackTable {
     pub label: Option<String>,
     pub table: InputPin<TypedAtConstruction>,
+    /// The `ColorSpace` option its members read in a space known only at runtime are packed in:
+    /// none when it has none.
+    pub space: Option<InputPin<DtyEnum>>,
     layout: RowLayout,
 }
 
@@ -27,8 +29,18 @@ impl HirPackTable {
             // Each column packed in the encoding its layout says, whatever it holds.
             table: InputPin::new_typed(TABLE, DataType::Slot(layout.table().slot_type()))
                 .with_part_accepts(slots::AcceptedEncodings::Any),
+            space: None,
             layout,
         }
+    }
+
+    /// Packs its colour members read in a space known only at runtime in the `ColorSpace` option
+    /// `space` gives.
+    pub(crate) fn pack_in_space_of(&mut self, space: OutputPin<TypedAtConstruction>) -> Result<()> {
+        let mut pin = InputPin::new("space");
+        pin.connect(space)?;
+        self.space = Some(pin);
+        Ok(())
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
@@ -78,8 +90,13 @@ impl TypedHirNode for HirPackTable {
             packed.add_column(
                 column,
                 DataType::Slot(member.slot_type.clone()),
-                Stored::of_shader_encoding(packed_member.encoding)?,
+                packed_member.encoding,
             )?;
+        }
+        if let Some(space) = &self.space {
+            let mut pin = InputPin::new("space");
+            pin.connect(space.require_producer()?);
+            packed.space = Some(pin);
         }
         Ok(graph.add_node(packed))
     }

@@ -1,7 +1,7 @@
 use crate::ir::{
     HirValueFunction, ValueFunctionInput, ValueFunctionType, argument_name, parameter_shader_type,
 };
-use crate::uniform_field::shader_type_of;
+use crate::uniform_field::shader_type_of_code;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, PartNames, WgslComposer};
 use slots::{Application, Form, ValueType};
 use std::collections::HashMap;
@@ -46,7 +46,7 @@ pub(super) fn add_placed_function(
         let value_type = *parameters
             .get(index)
             .with_internal_context(|| format!("no parameter for `{input}` to read"))?;
-        if shader_type_of(&read.encoding.in_transit())? != parameter_shader_type(value_type)? {
+        if shader_type_of_code(&read.encoding)? != parameter_shader_type(value_type)? {
             return Err(unsupported_error!(
                 "reading a parameter, a {}, as `{input}`, a {}",
                 value_type.label(),

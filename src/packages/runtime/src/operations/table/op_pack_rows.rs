@@ -1,6 +1,6 @@
 use crate::operations::gpu::{EncodedField, write_encoded_bytes};
 use crate::prelude::*;
-use slots::Narrowing;
+use slots::{CodeEncoding, Narrowing};
 
 /// The rows of a Table's columns packed into one buffer of 32-bit words, as a shader reads a Table
 /// through a single storage binding: the row count first, as a `u32`, then each row's members one
@@ -14,25 +14,45 @@ use slots::Narrowing;
 pub struct OpPackRows {
     #[input_pins]
     pub columns: Vec<PackedColumn>,
+    /// The `ColorSpace` option a column packed in a space known only at runtime is packed in:
+    /// packed again when it changes.
+    pub space: Option<InputPin<DtyEnum>>,
 }
 
-/// A column of a Table, and the encoding and format it is packed in.
+/// A column of a Table, and the encoding it is packed in, in the format a shader holds it in
+/// (`Stored::of_shader_encoding`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct PackedColumn {
     pub column: InputPin<DtyAnyBuffer>,
-    pub packed: EncodedField,
+    pub packed: CodeEncoding,
 }
 
 impl Execute for OpPackRows {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        let space = (self.space.as_ref())
+            .map(|space| ctx.resolve(space))
+            .transpose()?
+            .and_then(|space| space.as_int());
         let columns = (self.columns.iter())
-            .map(|packed| Ok((ctx.resolve(&packed.column)?, packed.packed.clone())))
+            .map(|packed| Ok((ctx.resolve(&packed.column)?, packed_in(&packed.packed, space)?)))
             .collect::<Result<Vec<_>>>()?;
         let packed = pack_rows(&columns)?;
         Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
             BufferData::from_cpu(ctx.output_key(0), packed),
         )]))
     }
+}
+
+/// The field a column packed in `packed` is written as, a colour in a space known only at runtime
+/// in the one of the `ColorSpace` option numbered `space`.
+fn packed_in(packed: &CodeEncoding, space: Option<i64>) -> Result<EncodedField> {
+    let encoding = match packed {
+        CodeEncoding::Fixed(encoding) => *encoding,
+        CodeEncoding::ColorSpaceAtRuntime { .. } => space
+            .and_then(|space| packed.in_option(space))
+            .with_internal_context(|| format!("a column packed in the space of option {space:?}"))?,
+    };
+    EncodedField::new(Stored::of_shader_encoding(encoding)?)
 }
 
 /// [`OpPackRows`]'s words: the row count, then each row. An internal error on columns of different
@@ -101,7 +121,7 @@ mod tests {
 
     /// The packed words of one colour key, its cell sRGB, straight, in [0, 1]
     /// (`LeafType::column_storage`), packed as its reader declares it reads it, `read_as`.
-    fn packed_colour_key(cell: [f64; 4], read_as: slots::Encoding) -> Vec<f32> {
+    fn packed_colour_key(cell: [f64; 4], read_as: CodeEncoding, space: Option<i64>) -> Vec<f32> {
         let leaf = slots::LeafType::single(slots::ValueType::Color).with_alpha_if(true);
         assert_eq!(
             leaf.column_storage().unwrap(),
@@ -111,7 +131,7 @@ mod tests {
             BufferData::from_cpu(Key::of(&0), vec![crate::buffer_data::StraightSrgbF64(cell)]);
         let packed = pack_rows(&[(
             colours,
-            EncodedField::new(Stored::of_shader_encoding(read_as).unwrap()).unwrap(),
+            packed_in(&read_as, space).unwrap(),
         )])
         .unwrap();
         assert_eq!(packed[0], 1);
@@ -135,7 +155,7 @@ mod tests {
             },
             slots::AlphaEncoding::Premultiplied,
         );
-        let packed = packed_colour_key([0.5, 1.0, 0.0, 0.5], linear);
+        let packed = packed_colour_key([0.5, 1.0, 0.0, 0.5], linear.into(), None);
         assert_near(&packed, [srgb_channel_to_linear(0.5) * 0.5, 0.5, 0.0, 0.5]);
     }
 
@@ -147,7 +167,24 @@ mod tests {
             slots::ColorSpace::Oklab,
             slots::AlphaEncoding::Premultiplied,
         );
-        let packed = packed_colour_key([1.0, 1.0, 1.0, 0.5], oklab);
+        let packed = packed_colour_key([1.0, 1.0, 1.0, 0.5], oklab.into(), None);
         assert_near(&packed, [0.5, 0.0, 0.0, 0.5]);
+    }
+
+    /// A key read in a space chosen at runtime is packed in the space of the option chosen, the
+    /// options numbered as the `ColorSpace` Enum orders them.
+    #[test]
+    fn a_colour_key_packs_into_the_space_chosen_at_runtime() {
+        use strum::IntoEnumIterator;
+        let oklab = slots::ColorSpaceId::iter()
+            .position(|space| space == slots::ColorSpaceId::Oklab)
+            .unwrap();
+        let runtime = CodeEncoding::ColorSpaceAtRuntime {
+            alpha: slots::AlphaEncoding::Premultiplied,
+        };
+        let packed =
+            packed_colour_key([1.0, 1.0, 1.0, 0.5], runtime, Some(i64::try_from(oklab).unwrap()));
+        assert_near(&packed, [0.5, 0.0, 0.0, 0.5]);
+        assert!(packed_in(&runtime, None).is_err());
     }
 }

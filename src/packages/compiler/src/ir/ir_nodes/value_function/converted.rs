@@ -6,7 +6,7 @@
 
 use super::{HirValueFunction, ValueFunctionType, parameter_wgsl_type};
 use crate::gpu_helpers::{WHITE_AT_ALPHA_ENCODING, white_at_alpha_wgsl};
-use crate::uniform_field::shader_type_of;
+use crate::uniform_field::{shader_type_of, shader_type_of_code};
 use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::gpu::texel_conversion::{TexelConversion, affine_wgsl, fit_wgsl, wgsl_float_literal};
@@ -42,7 +42,7 @@ impl HirValueFunction {
                 "removing the alpha of what a function computes on its wire"
             ));
         }
-        let to_type = shader_type_of(&to.encoding.in_transit())?;
+        let to_type = shader_type_of_code(&to.encoding)?;
         let parameters = to.parameters();
         let arguments = (parameters.iter())
             .map(|(id, value_type)| Ok(format!("{id}: {}", parameter_wgsl_type(*value_type)?)))

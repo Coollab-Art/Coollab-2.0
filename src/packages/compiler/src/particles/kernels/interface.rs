@@ -17,7 +17,7 @@ use crate::particles::{
 use crate::uniform_field::wgsl_type_of;
 use slots::{ElementRole, Encoding};
 use std::collections::HashSet;
-use utils::{OptionExt, Result, internal_error};
+use utils::{OptionExt, Result, internal_error, unsupported_error};
 
 /// The prelude, declaring every binding of the kernel, and what each stands for.
 pub(super) fn kernel_interface(
@@ -93,7 +93,13 @@ pub(super) fn kernel_interface(
                                     span,
                                 }
                             }
-                            LeafBindingKind::Rows(layout) => {
+                            LeafBindingKind::Rows { layout, space } => {
+                                // TODO(Color) bind the space to the pack, as `FunctionShader::plug_bindings` does.
+                                if space.is_some() {
+                                    return Err(unsupported_error!(
+                                        "a particle rule reading a Table's colour in a space chosen at runtime"
+                                    ));
+                                }
                                 rows.push(name.clone());
                                 InputBinding::Rows(layout.clone())
                             }
