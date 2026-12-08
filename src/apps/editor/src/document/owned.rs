@@ -16,7 +16,7 @@ use coollab_scenes::SceneLibrary;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::SceneId;
-use slots::{BoundTypes, FunctionSignature, InputSlot, Interface, SlotId, SlotPath};
+use slots::{BoundTypes, Dimension, FunctionSignature, InputSlot, Interface, SlotId, SlotPath};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, internal_error};
@@ -36,8 +36,12 @@ pub enum TakesAFunction<'a> {
         signature: &'a FunctionSignature,
         bound: &'a BoundTypes,
     },
-    /// Places a scene in place of its default, as an input of `holder`, its UiNode's entry.
-    InPlaceOfDefault { holder: &'a Interface },
+    /// Places a scene in place of its default, as an input of `holder`, its UiNode's entry, placed
+    /// in `dimension`.
+    InPlaceOfDefault {
+        holder: &'a Interface,
+        dimension: Dimension,
+    },
 }
 
 impl FunctionInput<'_> {
@@ -93,7 +97,10 @@ impl Document {
                 .map(|slot| FunctionInput {
                     node,
                     slot,
-                    takes: TakesAFunction::InPlaceOfDefault { holder },
+                    takes: TakesAFunction::InPlaceOfDefault {
+                        holder,
+                        dimension: placed.bound_types().dimension(),
+                    },
                 })
                 .collect();
             inputs.extend(placing);

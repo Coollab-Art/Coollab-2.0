@@ -4,7 +4,7 @@ use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, FunctionInput, NodeId, TakesAFunction};
 use coollab_formats::{DefaultFunctions, fits_in_place_of_default};
 use coollab_scenes::SceneLibrary;
-use slots::{InputSlot, Interface, LibraryEntryId};
+use slots::{Dimension, InputSlot, Interface, LibraryEntryId};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 /// A scene a pick may take: its name, the scene, and why placing it there is refused, if it is
@@ -40,8 +40,8 @@ impl FunctionInput<'_> {
             TakesAFunction::Called { signature, bound } => {
                 signature.fit(interface, bound).map(|_| ())
             }
-            TakesAFunction::InPlaceOfDefault { holder } => {
-                if fits_in_place_of(document, library, scene, holder, self.slot) {
+            TakesAFunction::InPlaceOfDefault { holder, dimension } => {
+                if fits_in_place_of(document, library, scene, holder, *dimension, self.slot) {
                     Ok(())
                 } else {
                     Err(user_error!("it does not fit in place of its default"))
@@ -52,23 +52,24 @@ impl FunctionInput<'_> {
     }
 }
 
-/// Whether `scene` fits the input `input` of a scene of `holder` in place of its default
-/// ([`fits_in_place_of_default`]), its own role inputs placing their defaults as the compile
-/// places them: the project's copies for a scene of the project, the library's entries for an
-/// entry it holds no copy of yet.
+/// Whether `scene` fits the input `input` of a scene of `holder`, placed in `dimension`, in place
+/// of its default ([`fits_in_place_of_default`]), its own role inputs placing their defaults as
+/// the compile places them: the project's copies for a scene of the project, the library's
+/// entries for an entry it holds no copy of yet.
 fn fits_in_place_of(
     document: &Document,
     library: &SceneLibrary,
     scene: &SceneToRun,
     holder: &Interface,
+    dimension: Dimension,
     input: &InputSlot,
 ) -> bool {
     match scene {
         SceneToRun::Scene(scene) => {
-            fits_in_place_of_default(&document.entries().scenes, scene, holder, input)
+            fits_in_place_of_default(&document.entries().scenes, scene, holder, input, dimension)
         }
         SceneToRun::Library(entry) => {
-            fits_in_place_of_default(&LibraryDefaults(library), entry, holder, input)
+            fits_in_place_of_default(&LibraryDefaults(library), entry, holder, input, dimension)
         }
     }
 }

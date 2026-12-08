@@ -167,9 +167,9 @@ pub fn placed_output<D: DefaultFunctions>(
     }))
 }
 
-/// Whether the function `candidate` may be placed into the input `input` of a scene of `holder`
-/// while nothing is wired into it ([`places_a_function`]): its one output, computed by code -
-/// passed as a function of its inputs where `input` reads it so
+/// Whether the function `candidate` may be placed into the input `input` of a scene of `holder`,
+/// placed in `dimension`, while nothing is wired into it ([`places_a_function`]): its one output,
+/// computed by code - passed as a function of its inputs where `input` reads it so
 /// (`slots::Interface::read_as_function_by`), else placed with its own defaults
 /// ([`placed_output`]: an Outline outlining a Disk is a shape) - plugs into it as it is, lifted
 /// or by the domain rule, converting nothing: what an input places is wired straight in.
@@ -178,6 +178,7 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
     candidate: &D::Id,
     holder: &Interface,
     input: &InputSlot,
+    dimension: Dimension,
 ) -> bool {
     let Ok(interface) = defaults.interface_of(candidate) else {
         return false;
@@ -189,27 +190,33 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
         return false;
     }
     // Nothing wired into it yet: no wire of the user's blocks passing it.
-    let read =
-        interface.read_as_function_by(&input.contract, Dimension::Two, &UsersWires::default());
+    let read = interface.read_as_function_by(&input.contract, dimension, &UsersWires::default());
     let Ok(read) = read else {
         return false;
     };
-    let placed;
-    let from = match &read {
-        ReadAs::Function(function) => function.plug_end(),
-        ReadAs::Blocked(_) => return false,
-        ReadAs::Value => {
-            let Ok(Some(output_type)) = placed_output(defaults, candidate, &mut Vec::new()) else {
-                return false;
-            };
-            placed = output_type;
-            PlugEnd::of_output(&placed.slot_type, Some(&output.contract))
-        }
-    };
     let path = SlotPath::of_slot(input.contract.id.clone());
-    match holder.plug_into(&path, &input.label(Dimension::Two), from, None, |_| None) {
+    let plugs_as_it_is = |from: PlugEnd| match holder.plug_into(
+        &path,
+        &input.label(dimension),
+        from,
+        None,
+        |_| None,
+    ) {
         PlugInto::Allowed(offer) => offer.converts_nothing(),
         PlugInto::RowsRead | PlugInto::Refused { .. } => false,
+    };
+    match read {
+        ReadAs::Function(function) => plugs_as_it_is(function.plug_end()),
+        ReadAs::Blocked(_) => false,
+        ReadAs::Value => {
+            let Ok(Some(placed)) = placed_output(defaults, candidate, &mut Vec::new()) else {
+                return false;
+            };
+            plugs_as_it_is(PlugEnd::of_output(
+                &placed.slot_type,
+                Some(&output.contract),
+            ))
+        }
     }
 }
 
@@ -378,7 +385,13 @@ mod tests {
     }
 
     fn fits(entries: &Entries, candidate: &str, holder: &Interface, input: &InputSlot) -> bool {
-        fits_in_place_of_default(entries, &candidate.to_owned(), holder, input)
+        fits_in_place_of_default(
+            entries,
+            &candidate.to_owned(),
+            holder,
+            input,
+            Dimension::Two,
+        )
     }
 
     /// A shape fits a shape's place lifted, an image a point's by the domain rule; a number does

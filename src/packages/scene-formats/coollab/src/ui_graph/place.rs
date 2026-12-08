@@ -58,9 +58,9 @@ pub(super) struct SceneLowering<'a> {
     /// The render size times the scene's resolution scale, where that is not 1, made by the
     /// first [`Self::lower`]: what its image Outputs, and what the preview shows, are stored at.
     pub(super) scene_render_size: Option<OutputPin<DtyImageSize>>,
-    /// The parameters its graph is passed as a function of (`compiler::OutputsAs::FunctionOf`),
-    /// which its Output returns a function of; `None` for a graph computing its outputs.
-    pub(super) passed_as_function_of: Option<Parameters>,
+    /// The parameters of the function its Output returns, its graph passed as a function of some
+    /// of its inputs (`compiler::OutputsAs::FunctionOf`); `None` for a graph computing its outputs.
+    returned_function_parameters: Option<Parameters>,
 }
 
 /// The wires of a scene's UiNodes, and what each UiNode owns, indexed once per lowering: placing
@@ -99,11 +99,11 @@ pub(super) struct Placed {
     /// What each wire out of it whole into a reader of a function reads in place of its value, by
     /// the UiNode and the input it goes into: the function of the inputs taking the reader's
     /// parameters (`slots::Interface::read_as_function_by`), or why it cannot be passed as one.
-    pub(super) read_as_function: FunctionsRead,
+    pub(super) read_as_function: FunctionsByWire,
 }
 
 /// [`Placed::read_as_function`].
-pub(super) type FunctionsRead =
+pub(super) type FunctionsByWire =
     HashMap<(UiNodeIndex, SlotPath), std::result::Result<OutputPin<TypedAtConstruction>, Refusal>>;
 
 impl Placed {
@@ -125,13 +125,15 @@ pub(super) struct ImplicitInput<'a> {
 impl<'a> SceneLowering<'a> {
     /// `ui_graph`, a scene of `kind` inlined by the pack UiNodes `enclosing` (none for the scene
     /// compiled), its UiNodes placing the scenes of `scenes` and its Input UiNodes giving what
-    /// `inputs` says, none of them placed yet.
+    /// `inputs` says, its Output returning a function of `returned_function_parameters` if any,
+    /// none of them placed yet.
     pub(super) fn new(
         ui_graph: &'a UiGraph,
         scenes: &'a Scenes,
         kind: AuthoredSceneKind,
         enclosing: Vec<NodeId>,
         inputs: InputsFrom,
+        returned_function_parameters: Option<Parameters>,
     ) -> Self {
         Self {
             ui_graph,
@@ -145,7 +147,7 @@ impl<'a> SceneLowering<'a> {
             placing_owned_of: Vec::new(),
             index: GraphIndex::of(ui_graph),
             scene_render_size: None,
-            passed_as_function_of: None,
+            returned_function_parameters,
         }
     }
 
@@ -364,7 +366,7 @@ impl<'a> SceneLowering<'a> {
         };
         let Some(interface) = interface else {
             let mut returned = returned.internal_context("no function returned")?;
-            if let Some(parameters) = &self.passed_as_function_of {
+            if let Some(parameters) = &self.returned_function_parameters {
                 returned.form = Form::Function {
                     parameters: parameters.clone(),
                 };
@@ -526,7 +528,7 @@ impl<'a> SceneLowering<'a> {
             Some(size) if !scale.is_one() => outputs_stored_at(graph, &outputs, size)?,
             Some(_) | None => outputs,
         };
-        let as_function = AsFunction {
+        let passable = PassableScene {
             ui_node,
             scene,
             dimension,
@@ -534,9 +536,9 @@ impl<'a> SceneLowering<'a> {
             wired: &wired,
             bound: &bound,
         };
-        let read_as_function = self.functions_read(graph, index, &as_function)?;
+        let read_as_function = self.functions_by_wire(graph, index, &passable)?;
         if self.previewed == Some((index, PreviewedAs::FunctionOfANumber)) {
-            let function = self.function_of_a_number(graph, &as_function)?;
+            let function = self.function_of_a_number(graph, &passable)?;
             self.previewed_function = Some(function);
         }
         let placed = Placed {
@@ -546,16 +548,16 @@ impl<'a> SceneLowering<'a> {
         Ok((placed, warnings))
     }
 
-    /// What each wire out of the UiNode at `index`, placing a scene `as_function` describes, whole
+    /// What each wire out of the UiNode at `index`, placing a scene `passable` describes, whole
     /// into an input reads in place of its value ([`Placed::read_as_function`]): each function
     /// built once, however many wires read it.
-    fn functions_read(
+    fn functions_by_wire(
         &self,
         graph: &mut HirGraph,
         index: UiNodeIndex,
-        as_function: &AsFunction,
-    ) -> Result<FunctionsRead> {
-        let interface = as_function.scene.interface().ready_or_error()?;
+        passable: &PassableScene,
+    ) -> Result<FunctionsByWire> {
+        let interface = passable.scene.interface().ready_or_error()?;
         let mut built: BTreeMap<Vec<SlotId>, OutputPin<TypedAtConstruction>> = BTreeMap::new();
         let mut read = HashMap::new();
         let wires_out = self.connections_out_of(index).iter();
@@ -566,24 +568,21 @@ impl<'a> SceneLowering<'a> {
             else {
                 continue;
             };
-            let decided = interface.read_as_function_by(
-                reads,
-                as_function.dimension,
-                &as_function.users_wires,
-            )?;
+            let decided =
+                interface.read_as_function_by(reads, passable.dimension, &passable.users_wires)?;
             let function = match decided {
                 ReadAs::Value => continue,
                 ReadAs::Function(function) => match built.get(&function.arguments) {
                     Some(built) => Ok(built.clone()),
                     None => {
                         let placed =
-                            self.place_as_function(graph, as_function, &function.arguments)?;
+                            self.place_as_function(graph, passable, &function.arguments)?;
                         built.insert(function.arguments, placed.clone());
                         Ok(placed)
                     }
                 },
                 ReadAs::Blocked(blocked) => Err(Refusal::NotPassedAs {
-                    scene_label: as_function.ui_node.instance_label.clone(),
+                    scene_label: passable.ui_node.instance_label.clone(),
                     blocked,
                 }),
             };
@@ -592,45 +591,49 @@ impl<'a> SceneLowering<'a> {
         Ok(read)
     }
 
-    /// The scene `as_function` describes as the function of a number a reader of one passes it as.
+    /// The scene `passable` describes as the function of a number a reader of one passes it as.
     fn function_of_a_number(
         &self,
         graph: &mut HirGraph,
-        as_function: &AsFunction,
+        passable: &PassableScene,
     ) -> Result<OutputPin<TypedAtConstruction>> {
-        let label = &as_function.ui_node.instance_label;
-        let interface = as_function.scene.interface().ready_or_error()?;
+        let label = &passable.ui_node.instance_label;
+        let interface = passable.scene.interface().ready_or_error()?;
         let read = interface.read_as_first_function_of(
             [&Form::FUNCTION_OF_A_NUMBER],
-            as_function.dimension,
-            &as_function.users_wires,
+            passable.dimension,
+            &passable.users_wires,
         )?;
         let function = match read {
             ReadAs::Function(function) => function,
-            ReadAs::Value => return Err(user_error!("'{label}' is no function of a number")),
+            ReadAs::Value => {
+                return Err(internal_error!(
+                    "'{label}', previewed as a function of a number, is none"
+                ));
+            }
             ReadAs::Blocked(blocked) => {
                 return Err((blocked.error())
                     .context(format!("showing '{label}' as a function of a number")));
             }
         };
-        self.place_as_function(graph, as_function, &function.arguments)
+        self.place_as_function(graph, passable, &function.arguments)
     }
 
-    /// The scene `as_function` describes as the function of its inputs `arguments`: its other
-    /// inputs wired as it wires them. Its warnings are its value's.
+    /// The scene `passable` describes as the function of its inputs `arguments`: its other
+    /// inputs wired as it wires them.
     fn place_as_function(
         &self,
         graph: &mut HirGraph,
-        as_function: &AsFunction,
+        passable: &PassableScene,
         arguments: &[SlotId],
     ) -> Result<OutputPin<TypedAtConstruction>> {
-        let AsFunction {
+        let PassableScene {
             ui_node,
             scene,
             wired,
             bound,
             ..
-        } = as_function;
+        } = passable;
         let interface = scene.interface().ready_or_error()?;
         let mut function = scene.place_as_function_of(&ui_node.instance_label, bound, arguments)?;
         // What is wired into its arguments is their default, never read: a reader passes them.
@@ -678,8 +681,8 @@ impl<'a> SceneLowering<'a> {
 }
 
 /// A scene UiNode being placed, as what a wire out of it may read it as: a function of some of
-/// its inputs ([`SceneLowering::functions_read`]).
-struct AsFunction<'a> {
+/// its inputs ([`SceneLowering::functions_by_wire`]).
+struct PassableScene<'a> {
     ui_node: &'a UiNode,
     scene: &'a Scene,
     /// The dimension its placement binds.

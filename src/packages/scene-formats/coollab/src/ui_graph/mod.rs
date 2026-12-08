@@ -400,11 +400,11 @@ pub fn build_scene_graph(
         .cloned()
         .collect();
     let (parameters, _) = graph.declare_parameters(&declared, &bound.types)?;
-    let ids = (interface.positional_inputs())
+    let parameter_ids = (interface.positional_inputs())
         .map(|input| input.contract.id.clone())
         .filter(|id| !bound.outputs.is_argument(id));
     let mut parameters: BTreeMap<SlotId, OutputPin<TypedAtConstruction>> =
-        ids.zip(parameters).collect();
+        parameter_ids.zip(parameters).collect();
     // Its Input UiNode gives an argument as the identity of it, which the UiNodes reading it lift,
     // making what they compute a function of it, up to the Output returning it.
     for argument in arguments {
@@ -414,7 +414,7 @@ pub fn build_scene_graph(
         let identity = HirValueFunction::identity(argument.clone(), value_encoding(&leaf)?.into())?;
         parameters.insert(argument.clone(), graph.add_node(identity).into_output_pin());
     }
-    let passed_as_function_of = match arguments {
+    let returned_function_parameters = match arguments {
         [] => None,
         arguments => Some(interface.parameters_of(arguments, bound.types.dimension())?),
     };
@@ -433,8 +433,8 @@ pub fn build_scene_graph(
         AuthoredSceneKind::Graph,
         Vec::new(),
         InputsFrom::Parameters(parameters),
+        returned_function_parameters,
     );
-    lowering.passed_as_function_of = passed_as_function_of;
     let warnings = lowering.lower(&mut graph, &wanted)?;
     for output in &interface.outputs {
         let (index, declaration) =
@@ -512,8 +512,8 @@ pub enum PreviewedAs {
 /// The `HirGraph` showing what the UiNode `previewed` of `ui_graph` gives,
 /// its Input UiNodes at their defaults: the graph shown on its own. Only
 /// what `previewed` depends on is built: its first image output is what the
-/// graph outputs, or its first output when it has no image - or, `as_function`,
-/// the function of a number it is passed as. As [`build_scene_graph`] otherwise.
+/// graph outputs, or its first output when it has no image - or, previewed as
+/// [`PreviewedAs::FunctionOfANumber`], the function of a number it is passed as. As [`build_scene_graph`] otherwise.
 pub fn build_preview_graph(
     ui_graph: &UiGraph,
     previewed: UiNodeIndex,
@@ -527,6 +527,7 @@ pub fn build_preview_graph(
         AuthoredSceneKind::Graph,
         Vec::new(),
         InputsFrom::Defaults,
+        None,
     );
     lowering.previewed = Some((previewed, previewed_as));
     let warnings = lowering.lower(&mut graph, &[previewed])?;
