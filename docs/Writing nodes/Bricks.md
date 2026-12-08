@@ -297,7 +297,7 @@ Where the Brick is placed, every slot of `T` holds one type, in one encoding: th
 import coollab::mix::mix_values;
 ```
 
-`mix_values(a, b, t)` mixes two values of what the Brick's output computes, a fraction `t` of the way from `a` to `b`, each the way it mixes: a number or a position along a straight line, an angle or a hue the short way round, a direction or a rotation along its arc, a colour premultiplied, so that it keeps its colour fading toward transparent. Mix, Mix Colors and Color Gradient all mix with it.
+`mix_values(a, b, t)` mixes two values of what the Brick's output computes, a fraction `t` of the way from `a` to `b`, each the way it mixes: a number or a position along a straight line, an angle or a hue the short way round, a direction or a rotation along its arc, a colour premultiplied, so that it keeps its colour fading toward transparent. Mix, Mix Colors and Color Gradient all mix with it. A particle rule imports it when its outputs write one encoding (Init Color Between Two mixes its colours so), the one it mixes in.
 
 ## Importing modules
 
