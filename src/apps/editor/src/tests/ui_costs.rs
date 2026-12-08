@@ -3,6 +3,7 @@
 //! shows a change (`guidelines/profiling.md`).
 
 use super::particles::{SPRAY, add_particle_scene, place_spray};
+use super::preview::export;
 use super::reload_rule_file;
 use super::rule_reflection::reflection_of;
 use super::tables::keys_of;
@@ -18,7 +19,7 @@ use egui::{Modifiers, PointerButton, Pos2, Vec2};
 use egui_noodle::testing;
 use runtime::{Counter, CounterSnapshot, OperationKind};
 use slots::SlotId;
-use slots::prelude::{LengthValue, NumberValue, Value};
+use slots::prelude::{EnumOption, EnumValue, LengthValue, NumberValue, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -379,4 +380,48 @@ fn idle_frames_log_nothing() {
     }
     let log = editor.log();
     assert_eq!(&log[logged_before..], "");
+}
+
+/// A colour space picked by an input is read by the shader at runtime: switching Mix Colors' or
+/// Color Gradient's space recolours the preview, and recompiles nothing.
+#[test]
+fn switching_a_colour_space_recompiles_nothing() {
+    for brick in [
+        "Bricks/Mix Colors.clbbrick",
+        "Bricks/Color Gradient.clbbrick",
+    ] {
+        let mut editor = TestEditor::new();
+        let node = place(&mut editor, brick, Pos2::ZERO);
+        preview(&mut editor, node);
+        editor.settle();
+        if brick.contains("Gradient") {
+            // Halfway along the default black-to-white keys.
+            editor
+                .run_command(graph::SetPinValue {
+                    node,
+                    pin: SlotId::new("t").unwrap(),
+                    value: Some(Value::Number(NumberValue(0.5))),
+                })
+                .unwrap();
+            editor.settle();
+        }
+        let in_oklab = export(&mut editor, 4, 4);
+        let compiles = editor.compiles_ended();
+        let linear = EnumValue::from_option(&EnumOption {
+            as_int: 0,
+            as_string: "linear_srgb".to_owned(),
+        });
+        editor
+            .run_command(graph::SetPinValue {
+                node,
+                pin: SlotId::new("space").unwrap(),
+                value: Some(Value::Enum(linear)),
+            })
+            .unwrap();
+        editor.settle();
+        assert_eq!(editor.compiles_ended(), compiles, "{brick}");
+        let in_linear = export(&mut editor, 4, 4);
+        assert_ne!(in_oklab[(2, 2)], in_linear[(2, 2)], "{brick}");
+        assert!(editor.take_error().is_none(), "{brick}");
+    }
 }

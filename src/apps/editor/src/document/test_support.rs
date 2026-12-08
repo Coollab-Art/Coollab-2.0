@@ -371,6 +371,8 @@ pub const KEYED_BRICK: &str = r#"
         {
             id: "keys",
             type: "KeyframeTable<Color>",
+            space: "LinearSrgb",
+            alpha: "Premultiplied",
             default: [
                 {position: 0, value: {r: 0, g: 0, b: 0, a: 1}, interpolation: "Linear"},
                 {position: 1, value: {r: 1, g: 1, b: 1, a: 1}, interpolation: "Linear"},
@@ -570,14 +572,31 @@ pub fn library() -> SceneLibrary {
             "Particles/Particle Shape.clbbrick",
             include_str!("../../res/Library/Particles/Particle Shape.clbbrick"),
         ),
+        // Their space picked by an input (`tests::ui_costs`).
+        (
+            "Bricks/Mix Colors.clbbrick",
+            include_str!("../../res/Library/Bricks/Mix Colors.clbbrick"),
+        ),
+        (
+            "Bricks/Color Gradient.clbbrick",
+            include_str!("../../res/Library/Bricks/Color Gradient.clbbrick"),
+        ),
     ] {
         let entry = LibraryEntry::of_brick(&location(path), text, &shipped_modules()).unwrap();
         library.add_or_replace_entry(entry.0);
     }
-    let particle_shape = include_str!("../../res/Library/Modules/particle_shape.wgsl");
-    library.add_or_replace_entry(
-        LibraryEntry::of_module(&location("Modules/particle_shape.wgsl"), particle_shape).unwrap(),
-    );
+    for (path, text) in [
+        (
+            "Modules/particle_shape.wgsl",
+            include_str!("../../res/Library/Modules/particle_shape.wgsl"),
+        ),
+        (
+            "Modules/keyframe_table.wgsl",
+            include_str!("../../res/Library/Modules/keyframe_table.wgsl"),
+        ),
+    ] {
+        library.add_or_replace_entry(LibraryEntry::of_module(&location(path), text).unwrap());
+    }
     library
 }
 
