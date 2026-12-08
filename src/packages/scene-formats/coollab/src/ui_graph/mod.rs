@@ -478,14 +478,26 @@ fn verify_reads_only_declared_roles(graph: &HirGraph, interface: &Interface) -> 
     Ok(())
 }
 
+/// What a preview shows of the UiNode it previews.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PreviewedAs {
+    /// What it gives.
+    Value,
+    /// The function of a number a reader of one passes it as
+    /// (`slots::Interface::read_as_function_of_one_of`): a Keyframes' curve, a Color Gradient's
+    /// ramp, which the Inspector draws its widget over.
+    FunctionOfANumber,
+}
+
 /// The `HirGraph` showing what the UiNode `previewed` of `ui_graph` gives,
 /// its Input UiNodes at their defaults: the graph shown on its own. Only
 /// what `previewed` depends on is built: its first image output is what the
-/// graph outputs, or its first output when it has no image. As
-/// [`build_scene_graph`] otherwise.
+/// graph outputs, or its first output when it has no image - or, `as_function`,
+/// the function of a number it is passed as. As [`build_scene_graph`] otherwise.
 pub fn build_preview_graph(
     ui_graph: &UiGraph,
     previewed: UiNodeIndex,
+    previewed_as: PreviewedAs,
     scenes: &Scenes,
 ) -> Result<(HirGraph, Vec<Error>)> {
     let mut graph = HirGraph::new();
@@ -496,12 +508,11 @@ pub fn build_preview_graph(
         Vec::new(),
         InputsFrom::Defaults,
     );
-    lowering.previewed = Some(previewed);
+    lowering.previewed = Some((previewed, previewed_as));
     let warnings = lowering.lower(&mut graph, &[previewed])?;
-    let shown_function = (lowering.placed(previewed))
-        .filter(|placed| placed.previewed_as_function)
-        .and_then(|placed| placed.function.clone());
-    if let Some(function) = shown_function {
+    if previewed_as == PreviewedAs::FunctionOfANumber {
+        let function = (lowering.previewed_function.take())
+            .internal_context("the previewed node was not passed as a function")?;
         graph.set_output(function);
         return Ok((graph, warnings));
     }

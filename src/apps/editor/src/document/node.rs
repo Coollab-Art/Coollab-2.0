@@ -20,9 +20,8 @@ use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
 use slots::{
-    Arriving, BoundTypes, CodeEncoding, Dimension, ElementRole, FunctionSignature, InputKind,
-    InputSlot, Interface, OutputSlot, PassedAsFunction, Placement, Role, Side, SlotId, SlotPath,
-    SlotType,
+    Arriving, BoundTypes, CodeEncoding, Dimension, ElementRole, FunctionSignature, InputSlot,
+    Interface, OutputSlot, Placement, Role, Side, SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -111,14 +110,10 @@ pub struct UiNode {
     /// ([`Self::is_implicit_input`]); `Ordinary` in a graph scene. Set with
     /// `interface`.
     pub(super) particle_role: ParticleRole,
-    /// The function of its role inputs its Brick may be passed as, from what is wired into it
-    /// (`slots::Interface::passed_as_function`): what a wire out of it into an input taking a
-    /// function reads. Derived by the projection, before what each wire takes.
-    pub(super) passed_as_function: Option<PassedAsFunction>,
-    /// Whether every wire out of it passes its Brick as the function of its role inputs, which
-    /// are then the function's arguments ([`Self::is_function_argument`]): one reading its value
-    /// reads them as they are. Derived by the projection, with what each wire takes.
-    pub(super) is_passed_as_function: bool,
+    /// Its inputs taking the arguments of the function every wire out of it reads it as
+    /// (`slots::Interface::read_as_function_by`): none where one reads its value, which reads
+    /// them as they are. Derived by the projection, with what each wire takes.
+    pub(super) function_arguments: BTreeSet<SlotId>,
 }
 
 /// Which pin of a UiNode: its side and its path. In `UiNode::split_pins`,
@@ -266,8 +261,7 @@ impl UiNode {
             role_defaults: BTreeMap::new(),
             instance_label: String::new(),
             particle_role: ParticleRole::Ordinary,
-            passed_as_function: None,
-            is_passed_as_function: false,
+            function_arguments: BTreeSet::new(),
         };
         node.refresh_from_entries(entries, id, placed_in);
         node
@@ -604,15 +598,14 @@ impl UiNode {
     }
 
     /// Whether its scene's input `slot` is an argument of the function every wire out of it
-    /// passes it as: one of its role inputs, which that function takes in place of its value or
-    /// default.
+    /// passes it as, which that function takes in place of its value or default.
     pub fn is_function_argument(&self, slot: &InputSlot) -> bool {
-        self.is_passed_as_function() && slot.contract.input_kind() == InputKind::Role
+        self.function_arguments.contains(&slot.contract.id)
     }
 
-    /// Whether every wire out of it passes its Brick as the function of its role inputs.
+    /// Whether every wire out of it passes it as a function of some of its inputs.
     pub fn is_passed_as_function(&self) -> bool {
-        self.is_passed_as_function
+        !self.function_arguments.is_empty()
     }
 
     /// Its scene's inputs taking a scene as a function, each with the signature it calls it

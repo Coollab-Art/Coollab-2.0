@@ -1,7 +1,7 @@
 //! What an entry fits when the nodes menu completes a wire: what plugs into
 //! its main pins (`placeable::fit`), and the pins a command then wires.
 
-use super::{connect, nodes, place, reload_library_file, wires};
+use super::{built_in, connect, nodes, place, reload_library_file, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{AddNode, MoveNodeIntoWire};
@@ -10,10 +10,9 @@ use crate::document::{NodeId, input_id, output_id};
 use crate::placeable::{self, Fits};
 use crate::placeable::{DanglingWire, PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
-use coollab_formats::{GRAPH_UI_NODE_PIN, built_in_scenes};
+use coollab_formats::GRAPH_UI_NODE_PIN;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
-use slots::LibraryEntryId;
 use slots::SlotId;
 use utils::Result;
 
@@ -38,13 +37,6 @@ fn fit_of(editor: &TestEditor, name: &str, wire: Option<WireToFit>) -> Result<Fi
         .find(|entry| entry.placing == placing)
         .unwrap();
     entry.fit(editor.document(), wire)
-}
-
-fn built_in(id: &str) -> LibraryEntryId {
-    let scene = (built_in_scenes().iter())
-        .find(|scene| scene.id == id)
-        .unwrap();
-    scene.entry_id().unwrap()
 }
 
 #[test]

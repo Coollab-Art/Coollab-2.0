@@ -589,6 +589,52 @@ fn a_brick_of_an_unwired_role_input_is_passed_as_its_function() {
     assert!(error.fixes().join(" ").contains("unplug `x`"), "{error:?}");
 }
 
+/// A Sine passed as the function of its `x` keeps what is wired into its other inputs: a number
+/// wired into its amplitude is captured with the function the plot reads.
+#[test]
+fn a_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
+    let passed = shown_last(
+        vec![
+            ui_node(HALF_ID, "half"),
+            ui_node(SINE_ID, "sine"),
+            ui_node(PLOT_ID, "plot"),
+        ],
+        vec![
+            connection(0, "main", 1, "amplitude"),
+            connection(1, "main", 2, "curve"),
+        ],
+    );
+    let executable = compile_against(&passed, &lifting_scenes()).unwrap();
+    let read: Vec<(NodeId, String)> = unwired_inputs_read(&executable);
+    assert!(
+        !read.iter().any(|(_, input)| input == "amplitude"),
+        "the wire into the amplitude is read, not its value: {read:?}"
+    );
+}
+
+/// A Sine wired into the built-in Plot is drawn as its curve, and into Color Ramp as the colours
+/// along it: each reads it as the function of its `x`.
+#[test]
+fn a_sine_wired_into_a_plot_or_a_color_ramp_compiles_as_its_curve() {
+    const DRAWING_ID: SceneId = SceneId::from_raw(43);
+    for built_in in ["view.plot", "view.color_ramp"] {
+        let mut scenes = lifting_scenes();
+        scenes.insert_keeping_compiles(Scene::from_source(
+            DRAWING_ID,
+            built_in,
+            SceneHashes::of_whole_source(0),
+            crate::BuiltInSource {
+                id: built_in.to_owned(),
+            },
+        ));
+        let drawn = shown_last(
+            vec![ui_node(SINE_ID, "sine"), ui_node(DRAWING_ID, "drawing")],
+            vec![connection(0, "main", 1, "function")],
+        );
+        compile_against(&drawn, &scenes).unwrap_or_else(|error| panic!("{built_in}: {error:?}"));
+    }
+}
+
 const BANDS_ID: SceneId = SceneId::from_raw(42);
 
 /// A disk whose distance is reshaped: reads a function of a distance.
@@ -675,18 +721,38 @@ fn a_brick_whose_role_input_is_filled_previewed_is_its_value() {
     compile_against(&previewed, &scenes).unwrap();
 }
 
-/// Previewed alone, a Brick whose role input is a number is shown as the function of it, which
-/// the root plots: a Sine shows its wave, not its value at its default.
+/// Previewed alone, a Brick shows its value, whatever a reader of a function could pass it as: a
+/// Sine shows its value at its `x`, a Plot showing its wave.
 #[test]
-fn a_brick_of_an_unwired_number_role_input_previewed_is_its_function() {
+fn a_brick_previewed_alone_shows_its_value() {
     let previewed = shown_last(vec![ui_node(SINE_ID, "sine")], vec![]);
     let scenes = lifting_scenes();
     let (graph, _) = build_preview(&previewed, &scenes).unwrap();
-    let PinType::ValueFunction(function) = &graph.output_pin_specs()[0].pin_type else {
-        panic!("the Sine previewed is shown as no function");
-    };
-    assert!(function.form.is_function_of(slots::ValueType::Number));
+    let shown = &graph.output_pin_specs()[0].pin_type;
+    let is_a_function =
+        matches!(shown, PinType::ValueFunction(function) if function.form != slots::Form::Value);
+    assert!(!is_a_function, "the Sine previewed is shown as {shown:?}");
     compile_against(&previewed, &scenes).unwrap();
+}
+
+/// A Sine previewed as a function of a number - the curve a widget draws over - is the function
+/// of its `x`, its amplitude still read, drawn as a plot.
+#[test]
+fn a_brick_previewed_as_a_function_of_a_number_is_its_curve() {
+    let previewed = shown_last(vec![ui_node(SINE_ID, "sine")], vec![]);
+    let scenes = lifting_scenes();
+    let (graph, warnings) =
+        build_preview_as(&previewed, PreviewedAs::FunctionOfANumber, &scenes).unwrap();
+    let shown = &graph.output_pin_specs()[0].pin_type;
+    let is_a_function =
+        matches!(shown, PinType::ValueFunction(function) if function.form != slots::Form::Value);
+    assert!(is_a_function, "the Sine previewed is shown as {shown:?}");
+    let (executable, _) = compile_graph(graph, warnings).unwrap();
+    let read = unwired_inputs_read(&executable);
+    assert!(
+        read.iter().any(|(_, input)| input == "amplitude"),
+        "{read:?}"
+    );
 }
 
 /// An unwired role input of a number keeps its value: read from the value store.

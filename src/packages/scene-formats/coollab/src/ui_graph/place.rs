@@ -1,10 +1,10 @@
 use super::wiring::{
-    NodeWires, Target, Wire, connect_and_plug, converted_producer, is_shown_by_the_root,
-    unwired_image, wired_encoding, wired_slot_type,
+    NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image, wired_encoding,
+    wired_slot_type,
 };
 use super::{
-    InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
-    renderer_table_input,
+    InputsFrom, Owner, PreviewedAs, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node,
+    interface_of, node_at, renderer_table_input,
 };
 use crate::default_function::places_a_function;
 use crate::graph_scene::returned_function_type;
@@ -26,9 +26,9 @@ use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    Arriving, BoundTypes, Dimension, Form, FunctionSignature, GridShape, InheritedRole, InputKind,
-    Interface, Passability, PassedAsFunction, Placement, ResolutionScale, Role, SlotId, SlotPath,
-    SlotType,
+    Arriving, BoundTypes, Dimension, Form, FunctionSignature, GridShape, InheritedRole, Interface,
+    LeafType, Parameter, Parameters, Placement, Refusal, ResolutionScale, Role, SlotId, SlotPath,
+    SlotType, ValueType, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -45,13 +45,12 @@ pub(super) struct SceneLowering<'a> {
     enclosing: Vec<NodeId>,
     inputs: InputsFrom,
     producers: HashMap<UiNodeIndex, Placed>,
-    /// The UiNode previewed, which the root shows as the function of its role inputs where
-    /// nothing fills them and that function is plotted or shown as a ramp
-    /// (`compiler::is_shown_as_a_plot_or_ramp`): a Sine previewed plots its wave.
-    // TODO(Functions) the preview root as a reader with an input contract - a function of one
-    // number, shown as a plot or a ramp - read through `function_read_by` like any other reader,
-    // instead of a field of its own; needs an `AcceptedEncodings` kind for it.
-    pub(super) previewed: Option<UiNodeIndex>,
+    /// The UiNode previewed, placed even where it feeds only inputs taking a scene as a function,
+    /// which compile it into their own; and what the preview shows of it.
+    pub(super) previewed: Option<(UiNodeIndex, PreviewedAs)>,
+    /// The function of a number the previewed UiNode is passed as, once placed, where it is
+    /// previewed as one.
+    pub(super) previewed_function: Option<OutputPin<TypedAtConstruction>>,
     /// The owners whose owned UiNodes are being placed, the outermost first: an owner owned,
     /// through its own, by an owned UiNode it is placing is refused.
     placing_owned_of: Vec<UiNodeIndex>,
@@ -94,23 +93,21 @@ impl<'a> GraphIndex<'a> {
 /// What a UiNode placed gives.
 pub(super) struct Placed {
     pub(super) outputs: OutputPins,
-    /// A Brick as the function of its role inputs, decided by what the user wired into it alone,
-    /// which a wire reads in place of its value where its reader takes that function.
-    pub(super) passed_as_function: Option<PassedAsFunction>,
-    /// That function, built only where a wire reads it, or the preview shows it.
-    pub(super) function: Option<OutputPin<TypedAtConstruction>>,
-    /// Whether the preview shows that function rather than its value: previewed, nothing fills
-    /// its role inputs, and the function is plotted or shown as a ramp.
-    pub(super) previewed_as_function: bool,
+    /// What each wire out of it whole into a reader of a function reads in place of its value, by
+    /// the UiNode and the input it goes into: the function of the inputs taking the reader's
+    /// parameters (`slots::Interface::read_as_function_by`), or why it cannot be passed as one.
+    pub(super) read_as_function: FunctionsRead,
 }
+
+/// [`Placed::read_as_function`].
+pub(super) type FunctionsRead =
+    HashMap<(UiNodeIndex, SlotPath), std::result::Result<OutputPin<TypedAtConstruction>, Refusal>>;
 
 impl Placed {
     fn outputs(outputs: OutputPins) -> Self {
         Self {
             outputs,
-            passed_as_function: None,
-            function: None,
-            previewed_as_function: false,
+            read_as_function: HashMap::new(),
         }
     }
 }
@@ -141,6 +138,7 @@ impl<'a> SceneLowering<'a> {
             inputs,
             producers: HashMap::new(),
             previewed: None,
+            previewed_function: None,
             placing_owned_of: Vec::new(),
             index: GraphIndex::of(ui_graph),
             scene_render_size: None,
@@ -214,7 +212,10 @@ impl<'a> SceneLowering<'a> {
         index: UiNodeIndex,
         inherited: Option<&Inherited>,
     ) -> Result<Vec<Error>> {
-        if self.previewed != Some(index) && self.feeds_only_function_inputs(index)? {
+        let is_previewed = self
+            .previewed
+            .is_some_and(|(previewed, _)| previewed == index);
+        if !is_previewed && self.feeds_only_function_inputs(index)? {
             return Ok(Vec::new());
         }
         let ui_node = self.ui_node(index)?;
@@ -442,24 +443,13 @@ impl<'a> SceneLowering<'a> {
         };
         let mut warnings = self.place_owned(graph, &owned, &inherited_by_owned)?;
         // The user's wires alone decide whether it can be passed as a function: what it owns - a
-        // default or a pick, alike - fills its role inputs only for what reads its value, while a
-        // wire reading it as a function takes them as arguments.
-        let wired_type = |input: &SlotId| wired_slot_type(&wired, input);
-        let dimension = (interface.bound_dimension(None, wired_type)?).unwrap_or_default();
-        let passed_as_function =
-            interface.passed_as_function(&ui_node.instance_label, dimension, wired_type);
+        // default or a pick, alike - fills an input only for what reads its value, while a wire
+        // reading it as a function takes it as an argument there.
+        let users_wired = wired.clone();
+        let dimension = (interface
+            .bound_dimension(None, |input| wired_slot_type(&wired, input))?)
+        .unwrap_or_default();
         wired.extend(self.wires_into_from(graph, index, Some(interface), is_owned)?);
-        // Previewed, it shows its function only while nothing fills its role inputs: a Sine plots
-        // its wave, an Outline outlines its Disk.
-        let fills_a_role_input = owned.iter().any(|(_, input)| {
-            (interface.input(input.as_str()))
-                .is_some_and(|input| input.contract.input_kind() == InputKind::Role)
-        });
-        let previewed_as_function = self.previewed == Some(index)
-            && !fills_a_role_input
-            && passed_as_function
-                .as_ref()
-                .is_some_and(is_shown_by_the_root);
         if let Some(particles) = &particles {
             let unset = |id: &SlotId| {
                 !ui_node.values_set_by_owner.contains_key(id)
@@ -527,52 +517,121 @@ impl<'a> SceneLowering<'a> {
             Some(size) if !scale.is_one() => outputs_stored_at(graph, &outputs, size)?,
             Some(_) | None => outputs,
         };
-        let function = match &passed_as_function {
-            Some(passed) if previewed_as_function || self.is_read_as_function(index, passed) => {
-                Some(self.place_as_function(graph, ui_node, scene, &wired, &bound, passed)?)
-            }
-            Some(_) | None => None,
+        let as_function = AsFunction {
+            ui_node,
+            scene,
+            dimension,
+            users_wired: &users_wired,
+            wired: &wired,
+            bound: &bound,
         };
+        let read_as_function = self.functions_read(graph, index, &as_function)?;
+        if self.previewed == Some((index, PreviewedAs::FunctionOfANumber)) {
+            let function = self.function_of_a_number(graph, &as_function)?;
+            self.previewed_function = Some(function);
+        }
         let placed = Placed {
             outputs,
-            passed_as_function,
-            function,
-            previewed_as_function,
+            read_as_function,
         };
         Ok((placed, warnings))
     }
 
-    /// The Brick `scene`, which `ui_node` places, as the function of its role inputs `passed`
-    /// says: its other inputs wired as `wired` wires them, bound to `bound`. Its warnings are its
-    /// value's.
+    /// What each wire out of the UiNode at `index`, placing a scene `as_function` describes, whole
+    /// into an input reads in place of its value ([`Placed::read_as_function`]): each function
+    /// built once, however many wires read it.
+    fn functions_read(
+        &self,
+        graph: &mut HirGraph,
+        index: UiNodeIndex,
+        as_function: &AsFunction,
+    ) -> Result<FunctionsRead> {
+        let interface = as_function.scene.interface().ready_or_error()?;
+        let mut built: BTreeMap<Vec<SlotId>, OutputPin<TypedAtConstruction>> = BTreeMap::new();
+        let mut read = HashMap::new();
+        let wires_out = self.connections_out_of(index).iter();
+        for connection in wires_out.filter(|wire| wire.from_output.member.is_root()) {
+            let reader = interface_of(&self.ui_node(connection.to)?.kind, self.scenes);
+            let Some(reads) = (reader.as_deref().ok())
+                .and_then(|reader| reader.input_contract_at(&connection.to_input))
+            else {
+                continue;
+            };
+            let decided = interface.read_as_function_by(
+                &as_function.ui_node.instance_label,
+                reads,
+                as_function.dimension,
+                |input| wired_slot_type(as_function.users_wired, input),
+            );
+            let function = match decided {
+                Ok(None) => continue,
+                Ok(Some(function)) => match built.get(&function.arguments) {
+                    Some(built) => Ok(built.clone()),
+                    None => {
+                        let placed =
+                            self.place_as_function(graph, as_function, &function.arguments)?;
+                        built.insert(function.arguments, placed.clone());
+                        Ok(placed)
+                    }
+                },
+                Err(refusal) => Err(refusal),
+            };
+            read.insert((connection.to, connection.to_input.clone()), function);
+        }
+        Ok(read)
+    }
+
+    /// The scene `as_function` describes as the function of a number a reader of one passes it as.
+    fn function_of_a_number(
+        &self,
+        graph: &mut HirGraph,
+        as_function: &AsFunction,
+    ) -> Result<OutputPin<TypedAtConstruction>> {
+        let label = &as_function.ui_node.instance_label;
+        let interface = as_function.scene.interface().ready_or_error()?;
+        let of_a_number = Form::Function {
+            parameters: Parameters::new(vec![Parameter {
+                id: "x".into(),
+                value_type: ValueType::Number,
+            }])?,
+        };
+        let read = interface.read_as_function_of_one_of(
+            label,
+            [&of_a_number],
+            as_function.dimension,
+            |input| wired_slot_type(as_function.users_wired, input),
+        );
+        let function = match read {
+            Ok(Some(function)) => function,
+            Ok(None) => return Err(user_error!("'{label}' is no function of a number")),
+            Err(refusal) => {
+                let read = SlotType::Leaf(LeafType::of(ValueType::Number, of_a_number));
+                return Err(refusal_error(&read, &read, "the function shown", &refusal));
+            }
+        };
+        self.place_as_function(graph, as_function, &function.arguments)
+    }
+
+    /// The scene `as_function` describes as the function of its inputs `arguments`: its other
+    /// inputs wired as it wires them. Its warnings are its value's.
     fn place_as_function(
         &self,
         graph: &mut HirGraph,
-        ui_node: &UiNode,
-        scene: &Scene,
-        wired: &BTreeMap<SlotPath, Wire>,
-        bound: &BoundSlots,
-        passed: &PassedAsFunction,
+        as_function: &AsFunction,
+        arguments: &[SlotId],
     ) -> Result<OutputPin<TypedAtConstruction>> {
+        let AsFunction {
+            ui_node,
+            scene,
+            wired,
+            bound,
+            ..
+        } = as_function;
         let interface = scene.interface().ready_or_error()?;
-        let Passability::Passable(_) = &passed.passability else {
-            return Err(internal_error!(
-                "'{}' is read as a function, which it cannot be passed as",
-                ui_node.instance_label
-            ));
-        };
-        let arguments: Vec<SlotId> = (interface.inputs.iter())
-            .filter(|input| input.contract.input_kind() == InputKind::Role)
-            .map(|input| input.contract.id.clone())
-            .collect();
-        let mut function =
-            scene.place_as_function_of(&ui_node.instance_label, bound, &arguments)?;
-        // Its role inputs are its arguments: what is wired into them is their default, never read.
+        let mut function = scene.place_as_function_of(&ui_node.instance_label, bound, arguments)?;
+        // What is wired into its arguments is their default, never read: a reader passes them.
         let parameters: BTreeMap<SlotPath, Wire> = (wired.iter())
-            .filter(|(path, _)| {
-                (interface.input(path.slot.as_str()))
-                    .is_none_or(|input| input.contract.input_kind() != InputKind::Role)
-            })
+            .filter(|(path, _)| !arguments.contains(&path.slot))
             .map(|(path, wire)| (path.clone(), wire.clone()))
             .collect();
         let wiring = NodeWires::new(self, ui_node, interface, &parameters);
@@ -612,6 +671,20 @@ impl<'a> SceneLowering<'a> {
         }
         Ok(warnings)
     }
+}
+
+/// A scene UiNode being placed, as what a wire out of it may read it as: a function of some of
+/// its inputs ([`SceneLowering::functions_read`]).
+struct AsFunction<'a> {
+    ui_node: &'a UiNode,
+    scene: &'a Scene,
+    /// The dimension its placement binds.
+    dimension: Dimension,
+    /// What the user wired into it, which alone blocks passing it.
+    users_wired: &'a BTreeMap<SlotPath, Wire>,
+    /// Every wire into it, what it owns included.
+    wired: &'a BTreeMap<SlotPath, Wire>,
+    bound: &'a BoundSlots,
 }
 
 /// What a UiNode's role inputs inherit from the UiNode owning it ([`UiNode::owner`]), as a

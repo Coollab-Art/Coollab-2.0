@@ -107,9 +107,14 @@ fn value_type_step_wgsl(
             let (from_value_type, to_value_type) =
                 (from_encoding.value_type(), to_encoding.value_type());
             return match from_value_type.subtype_reading(to_value_type) {
-                // TODO(Conversions) a level read as a grey, `vec4f(vec3f(level), 1.0)` converted
-                // from linear light: no wire asks for it yet.
-                Some(SubtypeReading::Kept | SubtypeReading::Grey) => the_same_number(),
+                Some(SubtypeReading::Kept) => the_same_number(),
+                // A level of linear light, opaque, in the colour encoding it is read in.
+                Some(SubtypeReading::Grey) => TexelConversion::between(
+                    &Encoding::linear_color(AlphaEncoding::Straight),
+                    to_encoding,
+                    ColorLosses::default(),
+                )?
+                .wgsl_applied_to(&format!("vec4f(vec3f(f32({value})), 1.0)")),
                 // In the colour encoding it is read in.
                 Some(SubtypeReading::WhiteAtAlpha) => TexelConversion::between(
                     &WHITE_AT_ALPHA_ENCODING,

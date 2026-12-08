@@ -252,48 +252,62 @@ fn lifted_parameters_of_different_value_types_are_refused() {
     );
 }
 
-fn passed(interface: &Interface, wired: &[&str]) -> Option<PassedAsFunction> {
-    interface.passed_as_function("Sine", Dimension::Two, |input| {
+/// What a wire from `interface`, Sine, into `reader` reads in place of its value, the user having
+/// wired a number into each of its inputs `wired`.
+fn read_by(
+    interface: &Interface,
+    reader: &InputSlot,
+    wired: &[&str],
+) -> std::result::Result<Option<ReadAsFunction>, Refusal> {
+    interface.read_as_function_by("Sine", &reader.contract, Dimension::Two, |input| {
         wired
             .contains(&input.as_str())
             .then(|| SlotType::single(ValueType::Number))
     })
 }
 
-/// What a wire from Sine reads in a reader of a `Number -> Number`, in place of its value.
-fn read_by_a_curve(passed: &PassedAsFunction) -> std::result::Result<Option<&SlotType>, Refusal> {
-    let reader = code_input(
+/// A reader of a `Number -> Number`.
+fn curve_reader() -> InputSlot {
+    code_input(
         "curve",
         function_of(&[ValueType::Number], ValueType::Number),
         None,
-    );
-    passed.function_read_by(&reader.contract)
+    )
 }
 
 #[test]
-fn a_brick_whose_role_inputs_are_unplugged_is_passed_as_a_function() {
-    let passed = passed(&sine(), &[]).unwrap();
-    let read = read_by_a_curve(&passed).unwrap();
+fn a_scene_is_passed_as_the_function_of_the_input_taking_the_parameter() {
+    let read = read_by(&sine(), &curve_reader(), &[]).unwrap().unwrap();
+    assert_eq!(read.arguments, vec![id("x")]);
     let curve = SlotType::Leaf(function_of(&[ValueType::Number], ValueType::Number));
-    assert!(
-        read.is_some_and(|read| read.connects_as_is(&curve)),
-        "{read:?}"
-    );
+    assert!(read.function_type.connects_as_is(&curve), "{read:?}");
 }
 
-/// A reader of a function it does not fit reads its value: an Outline outlining its default
-/// Disk into a reader of a shape.
+/// A reader of a function no input takes the parameter of reads the scene's value, a constant
+/// function of it: a Sine into a reader of a shape.
 #[test]
-fn a_reader_of_another_function_reads_the_value_of_a_brick() {
-    let passed = passed(&sine(), &[]).unwrap();
+fn a_reader_of_a_function_no_input_takes_reads_the_value() {
     let reader = code_input("shape", shape(), None);
-    assert_eq!(passed.function_read_by(&reader.contract), Ok(None));
+    assert_eq!(read_by(&sine(), &reader, &[]), Ok(None));
+}
+
+/// A function wired into an input taking one value makes what the scene computes a function
+/// already, which a wire reads as it is.
+#[test]
+fn a_scene_lifting_a_function_is_read_as_its_value() {
+    let lifted =
+        sine().read_as_function_by("Sine", &curve_reader().contract, Dimension::Two, |_| {
+            Some(SlotType::Leaf(function_of(
+                &[ValueType::Number],
+                ValueType::Number,
+            )))
+        });
+    assert_eq!(lifted, Ok(None));
 }
 
 #[test]
-fn a_value_wired_into_a_role_input_of_a_brick_passed_as_a_function_is_refused() {
-    let passed = passed(&sine(), &["x"]).unwrap();
-    let refusal = read_by_a_curve(&passed).unwrap_err();
+fn a_value_wired_into_the_input_taking_the_argument_is_refused() {
+    let refusal = read_by(&sine(), &curve_reader(), &["x"]).unwrap_err();
     let number = SlotType::single(ValueType::Number);
     let error = refusal_error(&number, &number, "curve", &refusal);
     let fixes = error.fixes().join(" ");
@@ -304,25 +318,17 @@ fn a_value_wired_into_a_role_input_of_a_brick_passed_as_a_function_is_refused() 
     assert_eq!(unplugged, Some("x"), "what an app offers to unplug");
 }
 
-/// Its function would take a function, which WGSL cannot pass.
+/// A wire into an input the reader's parameter does not go into is kept with the function.
 #[test]
-fn a_brick_with_a_function_role_input_is_refused_where_a_function_is_read() {
-    let sampled = brick(
-        vec![code_input(
-            "shape",
-            shape(),
-            Some(ArchetypePart::ModifierInput),
-        )],
-        LeafType::single(ValueType::SignedDistance),
-    );
-    let passed = passed(&sampled, &[]).unwrap();
-    assert!(matches!(
-        read_by_a_curve(&passed),
-        Err(Refusal::NotPassable {
-            reason: NotPassable::FunctionInput(_),
-            ..
-        })
+fn a_value_wired_into_another_input_keeps_the_scene_passable() {
+    let mut wave = sine();
+    wave.inputs.push(code_input(
+        "frequency",
+        LeafType::single(ValueType::Number),
+        None,
     ));
+    let read = read_by(&wave, &curve_reader(), &["frequency"]).unwrap();
+    assert_eq!(read.map(|read| read.arguments), Some(vec![id("x")]));
 }
 
 /// The editor's check and the compile agree: wiring a noise into a Disk's radius plugs, lifted.

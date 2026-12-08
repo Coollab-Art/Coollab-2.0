@@ -2,15 +2,15 @@
 //! lifted when what it computes fits the input (a noise into a Disk's radius, read at the Disk's
 //! point), or - into an input playing an archetype part - called at the value the input would
 //! hold when its parameter fits it (a Disk into a Rotate's point: the Disk read at the rotated
-//! point), lifting first when both fit. And a Brick passed as a function of its role inputs where
-//! a consumer reads a function of their types: a wire then reads that function in place of its
-//! value ([`PassedAsFunction::function_read_by`]). See `307-ValueFunctions in the Compiler.md` and
-//! `315-Lifting and the Domain Rule.md`.
+//! point), lifting first when both fit. And a scene computing a single value passed as a function
+//! of some of its inputs where a consumer reads a function: a wire then reads that function in
+//! place of its value ([`Interface::read_as_function_by`]). See
+//! `307-ValueFunctions in the Compiler.md` and `315-Lifting and the Domain Rule.md`.
 
 use crate::{
-    BoundTypes, Carrier, CodeEncoding, Dimension, Form, InputSlot, InputSlotContract, Interface,
-    LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters, Plug, PlugEnd, PlugTo,
-    Refusal, Role, Side, SlotId, SlotType, plug,
+    AcceptedEncodings, Blocked, BoundTypes, Carrier, CodeEncoding, Dimension, Form,
+    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters,
+    PassedAs, Plug, PlugEnd, PlugTo, Refusal, Role, Side, Signature, SlotId, SlotType, plug,
 };
 use utils::{OptionExt, Result, ResultExt, user_error};
 
@@ -30,8 +30,7 @@ pub enum Application {
 }
 
 /// Whether an input plays an archetype's input part - a role input, which the domain rule applies
-/// to and a Brick passed as a function takes as its arguments (an Outline's shape, a blend's over
-/// and under) - or none.
+/// to (an Outline's shape, a blend's over and under) - or none.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum InputKind {
     Role,
@@ -259,81 +258,13 @@ fn parameters_label(form: &Form) -> String {
     }
 }
 
-/// A Brick read as the function of its role inputs it computes ([`Interface::passed_as_function`]).
+/// A scene read as a function by a wire into a reader of one ([`Interface::read_as_function_by`]).
 #[derive(Clone, PartialEq, Debug)]
-pub struct PassedAsFunction {
-    /// What the user knows the scene as, for the errors.
-    pub scene_label: String,
-    pub passability: Passability,
-}
-
-/// Whether a Brick can be passed as the function of its role inputs, and as which.
-#[derive(Clone, PartialEq, Debug)]
-pub enum Passability {
-    /// As this function: its role inputs, in order, to its output.
-    Passable(SlotType),
-    Blocked(NotPassable),
-}
-
-/// Why a Brick cannot be passed as a function of its role inputs.
-#[derive(Clone, PartialEq, Debug)]
-pub enum NotPassable {
-    /// A single value is wired into its role input `input`, which `function_type`, the function
-    /// it would be passed as, would take as its argument.
-    ValueWired {
-        function_type: SlotType,
-        input: SlotId,
-    },
-    /// This role input is a function: the function passing the Brick would take one, which WGSL
-    /// cannot.
-    FunctionInput(SlotId),
-}
-
-impl PassedAsFunction {
-    /// The function a wire from the Brick into `reader` reads in place of its value: the function
-    /// of its role inputs, where `reader`'s code takes a function it fits - its role inputs then
-    /// the function's arguments, whatever they would place while unwired. `Ok(None)` where the
-    /// wire reads its value; a refusal where `reader` takes a function the Brick cannot be passed
-    /// as.
-    pub fn function_read_by(
-        &self,
-        reader: &InputSlotContract,
-    ) -> std::result::Result<Option<&SlotType>, Refusal> {
-        // A reader following the dimension takes the function of either dimension: the wire
-        // binds it to that of the function.
-        let reads: Vec<&LeafType> = reader
-            .leaves()
-            .filter(|leaf| leaf.carrier() == Carrier::Code)
-            .map(|leaf| &leaf.slot_type)
-            .filter(|reads| matches!(reads.form(), Form::Function { .. }))
-            .collect();
-        if reads.is_empty() {
-            return Ok(None);
-        }
-        let fits = |function_type: &SlotType| {
-            (function_type.as_leaf()).is_some_and(|function| {
-                (reads.iter()).any(|reads| function.form().fits_into(reads.form()))
-            })
-        };
-        let refused = |reason: &NotPassable| Refusal::NotPassable {
-            scene_label: self.scene_label.clone(),
-            reason: reason.clone(),
-        };
-        match &self.passability {
-            Passability::Passable(function_type) => {
-                Ok(fits(function_type).then_some(function_type))
-            }
-            Passability::Blocked(reason @ NotPassable::ValueWired { function_type, .. }) => {
-                if fits(function_type) {
-                    Err(refused(reason))
-                } else {
-                    Ok(None)
-                }
-            }
-            // A Brick whose role input is a function cannot be passed as any function.
-            Passability::Blocked(reason @ NotPassable::FunctionInput(_)) => Err(refused(reason)),
-        }
-    }
+pub struct ReadAsFunction {
+    /// Its inputs taking the reader's parameters, in the reader's order.
+    pub arguments: Vec<SlotId>,
+    /// The function its one output computes of them.
+    pub function_type: SlotType,
 }
 
 impl Interface {
@@ -368,9 +299,9 @@ impl Interface {
                 self.outputs.len()
             ));
         };
-        let Some(computed) = (output.contract.leaf_in(dimension))
-            .filter(|leaf| leaf.carrier() == Carrier::Code && *leaf.slot_type.form() == Form::Value)
-        else {
+        let Some(computed) = (output.contract.leaf_in(dimension)).filter(|leaf| {
+            leaf.carrier() == Carrier::Code && *leaf.slot_type.form() == Form::Value
+        }) else {
             return Err(utils::internal_error!(
                 "a scene passed as a function its code computes, but computing none"
             ));
@@ -382,7 +313,9 @@ impl Interface {
                     .and_then(|input| input.contract.leaf_in(dimension))
                     .filter(|leaf| *leaf.slot_type.form() == Form::Value)
                     .with_internal_context(|| {
-                        format!("a scene passed as a function of `{argument}`, no single value it takes")
+                        format!(
+                            "a scene passed as a function of `{argument}`, no single value it takes"
+                        )
                     })?;
                 Ok(Parameter {
                     id: argument.to_string().into(),
@@ -403,87 +336,105 @@ impl Interface {
             .collect()
     }
 
-    /// Its inputs playing an archetype's input part, in order.
-    pub fn role_inputs(&self) -> impl Iterator<Item = &InputSlot> {
-        (self.inputs.iter()).filter(|input| input.contract.input_kind() == InputKind::Role)
-    }
-
-    /// It, the scene `scene_label`, as a function of its role inputs - their types to its one
-    /// single value of code - where `wired` gives the type of what is wired into each of its
-    /// inputs and its placement binds `dimension` (`Self::bound_dimension`). `None` for one with
-    /// no role input, no such output, or a function wired into an input taking one value, which
-    /// makes its output a function already.
-    pub fn passed_as_function(
+    /// The function a wire from it, the scene `scene_label` placed in `dimension`, into `reader`
+    /// reads in place of its value: where its one output is a single value its code computes, and
+    /// `reader`'s code takes a function, the function of the inputs taking the function's
+    /// parameters, as its signature picks them ([`Interface::passed_as`]). `users_wire` gives the
+    /// type of what the user wired into each input - never a pick or a default, which an argument
+    /// replaces. `Ok(None)` where the wire reads its value: a constant function of it, where no
+    /// input takes a parameter, or a function already, where one is lifted into an input or called
+    /// by the domain rule. A refusal where an argument would go into an input that cannot take it.
+    pub fn read_as_function_by(
         &self,
         scene_label: &str,
+        reader: &InputSlotContract,
         dimension: Dimension,
-        wired: impl Fn(&SlotId) -> Option<SlotType>,
-    ) -> Option<PassedAsFunction> {
+        users_wire: impl Fn(&SlotId) -> Option<SlotType>,
+    ) -> std::result::Result<Option<ReadAsFunction>, Refusal> {
+        // A reader following the dimension takes the function of either dimension: the wire
+        // binds it to that of the function.
+        let reads = (reader.leaves())
+            .filter(|leaf| leaf.carrier() == Carrier::Code)
+            .map(|leaf| leaf.slot_type.form());
+        self.read_as_function_of_one_of(scene_label, reads, dimension, users_wire)
+    }
+
+    /// [`Self::read_as_function_by`] a reader whose code takes a function of one of `reads`, the
+    /// first it can be passed as: a widget drawing a function of a number reads a scene so.
+    pub fn read_as_function_of_one_of<'a>(
+        &self,
+        scene_label: &str,
+        reads: impl IntoIterator<Item = &'a Form>,
+        dimension: Dimension,
+        users_wire: impl Fn(&SlotId) -> Option<SlotType>,
+    ) -> std::result::Result<Option<ReadAsFunction>, Refusal> {
         let [output] = self.outputs.as_slice() else {
-            return None;
+            return Ok(None);
         };
-        let output = output.contract.leaf_in(dimension)?;
-        if output.carrier() != Carrier::Code || *output.slot_type.form() != Form::Value {
-            return None;
-        }
-        let mut function_input = None;
-        let mut value_wired = None;
-        let mut parameters = Vec::new();
-        for input in &self.inputs {
-            let id = &input.contract.id;
-            let plays_a_part = input.contract.input_kind() == InputKind::Role;
-            // An input of no value - a Table its code reads the rows of - is no argument of the
-            // function, nor anything a wire turns into one.
-            let Some(leaf) = input.contract.leaf_in(dimension) else {
-                if plays_a_part {
-                    return None;
-                }
-                continue;
-            };
-            let wired = wired(id);
-            let wires_a_function = (wired.as_ref().and_then(SlotType::as_leaf))
+        let computes_one_value = (output.contract.leaf_in(dimension)).is_some_and(|leaf| {
+            leaf.carrier() == Carrier::Code && *leaf.slot_type.form() == Form::Value
+        });
+        // A function wired into an input taking one value makes what it computes a function
+        // already.
+        let applies_a_function = (self.inputs.iter()).any(|input| {
+            let takes_one_value = (input.contract.leaf_in(dimension))
+                .is_some_and(|leaf| *leaf.slot_type.form() == Form::Value);
+            let wires_a_function = (users_wire(&input.contract.id).as_ref())
+                .and_then(SlotType::as_leaf)
                 .is_some_and(|wired| *wired.form() != Form::Value);
-            // A function wired into a role input, or lifted into an ordinary one: what the Brick
-            // computes is no function of its role inputs to pass.
-            if wires_a_function && (plays_a_part || *leaf.slot_type.form() == Form::Value) {
-                return None;
-            }
-            if !plays_a_part {
-                continue;
-            }
-            if wired.is_some() {
-                value_wired.get_or_insert_with(|| id.clone());
-            }
-            if *leaf.slot_type.form() != Form::Value {
-                function_input.get_or_insert_with(|| id.clone());
-                continue;
-            }
-            parameters.push(Parameter {
-                id: id.to_string().into(),
-                value_type: *leaf.slot_type.value_type(),
-            });
+            takes_one_value && wires_a_function
+        });
+        if !computes_one_value || applies_a_function {
+            return Ok(None);
         }
-        let passability = match function_input {
-            Some(input) => Passability::Blocked(NotPassable::FunctionInput(input)),
-            None if parameters.is_empty() => return None,
-            None => {
-                let parameters = Parameters::new(parameters).ok()?;
-                let function_type = SlotType::Leaf(
-                    (output.slot_type.clone()).in_form(Form::Function { parameters }),
-                );
-                match value_wired {
-                    Some(input) => Passability::Blocked(NotPassable::ValueWired {
-                        function_type,
-                        input,
-                    }),
-                    None => Passability::Passable(function_type),
+        let reads = (reads.into_iter()).filter_map(|form| Some((form, form.parameters()?)));
+        let mut blocked = None;
+        for (reads, parameters) in reads {
+            let signature = signature_of(parameters);
+            match self.passed_as(&signature, |input| users_wire(input).is_some()) {
+                PassedAs::Passable { arguments } => {
+                    let arguments: Vec<SlotId> = arguments.into_iter().map(|(id, _)| id).collect();
+                    let Ok((_, function, _)) = self.function_of(&arguments, dimension) else {
+                        continue;
+                    };
+                    if function.form().fits_into(reads) {
+                        return Ok(Some(ReadAsFunction {
+                            arguments,
+                            function_type: SlotType::Leaf(function),
+                        }));
+                    }
+                }
+                PassedAs::Blocked(Blocked::NoInputFor { .. }) => {}
+                PassedAs::Blocked(reason) => {
+                    blocked.get_or_insert(reason);
                 }
             }
-        };
-        Some(PassedAsFunction {
-            scene_label: scene_label.to_owned(),
-            passability,
+        }
+        match blocked {
+            Some(reason) => Err(Refusal::NotPassable {
+                scene_label: scene_label.to_owned(),
+                reason,
+            }),
+            None => Ok(None),
+        }
+    }
+}
+
+/// The signature a reader of a function of `parameters` calls it with: each an input of its id
+/// and type, playing no role.
+fn signature_of(parameters: &Parameters) -> Signature {
+    let inputs = (parameters.as_slice().iter())
+        .filter_map(|parameter| {
+            Some(InputSlotContract::new(
+                SlotId::new(parameter.id.as_ref()).ok()?,
+                LeafType::single(parameter.value_type),
+                AcceptedEncodings::Any,
+            ))
         })
+        .collect();
+    Signature {
+        inputs,
+        outputs: Vec::new(),
     }
 }
 

@@ -20,7 +20,7 @@ use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
     shows_only_with_its_particle_scene,
 };
-use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
+use coollab_formats::ui_graph::{PreviewedAs, UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
 use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
@@ -104,8 +104,8 @@ pub(super) enum CompiledFor {
 
 /// What of its graph a compile shows.
 pub(super) enum ShownPart {
-    /// A UiNode of it.
-    UiNode(UiNodeIndex),
+    /// A UiNode of it, shown as what it gives or as the function of a number it is passed as.
+    UiNode(UiNodeIndex, PreviewedAs),
     /// A particle scene, whole: its renderers' images, added.
     ParticleScene {
         settings: ParticleSceneSettings,
@@ -187,9 +187,12 @@ impl Task for GraphCompile {
                 tracing::info_span!("build_preview_graph", nodes = self.ui_graph.nodes.len())
                     .entered();
             match &self.shown {
-                ShownPart::UiNode(index) => {
-                    build_preview_graph(&self.ui_graph, *index, &self.compilable_scenes)?
-                }
+                ShownPart::UiNode(index, previewed_as) => build_preview_graph(
+                    &self.ui_graph,
+                    *index,
+                    *previewed_as,
+                    &self.compilable_scenes,
+                )?,
                 ShownPart::ParticleScene {
                     settings,
                     rules,
@@ -259,7 +262,7 @@ impl EditorState {
         let started = self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Preview,
             ui_graph,
-            shown: ShownPart::UiNode(UiNodeIndex(index)),
+            shown: ShownPart::UiNode(UiNodeIndex(index), PreviewedAs::Value),
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
             debug_options,

@@ -1,10 +1,10 @@
-//! The shipped Sine alone, nothing wired into its `x`: previewed, it is the function of its `x`,
-//! drawn as a plot - one period of a sine from 0 to 1, between -1 and 1.
+//! The shipped Sine wired into a Plot, nothing wired into its `x`: passed as the function of its
+//! `x`, drawn as a curve - one period of a sine from 0 to 1, between -1 and 1.
 
-use super::shipped_alone;
+use super::{DrawnBy, shipped_drawn};
 use crate::Result;
 use crate::coollab_tests::Project;
 
 pub fn test() -> Result<Project> {
-    shipped_alone("Sine", None, Vec::new())
+    shipped_drawn("Sine", DrawnBy::Plot, None, Vec::new())
 }

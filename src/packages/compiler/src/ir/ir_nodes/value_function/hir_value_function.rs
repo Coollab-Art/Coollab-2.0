@@ -832,10 +832,7 @@ impl HirValueFunction {
         ))?;
         let reads = (self.inputs.iter())
             .map(|input| (input.id.as_str(), &input.reads))
-            .chain(
-                (self.arguments.iter())
-                    .map(|argument| (argument.id.as_str(), &argument.reads)),
-            );
+            .chain((self.arguments.iter()).map(|argument| (argument.id.as_str(), &argument.reads)));
         let named_stubs = reads
             .map(|(id, reads)| {
                 let zero = format!("{}()", wgsl_type_of_code(&reads.encoding)?);

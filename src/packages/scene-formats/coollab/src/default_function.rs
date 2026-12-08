@@ -168,10 +168,11 @@ pub fn placed_output<D: DefaultFunctions>(
 }
 
 /// Whether the function `candidate` may be placed into the input `input` of a scene of `holder`
-/// while nothing is wired into it ([`places_a_function`]): its one output, computed by code and
-/// placed with its own defaults ([`placed_output`]: an Outline outlining a Disk is a shape),
-/// plugs into it as it is, lifted or by the domain rule, converting nothing - what an input
-/// places is wired straight in.
+/// while nothing is wired into it ([`places_a_function`]): its one output, computed by code -
+/// passed as a function of its inputs where `input` reads it so
+/// (`slots::Interface::read_as_function_by`), else placed with its own defaults
+/// ([`placed_output`]: an Outline outlining a Disk is a shape) - plugs into it as it is, lifted
+/// or by the domain rule, converting nothing: what an input places is wired straight in.
 pub fn fits_in_place_of_default<D: DefaultFunctions>(
     defaults: &D,
     candidate: &D::Id,
@@ -187,10 +188,25 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
     if output.contract.carrier() != Some(Carrier::Code) {
         return false;
     }
-    let Ok(Some(placed)) = placed_output(defaults, candidate, &mut Vec::new()) else {
+    // Nothing wired into it yet: no wire of the user's blocks passing it.
+    let read = interface.read_as_function_by("", &input.contract, Dimension::Two, |_| None);
+    let Ok(read) = read else {
         return false;
     };
-    let from = PlugEnd::of_output(&placed.slot_type, Some(&output.contract));
+    let placed;
+    let from = match &read {
+        Some(function) => PlugEnd {
+            carrier: Carrier::Code,
+            ..PlugEnd::new(&function.function_type)
+        },
+        None => {
+            let Ok(Some(output_type)) = placed_output(defaults, candidate, &mut Vec::new()) else {
+                return false;
+            };
+            placed = output_type;
+            PlugEnd::of_output(&placed.slot_type, Some(&output.contract))
+        }
+    };
     let path = SlotPath::of_slot(input.contract.id.clone());
     match holder.plug_into(&path, &input.label(Dimension::Two), from, None, |_| None) {
         PlugInto::Allowed(offer) => offer.converts_nothing(),

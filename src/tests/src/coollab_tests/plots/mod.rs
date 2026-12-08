@@ -1,18 +1,19 @@
-//! A function of one number previewed alone: a number's drawn as a plot, its curve white over grey
-//! axes, from the left edge to the right over the arguments its caller gives, bottom to top over
-//! the values (`HirPlot`); a colour's as a ramp, each column the colour of its argument
-//! (`HirColorRamp`). Most are the shipped Keyframes, its keys a table its UiNode holds: each segment's
+//! A function of one number wired into the built-in Plot, which draws a number's as a curve, white
+//! over grey axes, from the left edge to the right over the arguments its caller gives, bottom to
+//! top over the values (`HirPlot`), or into Color Ramp, which draws a colour's as a ramp, each
+//! column the colour of its argument (`HirColorRamp`): a Brick passed as the function of the input
+//! taking the number. Most are the shipped Keyframes, its keys a table its UiNode holds: each segment's
 //! interpolation, the degenerate Bezier curves its code solves apart, and each extrapolation past
 //! its keys, seen through a view wider than them.
 
 use crate::Result;
 use crate::coollab_tests;
-use crate::coollab_tests::{Project, shipped_brick};
+use crate::coollab_tests::{Project, shipped_brick, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{PlacedScene, UiNodeKind};
+use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
 use runtime::{AuthoredTables, NodeId, TableId, ValueKey};
-use scene_format::{SceneId, Scenes};
+use scene_format::{Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, Value};
 use slots::{NamedTable, SlotId, SlotPath, TableRows, ValueType};
 use table::AuthoredTable;
@@ -35,6 +36,14 @@ coollab_tests!(
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const SHOWN: SceneId = SceneId::from_raw(1);
+const DRAWING: SceneId = SceneId::from_raw(2);
+
+/// What draws a function of a number: the built-in scene of this id.
+#[derive(Clone, Copy)]
+enum DrawnBy {
+    Plot,
+    ColorRamp,
+}
 
 /// How the Keyframes extends its keys, by its option's position.
 #[derive(Clone, Copy)]
@@ -44,7 +53,7 @@ enum Extrapolation {
     PingPong,
 }
 
-/// The shipped Keyframes alone, previewed, its keys `rows` (a list of rows as a `KeyframeTable`
+/// The shipped Keyframes plotted, its keys `rows` (a list of rows as a `KeyframeTable`
 /// is written), extended past them as `extrapolation` says.
 fn keyframes(rows: serde_json::Value, extrapolation: Extrapolation) -> Result<Project> {
     let (as_int, as_string) = match extrapolation {
@@ -57,8 +66,9 @@ fn keyframes(rows: serde_json::Value, extrapolation: Extrapolation) -> Result<Pr
         as_string: as_string.to_owned(),
         shown_as: None,
     }));
-    shipped_alone(
+    shipped_drawn(
         "Keyframes",
+        DrawnBy::Plot,
         Some((NamedTable::KeyframeTable(ValueType::Number), rows)),
         vec![("extrapolation", extrapolation)],
     )
@@ -76,10 +86,11 @@ fn keyframes_past_their_keys(extrapolation: Extrapolation) -> Result<Project> {
     )
 }
 
-/// The shipped Brick `name` placed alone in the root and previewed, the table of its `keys` input
-/// written as `keys` says, its other unwired inputs `values`.
-fn shipped_alone(
+/// The shipped Brick `name` wired into what `drawn_by` names, which is previewed, the table of
+/// its `keys` input written as `keys` says, its other unwired inputs `values`.
+fn shipped_drawn(
     name: &str,
+    drawn_by: DrawnBy,
     keys: Option<(NamedTable, serde_json::Value)>,
     values: Vec<(&str, Value)>,
 ) -> Result<Project> {
@@ -107,11 +118,32 @@ fn shipped_alone(
             Ok((key, value))
         })
         .collect::<Result<_>>()?;
+    let drawing_id = match drawn_by {
+        DrawnBy::Plot => "view.plot",
+        DrawnBy::ColorRamp => "view.color_ramp",
+    };
+    let drawing = UiNode::new(
+        NodeId::new(0, utils::stable_hash(drawing_id)),
+        drawing_id,
+        UiNodeKind::Scene(PlacedScene::new(DRAWING)),
+    );
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(shipped_brick(SHOWN, name)?);
+    scenes.insert_keeping_compiles(Scene::from_source(
+        DRAWING,
+        drawing_id,
+        SceneHashes::of_whole_source(0),
+        BuiltInSource {
+            id: drawing_id.to_owned(),
+        },
+    ));
     Ok(Project {
-        graph: UiGraph::new(ROOT, vec![node], Vec::new()),
-        shown: UiNodeIndex(0),
+        graph: UiGraph::new(
+            ROOT,
+            vec![node, drawing],
+            vec![wire(0, "main", 1, "function")?],
+        ),
+        shown: UiNodeIndex(1),
         scenes,
         authored: Authored { values, tables },
     })

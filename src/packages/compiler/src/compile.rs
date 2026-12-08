@@ -5,10 +5,10 @@
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
-    HirColorRamp, HirPlot, encoding_read_as, is_a_plot, is_a_ramp, is_shown_as_a_plot,
-    is_shown_as_a_ramp,
+    HirColorRamp, HirPlot, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
+use crate::ir::ValueFunctionType;
 use crate::ir::{
     HirConvertImage, HirStored, IrGraph, codegen, verify_value_functions_stay_in_their_unit,
 };
@@ -16,15 +16,15 @@ use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
     baked_data_type,
 };
-use crate::{Callee, CompileDebugOptions, Compiled};
+use crate::{Callee, CompileDebugOptions, Compiled, convert_function_with};
 use runtime::NodeId;
 use runtime::operations::prelude::{
     DataType, DtyImageStorage, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, CodeEncoding,
-    ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, InheritedRole, LeafType, Part,
-    RadianceToColor, SlotType, ValueType,
+    ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, Encoding, Form, InheritedRole, LeafType,
+    Part, RadianceToColor, ResolvedConversion, SlotType, SubtypeReading, ValueType, ValueTypeStep,
 };
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -34,7 +34,8 @@ use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 /// outputs fitted, letterboxed, to the render size the driver gives and converted to the encoding
 /// it asks (`InheritedRole::OutputStorage`), in one op (`HirConvertImage::fitted`). A
 /// ValueFunction it outputs is drawn first, at the render size: a function of one number plotted
-/// (`HirPlot`), or shown as a ramp where it computes a colour (`HirColorRamp`), any other baked
+/// (`HirPlot`), or shown as a ramp where it computes a colour (`HirColorRamp`), a single value no
+/// image shows read as a colour input reads it (a number as a grey), any other baked
 /// (`HirStored::at_render_size`). Only the root is sized: a scene placed in it keeps its own
 /// size (`253-Root Fitted to the Render Size.md`). Errors on a Bundle output holding an image,
 /// which is not fitted yet, and on a ValueFunction output no image shows
@@ -296,7 +297,31 @@ impl Rendered {
                 let ramp = HirColorRamp::new(function_type.clone())?;
                 Ok(Rendered::Drawn(Drawing::of(ramp, |ramp| &mut ramp.function)))
             }
+            // A single value no image shows - a number - is shown as an image input reads it: a
+            // constant colour, a number as a grey, a level of linear light.
             // TODO(Editor) a value readout: the previews by type of the functions plan.
+            PinType::ValueFunction(function_type)
+                if function_type.form == Form::Value
+                    && !is_shown_as_an_image(&function_type.encoding)
+                    && let Some(step) = color_step_of(function_type) =>
+            {
+                let color = ValueFunctionType {
+                    encoding: Encoding::linear_color(AlphaEncoding::Straight).into(),
+                    form: Form::Value,
+                };
+                let image_type = baked_data_type(&color, &DataType::ANY_IMAGE)
+                    .with_context(|| format!("rendering the output `{name}`"))?;
+                Ok(Rendered::Drawn(Drawing {
+                    data_type: image_type.clone(),
+                    draw: Box::new(move |graph, value| {
+                        let conversion = ResolvedConversion::of_value_type_step(step);
+                        let color = convert_function_with(graph, value, color, &conversion)?;
+                        let mut baked = HirStored::at_render_size(image_type)?;
+                        baked.image.connect(color)?;
+                        Ok(graph.add_node(baked))
+                    }),
+                }))
+            }
             PinType::ValueFunction(function_type)
                 if !is_shown_as_an_image(&function_type.encoding) =>
             {
@@ -328,17 +353,22 @@ impl Rendered {
     }
 }
 
-/// Whether the root shows a ValueFunction computing values of `leaf` along the arguments its
-/// driver gives (`InheritedRole::ViewedArguments`): plotted, or as a ramp of colours. A UiNode
-/// passable as the function of its role inputs is previewed as that function where this holds.
-pub fn is_shown_as_a_plot_or_ramp(leaf: &LeafType) -> bool {
-    is_a_plot(leaf) || is_a_ramp(leaf)
+/// The step reading a single value of `function` as a colour, as a wire into a colour input reads
+/// it: a number as a grey. `None` where none does.
+fn color_step_of(function: &ValueFunctionType) -> Option<ValueTypeStep> {
+    ValueTypeStep::implicit_between(
+        &SlotType::single(function.encoding.value_type()),
+        &SlotType::single(ValueType::Color),
+    )
 }
 
-/// Whether a function computing `computed` reads as a colour: a colour, or a shape, drawn
-/// ([`encoding_read_as`]).
+/// Whether a function computing `computed` is an image once read as a colour: a colour, or a
+/// shape, drawn ([`encoding_read_as`]) - not a level, which a colour input reads as a grey, but an
+/// image of which stores the level.
 fn is_shown_as_an_image(computed: &CodeEncoding) -> bool {
-    encoding_read_as(computed, ValueType::Color).is_ok()
+    let is_a_level =
+        computed.value_type().subtype_reading(ValueType::Color) == Some(SubtypeReading::Grey);
+    !is_a_level && encoding_read_as(computed, ValueType::Color).is_ok()
 }
 
 /// A Bundle with an image among its leaves.

@@ -2,7 +2,7 @@
 //! another, its inputs pins of the UiNode placing it, what is set on them
 //! reaching the UiNodes inside.
 
-use super::{add_intrinsic, place};
+use super::{add_intrinsic, built_in, place};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{
     AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetEditingSpec, SetPinValue,
@@ -15,26 +15,17 @@ use crate::document::{
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
-use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT, built_in_scenes};
+use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT};
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use runtime::Data;
+use slots::Dimension;
 use slots::prelude::{NumberValue, PercentageValue, TimePointValue, Value};
 use slots::{
     Conversion, EditingSpec, PercentageToNumber, SlotId, SlotType, ValueRange, ValueType,
     WireReading,
 };
-use slots::{Dimension, LibraryEntryId};
-
-/// Where the library lists the built-in scene `id`.
-fn built_in(id: &str) -> LibraryEntryId {
-    let scene = built_in_scenes()
-        .iter()
-        .find(|scene| scene.id == id)
-        .unwrap();
-    scene.entry_id().unwrap()
-}
 
 /// Pastes a UiNode of `kind` into `scene`.
 fn paste(editor: &mut TestEditor, scene: SceneId, kind: UiNodeKind) {

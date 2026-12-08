@@ -51,12 +51,14 @@ use crate::document::test_support::{
 use crate::document::{NodeId, SceneId};
 use crate::placeable::{PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
+use coollab_formats::built_in_scenes;
 use coollab_scenes::LibraryFileChange;
 use coollab_scenes::{EntryLocation, LibraryChange, LibraryEntry};
 use egui::{Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{Wire, testing};
 use scene_format::{EntryDeclaration, EntryMetadata};
+use slots::LibraryEntryId;
 use std::collections::BTreeSet;
 use utils::Error;
 
@@ -74,6 +76,14 @@ fn place(editor: &mut TestEditor, name: &str, pos: Pos2) -> NodeId {
     });
     preview(editor, node);
     node
+}
+
+/// Where the library lists the built-in scene `id`.
+fn built_in(id: &str) -> LibraryEntryId {
+    let scene = (built_in_scenes().iter())
+        .find(|scene| scene.id == id)
+        .unwrap();
+    scene.entry_id().unwrap()
 }
 
 /// Previews `node` rather than its scene's output.

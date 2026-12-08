@@ -7,7 +7,7 @@
 //! test needing it adds to the library.
 
 use super::library_copies::render;
-use super::{reload_entry, undo, wires};
+use super::{built_in, reload_entry, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene};
 use crate::command::commands::history::Batch;
@@ -23,8 +23,7 @@ use egui_noodle::{OutPin, Wire};
 use slots::{SlotId, ValueType};
 use std::collections::BTreeSet;
 
-/// Places the test library's Brick `name`, unpreviewed: a single number of code shown alone
-/// does not compile.
+/// Places the test library's Brick `name`, unpreviewed.
 fn add(editor: &mut TestEditor, name: &str, x: f32) -> NodeId {
     let scene = editor.shown_scene();
     editor.node(AddNode {
@@ -51,9 +50,7 @@ fn id(text: &str) -> SlotId {
 
 /// What the dropdown of the input `slot` of `node` lists, by name.
 fn listed(editor: &TestEditor, node: NodeId, slot: &str) -> Vec<String> {
-    let input = (editor.document())
-        .function_input(node, &id(slot))
-        .unwrap();
+    let input = (editor.document()).function_input(node, &id(slot)).unwrap();
     (input.fitting_scenes(editor.document(), editor.scene_library()))
         .into_iter()
         .map(|scene| scene.name)
@@ -91,10 +88,9 @@ fn an_unwired_role_input_places_its_default_until_another_is_picked() {
     let mut editor = TestEditor::new();
     let outline = add(&mut editor, "Outline", 0.0);
     let shape = editor.document().function_input(outline, &id("shape"));
-    assert!(shape.is_some_and(|shape| matches!(
-        shape.takes,
-        TakesAFunction::InPlaceOfDefault { .. }
-    )));
+    assert!(
+        shape.is_some_and(|shape| matches!(shape.takes, TakesAFunction::InPlaceOfDefault { .. }))
+    );
     assert_eq!(
         placed_into(&editor, outline, "shape").as_deref(),
         Some("Disk")
@@ -150,10 +146,10 @@ fn the_inspector_shows_a_role_input_as_a_pick() {
     );
 }
 
-/// Sine wired into Plot's curve is passed as the function of its `x`: the wire badged, `x` its
-/// argument, which compiles.
+/// Sine wired into Plot's curve is passed as the function of its `x`, the input taking the
+/// curve's parameter: the wire badged, `x` its argument, which compiles.
 #[test]
-fn a_brick_passed_as_a_function_has_its_role_inputs_as_arguments() {
+fn a_brick_passed_as_a_function_takes_the_reader_s_parameter_as_its_argument() {
     let mut editor = TestEditor::new();
     let sine = add(&mut editor, "Sine", 0.0);
     let plot = add(&mut editor, "Plot", 300.0);
@@ -170,7 +166,7 @@ fn a_brick_passed_as_a_function_has_its_role_inputs_as_arguments() {
         .unwrap();
     editor.settle();
     let projected = editor.document().projected_plug(wire).unwrap();
-    assert!(projected.reads_function);
+    assert!(projected.function_arguments.is_some());
     assert!(
         (projected.badge.as_deref()).is_some_and(|badge| badge.contains("function")),
         "{:?}",
@@ -182,6 +178,44 @@ fn a_brick_passed_as_a_function_has_its_role_inputs_as_arguments() {
     assert!(argument("x"));
     assert!(!argument("amplitude"));
     render(&mut editor, plot);
+}
+
+/// A Sine previewed shows its value; wired into the built-in Plot, it is drawn as the curve of its
+/// `x`, which the Plot shows.
+#[test]
+fn a_sine_is_seen_as_a_curve_through_a_plot() {
+    let mut editor = TestEditor::new();
+    let sine = add(&mut editor, "Sine", 0.0);
+    render(&mut editor, sine);
+    let scene = editor.shown_scene();
+    let plot = editor.node(AddNode {
+        placing: built_in("view.plot").into(),
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::new(300.0, 0.0),
+        },
+        input: None,
+    });
+    let wire = Wire {
+        from: main_of(sine),
+        to: input(plot, "function"),
+    };
+    editor
+        .run_command(Connect {
+            from: wire.from,
+            to: wire.to,
+            quick_fix: None,
+        })
+        .unwrap();
+    editor.settle();
+    let projected = editor.document().projected_plug(wire).unwrap();
+    assert_eq!(projected.function_arguments, Some(vec![id("x")]));
+    let plotted = render(&mut editor, plot);
+    assert!(
+        plotted.pixels().any(|pixel| pixel.0[3] > 0),
+        "the curve and its axes are drawn"
+    );
+    assert!(editor.take_error().is_none());
 }
 
 /// A number wired into the `x` of a Sine passed as a function refuses the wire out of it, with
@@ -340,7 +374,7 @@ fn a_brick_also_read_as_a_value_has_no_argument() {
     }
     editor.settle();
     let projected = editor.document().projected_plug(passed).unwrap();
-    assert!(projected.reads_function);
+    assert!(projected.function_arguments.is_some());
     let payload = &editor.document().node(sine).unwrap().payload;
     let x = payload.scene_input(input_id("x")).unwrap();
     assert!(!payload.is_function_argument(x));

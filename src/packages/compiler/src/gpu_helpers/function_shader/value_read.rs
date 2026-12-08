@@ -214,12 +214,19 @@ enum ValueRead {
     /// An opacity read as a colour (`SubtypeReading::WhiteAtAlpha`), in
     /// [`WHITE_AT_ALPHA_ENCODING`].
     WhiteAtAlpha,
+    /// A level read as a colour (`SubtypeReading::Grey`): the opaque grey of that linear light,
+    /// in [`GREY_ENCODING`].
+    Grey,
 }
+
+/// The encoding a level read as a colour is computed in.
+const GREY_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
 
 impl ValueRead {
     /// How a ValueFunction computing `computed` is read as a `value_type`: as it is when of that
     /// ValueType - or of a colour ValueType read as another, which its encoding conversion shows
-    /// as one - else an opacity as white at that alpha (`SubtypeReading::WhiteAtAlpha`), or as the
+    /// as one - else an opacity as white at that alpha (`SubtypeReading::WhiteAtAlpha`), a level
+    /// as a grey (`SubtypeReading::Grey`), or as the
     /// step between the two ValueTypes says (`ValueTypeStep::between`): a shape drawn. Errs on a step no shader takes by itself:
     /// a conversion its wire chooses is a ValueFunction of its own (`convert_function_with`).
     /// Composed here rather than by `insert_conversions`, which runs once every ValueFunction is
@@ -229,8 +236,10 @@ impl ValueRead {
         if from == value_type || (from.is_color() && value_type.is_color()) {
             return Ok(ValueRead::AsComputed(*computed));
         }
-        if from.subtype_reading(value_type) == Some(SubtypeReading::WhiteAtAlpha) {
-            return Ok(ValueRead::WhiteAtAlpha);
+        match from.subtype_reading(value_type) {
+            Some(SubtypeReading::WhiteAtAlpha) => return Ok(ValueRead::WhiteAtAlpha),
+            Some(SubtypeReading::Grey) => return Ok(ValueRead::Grey),
+            Some(SubtypeReading::Kept) | None => {}
         }
         match ValueTypeStep::between(&from, &value_type) {
             Some(ValueTypeStep::Drawn) => Ok(ValueRead::Drawn),
@@ -246,6 +255,7 @@ impl ValueRead {
         match self {
             ValueRead::AsComputed(encoding) => *encoding,
             ValueRead::Drawn | ValueRead::WhiteAtAlpha => WHITE_AT_ALPHA_ENCODING.into(),
+            ValueRead::Grey => GREY_ENCODING.into(),
         }
     }
 }
@@ -260,8 +270,8 @@ pub(crate) fn encoding_read_as(
 }
 
 /// `called`, computing `computed`, read as a value of `read`'s ValueType ([`ValueRead::of`]): the
-/// part reading it so - itself, a shape drawn antialiased over one pixel, or an opacity as white at
-/// that alpha - and the encoding it gives.
+/// part reading it so - itself, a shape drawn antialiased over one pixel, an opacity as white at
+/// that alpha, or a level as a grey - and the encoding it gives.
 fn read_as_value_type(
     composer: &mut WgslComposer,
     called: PartFunction,
@@ -279,6 +289,7 @@ fn read_as_value_type(
             format!("vec4f(antialiased_step(0.0, -computed({arguments})))"),
         ),
         ValueRead::WhiteAtAlpha => ("", white_at_alpha_wgsl(&format!("computed({arguments})"))),
+        ValueRead::Grey => ("", format!("vec4f(vec3f(f32(computed({arguments}))), 1.0)")),
     };
     let encoding = value_read.encoding();
     let wgsl = ValueFunctionType {

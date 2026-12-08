@@ -15,9 +15,8 @@ use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
     AcceptedEncodings, Bundle, Carrier, CodeEncoding, Conversion, ConvertedInto, InputSlotContract,
-    Interface, LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd,
-    PlugTo, ResolutionSource, SlotId, SlotPath, SlotType, StorageRequirement, Stored, plug,
-    refusal_error,
+    Interface, LeafType, Member, OutputSlotContract, Plug, PlugEnd, PlugTo, ResolutionSource,
+    SlotId, SlotPath, SlotType, StorageRequirement, Stored, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use table::named_table_read;
@@ -163,10 +162,10 @@ impl Wire {
 
 impl SceneLowering<'_> {
     /// What each wire into the UiNode at `index` carries, by the input or member it plugs into:
-    /// its producer's output - or, from a Brick passed as the function of its role inputs, that
-    /// function, where the input `reader` declares takes it (`slots::PassedAsFunction`). `reader`
-    /// is the UiNode's interface, `None` for one whose inputs read no function. A user error on a
-    /// wire reading a function its Brick cannot be passed as.
+    /// its producer's output - or, from a scene passed as a function of some of its inputs, that
+    /// function, where the input `reader` declares takes it (`Placed::read_as_function`).
+    /// `reader` is the UiNode's interface, `None` for one whose inputs read no function. A user
+    /// error on a wire reading a function its scene cannot be passed as.
     pub(super) fn wires_into(
         &self,
         graph: &mut HirGraph,
@@ -199,22 +198,17 @@ impl SceneLowering<'_> {
                 .internal_context("it is fed by a node that has not been built yet")?;
             let value = output_at(graph, &placed.outputs, &connection.from_output)
                 .with_context(in_the_wire)?;
-            let reads_function = match (&placed.passed_as_function, reads) {
-                (Some(passed), Some(reads)) if connection.from_output.member.is_root() => {
-                    let read = passed.function_read_by(reads).map_err(|refusal| {
-                        let from = produced_slot_type(&value).unwrap_or_else(|| reads.slot_type());
-                        let input = connection.to_input.to_string();
-                        refusal_error(&from, &reads.slot_type(), &input, &refusal)
-                    })?;
-                    read.is_some()
+            let read_as_function = (placed.read_as_function)
+                .get(&(index, connection.to_input.clone()))
+                .filter(|_| connection.from_output.member.is_root());
+            let producer = match (read_as_function, reads) {
+                (Some(Ok(function)), Some(_)) => function.clone(),
+                (Some(Err(refusal)), Some(reads)) => {
+                    let from = produced_slot_type(&value).unwrap_or_else(|| reads.slot_type());
+                    let input = connection.to_input.to_string();
+                    return Err(refusal_error(&from, &reads.slot_type(), &input, refusal));
                 }
-                _ => false,
-            };
-            let producer = if reads_function {
-                (placed.function.clone())
-                    .internal_context("the function a Brick is passed as was not built")?
-            } else {
-                value
+                (Some(_) | None, _) => value,
             };
             let from_interface = interface_of(&self.ui_node(connection.from)?.kind, self.scenes)?;
             wired.insert(
@@ -230,36 +224,6 @@ impl SceneLowering<'_> {
         }
         Ok(wired)
     }
-
-    /// Whether a wire out of the UiNode at `index`, a Brick `passed` as a function, reads that
-    /// function ([`Self::wires_into`]): what it is built for, besides the preview.
-    pub(super) fn is_read_as_function(
-        &self,
-        index: UiNodeIndex,
-        passed: &PassedAsFunction,
-    ) -> bool {
-        (self.connections_out_of(index).iter())
-            .filter(|connection| connection.from_output.member.is_root())
-            .any(|connection| {
-                let Ok(reader) = self.ui_node(connection.to) else {
-                    return false;
-                };
-                let Ok(interface) = interface_of(&reader.kind, self.scenes) else {
-                    return false;
-                };
-                (interface.input_contract_at(&connection.to_input))
-                    .is_some_and(|reads| matches!(passed.function_read_by(reads), Ok(Some(_))))
-            })
-    }
-}
-
-/// Whether the root shows the function `passed` would be passed as: plotted, or as a ramp. One of
-/// a value no code holds (a text) is shown neither way.
-pub(super) fn is_shown_by_the_root(passed: &PassedAsFunction) -> bool {
-    let Passability::Passable(function) = &passed.passability else {
-        return false;
-    };
-    (function.as_leaf()).is_some_and(compiler::is_shown_as_a_plot_or_ramp)
 }
 
 /// Connects each input of `node` that `wiring` wires or composes: from its

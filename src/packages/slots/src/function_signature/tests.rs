@@ -474,6 +474,18 @@ fn a_parameter_goes_into_the_main_input_before_the_positional_ones() {
     assert_eq!(arguments[0].0, id("x"));
 }
 
+/// A percentage goes into a Number input, which reads it as is, though it is no subtype of one:
+/// a gradient's `t` takes a particle's age.
+#[test]
+fn a_percentage_parameter_goes_into_a_number_input() {
+    let over_life = Signature {
+        inputs: vec![input("age", ValueType::Percentage).contract],
+        outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
+    };
+    let arguments = over_life.arguments_in(&sine()).unwrap();
+    assert_eq!(arguments[0].0, id("x"));
+}
+
 /// A parameter playing a role is taken by the input playing it, whatever its name and wherever
 /// it is declared.
 #[test]

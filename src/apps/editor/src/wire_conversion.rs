@@ -16,7 +16,7 @@ pub trait ChoiceLabel {
 }
 
 /// The badge text of a wire plugging as `offer` offers, `stored` chosen on it, into a UiNode
-/// placed in `dimension`: "function" where it `reads_function`, a Brick passed as a function, what
+/// placed in `dimension`: "function" where it `reads_function`, a scene passed as a function, what
 /// a number read as a length measures, then the conversion's [`short_label`]; `None` when empty.
 pub fn wire_badge(
     offer: &Offer,

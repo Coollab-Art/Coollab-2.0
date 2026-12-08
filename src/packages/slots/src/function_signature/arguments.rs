@@ -4,6 +4,7 @@
 
 use crate::{
     Arriving, Carrier, Form, InputSlot, InputSlotContract, Interface, Signature, SlotId, SlotType,
+    reads_as_is,
 };
 use utils::{Error, user_error};
 
@@ -203,8 +204,9 @@ pub(crate) fn matched_inputs<'a>(
     Ok(matched)
 }
 
-/// `input`, of `candidate`, takes a wire of `slot_type` as it is, a subtype, or lifted: its
-/// code applying a function of it.
+/// `input`, of `candidate`, takes a wire of `slot_type` as it is, a subtype, lifted - its code
+/// applying a function of it - or a percentage its Number reads as is (a Keyframes called at an
+/// age, [`reads_as_is`]).
 fn takes(candidate: &Interface, input: &InputSlotContract, slot_type: &SlotType) -> bool {
     // Whether it takes it depends on the types it binds alone, which no encoding changes.
     let placed = candidate.placement(None, |id| {
@@ -217,7 +219,16 @@ fn takes(candidate: &Interface, input: &InputSlotContract, slot_type: &SlotType)
         return false;
     };
     let dimension = placed.bound_types.dimension();
-    input.applied(slot_type, dimension).is_some()
+    let read_as_is = match (input.leaf_in(dimension), slot_type.as_leaf()) {
+        (Some(own), Some(passed)) => {
+            *own.slot_type.form() == Form::Value
+                && *passed.form() == Form::Value
+                && reads_as_is(*own.slot_type.value_type(), *passed.value_type())
+        }
+        _ => false,
+    };
+    read_as_is
+        || input.applied(slot_type, dimension).is_some()
         || (input.bound_type(&placed.bound_types))
             .is_ok_and(|bound| slot_type.is_subtype_of(&bound))
 }

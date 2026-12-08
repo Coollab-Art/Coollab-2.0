@@ -13,7 +13,7 @@ use crate::document::{Document, NodeId, SceneId, TableAt};
 use crate::preview::BoundTexture;
 use crate::preview_png::PNG_STORAGE;
 use compiler::CompileDebugOptions;
-use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
+use coollab_formats::ui_graph::{PreviewedAs, UiGraph, UiNodeIndex};
 use runtime::{DeviceLost, LiveEvaluation};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -217,8 +217,8 @@ impl EditorState {
     }
 
     /// Compiles `ui_graph`, a UiNode placed alone, unwired (`Document::ui_graph_of_node_alone`):
-    /// what it shows is the function of the number its role input takes, which a wire into that
-    /// input would otherwise give.
+    /// what it shows is the function of a number it is passed as (`PreviewedAs::FunctionOfANumber`),
+    /// which a wire into the input taking that number would otherwise give.
     fn start_widget_compile(
         &self,
         at: &TableAt,
@@ -230,7 +230,7 @@ impl EditorState {
         self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Widget(at.clone()),
             ui_graph,
-            shown: ShownPart::UiNode(UiNodeIndex(0)),
+            shown: ShownPart::UiNode(UiNodeIndex(0), PreviewedAs::FunctionOfANumber),
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
             debug_options,

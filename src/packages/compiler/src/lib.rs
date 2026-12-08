@@ -117,9 +117,7 @@ pub mod text;
 
 pub use bound_slots::{BoundFunction, BoundSlots, OutputsAs};
 pub use callee::{BuildFuture, Built, Callee, Compiled, WeakCallees};
-pub use compile::{
-    NotShownAsAnImage, compile_root, compile_unit, is_shown_as_a_plot_or_ramp, rendered_output_type,
-};
+pub use compile::{NotShownAsAnImage, compile_root, compile_unit, rendered_output_type};
 pub use convert::{
     convert, convert_function_with, convert_image_with, convert_implicitly, convert_with,
 };

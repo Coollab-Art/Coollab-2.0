@@ -433,8 +433,8 @@ fn rule_wires_of(
     let (_, reflected) = (member.rule())
         .internal_context("wiring the inputs of a member placing no rule")?
         .reflected()?;
-    // Its entry's Brick, as a scene, where the project holds it: what tells a Brick wired into one
-    // of its function inputs to pass the function of its role inputs (a Keyframes). A rule is
+    // Its entry's Brick, as a scene, where the project holds it: what tells a scene wired into one
+    // of its function inputs to be passed as a function (a Keyframes, of its `t`). A rule is
     // reflected from its own source (`ParticleRules`), so a project holding no scene of its entry
     // still steps it - its inputs then read no function, and its defaults are not placed: the
     // UiNodes it owns are placed from its scene (`defaults_to_place`).

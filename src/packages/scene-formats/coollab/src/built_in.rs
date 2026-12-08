@@ -4,7 +4,7 @@
 //! drawing its rows; Image pixels makes a Table of an image's pixels; Every
 //! and Flip Flop, in `events`, fire events, keeping a state of their own; a
 //! scene with a function input, Filter's predicate, calls the scene fed to
-//! it):
+//! it; Plot and Color Ramp draw a function of a number, the way to see one):
 //! the *built-in* format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
 //! lists. An id this build does not know - a project saved by a newer one -
@@ -19,17 +19,19 @@
 mod events;
 
 use compiler::BoundSlots;
+use compiler::gpu_helpers::{HirColorRamp, HirPlot};
 use compiler::hir_graph::{ErasedHirNode, HirGraph, HirNode};
 use compiler::image::{HirImagePixels, KeepPixelsBy};
+use compiler::ir::ValueFunctionType;
 use compiler::particles::HirParticleSprites;
 use compiler::table::{HirAddColumns, HirFilterRows, HirKeepFirstRows, HirSortRows};
 use scene_format::{EntryDeclaration, EntryMetadata, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    AcceptedEncodings, ArchetypePart, BundleContract, DefaultFunction, DefaultInput, Encoding,
-    Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
-    OutputSlotContract, QuickFix, Role, SlotId, Table, ValueType,
+    AcceptedEncodings, AlphaEncoding, ArchetypePart, BundleContract, DefaultFunction, DefaultInput,
+    Encoding, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
+    OutputSlotContract, Parameter, Parameters, QuickFix, Role, SlotId, Stored, Table, ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};
 use tasks::TaskContext;
@@ -160,6 +162,43 @@ const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
     },
 };
 
+const PLOT: BuiltInScene = BuiltInScene {
+    id: "view.plot",
+    label: "Plot",
+    categories: &["Math"],
+    keywords: &["graph", "curve"],
+    interface: plot_interface,
+    quick_fixes: &[],
+    audience: Audience::Users,
+    hir_node: |_| {
+        Ok(Box::new(HirPlot::new(function_of_a_number(
+            Encoding::Number,
+        )?)?))
+    },
+};
+
+const COLOR_RAMP: BuiltInScene = BuiltInScene {
+    id: "view.color_ramp",
+    label: "Color Ramp",
+    categories: &["Color"],
+    keywords: &["gradient", "palette"],
+    interface: color_ramp_interface,
+    quick_fixes: &[],
+    audience: Audience::Users,
+    hir_node: |_| {
+        Ok(Box::new(HirColorRamp::new(function_of_a_number(
+            RAMP_COLOR,
+        )?)?))
+    },
+};
+
+/// What Color Ramp reads its function's colours in, and draws them in: linear light,
+/// premultiplied, as the preview shows it.
+const RAMP_COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
+
+/// The input of what Plot and Color Ramp draw, as their HirNodes name it.
+const DRAWN_FUNCTION_INPUT: &str = "function";
+
 /// The input of a renderer's particles, playing `ArchetypePart::RendererInput`.
 const PARTICLES_INPUT: &str = "particles";
 
@@ -181,6 +220,8 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     ADD_COLUMNS,
     IMAGE_PIXELS,
     PARTICLE_SPRITES,
+    PLOT,
+    COLOR_RAMP,
     events::EVERY,
     events::FLIP_FLOP,
 ];
@@ -193,6 +234,8 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     ADD_COLUMNS,
     IMAGE_PIXELS,
     PARTICLE_SPRITES,
+    PLOT,
+    COLOR_RAMP,
     events::EVERY,
     events::FLIP_FLOP,
     test_scenes::ON_EACH_ROW,
@@ -456,6 +499,57 @@ fn image_pixels_interface() -> Result<Interface> {
         inputs: vec![image, keep_by, threshold, stride, resolution],
         outputs: vec![OutputSlot::new(HirImagePixels::output_contract()?)],
     })
+}
+
+/// A function of a number `x` computing values of `computed`.
+fn function_of_a_number(computed: Encoding) -> Result<ValueFunctionType> {
+    let parameters = Parameters::new(vec![Parameter {
+        id: "x".into(),
+        value_type: ValueType::Number,
+    }])?;
+    Ok(ValueFunctionType {
+        encoding: computed.into(),
+        form: Form::Function { parameters },
+    })
+}
+
+/// A function of a number computing values of `computed`, read by code; the image drawing it
+/// out, in `drawn`, at the render size, over the arguments - and for `views_values`, the values -
+/// the driver views.
+fn drawing_interface(computed: Encoding, drawn: Encoding, views_values: bool) -> Result<Interface> {
+    let function = function_of_a_number(computed)?;
+    let input = InputSlotContract::read_by_code(
+        SlotId::new(DRAWN_FUNCTION_INPUT)?,
+        function.encoding.leaf_type(function.form),
+        computed,
+    );
+    let image = OutputSlotContract::stored(
+        SlotId::new("image")?,
+        LeafType::holding(&drawn, Form::IMAGE),
+        Stored::of_shader_encoding(drawn)?,
+    );
+    let mut inputs = vec![
+        InputSlot::new(input),
+        InputSlot::of_inherited_role(InheritedRole::render_size()),
+        InputSlot::of_inherited_role(InheritedRole::ViewedArguments),
+    ];
+    if views_values {
+        inputs.push(InputSlot::of_inherited_role(InheritedRole::ViewedValues));
+    }
+    Ok(Interface {
+        inputs,
+        outputs: vec![OutputSlot::new(image)],
+    })
+}
+
+/// A curve, `(x: Number) -> Number`; its graph out.
+fn plot_interface() -> Result<Interface> {
+    drawing_interface(Encoding::Number, HirPlot::ENCODING, true)
+}
+
+/// Colours along a number, `(x: Number) -> Color`; a ramp of them out.
+fn color_ramp_interface() -> Result<Interface> {
+    drawing_interface(RAMP_COLOR, RAMP_COLOR, false)
 }
 
 /// What Sprites draw each particle as by default: the shipped Soft Shape, `align: inside` so it

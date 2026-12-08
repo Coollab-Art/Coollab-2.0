@@ -1,7 +1,7 @@
 use crate::conversion::WireValueTypes;
 use crate::{
-    AlphaRemoval, Application, Carrier, ConvertedInto, Domain, Feeding, FitTarget, Form, InputKind,
-    InputSlotContract, LeafType, NotPassable, Offer, OptionId, OutputSlotContract, RadianceToColor,
+    AlphaRemoval, Application, Blocked, Carrier, ConvertedInto, Domain, Feeding, FitTarget, Form,
+    InputKind, InputSlotContract, LeafType, Offer, OptionId, OutputSlotContract, RadianceToColor,
     ResolutionOffer, ResolutionSource, SlotId, SlotType, StorageRequirement, ValueType,
     ValueTypeStep, WireReading, fits_the_domain_of, lifted_type, refused_wire_into_value_only,
 };
@@ -32,10 +32,11 @@ pub enum Refusal {
     /// A single value computed by code ([`Carrier::Code`]: a Brick computing a single value)
     /// into an input of data, where no shader computes it.
     SingleValueOfCode,
-    /// A Brick wired where the function of its role inputs is read, which it cannot be passed as.
+    /// A scene wired where a function is read, which it cannot be passed as
+    /// (`Interface::read_as_function_by`).
     NotPassable {
         scene_label: String,
-        reason: NotPassable,
+        reason: Blocked,
     },
     /// Into an input taking a scene as a function, from an output of none of the types the
     /// function returns.
@@ -56,8 +57,8 @@ impl Refusal {
 }
 
 /// What the error of a refused wire carries when unplugging the wire into one input of its
-/// source would let it plug: the role input of a Brick passed as a function, which takes its
-/// argument there. Found with `Error::find`, for an app to offer removing that wire.
+/// source would let it plug: the input of a scene passed as a function, which takes its argument
+/// there. Found with `Error::find`, for an app to offer removing that wire.
 #[derive(Clone, PartialEq, Debug)]
 pub struct UnplugSourceInput(pub SlotId);
 
@@ -343,25 +344,24 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
         }
         Refusal::NotPassable {
             scene_label: scene,
-            reason: NotPassable::ValueWired {
-                input: role_input, ..
-            },
+            reason:
+                Blocked::Wired {
+                    parameter,
+                    input: wired,
+                },
         } => {
             return user_error!(
-                "'{input}' takes {scene} as a function of its '{role_input}', but a value is wired into '{role_input}'"
+                "'{input}' takes {scene} as a function of its '{wired}', its '{parameter}', but something is wired into '{wired}'"
             )
-            .fix(format!("unplug `{role_input}` to pass {scene} itself"))
-            .attach(UnplugSourceInput(role_input.clone()));
+            .fix(format!("unplug `{wired}` to pass {scene} itself"))
+            .attach(UnplugSourceInput(wired.clone()));
         }
         Refusal::NotPassable {
             scene_label: scene,
-            reason: NotPassable::FunctionInput(role_input),
+            reason,
         } => {
-            return user_error!(
-                "{scene} does not plug into '{input}', which takes a {to}: it would be passed as a function of its '{role_input}', itself a function"
-            )
-            .fix(format!(
-                "wire into '{input}' a function of single values, or {scene} into an input taking a single value"
+            return reason.error().context(format!(
+                "{scene} does not plug into '{input}', which takes a {to}"
             ));
         }
         Refusal::NotReturned { returns } => {

@@ -11,7 +11,7 @@ pub(super) const ARGUMENTS_FIELD: &str = "viewed_arguments";
 const VALUES_FIELD: &str = "viewed_values";
 
 /// What a plot is drawn in: a white curve over grey axes, on a transparent background.
-const PLOT_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
+const PLOT_ENCODING: Encoding = HirPlot::ENCODING;
 
 /// The graph of a function of one number computing one, drawn into an image of the render size:
 /// the arguments `viewed_arguments` gives from its left edge to its right, the values
@@ -35,6 +35,9 @@ pub struct HirPlot {
 }
 
 impl HirPlot {
+    /// What it draws in.
+    pub const ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
+
     /// Errors unless `function_type` is a function of one number computing one
     /// ([`is_shown_as_a_plot`]).
     pub fn new(function_type: ValueFunctionType) -> Result<Self> {

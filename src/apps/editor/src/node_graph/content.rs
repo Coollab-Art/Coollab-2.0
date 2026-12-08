@@ -100,9 +100,9 @@ impl NodeContent for GraphContent<'_> {
 
     /// A split input's own pin is its rest, which its members' pins
     /// override. An inherited input's is dimmed: it takes what the graph
-    /// holding the UiNode inherits, unless a wire overrides it. A role
-    /// input of a Brick a wire passes as a function says it is that
-    /// function's argument.
+    /// holding the UiNode inherits, unless a wire overrides it. An input
+    /// taking the argument of the function every wire out of the UiNode
+    /// passes it as says so.
     fn inputs(&mut self, node: &UiNode) -> Vec<InputSpec> {
         // Asked of every pin each frame: most UiNodes are passed as no function.
         let is_passed_as_function = node.is_passed_as_function();

@@ -327,7 +327,7 @@ mod tests {
     use crate::document::test_support::*;
     use crate::document::*;
     use compiler::CompileDebugOptions;
-    use coollab_formats::ui_graph::{UiNodeIndex, build_preview_graph};
+    use coollab_formats::ui_graph::{PreviewedAs, UiNodeIndex, build_preview_graph};
     use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration};
     use egui::Pos2;
     use egui_noodle::{InPin, OutPin, Wire};
@@ -439,7 +439,12 @@ mod tests {
                 .position(|placed| placed.id == node)
                 .unwrap(),
         );
-        let (graph, _) = build_preview_graph(&ui_graph, previewed, document.compilable_scenes())?;
+        let (graph, _) = build_preview_graph(
+            &ui_graph,
+            previewed,
+            PreviewedAs::Value,
+            document.compilable_scenes(),
+        )?;
         let tasks = Tasks::new(Config {
             worker_stack_size: Some(NAGA_STACK_SIZE),
             ..Config::default()
