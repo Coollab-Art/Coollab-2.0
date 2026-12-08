@@ -80,6 +80,7 @@ use compiler::ir::{HirValueFunction, UpdateRate};
 use compiler::particles::ParticleFilter;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use compiler::{BakeSetting, BoundSlots};
+pub(crate) use place::GraphIndex;
 use place::{SceneLowering, output_stored_at};
 use runtime::NodeId;
 use scene_format::{SceneId, Scenes};
@@ -395,24 +396,25 @@ pub fn build_scene_graph(
     let arguments = bound.outputs.arguments();
     // Its inherited roles too, before any UiNode is lowered, in the interface's order: what a
     // call passes them by. An argument has none: the function its graph returns takes it.
-    let declared: Vec<InputSlot> = (interface.inputs.iter())
+    let declared: Vec<&InputSlot> = (interface.inputs.iter())
         .filter(|input| !bound.outputs.is_argument(&input.contract.id))
-        .cloned()
         .collect();
-    let (parameters, _) = graph.declare_parameters(&declared, &bound.types)?;
-    let parameter_ids = (interface.positional_inputs())
+    let (parameters, _) = graph.declare_parameters(declared.iter().copied(), &bound.types)?;
+    // Its positional inputs come first, each a parameter; its inherited roles, after, have none.
+    let mut parameters: BTreeMap<SlotId, OutputPin<TypedAtConstruction>> = (declared.iter())
         .map(|input| input.contract.id.clone())
-        .filter(|id| !bound.outputs.is_argument(id));
-    let mut parameters: BTreeMap<SlotId, OutputPin<TypedAtConstruction>> =
-        parameter_ids.zip(parameters).collect();
+        .zip(parameters)
+        .collect();
     // Its Input UiNode gives an argument as the identity of it, which the UiNodes reading it lift,
-    // making what they compute a function of it, up to the Output returning it.
-    for argument in arguments {
-        let leaf = (interface.input(argument.as_str()))
-            .and_then(|input| input.contract.slot_type().as_leaf().cloned())
-            .with_internal_context(|| format!("passed as a function of '{argument}', no input"))?;
-        let identity = HirValueFunction::identity(argument.clone(), value_encoding(&leaf)?.into())?;
-        parameters.insert(argument.clone(), graph.add_node(identity).into_output_pin());
+    // making what they compute a function of it, up to the Output returning it: of the parameter
+    // the function its graph returns takes.
+    if !arguments.is_empty() {
+        let function_parameters = interface.parameters_of(arguments, bound.types.dimension())?;
+        for (argument, parameter) in arguments.iter().zip(function_parameters.as_slice()) {
+            let encoding = value_encoding(&LeafType::single(parameter.value_type))?;
+            let identity = HirValueFunction::identity(argument.clone(), encoding.into())?;
+            parameters.insert(argument.clone(), graph.add_node(identity).into_output_pin());
+        }
     }
     let outputs: BTreeMap<&SlotId, (UiNodeIndex, &OutputDeclaration)> = ui_graph
         .output_nodes()
@@ -430,6 +432,7 @@ pub fn build_scene_graph(
         Vec::new(),
         InputsFrom::Parameters(parameters),
     );
+    lowering.interface = Some(interface);
     let warnings = lowering.lower(&mut graph, &wanted)?;
     for output in &interface.outputs {
         let (index, declaration) =

@@ -2,8 +2,9 @@ use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, Bundle, ByDimension, CodeEncoding, Dimension,
-    Domain, Encoding, FunctionSignature, Generic, Genericity, Held, LeafType, Member, MemberPath,
-    NamedTable, OptionId, ProducedEncoding, Role, SlotId, SlotType, StorageRequirement, Stored,
+    Domain, Encoding, Form, FunctionSignature, Generic, Genericity, Held, LeafType, Member,
+    MemberPath, NamedTable, OptionId, Parameters, ProducedEncoding, Role, SlotId, SlotType,
+    StorageRequirement, Stored,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -465,6 +466,16 @@ impl InputSlotContract {
             InputContent::Bundle(_) | InputContent::Function(_) => None,
         };
         leaves.into_iter().flatten()
+    }
+
+    /// The forms of the functions its code takes, each with its parameters: none where it takes
+    /// a value, or reads what is wired as data. Both of one following the dimension, which takes
+    /// the function of either.
+    pub fn code_functions_read(&self) -> impl Iterator<Item = (&Form, &Parameters)> {
+        (self.leaves())
+            .filter(|leaf| leaf.carrier() == Carrier::Code)
+            .map(|leaf| leaf.slot_type.form())
+            .filter_map(|form| Some((form, form.parameters()?)))
     }
 
     /// [`Self::leaves`], to change what they share.

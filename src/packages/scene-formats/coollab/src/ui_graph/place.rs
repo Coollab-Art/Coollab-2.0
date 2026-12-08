@@ -15,7 +15,7 @@ use crate::{
 };
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirScaledImageSize;
-use compiler::ir::{HirConstant, HirForEachRow, HirStored};
+use compiler::ir::{HirConstant, HirForEachRow, HirStored, ValueFunctionType};
 use compiler::particles::{carried_shape, shape_member_contract};
 use compiler::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
@@ -48,6 +48,9 @@ pub(super) struct SceneLowering<'a> {
     /// The UiNode previewed, placed even where it feeds only inputs taking a scene as a function,
     /// which compile it into their own.
     pub(super) previewed: Option<UiNodeIndex>,
+    /// The interface of the scene lowered, where it is derived already: what its Output UiNodes
+    /// return, read rather than predicted again.
+    pub(super) interface: Option<&'a Interface>,
     /// The owners whose owned UiNodes are being placed, the outermost first: an owner owned,
     /// through its own, by an owned UiNode it is placing is refused.
     placing_owned_of: Vec<UiNodeIndex>,
@@ -59,7 +62,7 @@ pub(super) struct SceneLowering<'a> {
 
 /// The wires of a scene's UiNodes, and what each UiNode owns, indexed once per lowering: placing
 /// each UiNode asks them.
-struct GraphIndex<'a> {
+pub(crate) struct GraphIndex<'a> {
     into: HashMap<UiNodeIndex, Vec<&'a UiConnection>>,
     out_of: HashMap<UiNodeIndex, Vec<&'a UiConnection>>,
     /// The UiNodes each UiNode owns ([`UiNode::owner`]), with the input each feeds.
@@ -67,7 +70,7 @@ struct GraphIndex<'a> {
 }
 
 impl<'a> GraphIndex<'a> {
-    fn of(ui_graph: &'a UiGraph) -> Self {
+    pub(crate) fn of(ui_graph: &'a UiGraph) -> Self {
         let mut index = Self {
             into: HashMap::new(),
             out_of: HashMap::new(),
@@ -84,6 +87,11 @@ impl<'a> GraphIndex<'a> {
             }
         }
         index
+    }
+
+    /// The wires out of the UiNode at `index`.
+    pub(crate) fn out_of(&self, index: UiNodeIndex) -> &[&'a UiConnection] {
+        self.out_of.get(&index).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -135,6 +143,7 @@ impl<'a> SceneLowering<'a> {
             inputs,
             producers: HashMap::new(),
             previewed: None,
+            interface: None,
             placing_owned_of: Vec::new(),
             index: GraphIndex::of(ui_graph),
             scene_render_size: None,
@@ -148,7 +157,7 @@ impl<'a> SceneLowering<'a> {
 
     /// The wires out of the UiNode at `index`.
     pub(super) fn connections_out_of(&self, index: UiNodeIndex) -> &[&'a UiConnection] {
-        self.index.out_of.get(&index).map_or(&[], Vec::as_slice)
+        self.index.out_of(index)
     }
 
     /// Whether a wire goes into the input `slot` of the UiNode at `index`, whole or into one of
@@ -336,7 +345,10 @@ impl<'a> SceneLowering<'a> {
         index: UiNodeIndex,
         output: &OutputDeclaration,
     ) -> Result<(OutputPins, Vec<Error>)> {
-        let returned = returned_code_type(self.ui_graph, self.scenes, index, output)?;
+        let returned = match self.interface {
+            Some(interface) => returned_function(interface, &output.id),
+            None => returned_code_type(self.ui_graph, self.scenes, index, output)?,
+        };
         // An Output returning a function reads none: its own pin is of a single value, which some
         // ValueTypes have no storage for.
         let interface = match returned {
@@ -440,21 +452,16 @@ impl<'a> SceneLowering<'a> {
             particles: particles.clone(),
         };
         let mut warnings = self.place_owned(graph, &owned, &inherited_by_owned)?;
-        // The user's wires alone decide whether it can be passed as a function: what it owns - a
-        // default or a pick, alike - fills an input only for what reads its value, while a wire
-        // reading it as a function takes it as an argument there.
-        let passable = PassableScene {
-            interface,
-            label: &ui_node.instance_label,
-            users_wires: users_wires(interface, &wired),
-        };
-        wired.extend(self.wires_into_from(graph, index, Some(interface), is_owned)?);
+        let wired_by_owned = self.wires_into_from(graph, index, Some(interface), is_owned)?;
+        let mut not_users: BTreeSet<SlotPath> = wired_by_owned.keys().cloned().collect();
+        wired.extend(wired_by_owned);
         if let Some(particles) = &particles {
             let unset = |id: &SlotId| {
                 !ui_node.values_set_by_owner.contains_key(id)
                     && !wired.contains_key(&SlotPath::of_slot(id.clone()))
             };
             let shapes = particle_shapes(graph, interface, particles, unset)?;
+            not_users.extend(shapes.keys().cloned());
             wired.extend(shapes);
         }
         // A renderer draws its particle scene's particles while nothing is wired into it - here,
@@ -519,8 +526,9 @@ impl<'a> SceneLowering<'a> {
         let passable = PassableUiNode {
             ui_node,
             scene,
-            passable,
+            interface,
             wired: &wired,
+            not_users: &not_users,
             bound: &bound,
         };
         let read_as_function = self.functions_by_wire(graph, index, &passable)?;
@@ -542,6 +550,8 @@ impl<'a> SceneLowering<'a> {
     ) -> Result<FunctionsByWire> {
         let mut built: BTreeMap<Vec<SlotId>, OutputPin<TypedAtConstruction>> = BTreeMap::new();
         let mut read = HashMap::new();
+        // Made for the first wire into an input taking a function: most read a value.
+        let mut passable_scene = None;
         let wires_out = self.connections_out_of(index).iter();
         for connection in wires_out.filter(|wire| wire.from_output.member.is_root()) {
             let reader = interface_of(&self.ui_node(connection.to)?.kind, self.scenes);
@@ -550,7 +560,11 @@ impl<'a> SceneLowering<'a> {
             else {
                 continue;
             };
-            let function = match passable.passable.read_by(reads)? {
+            if reads.code_functions_read().next().is_none() {
+                continue;
+            }
+            let passable_scene = passable_scene.get_or_insert_with(|| passable.scene());
+            let function = match passable_scene.read_by(reads)? {
                 Ok(None) => continue,
                 Ok(Some(function)) => match built.get(&function.arguments) {
                     Some(built) => Ok(built.clone()),
@@ -578,9 +592,10 @@ impl<'a> SceneLowering<'a> {
         let PassableUiNode {
             ui_node,
             scene,
-            passable,
+            interface,
             wired,
             bound,
+            ..
         } = passable;
         let arguments = &function.arguments;
         let mut function = scene.place_as_function(&ui_node.instance_label, bound, function)?;
@@ -589,7 +604,7 @@ impl<'a> SceneLowering<'a> {
             .filter(|(path, _)| !arguments.contains(&path.slot))
             .map(|(path, wire)| (path.clone(), wire.clone()))
             .collect();
-        let wiring = NodeWires::new(self, ui_node, passable.interface, &parameters);
+        let wiring = NodeWires::new(self, ui_node, interface, &parameters);
         connect_and_plug(graph, &mut function, &wiring)?;
         graph.add_node(function).output_pin()
     }
@@ -628,24 +643,49 @@ impl<'a> SceneLowering<'a> {
     }
 }
 
+/// The function the output `id` of `interface` returns, where its graph returns one as code
+/// ([`returned_code_type`]).
+fn returned_function(interface: &Interface, id: &SlotId) -> Option<ValueFunctionType> {
+    let output = (interface.outputs.iter()).find(|output| output.contract.id == *id)?;
+    let leaf = output.contract.leaf()?;
+    Some(ValueFunctionType {
+        encoding: leaf.code_encoding?,
+        form: leaf.slot_type.form().clone(),
+    })
+}
+
 /// A scene UiNode being placed, as what a wire out of it may read it as: a function of some of
 /// its inputs ([`SceneLowering::functions_by_wire`]).
 struct PassableUiNode<'a> {
     ui_node: &'a UiNode,
     scene: &'a Scene,
-    passable: PassableScene<'a>,
+    interface: &'a Interface,
     /// Every wire into it, what it owns included.
     wired: &'a BTreeMap<SlotPath, Wire>,
+    /// The wires of `wired` the user did not wire: from what it owns, a default or a pick, and the
+    /// particle shapes it reads.
+    not_users: &'a BTreeSet<SlotPath>,
     bound: &'a BoundSlots,
 }
 
-/// What `users_wired`, the user's wires into a UiNode placing a scene of `interface`, wire whole
-/// into its inputs, by its type.
-fn users_wires(interface: &Interface, users_wired: &BTreeMap<SlotPath, Wire>) -> UsersWires {
-    UsersWires::new((interface.inputs.iter()).filter_map(|input| {
-        let id = &input.contract.id;
-        Some((id.clone(), wired_slot_type(users_wired, id)?))
-    }))
+impl PassableUiNode<'_> {
+    /// Its scene, as a wire out of it may read it. The user's wires alone decide whether it can
+    /// be passed as a function: what it owns fills an input only for what reads its value, while a
+    /// wire reading it as a function takes it as an argument there.
+    fn scene(&self) -> PassableScene<'_> {
+        let users_wires = (self.interface.inputs.iter()).filter_map(|input| {
+            let id = &input.contract.id;
+            if self.not_users.contains(&SlotPath::of_slot(id.clone())) {
+                return None;
+            }
+            Some((id.clone(), wired_slot_type(self.wired, id)?))
+        });
+        PassableScene {
+            interface: self.interface,
+            label: &self.ui_node.instance_label,
+            users_wires: UsersWires::new(users_wires),
+        }
+    }
 }
 
 /// What a UiNode's role inputs inherit from the UiNode owning it ([`UiNode::owner`]), as a

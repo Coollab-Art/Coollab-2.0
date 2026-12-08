@@ -198,9 +198,8 @@ impl SceneLowering<'_> {
                 .internal_context("it is fed by a node that has not been built yet")?;
             let value = output_at(graph, &placed.outputs, &connection.from_output)
                 .with_context(in_the_wire)?;
-            let read_as_function = (placed.read_as_function)
-                .get(&(index, connection.to_input.clone()))
-                .filter(|_| connection.from_output.member.is_root());
+            let read_as_function =
+                (placed.read_as_function).get(&(index, connection.to_input.clone()));
             let producer = match (read_as_function, reads) {
                 (Some(Ok(function)), Some(_)) => function.clone(),
                 (Some(Err(refusal)), Some(reads)) => {

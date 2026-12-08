@@ -4,8 +4,8 @@
 //! See `266-Graph Scenes.md`.
 
 use crate::ui_graph::{
-    UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph, interface_of, node_at,
-    upstream_of,
+    GraphIndex, UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph, interface_of,
+    node_at, upstream_of,
 };
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownValueType, UiNodeKind};
@@ -100,16 +100,19 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
     sort_in_interface_order(&mut outputs, |output| {
         (output.label(Dimension::Two), &output.contract.id)
     });
-    decide_argument_uses(ui_graph, scenes, &outputs_returning_code, &mut inputs)?;
+    // What the Outputs are built of, the UiNodes owned by them included.
+    let upstream = upstream_of(ui_graph, &outputs_of(ui_graph))?;
+    decide_argument_uses(
+        ui_graph,
+        scenes,
+        &upstream,
+        &outputs_returning_code,
+        &mut inputs,
+    )?;
     inputs.extend(
-        inherited_roles(
-            ui_graph,
-            scenes,
-            &outputs_of(ui_graph),
-            &outputs_returning_code,
-        )?
-        .into_iter()
-        .map(InputSlot::of_inherited_role),
+        inherited_roles(ui_graph, scenes, &upstream, &outputs_returning_code)?
+            .into_iter()
+            .map(InputSlot::of_inherited_role),
     );
     let interface = Interface { inputs, outputs };
     interface
@@ -138,18 +141,17 @@ pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
 
 /// Decides whether each of `inputs`, those of `ui_graph`'s Input UiNodes taking a single value,
 /// can take the argument of a function its graph is passed as
-/// (`InputSlot::argument_use_override`), as [`argument_use_of`] says.
+/// (`InputSlot::argument_use_override`), as [`argument_use_of`] says. `upstream` are what its
+/// Outputs are built of: no other UiNode is lowered, whatever it reads.
 fn decide_argument_uses(
     ui_graph: &UiGraph,
     scenes: &Scenes,
+    upstream: &[UiNodeIndex],
     outputs_returning_code: &HashSet<UiNodeIndex>,
     inputs: &mut [InputSlot],
 ) -> Result<()> {
-    // What the Outputs are built of, the UiNodes owned by them included: no other UiNode is
-    // lowered, whatever it reads.
-    let mut built: HashSet<UiNodeIndex> = upstream_of(ui_graph, &outputs_of(ui_graph))?
-        .into_iter()
-        .collect();
+    let wires = GraphIndex::of(ui_graph);
+    let mut built: HashSet<UiNodeIndex> = upstream.iter().copied().collect();
     for (index, node) in ui_graph.nodes.iter().enumerate() {
         if node.owner.is_some() {
             built.insert(UiNodeIndex(index));
@@ -162,11 +164,11 @@ fn decide_argument_uses(
         let Some(slot) = (inputs.iter_mut()).find(|slot| slot.contract.id == input.id) else {
             continue;
         };
-        if (input.slot_type.as_leaf()).is_none_or(|leaf| *leaf.form() != Form::Value) {
+        if input.slot_type.single_value_type().is_none() {
             continue;
         }
         slot.argument_use_override = Some(argument_use_of(
-            ui_graph,
+            (ui_graph, &wires),
             scenes,
             UiNodeIndex(index),
             &built,
@@ -183,7 +185,7 @@ fn decide_argument_uses(
 /// refused, naming the first UiNode reading it as data (a particle system, a bake, an Output
 /// returning data), or as reaching no Output. An error where a UiNode reading it does not load.
 fn argument_use_of(
-    ui_graph: &UiGraph,
+    (ui_graph, wires): (&UiGraph, &GraphIndex),
     scenes: &Scenes,
     input: UiNodeIndex,
     built: &HashSet<UiNodeIndex>,
@@ -196,9 +198,7 @@ fn argument_use_of(
         if !visited.insert(producer) {
             continue;
         }
-        let wires = (ui_graph.connections.iter())
-            .filter(|wire| wire.from == producer && built.contains(&wire.to));
-        for wire in wires {
+        for wire in (wires.out_of(producer).iter()).filter(|wire| built.contains(&wire.to)) {
             let reader = node_at(ui_graph, wire.to)?;
             let read_as_data = || {
                 ArgumentUse::Refused(NotAnArgument::ReadAsData {
@@ -212,10 +212,7 @@ fn argument_use_of(
                 reaches_an_output = true;
                 continue;
             }
-            let interface = interface_of(&reader.kind, scenes).map_err(at_node(reader))?;
-            let carrier =
-                (interface.input_contract_at(&wire.to_input)).and_then(InputSlotContract::carrier);
-            if carrier != Some(Carrier::Code) {
+            if input_carrier_at(ui_graph, scenes, wire)? != Some(Carrier::Code) {
                 return Ok(read_as_data());
             }
             to_visit.push(wire.to);
@@ -226,6 +223,18 @@ fn argument_use_of(
     }
     // The UiNodes lifting the identities of two arguments merge them.
     Ok(ArgumentUse::SoleArgument)
+}
+
+/// What the input `wire` goes into carries what is wired; `None` where it declares nothing of
+/// it. An error, on its UiNode, where that UiNode does not load.
+fn input_carrier_at(
+    ui_graph: &UiGraph,
+    scenes: &Scenes,
+    wire: &UiConnection,
+) -> Result<Option<Carrier>> {
+    let reader = node_at(ui_graph, wire.to)?;
+    let interface = interface_of(&reader.kind, scenes).map_err(at_node(reader))?;
+    Ok((interface.input_contract_at(&wire.to_input)).and_then(InputSlotContract::carrier))
 }
 
 /// The colour ValueType of what the image Output UiNode at `index`, declaring
@@ -482,10 +491,9 @@ pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (Cow<'
     items.sort_by(|a, b| key_of(a).cmp(&key_of(b)));
 }
 
-/// The inherited roles the lowering of the UiNodes `wanted` of `ui_graph`
-/// reads, sorted by id: those of each UiNode they depend on, and of
-/// themselves - a Time, Date or Render Size
-/// Input reading one, a placed scene's role inputs no wire overrides, the
+/// The inherited roles the lowering of the UiNodes `upstream` of `ui_graph` - the UiNodes wanted
+/// and all they depend on ([`upstream_of`]) - reads, sorted by id: those of each - a Time, Date
+/// or Render Size Input reading one, a placed scene's role inputs no wire overrides, the
 /// render size where an image input of one is plugged transparent, or where a
 /// function is wired into data and baked into an image, the
 /// parts of the clock a UiNode at a rate of its own steps by
@@ -498,7 +506,7 @@ pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (Cow<'
 pub(crate) fn inherited_roles(
     ui_graph: &UiGraph,
     scenes: &Scenes,
-    wanted: &[UiNodeIndex],
+    upstream: &[UiNodeIndex],
     outputs_returning_code: &HashSet<UiNodeIndex>,
 ) -> Result<Vec<InheritedRole>> {
     let mut roles: Vec<InheritedRole> = Vec::new();
@@ -512,35 +520,29 @@ pub(crate) fn inherited_roles(
         .iter()
         .map(|wire| (wire.to, &wire.to_input))
         .collect();
-    let upstream = upstream_of(ui_graph, wanted)?;
     // A function wired into data is baked (`insert_bakes`), which takes the render size wherever
     // one is, whatever resolution its input requires (`HirGraph::add_node`).
     let is_baked = |wire: &UiConnection| {
-        let (Some(from), Some(to)) = (
-            ui_graph.nodes.get(wire.from.0),
-            ui_graph.nodes.get(wire.to.0),
-        ) else {
-            return false;
-        };
         if outputs_returning_code.contains(&wire.to) {
             return false;
         }
-        let (Ok(from), Ok(to)) = (
+        let Some(from) = ui_graph.nodes.get(wire.from.0) else {
+            return false;
+        };
+        let (Ok(from), Ok(carrier_of_input)) = (
             interface_of(&from.kind, scenes),
-            interface_of(&to.kind, scenes),
+            input_carrier_at(ui_graph, scenes, wire),
         ) else {
             return false;
         };
         let carrier_of_output =
             (from.output_contract_at(&wire.from_output)).and_then(OutputSlotContract::carrier);
-        let carrier_of_input =
-            (to.input_contract_at(&wire.to_input)).and_then(InputSlotContract::carrier);
         carrier_of_output == Some(Carrier::Code) && carrier_of_input != Some(Carrier::Code)
     };
     if (ui_graph.connections.iter()).any(|wire| upstream.contains(&wire.to) && is_baked(wire)) {
         add(InheritedRole::render_size());
     }
-    for index in upstream {
+    for &index in upstream {
         let Some(node) = ui_graph.nodes.get(index.0) else {
             continue;
         };

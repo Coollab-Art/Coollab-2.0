@@ -70,8 +70,7 @@ impl Brick {
         // passes it, which a function's pin reads as it is: an Enum's option as data, which its
         // pin reads by number (`Encoding::of_shader_value`), converted where it becomes a uniform
         // field.
-        let parameters: Vec<InputSlot> = parameters.into_iter().cloned().collect();
-        let (producers, _) = graph.declare_parameters(&parameters, bound)?;
+        let (producers, _) = graph.declare_parameters(parameters.iter().copied(), bound)?;
         for (slot, producer) in parameters.iter().zip(producers) {
             for (_, function) in &mut functions {
                 (function.input_pin(slot.contract.id.as_str())?).connect(producer.clone())?;

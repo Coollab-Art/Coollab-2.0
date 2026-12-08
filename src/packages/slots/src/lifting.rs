@@ -424,13 +424,9 @@ impl Interface {
         dimension: Dimension,
         users_wires: &UsersWires,
     ) -> Result<ReadAs> {
-        // A reader following the dimension takes the function of either dimension: the wire
-        // binds it to that of the function. The first it can be passed as is read.
-        let read_functions: Vec<(&Form, &Parameters)> = (reader.leaves())
-            .filter(|leaf| leaf.carrier() == Carrier::Code)
-            .map(|leaf| leaf.slot_type.form())
-            .filter_map(|form| Some((form, form.parameters()?)))
-            .collect();
+        // The wire binds a reader following the dimension to that of the function: the first it
+        // can be passed as is read.
+        let read_functions: Vec<(&Form, &Parameters)> = reader.code_functions_read().collect();
         if read_functions.is_empty() {
             return Ok(ReadAs::Value);
         }

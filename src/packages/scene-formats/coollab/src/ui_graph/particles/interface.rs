@@ -5,7 +5,7 @@ use super::{
 use crate::TableUse;
 use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, input_slots};
-use crate::ui_graph::{UiGraph, UiNodeIndex, at_node, node_at};
+use crate::ui_graph::{UiGraph, UiNodeIndex, at_node, node_at, upstream_of};
 use compiler::image::ADDED_LIGHT;
 use compiler::particles::{
     AttributeKey, Conflict, HirParticleSystem, MinRateFrom, ParticleSources, compile_time_toggle,
@@ -189,12 +189,8 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
     let mut outputs = system.readable_outputs();
     // A pack's roles are those of the scene it places, among `roles`. Its outputs are implicit:
     // no Output UiNode is among what its system reads.
-    let mut roles = inherited_roles(
-        parts.ui_graph,
-        parts.scenes,
-        &system_nodes.ui_nodes_read(&[]),
-        &HashSet::new(),
-    )?;
+    let upstream = upstream_of(parts.ui_graph, &system_nodes.ui_nodes_read(&[]))?;
+    let mut roles = inherited_roles(parts.ui_graph, parts.scenes, &upstream, &HashSet::new())?;
     let renderers: Vec<&Member> = (system_nodes.renderers())
         .map(|(member, _)| member)
         .collect();

@@ -217,16 +217,17 @@ impl HirGraph {
     /// playing no inherited role, in order, and what plays each inherited
     /// role. Errs on an input playing no inherited role after one that
     /// does: the graph's role parameters follow its positional ones.
-    pub fn declare_parameters(
+    pub fn declare_parameters<'a>(
         &mut self,
-        inputs: &[InputSlot],
+        inputs: impl IntoIterator<Item = &'a InputSlot>,
         bound_types: &BoundTypes,
     ) -> Result<(Vec<OutputPin<TypedAtConstruction>>, RoleProducers)> {
         let mut positional = Vec::new();
         let mut roles = RoleProducers::new();
         let mut after_a_role = false;
         // A scene fed to a function input is compiled into the graph: no parameter.
-        for slot in (inputs.iter()).filter(|slot| slot.contract.function_signature().is_none()) {
+        for slot in (inputs.into_iter()).filter(|slot| slot.contract.function_signature().is_none())
+        {
             let contract = &slot.contract;
             match contract.role.as_ref().and_then(Role::inherited) {
                 Some(role) => {
