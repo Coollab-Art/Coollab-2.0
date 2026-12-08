@@ -12,8 +12,10 @@ use std::fmt;
 /// and the frame arithmetic placing them.
 ///
 /// The hardware read measured as `shader_interface/cost.rs` says its weights were: the loop of 64
-/// rounds of transcendentals read baked, from 1 to 25 taps, adds 0.216 ms a tap, and from 1 to 81
-/// taps 0.235 ms; less the reader's own 16 instructions a tap, 115 to 126 instructions.
+/// rounds of transcendentals read baked adds 0.216 ms a tap from 1 to 25 taps, and 0.235 ms from
+/// 1 to 81 - at that measurement's 1.655 us an instruction, 131 to 142 instructions, 115 to 126
+/// once the reader's own 16 a tap are taken out: 120, the texel read (`TEXTURE_READ_COST`) and
+/// the code placing it.
 // TODO(Compiler) the read filtered by hand is not measured yet: three hardware reads, as the
 // provisional weights had it, until an `_extras_bake_cost` source reads a bake by hand.
 pub(crate) fn baked_read_cost(filter: ImageFilter) -> f64 {
@@ -59,15 +61,9 @@ pub(crate) struct BakeQuestion {
     pub(crate) setting: BakeSetting,
 }
 
-/// Whether a function is read baked, and why.
+/// Whether a function is read baked ([`Self::baked`]), as why.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct BakeDecision {
-    pub baked: bool,
-    pub reason: BakeReason,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum BakeReason {
+pub enum BakeDecision {
     /// Its reader cannot run it: baked whatever the setting says.
     NeedsFragmentStage,
     /// Baked: evaluating it once per texel and reading the bake costs less.
@@ -80,8 +76,26 @@ pub enum BakeReason {
         cost: f64,
         loss: BakeLoss,
     },
-    /// As the UiNode's switch says, `Always` or `Never`.
-    Set(BakeSetting),
+    /// As the UiNode's switch says.
+    Set(BakeOverride),
+}
+
+/// A bake switch set away from `Auto`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BakeOverride {
+    Always,
+    Never,
+}
+
+impl BakeDecision {
+    pub fn baked(&self) -> bool {
+        match self {
+            Self::NeedsFragmentStage | Self::Cheaper { .. } | Self::Set(BakeOverride::Always) => {
+                true
+            }
+            Self::Dearer { .. } | Self::WouldLose { .. } | Self::Set(BakeOverride::Never) => false,
+        }
+    }
 }
 
 /// How reading a function baked would change the image beyond its resolution.
@@ -145,18 +159,18 @@ impl BakeDecisions {
 
 impl fmt::Display for BakeDecision {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let outcome = if self.baked { "baked" } else { "composed" };
-        match self.reason {
-            BakeReason::NeedsFragmentStage => {
+        let outcome = if self.baked() { "baked" } else { "composed" };
+        match *self {
+            Self::NeedsFragmentStage => {
                 write!(formatter, "needs the fragment stage: {outcome}")
             }
-            BakeReason::Cheaper { reads, cost } | BakeReason::Dearer { reads, cost } => {
+            Self::Cheaper { reads, cost } | Self::Dearer { reads, cost } => {
                 write!(
                     formatter,
                     "read {reads}x per point, cost {cost:.0}: {outcome}"
                 )
             }
-            BakeReason::WouldLose { reads, cost, loss } => {
+            Self::WouldLose { reads, cost, loss } => {
                 let loss = match loss {
                     BakeLoss::Detail => "read finer than a bake's pixels",
                     BakeLoss::Range => "read outside the arguments a bake's row covers",
@@ -166,7 +180,7 @@ impl fmt::Display for BakeDecision {
                     "read {reads}x per point, cost {cost:.0}, {loss}: {outcome}"
                 )
             }
-            BakeReason::Set(setting) => write!(formatter, "set to {setting:?}: {outcome}"),
+            Self::Set(setting) => write!(formatter, "set to {setting:?}: {outcome}"),
         }
     }
 }
@@ -174,13 +188,12 @@ impl fmt::Display for BakeDecision {
 /// Whether reading the function `question` describes through a bake is worth it: required where
 /// it needs the fragment stage; else as the setting says, `Auto` baking where evaluating it once
 /// per texel of its bake, plus reading the bake at every read, costs less than evaluating it at
-/// every read - `texels x cost + points x reads x baked read < points x reads x cost`, per point - and never where the bake would change the image beyond its resolution
-/// ([`BakeLoss`]): Auto only trades speed, never the image. Deterministic, so the same graph
-/// renders the same.
+/// every read - per point, `texels x cost + reads x baked read < reads x cost` - and never where
+/// the bake would change the image beyond its resolution ([`BakeLoss`]): Auto only trades speed,
+/// never the image. Deterministic, so the same graph renders the same.
 pub(crate) fn worth_baking(question: &BakeQuestion) -> BakeDecision {
-    let decided = |baked, reason| BakeDecision { baked, reason };
     if question.needs_fragment_stage {
-        return decided(true, BakeReason::NeedsFragmentStage);
+        return BakeDecision::NeedsFragmentStage;
     }
     let BakeQuestion {
         reads,
@@ -190,16 +203,16 @@ pub(crate) fn worth_baking(question: &BakeQuestion) -> BakeDecision {
         ..
     } = *question;
     match question.setting {
-        BakeSetting::Always => return decided(true, BakeReason::Set(BakeSetting::Always)),
-        BakeSetting::Never => return decided(false, BakeReason::Set(BakeSetting::Never)),
+        BakeSetting::Always => return BakeDecision::Set(BakeOverride::Always),
+        BakeSetting::Never => return BakeDecision::Set(BakeOverride::Never),
         BakeSetting::Auto => {}
     }
     // Per point of the reader: the bake evaluates the function once per texel.
     let cheaper = texels_per_point * cost + reads * baked_read_cost < reads * cost;
     match (cheaper, question.loss) {
-        (true, None) => decided(true, BakeReason::Cheaper { reads, cost }),
-        (true, Some(loss)) => decided(false, BakeReason::WouldLose { reads, cost, loss }),
-        (false, _) => decided(false, BakeReason::Dearer { reads, cost }),
+        (true, None) => BakeDecision::Cheaper { reads, cost },
+        (true, Some(loss)) => BakeDecision::WouldLose { reads, cost, loss },
+        (false, _) => BakeDecision::Dearer { reads, cost },
     }
 }
 
@@ -221,31 +234,31 @@ mod tests {
 
     #[test]
     fn a_cheap_function_read_at_nine_taps_is_composed() {
-        assert!(!worth_baking(&question(9., 10.)).baked);
+        assert!(!worth_baking(&question(9., 10.)).baked());
     }
 
     #[test]
     fn a_heavy_function_read_at_nine_taps_is_baked() {
         let decision = worth_baking(&question(9., 1000.));
-        assert!(decision.baked);
-        assert!(matches!(decision.reason, BakeReason::Cheaper { .. }));
+        assert!(decision.baked());
+        assert!(matches!(decision, BakeDecision::Cheaper { .. }));
     }
 
     /// Read twice per point, a heavy function is cheaper baked over its reader's grid, but not
     /// over a frame grown to twice the texels: each texel evaluates it once.
     #[test]
     fn a_bake_s_texels_beyond_its_reader_s_points_count() {
-        assert!(worth_baking(&question(2., 1000.)).baked);
+        assert!(worth_baking(&question(2., 1000.)).baked());
         let grown = BakeQuestion {
             texels_per_point: 2.,
             ..question(2., 1000.)
         };
-        assert!(!worth_baking(&grown).baked);
+        assert!(!worth_baking(&grown).baked());
     }
 
     #[test]
     fn a_heavy_function_read_once_is_composed() {
-        assert!(!worth_baking(&question(1., 1000.)).baked);
+        assert!(!worth_baking(&question(1., 1000.)).baked());
     }
 
     #[test]
@@ -254,8 +267,8 @@ mod tests {
             loss: Some(BakeLoss::Detail),
             ..question(9., 1000.)
         });
-        assert!(!decision.baked);
-        assert!(matches!(decision.reason, BakeReason::WouldLose { .. }));
+        assert!(!decision.baked());
+        assert!(matches!(decision, BakeDecision::WouldLose { .. }));
     }
 
     /// A curve of a time in seconds, its row covering 0..1, would be clamped baked.
@@ -265,12 +278,12 @@ mod tests {
             loss: Some(BakeLoss::Range),
             ..question(9., 1000.)
         };
-        assert!(!worth_baking(&question).baked);
+        assert!(!worth_baking(&question).baked());
         let always = BakeQuestion {
             setting: BakeSetting::Always,
             ..question
         };
-        assert!(worth_baking(&always).baked);
+        assert!(worth_baking(&always).baked());
     }
 
     #[test]
@@ -281,8 +294,8 @@ mod tests {
                 setting,
                 ..question(1., 1.)
             });
-            assert_eq!(decision.reason, BakeReason::NeedsFragmentStage);
-            assert!(decision.baked);
+            assert_eq!(decision, BakeDecision::NeedsFragmentStage);
+            assert!(decision.baked());
         }
     }
 
@@ -312,11 +325,11 @@ mod tests {
             setting: BakeSetting::Always,
             ..question(1., 1.)
         });
-        assert!(always.baked);
+        assert!(always.baked());
         let never = worth_baking(&BakeQuestion {
             setting: BakeSetting::Never,
             ..question(9., 1000.)
         });
-        assert!(!never.baked);
+        assert!(!never.baked());
     }
 }

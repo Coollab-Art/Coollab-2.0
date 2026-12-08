@@ -7,11 +7,10 @@ use compiler::{BoundSlots, Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize};
 use scene_format::{FileOnDisk, SceneFormat};
 use slots::{
-    AcceptedEncodings, BoundTypes, InheritedRole, ResolutionSource, SampleType, SlotId,
-    StorageFormats, StorageRequirement,
+    AcceptedEncodings, BoundTypes, InheritedRole,
 };
 use std::collections::BTreeMap;
-use utils::{Error, OptionExt, Result};
+use utils::{Error, Result};
 
 /// A debug/test helper that puts images side-by-side in the given order (left
 /// to right), one equal-width strip each.
@@ -159,18 +158,8 @@ impl TypedHirNode for HirSideBySide {
         let roles = RoleProducers::new().with(InheritedRole::render_size(), render_size);
         connect_role_inputs(&mut call, |role| roles.producer_of(role))?;
         // The ISF gives the function of a position it computes: baked at the size it renders at.
-        let mut image = HirStored::new(
-            DataType::COLOR_IMAGE,
-            AcceptedEncodings::Any,
-            StorageRequirement::new(
-                StorageFormats::Sampled(SampleType::Float { filterable: true }),
-                ResolutionSource::FromInput(SlotId::new("resolution")?),
-            ),
-        )?;
+        let mut image = HirStored::sampled_at_size(DataType::COLOR_IMAGE, render_size)?;
         image.image.connect(graph.add_node(call)?.output_pin()?)?;
-        (image.resolution.as_mut())
-            .internal_context("the side-by-side image takes its resolution from its own")?
-            .connect(render_size);
         graph.add_node(image).try_typed()
     }
 }

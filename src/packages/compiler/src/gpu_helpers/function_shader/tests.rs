@@ -1,9 +1,11 @@
 use super::*;
-use crate::{BakeReason, CompileDebugOptions};
+use crate::{BakeDecision, CompileDebugOptions};
 use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
-use crate::test_utils::{compile_blocking, function_of_one, image_function, image_function_type};
+use crate::test_utils::{
+    compile_blocking_under, function_of_one, image_function, image_function_type,
+};
 use runtime::operations::prelude::Operation;
 use slots::prelude::NumberValue;
 use slots::{AlphaEncoding, Bounds, Form, InputKind, NamedTable, SlotId, ValueType};
@@ -504,13 +506,28 @@ fn function(graph: &mut HirGraph, wgsl: &str) -> OutputPin<TypedAtConstruction> 
 /// How many render passes the function `build` adds to a graph takes once baked at the render
 /// size: one, composed whole, plus one per function it reads baked.
 fn render_passes(build: impl FnOnce(&mut HirGraph) -> OutputPin<TypedAtConstruction>) -> usize {
+    render_passes_under(CompileDebugOptions::default(), build)
+}
+
+/// Every bake switch set to `setting`, as `bakes.force` sets them.
+fn forced(setting: BakeSetting) -> CompileDebugOptions {
+    CompileDebugOptions {
+        forced_bakes: Some(setting),
+    }
+}
+
+/// [`render_passes`], compiled under `options`.
+fn render_passes_under(
+    options: CompileDebugOptions,
+    build: impl FnOnce(&mut HirGraph) -> OutputPin<TypedAtConstruction>,
+) -> usize {
     let mut graph = HirGraph::new();
     let function = build(&mut graph);
     let mut image = HirStored::at_render_size(DataType::COLOR_IMAGE).unwrap();
     image.image.connect(function).unwrap();
     let image = graph.add_node(image);
     graph.set_output(image);
-    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let executable = compile_blocking_under(Box::new(graph), options).unwrap();
     (executable.entry_function().code.operations.iter())
         .filter(|operation| matches!(operation, Operation::RenderPass(_)))
         .count()
@@ -543,13 +560,11 @@ fn a_heavy_function_read_once_is_composed() {
     assert_eq!(passes, 1);
 }
 
-/// Its UiNode's switch at `Never`, a heavy function read at nine taps is composed.
+/// Set to `Never`, a heavy function read at nine taps is composed.
 #[test]
 fn a_function_set_to_never_is_composed() {
-    let passes = render_passes(|graph| {
-        let mut heavy = image_function(HEAVY, COLOR);
-        heavy.bake = BakeSetting::Never;
-        let heavy = graph.add_node(heavy).into_output_pin();
+    let passes = render_passes_under(forced(BakeSetting::Never), |graph| {
+        let heavy = graph.add_node(image_function(HEAVY, COLOR)).into_output_pin();
         reader_of(graph, READ_NINE_TIMES, heavy)
     });
     assert_eq!(passes, 1);
@@ -602,7 +617,7 @@ fn a_function_read_along_two_paths_is_decided_over_their_reads() {
         panic!("one decision of the UiNode: {:?}", graph.bake_decisions);
     };
     assert_eq!(recorded.reads, 10.);
-    assert!(recorded.decision.baked);
+    assert!(recorded.decision.baked());
 }
 
 /// A heavy function read by a heavy root its reader reads at nine taps: the root is baked, so
@@ -653,7 +668,7 @@ fn a_kernel_reads_a_function_needing_the_fragment_stage_baked() {
     let [recorded] = graph.bake_decisions.all() else {
         panic!("one decision: {:?}", graph.bake_decisions);
     };
-    assert_eq!(recorded.decision.reason, BakeReason::NeedsFragmentStage);
+    assert_eq!(recorded.decision, BakeDecision::NeedsFragmentStage);
 }
 
 /// `bakes.force` is read as the graph's compile took it, whatever it is set to since: a heavy
@@ -776,10 +791,10 @@ fn a_decision_is_recorded_under_its_ui_node() {
     let [recorded] = (graph.bake_decisions.of_ui_node(ui_node)).collect::<Vec<_>>()[..] else {
         panic!("one decision of the UiNode: {:?}", graph.bake_decisions);
     };
-    assert!(recorded.decision.baked);
+    assert!(recorded.decision.baked());
     assert!(matches!(
-        recorded.decision.reason,
-        BakeReason::Cheaper { .. }
+        recorded.decision,
+        BakeDecision::Cheaper { .. }
     ));
     assert_eq!(recorded.reads, 9.);
     assert!(recorded.cost > 0.);
@@ -822,8 +837,8 @@ fn a_heavy_curve_read_many_times_is_baked_only_when_set_to() {
     const READ_NINE_TIMES: &str = "fn main(position: vec2f) -> vec4f { var sum = vec4f(0.0); for (var i = 0; i < 9; i++) { sum += curve(position.x + f32(i) * 0.01); } return sum / 9.0; }";
     const READ_ONCE: &str = "fn main(position: vec2f) -> vec4f { return curve(position.x); }";
     let passes_reading = |wgsl: &str, bake: BakeSetting| {
-        render_passes(|graph| {
-            let mut heavy = HirValueFunction::new(
+        render_passes_under(forced(bake), |graph| {
+            let heavy = HirValueFunction::new(
                 HEAVY_CURVE,
                 "main",
                 function_of_one(ValueType::Number, COLOR),
@@ -831,7 +846,6 @@ fn a_heavy_curve_read_many_times_is_baked_only_when_set_to() {
                 CodeEnvironment::none(),
             )
             .unwrap();
-            heavy.bake = bake;
             let heavy = graph.add_node(heavy).into_output_pin();
             curve_reader(graph, wgsl, heavy)
         })

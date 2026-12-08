@@ -54,18 +54,34 @@ pub(crate) fn codegen_with_warnings(graph: &IrGraph) -> Result<Vec<Error>> {
 
 /// [`compile_unit`], its warnings dropped.
 pub(crate) fn compile_blocking(node: Box<dyn ErasedHirNode>) -> Result<Executable> {
-    TASKS.run_and_wait("compile", |task| async move {
+    compile_blocking_under(node, CompileDebugOptions::default())
+}
+
+/// [`compile_blocking`] under `options`.
+pub(crate) fn compile_blocking_under(
+    node: Box<dyn ErasedHirNode>,
+    options: CompileDebugOptions,
+) -> Result<Executable> {
+    TASKS.run_and_wait("compile", move |task| async move {
         Ok(Arc::unwrap_or_clone(
-            compile_unit(node, CompileDebugOptions::default(), &task).await?.executable,
+            compile_unit(node, options, &task).await?.executable,
         ))
     })
 }
 
 /// [`compile_root`], its warnings dropped.
 pub(crate) fn compile_root_blocking(node: Box<dyn ErasedHirNode>) -> Result<Executable> {
-    TASKS.run_and_wait("compile", |task| async move {
+    compile_root_blocking_under(node, CompileDebugOptions::default())
+}
+
+/// [`compile_root_blocking`] under `options`.
+pub(crate) fn compile_root_blocking_under(
+    node: Box<dyn ErasedHirNode>,
+    options: CompileDebugOptions,
+) -> Result<Executable> {
+    TASKS.run_and_wait("compile", move |task| async move {
         Ok(Arc::unwrap_or_clone(
-            compile_root(node, CompileDebugOptions::default(), &task).await?.executable,
+            compile_root(node, options, &task).await?.executable,
         ))
     })
 }

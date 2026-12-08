@@ -158,9 +158,7 @@ impl TypedHirNode for HirImagePixels {
                 Self::image_storage()?,
             )?;
             image.image.connect(self.image.require_producer()?)?;
-            (image.resolution.as_mut())
-                .internal_context("its image takes its resolution from its own")?
-                .connect(self.resolution.require_producer()?);
+            image.connect_resolution(self.resolution.require_producer()?)?;
             graph.add_node(image)
         };
         let stride = self.stride.require_producer()?;

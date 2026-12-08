@@ -1055,16 +1055,17 @@ enum Wired<'g> {
     Sample(OutputPin<TypedAtConstruction>),
 }
 
-/// The switch of the code wired into `pin` - a ValueFunction's, or that of the UiNode a function
-/// crossing a call comes from - saying whether a composition reads it baked; `None` for anything
-/// but code. `bakes.force`, as the graph's compile took it, overrides it.
+/// The switch of the code wired into `pin` - that of the UiNode a function crossing a call comes
+/// from, `Auto` for a ValueFunction of the graph, which no UiNode switches on its own - saying
+/// whether a composition reads it baked; `None` for anything but code. `bakes.force`, as the
+/// graph's compile took it, overrides it.
 pub(crate) fn bake_setting_wired_into(
     graph: &IrGraph,
     pin: &InputPin<TypedAtConstruction>,
 ) -> Result<Option<BakeSetting>> {
     let address = pin.require_producer()?.address;
     let own = match graph.nodes.get(address.node.0) {
-        Some(IrNode::ValueFunction(function)) => function.bake,
+        Some(IrNode::ValueFunction(_)) => BakeSetting::Auto,
         Some(IrNode::CapturedFunction(captured)) => captured.bake,
         _ => return Ok(None),
     };
@@ -1143,7 +1144,7 @@ pub(crate) struct BakeReader<'a> {
     /// How many times it evaluates the function per point.
     pub(crate) reads: f64,
     /// Whether it runs in the fragment stage: where not - a compute kernel - a function needing
-    /// it is read baked (`BakeReason::NeedsFragmentStage`).
+    /// it is read baked (`BakeDecision::NeedsFragmentStage`).
     pub(crate) has_fragment_stage: bool,
 }
 
@@ -1470,7 +1471,7 @@ impl Calls<'_> {
         };
         let (decided, candidate) = (*decided, candidate.clone());
         self.graph.record_bake(producer.address, decided.reads, decided.cost, decided.decision)?;
-        if !decided.decision.baked {
+        if !decided.decision.baked() {
             return Ok(None);
         }
         let baked = self.read_baked(producer, read, candidate.resolution, &candidate.reach, label)?;
@@ -1546,9 +1547,7 @@ impl Calls<'_> {
         stored.label = Some(label.to_owned());
         stored.image.connect(producer)?;
         if let Some(resolution) = resolution {
-            (stored.resolution.as_mut())
-                .internal_context("a bake at a resolution from its input has none")?
-                .connect(resolution);
+            stored.connect_resolution(resolution)?;
         }
         if let (Some((expression, value_of)), Some(pin)) = (dilation, stored.dilation.as_mut()) {
             // One texel of the bake, in the scene's units.

@@ -1,9 +1,11 @@
 use super::*;
-use crate::BakeSetting;
+use crate::{BakeSetting, CompileDebugOptions};
 use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirStored, HirValueFunction};
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
-use crate::test_utils::{compile_root_blocking, image_function, image_function_type};
+use crate::test_utils::{
+    compile_root_blocking, compile_root_blocking_under, image_function, image_function_type,
+};
 use runtime::operations::Executable;
 use runtime::operations::prelude::Operation;
 use slots::prelude::NumberValue;
@@ -293,7 +295,7 @@ fn a_call_s_bake_switch_reaches_the_function_it_returns() {
     assert_eq!(render_passes(BakeSetting::Always, READ_ONCE), composed + 1);
 }
 
-/// A function its UiNode's switch says to bake, wired into a scene reading it: the scene's
+/// A function every switch says to bake (`bakes.force`), wired into a scene reading it: the scene's
 /// specialization bakes it at the render size, which its interface does not list, so its call
 /// passes it all the same.
 #[test]
@@ -333,8 +335,7 @@ fn a_callee_baking_a_function_wired_into_it_is_passed_the_render_size() {
         (Callee::compiling("reading", graph), interface)
     };
     let mut graph = HirGraph::new();
-    let mut red = image_function(RED, shape_encoding());
-    red.bake = BakeSetting::Always;
+    let red = image_function(RED, shape_encoding());
     let red = graph.add_node(red);
     let mut call = HirCall::new(
         "reading",
@@ -350,5 +351,8 @@ fn a_callee_baking_a_function_wired_into_it_is_passed_the_render_size() {
     image.image.connect(read).unwrap();
     let image = graph.add_node(image);
     graph.set_output(image);
-    compile_root_blocking(Box::new(graph)).unwrap();
+    let always = CompileDebugOptions {
+        forced_bakes: Some(BakeSetting::Always),
+    };
+    compile_root_blocking_under(Box::new(graph), always).unwrap();
 }

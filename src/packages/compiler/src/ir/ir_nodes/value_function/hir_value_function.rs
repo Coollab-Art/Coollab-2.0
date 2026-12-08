@@ -1,5 +1,4 @@
 use super::RowLayout;
-use crate::BakeSetting;
 use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
     ReadAdapters, add_texture_reading_part, conversions_wgsl, footprint_wgsl,
@@ -31,10 +30,9 @@ use slots::{
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
-/// The code of a [`HirValueFunction`] composed alone (`HirValueFunction::composed_alone`).
 /// What a ValueFunction's code costs ([`HirValueFunction::cost_profile`]).
 #[derive(Clone, Debug)]
 pub(crate) struct CostProfile {
@@ -53,6 +51,7 @@ impl CostProfile {
     }
 }
 
+/// The code of a [`HirValueFunction`] composed alone (`HirValueFunction::composed_alone`).
 struct ComposedAlone {
     composer: WgslComposer,
     /// Its part.
@@ -99,8 +98,9 @@ pub struct HirValueFunction {
     computed_space: Option<SlotId>,
     /// The code lowered by naga its WGSL calls, if any ([`Self::set_texture_reading_code`]).
     texture_reading_code: Option<TextureReadingCode>,
-    /// Whether a composition reading it reads it baked (`worth_baking`): its UiNode's switch.
-    pub bake: BakeSetting,
+    /// [`Self::cost_profile`], composed once, and composed again after anything that changes it
+    /// (`input_mut`, an input or a Table added, its texture-reading code set).
+    cost_profile: OnceLock<CostProfile>,
 }
 
 /// Code written in another language - an ISF's GLSL - lowered by naga, which the WGSL of a
@@ -394,7 +394,6 @@ impl HirValueFunction {
             &self.declared_type,
             &self.computed_type,
             &self.computed_space,
-            self.bake,
         )
             .hash(hasher);
         for input in &self.inputs {
@@ -445,7 +444,7 @@ impl HirValueFunction {
             tables: Vec::new(),
             role_arguments: Vec::new(),
             texture_reading_code: None,
-            bake: BakeSetting::default(),
+            cost_profile: OnceLock::new(),
             computed_space: None,
         };
         for (id, reads, kind) in inputs {
@@ -457,6 +456,7 @@ impl HirValueFunction {
     /// Its code calls its input `id`, reading it as `reads`. Errs on an input of that id already.
     fn add_input(&mut self, id: SlotId, reads: ValueFunctionType, kind: InputKind) -> Result<()> {
         self.verify_no_input(&id)?;
+        self.cost_profile = OnceLock::new();
         self.inputs.push(ValueFunctionInput {
             pin: InputPin::new_typed(id.as_str(), reads.pin_type()),
             id,
@@ -492,6 +492,7 @@ impl HirValueFunction {
         function: &str,
         reads: Vec<(TextureRead, OutputPin<TypedAtConstruction>)>,
     ) -> Result<()> {
+        self.cost_profile = OnceLock::new();
         let mut texture_reading = Vec::with_capacity(reads.len());
         for (index, (read, wired)) in reads.into_iter().enumerate() {
             let function_input = SlotId::new(format!("texture_read_{index}"))?;
@@ -528,6 +529,7 @@ impl HirValueFunction {
     /// ([`RowLayout`]). Errs on an input of that id already.
     pub fn add_table(&mut self, id: SlotId, layout: RowLayout) -> Result<()> {
         self.verify_no_input(&id)?;
+        self.cost_profile = OnceLock::new();
         self.tables.push(ValueFunctionTable {
             // Packed into the encodings its code reads, whatever its columns hold.
             pin: InputPin::new_typed(id.as_str(), DataType::Slot(layout.table().slot_type()))
@@ -582,6 +584,7 @@ impl HirValueFunction {
     /// internal error where it computes no such colour, or has no input `space`.
     pub fn compute_in_space_of(&mut self, space: &SlotId) -> Result<()> {
         self.input(space.as_str())?;
+        self.cost_profile = OnceLock::new();
         if self.declared_type.encoding.fixed().is_some() {
             return Err(internal_error!(
                 "a ValueFunction computes a colour in the space `{space}` holds, but in {:?}",
@@ -693,7 +696,10 @@ impl HirValueFunction {
                 applied.id
             )));
         }
-        let mut passed = self.clone();
+        let mut passed = Self {
+            cost_profile: OnceLock::new(),
+            ..self.clone()
+        };
         let (roles, inputs): (Vec<_>, Vec<_>) =
             (passed.inputs.into_iter()).partition(|input| input.kind == InputKind::Role);
         passed.inputs = inputs;
@@ -770,7 +776,15 @@ impl HirValueFunction {
 
     /// What one evaluation of its own code costs, what is wired into its inputs aside, and how many
     /// times one evaluation calls each of its inputs, loops counted (`function_cost`).
-    pub(crate) fn cost_profile(&self) -> Result<CostProfile> {
+    pub(crate) fn cost_profile(&self) -> Result<&CostProfile> {
+        if let Some(profile) = self.cost_profile.get() {
+            return Ok(profile);
+        }
+        let profile = self.composed_cost_profile()?;
+        Ok(self.cost_profile.get_or_init(|| profile))
+    }
+
+    fn composed_cost_profile(&self) -> Result<CostProfile> {
         let composed = self.composed_alone()?;
         let function = self.verify_signature(&composed.composer, &composed.part)?;
         let module = composed.composer.module();
@@ -922,6 +936,7 @@ impl HirValueFunction {
     }
 
     fn input_mut(&mut self, id: &str) -> Result<&mut ValueFunctionInput> {
+        self.cost_profile = OnceLock::new();
         (self.inputs.iter_mut())
             .find(|input| input.id.as_str() == id)
             .with_internal_context(|| format!("the ValueFunction has no input `{id}`"))

@@ -8,7 +8,7 @@ use super::{
     wired_into,
 };
 use crate::ir::{
-    CostProfile, HirMathExpression, HirValueFunction, IrGraph, ValueFunctionInput,
+    HirMathExpression, HirValueFunction, IrGraph, ValueFunctionInput,
     ValueFunctionType,
 };
 use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinAddress, TypedAtConstruction};
@@ -262,7 +262,7 @@ impl BakePlan {
 
 impl Decided {
     fn baked(&self) -> bool {
-        self.decision.baked
+        self.decision.baked()
     }
 }
 
@@ -465,7 +465,7 @@ pub(super) fn code_cost(
             bound_functions,
             ..
         } => {
-            let profile: CostProfile = function.cost_profile()?;
+            let profile = function.cost_profile()?;
             let mut cost = profile.own_cost;
             for (id, bound) in bound_functions {
                 let reads = profile.reads_of(&SlotId::new(id)?);

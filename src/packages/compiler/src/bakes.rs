@@ -505,7 +505,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
         let red = graph.add_node(red()).unwrap();
         let storage = StorageRequirement::new(
             StorageFormats::Sampled(SampleType::Float { filterable: true }),
-            ResolutionSource::FromInput(SlotId::new("resolution").unwrap()),
+            ResolutionSource::FromInput(SlotId::new(HirStored::RESOLUTION).unwrap()),
         );
         let mut image =
             HirStored::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
@@ -526,7 +526,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
         ))));
         let storage = StorageRequirement::new(
             StorageFormats::Sampled(SampleType::Float { filterable: true }),
-            ResolutionSource::FromInput(SlotId::new("resolution").unwrap()),
+            ResolutionSource::FromInput(SlotId::new(HirStored::RESOLUTION).unwrap()),
         );
         let mut image =
             HirStored::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
@@ -559,11 +559,11 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     ) -> OutputPin<TypedAtConstruction> {
         let mut storage = StorageRequirement::new(
             StorageFormats::Sampled(SampleType::Float { filterable: true }),
-            ResolutionSource::FromInput(SlotId::new("resolution").unwrap()),
+            ResolutionSource::FromInput(SlotId::new(HirStored::RESOLUTION).unwrap()),
         );
         storage.dilation = match reach {
             Reach::AtItsPoints => Dilation::AtItsPoints,
-            Reach::By(_) => Dilation::FromInput(SlotId::new("dilation").unwrap()),
+            Reach::By(_) => Dilation::FromInput(SlotId::new(HirStored::DILATION).unwrap()),
             Reach::Anywhere => Dilation::Unbounded,
         };
         let mut image =

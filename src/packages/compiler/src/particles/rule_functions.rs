@@ -100,7 +100,7 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf, filter: ImageFilter) ->
 }
 
 /// What is wired into `pin`, called as `read`, composed into a particle rule's kernels: as it is
-/// where it runs in any stage, else read baked by the one rule (`BakeReason::NeedsFragmentStage`),
+/// where it runs in any stage, else read baked by the one rule (`BakeDecision::NeedsFragmentStage`),
 /// at one texel per footprint of the kernels over the frame grown as far as `dilation` says the
 /// rule calls it from a particle (`ReaderPoints::Particles`); `filter` filtering the images it
 /// reads. A user error naming why it needs the fragment stage where nothing can bake it - a

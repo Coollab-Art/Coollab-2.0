@@ -137,5 +137,5 @@ pub use wgsl_composer::{
     module_file_dimension, module_file_read_by,
 };
 pub use worth_baking::{
-    BakeDecision, BakeDecisions, BakeLoss, BakeReason, BakeSetting, RecordedBake,
+    BakeDecision, BakeDecisions, BakeLoss, BakeOverride, BakeSetting, RecordedBake,
 };

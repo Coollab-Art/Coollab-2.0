@@ -1,12 +1,12 @@
 use crate::hir_graph::{DataOutputNode, HirNode};
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, TypedAtConstruction, same_as_pin};
+use crate::pin::{InputPin, OutputPin, TypedAtConstruction, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
     AcceptedEncodings, Dilation, Held, ProducedEncoding, ResolutionSource, SampleType, SlotId,
     StorageFormats, StorageRequirement, Stored,
 };
-use utils::{Result, internal_error};
+use utils::{OptionExt, Result, internal_error};
 
 /// The name of the pin a [`HirStored`] taking its resolution from an input reads it from.
 const RESOLUTION: &str = "resolution";
@@ -41,9 +41,23 @@ pub struct HirStored {
 
 impl HirStored {
     /// The input a function baked at a resolution from an input takes it from.
-    pub(crate) const RESOLUTION: &str = RESOLUTION;
+    pub const RESOLUTION: &str = RESOLUTION;
     /// The input a function baked over a region its readers grow from another input takes it from.
-    pub(crate) const DILATION: &str = DILATION;
+    pub const DILATION: &str = DILATION;
+
+    /// What a function of `image_type` wired into it is baked into at `size`, as `formats` allow,
+    /// converted to what `accepts`; an image passes as it is.
+    pub fn at_size(
+        image_type: DataType,
+        accepts: AcceptedEncodings,
+        formats: StorageFormats,
+        size: OutputPin<DtyImageSize>,
+    ) -> Result<Self> {
+        let resolution = ResolutionSource::FromInput(SlotId::new(RESOLUTION)?);
+        let mut stored = Self::new(image_type, accepts, StorageRequirement::new(formats, resolution))?;
+        stored.connect_resolution(size)?;
+        Ok(stored)
+    }
 
     /// An image of `image_type`, converted to what `accepts` - what its reader accepts - and
     /// stored as `storage` says. An internal error where `storage` takes its resolution or its
@@ -82,15 +96,30 @@ impl HirStored {
         })
     }
 
-    /// A colour image holding `stored`: a function baked into it, an image converted to it, at
-    /// `resolution`, as `new` takes it.
-    pub fn stored_as(stored: Stored, resolution: ResolutionSource) -> Result<Self> {
-        let storage = StorageRequirement::new(StorageFormats::One(stored.format()), resolution);
+    /// A colour image holding `stored`: a function baked into it at `size`, an image converted to
+    /// it.
+    pub fn stored_as(stored: Stored, size: OutputPin<DtyImageSize>) -> Result<Self> {
+        let formats = StorageFormats::One(stored.format());
         let accepts = AcceptedEncodings::only(stored.encoding());
         Ok(Self {
             stored: Some(stored),
-            ..Self::new(DataType::COLOR_IMAGE, accepts, storage)?
+            ..Self::at_size(DataType::COLOR_IMAGE, accepts, formats, size)?
         })
+    }
+
+    /// Connects `size` into its `resolution`: an internal error where its storage requirement
+    /// takes no resolution from an input.
+    pub fn connect_resolution(&mut self, size: OutputPin<DtyImageSize>) -> Result<()> {
+        (self.resolution.as_mut())
+            .internal_context("a bake takes its resolution from no input")?
+            .connect(size);
+        Ok(())
+    }
+
+    /// A function baked at `size` into a texture any shader samples.
+    pub fn sampled_at_size(image_type: DataType, size: OutputPin<DtyImageSize>) -> Result<Self> {
+        let formats = StorageFormats::Sampled(SampleType::Float { filterable: true });
+        Self::at_size(image_type, AcceptedEncodings::Any, formats, size)
     }
 
     /// An image output's: a function baked at the render size into a texture any shader samples.

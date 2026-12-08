@@ -26,10 +26,9 @@ use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    AcceptedEncodings, Arriving, BoundTypes, Dimension, Form, FunctionSignature, GridShape,
+    Arriving, BoundTypes, Dimension, Form, FunctionSignature, GridShape,
     InheritedRole, InputKind, Interface, Passability, PassedAsFunction, Placement,
-    ResolutionScale, ResolutionSource, Role, SampleType, SlotId, SlotPath, SlotType, StorageFormats,
-    StorageRequirement,
+    ResolutionScale, Role, SlotId, SlotPath, SlotType,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -395,7 +394,7 @@ impl<'a> SceneLowering<'a> {
             let declared = DataType::Slot(output.slot_type.clone());
             let image_type = baked_image_type(&function, &declared)?;
             let mut baked = match self.scene_render_size {
-                Some(size) => baked_at(image_type, size)?,
+                Some(size) => HirStored::sampled_at_size(image_type, size)?,
                 None => HirStored::at_render_size(image_type)?,
             };
             baked.image.connect(producer)?;
@@ -910,21 +909,7 @@ pub(super) fn stored_pin_at(
         return Ok(output.clone());
     }
     let image_type = DataType::Slot(SlotType::Leaf(function.leaf_type()));
-    let mut stored = baked_at(image_type, size)?;
+    let mut stored = HirStored::sampled_at_size(image_type, size)?;
     stored.image.connect(output.clone())?;
     Ok(graph.add_node(stored))
-}
-
-/// A function of a 2D position baked at `size` into an image of `image_type`, sampled by any
-/// shader; its `image` left to connect.
-fn baked_at(image_type: DataType, size: OutputPin<DtyImageSize>) -> Result<HirStored> {
-    let storage = StorageRequirement::new(
-        StorageFormats::Sampled(SampleType::Float { filterable: true }),
-        ResolutionSource::FromInput(SlotId::new("resolution")?),
-    );
-    let mut stored = HirStored::new(image_type, AcceptedEncodings::Any, storage)?;
-    (stored.resolution.as_mut())
-        .internal_context("a bake at a resolution from its input has none")?
-        .connect(size);
-    Ok(stored)
 }

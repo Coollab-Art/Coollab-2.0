@@ -25,8 +25,9 @@ pub(crate) const INSTRUCTION_COST: f64 = 1.;
 /// A transcendental function (`sin`, `exp`, `pow`, `sqrt`...), run by a GPU's special-function
 /// units at a fraction of the rate of an arithmetic instruction: measured 2.1.
 pub(crate) const TRANSCENDENTAL_COST: f64 = 2.;
-/// A texture read (`textureSample`, `textureLoad`): a baked read's measured cost
-/// (`worth_baking::baked_read_cost`) less the 41 instructions of the code placing it.
+/// A texture read (`textureSample`, `textureLoad`): a baked read's measured 120
+/// (`worth_baking::baked_read_cost`) less the 41 this module counts in the code placing its texel,
+/// rounded.
 pub(crate) const TEXTURE_READ_COST: f64 = 80.;
 /// The trip count of a loop whose bound no constant gives (an ISF blur's uniform radius): a wrong
 /// guess only flips a decision between two renderings that differ by their resolution.

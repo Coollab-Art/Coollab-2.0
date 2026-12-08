@@ -24,7 +24,7 @@ use shader_utils::{
     glsl_to_naga_module,
 };
 use slots::{
-    Encoding, Form, InheritedRole, InputKind, LeafType, ResolutionSource, SlotId, SlotType, Stored,
+    Encoding, Form, InheritedRole, InputKind, LeafType, SlotId, SlotType, Stored,
 };
 use std::collections::{BTreeMap, HashMap};
 use tasks::TaskContext;
@@ -38,8 +38,6 @@ const SHADE_FUNCTION: &str = "coollab_isf_shade";
 /// The WGSL function of a position its ValueFunction is.
 const FUNCTION: &str = "coollab_isf";
 const USER_MAIN: &str = "_isf_user_main";
-/// The name `HirStored` takes the resolution of a bake from.
-const RESOLUTION: &str = "resolution";
 
 /// Appends into `graph` the functions of a position `isf`'s passes are, of `stages`: each reading
 /// `gl_FragCoord` and `isf_FragNormCoord` at the position over `RENDERSIZE`, the size its pass
@@ -327,13 +325,9 @@ fn bake_into_buffer(
     size: OutputPin<DtyImageSize>,
     label: String,
 ) -> Result<OutputPin<DtyColorImage>> {
-    let resolution = ResolutionSource::FromInput(SlotId::new(RESOLUTION)?);
-    let mut bake = HirStored::stored_as(stored, resolution)?;
+    let mut bake = HirStored::stored_as(stored, size)?;
     bake.label = Some(label);
     bake.image.connect(function)?;
-    (bake.resolution.as_mut())
-        .internal_context("a bake at the size of its input has a resolution pin")?
-        .connect(size);
     graph.add_node(bake).try_typed::<DtyColorImage>()
 }
 
