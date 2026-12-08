@@ -23,9 +23,23 @@ pub enum OutputsAs {
     #[default]
     Computed,
     /// The function of these inputs each computes, in this order, which a wire into a reader of a
-    /// function reads in place of its value (`slots::Interface::passed_as`): they are its
+    /// function reads in place of its value (`slots::Interface::read_as_function_by`): they are its
     /// arguments, with no pin, whatever is bound to them; its other inputs keep theirs.
     FunctionOf(Vec<SlotId>),
+}
+
+impl OutputsAs {
+    /// The inputs its scene's outputs are functions of: none where they are computed.
+    pub fn arguments(&self) -> &[SlotId] {
+        match self {
+            OutputsAs::Computed => &[],
+            OutputsAs::FunctionOf(arguments) => arguments,
+        }
+    }
+
+    pub fn is_argument(&self, input: &SlotId) -> bool {
+        self.arguments().contains(input)
+    }
 }
 
 /// A scene fed to an input taking it as a function, ready to be called: its interface,

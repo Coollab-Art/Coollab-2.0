@@ -45,7 +45,18 @@ const POSITION_3D: &[Parameter] = &[Parameter {
     value_type: ValueType::Position3D,
 }];
 
+/// The one parameter of a function of a number: a curve's, a colour ramp's.
+const NUMBER_X: &[Parameter] = &[Parameter {
+    id: Cow::Borrowed("x"),
+    value_type: ValueType::Number,
+}];
+
 impl Form {
+    /// A function of one `Number`, `x`.
+    pub const FUNCTION_OF_A_NUMBER: Form = Form::Function {
+        parameters: Parameters(Cow::Borrowed(NUMBER_X)),
+    };
+
     /// A function of one `Position2D`.
     pub const IMAGE: Form = Form::Function {
         parameters: Parameters(Cow::Borrowed(POSITION_2D)),

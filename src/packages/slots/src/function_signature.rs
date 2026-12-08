@@ -5,9 +5,8 @@
 //! is fed. See `333-Function Inputs and Owned Picks.md`.
 
 use crate::{
-    AcceptedEncodings, Archetype, Arriving, BoundTypes, Carrier, Form, InputSlotContract,
-    Interface, Member, OutputSlot, OutputSlotContract, Placement, Signature, SlotId, SlotType,
-    Table,
+    Archetype, Arriving, BoundTypes, Carrier, Interface, Member, OutputSlot, OutputSlotContract,
+    Placement, Signature, SlotId, SlotType,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -23,8 +22,9 @@ pub enum FunctionSignature {
     /// it does not list keep what they are set to.
     Of(Signature),
     /// Called on each row of the Table the generic input `table` is bound to, each input of
-    /// the scene reading the column of the row playing its role, else of its name: a Filter's
-    /// predicate. It gives exactly `returns`, in order.
+    /// the scene reading the column playing its role where it plays one, else the column of its
+    /// name (`SlotType::row_source_for`): a Filter's predicate. It gives exactly `returns`, in
+    /// order.
     OnRowsOf {
         table: SlotId,
         returns: Vec<OutputSlotContract>,
@@ -153,48 +153,12 @@ fn fit_on_rows(
             returns.len()
         ));
     }
-    match row.and_then(SlotType::as_table) {
-        Some(table) => verify_reads_columns(candidate, &table)?,
-        None => candidate.verify_reads_rows(row)?,
-    }
+    candidate.verify_reads_rows(row)?;
     let placement = candidate.unbound_placement();
     for (index, (output, wanted)) in candidate.outputs.iter().zip(returns).enumerate() {
         fit_of_output(output, &placement, index, &wanted.slot_type())?;
     }
     Ok((0, placement.bound_types))
-}
-
-/// Errs, as the user's, unless each positional input of `candidate` reads a column of `table`,
-/// matched by the rule a function input's arguments are ([`Signature::arguments_in`]), by role
-/// and by name alone: a row's columns are named, never ordered. A column read by no input is
-/// left unread.
-fn verify_reads_columns(candidate: &Interface, table: &Table) -> Result<()> {
-    // TODO(Functions) the per-row call reads its columns by `SlotType::row_source_for`, which
-    // never matches an input playing a role by its name: read them through this rule.
-    let columns: Vec<InputSlotContract> = (table.columns())
-        .filter_map(|column| {
-            let element = column.slot_type.column_type()?.clone().in_form(Form::Value);
-            let parameter =
-                InputSlotContract::new(column.id.clone(), element, AcceptedEncodings::Any);
-            Some(match &column.role {
-                Some(role) => parameter.with_role(role.clone()),
-                None => parameter,
-            })
-        })
-        .collect();
-    let matched = matched_inputs(&columns, candidate, Matching::ByRoleAndName)
-        .map_err(|blocked| blocked.error())?;
-    let read: Vec<&SlotId> = (matched.iter().flatten())
-        .map(|input| &input.contract.id)
-        .collect();
-    match (candidate.positional_inputs()).find(|input| !read.contains(&&input.contract.id)) {
-        Some(unread) => Err(user_error!(
-            "its input '{}' reads no column of the rows",
-            unread.contract.id
-        )
-        .fix("rename it after a column of the Table")),
-        None => Ok(()),
-    }
 }
 
 /// Errs unless `output`, the `index`th of a scene placed at `placement`, gives a subtype of

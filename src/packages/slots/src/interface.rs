@@ -1,9 +1,9 @@
 use crate::TableRows;
 use crate::prelude::{EnumValue, Value};
 use crate::{
-    AcceptedEncodings, Archetype, ArchetypePart, ByDimension, Dimension, Domain, EditingSpec,
-    Encoding, EnumValueBridge, InheritedRole, InputContent, InputSlotContract, LeafOutput,
-    LeafType, LibraryEntryId, NotAnArgument, OptionId, OutputContent, OutputSlotContract,
+    AcceptedEncodings, Archetype, ArchetypePart, ArgumentUse, ByDimension, Dimension, Domain,
+    EditingSpec, Encoding, EnumValueBridge, InheritedRole, InputContent, InputSlotContract,
+    LeafOutput, LeafType, LibraryEntryId, OptionId, OutputContent, OutputSlotContract,
     ProducedEncoding, Role, Signature, SlotId, SlotPath, SlotType, SoftRange, ValueType,
 };
 use std::borrow::Cow;
@@ -28,12 +28,11 @@ pub struct InputSlot {
     /// The rows a Table input starts as where nothing is wired into it; `None` for any other
     /// input, and a Table input starting empty. Outside the contract for the reason `default` is.
     pub default_rows: Option<TableRows>,
-    /// Whether it can take the argument of a function its scene is passed as, where its scene's
-    /// format decides it rather than its contract's carrier ([`Self::can_be_argument`]): a graph's
-    /// Input, which crosses its call as data while the UiNodes reading it may compute per point.
-    /// `None` for any other. Outside the contract: nothing compiled reads it, and a refusal names a
-    /// UiNode by its label.
-    pub as_argument: Option<std::result::Result<(), NotAnArgument>>,
+    /// Whether it can take the argument of a function its scene is passed as: what its contract
+    /// says ([`InputSlotContract::argument_use`]), which [`Self::new`] gives, unless its format
+    /// knows better - a graph's Input crosses its call as data, while the UiNodes reading it may
+    /// compute per point. Outside the contract: a refusal names a UiNode by its label.
+    pub argument_use: ArgumentUse,
 }
 
 /// What an [`InputSlot`] shows and starts at in one dimension; its domain is its contract's leaf
@@ -144,11 +143,11 @@ impl InputSlot {
 
     pub fn new(contract: InputSlotContract) -> Self {
         Self {
-            contract,
             fields: ByDimension::Same(InputFields::default()),
             default_function: None,
             default_rows: None,
-            as_argument: None,
+            argument_use: contract.argument_use(),
+            contract,
         }
     }
 

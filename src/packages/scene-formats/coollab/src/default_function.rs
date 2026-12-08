@@ -7,7 +7,7 @@
 use scene_format::{SceneId, Scenes};
 use slots::{
     Arriving, Carrier, Dimension, EntryId, Form, InputKind, InputSlot, Interface, LeafType,
-    LibraryEntryId, PlugEnd, PlugInto, SlotId, SlotPath, ValueType,
+    LibraryEntryId, PlugEnd, PlugInto, ReadAs, SlotId, SlotPath, UsersWires, ValueType,
 };
 use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
@@ -189,17 +189,16 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
         return false;
     }
     // Nothing wired into it yet: no wire of the user's blocks passing it.
-    let read = interface.read_as_function_by("", &input.contract, Dimension::Two, |_| None);
+    let read =
+        interface.read_as_function_by(&input.contract, Dimension::Two, &UsersWires::default());
     let Ok(read) = read else {
         return false;
     };
     let placed;
     let from = match &read {
-        Some(function) => PlugEnd {
-            carrier: Carrier::Code,
-            ..PlugEnd::new(&function.function_type)
-        },
-        None => {
+        ReadAs::Function(function) => function.plug_end(),
+        ReadAs::Blocked(_) => return false,
+        ReadAs::Value => {
             let Ok(Some(output_type)) = placed_output(defaults, candidate, &mut Vec::new()) else {
                 return false;
             };
@@ -224,17 +223,7 @@ mod tests {
     use super::*;
     use crate::read_brick;
     use compiler::SharedModuleResolver;
-    use slots::{Parameter, Parameters};
     use utils::OptionExt;
-
-    fn function_of(parameter: ValueType, computed: ValueType) -> LeafType {
-        let parameters = Parameters::new(vec![Parameter {
-            id: "x".into(),
-            value_type: parameter,
-        }])
-        .unwrap();
-        LeafType::of(computed, Form::Function { parameters })
-    }
 
     #[test]
     fn a_shape_defaults_to_a_disk_and_a_single_value_to_nothing() {
@@ -245,7 +234,7 @@ mod tests {
         assert_eq!(default.as_deref(), Some("coollab::Disk"));
         let distance = LeafType::single(ValueType::SignedDistance);
         assert_eq!(type_default_function(&distance).unwrap(), None);
-        let curve = function_of(ValueType::Number, ValueType::SignedDistance);
+        let curve = LeafType::of(ValueType::SignedDistance, Form::FUNCTION_OF_A_NUMBER);
         assert_eq!(type_default_function(&curve).unwrap(), None);
     }
 

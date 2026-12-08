@@ -274,13 +274,7 @@ fn the_identity_of_a_parameter_lifted_makes_its_reader_a_function_of_it() {
         &[("x", number)],
     );
     let sine = wired(&mut graph, sine, "x", x);
-    let of_x = Form::Function {
-        parameters: Parameters::new(vec![Parameter {
-            id: "x".into(),
-            value_type: ValueType::Number,
-        }])
-        .unwrap(),
-    };
+    let of_x = Form::FUNCTION_OF_A_NUMBER;
     assert_eq!(
         sine.pin_type(),
         typed(ValueType::Number, of_x.clone()).pin_type()

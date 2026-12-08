@@ -43,13 +43,8 @@ impl Brick {
                 .graph(scene_name, bound, output);
         }
         let mut graph = HirGraph::new();
-        let arguments = match output {
-            OutputsAs::Computed => &[][..],
-            OutputsAs::FunctionOf(arguments) => arguments.as_slice(),
-        };
-        let is_argument = |slot: &&InputSlot| arguments.contains(&slot.contract.id);
         let parameters: Vec<&InputSlot> = (self.inputs.iter())
-            .filter(|slot| !is_argument(slot))
+            .filter(|slot| !output.is_argument(&slot.contract.id))
             .collect();
         let dimension = bound.dimension();
         let mut functions = Vec::new();
@@ -63,8 +58,8 @@ impl Brick {
                         .with_context(|| format!("applying what is wired into `{id}`"))?;
                 }
             }
-            if !arguments.is_empty() {
-                function = function.as_function_of(arguments)?;
+            if !output.arguments().is_empty() {
+                function = function.as_function_of(output.arguments())?;
             }
             functions.push((function_output.slot.contract.id.as_str(), function));
         }

@@ -45,7 +45,7 @@ pub use hir_fullscreen_pass::*;
 pub use hir_initial_color_attachment::*;
 pub use hir_initial_depth_stencil_attachment::*;
 pub use hir_mesh_pass::*;
-pub use hir_plot::HirPlot;
+pub use hir_plot::{DRAWN_FUNCTION_INPUT, HirPlot};
 pub(crate) use hir_plot::is_shown_as_a_plot;
 pub use hir_texture_reading_pass::HirTextureReadingPass;
 pub use texture_reading::texture_read_size_type;

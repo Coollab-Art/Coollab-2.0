@@ -10,9 +10,10 @@
 use crate::{
     AcceptedEncodings, Blocked, BoundTypes, Carrier, CodeEncoding, Dimension, Form,
     InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters,
-    PassedAs, Plug, PlugEnd, PlugTo, Refusal, Role, Side, Signature, SlotId, SlotType, plug,
+    PassedAs, Plug, PlugEnd, PlugTo, Role, Side, Signature, SlotId, SlotType, plug,
 };
-use utils::{OptionExt, Result, ResultExt, user_error};
+use std::collections::BTreeMap;
+use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// How the code of an input reads what is wired into it ([`crate::Offer::application`]).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -258,7 +259,7 @@ fn parameters_label(form: &Form) -> String {
     }
 }
 
-/// A scene read as a function by a wire into a reader of one ([`Interface::read_as_function_by`]).
+//// A scene read as a function by a wire into a reader of one ([`Interface::read_as_function_by`]).
 #[derive(Clone, PartialEq, Debug)]
 pub struct ReadAsFunction {
     /// Its inputs taking the reader's parameters, in the reader's order.
@@ -267,13 +268,51 @@ pub struct ReadAsFunction {
     pub function_type: SlotType,
 }
 
+impl ReadAsFunction {
+    /// The end of a wire reading it: its function, computed by code.
+    pub fn plug_end(&self) -> PlugEnd<'_> {
+        PlugEnd {
+            carrier: Carrier::Code,
+            ..PlugEnd::new(&self.function_type)
+        }
+    }
+}
+
+/// What a wire from a scene into a reader of a function reads
+/// ([`Interface::read_as_function_by`]).
+#[derive(Clone, PartialEq, Debug)]
+pub enum ReadAs {
+    /// Its value: a constant function of it, or a function already.
+    Value,
+    Function(ReadAsFunction),
+    /// Nothing: the reader takes a function the scene cannot be passed as.
+    Blocked(Blocked),
+}
+
+/// What the user wired into each input of a placed scene, by its type: never what the scene's
+/// UiNode owns, a default or a pick, which an argument replaces. Only these block passing it as a
+/// function ([`Interface::read_as_function_by`]).
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct UsersWires(BTreeMap<SlotId, SlotType>);
+
+impl UsersWires {
+    pub fn new(wires: impl IntoIterator<Item = (SlotId, SlotType)>) -> Self {
+        Self(wires.into_iter().collect())
+    }
+
+    /// The type of what the user wired into `input`.
+    pub fn get(&self, input: &SlotId) -> Option<&SlotType> {
+        self.0.get(input)
+    }
+}
+
 impl Interface {
     /// It as the function of its inputs `arguments` its one output computes in `dimension`, their
     /// types in that order to what the output computes: its other inputs, and that output
     /// returning the function. An internal error on one of several outputs, one no code computes,
     /// or an argument it has no single-value input of.
     pub fn as_function_of(&self, arguments: &[SlotId], dimension: Dimension) -> Result<Interface> {
-        let (output, function, encoding) = self.function_of(arguments, dimension)?;
+        let (output, function, encoding) = self.function_type_of(arguments, dimension)?;
         Ok(Interface {
             inputs: (self.inputs.iter())
                 .filter(|input| !arguments.contains(&input.contract.id))
@@ -288,13 +327,13 @@ impl Interface {
     /// The function of its inputs `arguments` its one output computes in `dimension`
     /// ([`Self::as_function_of`]): that output's id, the function's type, and the encoding its
     /// code computes it in.
-    fn function_of(
+    fn function_type_of(
         &self,
         arguments: &[SlotId],
         dimension: Dimension,
     ) -> Result<(SlotId, LeafType, CodeEncoding)> {
         let [output] = self.outputs.as_slice() else {
-            return Err(utils::internal_error!(
+            return Err(internal_error!(
                 "a scene of {} outputs passed as a function",
                 self.outputs.len()
             ));
@@ -302,7 +341,7 @@ impl Interface {
         let Some(computed) = (output.contract.leaf_in(dimension)).filter(|leaf| {
             leaf.carrier() == Carrier::Code && *leaf.slot_type.form() == Form::Value
         }) else {
-            return Err(utils::internal_error!(
+            return Err(internal_error!(
                 "a scene passed as a function its code computes, but computing none"
             ));
         };
@@ -336,40 +375,38 @@ impl Interface {
             .collect()
     }
 
-    /// The function a wire from it, the scene `scene_label` placed in `dimension`, into `reader`
-    /// reads in place of its value: where its one output is a single value its code computes, and
-    /// `reader`'s code takes a function, the function of the inputs taking the function's
-    /// parameters, as its signature picks them ([`Interface::passed_as`]). `users_wire` gives the
-    /// type of what the user wired into each input - never a pick or a default, which an argument
-    /// replaces. `Ok(None)` where the wire reads its value: a constant function of it, where no
-    /// input takes a parameter, or a function already, where one is lifted into an input or called
-    /// by the domain rule. A refusal where an argument would go into an input that cannot take it.
+    /// What a wire from it, placed in `dimension`, into `reader` reads: where its one output is a
+    /// single value its code computes, and `reader`'s code takes a function, the function of the
+    /// inputs taking the function's parameters, as its signature picks them
+    /// ([`Interface::arguments_for`]). Its value where no input takes a parameter - a constant
+    /// function of it - or where a function the user wired into an input taking one value, lifted
+    /// or called by the domain rule, makes it a function already. Blocked where an argument would
+    /// go into an input `users_wires` feeds, or one that cannot take it. An internal error where
+    /// the inputs picked make no function.
     pub fn read_as_function_by(
         &self,
-        scene_label: &str,
         reader: &InputSlotContract,
         dimension: Dimension,
-        users_wire: impl Fn(&SlotId) -> Option<SlotType>,
-    ) -> std::result::Result<Option<ReadAsFunction>, Refusal> {
+        users_wires: &UsersWires,
+    ) -> Result<ReadAs> {
         // A reader following the dimension takes the function of either dimension: the wire
         // binds it to that of the function.
-        let reads = (reader.leaves())
+        let read_forms = (reader.leaves())
             .filter(|leaf| leaf.carrier() == Carrier::Code)
             .map(|leaf| leaf.slot_type.form());
-        self.read_as_function_of_one_of(scene_label, reads, dimension, users_wire)
+        self.read_as_first_function_of(read_forms, dimension, users_wires)
     }
 
-    /// [`Self::read_as_function_by`] a reader whose code takes a function of one of `reads`, the
-    /// first it can be passed as: a widget drawing a function of a number reads a scene so.
-    pub fn read_as_function_of_one_of<'a>(
+    /// [`Self::read_as_function_by`] a reader whose code takes a function of one of `read_forms`,
+    /// the first it can be passed as: a widget drawing a function of a number reads a scene so.
+    pub fn read_as_first_function_of<'a>(
         &self,
-        scene_label: &str,
-        reads: impl IntoIterator<Item = &'a Form>,
+        read_forms: impl IntoIterator<Item = &'a Form>,
         dimension: Dimension,
-        users_wire: impl Fn(&SlotId) -> Option<SlotType>,
-    ) -> std::result::Result<Option<ReadAsFunction>, Refusal> {
+        users_wires: &UsersWires,
+    ) -> Result<ReadAs> {
         let [output] = self.outputs.as_slice() else {
-            return Ok(None);
+            return Ok(ReadAs::Value);
         };
         let computes_one_value = (output.contract.leaf_in(dimension)).is_some_and(|leaf| {
             leaf.carrier() == Carrier::Code && *leaf.slot_type.form() == Form::Value
@@ -379,63 +416,64 @@ impl Interface {
         let applies_a_function = (self.inputs.iter()).any(|input| {
             let takes_one_value = (input.contract.leaf_in(dimension))
                 .is_some_and(|leaf| *leaf.slot_type.form() == Form::Value);
-            let wires_a_function = (users_wire(&input.contract.id).as_ref())
+            let wires_a_function = (users_wires.get(&input.contract.id))
                 .and_then(SlotType::as_leaf)
                 .is_some_and(|wired| *wired.form() != Form::Value);
             takes_one_value && wires_a_function
         });
         if !computes_one_value || applies_a_function {
-            return Ok(None);
+            return Ok(ReadAs::Value);
         }
-        let reads = (reads.into_iter()).filter_map(|form| Some((form, form.parameters()?)));
         let mut blocked = None;
-        for (reads, parameters) in reads {
-            let signature = signature_of(parameters);
-            match self.passed_as(&signature, |input| users_wire(input).is_some()) {
+        for read_form in read_forms {
+            let Some(parameters) = read_form.parameters() else {
+                continue;
+            };
+            let signature = signature_of(parameters)?;
+            match self.arguments_for(&signature, |input| users_wires.get(input).is_some()) {
                 PassedAs::Passable { arguments } => {
                     let arguments: Vec<SlotId> = arguments.into_iter().map(|(id, _)| id).collect();
-                    let Ok((_, function, _)) = self.function_of(&arguments, dimension) else {
-                        continue;
-                    };
-                    if function.form().fits_into(reads) {
-                        return Ok(Some(ReadAsFunction {
+                    let (_, function, _) = self.function_type_of(&arguments, dimension)?;
+                    if function.form().fits_into(read_form) {
+                        return Ok(ReadAs::Function(ReadAsFunction {
                             arguments,
                             function_type: SlotType::Leaf(function),
                         }));
                     }
                 }
+                // A scene taking none of the parameters is read as its value, a constant
+                // function.
                 PassedAs::Blocked(Blocked::NoInputFor { .. }) => {}
                 PassedAs::Blocked(reason) => {
                     blocked.get_or_insert(reason);
                 }
             }
         }
-        match blocked {
-            Some(reason) => Err(Refusal::NotPassable {
-                scene_label: scene_label.to_owned(),
-                reason,
-            }),
-            None => Ok(None),
-        }
+        Ok(match blocked {
+            Some(reason) => ReadAs::Blocked(reason),
+            None => ReadAs::Value,
+        })
     }
 }
 
 /// The signature a reader of a function of `parameters` calls it with: each an input of its id
 /// and type, playing no role.
-fn signature_of(parameters: &Parameters) -> Signature {
+fn signature_of(parameters: &Parameters) -> Result<Signature> {
     let inputs = (parameters.as_slice().iter())
-        .filter_map(|parameter| {
-            Some(InputSlotContract::new(
-                SlotId::new(parameter.id.as_ref()).ok()?,
+        .map(|parameter| {
+            let id = SlotId::new(parameter.id.as_ref())
+                .internal_context("the id of a function's parameter")?;
+            Ok(InputSlotContract::new(
+                id,
                 LeafType::single(parameter.value_type),
                 AcceptedEncodings::Any,
             ))
         })
-        .collect();
-    Signature {
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Signature {
         inputs,
         outputs: Vec::new(),
-    }
+    })
 }
 
 #[cfg(test)]

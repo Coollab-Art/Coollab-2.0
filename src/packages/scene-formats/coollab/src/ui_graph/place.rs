@@ -27,8 +27,8 @@ use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
     Arriving, BoundTypes, Dimension, Form, FunctionSignature, GridShape, InheritedRole, Interface,
-    LeafType, Parameter, Parameters, Placement, Refusal, ResolutionScale, Role, SlotId, SlotPath,
-    SlotType, ValueType, refusal_error,
+    Parameters, Placement, ReadAs, Refusal, ResolutionScale, Role, SlotId, SlotPath, SlotType,
+    UsersWires,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -463,7 +463,7 @@ impl<'a> SceneLowering<'a> {
         // The user's wires alone decide whether it can be passed as a function: what it owns - a
         // default or a pick, alike - fills an input only for what reads its value, while a wire
         // reading it as a function takes it as an argument there.
-        let users_wired = wired.clone();
+        let users_wires = users_wires(interface, &wired);
         let dimension = (interface
             .bound_dimension(None, |input| wired_slot_type(&wired, input))?)
         .unwrap_or_default();
@@ -539,7 +539,7 @@ impl<'a> SceneLowering<'a> {
             ui_node,
             scene,
             dimension,
-            users_wired: &users_wired,
+            users_wires,
             wired: &wired,
             bound: &bound,
         };
@@ -576,14 +576,13 @@ impl<'a> SceneLowering<'a> {
                 continue;
             };
             let decided = interface.read_as_function_by(
-                &as_function.ui_node.instance_label,
                 reads,
                 as_function.dimension,
-                |input| wired_slot_type(as_function.users_wired, input),
-            );
+                &as_function.users_wires,
+            )?;
             let function = match decided {
-                Ok(None) => continue,
-                Ok(Some(function)) => match built.get(&function.arguments) {
+                ReadAs::Value => continue,
+                ReadAs::Function(function) => match built.get(&function.arguments) {
                     Some(built) => Ok(built.clone()),
                     None => {
                         let placed =
@@ -592,7 +591,10 @@ impl<'a> SceneLowering<'a> {
                         Ok(placed)
                     }
                 },
-                Err(refusal) => Err(refusal),
+                ReadAs::Blocked(blocked) => Err(Refusal::NotPassedAs {
+                    scene_label: as_function.ui_node.instance_label.clone(),
+                    blocked,
+                }),
             };
             read.insert((connection.to, connection.to_input.clone()), function);
         }
@@ -607,24 +609,17 @@ impl<'a> SceneLowering<'a> {
     ) -> Result<OutputPin<TypedAtConstruction>> {
         let label = &as_function.ui_node.instance_label;
         let interface = as_function.scene.interface().ready_or_error()?;
-        let of_a_number = Form::Function {
-            parameters: Parameters::new(vec![Parameter {
-                id: "x".into(),
-                value_type: ValueType::Number,
-            }])?,
-        };
-        let read = interface.read_as_function_of_one_of(
-            label,
-            [&of_a_number],
+        let read = interface.read_as_first_function_of(
+            [&Form::FUNCTION_OF_A_NUMBER],
             as_function.dimension,
-            |input| wired_slot_type(as_function.users_wired, input),
-        );
+            &as_function.users_wires,
+        )?;
         let function = match read {
-            Ok(Some(function)) => function,
-            Ok(None) => return Err(user_error!("'{label}' is no function of a number")),
-            Err(refusal) => {
-                let read = SlotType::Leaf(LeafType::of(ValueType::Number, of_a_number));
-                return Err(refusal_error(&read, &read, "the function shown", &refusal));
+            ReadAs::Function(function) => function,
+            ReadAs::Value => return Err(user_error!("'{label}' is no function of a number")),
+            ReadAs::Blocked(blocked) => {
+                return Err((blocked.error())
+                    .context(format!("showing '{label}' as a function of a number")));
             }
         };
         self.place_as_function(graph, as_function, &function.arguments)
@@ -699,10 +694,19 @@ struct AsFunction<'a> {
     /// The dimension its placement binds.
     dimension: Dimension,
     /// What the user wired into it, which alone blocks passing it.
-    users_wired: &'a BTreeMap<SlotPath, Wire>,
+    users_wires: UsersWires,
     /// Every wire into it, what it owns included.
     wired: &'a BTreeMap<SlotPath, Wire>,
     bound: &'a BoundSlots,
+}
+
+/// What `users_wired`, the user's wires into a UiNode placing a scene of `interface`, wire whole
+/// into its inputs, by its type.
+fn users_wires(interface: &Interface, users_wired: &BTreeMap<SlotPath, Wire>) -> UsersWires {
+    UsersWires::new((interface.inputs.iter()).filter_map(|input| {
+        let id = &input.contract.id;
+        Some((id.clone(), wired_slot_type(users_wired, id)?))
+    }))
 }
 
 /// What a UiNode's role inputs inherit from the UiNode owning it ([`UiNode::owner`]), as a

@@ -683,7 +683,7 @@ impl HirValueFunction {
 
     /// It passed as the function of its inputs `arguments` it computes: their types, in that
     /// order, to what it declares, read from its arguments, which have no pin; its other inputs
-    /// keep theirs. Only where `slots::Interface::passed_as` says it can be: an internal error
+    /// keep theirs. Only where `slots::Interface::arguments_for` says it can be: an internal error
     /// where it is no single value, applies a function wired into an input, or an argument is
     /// none of its inputs, a function, or given twice.
     pub fn as_function_of(&self, arguments: &[SlotId]) -> Result<Self> {

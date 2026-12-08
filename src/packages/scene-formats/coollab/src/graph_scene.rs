@@ -13,9 +13,9 @@ use compiler::hir_graph::HirGraph;
 use compiler::ir::ValueFunctionType;
 use scene_format::{SceneFormat, Scenes};
 use slots::{
-    Arriving, Carrier, CodeEncoding, Dimension, Form, InheritedRole, InputSlot, InputSlotContract,
-    Interface, LeafType, NotAnArgument, OutputSlot, OutputSlotContract, SlotId, SlotPath, SlotType,
-    ValueType,
+    ArgumentUse, Arriving, Carrier, CodeEncoding, Dimension, Form, InheritedRole, InputSlot,
+    InputSlotContract, Interface, LeafType, NotAnArgument, OutputSlot, OutputSlotContract, SlotId,
+    SlotPath, SlotType, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -131,7 +131,7 @@ pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
 }
 
 /// Decides whether each of `inputs`, those of `ui_graph`'s Input UiNodes taking a single value,
-/// can take the argument of a function its graph is passed as (`InputSlot::as_argument`): where
+/// can take the argument of a function its graph is passed as (`InputSlot::argument_use`): where
 /// every UiNode between its Input and the Outputs reads it as code, and the Output it reaches
 /// returns code (`returning_code`, as [`returned_function_type`] says) - the identity of the
 /// argument the lowering gives in its place is then lifted through them
@@ -164,7 +164,10 @@ fn decide_arguments(
             continue;
         }
         let read = read_by_code(ui_graph, scenes, UiNodeIndex(index), &built, returning_code);
-        slot.as_argument = Some(read);
+        slot.argument_use = match read {
+            Ok(()) => ArgumentUse::Argument,
+            Err(why) => ArgumentUse::Refused(why),
+        };
     }
     Ok(())
 }

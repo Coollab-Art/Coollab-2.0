@@ -4,12 +4,12 @@
 
 use crate::{
     Arriving, Carrier, Form, InputSlot, InputSlotContract, Interface, Signature, SlotId, SlotType,
-    reads_as_is,
+    UnplugSourceInput, reads_as_is,
 };
 use utils::{Error, user_error};
 
 /// Whether a scene can be passed as the function a reader's signature calls
-/// ([`Interface::passed_as`]).
+/// ([`Interface::arguments_for`]).
 #[derive(Clone, PartialEq, Debug)]
 pub enum PassedAs {
     /// Its input taking each parameter, with the parameter's type, in the signature's order.
@@ -44,8 +44,15 @@ pub enum Blocked {
     },
 }
 
-/// Why an input cannot take the argument of a function its scene is passed as
-/// ([`InputSlot::can_be_argument`]).
+/// Whether an input can take the argument of a function its scene is passed as
+/// ([`InputSlot::argument_use`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ArgumentUse {
+    Argument,
+    Refused(NotAnArgument),
+}
+
+/// Why an input cannot take the argument of a function its scene is passed as.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum NotAnArgument {
     /// Its scene reads it as data, computed before any point is: no code a reader calls per point
@@ -58,22 +65,11 @@ pub enum NotAnArgument {
     Unused,
 }
 
-/// How far [`matched_inputs`] looks for the input of a parameter.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Matching {
-    /// By the role the parameter plays, then by its name: a row's columns, which a scene called on
-    /// each row reads by name.
-    ByRoleAndName,
-    /// Then by its type: the scene's main input taking it, else its first positional one.
-    AlsoByType,
-}
-
 impl Interface {
-    /// It as the function `signature` calls, a wire from it into its reader's input deciding
-    /// ([`Signature::arguments_in`]); blocked where an argument goes into an input
-    /// `is_users_wire` says the user wired - a pick or a default is no wire of the user's - or one
-    /// that cannot be an argument ([`InputSlotContract::can_be_argument`]).
-    pub fn passed_as(
+    /// The inputs taking the arguments of `signature`, as [`Signature::arguments_in`] picks them,
+    /// unless one of them is an input `is_users_wire` says the user wired - a pick or a default
+    /// is no wire of the user's - or one that cannot be an argument ([`InputSlot::argument_use`]).
+    pub fn arguments_for(
         &self,
         signature: &Signature,
         is_users_wire: impl Fn(&SlotId) -> bool,
@@ -87,11 +83,12 @@ impl Interface {
             if is_users_wire(&input) {
                 return PassedAs::Blocked(Blocked::Wired { parameter, input });
             }
-            if let Some(Err(why)) = (self.input(input.as_str())).map(InputSlot::can_be_argument) {
+            let argument_use = (self.input(input.as_str())).map(|input| &input.argument_use);
+            if let Some(ArgumentUse::Refused(why)) = argument_use {
                 return PassedAs::Blocked(Blocked::NotAnArgument {
                     parameter,
                     input,
-                    why,
+                    why: why.clone(),
                 });
             }
         }
@@ -99,35 +96,23 @@ impl Interface {
     }
 }
 
-impl InputSlot {
-    /// Whether it can take the argument of a function its scene is passed as: as its scene's
-    /// format decided ([`InputSlot::as_argument`]), else as its contract says
-    /// ([`InputSlotContract::can_be_argument`]).
-    pub fn can_be_argument(&self) -> Result<(), NotAnArgument> {
-        match &self.as_argument {
-            Some(decided) => decided.clone(),
-            None => self.contract.can_be_argument(),
-        }
-    }
-}
-
 impl InputSlotContract {
     /// Whether it can take the argument of a function its scene is passed as: an input of one
     /// value its scene's code reads, which a reader's code then passes per point.
-    pub fn can_be_argument(&self) -> Result<(), NotAnArgument> {
+    pub fn argument_use(&self) -> ArgumentUse {
         let mut leaves = self.leaves().peekable();
         if leaves.peek().is_none() {
-            return Err(NotAnArgument::NotOneValue);
+            return ArgumentUse::Refused(NotAnArgument::NotOneValue);
         }
         for leaf in leaves {
             if *leaf.slot_type.form() != Form::Value {
-                return Err(NotAnArgument::NotOneValue);
+                return ArgumentUse::Refused(NotAnArgument::NotOneValue);
             }
             if leaf.carrier() != Carrier::Code {
-                return Err(NotAnArgument::ReadAsData { by: None });
+                return ArgumentUse::Refused(NotAnArgument::ReadAsData { by: None });
             }
         }
-        Ok(())
+        ArgumentUse::Argument
     }
 }
 
@@ -139,7 +124,7 @@ impl Signature {
     /// parameter before the next: a name is never lost to an earlier parameter's type. An input
     /// takes a type as it is, a subtype or lifted, never converted.
     pub fn arguments_in(&self, candidate: &Interface) -> Result<Vec<(SlotId, SlotType)>, Blocked> {
-        let matched = matched_inputs(&self.inputs, candidate, Matching::AlsoByType)?;
+        let matched = matched_inputs(&self.inputs, candidate)?;
         (self.inputs.iter().zip(matched))
             .map(|(parameter, input)| {
                 let slot_type = parameter.slot_type();
@@ -155,13 +140,12 @@ impl Signature {
     }
 }
 
-/// The input of `candidate` taking each of `parameters`, in their order, as `matching` looks for
-/// it ([`Signature::arguments_in`]); `None` for a parameter none takes. Blocked where an input
+/// The input of `candidate` taking each of `parameters`, in their order
+/// ([`Signature::arguments_in`]); `None` for a parameter none takes. Blocked where an input
 /// playing a parameter's role or of its name does not take its type.
-pub(crate) fn matched_inputs<'a>(
+fn matched_inputs<'a>(
     parameters: &[InputSlotContract],
     candidate: &'a Interface,
-    matching: Matching,
 ) -> Result<Vec<Option<&'a InputSlot>>, Blocked> {
     let mut matched: Vec<Option<&InputSlot>> = vec![None; parameters.len()];
     let is_taken = |matched: &[Option<&InputSlot>], input: &InputSlot| {
@@ -194,9 +178,6 @@ pub(crate) fn matched_inputs<'a>(
             }
             matched[index] = Some(input);
         }
-    }
-    if matching == Matching::ByRoleAndName {
-        return Ok(matched);
     }
     // Then by type: the main inputs first - those playing its archetype's input parts; with no
     // archetype, none - then every positional one.
@@ -248,7 +229,8 @@ fn takes(candidate: &Interface, input: &InputSlotContract, slot_type: &SlotType)
 }
 
 impl Blocked {
-    /// It for the user, as the error refusing the scene.
+    /// The user error refusing the scene, with what the user can do about it; a caller adds which
+    /// scene and which reader.
     pub fn error(&self) -> Error {
         match self {
             Blocked::NoInputFor {
@@ -265,23 +247,27 @@ impl Blocked {
             Blocked::Wired { parameter, input } => user_error!(
                 "something is wired into its input '{input}', which would take '{parameter}'"
             )
-            .fix(format!("unplug '{input}'")),
+            .fix(format!("unplug '{input}' to pass the scene itself"))
+            .attach(UnplugSourceInput(input.clone())),
             Blocked::NotAnArgument {
                 parameter,
                 input,
                 why,
             } => {
-                let why = match why {
+                let refused = |why: &str| {
+                    user_error!("its input '{input}', which would take '{parameter}', {why}")
+                };
+                match why {
                     NotAnArgument::ReadAsData { by: Some(by) } => {
-                        format!("is read as data by '{by}', computed once")
+                        refused(&format!("is read as data by '{by}', computed once"))
                     }
                     NotAnArgument::ReadAsData { by: None } => {
-                        "is read as data, computed once".to_owned()
+                        refused("is read as data, computed once")
                     }
-                    NotAnArgument::NotOneValue => "takes more than one value".to_owned(),
-                    NotAnArgument::Unused => "is used by nothing it gives".to_owned(),
-                };
-                user_error!("its input '{input}', which would take '{parameter}', {why}")
+                    NotAnArgument::NotOneValue => refused("takes more than one value")
+                        .fix("wire it into an input taking a single value"),
+                    NotAnArgument::Unused => refused("is used by nothing it gives"),
+                }
             }
         }
     }

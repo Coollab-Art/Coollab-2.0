@@ -79,7 +79,7 @@ use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, UpdateRate};
 use compiler::particles::ParticleFilter;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
-use compiler::{BakeSetting, BoundSlots, OutputsAs};
+use compiler::{BakeSetting, BoundSlots};
 use place::{SceneLowering, output_stored_at};
 use runtime::NodeId;
 use scene_format::{SceneId, Scenes};
@@ -369,14 +369,13 @@ enum InputsFrom {
     Defaults,
 }
 
-/// The `HirGraph` of `ui_graph` as a scene of `interface` (its
-/// `graph_interface`), compiled for `bound`: a parameter per input of
-/// `interface`, in order, read by its Input UiNode; an output per output, what is wired into its Output
-/// UiNode. UiNodes no output depends on are ignored rather than compiled and
-/// discarded. A user error for a graph with no Output UiNode, or one with
-/// nothing wired into it. Built as [`OutputsAs::FunctionOf`] some of its inputs, those have no
-/// parameter: their Input UiNodes give the identity of each, and its one Output returns the
-/// function of them its UiNodes compute.
+/// The `HirGraph` of `ui_graph` as a scene of `interface` (its `graph_interface`), compiled for
+/// `bound`: a parameter per input of `interface`, in order, read by its Input UiNode; an output
+/// per output, what is wired into its Output UiNode. UiNodes no output depends on are ignored
+/// rather than compiled and discarded. A user error for a graph with no Output UiNode, or one with
+/// nothing wired into it. Built as [`compiler::OutputsAs::FunctionOf`] some of its inputs, those
+/// have no parameter: their Input UiNodes give the identity of each, and its one Output returns
+/// the function of them its UiNodes compute.
 ///
 /// Each UiNode calls its scene, which compiles with the graph, the first time
 /// a compile reaches it, and once for every compile against the same
@@ -393,20 +392,17 @@ pub fn build_scene_graph(
     bound: &BoundSlots,
 ) -> Result<(HirGraph, Vec<Error>)> {
     let mut graph = HirGraph::new();
-    let arguments = match &bound.outputs {
-        OutputsAs::Computed => &[][..],
-        OutputsAs::FunctionOf(arguments) => arguments.as_slice(),
-    };
+    let arguments = bound.outputs.arguments();
     // Its inherited roles too, before any UiNode is lowered, in the interface's order: what a
     // call passes them by. An argument has none: the function its graph returns takes it.
     let declared: Vec<InputSlot> = (interface.inputs.iter())
-        .filter(|input| !arguments.contains(&input.contract.id))
+        .filter(|input| !bound.outputs.is_argument(&input.contract.id))
         .cloned()
         .collect();
     let (parameters, _) = graph.declare_parameters(&declared, &bound.types)?;
     let ids = (interface.positional_inputs())
         .map(|input| input.contract.id.clone())
-        .filter(|id| !arguments.contains(id));
+        .filter(|id| !bound.outputs.is_argument(id));
     let mut parameters: BTreeMap<SlotId, OutputPin<TypedAtConstruction>> =
         ids.zip(parameters).collect();
     // Its Input UiNode gives an argument as the identity of it, which the UiNodes reading it lift,
@@ -514,7 +510,7 @@ pub enum PreviewedAs {
     /// What it gives.
     Value,
     /// The function of a number a reader of one passes it as
-    /// (`slots::Interface::read_as_function_of_one_of`): a Keyframes' curve, a Color Gradient's
+    /// (`slots::Interface::read_as_first_function_of`): a Keyframes' curve, a Color Gradient's
     /// ramp, which the Inspector draws its widget over.
     FunctionOfANumber,
 }

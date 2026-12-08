@@ -6,9 +6,9 @@ use super::{Document, GraphSource, NodeId, input_id};
 use crate::wire_conversion::wire_badge;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::{
-    Arriving, Carrier, Conversion, Dimension, InputSlot, InputSlotContract, Interface, Offer,
-    OutputSlotContract, PlugEnd, PlugInto, QuickFix, ReadAsFunction, SlotId, SlotPath, SlotType,
-    UnplugSourceInput, ValueRange, refusal_error,
+    Arriving, Conversion, Dimension, InputSlot, InputSlotContract, Interface, Offer,
+    OutputSlotContract, PlugEnd, PlugInto, QuickFix, ReadAs, ReadAsFunction, Refusal, SlotId,
+    SlotPath, SlotType, UnplugSourceInput, UsersWires, ValueRange, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Error, Result, user_error};
@@ -302,7 +302,7 @@ impl GraphSource {
             interface,
             scene_label: &producer.instance_label,
             dimension: producer.bound_types().dimension(),
-            users_wired: self.users_wired_into(from.node, interface),
+            users_wires: self.users_wires_into(from.node, interface),
         });
         Some(OutputEnd {
             contract: interface.output_contract_at(&output.path),
@@ -313,18 +313,16 @@ impl GraphSource {
 
     /// What the user wired into each input of the UiNode `node`, of `interface`, by its type:
     /// never what it owns, a default or a pick, which an argument replaces.
-    fn users_wired_into(&self, node: NodeId, interface: &Interface) -> BTreeMap<SlotId, SlotType> {
+    fn users_wires_into(&self, node: NodeId, interface: &Interface) -> UsersWires {
         let is_owned = |node: NodeId| {
             (self.graph.node(node)).is_some_and(|node| node.payload.owner().is_some())
         };
-        (interface.inputs.iter())
-            .filter_map(|input| {
-                let id = &input.contract.id;
-                let from = self.source_of(node, id)?;
-                (!is_owned(from.node)).then_some(())?;
-                Some((id.clone(), self.output_type(from)?))
-            })
-            .collect()
+        UsersWires::new((interface.inputs.iter()).filter_map(|input| {
+            let id = &input.contract.id;
+            let from = self.source_of(node, id)?;
+            (!is_owned(from.node)).then_some(())?;
+            Some((id.clone(), self.output_type(from)?))
+        }))
     }
 
     /// What arrives into the input `slot` of the UiNode `node` from what is wired whole into it,
@@ -477,7 +475,7 @@ struct Passing<'a> {
     interface: &'a Interface,
     scene_label: &'a str,
     dimension: Dimension,
-    users_wired: BTreeMap<SlotId, SlotType>,
+    users_wires: UsersWires,
 }
 
 impl OutputEnd<'_> {
@@ -493,27 +491,31 @@ impl OutputEnd<'_> {
         let (Some(passing), Some(reader)) = (&self.passing, reader) else {
             return Ok(None);
         };
-        let read = passing.interface.read_as_function_by(
-            passing.scene_label,
-            reader,
-            passing.dimension,
-            |input| passing.users_wired.get(input).cloned(),
-        );
-        read.map_err(|refusal| {
-            (
-                refusal_error(&self.slot_type, &reader.slot_type(), label, &refusal),
-                refusal.fixes().to_vec(),
-            )
-        })
+        let read =
+            passing
+                .interface
+                .read_as_function_by(reader, passing.dimension, &passing.users_wires);
+        match read {
+            Ok(ReadAs::Value) => Ok(None),
+            Ok(ReadAs::Function(function)) => Ok(Some(function)),
+            Ok(ReadAs::Blocked(blocked)) => {
+                let refusal = Refusal::NotPassedAs {
+                    scene_label: passing.scene_label.to_owned(),
+                    blocked,
+                };
+                Err((
+                    refusal_error(&self.slot_type, &reader.slot_type(), label, &refusal),
+                    refusal.fixes().to_vec(),
+                ))
+            }
+            Err(error) => Err((error, Vec::new())),
+        }
     }
 
     /// The end a wire reads: `read`, the function [`Self::read_by`] reads it as, else its value.
     fn end<'a>(&'a self, read: Option<&'a ReadAsFunction>) -> PlugEnd<'a> {
         match read {
-            Some(function) => PlugEnd {
-                carrier: Carrier::Code,
-                ..PlugEnd::new(&function.function_type)
-            },
+            Some(function) => function.plug_end(),
             None => PlugEnd::of_output(&self.slot_type, self.contract),
         }
     }

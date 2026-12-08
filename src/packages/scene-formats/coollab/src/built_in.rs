@@ -19,7 +19,7 @@
 mod events;
 
 use compiler::BoundSlots;
-use compiler::gpu_helpers::{HirColorRamp, HirPlot};
+use compiler::gpu_helpers::{DRAWN_FUNCTION_INPUT, HirColorRamp, HirPlot};
 use compiler::hir_graph::{ErasedHirNode, HirGraph, HirNode};
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::ValueFunctionType;
@@ -29,9 +29,9 @@ use scene_format::{EntryDeclaration, EntryMetadata, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    AcceptedEncodings, AlphaEncoding, ArchetypePart, BundleContract, DefaultFunction, DefaultInput,
-    Encoding, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
-    OutputSlotContract, Parameter, Parameters, QuickFix, Role, SlotId, Stored, Table, ValueType,
+    AcceptedEncodings, ArchetypePart, BundleContract, DefaultFunction, DefaultInput, Encoding,
+    Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
+    OutputSlotContract, QuickFix, Role, SlotId, Stored, Table, ValueType,
 };
 use slots::{EditingSpec, EntryId, LibraryEntryId};
 use tasks::TaskContext;
@@ -173,7 +173,7 @@ const PLOT: BuiltInScene = BuiltInScene {
     hir_node: |_| {
         Ok(Box::new(HirPlot::new(function_of_a_number(
             Encoding::Number,
-        )?)?))
+        ))?))
     },
 };
 
@@ -187,17 +187,10 @@ const COLOR_RAMP: BuiltInScene = BuiltInScene {
     audience: Audience::Users,
     hir_node: |_| {
         Ok(Box::new(HirColorRamp::new(function_of_a_number(
-            RAMP_COLOR,
-        )?)?))
+            HirColorRamp::ENCODING,
+        ))?))
     },
 };
-
-/// What Color Ramp reads its function's colours in, and draws them in: linear light,
-/// premultiplied, as the preview shows it.
-const RAMP_COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
-
-/// The input of what Plot and Color Ramp draw, as their HirNodes name it.
-const DRAWN_FUNCTION_INPUT: &str = "function";
 
 /// The input of a renderer's particles, playing `ArchetypePart::RendererInput`.
 const PARTICLES_INPUT: &str = "particles";
@@ -501,23 +494,19 @@ fn image_pixels_interface() -> Result<Interface> {
     })
 }
 
-/// A function of a number `x` computing values of `computed`.
-fn function_of_a_number(computed: Encoding) -> Result<ValueFunctionType> {
-    let parameters = Parameters::new(vec![Parameter {
-        id: "x".into(),
-        value_type: ValueType::Number,
-    }])?;
-    Ok(ValueFunctionType {
+/// A function of a number computing values of `computed`.
+fn function_of_a_number(computed: Encoding) -> ValueFunctionType {
+    ValueFunctionType {
         encoding: computed.into(),
-        form: Form::Function { parameters },
-    })
+        form: Form::FUNCTION_OF_A_NUMBER,
+    }
 }
 
 /// A function of a number computing values of `computed`, read by code; the image drawing it
 /// out, in `drawn`, at the render size, over the arguments - and for `views_values`, the values -
 /// the driver views.
 fn drawing_interface(computed: Encoding, drawn: Encoding, views_values: bool) -> Result<Interface> {
-    let function = function_of_a_number(computed)?;
+    let function = function_of_a_number(computed);
     let input = InputSlotContract::read_by_code(
         SlotId::new(DRAWN_FUNCTION_INPUT)?,
         function.encoding.leaf_type(function.form),
@@ -549,7 +538,7 @@ fn plot_interface() -> Result<Interface> {
 
 /// Colours along a number, `(x: Number) -> Color`; a ramp of them out.
 fn color_ramp_interface() -> Result<Interface> {
-    drawing_interface(RAMP_COLOR, RAMP_COLOR, false)
+    drawing_interface(HirColorRamp::ENCODING, HirColorRamp::ENCODING, false)
 }
 
 /// What Sprites draw each particle as by default: the shipped Soft Shape, `align: inside` so it

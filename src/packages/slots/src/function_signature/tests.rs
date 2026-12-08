@@ -520,12 +520,12 @@ fn a_user_wire_into_an_argument_blocks_passing_a_pick_does_not() {
     let gradient = colour_of(input("t", ValueType::Percentage).contract);
     let wired_t = |input: &SlotId| *input == id("t");
     assert!(matches!(
-        mix_colors().passed_as(&gradient, wired_t),
+        mix_colors().arguments_for(&gradient, wired_t),
         PassedAs::Blocked(Blocked::Wired { .. })
     ));
     // A wire into `a`, which takes no argument, is captured with the scene.
     let wired_a = |input: &SlotId| *input == id("a");
-    let PassedAs::Passable { arguments } = mix_colors().passed_as(&gradient, wired_a) else {
+    let PassedAs::Passable { arguments } = mix_colors().arguments_for(&gradient, wired_a) else {
         panic!("a wire into another input leaves the scene passable");
     };
     assert_eq!(arguments[0].0, id("t"));
@@ -544,7 +544,7 @@ fn an_input_read_as_data_cannot_be_an_argument() {
         outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
     };
     assert!(matches!(
-        sine.passed_as(&curve, |_| false),
+        sine.arguments_for(&curve, |_| false),
         PassedAs::Blocked(Blocked::NotAnArgument {
             why: NotAnArgument::ReadAsData { by: None },
             ..

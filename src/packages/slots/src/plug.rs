@@ -32,11 +32,11 @@ pub enum Refusal {
     /// A single value computed by code ([`Carrier::Code`]: a Brick computing a single value)
     /// into an input of data, where no shader computes it.
     SingleValueOfCode,
-    /// A scene wired where a function is read, which it cannot be passed as
+    /// The scene `scene_label` wired where a function is read, which it cannot be passed as
     /// (`Interface::read_as_function_by`).
-    NotPassable {
+    NotPassedAs {
         scene_label: String,
-        reason: Blocked,
+        blocked: Blocked,
     },
     /// Into an input taking a scene as a function, from an output of none of the types the
     /// function returns.
@@ -49,7 +49,7 @@ impl Refusal {
         match self {
             Refusal::NoWire
             | Refusal::SingleValueOfCode
-            | Refusal::NotPassable { .. }
+            | Refusal::NotPassedAs { .. }
             | Refusal::NotReturned { .. } => &[],
             Refusal::Types(fixes) => fixes,
         }
@@ -342,26 +342,12 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
                 "wire it into the input of a Brick, whose code calls it, or set the value of '{input}' in the Inspector"
             ));
         }
-        Refusal::NotPassable {
-            scene_label: scene,
-            reason:
-                Blocked::Wired {
-                    parameter,
-                    input: wired,
-                },
+        Refusal::NotPassedAs {
+            scene_label,
+            blocked,
         } => {
-            return user_error!(
-                "'{input}' takes {scene} as a function of its '{wired}', its '{parameter}', but something is wired into '{wired}'"
-            )
-            .fix(format!("unplug `{wired}` to pass {scene} itself"))
-            .attach(UnplugSourceInput(wired.clone()));
-        }
-        Refusal::NotPassable {
-            scene_label: scene,
-            reason,
-        } => {
-            return reason.error().context(format!(
-                "{scene} does not plug into '{input}', which takes a {to}"
+            return blocked.error().context(format!(
+                "'{scene_label}' does not plug into '{input}', which takes a {to}"
             ));
         }
         Refusal::NotReturned { returns } => {

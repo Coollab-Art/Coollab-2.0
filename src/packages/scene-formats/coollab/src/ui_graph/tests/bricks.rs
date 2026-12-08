@@ -4,7 +4,7 @@ use compiler::SharedModuleResolver;
 use compiler::pin::PinType;
 use runtime::operations::prelude::{OpReadTable, Operation};
 use runtime::{TableCellsSource, TableId};
-use slots::{RadianceToColor, ValueTypeStep, WireReading};
+use slots::{ArgumentUse, RadianceToColor, ValueTypeStep, WireReading};
 use std::collections::BTreeMap;
 
 const DISK_ID: SceneId = SceneId::from_raw(30);
@@ -586,7 +586,7 @@ fn a_brick_of_an_unwired_role_input_is_passed_as_its_function() {
         ],
     );
     let error = compile_against(&valued, &lifting_scenes()).unwrap_err();
-    assert!(error.fixes().join(" ").contains("unplug `x`"), "{error:?}");
+    assert!(error.fixes().join(" ").contains("unplug 'x'"), "{error:?}");
 }
 
 /// A Sine passed as the function of its `x` keeps what is wired into its other inputs: a number
@@ -1233,17 +1233,14 @@ fn with_child(child: Vec<UiNode>, connections: Vec<UiConnection>) -> Scenes {
 }
 
 /// Whether the input `id` of the scene [`CHILD_ID`] can take an argument.
-fn child_input_as_argument(
-    scenes: &Scenes,
-    id: &str,
-) -> std::result::Result<(), slots::NotAnArgument> {
+fn child_input_as_argument(scenes: &Scenes, id: &str) -> ArgumentUse {
     let interface = scenes
         .get(CHILD_ID)
         .unwrap()
         .interface()
         .ready_or_error()
         .unwrap();
-    interface.input(id).unwrap().can_be_argument()
+    interface.input(id).unwrap().argument_use.clone()
 }
 
 /// A graph scene of Bricks - its Input into a Sine, smoothed - is passed into a Plot as the
@@ -1264,7 +1261,7 @@ fn a_graph_scene_of_bricks_is_passed_as_the_function_of_its_input() {
             connection(2, "main", 3, GRAPH_UI_NODE_PIN),
         ],
     );
-    assert_eq!(child_input_as_argument(&scenes, "x"), Ok(()));
+    assert_eq!(child_input_as_argument(&scenes, "x"), ArgumentUse::Argument);
     let plotted = shown_last(
         vec![ui_node(CHILD_ID, "child"), ui_node(PLOT_ID, "plot")],
         vec![connection(0, "y", 1, "curve")],
@@ -1303,8 +1300,8 @@ fn a_graph_scene_input_read_as_data_is_refused_at_the_wire_naming_its_reader() {
         ],
     );
     let by = Some("double".to_owned());
-    let read_as_data = slots::NotAnArgument::ReadAsData { by };
-    assert_eq!(child_input_as_argument(&scenes, "x"), Err(read_as_data));
+    let read_as_data = ArgumentUse::Refused(slots::NotAnArgument::ReadAsData { by });
+    assert_eq!(child_input_as_argument(&scenes, "x"), read_as_data);
     let plotted = shown_last(
         vec![ui_node(CHILD_ID, "child"), ui_node(PLOT_ID, "plot")],
         vec![connection(0, "y", 1, "curve")],

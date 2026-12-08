@@ -10,8 +10,8 @@ use utils::{Result, internal_error};
 pub(super) const ARGUMENTS_FIELD: &str = "viewed_arguments";
 const VALUES_FIELD: &str = "viewed_values";
 
-/// What a plot is drawn in: a white curve over grey axes, on a transparent background.
-const PLOT_ENCODING: Encoding = HirPlot::ENCODING;
+/// The input pin of the function a plot or a colour ramp draws.
+pub const DRAWN_FUNCTION_INPUT: &str = "function";
 
 /// The graph of a function of one number computing one, drawn into an image of the render size:
 /// the arguments `viewed_arguments` gives from its left edge to its right, the values
@@ -35,7 +35,7 @@ pub struct HirPlot {
 }
 
 impl HirPlot {
-    /// What it draws in.
+    /// What it draws in: a white curve over grey axes, on a transparent background.
     pub const ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
 
     /// Errors unless `function_type` is a function of one number computing one
@@ -49,7 +49,7 @@ impl HirPlot {
         }
         Ok(hir_plot_with_pins!({
             label: None,
-            function: InputPin::new_typed("function", function_type.pin_type()),
+            function: InputPin::new_typed(DRAWN_FUNCTION_INPUT, function_type.pin_type()),
             function_type,
         }))
     }
@@ -85,7 +85,7 @@ pub(super) fn is_of_one_number(form: &Form) -> bool {
 impl DataOutputNode for HirPlot {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
-            &PLOT_ENCODING,
+            &Self::ENCODING,
             Form::IMAGE,
         )))
     }
@@ -97,7 +97,7 @@ impl TypedHirNode for HirPlot {
         let pass = FunctionPass {
             function: &self.function,
             function_type: &self.function_type,
-            stored: PassStored::Known(Stored::of_shader_encoding(PLOT_ENCODING)?),
+            stored: PassStored::Known(Stored::of_shader_encoding(Self::ENCODING)?),
             image_size: self.render_size.require_producer()?,
             vector_fields: vec![
                 (ARGUMENTS_FIELD, self.viewed_arguments.require_producer()?),
@@ -186,7 +186,7 @@ mod tests {
         )));
         assert!(!is_shown_as_a_plot(&function_of_one(
             ValueType::Number,
-            PLOT_ENCODING
+            HirPlot::ENCODING
         )));
         assert!(!is_shown_as_a_plot(&ValueFunctionType {
             encoding: number.into(),

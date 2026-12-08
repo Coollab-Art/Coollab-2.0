@@ -155,7 +155,7 @@ fn input_slot(
         // `Color` first, tonemapped by default.
         isf::InputType::Image {} => InputSlot::new(gl_texture_input(id)),
         // TODO(ISF) a single-pass ISF's value input as the argument of a function it is passed as,
-        // its shader called per point as a Brick's code is (`slots::InputSlot::can_be_argument`):
+        // its shader called per point as a Brick's code is (`slots::InputSlot::argument_use`):
         // read as data, it can be none, and no reader needs it yet.
         input_type => {
             let encoding = value_encoding(input_type)?;
@@ -203,7 +203,7 @@ mod tests {
     use super::*;
     use crate::compile::ParsedStages;
     use crate::parse_isf;
-    use slots::{Archetype, ClockRole};
+    use slots::{Archetype, ArgumentUse, ClockRole};
     use slots::{Format, Held, LeafOutput, OptionId};
 
     fn interface(inputs: &str) -> (Interface, Vec<String>) {
@@ -243,7 +243,12 @@ mod tests {
                { "NAME": "inputImage", "TYPE": "image" }"#,
         );
         for input in &interface.inputs {
-            assert!(input.can_be_argument().is_err(), "{}", input.contract.id);
+            assert_ne!(
+                input.argument_use,
+                ArgumentUse::Argument,
+                "{}",
+                input.contract.id
+            );
         }
     }
 

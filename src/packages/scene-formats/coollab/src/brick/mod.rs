@@ -22,7 +22,7 @@
 //! role input places a function, as a function input does: the entry its `default` names
 //! (`default: "coollab::Disk"`), else its type's (`default_function`). A Brick computing a single
 //! value is also a function of its inputs, which a reader of a function takes as the reader's
-//! signature picks its arguments (`slots::Interface::passed_as`,
+//! signature picks its arguments (`slots::Interface::arguments_for`,
 //! `compiler::OutputsAs::FunctionOf`).
 //!
 //! An output may instead play a simulation role (`role: "force"`, `slots::SimulationRole`): its

@@ -104,21 +104,24 @@ impl SlotType {
     }
 }
 
-/// No column of the Table wired into `input` stands for it.
+/// No column of the Table wired into `input` stands for it: one playing its role where it plays
+/// one, never one merely of its name ([`crate::Table::find`]).
 fn no_column_for(input: &Member) -> utils::Error {
-    let by_role = match &input.role {
-        Some(role) => format!(", nor one playing {role}"),
-        None => String::new(),
-    };
-    user_error!(
-        "the Table wired into '{}' has no column '{}'{by_role} to read one row at a time",
-        input.id,
-        input.id
-    )
-    .fix(format!(
-        "name one of its columns '{}', or wire a single value into it",
-        input.id
-    ))
+    let id = &input.id;
+    match &input.role {
+        Some(role) => user_error!(
+            "the Table wired into '{id}' has no one column playing {role} to read one row at a time"
+        )
+        .fix(format!(
+            "wire a Table with one column playing {role}, or a single value into it"
+        )),
+        None => user_error!(
+            "the Table wired into '{id}' has no column '{id}' to read one row at a time"
+        )
+        .fix(format!(
+            "name one of its columns '{id}', or wire a single value into it"
+        )),
+    }
 }
 
 #[cfg(test)]
