@@ -10,18 +10,9 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, WgslComposer};
 use runtime::operations::prelude::*;
-use shader_utils::{ImageReadFunction, foreign_read_encoding};
+use shader_utils::{ImageReadFunction, TextureConvention, TextureEdge, UvOrigin};
 use slots::{Encoding, Form};
 use utils::Result;
-
-/// What a foreign shader reads of an image input: a colour in sRGB with straight alpha, an
-/// overshoot kept, as its host uploads one (`shader_utils::foreign_image_accepts`).
-pub fn foreign_read_type() -> ValueFunctionType {
-    ValueFunctionType {
-        encoding: foreign_read_encoding().into(),
-        form: Form::IMAGE,
-    }
-}
 
 /// The resolution a foreign shader reads an image over, in pixels ([`foreign_read_size`]).
 pub fn foreign_read_size_type() -> ValueFunctionType {
@@ -97,20 +88,19 @@ const SIZE: &str = "size";
 
 /// Adds to `composer` the three functions implementing the read functions of an image `read`
 /// reads (`shader_utils::image_read_stubs_glsl`), each under the stub's name for it, by calling
-/// what is wired into it - its `adapters`' root - at the point of its frame a GL normalized
-/// coordinate (`(0, 0)` bottom-left) reads, over the frame of the resolution its size returns: an
-/// image's own, the render size for code. An image sampled is read over the region it spans,
-/// clamped to its edge texels, as a foreign host samples one; code is read over the frame, past
-/// its edge. Read through `read`'s filter: `Nearest` reads each texel of its size whole. The
-/// prelude declares [`FOOTPRINT_VARIABLE`] and the frame's functions. Returns the items binding
-/// the stubs.
+/// what is wired into it - its `adapters`' root - at the point of its frame a normalized
+/// coordinate of `read`'s convention reads, over the frame of the resolution its size returns: an
+/// image's own, the render size for code. An image sampled is read over the region it spans, past
+/// its edge as the convention says; code is read over the frame, past its edge. Read through
+/// `read`'s filter: `Nearest` reads each texel of its size whole. The prelude declares
+/// [`FOOTPRINT_VARIABLE`] and the frame's functions. Returns the items binding the stubs.
 pub(crate) fn add_read_functions(
     composer: &mut WgslComposer,
     read: &ForeignImageRead,
     adapters: ReadAdapters,
 ) -> Result<Vec<(String, PartItem)>> {
     let part = composer.add_part(
-        &read_functions_wgsl(adapters.sampled_region.as_ref(), read.filter),
+        &read_functions_wgsl(adapters.sampled_region.as_ref(), read),
         &[
             (ROOT.to_owned(), adapters.root.into()),
             (SIZE.to_owned(), adapters.size.into()),
@@ -135,27 +125,38 @@ fn adapter_name(function: ImageReadFunction) -> &'static str {
 }
 
 /// The three functions of [`add_read_functions`], calling [`ROOT`] and [`SIZE`].
-fn read_functions_wgsl(sampled_region: Option<&SampledRegion>, filter: SamplerFilter) -> String {
-    // Where a uv reads, before its filter snaps it; and what it spans in the scene.
-    let (uv, position, extent) = match sampled_region {
+fn read_functions_wgsl(sampled_region: Option<&SampledRegion>, read: &ForeignImageRead) -> String {
+    let TextureConvention {
+        uv_origin, edge, ..
+    } = read.convention;
+    // Where a uv reads, before its filter snaps it.
+    let uv = match (sampled_region, edge) {
+        (Some(_), TextureEdge::ClampToEdgeTexel) => "clamp(uv, 0.5 / size, 1.0 - 0.5 / size)",
+        (None, _) => "uv",
+    };
+    let read_uv = match read.filter {
+        SamplerFilter::Linear => uv.to_owned(),
+        // The centre of the texel it falls in.
+        SamplerFilter::Nearest => format!("(floor({uv} * size) + 0.5) / size"),
+    };
+    // The texture uv it reads, `(0, 0)` top-left.
+    let texture_uv = match uv_origin {
+        UvOrigin::BottomLeft => "vec2f(read_uv.x, 1.0 - read_uv.y)",
+        UvOrigin::TopLeft => "read_uv",
+    };
+    // Where it reads in the scene, and what it spans there.
+    let (position, extent) = match sampled_region {
         Some(SampledRegion {
             region_min: min,
             region_max: max,
         }) => (
-            "clamp(uv, 0.5 / size, 1.0 - 0.5 / size)",
-            format!("scene_from_uv_in_region(vec2f(read_uv.x, 1.0 - read_uv.y), {min}, {max})"),
+            format!("scene_from_uv_in_region({texture_uv}, {min}, {max})"),
             format!("abs({max} - {min})"),
         ),
         None => (
-            "uv",
-            "scene_from_gl_uv(read_uv, size)".to_owned(),
+            format!("scene_from_uv({texture_uv}, size)"),
             "size / pixels_per_scene_unit(size)".to_owned(),
         ),
-    };
-    let read_uv = match filter {
-        SamplerFilter::Linear => uv.to_owned(),
-        // The centre of the texel it falls in.
-        SamplerFilter::Nearest => format!("(floor({uv} * size) + 0.5) / size"),
     };
     format!(
         r"
@@ -184,6 +185,7 @@ mod tests {
     use crate::hir_graph::HirGraph;
     use crate::test_utils::{FILTERED_DISK, SHARP_DISK, compile_blocking, disk, loaded_image};
     use runtime::operations::prelude::Operation;
+    use shader_utils::{GL_SHADER_COLOR, GL_TEXTURE_CONVENTION};
 
     /// Foreign code lowered by naga: `shade`, a function of a GL uv reading each of `images`
     /// there through the read function each says: `Read`, over the fragment's footprint, or
@@ -225,7 +227,10 @@ void main() {{ color = shade(vec2(0.5)); }}"
         let mut function = HirValueFunction::new(
             "fn main(position: vec2f) -> vec4f { return shade(position); }",
             "main",
-            foreign_read_type(),
+            ValueFunctionType {
+                encoding: GL_SHADER_COLOR.into(),
+                form: Form::IMAGE,
+            },
             Vec::new(),
             crate::wgsl_composer::CodeEnvironment::none(),
         )
@@ -238,6 +243,7 @@ void main() {{ color = shade(vec2(0.5)); }}"
                 let read = ForeignImageRead {
                     image: image.to_owned(),
                     filter: SamplerFilter::Linear,
+                    convention: GL_TEXTURE_CONVENTION,
                 };
                 (read, wired)
             })

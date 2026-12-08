@@ -3,7 +3,7 @@
 //! name in the shader's code made the `sampler2D` those two combine into.
 
 use crate::ast;
-use crate::{InitializerScope, rewrite_unshadowed_variables};
+use crate::{InitializerScope, TextureConvention, TextureEdge, UvOrigin, rewrite_unshadowed_variables};
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
     ColorRange, ColorSpace, ColorSpaceId, Encoding, Format, Held, InputSlotContract, LeafType,
@@ -43,26 +43,35 @@ pub fn foreign_image_input(id: SlotId) -> InputSlotContract {
     )
 }
 
-/// What a foreign shader reads of an image input read through its read functions
-/// (`rewrite_image_reads`): a colour in sRGB with straight alpha, an overshoot kept, as its host
-/// uploads one ([`foreign_image_accepts`]).
-pub fn foreign_read_encoding() -> Encoding {
-    Encoding::color(
-        ColorSpace::Srgb {
-            range: ColorRange::Overshoot,
-        },
-        AlphaEncoding::Straight,
-    )
-}
+/// The colour a shader written for a GL host (VVISF-GL, WebGL) reads from a texture and writes
+/// into `gl_FragColor`, before its target stores it: sRGB with straight alpha, an overshoot kept.
+pub const GL_SHADER_COLOR: Encoding = Encoding::color(
+    ColorSpace::Srgb {
+        range: ColorRange::Overshoot,
+    },
+    AlphaEncoding::Straight,
+);
 
-/// An input `id` of a foreign shader reading an image through its read functions: the function
-/// of a position wired into it ([`foreign_read_encoding`]) composed where the code reads it, an
-/// image sampled there.
-pub fn foreign_function_input(id: SlotId) -> Result<InputSlotContract> {
+/// How a shader written for a GL host reads a texture through its read functions
+/// (`rewrite_image_reads`): its uv's origin bottom-left, clamped to its edge texels, in
+/// [`GL_SHADER_COLOR`], as its host uploads an image.
+pub const GL_TEXTURE_CONVENTION: TextureConvention = TextureConvention {
+    uv_origin: UvOrigin::BottomLeft,
+    edge: TextureEdge::ClampToEdgeTexel,
+    encoding: GL_SHADER_COLOR,
+};
+
+/// An input `id` of a shader reading an image through its read functions by `convention`: the
+/// function of a position wired into it composed where the code reads it, an image sampled
+/// there.
+pub fn foreign_function_input(
+    id: SlotId,
+    convention: &TextureConvention,
+) -> Result<InputSlotContract> {
     InputSlotContract::new(
         id,
         LeafType::COLOR_IMAGE,
-        AcceptedEncodings::only(foreign_read_encoding()),
+        AcceptedEncodings::only(convention.encoding),
     )
     .carried_as_code()
 }

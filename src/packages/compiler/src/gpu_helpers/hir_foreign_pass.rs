@@ -5,7 +5,7 @@
 //! wired into it is read as code, never baked, at any resolution the code asks for.
 
 use super::foreign_reads::{
-    ReadAdapters, SampledRegion, add_read_functions, foreign_read_size, foreign_read_type,
+    ReadAdapters, SampledRegion, add_read_functions, foreign_read_size,
 };
 use super::function_shader::{
     FunctionShader, ImageFilter, ImageReading, LeafNames, UNIFORM_STRUCT, UNIFORM_VARIABLE,
@@ -131,7 +131,7 @@ impl HirForeignPass {
         read: ForeignImageRead,
         producer: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
-        let mut function = InputPin::new_typed(read.image.clone(), foreign_read_type().pin_type());
+        let mut function = InputPin::new_typed(read.image.clone(), read.function_type().pin_type());
         function.connect(producer)?;
         self.reads.push(PassRead { read, function });
         Ok(())
@@ -217,14 +217,16 @@ impl HirForeignPass {
     // at each: baking it once may cost less, which step 7's cost model decides.
     fn resolved_reads(&self, graph: &mut IrGraph) -> Result<Vec<ResolvedRead>> {
         let mut resolved = Vec::with_capacity(self.reads.len());
-        for (index, PassRead { function, .. }) in self.reads.iter().enumerate() {
+        for (index, PassRead { read, function }) in self.reads.iter().enumerate() {
             let size = foreign_read_size(graph, function)?;
             let function = FunctionShader::read_as(
                 graph,
                 function,
-                &foreign_read_type(),
+                &read.function_type(),
                 ImageFilter::Hardware,
-                ImageReading::AsAForeignHost,
+                ImageReading::AsATexture {
+                    edge: read.convention.edge,
+                },
             )?;
             resolved.push(ResolvedRead {
                 function,
@@ -367,11 +369,12 @@ void main() {{
         .expect("test fixture should compile")
     }
 
-    /// The read of `image`, filtered linearly.
+    /// The read of `image`, filtered linearly, by GL's convention.
     fn read(image: &str) -> ForeignImageRead {
         ForeignImageRead {
             image: image.to_owned(),
             filter: SamplerFilter::Linear,
+            convention: shader_utils::GL_TEXTURE_CONVENTION,
         }
     }
 

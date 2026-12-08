@@ -27,7 +27,7 @@ pub(crate) use enum_position::{
     enum_position_constants_wgsl, enum_position_pin, option_constant, option_constants_wgsl,
 };
 pub(crate) use foreign_reads::{ReadAdapters, add_foreign_module_part, foreign_read_size};
-pub use foreign_reads::{foreign_read_size_type, foreign_read_type};
+pub use foreign_reads::foreign_read_size_type;
 pub use function_shader::ImageFilter;
 pub(crate) use function_shader::{
     FunctionCode, FunctionLeaf, FunctionShader, HEIGHT_FIELD, ImageSpanNames, LeafBinding,

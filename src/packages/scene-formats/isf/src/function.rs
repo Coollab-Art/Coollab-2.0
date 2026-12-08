@@ -13,14 +13,16 @@ use super::pass_nodes::{
 };
 use super::pass_shaders::isf_defines;
 use super::shader_code::ShaderCodeBuilder;
-use compiler::gpu_helpers::foreign_read_type;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{ForeignImageRead, HirAsImage, HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use compiler::{CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize, SamplerFilter};
 use scene_format::FileOnDisk;
-use shader_utils::{ImageReadFunction, ast, foreign_color_convention, glsl_to_naga_module};
+use shader_utils::{
+    GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, ImageReadFunction, ast, foreign_color_convention,
+    glsl_to_naga_module,
+};
 use slots::{
     Encoding, Form, InheritedRole, InputKind, LeafType, ResolutionSource, SlotId, SlotType, Stored,
 };
@@ -220,6 +222,7 @@ impl ImageSources<'_, '_> {
             let read = ForeignImageRead {
                 image: image.clone(),
                 filter,
+                convention: GL_TEXTURE_CONVENTION,
             };
             reads.push((read, producer));
         }
@@ -269,8 +272,11 @@ impl PassFunction {
         let shaded = format!(
             "{SHADE_FUNCTION}(gl_uv_from_scene(position, size), vec2f(pixel.x, size.y - pixel.y){arguments})"
         );
-        // A colour as it writes `gl_FragColor`: what a foreign shader reads.
-        let mut computed = foreign_read_type();
+        // A colour as it writes `gl_FragColor`.
+        let mut computed = ValueFunctionType {
+            encoding: GL_SHADER_COLOR.into(),
+            form: Form::IMAGE,
+        };
         let returned = match stored {
             Some(stored) if !stored.format().is_float() => {
                 computed.encoding = stored.encoding().into();

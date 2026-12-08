@@ -12,6 +12,7 @@ use crate::uniform_field::shader_type_of;
 use runtime::gpu::bilinear_filter::{FilterOutside, bilinear_filter_wgsl};
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::Outside;
+use shader_utils::TextureEdge;
 use slots::{AlphaEncoding, Encoding, EnumValueBridge};
 use utils::{Result, unsupported_error};
 
@@ -47,9 +48,9 @@ pub(crate) enum ImageReading {
     /// weighted by their alpha, so a transparent texel's colour, which it does not show, bleeds
     /// into no neighbour.
     OfTheScene,
-    /// As a foreign host samples a texture: clamped to its edge texels, its texels filtered as it
-    /// stores them, a colour where its alpha is 0 included.
-    AsAForeignHost,
+    /// As code reads a texture through its read functions: past its edge as `edge` says, its
+    /// texels filtered as they are stored, a colour where its alpha is 0 included.
+    AsATexture { edge: TextureEdge },
 }
 
 /// The body of a function of the point `argument_0` reading the texture `texture` there, the
@@ -77,7 +78,9 @@ pub(crate) fn sample_body_wgsl(
     let constant = |option: Outside| option_constant(OUTSIDE_PREFIX, option.label());
     let outside = match reading {
         ImageReading::OfTheScene => field(&span.outside),
-        ImageReading::AsAForeignHost => constant(Outside::Clamp),
+        ImageReading::AsATexture {
+            edge: TextureEdge::ClampToEdgeTexel,
+        } => constant(Outside::Clamp),
     };
     let read_outside = FilterOutside::Read {
         position: &outside,

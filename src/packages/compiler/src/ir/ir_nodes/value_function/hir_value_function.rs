@@ -2,7 +2,7 @@ use super::RowLayout;
 use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
     ReadAdapters, add_foreign_module_part, conversions_wgsl, footprint_wgsl, foreign_read_size,
-    foreign_read_size_type, foreign_read_type, option_constants_wgsl,
+    foreign_read_size_type, option_constants_wgsl,
 };
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
@@ -20,6 +20,7 @@ use crate::wgsl_composer::{
 use runtime::gpu::shader_type::ShaderType;
 use runtime::gpu::texel_conversion::converted_by_flags_wgsl;
 use runtime::operations::prelude::{DataType, SamplerFilter};
+use shader_utils::TextureConvention;
 use slots::prelude::EnumOption;
 use slots::{
     Application, AppliedInput, CodeEncoding, Encoding, Form, InputKind, LeafType, Parameter,
@@ -131,17 +132,29 @@ fn module_hash(module: &naga::Module) -> u64 {
 }
 
 /// An image foreign code reads through its read functions: its name in the code, which its read
-/// functions are named after, through `filter`.
+/// functions are named after, through `filter`, by the `convention` its format declares.
 #[derive(Debug, Clone, Hash)]
 pub struct ForeignImageRead {
     pub image: String,
     /// `Nearest` reads each texel of its resolution whole: an image read pixel for pixel, whose
     /// texels a linear filter would blend where rounding moves a read off their centre.
     pub filter: SamplerFilter,
+    pub convention: TextureConvention,
 }
 
-/// A [`ForeignImageRead`] of a ValueFunction: the input taking what it reads - a
-/// [`foreign_read_type`] - and the one taking the resolution it reads it over, a
+impl ForeignImageRead {
+    /// What the code reads: an image in its convention's encoding, whatever is wired in converted
+    /// into it.
+    pub fn function_type(&self) -> ValueFunctionType {
+        ValueFunctionType {
+            encoding: self.convention.encoding.into(),
+            form: Form::IMAGE,
+        }
+    }
+}
+
+/// A [`ForeignImageRead`] of a ValueFunction: the input taking what it reads - its
+/// [`ForeignImageRead::function_type`] - and the one taking the resolution it reads it over, a
 /// [`foreign_read_size_type`], wired when the ValueFunction expands (`foreign_read_size`).
 #[derive(Debug, Clone, Hash)]
 pub(crate) struct ForeignRead {
@@ -488,7 +501,7 @@ impl HirValueFunction {
             let function_input = SlotId::new(format!("foreign_read_{index}"))?;
             let size_input = SlotId::new(format!("foreign_read_{index}_size"))?;
             let ordinary = InputKind::Ordinary;
-            self.add_input(function_input.clone(), foreign_read_type(), ordinary)?;
+            self.add_input(function_input.clone(), read.function_type(), ordinary)?;
             self.add_input(size_input.clone(), foreign_read_size_type(), ordinary)?;
             self.input_pin(function_input.as_str())?.connect(wired)?;
             foreign_reads.push(ForeignRead {

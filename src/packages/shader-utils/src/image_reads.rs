@@ -29,13 +29,13 @@ pub enum ImageReads {
 /// One of the three functions each image input's reads are rewritten into calls of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageReadFunction {
-    /// `vec4 (vec2 uv)`: the image at the GL normalized coordinate `uv` ((0, 0) bottom-left, as
-    /// the shader wrote it), over the fragment's own footprint.
+    /// `vec4 (vec2 uv)`: the image at the normalized coordinate `uv`, as the shader wrote it -
+    /// its origin where the read's `TextureConvention` says -, over the fragment's own footprint.
     Read,
     /// `vec4 (vec2 uv, vec2 footprint_uv)`: the image at `uv` over a footprint given per axis, in
     /// uv units.
     ReadAt,
-    /// `ivec2 ()`: the resolution of the image, its base level's: the only level, so a query
+    /// `ivec2 ()`: the resolution of the image in pixels, its base level's: the only level, so a query
     /// of another, which GL leaves undefined past the last level, answers it too.
     Size,
 }

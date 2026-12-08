@@ -561,7 +561,7 @@ impl FunctionShader {
 
     /// [`Self::of`], an image wired straight into `pin` read as `reading` says. An image read
     /// through the read functions of foreign code is read as its host reads one
-    /// ([`ImageReading::AsAForeignHost`]).
+    /// ([`ImageReading::AsATexture`]).
     pub(crate) fn read_as(
         graph: &IrGraph,
         pin: &InputPin<TypedAtConstruction>,
@@ -1036,13 +1036,13 @@ impl Calls<'_> {
                                 input.wired_type()?
                             }
                         };
-                        let is_read_by_foreign_code = (foreign_reads.iter())
-                            .any(|foreign| foreign.function_input == input.id);
-                        let input_reading = if is_read_by_foreign_code {
-                            ImageReading::AsAForeignHost
-                        } else {
-                            ImageReading::OfTheScene
-                        };
+                        let input_reading = (foreign_reads.iter())
+                            .find(|foreign| foreign.function_input == input.id)
+                            .map_or(ImageReading::OfTheScene, |foreign| {
+                                ImageReading::AsATexture {
+                                    edge: foreign.read.convention.edge,
+                                }
+                            });
                         Ok((
                             input.id.to_string(),
                             self.call(
@@ -1391,7 +1391,7 @@ fn sampled_accepts(
         (ImageFilter::Hardware, ImageReading::OfTheScene) => {
             AcceptedEncodings::only(premultiplied(encoding))
         }
-        (ImageFilter::ByHand, ImageReading::OfTheScene) | (_, ImageReading::AsAForeignHost) => {
+        (ImageFilter::ByHand, ImageReading::OfTheScene) | (_, ImageReading::AsATexture { .. }) => {
             AcceptedEncodings::only(encoding)
         }
     }

@@ -6,8 +6,11 @@ use super::compile::{ParsedStages, PassTarget, determine_passes, output_target};
 use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
-use compiler::gpu_helpers::foreign_read_type;
-use shader_utils::{foreign_color_convention, foreign_function_input, foreign_image_input};
+use compiler::ir::ValueFunctionType;
+use shader_utils::{
+    GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, foreign_color_convention, foreign_function_input,
+    foreign_image_input,
+};
 use slots::prelude::ColorValue;
 use slots::{
     AcceptedEncodings, Archetype, ArchetypePart, Encoding, Form, InheritedRole, InputSlot,
@@ -66,7 +69,10 @@ pub(crate) fn interface_of(
         // join of what its image inputs received.
         let output = if stages.is_a_function() && !outputs_a_buffer {
             // A function of a position returns its code, which its reader composes.
-            let function = foreign_read_type();
+            let function = ValueFunctionType {
+                encoding: GL_SHADER_COLOR.into(),
+                form: Form::IMAGE,
+            };
             OutputSlotContract::computed_by_code(output_id, function.leaf_type(), function.encoding)
         } else {
             match target {
@@ -144,7 +150,7 @@ fn input_slot(
 ) -> Result<Option<InputSlot>> {
     let mut slot = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
-        isf::InputType::Image {} if read_as_function => InputSlot::new(foreign_function_input(id)?),
+        isf::InputType::Image {} if read_as_function => InputSlot::new(foreign_function_input(id, &GL_TEXTURE_CONVENTION)?),
         // A `Color` only, in any of its encodings (ISF shaders were written
         // for display-referred values): `Radiance` wired in is shown as a
         // `Color` first, tonemapped by default.

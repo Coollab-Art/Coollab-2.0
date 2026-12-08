@@ -13,7 +13,7 @@ use compiler::table::HirForEachColumn;
 use compiler::{BuiltinUniform, GlslUniformBlock, glsl_type_of_encoding};
 use runtime::operations::prelude::SamplerFilter;
 use scene_format::FileOnDisk;
-use shader_utils::foreign_image_accepts;
+use shader_utils::{GL_TEXTURE_CONVENTION, foreign_image_accepts};
 use shader_utils::logical_override;
 use slots::prelude::*;
 use slots::{AcceptedEncodings, ChannelRole, EditingSpec, Encoding, SoftRange};
@@ -70,6 +70,7 @@ pub(super) fn add_isf_image_inputs(
             let read = ForeignImageRead {
                 image: input.NAME.clone(),
                 filter: SamplerFilter::Linear,
+                convention: GL_TEXTURE_CONVENTION,
             };
             function_reads.push((read, producer));
             continue;
