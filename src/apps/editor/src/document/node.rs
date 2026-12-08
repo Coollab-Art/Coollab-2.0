@@ -603,7 +603,8 @@ impl UiNode {
         self.function_arguments.contains(&slot.contract.id)
     }
 
-    /// Whether every wire out of it passes it as a function of some of its inputs.
+    /// Whether some of its inputs are arguments of the function every wire out of it passes it as
+    /// ([`Self::is_function_argument`]).
     pub fn is_passed_as_function(&self) -> bool {
         !self.function_arguments.is_empty()
     }

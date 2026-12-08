@@ -230,14 +230,16 @@ impl Document {
         placed_in: Option<Dimension>,
         input: &InputSlot,
     ) -> WirePlug {
-        let Some(from_end) =
-            (self.graph_source_of(from.node)).and_then(|graph| graph.output_end(from))
-        else {
+        let Some(graph) = self.graph_source_of(from.node) else {
+            return WirePlug::Unknown;
+        };
+        let passable = graph.passable_scene(from.node);
+        let Some(from_end) = graph.output_end(from, passable.as_ref()) else {
             return WirePlug::Unknown;
         };
         let path = SlotPath::of_slot(input.contract.id.clone());
         let label = input.label(placed_in.unwrap_or(Dimension::Two));
-        match from_end.read_by(Some(&input.contract), &label) {
+        match from_end.function_read_by(Some(&input.contract), &label) {
             Ok(read) => {
                 let end = from_end.end(read.as_ref());
                 (interface.plug_into(&path, &label, end, placed_in, |_| None)).into()
@@ -258,7 +260,7 @@ impl Document {
         let from_end = OutputEnd {
             slot_type: slot_type.clone(),
             contract: Some(contract),
-            passing: None,
+            passable: None,
         };
         match self.graph_source_of(to.node) {
             Some(graph) => graph.plug_end_into(&from_end, to).0,
@@ -275,39 +277,53 @@ impl GraphSource {
     /// What wiring `from` into `to`, its UiNodes in this graph, takes:
     /// [`Interface::plug_into`] at the UiNodes' pins and what else is wired.
     pub(super) fn compute_plug(&self, from: OutPin<NodeId>, to: InPin<NodeId>) -> WirePlug {
-        self.plug_and_reading(from, to).0
+        let passable = self.passable_scene(from.node);
+        self.plug_and_function_arguments(from, to, passable.as_ref())
+            .0
     }
 
     /// What wiring `from` into `to` takes, and the arguments of the function the wire reads its
-    /// source as, if it does.
-    fn plug_and_reading(
+    /// source as, if it does: `passable` is its UiNode's scene ([`Self::passable_scene`]).
+    fn plug_and_function_arguments(
         &self,
         from: OutPin<NodeId>,
         to: InPin<NodeId>,
+        passable: Option<&PassableScene>,
     ) -> (WirePlug, Option<Vec<SlotId>>) {
-        match self.output_end(from) {
+        match self.output_end(from, passable) {
             Some(from_end) => self.plug_end_into(&from_end, to),
             None => (WirePlug::Unknown, None),
         }
     }
 
-    /// What the output `from` of a UiNode of this graph gives, as a wire out of it reads it -
-    /// as a function of some of its inputs too, as the compile passes it; `None` while its
+    /// The scene of the UiNode `node`, as what a wire out of it may read it as; `None` while its
     /// UiNode's pins are not known.
-    fn output_end(&self, from: OutPin<NodeId>) -> Option<OutputEnd<'_>> {
-        let producer = &self.graph.node(from.node)?.payload;
+    fn passable_scene(&self, node: NodeId) -> Option<PassableScene<'_>> {
+        let producer = &self.graph.node(node)?.payload;
         let interface = producer.interface()?;
-        let output = producer.output_pin(from.output)?;
-        let passing = (output.path.member.is_root()).then(|| Passing {
+        Some(PassableScene {
             interface,
             scene_label: &producer.instance_label,
             dimension: producer.bound_types().dimension(),
-            users_wires: self.users_wires_into(from.node, interface),
-        });
+            users_wires: self.users_wires_into(node, interface),
+        })
+    }
+
+    /// What the output `from` of a UiNode of this graph gives, as a wire out of it reads it -
+    /// as a function of some of its inputs too, as the compile passes it, its UiNode's scene being
+    /// `passable`; `None` while its UiNode's pins are not known.
+    fn output_end<'a>(
+        &'a self,
+        from: OutPin<NodeId>,
+        passable: Option<&'a PassableScene<'a>>,
+    ) -> Option<OutputEnd<'a>> {
+        let producer = &self.graph.node(from.node)?.payload;
+        let interface = producer.interface()?;
+        let output = producer.output_pin(from.output)?;
         Some(OutputEnd {
             contract: interface.output_contract_at(&output.path),
             slot_type: output.slot_type,
-            passing,
+            passable: passable.filter(|_| output.path.member.is_root()),
         })
     }
 
@@ -392,7 +408,7 @@ impl GraphSource {
             return (plug, None);
         };
         let reader = to_interface.input_contract_at(&input.path);
-        let read = match from.read_by(reader, &input.label) {
+        let read = match from.function_read_by(reader, &input.label) {
             Ok(read) => read,
             Err((error, fixes)) => return (WirePlug::Refused { error, fixes }, None),
         };
@@ -410,12 +426,17 @@ impl GraphSource {
     /// whenever a conversion chosen on one changes. Then which inputs of each UiNode are the
     /// arguments of the function every wire out of it reads it as.
     pub(super) fn project_plugs(&mut self) {
+        // Each UiNode's scene read once, however many wires go out of it.
+        let mut passable: BTreeMap<NodeId, Option<PassableScene>> = BTreeMap::new();
         self.plugs = self
             .graph
             .wires()
             .iter()
             .map(|wire| {
-                let (plug, function_arguments) = self.plug_and_reading(wire.from, wire.to);
+                let from = (passable.entry(wire.from.node))
+                    .or_insert_with(|| self.passable_scene(wire.from.node));
+                let (plug, function_arguments) =
+                    self.plug_and_function_arguments(wire.from, wire.to, from.as_ref());
                 let badge = match &plug {
                     // A wire into a UiNode missing gets no badge.
                     WirePlug::Allowed(offer) => (self.graph.node(wire.to.node)).and_then(|node| {
@@ -440,20 +461,19 @@ impl GraphSource {
     }
 
     /// The inputs of each UiNode taking the arguments of the function every wire out of it reads
-    /// it as: none where one reads its value, which reads them as they are.
+    /// it as: the intersection of the arguments each wire reads, none where one reads its value,
+    /// which reads them as they are.
     fn project_function_arguments(&mut self) {
         let mut arguments: BTreeMap<NodeId, Option<BTreeSet<SlotId>>> = BTreeMap::new();
         for projected in self.plugs.values() {
-            let read = arguments.entry(projected.from.node);
+            let node = projected.from.node;
             let wire_arguments: Option<BTreeSet<SlotId>> =
                 (projected.function_arguments.as_ref()).map(|ids| ids.iter().cloned().collect());
-            read.and_modify(|kept| {
-                *kept = match (kept.take(), &wire_arguments) {
-                    (Some(kept), Some(wire)) => Some(&kept & wire),
-                    (None, _) | (_, None) => None,
-                }
-            })
-            .or_insert(wire_arguments);
+            let kept = match arguments.remove(&node) {
+                None => wire_arguments,
+                Some(kept) => (kept.zip(wire_arguments)).map(|(kept, wire)| &kept & &wire),
+            };
+            arguments.insert(node, kept);
         }
         for (id, node) in self.graph.nodes_mut() {
             node.payload.function_arguments = (arguments.remove(&id).flatten()).unwrap_or_default();
@@ -466,12 +486,12 @@ struct OutputEnd<'a> {
     slot_type: SlotType,
     contract: Option<&'a OutputSlotContract>,
     /// What decides whether a wire reads its scene as a function, its output whole.
-    passing: Option<Passing<'a>>,
+    passable: Option<&'a PassableScene<'a>>,
 }
 
 /// A UiNode's scene, as what a wire out of it may read it as: a function of some of its inputs
 /// (`slots::Interface::read_as_function_by`).
-struct Passing<'a> {
+struct PassableScene<'a> {
     interface: &'a Interface,
     scene_label: &'a str,
     dimension: Dimension,
@@ -483,24 +503,25 @@ impl OutputEnd<'_> {
     /// (`slots::Interface::read_as_function_by`); `None` where a wire into it reads its value. Why
     /// the wire is refused, and what could bridge it, where `reader` takes a function it cannot be
     /// passed as.
-    fn read_by(
+    fn function_read_by(
         &self,
         reader: Option<&InputSlotContract>,
         label: &str,
     ) -> std::result::Result<Option<ReadAsFunction>, (Error, Vec<QuickFix>)> {
-        let (Some(passing), Some(reader)) = (&self.passing, reader) else {
+        let (Some(passable), Some(reader)) = (self.passable, reader) else {
             return Ok(None);
         };
-        let read =
-            passing
-                .interface
-                .read_as_function_by(reader, passing.dimension, &passing.users_wires);
+        let read = passable.interface.read_as_function_by(
+            reader,
+            passable.dimension,
+            &passable.users_wires,
+        );
         match read {
             Ok(ReadAs::Value) => Ok(None),
             Ok(ReadAs::Function(function)) => Ok(Some(function)),
             Ok(ReadAs::Blocked(blocked)) => {
                 let refusal = Refusal::NotPassedAs {
-                    scene_label: passing.scene_label.to_owned(),
+                    scene_label: passable.scene_label.to_owned(),
                     blocked,
                 };
                 Err((
@@ -512,7 +533,8 @@ impl OutputEnd<'_> {
         }
     }
 
-    /// The end a wire reads: `read`, the function [`Self::read_by`] reads it as, else its value.
+    /// The end a wire reads: `read`, the function [`Self::function_read_by`] reads it as, else its
+    /// value.
     fn end<'a>(&'a self, read: Option<&'a ReadAsFunction>) -> PlugEnd<'a> {
         match read {
             Some(function) => function.plug_end(),
