@@ -1,12 +1,9 @@
 use super::*;
+use crate::test_support::{code_input, id};
 use crate::{
     ArchetypePart, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract, PlugInto,
     SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
-
-fn id(text: &str) -> SlotId {
-    SlotId::new(text).unwrap()
-}
 
 fn function_of(parameters: &[ValueType], value_type: ValueType) -> LeafType {
     let parameters = (parameters.iter().enumerate())
@@ -28,8 +25,8 @@ fn shape() -> LeafType {
 }
 
 /// An input of a Brick, its code calling what is wired into it, playing `part` if any.
-fn code_input(name: &str, slot_type: LeafType, part: Option<ArchetypePart>) -> InputSlot {
-    let mut contract = InputSlotContract::read_by_code(id(name), slot_type, Encoding::Number);
+fn brick_input(name: &str, slot_type: LeafType, part: Option<ArchetypePart>) -> InputSlot {
+    let mut contract = code_input(name, slot_type);
     if let Some(part) = part {
         contract = contract.with_role(Role::Archetype(part));
     }
@@ -51,7 +48,7 @@ fn brick(inputs: Vec<InputSlot>, output: LeafType) -> Interface {
 /// A Disk: its radius an ordinary input, its output a shape.
 fn disk() -> Interface {
     brick(
-        vec![code_input(
+        vec![brick_input(
             "radius",
             LeafType::single(ValueType::Length),
             None,
@@ -64,12 +61,12 @@ fn disk() -> Interface {
 fn rotate() -> Interface {
     brick(
         vec![
-            code_input(
+            brick_input(
                 "point",
                 LeafType::single(ValueType::Position2D),
                 Some(ArchetypePart::ModifierInput),
             ),
-            code_input("angle", LeafType::single(ValueType::Number), None),
+            brick_input("angle", LeafType::single(ValueType::Number), None),
         ],
         LeafType::single(ValueType::Position2D),
     )
@@ -78,7 +75,7 @@ fn rotate() -> Interface {
 /// A Sine: its x a role input, a number out.
 fn sine() -> Interface {
     brick(
-        vec![code_input(
+        vec![brick_input(
             "x",
             LeafType::single(ValueType::Number),
             Some(ArchetypePart::ModifierInput),
@@ -128,7 +125,7 @@ fn the_domain_rule_applies_to_role_inputs_only() {
         Application::ByDomainRule
     );
     let center = brick(
-        vec![code_input(
+        vec![brick_input(
             "center",
             LeafType::single(ValueType::Position2D),
             None,
@@ -210,7 +207,7 @@ fn lifting_comes_before_the_domain_rule() {
 #[test]
 fn a_lifted_input_gives_the_node_its_parameters() {
     let outline = brick(
-        vec![code_input(
+        vec![brick_input(
             "shape",
             LeafType::single(ValueType::SignedDistance),
             Some(ArchetypePart::ModifierInput),
@@ -261,8 +258,8 @@ fn only_a_function_of_the_reader_s_point_is_lifted() {
     );
     let mix = brick(
         vec![
-            code_input("a", LeafType::single(ValueType::Number), None),
-            code_input("b", LeafType::single(ValueType::Number), None),
+            brick_input("a", LeafType::single(ValueType::Number), None),
+            brick_input("b", LeafType::single(ValueType::Number), None),
         ],
         LeafType::single(ValueType::Number),
     );
@@ -289,11 +286,10 @@ fn read_by(interface: &Interface, reader: &InputSlot, wired: &[&str]) -> ReadAs 
 
 /// A reader of a `Number -> Number`.
 fn curve_reader() -> InputSlot {
-    code_input(
+    InputSlot::new(code_input(
         "curve",
         function_of(&[ValueType::Number], ValueType::Number),
-        None,
-    )
+    ))
 }
 
 #[test]
@@ -310,7 +306,7 @@ fn a_scene_is_passed_as_the_function_of_the_input_taking_the_parameter() {
 /// function of it: a Sine into a reader of a shape.
 #[test]
 fn a_reader_of_a_function_no_input_takes_reads_the_value() {
-    let reader = code_input("shape", shape(), None);
+    let reader = InputSlot::new(code_input("shape", shape()));
     assert_eq!(read_by(&sine(), &reader, &[]), ReadAs::Value);
 }
 
@@ -349,11 +345,10 @@ fn a_value_wired_into_the_input_taking_the_argument_is_refused() {
 #[test]
 fn a_value_wired_into_another_input_keeps_the_scene_passable() {
     let mut wave = sine();
-    wave.inputs.push(code_input(
+    wave.inputs.push(InputSlot::new(code_input(
         "frequency",
         LeafType::single(ValueType::Number),
-        None,
-    ));
+    )));
     let ReadAs::Function(read) = read_by(&wave, &curve_reader(), &["frequency"]) else {
         panic!("a wire into another input leaves the scene passable");
     };

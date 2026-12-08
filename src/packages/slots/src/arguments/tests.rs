@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::{id, input, output, predicate};
+use crate::test_support::{code_input, id, input, output, predicate};
 use crate::{
     ArchetypePart, Encoding, InputSlotContract, LeafType, OutputSlot, OutputSlotContract, Role,
     UsersWires, ValueType,
@@ -39,15 +39,10 @@ fn playing(slot: InputSlotContract, part: ArchetypePart) -> InputSlotContract {
     slot.with_role(Role::Archetype(part))
 }
 
-/// An input its code reads one value of `value_type` of.
-fn code_input(name: &str, value_type: ValueType) -> InputSlotContract {
-    let encoding = Encoding::of_cpu_value(value_type).unwrap();
-    InputSlotContract::read_by_code(id(name), LeafType::single(value_type), encoding)
-}
-
 /// Mix Colors: `a` to `b` as `t` goes from 0 to 1, a transition of colours.
 fn mix_colors() -> Interface {
-    let color = |name: &str, part| playing(code_input(name, ValueType::Color), part);
+    let color =
+        |name: &str, part| playing(code_input(name, LeafType::single(ValueType::Color)), part);
     let output = OutputSlotContract::computed_by_code(
         id("main"),
         LeafType::single(ValueType::Color),
@@ -59,7 +54,7 @@ fn mix_colors() -> Interface {
             InputSlot::new(color("a", ArchetypePart::TransitionFrom)),
             InputSlot::new(color("b", ArchetypePart::TransitionTo)),
             InputSlot::new(playing(
-                code_input("t", ValueType::Percentage),
+                code_input("t", LeafType::single(ValueType::Percentage)),
                 ArchetypePart::TransitionProgress,
             )),
         ],
@@ -96,8 +91,10 @@ fn a_conversion_ranks_before_a_subtype_changing_the_meaning() {
 #[test]
 fn the_same_type_ranks_before_a_subtype_even_the_main_input_s() {
     let mut sine = sine();
-    sine.inputs
-        .push(InputSlot::new(code_input("count", ValueType::Integer)));
+    sine.inputs.push(InputSlot::new(code_input(
+        "count",
+        LeafType::single(ValueType::Integer),
+    )));
     let of_an_integer = Signature {
         inputs: vec![input("n", ValueType::Integer).contract],
         outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
@@ -108,9 +105,9 @@ fn the_same_type_ranks_before_a_subtype_even_the_main_input_s() {
 
 /// A Sine, its `x` the input of the modifier it is, declared after its `frequency`.
 fn sine() -> Interface {
-    let number = |name: &str| InputSlot::new(code_input(name, ValueType::Number));
+    let number = |name: &str| InputSlot::new(code_input(name, LeafType::single(ValueType::Number)));
     let x = playing(
-        code_input("x", ValueType::Number),
+        code_input("x", LeafType::single(ValueType::Number)),
         ArchetypePart::ModifierInput,
     );
     let wave = OutputSlotContract::computed_by_code(
@@ -159,8 +156,10 @@ fn a_parameter_playing_a_role_is_taken_by_the_input_playing_it() {
         ArchetypePart::TransitionProgress,
     );
     let mut mix = mix_colors();
-    mix.inputs
-        .insert(0, InputSlot::new(code_input("amount", ValueType::Number)));
+    mix.inputs.insert(
+        0,
+        InputSlot::new(code_input("amount", LeafType::single(ValueType::Number))),
+    );
     let arguments = colour_of(progress)
         .inputs_matching_parameters_in(&mix)
         .unwrap();

@@ -287,11 +287,8 @@ mod tests {
         reading
             .iter()
             .map(|name| {
-                let column = (columns.members().iter())
-                    .find(|member| member.id == id(name))
-                    .unwrap();
                 let source = RowSource {
-                    column_leaf: columns.leaf_of(column).unwrap(),
+                    column_leaf: columns.leaf_range(&id(name)).unwrap().start,
                     element_ids_leaf: None,
                 };
                 (id(name), source)
