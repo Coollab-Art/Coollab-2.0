@@ -5,7 +5,7 @@ use crate::particles::{
     ConstraintOptions, Dimension, MAX_ITERATIONS, ParticleRuleSource, RoleOptions, RuleOutput,
     highest_min_rate,
 };
-use crate::wgsl_composer::SharedModuleResolver;
+use crate::wgsl_composer::{CodeEnvironment, SharedModuleResolver};
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use runtime::operations::verify_rate;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
@@ -107,6 +107,11 @@ impl RuleDeclaration {
     /// What its code's imports resolve through, which a kernel composing it resolves them with.
     pub fn modules(&self) -> &SharedModuleResolver {
         &self.source.modules
+    }
+
+    /// What a kernel composes its code in, in `dimension` (`ParticleRuleSource::environment`).
+    pub(crate) fn environment(&self, dimension: Dimension) -> CodeEnvironment {
+        self.source.environment(dimension)
     }
 
     /// Whether one of its outputs plays `role`.

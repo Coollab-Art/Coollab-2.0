@@ -63,12 +63,12 @@ pub use system_sources::{
 use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirCountFromInteger};
 use crate::pin::OutputPin;
-use crate::wgsl_composer::SharedModuleResolver;
+use crate::wgsl_composer::{CodeEnvironment, SharedModuleResolver};
 use runtime::operations::prelude::DtyCount;
 use slots::prelude::{FrequencyValue, IntegerValue};
 use slots::{
     DeclaredInput, DeclaredValueType, Encoding, Form, InputSlot, SimulationFunction,
-    SimulationRole, SlotId, SlotType, declared_input_slots,
+    SimulationRole, SlotId, SlotType, ValueRole, declared_input_slots,
 };
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -119,6 +119,38 @@ impl ParticleRuleSource {
             }
         }
         Ok(inputs)
+    }
+
+    /// What its code is composed in, in `dimension`: its modules, `coollab::mix` mixing in the
+    /// one encoding its outputs write their value in, where they write one
+    /// ([`Self::computed_encoding`]).
+    pub(crate) fn environment(&self, dimension: Dimension) -> CodeEnvironment {
+        let environment = CodeEnvironment::new(self.modules.clone(), Some(dimension));
+        match self.computed_encoding(dimension) {
+            Some(encoding) => environment.computing(encoding),
+            None => environment,
+        }
+    }
+
+    /// The one encoding its outputs write their value in, in `dimension`: each writing one
+    /// element role, all in one encoding. `None` otherwise.
+    fn computed_encoding(&self, dimension: Dimension) -> Option<Encoding> {
+        let mut computed = None;
+        for output in &self.outputs {
+            let members = output.function.returned_members(output.role);
+            let [member] = &*members else {
+                return None;
+            };
+            let ValueRole::Element(role) = member.role else {
+                return None;
+            };
+            let encoding = role_code_encoding(role, dimension, &member.encoding).ok()?;
+            if computed.is_some_and(|computed| computed != encoding) {
+                return None;
+            }
+            computed = Some(encoding);
+        }
+        computed
     }
 }
 

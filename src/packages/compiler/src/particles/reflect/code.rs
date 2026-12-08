@@ -7,7 +7,7 @@ use crate::particles::generated::{rule_prelude_wgsl, slot_functions_wgsl};
 use crate::particles::taint::{StageReach, slots_reaching_result};
 use crate::particles::{Dimension, ParticleRuleSource, RoleOptions, RuleOutput};
 use crate::shader_interface::{called_functions, calls_elsewhere, verify_calls_declared};
-use crate::wgsl_composer::{CodeEnvironment, PartNames, WgslComposer};
+use crate::wgsl_composer::{PartNames, WgslComposer};
 use naga::common::wgsl::TypeContext;
 use naga::{Function, Handle, Module, Scalar, ScalarKind, Type, TypeInner};
 use slots::{Condition, ElementRole, InputSlot, SimulationRole, SlotId, ValueType, Whose};
@@ -42,7 +42,7 @@ pub(super) fn reflect_code(
     // declared names and types.
     let (composer, part) = {
         let mut composer = WgslComposer::new(rule_prelude_wgsl())?;
-        let environment = CodeEnvironment::new(source.modules.clone(), Some(dimension));
+        let environment = source.environment(dimension);
         let part =
             (composer.add_part(&part_wgsl, &[], &environment)).context("in the wgsl block")?;
         (composer, part)

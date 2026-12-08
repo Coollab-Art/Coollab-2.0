@@ -37,7 +37,8 @@ pub trait ModuleResolver {
 pub struct GenericBindings {
     pub dimension: Option<Dimension>,
     pub parameters: ParameterEncodings,
-    /// `None` for code computing no single value of one encoding: a particle rule's.
+    /// `None` for code computing no single value of one encoding: a particle rule whose outputs
+    /// write several (`ParticleRuleSource::environment`).
     pub computes: Option<Encoding>,
 }
 
