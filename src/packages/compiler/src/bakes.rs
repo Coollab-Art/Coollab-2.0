@@ -312,7 +312,7 @@ mod tests {
     use crate::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, TextureReads};
     use crate::hir_graph::HirGraph;
     use crate::ir::{
-        HirStored, HirConstant, HirValueFunction, verify_value_functions_stay_in_their_unit,
+        HirConstant, HirStored, HirValueFunction, verify_value_functions_stay_in_their_unit,
     };
     use crate::pin::InputPinView;
     use crate::test_utils::{function_of_one, image_function, image_function_type};

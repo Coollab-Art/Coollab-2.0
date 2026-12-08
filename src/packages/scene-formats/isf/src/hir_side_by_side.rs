@@ -1,7 +1,7 @@
 use crate::IsfSource;
 use compiler::hir_graph::{ErasedHirNode, HirNode, TypedHirNode};
 use compiler::ir::UpdateRate;
-use compiler::ir::{HirStored, HirCall, IrGraph};
+use compiler::ir::{HirCall, HirStored, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSpec};
 use compiler::{BoundSlots, Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize};

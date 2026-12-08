@@ -26,9 +26,10 @@ use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    Arriving, BoundTypes, Dimension, Form, FunctionSignature, InputKind, Interface, Passability,
-    PassedAsFunction, Placement, Role, SlotId, SlotPath, AcceptedEncodings, GridShape,
-    InheritedRole, ResolutionSource, SampleType, SlotType, StorageFormats, StorageRequirement,
+    AcceptedEncodings, Arriving, BoundTypes, Dimension, Form, FunctionSignature, GridShape,
+    InheritedRole, InputKind, Interface, Passability, PassedAsFunction, Placement,
+    ResolutionSource, Role, SampleType, SlotId, SlotPath, SlotType, StorageFormats,
+    StorageRequirement,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -849,9 +850,10 @@ fn scale_render_size(
         graph.add_node(size)
     };
     for pin in call.input_pins_mut() {
-        let plays_render_size = pin.role().and_then(Role::inherited).is_some_and(|role| {
-            matches!(role, InheritedRole::RenderSize { .. })
-        });
+        let plays_render_size = pin
+            .role()
+            .and_then(Role::inherited)
+            .is_some_and(|role| matches!(role, InheritedRole::RenderSize { .. }));
         if plays_render_size && pin.from().is_none() {
             pin.connect(size.into_output_pin())?;
         }

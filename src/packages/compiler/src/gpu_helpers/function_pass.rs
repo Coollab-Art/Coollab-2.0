@@ -2,9 +2,8 @@
 //! expands into - `HirBake`, `HirPlot`, `HirColorRamp` - each writing only its entry point.
 
 use super::function_shader::{
-    BakeReader,
-    FOOTPRINT_VARIABLE, FunctionShader, HEIGHT_FIELD, ImageFilter, LeafNames, UNIFORM_STRUCT,
-    UNIFORM_VARIABLE, WIDTH_FIELD,
+    BakeReader, FOOTPRINT_VARIABLE, FunctionShader, HEIGHT_FIELD, ImageFilter, LeafNames,
+    UNIFORM_STRUCT, UNIFORM_VARIABLE, WIDTH_FIELD,
 };
 use super::{HirFullscreenPass, HirInitialColorAttachment};
 use crate::ir::*;

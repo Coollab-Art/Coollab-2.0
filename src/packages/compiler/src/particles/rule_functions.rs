@@ -7,20 +7,18 @@
 use super::kernels::rule_input_name;
 use crate::gpu_helpers::{
     BakeReader, FunctionLeaf, FunctionShader, ImageFilter, LeafKind, LeafNames,
-    needs_the_fragment_stage_error,
-    reference_footprint,
+    needs_the_fragment_stage_error, reference_footprint,
 };
 use crate::ir::*;
 use crate::pin::{InputPin, InputPinGroup, OutputPin, PinType, TypedAtConstruction};
+use crate::worth_baking::{BakeQuestion, worth_baking};
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::prelude::NumberValue;
 use slots::{
     AcceptedEncodings, Bounds, BundleContract, Dilation, FOOTPRINT_PLACEHOLDER, InputSlot,
-    InputSlotContract, ResolutionSource, SlotId, SlotType,
-    StorageRequirement, ValueType,
+    InputSlotContract, ResolutionSource, SlotId, SlotType, StorageRequirement, ValueType,
 };
-use crate::worth_baking::{BakeQuestion, worth_baking};
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
 /// How a rule reads one of its run-time inputs.
@@ -201,4 +199,3 @@ fn add_dilation_expression(
     }
     Ok(graph.add_node(dilation))
 }
-

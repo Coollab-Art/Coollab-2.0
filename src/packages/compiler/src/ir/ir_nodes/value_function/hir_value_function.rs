@@ -1,6 +1,6 @@
 use super::RowLayout;
-use crate::FRAME_WGSL;
 use crate::BakeSetting;
+use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
     ReadAdapters, add_texture_reading_part, conversions_wgsl, footprint_wgsl,
     option_constants_wgsl, texture_read_size, texture_read_size_type,

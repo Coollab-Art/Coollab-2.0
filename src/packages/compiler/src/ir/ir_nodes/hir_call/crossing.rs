@@ -125,21 +125,20 @@ impl HirCall {
         (self.arguments.iter().zip(&parameters))
             .map(|(argument, parameter)| match parameter {
                 PinType::ValueFunction(read) => {
-                    let (code, captures) =
-                        FunctionShader::of(
-                            graph,
-                            argument,
-                            read,
-                            ImageFilter::Hardware,
-                            &BakeReader::without_grid(),
-                        )
-                            .and_then(FunctionShader::into_code)
-                            .map_err(|error| {
-                                error.context(format!(
-                                    "composing the function wired into `{}` of '{}'",
-                                    argument.name, self.label
-                                ))
-                            })?;
+                    let (code, captures) = FunctionShader::of(
+                        graph,
+                        argument,
+                        read,
+                        ImageFilter::Hardware,
+                        &BakeReader::without_grid(),
+                    )
+                    .and_then(FunctionShader::into_code)
+                    .map_err(|error| {
+                        error.context(format!(
+                            "composing the function wired into `{}` of '{}'",
+                            argument.name, self.label
+                        ))
+                    })?;
                     Ok(Crossing::Code { code, captures })
                 }
                 PinType::Data(_) => {
@@ -316,14 +315,14 @@ fn specialize(
         };
         let mut reading = InputPin::new_typed(output.name.clone(), output.pin_type.clone());
         reading.connect(OutputPin::new_typed(output.from, output.pin_type.clone()))?;
-        let (code, producers) =
-            FunctionShader::of(
+        let (code, producers) = FunctionShader::of(
             &mut graph,
             &reading,
             read,
             ImageFilter::Hardware,
             &BakeReader::without_grid(),
-        )?.into_code()?;
+        )?
+        .into_code()?;
         let captures = (producers.into_iter().enumerate())
             .map(|(index, producer)| {
                 let node = (graph.nodes.get(producer.address.node.0))

@@ -21,10 +21,6 @@ use super::texture_reading::{
 };
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
-use crate::ir::{HirStored, ValueFunctionInput};
-use crate::shader_interface::INSTRUCTION_COST;
-use crate::worth_baking::{BakeQuestion, baked_read_cost, worth_baking};
-use crate::{BakeDecision, BakeSetting};
 use crate::encodings::{ProducedEncodings, produced_encoding};
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
@@ -32,14 +28,18 @@ use crate::ir::{
     IrGraph, IrNode, RowLayout, TextureReadingCode, ValueFunctionTable, ValueFunctionType,
     output_spec,
 };
+use crate::ir::{HirStored, ValueFunctionInput};
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
+use crate::shader_interface::INSTRUCTION_COST;
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
     BindingNames, CodeEnvironment, ComposedShader, PartFunction, WgslComposer, WrittenNames,
 };
+use crate::worth_baking::{BakeQuestion, baked_read_cost, worth_baking};
+use crate::{BakeDecision, BakeSetting};
 use glam::DVec2;
 use runtime::NodeId;
 use runtime::gpu::texel_conversion::{
@@ -50,8 +50,7 @@ use runtime::operations::prelude::{DataType, DtyImageSize, FlagsFiltering, Outsi
 use slots::pixels_per_scene_unit;
 use slots::{
     AcceptedEncodings, Application, CodeEncoding, Encoding, GridShape, RadianceToColor,
-    ResolutionSource, SampleType, SlotId, SlotType, StorageFormats, StorageRequirement,
-    ValueType,
+    ResolutionSource, SampleType, SlotId, SlotType, StorageFormats, StorageRequirement, ValueType,
 };
 use std::collections::HashMap;
 use std::fmt;
@@ -1168,7 +1167,10 @@ fn code_cost(
     if let Some(Some(cost)) = costs.get(index) {
         return Ok(*cost);
     }
-    let cost = match calls.get(index).with_internal_context(|| format!("no call {index}"))? {
+    let cost = match calls
+        .get(index)
+        .with_internal_context(|| format!("no call {index}"))?
+    {
         Called::Code {
             function,
             bound_functions,
@@ -1509,7 +1511,8 @@ impl Calls<'_> {
             Wired::Captured(captured) => {
                 let calls = &captured.code().calls;
                 let root = calls.len().checked_sub(1);
-                let root = root.with_internal_context(|| "a captured function of no code".to_owned())?;
+                let root =
+                    root.with_internal_context(|| "a captured function of no code".to_owned())?;
                 let cost = code_cost(calls, root, self.filter, &mut vec![None; calls.len()])?;
                 (cost, Vec::new())
             }

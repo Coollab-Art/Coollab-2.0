@@ -6,12 +6,12 @@ use crate::Callee;
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
-    HirPlot, HirColorRamp, encoding_read_as, is_a_plot, is_a_ramp, is_shown_as_a_plot,
+    HirColorRamp, HirPlot, encoding_read_as, is_a_plot, is_a_ramp, is_shown_as_a_plot,
     is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
-    HirStored, HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit,
+    HirConvertImage, HirStored, IrGraph, codegen, verify_value_functions_stay_in_their_unit,
 };
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,

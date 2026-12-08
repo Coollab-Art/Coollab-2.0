@@ -93,7 +93,10 @@ impl fmt::Display for BakeDecision {
                 write!(formatter, "needs the fragment stage: {outcome}")
             }
             BakeReason::Cheaper { reads, cost } | BakeReason::Dearer { reads, cost } => {
-                write!(formatter, "read {reads}x per point, cost {cost:.0}: {outcome}")
+                write!(
+                    formatter,
+                    "read {reads}x per point, cost {cost:.0}: {outcome}"
+                )
             }
             BakeReason::WouldMagnify { reads, cost } => write!(
                 formatter,

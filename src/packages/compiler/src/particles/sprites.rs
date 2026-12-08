@@ -3,8 +3,8 @@
 use super::roles::column_playing;
 use super::{Dimension, attribute_wgsl_type, role_default_wgsl};
 use crate::gpu_helpers::{
-    BakeReader, FunctionShader, HEIGHT_FIELD, HirInitialColorAttachment, HirMeshPass, ImageFilter, LeafNames,
-    UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformFields, WIDTH_FIELD, set_footprint_wgsl,
+    BakeReader, FunctionShader, HEIGHT_FIELD, HirInitialColorAttachment, HirMeshPass, ImageFilter,
+    LeafNames, UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformFields, WIDTH_FIELD, set_footprint_wgsl,
 };
 use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::image::ADDED_LIGHT;

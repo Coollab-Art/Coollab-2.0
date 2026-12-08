@@ -1,7 +1,7 @@
 use super::*;
+use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
-use crate::hir_graph::HirGraph;
 use crate::test_utils::{compile_blocking, image_function, image_function_type};
 use runtime::operations::prelude::Operation;
 use slots::prelude::NumberValue;
@@ -254,7 +254,9 @@ fn an_image_wired_is_read_through_a_texture() {
     let mut pin = InputPin::new_typed("function", read.pin_type());
     pin.connect(image.into_output_pin()).unwrap();
     for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
-        let shader = FunctionShader::of(&mut graph, &pin, &read, filter, &BakeReader::without_grid()).unwrap();
+        let shader =
+            FunctionShader::of(&mut graph, &pin, &read, filter, &BakeReader::without_grid())
+                .unwrap();
         assert!(matches!(
             shader.leaves(),
             [FunctionLeaf {
@@ -438,7 +440,6 @@ const CHEAP: &str = "fn main(position: vec2f) -> vec4f { return vec4f(position.x
 const READ_NINE_TIMES: &str = "fn main(position: vec2f) -> vec4f { var sum = vec4f(0.0); for (var i = 0; i < 9; i++) { sum += image(position); } return sum / 9.0; }";
 const READ_ONCE: &str = "fn main(position: vec2f) -> vec4f { return image(position); }";
 
-
 /// A function of `wgsl` reading what `wired` is through its input `image`.
 fn reader_of(
     graph: &mut HirGraph,
@@ -462,7 +463,9 @@ fn reader_of(
 }
 
 fn function(graph: &mut HirGraph, wgsl: &str) -> OutputPin<TypedAtConstruction> {
-    graph.add_node(image_function(wgsl, COLOR)).into_output_pin()
+    graph
+        .add_node(image_function(wgsl, COLOR))
+        .into_output_pin()
 }
 
 /// How many render passes the function `build` adds to a graph takes once baked at the render
@@ -518,7 +521,6 @@ fn a_function_set_to_never_is_composed() {
     });
     assert_eq!(passes, 1);
 }
-
 
 /// Read once by a reader read nine times, a heavy function is read nine times per point, so
 /// baked; its reader, reading that bake, then costs too little for a bake of its own - which it

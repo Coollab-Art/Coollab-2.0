@@ -124,7 +124,9 @@ impl Walker<'_> {
                 Statement::Emit(range) => (range.clone())
                     .map(|expression| self.expression(&function.expressions[expression]))
                     .sum(),
-                Statement::Call { function: callee, .. } => self.function(*callee),
+                Statement::Call {
+                    function: callee, ..
+                } => self.function(*callee),
                 Statement::Block(inner) => self.block(function, inner),
                 Statement::If { accept, reject, .. } => {
                     let accept = self.block(function, accept);
@@ -286,14 +288,17 @@ fn start_of(
     counter: Handle<LocalVariable>,
     constant: &dyn Fn(Handle<Expression>) -> Option<f64>,
 ) -> Option<f64> {
-    let stored = preceding.iter().rev().find_map(|statement| match statement {
-        Statement::Store { pointer, value }
-            if function.expressions[*pointer] == Expression::LocalVariable(counter) =>
-        {
-            Some(*value)
-        }
-        _ => None,
-    });
+    let stored = preceding
+        .iter()
+        .rev()
+        .find_map(|statement| match statement {
+            Statement::Store { pointer, value }
+                if function.expressions[*pointer] == Expression::LocalVariable(counter) =>
+            {
+                Some(*value)
+            }
+            _ => None,
+        });
     match stored {
         Some(value) => constant(value),
         None => constant(function.local_variables[counter].init?),
@@ -411,7 +416,8 @@ void main() { color = vec4(main_(vec2(0.5))); }";
             naga::FastHashMap::default(),
         )
         .unwrap();
-        let reads = calls_per_evaluation(&module, handle(&module, "main_"), handle(&module, "read"));
+        let reads =
+            calls_per_evaluation(&module, handle(&module, "main_"), handle(&module, "read"));
         assert_eq!(reads, 9.);
     }
 
@@ -440,7 +446,9 @@ void main() { color = vec4(main_(vec2(0.5))); }";
         ));
         let (main, read) = (handle(&module, "main"), handle(&module, "read"));
         let cheap = function_cost(&module, main, &|function| (function == read).then_some(1.));
-        let heavy = function_cost(&module, main, &|function| (function == read).then_some(100.));
+        let heavy = function_cost(&module, main, &|function| {
+            (function == read).then_some(100.)
+        });
         assert!((heavy - cheap - 198.).abs() < 1e-9);
     }
 

@@ -6,8 +6,7 @@
 
 use super::function_shader::{
     BakeReader, FunctionShader, ImageFilter, ImageReading, LeafNames, UNIFORM_STRUCT,
-    UNIFORM_VARIABLE,
-    prelude_wgsl_of,
+    UNIFORM_VARIABLE, prelude_wgsl_of,
 };
 use super::texture_reading::{ReadAdapters, SampledRegion, add_read_functions, texture_read_size};
 use super::{HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields};

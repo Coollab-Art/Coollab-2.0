@@ -1,6 +1,6 @@
 use super::*;
 use crate::hir_graph::HirGraph;
-use crate::ir::{HirStored, HirConstant, HirValueFunction};
+use crate::ir::{HirConstant, HirStored, HirValueFunction};
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::test_utils::{compile_root_blocking, image_function, image_function_type};
 use runtime::operations::Executable;
@@ -25,8 +25,7 @@ fn drawing_scene() -> (Callee, Interface) {
         StorageFormats::Sampled(SampleType::Float { filterable: true }),
         ResolutionSource::RenderSize,
     );
-    let mut image =
-        HirStored::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
+    let mut image = HirStored::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
     image.image.connect(shape).unwrap();
     let image = graph.add_node(image);
     graph.add_output("image", image);
