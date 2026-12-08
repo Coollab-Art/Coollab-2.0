@@ -1,4 +1,4 @@
-use super::function_pass::{EntryNames, FunctionPass};
+use super::function_pass::{EntryNames, FunctionPass, PassStored};
 use super::hir_plot::{ARGUMENTS_FIELD, is_of_one_number};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
@@ -92,7 +92,7 @@ impl TypedHirNode for HirRamp {
         let pass = FunctionPass {
             function: &self.function,
             function_type: &self.function_type,
-            stored: Stored::of_shader_encoding(encoding)?,
+            stored: PassStored::Known(Stored::of_shader_encoding(encoding)?),
             image_size: self.render_size.require_producer()?,
             vector_fields: vec![(ARGUMENTS_FIELD, self.viewed_arguments.require_producer()?)],
             label: self.label.clone().unwrap_or_else(|| "Ramp".to_owned()),

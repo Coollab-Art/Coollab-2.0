@@ -10,6 +10,7 @@ mod op_mipmapped;
 mod op_read_image_span;
 mod op_resize_image;
 mod op_set_image_span;
+mod op_stored_in_space;
 pub(crate) mod resize;
 
 pub use op_bake_region::*;
@@ -24,4 +25,5 @@ pub use op_mipmapped::*;
 pub use op_read_image_span::*;
 pub use op_resize_image::*;
 pub use op_set_image_span::*;
+pub use op_stored_in_space::*;
 pub use resize::*;

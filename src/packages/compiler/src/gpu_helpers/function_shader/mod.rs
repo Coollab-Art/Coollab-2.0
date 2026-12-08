@@ -646,6 +646,36 @@ impl FunctionShader {
         })
     }
 
+    /// [`Self::of`], a colour computed in a space known only at runtime read in that space, so
+    /// converted by nothing: what an image stored in it holds. Errs on a function computing in no
+    /// such space.
+    pub(crate) fn in_its_computed_space(
+        graph: &IrGraph,
+        pin: &InputPin<TypedAtConstruction>,
+        read: &ValueFunctionType,
+        filter: ImageFilter,
+    ) -> Result<Self> {
+        let mut shader = Self::of(graph, pin, read, filter)?;
+        let root = (shader.calls.get_mut(shader.root))
+            .with_internal_context(|| format!("no root call {}", shader.root))?;
+        let spaces = root.spaces_mut();
+        spaces.read = Some(spaces.computed.with_internal_context(|| {
+            format!(
+                "reading the {} wired into `{}` in the space it computes in, which it names none of",
+                PinType::ValueFunction(read.clone()),
+                pin.name
+            )
+        })?);
+        Ok(shader)
+    }
+
+    /// What its root is read in, where it is a colour in a space known only at runtime: the
+    /// `ColorSpace` option wired into the input naming it.
+    pub(crate) fn read_space(&self) -> Option<&OutputPin<TypedAtConstruction>> {
+        let leaf = self.calls.get(self.root)?.spaces().read?;
+        self.leaves.get(leaf).map(|leaf| &leaf.producer)
+    }
+
     /// [`Self::returned_by`].
     pub(crate) fn returned_by(&self) -> Option<NodeId> {
         self.returned_by

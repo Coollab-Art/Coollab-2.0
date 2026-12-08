@@ -247,7 +247,7 @@ impl Bakes {
         let key = BakeKey {
             function: reading.function,
             baked_type: bake.function_type().clone(),
-            format: bake.stored().format(),
+            format: bake.format(),
             resolution: resolution.address,
             read_beyond_its_points: match reading.dilation {
                 ReadDilation::AtItsPoints => false,

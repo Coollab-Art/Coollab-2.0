@@ -99,6 +99,7 @@ pub enum Operation {
     SetImageSpan(OpSetImageSpan),
     ReadImageSpan(OpReadImageSpan),
     ConversionFlags(OpConversionFlags),
+    StoredInSpace(OpStoredInSpace),
     RegionCorners(OpRegionCorners),
     BakeRegion(OpBakeRegion),
     SplitImageSize(OpSplitImageSize),
@@ -185,6 +186,7 @@ macro_rules! for_each_operation {
             Operation::SetImageSpan($op) => $body,
             Operation::ReadImageSpan($op) => $body,
             Operation::ConversionFlags($op) => $body,
+            Operation::StoredInSpace($op) => $body,
             Operation::RegionCorners($op) => $body,
             Operation::BakeRegion($op) => $body,
             Operation::SplitImageSize($op) => $body,
@@ -260,6 +262,7 @@ impl Operation {
             Operation::SetImageSpan(op) => RunsAs::Inline(op),
             Operation::ReadImageSpan(op) => RunsAs::Inline(op),
             Operation::ConversionFlags(op) => RunsAs::Inline(op),
+            Operation::StoredInSpace(op) => RunsAs::Inline(op),
             Operation::RegionCorners(op) => RunsAs::Inline(op),
             Operation::BakeRegion(op) => RunsAs::Inline(op),
             Operation::SplitImageSize(op) => RunsAs::Inline(op),
@@ -380,6 +383,7 @@ impl Operation {
             | Operation::SetImageSpan(_)
             | Operation::ReadImageSpan(_)
             | Operation::ConversionFlags(_)
+            | Operation::StoredInSpace(_)
             | Operation::RegionCorners(_)
             | Operation::BakeRegion(_)
             | Operation::JoinImageStorage(_)

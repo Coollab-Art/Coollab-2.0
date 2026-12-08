@@ -1,4 +1,4 @@
-use super::function_pass::{EntryNames, FunctionPass};
+use super::function_pass::{EntryNames, FunctionPass, PassStored};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
@@ -94,7 +94,7 @@ impl TypedHirNode for HirPlot {
         let pass = FunctionPass {
             function: &self.function,
             function_type: &self.function_type,
-            stored: Stored::of_shader_encoding(PLOT_ENCODING)?,
+            stored: PassStored::Known(Stored::of_shader_encoding(PLOT_ENCODING)?),
             image_size: self.render_size.require_producer()?,
             vector_fields: vec![
                 (ARGUMENTS_FIELD, self.viewed_arguments.require_producer()?),

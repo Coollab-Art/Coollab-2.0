@@ -1,19 +1,19 @@
-use super::function_pass::FunctionPass;
+use super::function_pass::{FunctionPass, PassStored};
 use super::function_shader::{fragment_footprint_wgsl, set_footprint_wgsl};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
-use crate::uniform_field::wgsl_type_of;
+use crate::uniform_field::wgsl_type_of_code;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyRegion2D, Outside};
 use slots::prelude::IntegerValue;
 use slots::{
-    CodeEncoding, Encoding, Form, GridShape, InheritedRole, LeafType, SlotType, StorageFormats,
-    Stored,
+    CodeEncoding, Form, Format, GridShape, InheritedRole, SlotType, StorageFormats, Stored,
 };
-use utils::{Result, internal_error};
+use utils::{OptionExt, Result, internal_error, unsupported_error};
 
 /// A ValueFunction made data: evaluated at the centre of each texel of a grid, in the encoding
-/// of its type, which what it computes is converted to, stored in a format its reader allows
+/// of its type, which what it computes is converted to - a colour in a space known only at
+/// runtime kept in it, its image's `Stored` given then - stored in a format its reader allows
 /// (`Stored::baked`). A function of a `Position2D` fills an image of `resolution` spanning the
 /// scene frame (`slots`'s `frame.rs`), or `region` where its readers read more of it
 /// (`insert_bakes`), which its image says it spans (`HirSetImageSpan`), clamped outside it; one of one float a row of texels as wide as
@@ -32,7 +32,7 @@ pub struct HirBake {
     /// The region a 2D grid covers: the frame of `resolution` without one.
     pub(crate) region: Option<InputPin<DtyRegion2D>>,
     function_type: ValueFunctionType,
-    stored: Stored,
+    stored: PassStored,
     grid: GridShape,
 }
 
@@ -57,22 +57,29 @@ impl HirBake {
             Form::Function { .. } | Form::List => function_type,
         };
         let grid = GridShape::of_function(&function_type.form)?;
-        let pin_type = function_type.pin_type();
-        let encoding = match function_type.encoding {
-            CodeEncoding::Fixed(encoding) => encoding,
-            // TODO(Color) keep the space: stored in F16 as every colour bake, its `Stored` built
-            // at runtime from the value of the input naming the space, so readers in that space
-            // convert nothing. Converted into linear sRGB here, an encoding the compiler picks.
-            CodeEncoding::ColorSpaceAtRuntime { alpha } => Encoding::linear_color(alpha),
+        let stored = match function_type.encoding {
+            CodeEncoding::Fixed(encoding) => PassStored::Known(Stored::baked(encoding, formats)?),
+            // Kept in its space, so a reader in that space converts nothing: in the format of
+            // every space it may be in.
+            CodeEncoding::ColorSpaceAtRuntime { .. } => {
+                let mut possible = (function_type.encoding.possible().into_iter())
+                    .map(|encoding| Stored::baked(encoding, formats).map(|stored| stored.format()));
+                let format = possible
+                    .next()
+                    .internal_context("a colour in a space known at runtime may be in none")??;
+                for other in possible {
+                    if other? != format {
+                        return Err(unsupported_error!(
+                            "baking a colour in a space chosen at runtime where its spaces are stored in different formats"
+                        ));
+                    }
+                }
+                PassStored::InComputedSpace(format)
+            }
         };
-        let function_type = ValueFunctionType {
-            encoding: encoding.into(),
-            ..function_type
-        };
-        let stored = Stored::baked(encoding, formats)?;
         Ok(hir_bake_with_pins!({
             label: None,
-            function: InputPin::new_typed("function", pin_type),
+            function: InputPin::new_typed("function", function_type.pin_type()),
             function_type,
             stored,
             grid,
@@ -95,9 +102,9 @@ impl HirBake {
         &self.function_type
     }
 
-    /// How its image is stored.
-    pub fn stored(&self) -> Stored {
-        self.stored
+    /// The format its image is stored in.
+    pub fn format(&self) -> Format {
+        self.stored.format()
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
@@ -109,17 +116,16 @@ impl HirBake {
 impl DataOutputNode for HirBake {
     /// Its image: of its encoding, whatever its grid.
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Leaf(LeafType::holding(
-            &self.stored.encoding(),
-            Form::IMAGE,
-        )))
+        DataType::Slot(SlotType::Leaf(
+            self.function_type.encoding.leaf_type(Form::IMAGE),
+        ))
     }
 }
 
 impl TypedHirNode for HirBake {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let encoding = self.stored.encoding();
+        let encoding = self.function_type.encoding;
         let grid = self.grid;
         let size = match grid {
             GridShape::Texture2D => self.resolution.require_producer()?,
@@ -156,7 +162,7 @@ impl TypedHirNode for HirBake {
             label: label.clone(),
         };
         let baked = pass.add_to(graph, |names| {
-            let output = wgsl_type_of(&encoding)?;
+            let output = wgsl_type_of_code(&encoding)?;
             let (point, set_footprint) = match (grid, region) {
                 (GridShape::Texture2D, None) => (
                     format!(
@@ -224,7 +230,8 @@ mod tests {
         image_function_type,
     };
     use crate::wgsl_composer::CodeEnvironment;
-    use slots::prelude::{ColorValue, NumberValue};
+    use runtime::operations::prelude::Operation;
+    use slots::prelude::{ColorValue, EnumValue, NumberValue};
     use slots::{AlphaEncoding, Encoding, Form, InputKind, SampleType, SlotId, ValueType};
 
     const COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
@@ -673,6 +680,66 @@ mod tests {
         assert!(floats.allows(&colours.stored.format()));
         let unsigned = StorageFormats::Sampled(SampleType::Uint);
         assert!(HirBake::new_stored_in(image_function_type(COLOR), Some(&unsigned)).is_err());
+    }
+
+    /// A dark red computed in the space the Enum input `space` names, known only at runtime.
+    fn red_in_a_runtime_space() -> HirValueFunction {
+        let space = SlotId::new("space").unwrap();
+        let mut red = HirValueFunction::new(
+            "fn main(position: vec2f) -> vec4f { return vec4f(0.5, 0.1, 0.1, 1.0); }",
+            "main",
+            ValueFunctionType {
+                encoding: CodeEncoding::ColorSpaceAtRuntime {
+                    alpha: AlphaEncoding::Premultiplied,
+                },
+                form: image_function_type(COLOR).form,
+            },
+            vec![(
+                space.clone(),
+                ValueFunctionType {
+                    encoding: Encoding::of_shader_value(ValueType::Enum).unwrap().into(),
+                    form: Form::Value,
+                },
+                InputKind::Ordinary,
+            )],
+            CodeEnvironment::none(),
+        )
+        .unwrap();
+        red.compute_in_space_of(&space).unwrap();
+        red
+    }
+
+    /// Stored in the space it computes in, which its image's `Stored` follows at runtime, so
+    /// nothing converts it on the way: shown at the root, it is converted from that `Stored`.
+    #[test]
+    fn a_colour_in_a_space_chosen_at_runtime_is_baked_in_it() {
+        let graph = || {
+            let mut graph = HirGraph::new();
+            let oklab = graph.add_node(HirConstant::new(EnumValue::from_int(2, &[])));
+            let red = {
+                let mut red = red_in_a_runtime_space();
+                red.input_pin("space").unwrap().connect(oklab).unwrap();
+                graph.add_node(red)
+            };
+            let baked = {
+                let mut bake =
+                    HirBake::new(red_in_a_runtime_space().computed_type().clone()).unwrap();
+                bake.function.connect(red).unwrap();
+                graph.add_node(bake)
+            };
+            graph.set_output(baked);
+            graph
+        };
+        let executable = compile_blocking(Box::new(graph())).unwrap();
+        let operations = &executable.entry_function().code.operations;
+        assert!(
+            (operations.iter()).any(|operation| matches!(operation, Operation::StoredInSpace(_)))
+        );
+        assert!(
+            !(operations.iter()).any(|operation| matches!(operation, Operation::ConvertImage(_))),
+            "kept in the space it computes in"
+        );
+        compiles(graph());
     }
 
     #[test]
