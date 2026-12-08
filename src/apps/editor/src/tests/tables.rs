@@ -268,6 +268,45 @@ fn a_column_retyped_converts_its_cells() {
     );
 }
 
+/// The role a user sets on a column is the one its Table's member plays;
+/// undone, it plays none again.
+#[test]
+fn a_column_s_role_is_set_by_the_user_and_undone() {
+    let mut editor = TestEditor::new();
+    let scene = new_table(&mut editor);
+    editor.settle();
+    let role_of_y = |editor: &TestEditor| {
+        let interface = editor.document().interface(scene).unwrap();
+        let SlotType::Bundle { bundle, .. } = interface.outputs[0].contract.slot_type() else {
+            panic!("a Table is a Bundle");
+        };
+        (bundle.members().iter())
+            .find(|member| member.id == id("y"))
+            .unwrap()
+            .role
+            .clone()
+    };
+    assert_eq!(role_of_y(&editor), None);
+
+    let opacity = Some(Role::Element(ElementRole::Opacity));
+    editor
+        .run_command(table::SetColumn {
+            scene,
+            column: id("y"),
+            name: "y".to_owned(),
+            value_type: ValueType::Number,
+            alpha: None,
+            role: opacity.clone(),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(role_of_y(&editor), opacity);
+
+    undo(&mut editor);
+    editor.settle();
+    assert_eq!(role_of_y(&editor), None);
+}
+
 /// Two columns of one name: the one made second has the suffix, and
 /// neither is renamed.
 #[test]

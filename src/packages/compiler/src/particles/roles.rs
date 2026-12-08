@@ -11,6 +11,7 @@ use slots::{
     AlphaEncoding, DeclaredEncoding, Domain, ElementRole, Encoding, Form, Format, LeafType, Member,
     Stored, Table, TimeEncodingUnit, ValueType,
 };
+use strum::IntoEnumIterator;
 use utils::{Result, ResultExt, unsupported_error, user_error};
 
 /// The shader type of a field of type `inner`, if an attribute may have it: what a GPU buffer
@@ -137,6 +138,12 @@ pub(super) fn column_read_encoding(
     read_encoding_of_column(value_type, role_encoding(role, dimension))
 }
 
+/// Whether a column of `value_type` can play `role` in a dimension ([`column_read_encoding`]):
+/// what a user is offered to set it to.
+pub fn column_can_play(value_type: ValueType, role: ElementRole) -> bool {
+    Dimension::iter().any(|dimension| column_read_encoding(value_type, role, dimension).is_some())
+}
+
 /// The encoding a shader reads a column of `value_type` standing for elements of `element` in:
 /// `element`, for a column of its ValueType - converted into it where it is bound - or a Number's,
 /// for a column of numbers standing for what a number is as it is
@@ -243,7 +250,6 @@ pub(super) fn column_playing(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use strum::IntoEnumIterator;
 
     /// A role is stored as what it means, never as bare numbers: its ValueType, in each dimension,
     /// and a shader type holding it.
@@ -280,5 +286,16 @@ mod tests {
             column_read_encoding(ValueType::Number, ElementRole::Color, two),
             None
         );
+    }
+
+    /// A column is offered a role it plays in one dimension at least: a Vector2 a position (in
+    /// 2D), a Vector3 too (in 3D), a word none.
+    #[test]
+    fn a_column_can_play_a_role_it_plays_in_either_dimension() {
+        assert!(column_can_play(ValueType::Vector2, ElementRole::Position));
+        assert!(column_can_play(ValueType::Vector3, ElementRole::Position));
+        assert!(!column_can_play(ValueType::Vector4, ElementRole::Position));
+        assert!(!column_can_play(ValueType::Color, ElementRole::Opacity));
+        assert!(!ElementRole::iter().any(|role| column_can_play(ValueType::Text, role)));
     }
 }

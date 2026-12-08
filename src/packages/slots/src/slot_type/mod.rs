@@ -95,9 +95,13 @@ impl Member {
 
     /// The role `id` names, which whoever makes a Table deduces a member's
     /// from (a CSV's `position` column): an element role, its British
-    /// spelling included.
+    /// spelling and the usual abbreviation of a position, `pos`, included.
     pub fn role_named_by(id: &SlotId) -> Option<Role> {
-        ElementRole::from_name(id.as_str()).map(Role::Element)
+        let name = match id.as_str() {
+            "pos" => "position",
+            name => name,
+        };
+        ElementRole::from_name(name).map(Role::Element)
     }
 }
 

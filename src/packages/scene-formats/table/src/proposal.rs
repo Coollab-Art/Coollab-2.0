@@ -17,7 +17,8 @@ use utils::Result;
 /// when its components are complete and every cell of theirs reads as
 /// one: `x y` a Vector2, `x y z` a Vector3, `x y z w` a Vector4, `r g b`
 /// a Color, `r g b a` one with alpha. A header naming an element role
-/// (`position`, `color`, `colour`), merged or not, plays it.
+/// (`position`, `pos`, `color`, `colour`), merged or not, plays it
+/// (`Member::role_named_by`).
 pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
     let mut csv = CsvRows::read(bytes)?;
     let headers: Vec<String> = csv.header().iter().map(str::to_owned).collect();
@@ -366,17 +367,19 @@ mod tests {
     #[test]
     fn a_merged_column_plays_the_role_its_stem_names_only() {
         let roles: Vec<Option<Role>> = columns(
-            "position x,position y,colour r,colour g,colour b,offset x,offset y\n0,0,0,0,0,0,0\n",
+            "position x,position y,colour r,colour g,colour b,offset x,offset y,pos x,pos y\n0,0,0,0,0,0,0,0,0\n",
         )
         .into_iter()
         .map(|column| column.role)
         .collect();
+        let position = Some(Role::Element(ElementRole::Position));
         assert_eq!(
             roles,
             [
-                Some(Role::Element(ElementRole::Position)),
+                position.clone(),
                 Some(Role::Element(ElementRole::Color)),
-                None
+                None,
+                position
             ]
         );
     }

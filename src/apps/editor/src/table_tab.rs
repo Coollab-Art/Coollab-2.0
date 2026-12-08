@@ -11,6 +11,7 @@ use crate::command_button::command_button;
 use crate::document::{Document, SceneId, TableAt};
 use crate::number_widget::NumberWidget;
 use crate::widgets::{self, Enabled};
+use compiler::particles::column_can_play;
 use egui::{Button, Response, TextEdit, Ui};
 use egui_extras::{Column as TableColumn, TableBuilder};
 use runtime::operations::{bool_cell_text, parse_bool_cell};
@@ -208,16 +209,20 @@ fn show_value_type_choice(ui: &mut Ui, column: &Column) -> Option<ValueType> {
     picked
 }
 
-/// A choice of the role the column plays in each row: the role picked,
-/// when it changed.
+/// A choice of the role the column plays in each row, among those a column
+/// of its ValueType can play (`column_can_play`) and the one it plays: the
+/// role picked, when it changed.
 fn show_role_choice(ui: &mut Ui, column: &Column) -> Option<Option<Role>> {
     ui.label("Role in each row");
-    let roles =
-        std::iter::once(None).chain(ElementRole::iter().map(|role| Some(Role::Element(role))));
+    let playable = ElementRole::iter()
+        .filter(|&role| {
+            column_can_play(column.value_type, role) || column.role == Some(Role::Element(role))
+        })
+        .map(|role| Some(Role::Element(role)));
     let mut picked = None;
-    for role in roles {
+    for role in std::iter::once(None).chain(playable) {
         let name = match &role {
-            Some(Role::Element(element)) => format!("{element:?}"),
+            Some(Role::Element(element)) => element.label().to_owned(),
             Some(other) => format!("{other:?}"),
             None => "None".to_owned(),
         };
