@@ -657,7 +657,7 @@ fn main(p: vec2f) -> f32 {
 /// read, though its shape defaults to a Disk: the default is only for what reads its value,
 /// which still outlines the Disk.
 #[test]
-fn passing_a_brick_as_a_function_wins_over_its_role_default() {
+fn passing_a_brick_as_a_function_wins_over_its_picker_default() {
     let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), DISK_ID)]);
     let mut scenes = lifting_scenes();
     scenes.insert_keeping_compiles(

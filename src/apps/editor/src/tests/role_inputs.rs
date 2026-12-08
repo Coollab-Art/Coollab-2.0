@@ -376,7 +376,7 @@ fn main(p: vec2f) -> f32 {
 /// as its pin shows and as compiling makes it - though it declares one distance. So it is
 /// offered where a shape is read: in a Ring's dropdown.
 #[test]
-fn a_brick_is_typed_and_offered_as_its_role_defaults_place_it() {
+fn a_brick_is_typed_and_offered_as_its_picker_defaults_place_it() {
     let mut editor = TestEditor::new();
     reload_entry(
         &mut editor,

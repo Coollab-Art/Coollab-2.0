@@ -12,7 +12,7 @@ use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
 pub use coollab_formats::ui_graph::QualityTrade;
 use coollab_formats::{
-    AuthoredSceneKind, PinsFrom, RuleCall, inherited_input_name, role_defaults_arriving,
+    AuthoredSceneKind, PinsFrom, RuleCall, inherited_input_name, picker_defaults_arriving,
 };
 pub use coollab_formats::{PlacedScene, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
@@ -97,10 +97,10 @@ pub struct UiNode {
     /// its pins showing the types they declare, while it does not place.
     /// Derived by the projection, from the wires shown. Set with [`Self::set_placement`].
     placement: Placement,
-    /// What arrives from the function each of its scene's role inputs of a single value places while
-    /// nothing is wired into it (`coollab_formats::role_defaults_arriving`, which the compile places
+    /// What arrives from the function each of its scene's pickers of a single value places while
+    /// nothing is wired into it (`coollab_formats::picker_defaults_arriving`, which the compile places
     /// it with): what its placement binds such an input to, unwired. Set with `interface`.
-    pub(super) role_defaults: BTreeMap<SlotId, Arriving>,
+    pub(super) picker_defaults: BTreeMap<SlotId, Arriving>,
     /// What errors and profiles call it: its name and its id. Display only;
     /// what keys its unwired pins' values is its id. Set with `interface`.
     pub(super) instance_label: String,
@@ -262,7 +262,7 @@ impl UiNode {
             interface: InterfaceState::Pending,
             placed_in_dimension: None,
             placement: Placement::default(),
-            role_defaults: BTreeMap::new(),
+            picker_defaults: BTreeMap::new(),
             instance_label: String::new(),
             particle_role: ParticleRole::Ordinary,
             function_arguments: BTreeSet::new(),
@@ -310,7 +310,7 @@ impl UiNode {
         };
         self.placed_in_dimension = placed_in_dimension;
         self.particle_role = role.without_scene();
-        self.refresh_role_defaults(entries);
+        self.refresh_picker_defaults(entries);
         let placement = match self.interface.ready() {
             // Unbound but for its dimension until the projection binds it.
             Some(interface) => interface
@@ -340,12 +340,12 @@ impl UiNode {
         self.placement.bound_types.dimension()
     }
 
-    /// Reads again what its role inputs place while nothing is wired into them, as `entries`
+    /// Reads again what its pickers place while nothing is wired into them, as `entries`
     /// now derives the scenes: their defaults.
-    fn refresh_role_defaults(&mut self, entries: &DerivedEntries) {
-        self.role_defaults = match &self.kind {
+    fn refresh_picker_defaults(&mut self, entries: &DerivedEntries) {
+        self.picker_defaults = match &self.kind {
             UiNodeKind::Scene(call) if self.interface().is_some() => {
-                role_defaults_arriving(&entries.scenes, &call.scene, &mut Vec::new())
+                picker_defaults_arriving(&entries.scenes, &call.scene, &mut Vec::new())
                     // A default missing or not loading places none: its pins show the types its
                     // scene declares, and the compile of this UiNode reports the same error.
                     .unwrap_or_else(|_| BTreeMap::new())

@@ -1280,7 +1280,7 @@ mod tests {
         )
         .unwrap();
         Interface {
-            inputs: crate::declared_input_slots(&declared, Carrier::Data, &|_| false).unwrap(),
+            inputs: crate::declared_input_slots(&declared, Carrier::Data, &|_| Ok(None)).unwrap(),
             outputs: Vec::new(),
         }
     }

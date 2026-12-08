@@ -524,8 +524,7 @@ impl ElementRole {
             .column_read_encoding(value_type)
     }
 
-    /// Whether a column of `value_type` can play it in a dimension at least: what a user is
-    /// offered to set it to, and what a column's name is guessed to play only when it holds.
+    /// Whether a column of `value_type` can play it, in a dimension at least.
     pub fn can_be_played_by(self, value_type: ValueType) -> bool {
         Dimension::iter()
             .any(|dimension| self.column_read_encoding(value_type, dimension).is_some())
@@ -550,7 +549,8 @@ impl ElementRole {
 impl ArchetypePart {
     /// Whether it is what an effect works on: a modifier's, a renderer's or an analyzer's input, a
     /// blend's over and under, a transition's from and to - never a parameter, as a transition's
-    /// progress is, nor an output.
+    /// progress is, nor an output, nor a sink's input, which sends out only what is wired into it,
+    /// never a function standing in for it.
     pub fn is_subject(self) -> bool {
         match self {
             ArchetypePart::ModifierInput

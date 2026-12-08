@@ -2,9 +2,9 @@ use crate::TableRows;
 use crate::prelude::{EnumValue, Value};
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, ArgumentUse, ByDimension, Dimension, Domain,
-    EditingSpec, Encoding, EnumValueBridge, InheritedRole, InputContent, InputSlotContract,
+    EditingSpec, Encoding, EnumValueBridge, Form, InheritedRole, InputContent, InputSlotContract,
     LeafOutput, LeafType, LibraryEntryId, OptionId, OutputContent, OutputSlotContract,
-    ProducedEncoding, Role, Signature, SlotId, SlotPath, SlotType, SoftRange, ValueType,
+    ProducedEncoding, Role, Signature, SlotId, SlotPath, SlotType, SoftRange, ValueType, Widget,
 };
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -19,12 +19,16 @@ pub struct InputSlot {
     /// following the dimension, which its file may write per dimension (`read_by_dimension`);
     /// the same in both otherwise. Read with [`Self::fields`].
     pub fields: ByDimension<InputFields>,
-    /// What a function input, or a role input, places while nothing is wired into it: a library
-    /// entry (`coollab::Disk`), the function it declares, else its type's. `None` for any other
-    /// input of a single value, one of a ValueType no function stands in for (a role `Number`),
-    /// and one placing nothing (an ISF's image, transparent). Outside the contract for the reason
-    /// `default` is: a project resolves an entry against the copies it holds.
+    /// What a function input, or a picker, places while nothing is wired into it: a library
+    /// entry (`coollab::Disk`), the function it declares, else its type's. `None` for a value
+    /// widget, and a function input placing nothing (an ISF's image, transparent). Outside the
+    /// contract for the reason `default` is: a project resolves an entry against the copies it
+    /// holds.
     pub default_function: Option<DefaultFunction>,
+    /// What it shows while nothing is wired into it: a picker of the function it places, or its
+    /// type's value widget. A function input's is always a picker; a single value's, where its
+    /// file declares it so ([`crate::DeclaredInput::widget`]).
+    pub widget: Widget,
     /// The rows a Table input starts as where nothing is wired into it; `None` for any other
     /// input, and a Table input starting empty. Outside the contract for the reason `default` is.
     pub default_rows: Option<TableRows>,
@@ -142,9 +146,16 @@ impl InputSlot {
     }
 
     pub fn new(contract: InputSlotContract) -> Self {
+        let is_function =
+            (contract.leaves()).any(|leaf| matches!(leaf.slot_type.form(), Form::Function { .. }));
         Self {
             fields: ByDimension::Same(InputFields::default()),
             default_function: None,
+            widget: if is_function {
+                Widget::Function
+            } else {
+                Widget::Value
+            },
             default_rows: None,
             argument_use_override: None,
             contract,

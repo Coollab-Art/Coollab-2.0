@@ -157,7 +157,7 @@ mod tests {
         UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
     };
     use coollab_formats::{
-        Audience, PlacedScene, RuleReflection, UiNodeKind, needs_a_function_wired,
+        Audience, PlacedScene, RuleReflection, UiNodeKind, has_no_function_unwired,
     };
     use coollab_scenes::{CopySource, EntryLocation, LibraryEntry, SceneCopySource};
     use runtime::{NodeId, UiNodePath};
@@ -347,9 +347,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     if scenes.interface(scene).is_some_and(|interface| {
                         interface.is_generic()
                             || interface.inputs_called_on_rows().next().is_some()
-                            || (interface.inputs.iter()).any(|input| {
-                                needs_a_function_wired(input) && input.default_function.is_none()
-                            })
+                            || (interface.inputs.iter()).any(has_no_function_unwired)
                     }) {
                         continue;
                     }

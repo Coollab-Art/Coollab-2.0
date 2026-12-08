@@ -6,7 +6,7 @@ use super::{
     InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
     renderer_table_input,
 };
-use crate::default_function::{needs_a_function_wired, places_a_function};
+use crate::default_function::{has_no_function_unwired, places_a_function};
 use crate::graph_scene::returned_code_type;
 use crate::ui_node_kind::{graph_ui_node_pin_id, image_accepts};
 use crate::{
@@ -715,9 +715,9 @@ fn particle_shapes(
         .collect())
 }
 
-/// A user error where an input of `interface`, `scene`'s, reading a function `wired` wires
-/// nothing into ([`needs_a_function_wired`]), its default function placed in its stead
-/// included. Also, whatever its type, one whose default function the project holds no copy of.
+/// A user error where an input of `interface`, `scene`'s, that `wired` - its default functions
+/// placed included - wires nothing into has no function to read ([`has_no_function_unwired`]).
+/// Also, whatever its type, one whose default function the project holds no copy of.
 pub(super) fn verify_functions_wired(
     (interface, scene): (&Interface, &Scene),
     wired: &BTreeMap<SlotPath, Wire>,
@@ -737,7 +737,7 @@ pub(super) fn verify_functions_wired(
             )
             .fix("wire a function into it, or place it from the library again"));
         }
-        if !needs_a_function_wired(slot) {
+        if !has_no_function_unwired(slot) {
             continue;
         }
         return Err(user_error!(

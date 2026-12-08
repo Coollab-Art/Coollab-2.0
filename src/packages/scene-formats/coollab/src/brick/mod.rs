@@ -57,7 +57,7 @@ mod tests;
 use crate::EntryToPlace;
 use crate::declared_code::{DeclaredCode, read_declared_code};
 #[cfg(doc)]
-use crate::default_function::role_default_function;
+use crate::default_function::stand_in_function;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::HirValueFunction;
 use compiler::particles::{
@@ -118,7 +118,7 @@ pub struct Brick {
     generic_reading: Option<GenericReading>,
     /// As a graph reads them, following the dimension (`slots::declared_input_slots`). A
     /// picker's `default_function` is the one it declares, else its type's
-    /// ([`role_default_function`]).
+    /// ([`stand_in_function`]).
     pub inputs: Vec<InputSlot>,
     /// Those a graph wires: an output playing a simulation role only when it is a value function
     /// of what a graph knows ([`wired_as`]).

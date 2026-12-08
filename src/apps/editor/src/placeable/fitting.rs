@@ -55,7 +55,7 @@ impl FunctionInput<'_> {
 }
 
 /// Whether `scene` fits the input `input` of a scene of `holder`, placed in `dimension`, in place
-/// of its default ([`fits_in_place_of_default`]), its own role inputs placing their defaults as
+/// of its default ([`fits_in_place_of_default`]), its own pickers placing their defaults as
 /// the compile places them: the project's copies for a scene of the project, the library's
 /// entries for an entry it holds no copy of yet.
 fn fits_in_place_of(
@@ -76,7 +76,7 @@ fn fits_in_place_of(
     }
 }
 
-/// The library's entries, each role input placing the entry its interface names: what an entry
+/// The library's entries, each picker placing the entry its interface names: what an entry
 /// the project holds no copy of places.
 struct LibraryDefaults<'a>(&'a SceneLibrary);
 

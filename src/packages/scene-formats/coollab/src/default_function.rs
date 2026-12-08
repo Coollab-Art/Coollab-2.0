@@ -1,4 +1,4 @@
-//! What an unwired function input, or role input, places, by its type: the tables of the
+//! What an unwired function input, or picker, places, by its type: the tables of the
 //! functions a type defaults to, which an input declaring none of its own takes
 //! (`slots::InputSlot::default_function`). Placing an entry copies the library entry its
 //! default names into the project, and the entry's copy stores the copy it resolves to, which
@@ -7,7 +7,7 @@
 use scene_format::{SceneId, Scenes};
 use slots::{
     Arriving, Carrier, Dimension, EntryId, Form, InputSlot, Interface, LeafType, LibraryEntryId,
-    PlugEnd, PlugInto, ReadAs, SlotId, SlotPath, UsersWires, ValueType,
+    PlugEnd, PlugInto, ReadAs, SlotId, SlotPath, UsersWires, ValueType, Widget,
 };
 use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
@@ -31,7 +31,7 @@ const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 2] = [
 // has it.
 // TODO(3D) stand-ins for the 3D subjects (a Position3D, a 3D signed distance), which keep a value
 // widget until the 3D plan picks them.
-const ROLE_DEFAULT_FUNCTIONS: [(ValueType, &str); 3] = [
+const STAND_IN_FUNCTIONS: [(ValueType, &str); 3] = [
     (ValueType::SignedDistance, "Disk"),
     (ValueType::Color, "Checkerboard"),
     (ValueType::Position2D, "Checkerboard"),
@@ -49,15 +49,15 @@ pub fn type_default_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> 
     coollab_entry(id).map(Some)
 }
 
-/// The function an unwired role input of `leaf` places when it declares none: a function
+/// The function an unwired picker of `leaf` places when it declares none: a function
 /// input's type's ([`type_default_function`]), a single value's by its ValueType
-/// ([`ROLE_DEFAULT_FUNCTIONS`]); `None` for a ValueType no function stands in for.
-pub fn role_default_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> {
+/// ([`STAND_IN_FUNCTIONS`]); `None` for a ValueType no function stands in for.
+pub fn stand_in_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> {
     if *leaf.form() != Form::Value {
         return type_default_function(leaf);
     }
     let Some((_, id)) =
-        (ROLE_DEFAULT_FUNCTIONS.iter()).find(|(value_type, _)| value_type == leaf.value_type())
+        (STAND_IN_FUNCTIONS.iter()).find(|(value_type, _)| value_type == leaf.value_type())
     else {
         return Ok(None);
     };
@@ -66,24 +66,23 @@ pub fn role_default_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> 
 
 /// Whether the input `slot`, nothing wired into it, places a function, which a UiNode may pick
 /// in place of its default: an input of a function read by code, or a picker of a single value,
-/// with a default function its code lifts, or reads by the domain rule (an Outline's shape). A
-/// value widget (a Sine's `x`) keeps its value.
+/// whose function its code lifts, or reads by the domain rule (an Outline's shape). A value
+/// widget (a Sine's `x`) keeps its value.
 pub fn places_a_function(slot: &InputSlot) -> bool {
     match form_read_by_code(slot) {
-        Some(Form::Value) => slot.default_function.is_some(),
+        Some(Form::Value) => slot.widget == Widget::Function,
         Some(Form::Function { .. }) => true,
         Some(Form::List) | None => false,
     }
 }
 
-/// Whether the input `slot`, nothing wired into it, reads nothing but its default function: a
-/// function read by code, unless an image of colours, which reads transparent. Without a default
-/// function its scene placed alone does not compile (a Plot's function): the user wires one.
-pub fn needs_a_function_wired(slot: &InputSlot) -> bool {
-    places_a_function(slot)
-        && (slot.contract.leaf()).is_some_and(|leaf| {
-            !leaf.slot_type.is_color_image() && leaf.slot_type.form() != &Form::Value
-        })
+/// Whether the input `slot`, nothing wired into it, has no function to read: a function read by
+/// code declaring no default function, unless an image of colours, which reads transparent. Its
+/// scene does not compile until one is wired (a Color Ramp's).
+pub fn has_no_function_unwired(slot: &InputSlot) -> bool {
+    slot.default_function.is_none()
+        && matches!(form_read_by_code(slot), Some(Form::Function { .. }))
+        && (slot.contract.leaf()).is_some_and(|leaf| !leaf.slot_type.is_color_image())
 }
 
 /// The form of what `slot`'s code reads; `None` for an input of data.
@@ -92,7 +91,7 @@ fn form_read_by_code(slot: &InputSlot) -> Option<&Form> {
     (leaf.carrier() == Carrier::Code).then(|| leaf.slot_type.form())
 }
 
-/// Where the functions role inputs place while nothing is wired into them are found, and their
+/// Where the functions pickers place while nothing is wired into them are found, and their
 /// interfaces: the project's scenes, which a compile places, or the library, for an entry the
 /// project holds no copy of yet.
 pub trait DefaultFunctions {
@@ -124,7 +123,7 @@ impl DefaultFunctions for Scenes {
 /// lowered: the compile places the functions themselves. `placing` are the defaults being placed,
 /// the outermost first: one placing itself is left out, for the compile to refuse. An error
 /// where `holder` or a default is missing or does not load.
-pub fn role_defaults_arriving<D: DefaultFunctions>(
+pub fn picker_defaults_arriving<D: DefaultFunctions>(
     defaults: &D,
     holder: &D::Id,
     placing: &mut Vec<D::Id>,
@@ -132,7 +131,7 @@ pub fn role_defaults_arriving<D: DefaultFunctions>(
     let interface = defaults.interface_of(holder)?;
     let mut arriving = BTreeMap::new();
     let lifts_or_reads_by_domain = |slot: &&InputSlot| {
-        form_read_by_code(slot) == Some(&Form::Value) && slot.default_function.is_some()
+        form_read_by_code(slot) == Some(&Form::Value) && slot.widget == Widget::Function
     };
     for slot in (interface.inputs.iter()).filter(lifts_or_reads_by_domain) {
         let id = &slot.contract.id;
@@ -153,14 +152,14 @@ pub fn role_defaults_arriving<D: DefaultFunctions>(
 }
 
 /// What the first output of the function `id` placed with nothing wired into it gives, each of
-/// its role inputs placing its default ([`role_defaults_arriving`]); `None` where it has no
-/// output. `placing` as [`role_defaults_arriving`] takes it.
+/// its pickers placing its default ([`picker_defaults_arriving`]); `None` where it has no
+/// output. `placing` as [`picker_defaults_arriving`] takes it.
 pub fn placed_output<D: DefaultFunctions>(
     defaults: &D,
     id: &D::Id,
     placing: &mut Vec<D::Id>,
 ) -> Result<Option<Arriving>> {
-    let its_defaults = role_defaults_arriving(defaults, id, placing)?;
+    let its_defaults = picker_defaults_arriving(defaults, id, placing)?;
     let interface = defaults.interface_of(id)?;
     let placement = interface.placement(None, |input| its_defaults.get(input).cloned())?;
     let (Some(output), Some(slot_type)) = (
@@ -256,11 +255,8 @@ mod tests {
     /// A shape outlined while nothing is wired is a disk's outline; a number keeps its widget.
     #[test]
     fn a_role_input_of_a_single_value_defaults_by_its_value_type() {
-        let default_of = |leaf: LeafType| {
-            role_default_function(&leaf)
-                .unwrap()
-                .map(|id| id.to_string())
-        };
+        let default_of =
+            |leaf: LeafType| stand_in_function(&leaf).unwrap().map(|id| id.to_string());
         let distance = LeafType::single(ValueType::SignedDistance);
         assert_eq!(default_of(distance).as_deref(), Some("coollab::Disk"));
         let shape = LeafType::of(ValueType::SignedDistance, Form::IMAGE);
@@ -327,10 +323,10 @@ mod tests {
         interface.input(id).unwrap()
     }
 
-    /// A role input with a default function places one, which a UiNode may pick another for; a
-    /// role number keeps its value, and so does an input playing no role.
+    /// A picker places a function, which a UiNode may pick another for; a subject number keeps
+    /// its value, and so does an input playing no role.
     #[test]
-    fn a_role_input_with_a_default_function_places_a_function() {
+    fn a_picker_places_a_function() {
         let outline = outline();
         assert!(places_a_function(input(&outline, "shape")));
         assert!(!places_a_function(input(&outline, "thickness")));
@@ -392,7 +388,7 @@ mod tests {
         ));
     }
 
-    /// Entries by their library id, each role input's default the one its interface names.
+    /// Entries by their library id, each picker's default the one its interface names.
     struct Entries(BTreeMap<String, Interface>);
 
     impl DefaultFunctions for Entries {
@@ -445,7 +441,7 @@ mod tests {
     /// position, which fits where one is read - though it declares a single distance. Without
     /// its default, it fits nowhere.
     #[test]
-    fn a_candidate_is_judged_with_its_own_role_defaults_placed() {
+    fn a_candidate_is_judged_with_its_own_picker_defaults_placed() {
         let (mut entries, ring) = (entries(), ring());
         let shape = input(&ring, "shape");
         let placed = placed_output(&entries, &"outline".to_owned(), &mut Vec::new())

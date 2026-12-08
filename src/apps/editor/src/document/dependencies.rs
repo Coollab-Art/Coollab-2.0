@@ -152,7 +152,7 @@ impl Document {
     }
 
     /// The project's entries the pins of `node` are read from: those it places, and every copy
-    /// they depend on - what its role inputs place while nothing is wired into them, which types
+    /// they depend on - what its pickers place while nothing is wired into them, which types
     /// them, among them.
     pub(super) fn entries_shaping_pins_of(&self, node: &UiNode) -> BTreeSet<SceneId> {
         self.with_dependencies(node.entries())
