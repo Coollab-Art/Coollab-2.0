@@ -7,7 +7,7 @@
 //! test needing it adds to the library.
 
 use super::library_copies::render;
-use super::{built_in, reload_entry, undo, wires};
+use super::{built_in, is_shown, reload_entry, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene};
 use crate::command::commands::history::Batch;
@@ -145,6 +145,55 @@ fn the_inspector_shows_a_role_input_as_a_pick() {
         Some("Square")
     );
 }
+
+/// A colour subject writing `widget: "value"` shows its colour's widget in the Inspector, never
+/// a dropdown, and places nothing.
+#[test]
+fn the_inspector_shows_a_subject_declared_a_value_as_its_widget() {
+    let mut editor = TestEditor::new();
+    reload_entry(
+        &mut editor,
+        (
+            brick_entry("Bricks/Tinted.clbbrick", TINTED_BRICK),
+            Vec::new(),
+        ),
+    );
+    let tinted = add(&mut editor, "Tinted", 0.0);
+    editor
+        .run_command(canvas::Select {
+            nodes: BTreeSet::from([tinted]),
+            wires: BTreeSet::new(),
+        })
+        .unwrap();
+    editor.settle();
+    assert!(is_shown(&editor, "Tint"));
+    assert!(
+        editor
+            .ui()
+            .query_all_by_role(Role::ComboBox)
+            .next()
+            .is_none()
+    );
+    assert_eq!(placed_into(&editor, tinted, "tint"), None);
+    assert!(editor.take_error().is_none());
+}
+
+/// A colour darkened by half: its colour, what it works on, a value widget.
+const TINTED_BRICK: &str = r#"
+```json5
+{
+    inputs: [{id: "tint", label: "Tint", type: "Color", space: "srgb", alpha: "Straight", default: {r: 1, g: 0.5, b: 0, a: 1}, role: "modifier.input", widget: "value"}],
+    outputs: [{id: "main", type: "Color", space: "srgb", alpha: "Straight", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> vec4f {
+    let tint = tint();
+    return vec4f(tint.rgb * 0.5, tint.a);
+}
+```
+"#;
 
 /// Sine wired into Plot's curve is passed as the function of its `x`, the input taking the
 /// curve's parameter: the wire badged, `x` its argument, which compiles.

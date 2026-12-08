@@ -2,7 +2,7 @@
 Blends a colour over another by screening them: as two slides projected on one wall, the result is never darker than either. Black leaves the other colour unchanged, white gives white. Wired images, it blends each of their colours.
 
 - **Over**: the colour blended in.
-- **Under**: the colour it is blended over.
+- **Under**: the colour it is blended over, transparent until set, leaving the colour over it as it is.
 - **Opacity**: how much of the blend shows, 0 leaving the colour under it.
 ```
 
@@ -10,7 +10,7 @@ Blends a colour over another by screening them: as two slides projected on one w
 {
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
-        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
+        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 0}, role: "blend.under", widget: "value"},
         {id: "opacity", type: "Percentage", default: 1},
     ],
     outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],

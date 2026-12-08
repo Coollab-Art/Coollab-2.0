@@ -284,7 +284,7 @@ fn force() -> Vector { var down = Vector(); down.y = -strength(); return down; }
 pub const ATTRACT: &str = r#"
 ```json5
 {
-    inputs: [{id: "shape", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, default: {function: "coollab::Disk"}}],
+    inputs: [{id: "shape", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
     outputs: [{role: "force", type: {parameters: [{role: "position"}]}}],
 }
 ```
