@@ -178,17 +178,17 @@ impl WgslComposer {
         Ok(names)
     }
 
-    /// A part of foreign code, `module` - a shader written in another language, lowered by naga -
+    /// A part of lowered code, `module` - a shader written in another language, lowered by naga -
     /// which declares every function of `bound_items` itself, as a stub: each call of one is a call
     /// of the item bound to its name. It names nothing of the prelude, and declares no binding or
-    /// entry point. Never shared with another part: foreign code keeps its globals.
+    /// entry point. Never shared with another part: lowered code keeps its globals.
     pub fn add_module_part(
         &mut self,
         module: &Module,
         bound_items: &[(String, PartItem)],
     ) -> Result<PartNames> {
         let bound = bound_map(bound_items)?;
-        verify_declares_no_interface(module, "the foreign code", &bound)?;
+        verify_declares_no_interface(module, "the lowered code", &bound)?;
         let prefix = self.next_part_prefix();
         let items = copy_items(module, &mut self.composed, &bound, &prefix)?;
         Ok(PartNames { items, prefix })
@@ -267,7 +267,7 @@ impl WgslComposer {
         })
     }
 
-    /// The composed shader whose entry is `entry`, a whole shader of foreign code - its entry
+    /// The composed shader whose entry is `entry`, a whole shader of lowered code - its entry
     /// points, its bindings, which must leave the prelude's free - each function of `bound_items`
     /// it declares a stub, whose calls are calls of the item bound to its name; compacted.
     pub fn finish_with_entry(
@@ -282,7 +282,7 @@ impl WgslComposer {
         compact(&mut module, KeepUnused::No);
         Ok(ComposedShader {
             wgsl: naga_module_to_wgsl(&module)
-                .internal_context("writing a foreign shader composed with what it reads")?,
+                .internal_context("writing a lowered shader composed with what it reads")?,
             names: names_in_module.written_in(&module, &names_written(&module)),
         })
     }

@@ -7,10 +7,7 @@ use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
 use compiler::ir::ValueFunctionType;
-use shader_utils::{
-    GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, foreign_color_convention, foreign_function_input,
-    foreign_image_input,
-};
+use shader_utils::{GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, gl_target_color, gl_texture_input};
 use slots::prelude::ColorValue;
 use slots::{
     AcceptedEncodings, Archetype, ArchetypePart, Encoding, Form, InheritedRole, InputSlot,
@@ -79,7 +76,7 @@ pub(crate) fn interface_of(
                 PassTarget::Format(format) => OutputSlotContract::stored(
                     output_id,
                     LeafType::COLOR_IMAGE,
-                    foreign_color_convention(format)?,
+                    gl_target_color(format)?,
                 ),
                 PassTarget::JoinOfImageInputs => OutputSlotContract::new(
                     output_id,
@@ -150,11 +147,13 @@ fn input_slot(
 ) -> Result<Option<InputSlot>> {
     let mut slot = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
-        isf::InputType::Image {} if read_as_function => InputSlot::new(foreign_function_input(id, &GL_TEXTURE_CONVENTION)?),
+        isf::InputType::Image {} if read_as_function => {
+            InputSlot::new(GL_TEXTURE_CONVENTION.function_input(id)?)
+        }
         // A `Color` only, in any of its encodings (ISF shaders were written
         // for display-referred values): `Radiance` wired in is shown as a
         // `Color` first, tonemapped by default.
-        isf::InputType::Image {} => InputSlot::new(foreign_image_input(id)),
+        isf::InputType::Image {} => InputSlot::new(gl_texture_input(id)),
         input_type => {
             let encoding = value_encoding(input_type)?;
             let (default, identity, editing_spec) = value_input_of_type(input_type)?;

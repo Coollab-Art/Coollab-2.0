@@ -1,6 +1,6 @@
-//! Opt-in compatibility fixes for foreign GLSL (ISF) - shaders authored in another tool's
+//! Opt-in compatibility fixes for imported GLSL (ISF) - shaders authored in another tool's
 //! conventions, not as Coollab's own shaders. Coollab-authored GLSL must NOT route through
-//! `apply_foreign_glsl_fixes`: we can fix the strict naga errors at dev time.
+//! `apply_imported_glsl_fixes`: we can fix the strict naga errors at dev time.
 
 use crate::ast::{self, HostMut as _, Visit, VisitorMut, ast as glsl_ast};
 use crate::ast_helpers::is_varying_storage;
@@ -11,7 +11,7 @@ use utils::{Result, ResultExt as _, internal_error};
 /// reserves the ones below for its own ([`rewrite_varyings`]) -, the uniforms it never feeds
 /// zeroed ([`strip_unknown_uniforms`]), and OpenGL's bottom-left Y origin flipped ([`flip_y`]).
 /// Errors only on a `stage` with no varyings (a compute shader).
-pub fn apply_foreign_glsl_fixes(
+pub fn apply_imported_glsl_fixes(
     translation_unit: &mut ast::TranslationUnit,
     stage: naga::ShaderStage,
     first_varying_location: u32,

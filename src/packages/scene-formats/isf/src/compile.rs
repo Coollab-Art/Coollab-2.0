@@ -20,7 +20,7 @@ use compiler::{GlslUniformBlock, RoleProducers};
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use shader_utils::{
-    ImageReads, InitializerScope, apply_foreign_glsl_fixes, ast, has_varying_declarations,
+    ImageReads, InitializerScope, apply_imported_glsl_fixes, ast, has_varying_declarations,
     rewrite_image_reads, unshadowed_variables_read,
 };
 use slots::prelude::ColorValue;
@@ -37,7 +37,7 @@ pub(super) const SHARED_BIND_GROUP: u32 = 0;
 pub(super) const PER_PASS_BIND_GROUP: u32 = 1;
 
 // The per-image GLSL names this codegen authors - the single source of the
-// convention, beside the texture and sampler bindings' names every foreign
+// convention, beside the texture and sampler bindings' names every GL-hosted
 // shader shares (`shader_utils::texture_binding_name`). The resource tables
 // (`pass_nodes`) and the macro expansion (`glsl_transforms`) must produce
 // these exact identifiers.
@@ -232,7 +232,7 @@ fn adapt_isf_glsl(
     // ISF shaders are OpenGL-style GLSL, with OpenGL's bottom-left Y origin
     // (`41-Sampler Alias and Inline Y-Flip.md`), from a fixed input set, so any bare `uniform` is
     // never fed; location 0 is reserved for the host's isf_FragNormCoord varying.
-    apply_foreign_glsl_fixes(translation_unit, stage, 1)?;
+    apply_imported_glsl_fixes(translation_unit, stage, 1)?;
     // ISF-specific aliases: `vv_*` from v1 stay valid in v2 shaders that still ship
     // them, but naga doesn't know about that history. See `20-ISF Versions.md`.
     isf_v1_to_v2(translation_unit);
@@ -314,7 +314,7 @@ pub(super) struct SharedImages {
 }
 
 /// An image read through its read functions, and what is wired into it.
-pub(super) type WiredRead = (ForeignImageRead, OutputPin<TypedAtConstruction>);
+pub(super) type WiredRead = (TextureStyleRead, OutputPin<TypedAtConstruction>);
 
 fn has_custom_size((width, height): &RenderSizeKey) -> bool {
     width.as_ref().is_some_and(|width| width.trim() != "$WIDTH")
@@ -340,7 +340,7 @@ pub(super) fn buffer_format(passes: &[isf::Pass], name: &str) -> Option<Format> 
 pub(super) enum PassTarget {
     /// A format the ISF fixes - a FLOAT pass's 32-bit floats, a buffer's ([`buffer_format`]), a
     /// generator's 8 bits, a filter reading a function's 16-bit floats - written in its host's
-    /// convention (`shader_utils::foreign_color_convention`).
+    /// convention (`shader_utils::gl_target_color`).
     Format(Format),
     /// The join of how its image inputs are stored (`slots::Stored::join`),
     /// known at runtime: a filter renders in what it reads, so a 16-bit or

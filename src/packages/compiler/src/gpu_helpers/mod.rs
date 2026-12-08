@@ -7,27 +7,25 @@
 //! see `145-Compiler Crate Merge.md`).
 
 mod enum_position;
-mod foreign_reads;
 mod function_pass;
 mod function_shader;
 mod hir_all_in_one_compute_pass;
 mod hir_bake;
 mod hir_constant_sampler;
 mod hir_depth_to_image;
-mod hir_foreign_pass;
 mod hir_fullscreen_pass;
 mod hir_initial_color_attachment;
 mod hir_initial_depth_stencil_attachment;
 mod hir_mesh_pass;
 mod hir_plot;
 mod hir_ramp;
+mod hir_texture_reading_pass;
+mod texture_style_reads;
 mod uniform_fields;
 
 pub(crate) use enum_position::{
     enum_position_constants_wgsl, enum_position_pin, option_constant, option_constants_wgsl,
 };
-pub(crate) use foreign_reads::{ReadAdapters, add_foreign_module_part, foreign_read_size};
-pub use foreign_reads::foreign_read_size_type;
 pub use function_shader::ImageFilter;
 pub(crate) use function_shader::{
     FunctionCode, FunctionLeaf, FunctionShader, HEIGHT_FIELD, ImageSpanNames, LeafBinding,
@@ -41,7 +39,6 @@ pub use hir_all_in_one_compute_pass::*;
 pub use hir_bake::*;
 pub use hir_constant_sampler::*;
 pub use hir_depth_to_image::*;
-pub use hir_foreign_pass::HirForeignPass;
 pub use hir_fullscreen_pass::*;
 pub use hir_initial_color_attachment::*;
 pub use hir_initial_depth_stencil_attachment::*;
@@ -50,6 +47,11 @@ pub use hir_plot::HirPlot;
 pub(crate) use hir_plot::is_shown_as_a_plot;
 pub use hir_ramp::HirRamp;
 pub(crate) use hir_ramp::is_shown_as_a_ramp;
+pub use hir_texture_reading_pass::HirTextureReadingPass;
+pub use texture_style_reads::texture_style_read_size_type;
+pub(crate) use texture_style_reads::{
+    ReadAdapters, add_texture_reading_part, texture_style_read_size,
+};
 pub(crate) use uniform_fields::UniformFields;
 
 pub use crate::shader_interface::TextureReads;

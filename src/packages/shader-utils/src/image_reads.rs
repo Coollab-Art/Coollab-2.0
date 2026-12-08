@@ -1,4 +1,4 @@
-//! A foreign shader's reads of its image inputs made calls to functions of a position, so that
+//! A GL-hosted shader's reads of its image inputs made calls to functions of a position, so that
 //! its host can give each input any function instead of a texture. Each read becomes a call to
 //! one of three functions per input, declared as stubs ([`image_read_stubs_glsl`]) the host
 //! replaces by the function it composes.
@@ -35,8 +35,8 @@ pub enum ImageReadFunction {
     /// `vec4 (vec2 uv, vec2 footprint_uv)`: the image at `uv` over a footprint given per axis, in
     /// uv units.
     ReadAt,
-    /// `ivec2 ()`: the resolution of the image in pixels, its base level's: the only level, so a query
-    /// of another, which GL leaves undefined past the last level, answers it too.
+    /// `ivec2 ()`: the resolution of the image in pixels, its base level's: the only level, so a
+    /// query of another, which GL leaves undefined past the last level, answers it too.
     Size,
 }
 

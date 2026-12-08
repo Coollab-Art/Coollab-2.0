@@ -1,7 +1,8 @@
-//! How foreign code - an ISF's - reads an image through the read functions its reads were
-//! rewritten into (`shader_utils::rewrite_image_reads`): three adapters per image calling what is
-//! wired into it, each a part of the one composer the foreign code is a part or the entry of. See
-//! `331-Foreign Code Composed as Functions.md`.
+//! A function read as a texture is: code lowered by naga - an ISF's - reads an image through the
+//! read functions its reads were rewritten into (`shader_utils::rewrite_image_reads`), three
+//! adapters per image calling what is wired into it, each a part of the one composer the code is
+//! a part or the entry of, by the texture convention its format declares
+//! (`shader_utils::TextureConvention`). See `331-Foreign Code Composed as Functions.md`.
 
 use super::function_shader::{
     FOOTPRINT_VARIABLE, ImageFilter, ImageSpanNames, sampled_image_wired_into,
@@ -14,18 +15,18 @@ use shader_utils::{ImageReadFunction, TextureConvention, TextureEdge, UvOrigin};
 use slots::{Encoding, Form};
 use utils::Result;
 
-/// The resolution a foreign shader reads an image over, in pixels ([`foreign_read_size`]).
-pub fn foreign_read_size_type() -> ValueFunctionType {
+/// The resolution code reads an image over as a texture, in pixels ([`texture_style_read_size`]).
+pub fn texture_style_read_size_type() -> ValueFunctionType {
     ValueFunctionType {
         encoding: Encoding::Vector2.into(),
         form: Form::Value,
     }
 }
 
-/// The resolution foreign code reads what is wired into `pin` over - what `IMG_SIZE`,
+/// The resolution code reads what is wired into `pin` over as a texture - what `IMG_SIZE`,
 /// `textureSize` and `texelFetch`'s grid read: an image's own, else the render size. Run as the
 /// reader expands, before anything composes it.
-pub(crate) fn foreign_read_size(
+pub(crate) fn texture_style_read_size(
     graph: &mut IrGraph,
     pin: &InputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<DtyImageSize>> {
@@ -35,7 +36,7 @@ pub(crate) fn foreign_read_size(
     })
 }
 
-/// The region of the scene an image sampled where foreign code reads it spans: its corners, as
+/// The region of the scene an image sampled where code reads it as a texture spans: its corners, as
 /// WGSL expressions of the prelude.
 pub(crate) struct SampledRegion {
     region_min: String,
@@ -63,22 +64,22 @@ pub(crate) struct ReadAdapters {
     pub(crate) sampled_region: Option<SampledRegion>,
 }
 
-/// `foreign`'s module added to `composer` as a part, each of its reads' functions implemented
+/// `code`'s module added to `composer` as a part, each of its reads' functions implemented
 /// over what `adapters_of` gives it ([`add_read_functions`]): its function, which the
 /// ValueFunction's WGSL calls.
-pub(crate) fn add_foreign_module_part(
+pub(crate) fn add_texture_reading_part(
     composer: &mut WgslComposer,
-    foreign: &ForeignCode,
-    mut adapters_of: impl FnMut(&mut WgslComposer, &ForeignRead) -> Result<ReadAdapters>,
+    code: &TextureReadingCode,
+    mut adapters_of: impl FnMut(&mut WgslComposer, &TextureStyleReadInputs) -> Result<ReadAdapters>,
 ) -> Result<PartItem> {
     let mut bound = Vec::new();
-    for read in foreign.reads() {
+    for read in code.reads() {
         let adapters = adapters_of(composer, read)?;
         bound.extend(add_read_functions(composer, &read.read, adapters)?);
     }
     composer
-        .add_module_part(foreign.module(), &bound)?
-        .bindable_item(foreign.function())
+        .add_module_part(code.module(), &bound)?
+        .bindable_item(code.function())
 }
 
 /// The name the read functions of an image call what is wired into it by.
@@ -96,7 +97,7 @@ const SIZE: &str = "size";
 /// [`FOOTPRINT_VARIABLE`] and the frame's functions. Returns the items binding the stubs.
 pub(crate) fn add_read_functions(
     composer: &mut WgslComposer,
-    read: &ForeignImageRead,
+    read: &TextureStyleRead,
     adapters: ReadAdapters,
 ) -> Result<Vec<(String, PartItem)>> {
     let part = composer.add_part(
@@ -118,14 +119,14 @@ pub(crate) fn add_read_functions(
 /// The function of [`read_functions_wgsl`] implementing `function`.
 fn adapter_name(function: ImageReadFunction) -> &'static str {
     match function {
-        ImageReadFunction::Read => "foreign_read",
-        ImageReadFunction::ReadAt => "foreign_read_at",
-        ImageReadFunction::Size => "foreign_size",
+        ImageReadFunction::Read => "texture_read",
+        ImageReadFunction::ReadAt => "texture_read_at",
+        ImageReadFunction::Size => "texture_size",
     }
 }
 
 /// The three functions of [`add_read_functions`], calling [`ROOT`] and [`SIZE`].
-fn read_functions_wgsl(sampled_region: Option<&SampledRegion>, read: &ForeignImageRead) -> String {
+fn read_functions_wgsl(sampled_region: Option<&SampledRegion>, read: &TextureStyleRead) -> String {
     let TextureConvention {
         uv_origin, edge, ..
     } = read.convention;
@@ -160,19 +161,19 @@ fn read_functions_wgsl(sampled_region: Option<&SampledRegion>, read: &ForeignIma
     };
     format!(
         r"
-fn foreign_read_at(uv: vec2f, footprint_uv: vec2f) -> vec4f {{
+fn texture_read_at(uv: vec2f, footprint_uv: vec2f) -> vec4f {{
     let size = {SIZE}();
     {FOOTPRINT_VARIABLE} = footprint_uv * {extent};
     let read_uv = {read_uv};
     return {ROOT}({position});
 }}
 
-fn foreign_read(uv: vec2f) -> vec4f {{
+fn texture_read(uv: vec2f) -> vec4f {{
     // As a GPU picks a footprint: by how much the uv changes between neighbouring fragments.
-    return foreign_read_at(uv, max(abs(dpdx(uv)), abs(dpdy(uv))));
+    return texture_read_at(uv, max(abs(dpdx(uv)), abs(dpdy(uv))));
 }}
 
-fn foreign_size() -> vec2<i32> {{
+fn texture_size() -> vec2<i32> {{
     return vec2<i32>({SIZE}());
 }}
 "
@@ -187,7 +188,7 @@ mod tests {
     use runtime::operations::prelude::Operation;
     use shader_utils::{GL_SHADER_COLOR, GL_TEXTURE_CONVENTION};
 
-    /// Foreign code lowered by naga: `shade`, a function of a GL uv reading each of `images`
+    /// Code lowered by naga from GLSL: `shade`, a function of a GL uv reading each of `images`
     /// there through the read function each says: `Read`, over the fragment's footprint, or
     /// `ReadAt`, over one it gives.
     fn reading(images: &[(&str, ImageReadFunction)]) -> naga::Module {
@@ -219,9 +220,9 @@ void main() {{ color = shade(vec2(0.5)); }}"
         module
     }
 
-    /// The ValueFunction of foreign code reading each image of `reads` through its read function
+    /// The ValueFunction of lowered code reading each image of `reads` through its read function
     /// from what it is given.
-    fn foreign_function(
+    fn texture_reading_function(
         reads: Vec<(&str, ImageReadFunction, OutputPin<TypedAtConstruction>)>,
     ) -> HirValueFunction {
         let mut function = HirValueFunction::new(
@@ -238,9 +239,9 @@ void main() {{ color = shade(vec2(0.5)); }}"
         let calls: Vec<(&str, ImageReadFunction)> = (reads.iter())
             .map(|(image, function, _)| (*image, *function))
             .collect();
-        let foreign_reads = (reads.into_iter())
+        let texture_style_reads = (reads.into_iter())
             .map(|(image, _, wired)| {
-                let read = ForeignImageRead {
+                let read = TextureStyleRead {
                     image: image.to_owned(),
                     filter: SamplerFilter::Linear,
                     convention: GL_TEXTURE_CONVENTION,
@@ -248,7 +249,7 @@ void main() {{ color = shade(vec2(0.5)); }}"
                 (read, wired)
             })
             .collect();
-        (function.set_foreign_code(reading(&calls), "shade", foreign_reads)).unwrap();
+        (function.set_texture_reading_code(reading(&calls), "shade", texture_style_reads)).unwrap();
         function
     }
 
@@ -273,41 +274,41 @@ void main() {{ color = shade(vec2(0.5)); }}"
         )
     }
 
-    /// Foreign code reading a function is one shader with it, no image between, whatever
-    /// footprint it reads over, and an image wired in gets no levels: a foreign host has no
-    /// mipmaps.
+    /// Code reading a function as a texture is one shader with it, no image between, whatever
+    /// footprint it reads over, and an image wired in gets no levels: a texture is read
+    /// at its base level.
     #[test]
-    fn foreign_code_composes_what_it_reads_and_builds_no_levels() {
-        for function in [ImageReadFunction::Read, ImageReadFunction::ReadAt] {
+    fn code_reading_a_texture_composes_what_it_reads_and_builds_no_levels() {
+        for read_function in [ImageReadFunction::Read, ImageReadFunction::ReadAt] {
             for wgsl in [SHARP_DISK, FILTERED_DISK] {
                 let mut graph = HirGraph::new();
                 let wired = disk(&mut graph, wgsl);
-                let foreign = foreign_function(vec![("img", function, wired)]);
+                let function = texture_reading_function(vec![("img", read_function, wired)]);
                 assert_eq!(
-                    passes_and_mip_chains(graph, foreign),
+                    passes_and_mip_chains(graph, function),
                     (1, 0),
-                    "{function:?}"
+                    "{read_function:?}"
                 );
             }
             let mut graph = HirGraph::new();
             let wired = loaded_image(&mut graph);
-            let foreign = foreign_function(vec![("img", function, wired)]);
+            let function = texture_reading_function(vec![("img", read_function, wired)]);
             assert_eq!(
-                passes_and_mip_chains(graph, foreign),
+                passes_and_mip_chains(graph, function),
                 (1, 0),
-                "{function:?}"
+                "{read_function:?}"
             );
         }
     }
 
-    /// Two reads' functions, each with what it captures, and the foreign code's own globals, in
+    /// Two reads' functions, each with what it captures, and the lowered code's own globals, in
     /// one shader: none collides.
     #[test]
-    fn foreign_code_reads_two_functions_in_one_shader() {
+    fn code_reads_two_functions_in_one_shader() {
         let mut graph = HirGraph::new();
         let a = disk(&mut graph, SHARP_DISK);
         let b = loaded_image(&mut graph);
-        let function = foreign_function(vec![
+        let function = texture_reading_function(vec![
             ("a", ImageReadFunction::Read, a),
             ("b", ImageReadFunction::ReadAt, b),
         ]);
@@ -315,14 +316,14 @@ void main() {{ color = shade(vec2(0.5)); }}"
     }
 
     /// A read over the fragment's footprint takes it from its derivatives, which only a fragment
-    /// stage has: a compute kernel reading the foreign code bakes it.
+    /// stage has: a compute kernel reading the code bakes it.
     #[test]
-    fn foreign_code_reading_at_the_fragments_footprint_needs_the_fragment_stage() {
-        let fragment_stage_uses = |function| {
+    fn code_reading_at_the_fragments_footprint_needs_the_fragment_stage() {
+        let fragment_stage_uses = |read_function| {
             let mut graph = HirGraph::new();
             let wired = disk(&mut graph, SHARP_DISK);
-            let foreign = foreign_function(vec![("img", function, wired)]);
-            foreign.fragment_stage_uses().unwrap().len()
+            let function = texture_reading_function(vec![("img", read_function, wired)]);
+            function.fragment_stage_uses().unwrap().len()
         };
         assert!(fragment_stage_uses(ImageReadFunction::Read) > 0);
         assert_eq!(fragment_stage_uses(ImageReadFunction::ReadAt), 0);

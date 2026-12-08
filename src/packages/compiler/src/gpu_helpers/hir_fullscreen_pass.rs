@@ -38,8 +38,8 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 }
 ";
 
-/// The vertex stage of a fullscreen pass, for a pass built otherwise (`HirForeignPass`): draws
-/// [`FULLSCREEN_VERTEX_COUNT`] vertices, from no vertex or index buffer.
+/// The vertex stage of a fullscreen pass, for a pass built otherwise (`HirTextureReadingPass`):
+/// draws [`FULLSCREEN_VERTEX_COUNT`] vertices, from no vertex or index buffer.
 pub fn fullscreen_vertex_wgsl() -> &'static str {
     FULLSCREEN_VERTEX_WGSL.as_str()
 }

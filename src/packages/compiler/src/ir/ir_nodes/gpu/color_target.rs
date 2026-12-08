@@ -70,20 +70,6 @@ impl ColorTarget {
         Self::from_pin(LeafType::COLOR_IMAGE, graph.add_node(join))
     }
 
-    /// [`Self::join_of`] `images`, or `stored` for no image: a foreign shader's target, a
-    /// generator's reading none (`shader_utils::foreign_output_produces`).
-    pub fn join_of_or(
-        graph: &mut HirGraph,
-        images: &[OutputPin<TypedAtConstruction>],
-        stored: Stored,
-    ) -> Result<Self> {
-        if images.is_empty() {
-            Ok(stored.into())
-        } else {
-            Self::join_of(graph, images)
-        }
-    }
-
     /// The type of the image a pass renders into it.
     pub fn image_type(&self) -> &LeafType {
         &self.image_type

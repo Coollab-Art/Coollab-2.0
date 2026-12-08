@@ -1,4 +1,4 @@
-//! ISF-specific AST transforms (generic glsl compat lives in `shader_utils::apply_foreign_glsl_fixes`).
+//! ISF-specific AST transforms (generic glsl compat lives in `shader_utils::apply_imported_glsl_fixes`).
 
 use super::compile::{
     norm_pixel_function_name, pixel_function_name, sample_function_name, size_field_name,
@@ -319,7 +319,7 @@ mod tests {
 
     /// Runs only this file's passes (`apply_image_passes`) on input already in the Vulkan +
     /// ISF convention (`texture` not `texture2D`, coords pre-flipped). The `texture2D` rename
-    /// and Y-flip are `foreign_glsl_fixes`' job, tested over there - so these stay pure unit tests
+    /// and Y-flip are `imported_glsl_fixes`' job, tested over there - so these stay pure unit tests
     /// of the image passes.
     fn process(code: &str, image_names: &[&str]) -> Result<String> {
         let names: Vec<String> = image_names.iter().map(|name| (*name).to_owned()).collect();

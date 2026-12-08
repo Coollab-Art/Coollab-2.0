@@ -1,15 +1,15 @@
-//! A pass of foreign code no function can be - an ISF with a vertex shader of its own, or one
-//! reading an image as a texture or audio - which reads each image input it can as a function of
-//! a position: what is wired into the input is composed where the code calls the input's read
-//! functions (`foreign_reads.rs`), in the one shader the foreign code is the entry of, so a shape
-//! wired into it is read as code, never baked, at any resolution the code asks for.
+//! A pass of a shader lowered by naga that no function can be - an ISF with a vertex shader of
+//! its own, or one reading an image as a texture or audio - which reads each image input it can as
+//! a function read as a texture is: what is wired into the input is composed where the code calls
+//! the input's read functions (`texture_style_reads.rs`), in the one shader the code is the entry
+//! of, so a shape wired into it is read as code, never baked, at any resolution the code asks for.
 
-use super::foreign_reads::{
-    ReadAdapters, SampledRegion, add_read_functions, foreign_read_size,
-};
 use super::function_shader::{
     FunctionShader, ImageFilter, ImageReading, LeafNames, UNIFORM_STRUCT, UNIFORM_VARIABLE,
     prelude_wgsl_of,
+};
+use super::texture_style_reads::{
+    ReadAdapters, SampledRegion, add_read_functions, texture_style_read_size,
 };
 use super::{HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields};
 use crate::glsl_uniform_block::GlslUniformBlock;
@@ -24,14 +24,14 @@ use shader_utils::naga_module_to_wgsl;
 use slots::{Encoding, Role, ValueType};
 use utils::{Result, ResultExt};
 
-/// A [`ForeignImageRead`] of the pass, and its pin, named after the image.
+/// A [`TextureStyleRead`] of the pass, and its pin, named after the image.
 #[derive(Debug, Clone)]
 struct PassRead {
-    read: ForeignImageRead,
+    read: TextureStyleRead,
     function: InputPin<TypedAtConstruction>,
 }
 
-/// A uniform field of the foreign shader, as its caller declared it.
+/// A uniform field of the fragment shader, as its caller declared it.
 #[derive(Debug, Clone)]
 struct DeclaredField {
     name: String,
@@ -40,15 +40,15 @@ struct DeclaredField {
     role: Option<Role>,
 }
 
-/// One render pass of foreign code into an image of `size`, through the vertex stage given, which
-/// reads none of the images read as functions. Its pins are the foreign shader's own bindings and
-/// uniform fields, reflected, then one per image it reads as a function ([`Self::add_read`]),
-/// named after the image, read over its resolution (`foreign_read_size`). Code read with no
+/// One render pass of a lowered fragment shader into an image of `size`, through the vertex stage
+/// given, which reads none of the images read as functions. Its pins are the shader's own bindings
+/// and uniform fields, reflected, then one per image it reads as a function ([`Self::add_read`]),
+/// named after the image, read over its resolution (`texture_style_read_size`). Code read with no
 /// resolution of its own reads the unit's render size, which the unit then takes
 /// (`IrGraph::render_size`).
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
-pub struct HirForeignPass {
+pub struct HirTextureReadingPass {
     pub label: Option<String>,
     /// The size of the image it renders, in pixels.
     pub size: InputPin<DtyImageSize>,
@@ -57,7 +57,7 @@ pub struct HirForeignPass {
     fragment: naga::Module,
     /// The first bind group neither stage binds, which the functions it reads are bound in.
     free_group: u32,
-    /// What each texture of the foreign shader's own reads.
+    /// What each texture of the fragment shader's own reads.
     texture_reads: TextureReads,
     interface: ShaderInterface,
     inputs: Vec<InputPin<TypedAtConstruction>>,
@@ -76,9 +76,9 @@ struct ResolvedRead {
     size: OutputPin<DtyImageSize>,
 }
 
-impl HirForeignPass {
-    /// `fragment` is the foreign shader, declaring the read functions of the images it reads as
-    /// functions as stubs; it renders into `target`. Errs where the shaders' interface cannot be
+impl HirTextureReadingPass {
+    /// `fragment` is a shader lowered by naga, declaring the read functions of the images it reads
+    /// as functions as stubs; it renders into `target`. Errs where the shaders' interface cannot be
     /// reflected.
     pub fn new(
         vertex_wgsl: &str,
@@ -87,12 +87,12 @@ impl HirForeignPass {
         target: ColorTarget,
     ) -> Result<Self> {
         let vertex = crate::parse_wgsl::parse_wgsl_we_wrote(vertex_wgsl, "the vertex shader")?;
-        // Reflected as the WGSL its expansion writes, which names what the foreign code leaves
+        // Reflected as the WGSL its expansion writes, which names what the lowered code leaves
         // unnamed (a uniform block with no instance name) as the vertex stage's WGSL does: the
         // pins are those of the pass it expands into.
         let fragment_as_written = crate::parse_wgsl::parse_wgsl_we_wrote(
             &naga_module_to_wgsl(&fragment)
-                .internal_context("writing a foreign fragment shader")?,
+                .internal_context("writing a lowered fragment shader")?,
             "the fragment shader",
         )?;
         let (interface, inputs) = ShaderInterface::reflect(
@@ -110,7 +110,7 @@ impl HirForeignPass {
             .filter_map(|(_, global)| global.binding.as_ref().map(|binding| binding.group + 1))
             .max()
             .unwrap_or(0);
-        Ok(hir_foreign_pass_with_pins!({
+        Ok(hir_texture_reading_pass_with_pins!({
             label: None,
             vertex_wgsl: vertex_wgsl.to_owned(),
             fragment,
@@ -128,7 +128,7 @@ impl HirForeignPass {
     /// position or an image: adds its pin, named after it.
     pub fn add_read(
         &mut self,
-        read: ForeignImageRead,
+        read: TextureStyleRead,
         producer: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
         let mut function = InputPin::new_typed(read.image.clone(), read.function_type().pin_type());
@@ -137,7 +137,7 @@ impl HirForeignPass {
         Ok(())
     }
 
-    /// Declares each field of `block`, the uniform block of the foreign shader's own fields - the
+    /// Declares each field of `block`, the uniform block of the fragment shader's own fields - the
     /// ValueType it takes and the encoding it stores - then connects its pin to the field's
     /// producer.
     pub fn connect_uniform_block(&mut self, block: GlslUniformBlock) -> Result<()> {
@@ -159,13 +159,13 @@ impl HirForeignPass {
     }
 }
 
-impl DataOutputNode for HirForeignPass {
+impl DataOutputNode for HirTextureReadingPass {
     fn data_type(&self) -> DataType {
         DataType::Slot(slots::SlotType::Leaf(self.target.image_type().clone()))
     }
 }
 
-impl UniformFields for HirForeignPass {
+impl UniformFields for HirTextureReadingPass {
     fn interface_and_inputs(
         &mut self,
     ) -> (&mut ShaderInterface, &mut [InputPin<TypedAtConstruction>]) {
@@ -191,7 +191,7 @@ impl UniformFields for HirForeignPass {
     }
 }
 
-impl TypedHirNode for HirForeignPass {
+impl TypedHirNode for HirTextureReadingPass {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let pass_size = self.size.require_producer()?;
@@ -210,15 +210,15 @@ impl TypedHirNode for HirForeignPass {
     }
 }
 
-impl HirForeignPass {
+impl HirTextureReadingPass {
     /// Each read, its function resolved in `graph`, with the resolution it is read over
-    /// (`foreign_read_size`), its leaves named apart from the other reads'.
+    /// (`texture_style_read_size`), its leaves named apart from the other reads'.
     // TODO(Compiler) a heavy function read at many taps (a blur reading code) is composed and run
     // at each: baking it once may cost less, which step 7's cost model decides.
     fn resolved_reads(&self, graph: &mut IrGraph) -> Result<Vec<ResolvedRead>> {
         let mut resolved = Vec::with_capacity(self.reads.len());
         for (index, PassRead { read, function }) in self.reads.iter().enumerate() {
-            let size = foreign_read_size(graph, function)?;
+            let size = texture_style_read_size(graph, function)?;
             let function = FunctionShader::read_as(
                 graph,
                 function,
@@ -240,7 +240,7 @@ impl HirForeignPass {
         Ok(resolved)
     }
 
-    /// The foreign fragment shader composed with what it reads: each read's stubs implemented by
+    /// The fragment shader composed with what it reads: each read's stubs implemented by
     /// the read functions of its function, whose leaves - and its size field ([`size_field`]) -
     /// the prelude binds in the free bind group.
     fn composed_fragment(&self, reads: &[ResolvedRead]) -> Result<ComposedShader> {
@@ -370,8 +370,8 @@ void main() {{
     }
 
     /// The read of `image`, filtered linearly, by GL's convention.
-    fn read(image: &str) -> ForeignImageRead {
-        ForeignImageRead {
+    fn read(image: &str) -> TextureStyleRead {
+        TextureStyleRead {
             image: image.to_owned(),
             filter: SamplerFilter::Linear,
             convention: shader_utils::GL_TEXTURE_CONVENTION,
@@ -384,7 +384,7 @@ void main() {{
     ) -> (usize, usize) {
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
-        let mut pass = HirForeignPass::new(
+        let mut pass = HirTextureReadingPass::new(
             VERTEX,
             reading_img(),
             TextureReads::NONE,
@@ -413,9 +413,9 @@ void main() {{
     }
 
     /// Code is composed where the shader reads, never baked, and nothing it reads gets levels,
-    /// even read at a footprint of its own: a foreign host has no mipmaps.
+    /// even read at a footprint of its own: a texture is read at its base level.
     #[test]
-    fn a_foreign_shader_reads_what_is_wired_in_without_levels() {
+    fn a_texture_reading_pass_reads_what_is_wired_in_without_levels() {
         for wgsl in [SHARP_DISK, FILTERED_DISK] {
             assert_eq!(
                 passes_and_mip_chains_reading(|graph| disk(graph, wgsl)),
@@ -428,7 +428,7 @@ void main() {{
     /// Each read composes a shader of its own, uniforms of the same names included: linked into
     /// one pass, they stay apart.
     #[test]
-    fn a_foreign_shader_reads_two_functions() {
+    fn a_texture_reading_pass_reads_two_functions() {
         let glsl = format!(
             r"#version 450
 layout(location = 0) out vec4 color;
@@ -449,7 +449,7 @@ void main() {{
         .unwrap();
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
-        let mut pass = HirForeignPass::new(
+        let mut pass = HirTextureReadingPass::new(
             VERTEX,
             fragment,
             TextureReads::NONE,

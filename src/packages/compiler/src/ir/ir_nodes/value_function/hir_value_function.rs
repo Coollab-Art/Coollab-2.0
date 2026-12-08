@@ -1,8 +1,8 @@
 use super::RowLayout;
 use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
-    ReadAdapters, add_foreign_module_part, conversions_wgsl, footprint_wgsl, foreign_read_size,
-    foreign_read_size_type, option_constants_wgsl,
+    ReadAdapters, add_texture_reading_part, conversions_wgsl, footprint_wgsl,
+    option_constants_wgsl, texture_style_read_size, texture_style_read_size_type,
 };
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
@@ -77,29 +77,29 @@ pub struct HirValueFunction {
     /// The input naming the space it computes a colour in, known only at runtime
     /// (`CodeEncoding::ColorSpaceAtRuntime`).
     computed_space: Option<SlotId>,
-    /// The foreign code its WGSL calls, if any ([`Self::set_foreign_code`]).
-    foreign: Option<ForeignCode>,
+    /// The code lowered by naga its WGSL calls, if any ([`Self::set_texture_reading_code`]).
+    texture_reading_code: Option<TextureReadingCode>,
 }
 
 /// Code written in another language - an ISF's GLSL - lowered by naga, which the WGSL of a
 /// [`HirValueFunction`] calls under the name of its function: a part of whatever shader composes
 /// the ValueFunction, with no entry point. It reads its image inputs through their read functions
 /// (`shader_utils::rewrite_image_reads`), declared as stubs, each implemented where it is composed
-/// by calling the function wired into an input of the ValueFunction ([`ForeignImageRead`]).
+/// by calling the function wired into an input of the ValueFunction ([`TextureStyleRead`]).
 #[derive(Debug, Clone)]
-pub struct ForeignCode {
+pub struct TextureReadingCode {
     /// Shared by every placement of its scene, which each clone it.
     module: Arc<naga::Module>,
     /// What identifies `module` in [`HirValueFunction::hash_code`].
     module_hash: u64,
     function: String,
-    reads: Vec<ForeignRead>,
-    /// Why the ValueFunction calling it needs the fragment stage, found once: what its foreign
+    reads: Vec<TextureStyleReadInputs>,
+    /// Why the ValueFunction calling it needs the fragment stage, found once: what its lowered
     /// code is never changes.
     fragment_stage_uses: Vec<FragmentStageUse>,
 }
 
-impl ForeignCode {
+impl TextureReadingCode {
     pub(crate) fn module(&self) -> &naga::Module {
         &self.module
     }
@@ -109,7 +109,7 @@ impl ForeignCode {
         &self.function
     }
 
-    pub(crate) fn reads(&self) -> &[ForeignRead] {
+    pub(crate) fn reads(&self) -> &[TextureStyleReadInputs] {
         &self.reads
     }
 }
@@ -131,10 +131,10 @@ fn module_hash(module: &naga::Module) -> u64 {
     })
 }
 
-/// An image foreign code reads through its read functions: its name in the code, which its read
-/// functions are named after, through `filter`, by the `convention` its format declares.
+/// An image code reads as a texture, through its read functions: its name in the code, which its
+/// read functions are named after, through `filter`, by the `convention` its format declares.
 #[derive(Debug, Clone, Hash)]
-pub struct ForeignImageRead {
+pub struct TextureStyleRead {
     pub image: String,
     /// `Nearest` reads each texel of its resolution whole: an image read pixel for pixel, whose
     /// texels a linear filter would blend where rounding moves a read off their centre.
@@ -142,7 +142,7 @@ pub struct ForeignImageRead {
     pub convention: TextureConvention,
 }
 
-impl ForeignImageRead {
+impl TextureStyleRead {
     /// What the code reads: an image in its convention's encoding, whatever is wired in converted
     /// into it.
     pub fn function_type(&self) -> ValueFunctionType {
@@ -153,12 +153,13 @@ impl ForeignImageRead {
     }
 }
 
-/// A [`ForeignImageRead`] of a ValueFunction: the input taking what it reads - its
-/// [`ForeignImageRead::function_type`] - and the one taking the resolution it reads it over, a
-/// [`foreign_read_size_type`], wired when the ValueFunction expands (`foreign_read_size`).
+/// A [`TextureStyleRead`] of a ValueFunction: the input taking what it reads - its
+/// [`TextureStyleRead::function_type`] - and the one taking the resolution it reads it over, a
+/// [`texture_style_read_size_type`], wired when the ValueFunction expands
+/// (`texture_style_read_size`).
 #[derive(Debug, Clone, Hash)]
-pub(crate) struct ForeignRead {
-    pub(crate) read: ForeignImageRead,
+pub(crate) struct TextureStyleReadInputs {
+    pub(crate) read: TextureStyleRead,
     pub(crate) function_input: SlotId,
     pub(crate) size_input: SlotId,
 }
@@ -421,8 +422,8 @@ impl HirValueFunction {
         for argument in &self.role_arguments {
             (&argument.id, &argument.reads).hash(hasher);
         }
-        if let Some(foreign) = &self.foreign {
-            (foreign.module_hash, &foreign.function, &foreign.reads).hash(hasher);
+        if let Some(code) = &self.texture_reading_code {
+            (code.module_hash, &code.function, &code.reads).hash(hasher);
         }
         Ok(())
     }
@@ -449,7 +450,7 @@ impl HirValueFunction {
             inputs: Vec::with_capacity(inputs.len()),
             tables: Vec::new(),
             role_arguments: Vec::new(),
-            foreign: None,
+            texture_reading_code: None,
             computed_space: None,
         };
         for (id, reads, kind) in inputs {
@@ -486,46 +487,46 @@ impl HirValueFunction {
         Ok(())
     }
 
-    /// Its WGSL calls `function` of `module`, foreign code lowered by naga, reading each image of
+    /// Its WGSL calls `function` of `module`, code lowered by naga, reading each image of
     /// `reads` from the producer given with it: an input taking it and one taking the resolution
     /// it is read over added for each, the second wired when it expands. Errs on code that does
     /// not compose.
-    pub fn set_foreign_code(
+    pub fn set_texture_reading_code(
         &mut self,
         module: naga::Module,
         function: &str,
-        reads: Vec<(ForeignImageRead, OutputPin<TypedAtConstruction>)>,
+        reads: Vec<(TextureStyleRead, OutputPin<TypedAtConstruction>)>,
     ) -> Result<()> {
-        let mut foreign_reads = Vec::with_capacity(reads.len());
+        let mut texture_style_reads = Vec::with_capacity(reads.len());
         for (index, (read, wired)) in reads.into_iter().enumerate() {
-            let function_input = SlotId::new(format!("foreign_read_{index}"))?;
-            let size_input = SlotId::new(format!("foreign_read_{index}_size"))?;
+            let function_input = SlotId::new(format!("texture_read_{index}"))?;
+            let size_input = SlotId::new(format!("texture_read_{index}_size"))?;
             let ordinary = InputKind::Ordinary;
             self.add_input(function_input.clone(), read.function_type(), ordinary)?;
-            self.add_input(size_input.clone(), foreign_read_size_type(), ordinary)?;
+            self.add_input(size_input.clone(), texture_style_read_size_type(), ordinary)?;
             self.input_pin(function_input.as_str())?.connect(wired)?;
-            foreign_reads.push(ForeignRead {
+            texture_style_reads.push(TextureStyleReadInputs {
                 read,
                 function_input,
                 size_input,
             });
         }
-        self.foreign = Some(ForeignCode {
+        self.texture_reading_code = Some(TextureReadingCode {
             module_hash: module_hash(&module),
             module: Arc::new(module),
             function: function.to_owned(),
-            reads: foreign_reads,
+            reads: texture_style_reads,
             fragment_stage_uses: Vec::new(),
         });
         let uses = self.composed_fragment_stage_uses()?;
-        if let Some(foreign) = &mut self.foreign {
-            foreign.fragment_stage_uses = uses;
+        if let Some(code) = &mut self.texture_reading_code {
+            code.fragment_stage_uses = uses;
         }
         Ok(())
     }
 
-    pub(crate) fn foreign_code(&self) -> Option<&ForeignCode> {
-        self.foreign.as_ref()
+    pub(crate) fn texture_reading_code(&self) -> Option<&TextureReadingCode> {
+        self.texture_reading_code.as_ref()
     }
 
     /// Reads the Table input `id` through its accessors over its rows packed as `layout` says
@@ -766,8 +767,8 @@ impl HirValueFunction {
     /// in its function or a helper it calls, each named as its code wrote it; empty when it runs
     /// in any stage. What is wired into its inputs is not its code: each is asked on its own.
     pub(crate) fn fragment_stage_uses(&self) -> Result<Vec<FragmentStageUse>> {
-        match &self.foreign {
-            Some(foreign) => Ok(foreign.fragment_stage_uses.clone()),
+        match &self.texture_reading_code {
+            Some(code) => Ok(code.fragment_stage_uses.clone()),
             None => self.composed_fragment_stage_uses(),
         }
     }
@@ -814,22 +815,22 @@ impl HirValueFunction {
             .map(|(id, stub)| (stub.handle(), id.clone()))
             .collect();
         let mut stubs = Vec::with_capacity(named_stubs.len());
-        if let Some(foreign) = &self.foreign {
+        if let Some(code) = &self.texture_reading_code {
             let stub = |id: &SlotId| {
                 (named_stubs.iter())
                     .find(|(name, _)| name == id.as_str())
                     .map(|(_, stub)| *stub)
                     .with_internal_context(|| format!("no stub of the input `{id}`"))
             };
-            let function = add_foreign_module_part(&mut composer, foreign, |_, read| {
+            let function = add_texture_reading_part(&mut composer, code, |_, read| {
                 Ok(ReadAdapters {
                     root: stub(&read.function_input)?,
                     size: stub(&read.size_input)?,
                     sampled_region: None,
                 })
             })
-            .context("checking the foreign code")?;
-            stubs.push((foreign.function.clone(), function));
+            .context("checking the lowered code")?;
+            stubs.push((code.function.clone(), function));
         }
         stubs.extend((named_stubs.into_iter()).map(|(id, stub)| (id, PartItem::from(stub))));
         for table in &self.tables {
@@ -1028,13 +1029,14 @@ impl DynOutputNode for HirValueFunction {
 
 impl TypedHirNode for HirValueFunction {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
-    /// Each of its foreign reads given the resolution it reads over (`foreign_read_size`).
+    /// Each of its texture-style reads given the resolution it reads over
+    /// (`texture_style_read_size`).
     fn expand_into(mut self, graph: &mut IrGraph) -> Self::Outputs {
-        let foreign_reads =
-            (self.foreign.as_ref()).map_or_else(Vec::new, |foreign| foreign.reads.clone());
-        for read in foreign_reads {
+        let texture_style_reads =
+            (self.texture_reading_code.as_ref()).map_or_else(Vec::new, |code| code.reads.clone());
+        for read in texture_style_reads {
             let function = &self.input(read.function_input.as_str())?.pin;
-            let size = foreign_read_size(graph, function)?;
+            let size = texture_style_read_size(graph, function)?;
             (self.input_pin(read.size_input.as_str())?).connect(size.into_output_pin())?;
         }
         Ok(graph.add_atomic(self))

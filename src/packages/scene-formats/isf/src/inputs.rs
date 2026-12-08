@@ -13,8 +13,8 @@ use compiler::table::HirForEachColumn;
 use compiler::{BuiltinUniform, GlslUniformBlock, glsl_type_of_encoding};
 use runtime::operations::prelude::SamplerFilter;
 use scene_format::FileOnDisk;
-use shader_utils::{GL_TEXTURE_CONVENTION, foreign_image_accepts};
 use shader_utils::logical_override;
+use shader_utils::{GL_TEXTURE_CONVENTION, gl_texture_accepts};
 use slots::prelude::*;
 use slots::{AcceptedEncodings, ChannelRole, EditingSpec, Encoding, SoftRange};
 use std::collections::{BTreeMap, HashMap};
@@ -67,7 +67,7 @@ pub(super) fn add_isf_image_inputs(
         let producer = producer_of_input(input_producers, &input.NAME)?;
         if stages.reads_image_as_function(&input.NAME) {
             code_builder.add_function_read(&input.NAME);
-            let read = ForeignImageRead {
+            let read = TextureStyleRead {
                 image: input.NAME.clone(),
                 filter: SamplerFilter::Linear,
                 convention: GL_TEXTURE_CONVENTION,
@@ -78,7 +78,7 @@ pub(super) fn add_isf_image_inputs(
         shared_image_entries.push(SharedImageEntry {
             name: input.NAME.clone(),
             producer: producer.clone(),
-            accepts: foreign_image_accepts(),
+            accepts: gl_texture_accepts(),
         });
         code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP);
         textures.push(producer);
@@ -150,7 +150,7 @@ pub(super) fn add_imported_images(
         shared_image_entries.push(SharedImageEntry {
             name,
             producer: image,
-            accepts: foreign_image_accepts(),
+            accepts: gl_texture_accepts(),
         });
     }
     Ok(())

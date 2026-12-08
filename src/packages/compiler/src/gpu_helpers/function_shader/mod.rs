@@ -18,13 +18,13 @@ pub(crate) use value_read::{
     WHITE_AT_ALPHA_ENCODING, encoding_read_as, flags_table_wgsl, white_at_alpha_wgsl,
 };
 
-use super::foreign_reads::{ReadAdapters, SampledRegion, add_foreign_module_part};
+use super::texture_style_reads::{ReadAdapters, SampledRegion, add_texture_reading_part};
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
-    ForeignCode, HirCapturedFunction, HirReadImageSpan, HirRegionCorners, HirValueFunction,
-    IrGraph, IrNode, RowLayout, ValueFunctionTable, ValueFunctionType, output_spec,
+    HirCapturedFunction, HirReadImageSpan, HirRegionCorners, HirValueFunction, IrGraph, IrNode,
+    RowLayout, TextureReadingCode, ValueFunctionTable, ValueFunctionType, output_spec,
 };
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
@@ -560,7 +560,7 @@ impl FunctionShader {
     }
 
     /// [`Self::of`], an image wired straight into `pin` read as `reading` says. An image read
-    /// through the read functions of foreign code is read as its host reads one
+    /// through the read functions of code reading it as a texture is read as its convention says
     /// ([`ImageReading::AsATexture`]).
     pub(crate) fn read_as(
         graph: &IrGraph,
@@ -1013,7 +1013,8 @@ impl Calls<'_> {
                 self.splice(captured, read, reading, read_space)?
             }
             Wired::Code(function) => {
-                let foreign_reads = (function.foreign_code()).map_or(&[][..], ForeignCode::reads);
+                let texture_style_reads =
+                    (function.texture_reading_code()).map_or(&[][..], TextureReadingCode::reads);
                 let space_leaves = self.space_leaves(function)?;
                 let space_leaf = |space: Option<&SlotId>| -> Result<Option<usize>> {
                     space
@@ -1036,12 +1037,10 @@ impl Calls<'_> {
                                 input.wired_type()?
                             }
                         };
-                        let input_reading = (foreign_reads.iter())
-                            .find(|foreign| foreign.function_input == input.id)
-                            .map_or(ImageReading::OfTheScene, |foreign| {
-                                ImageReading::AsATexture {
-                                    edge: foreign.read.convention.edge,
-                                }
+                        let input_reading = (texture_style_reads.iter())
+                            .find(|read| read.function_input == input.id)
+                            .map_or(ImageReading::OfTheScene, |read| ImageReading::AsATexture {
+                                edge: read.read.convention.edge,
                             });
                         Ok((
                             input.id.to_string(),
@@ -1303,7 +1302,7 @@ fn add_part(
                     space.as_deref(),
                 )?);
             }
-            if let Some(foreign) = function.foreign_code() {
+            if let Some(code) = function.texture_reading_code() {
                 // Each read implemented over what is wired into its inputs.
                 let part_bound_to = |id: &SlotId| {
                     (bound_functions.iter())
@@ -1311,7 +1310,7 @@ fn add_part(
                         .with_internal_context(|| format!("nothing is bound to the input `{id}`"))
                         .and_then(|(_, index)| Ok((*index, part_of(parts, *index)?)))
                 };
-                let item = add_foreign_module_part(composer, foreign, |_, read| {
+                let item = add_texture_reading_part(composer, code, |_, read| {
                     let (wired, root) = part_bound_to(&read.function_input)?;
                     let (_, size) = part_bound_to(&read.size_input)?;
                     let sampled_region = (shader.sampled_binding_of(wired, names)).map(|texture| {
@@ -1323,7 +1322,7 @@ fn add_part(
                         sampled_region,
                     })
                 })?;
-                accessors.push((foreign.function().to_owned(), item));
+                accessors.push((code.function().to_owned(), item));
             }
             let main = add_placed_function(composer, function, &bound, &accessors)?;
             read_as(composer, function, main, read, runtime_spaces)
@@ -1378,7 +1377,7 @@ fn add_leaf_function(
 
 /// What an image sampled as `encoding` is bound as, filtered by `filter`, read as `reading` says:
 /// weighting its texels by their alpha, the hand filter premultiplies each texel itself, and a
-/// hardware sampler filters what it is given. Read as a foreign host stores it, it is bound as
+/// hardware sampler filters what it is given. Read as a texture is, it is bound as
 /// it is read.
 // TODO(Color) a hardware sampler blends an sRGB-encoded image's colours in sRGB, not in linear
 // light: to settle with the conversions in files (the plan's step 8).

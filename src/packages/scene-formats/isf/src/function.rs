@@ -14,13 +14,13 @@ use super::pass_nodes::{
 use super::pass_shaders::isf_defines;
 use super::shader_code::ShaderCodeBuilder;
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{ForeignImageRead, HirAsImage, HirValueFunction, ValueFunctionType};
+use compiler::ir::{HirAsImage, HirValueFunction, TextureStyleRead, ValueFunctionType};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use compiler::{CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize, SamplerFilter};
 use scene_format::FileOnDisk;
 use shader_utils::{
-    GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, ImageReadFunction, ast, foreign_color_convention,
+    GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, ImageReadFunction, ast, gl_target_color,
     glsl_to_naga_module,
 };
 use slots::{
@@ -122,7 +122,7 @@ pub(crate) async fn add_isf_functions(
             Some(target) => {
                 let format = buffer_format(&passes, target)
                     .internal_context("a pass renders into its TARGET")?;
-                Some((target, foreign_color_convention(format)?))
+                Some((target, gl_target_color(format)?))
             }
             None => None,
         };
@@ -219,7 +219,7 @@ impl ImageSources<'_, '_> {
                     (source.into_output_pin(), self.buffers.filter_of(image)?)
                 }
             };
-            let read = ForeignImageRead {
+            let read = TextureStyleRead {
                 image: image.clone(),
                 filter,
                 convention: GL_TEXTURE_CONVENTION,
@@ -302,7 +302,7 @@ impl PassFunction {
             .collect();
         let mut function =
             HirValueFunction::new(wgsl, FUNCTION, computed, inputs, CodeEnvironment::none())?;
-        function.set_foreign_code(module, SHADE_FUNCTION, reads)?;
+        function.set_texture_reading_code(module, SHADE_FUNCTION, reads)?;
         for (field, (id, encoding)) in uniforms.fields.into_iter().zip(&captures) {
             // What a uniform would convert (a date into a `vec4`, an enum into an `int`) is
             // converted before the function reads it.

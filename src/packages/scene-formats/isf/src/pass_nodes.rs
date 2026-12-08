@@ -5,7 +5,9 @@ use super::compile::{NamedBuffer, PassTarget, SharedImages, pass_target, size_fi
 use super::hir_isf_render_size_expression::HirIsfRenderSizeExpression;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
-use compiler::gpu_helpers::{HirConstantSampler, HirForeignPass, NO_ANISOTROPY, TextureReads};
+use compiler::gpu_helpers::{
+    HirConstantSampler, HirTextureReadingPass, NO_ANISOTROPY, TextureReads,
+};
 use compiler::hir_graph::*;
 use compiler::image::flat_color_image;
 use compiler::ir::*;
@@ -13,7 +15,7 @@ use compiler::pin::*;
 use compiler::{GlslUniformBlock, RoleProducers, connect_role_inputs, convert_implicitly};
 use runtime::operations::prelude::*;
 use shader_utils::{
-    foreign_color_convention, foreign_image_accepts, naga_module_to_wgsl, sampler_binding_name,
+    gl_target_color, gl_texture_accepts, naga_module_to_wgsl, sampler_binding_name,
     texture_binding_name,
 };
 use slots::prelude::*;
@@ -231,7 +233,7 @@ impl IsfExpansion<'_> {
     }
 
     /// The image of the last pass, and a warning for each pass reading a
-    /// buffer no pass wrote yet this frame. Each pass is a `HirForeignPass` binding
+    /// buffer no pass wrote yet this frame. Each pass is a `HirTextureReadingPass` binding
     /// `uniforms`, the images bound as textures and the named buffers, and reading the
     /// image inputs read as functions.
     pub(super) fn add_pass_nodes(
@@ -261,7 +263,7 @@ impl IsfExpansion<'_> {
         // A named buffer holds what the passes render: `Color`s.
         texture_reads.extend(
             (named_buffers.iter())
-                .map(|buffer| (texture_binding_name(&buffer.name), foreign_image_accepts())),
+                .map(|buffer| (texture_binding_name(&buffer.name), gl_texture_accepts())),
         );
         let mut buffers = NamedBufferReads::new(graph, named_buffers, &render_size_expressions)?;
         let mut warnings = Vec::new();
@@ -287,7 +289,7 @@ impl IsfExpansion<'_> {
             let target = pass_target(isf, reads_functions, passes, pass)
                 .internal_context("a pass renders into its TARGET")?;
             let target = match target {
-                PassTarget::Format(format) => foreign_color_convention(format)?.into(),
+                PassTarget::Format(format) => gl_target_color(format)?.into(),
                 PassTarget::JoinOfImageInputs => match &joined_target {
                     Some(joined) => joined.clone(),
                     None => joined_target
@@ -300,18 +302,18 @@ impl IsfExpansion<'_> {
             // A buffer's producer depends on which passes ran before this one.
             let buffer_bindings =
                 buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings)?;
-            let mut foreign_pass = HirForeignPass::new(
+            let mut texture_reading_pass = HirTextureReadingPass::new(
                 &vertex_wgsl,
                 fragment_module,
                 TextureReads::ByName(texture_reads.clone()),
                 target,
             )?;
-            foreign_pass.label = Some(pass_label(scene_name, passes, pass_index));
-            foreign_pass
+            texture_reading_pass.label = Some(pass_label(scene_name, passes, pass_index));
+            texture_reading_pass
                 .size
                 .connect(render_size_expressions[&render_size_key(pass)]);
-            foreign_pass.vertex_end.connect(vertex_end);
-            let node = add_pass(graph, foreign_pass, &shared, buffer_bindings)?;
+            texture_reading_pass.vertex_end.connect(vertex_end);
+            let node = add_pass(graph, texture_reading_pass, &shared, buffer_bindings)?;
             buffers.written(graph, passes, pass_index, node)?;
             output = Some(node);
         }
@@ -336,7 +338,7 @@ struct SharedPassBindings<'a> {
 /// the image inputs read as functions.
 fn add_pass(
     graph: &mut HirGraph,
-    mut pass: HirForeignPass,
+    mut pass: HirTextureReadingPass,
     shared: &SharedPassBindings,
     buffer_bindings: Vec<(String, OutputPin<TypedAtConstruction>)>,
 ) -> Result<OutputPin<DtyColorImage>> {

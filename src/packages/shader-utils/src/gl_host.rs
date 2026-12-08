@@ -1,25 +1,27 @@
-//! How a foreign shader (ISF) reads an image its host binds: what
-//! it accepts of it, the texture and sampler it is declared as, and its bare
-//! name in the shader's code made the `sampler2D` those two combine into.
+//! How a shader written for a GL host (ISF, Shadertoy) reads and writes images, by its host's
+//! convention: what it accepts of an image it samples, the texture and sampler it is declared as,
+//! its bare name in the shader's code made the `sampler2D` those two combine into, the
+//! [`TextureConvention`] it reads a function through its read functions by, and what it writes.
 
 use crate::ast;
-use crate::{InitializerScope, TextureConvention, TextureEdge, UvOrigin, rewrite_unshadowed_variables};
+use crate::{
+    InitializerScope, TextureConvention, TextureEdge, UvOrigin, rewrite_unshadowed_variables,
+};
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
-    ColorRange, ColorSpace, ColorSpaceId, Encoding, Format, Held, InputSlotContract, LeafType,
-    Part, ProducedEncoding, RadianceToColor, SampleType, SlotId, StorageFormats,
-    StorageRequirement, Stored,
+    ColorRange, ColorSpace, ColorSpaceId, Encoding, Format, InputSlotContract, LeafType, Part,
+    RadianceToColor, SampleType, SlotId, StorageFormats, StorageRequirement, Stored,
 };
 use utils::{Result, ResultExt, internal_error};
 
-/// What a foreign shader reads raw from a texture, as its host (VVISF-GL,
+/// What a shader written for a GL host reads raw from a texture, as its host (VVISF-GL,
 /// WebGL) uploads an image: a `Color` in sRGB with straight alpha, an
 /// overshoot kept in a float format. Each is
 /// sampled as it arrives, none converted to another's format, so a pass
 /// reading them renders in their join
 /// (`compiler::gpu_helpers::ColorTarget::join_of`). A `Radiance` image is
 /// tonemapped first: these shaders were written for display-referred values.
-pub fn foreign_image_accepts() -> AcceptedEncodings {
+pub fn gl_texture_accepts() -> AcceptedEncodings {
     AcceptedEncodings::Color(ColorAccepts {
         color: Some(ColorParts {
             spaces: Part::List(vec![ColorSpaceId::Srgb]),
@@ -32,11 +34,11 @@ pub fn foreign_image_accepts() -> AcceptedEncodings {
     })
 }
 
-/// An input `id` of a foreign shader reading an image as its host uploads one
-/// ([`foreign_image_accepts`]), sampled as the `sampler2D` its code declares: a function wired
+/// An input `id` of a GL-hosted shader reading an image as its host uploads one
+/// ([`gl_texture_accepts`]), sampled as the `sampler2D` its code declares: a function wired
 /// into it is baked, at the render size.
-pub fn foreign_image_input(id: SlotId) -> InputSlotContract {
-    InputSlotContract::new(id, LeafType::COLOR_IMAGE, foreign_image_accepts()).with_storage(
+pub fn gl_texture_input(id: SlotId) -> InputSlotContract {
+    InputSlotContract::new(id, LeafType::COLOR_IMAGE, gl_texture_accepts()).with_storage(
         StorageRequirement::native(StorageFormats::Sampled(SampleType::Float {
             filterable: true,
         })),
@@ -61,54 +63,22 @@ pub const GL_TEXTURE_CONVENTION: TextureConvention = TextureConvention {
     encoding: GL_SHADER_COLOR,
 };
 
-/// An input `id` of a shader reading an image through its read functions by `convention`: the
-/// function of a position wired into it composed where the code reads it, an image sampled
-/// there.
-pub fn foreign_function_input(
-    id: SlotId,
-    convention: &TextureConvention,
-) -> Result<InputSlotContract> {
-    InputSlotContract::new(
-        id,
-        LeafType::COLOR_IMAGE,
-        AcceptedEncodings::only(convention.encoding),
-    )
-    .carried_as_code()
-}
-
-/// What a foreign shader writes into a target of `format`, by its host's
+/// What a GL-hosted shader writes into a target of `format`, by its host's
 /// convention: display colour, sRGB with straight alpha, in [0, 1] in a unorm
 /// target, past 1 in a float one.
-pub fn foreign_color_convention(format: Format) -> Result<Stored> {
+pub fn gl_target_color(format: Format) -> Result<Stored> {
     let range = match format {
         Format::UNORM8 | Format::UNORM16 => ColorRange::InRange,
         Format::F16 | Format::F32 => ColorRange::Overshoot,
         format => {
             return Err(internal_error!(
-                "a foreign shader rendering into a target of {format}, which no host uses"
+                "a GL-hosted shader rendering into a target of {format}, which no host uses"
             ));
         }
     };
     let encoding = Encoding::color(ColorSpace::Srgb { range }, AlphaEncoding::Straight);
-    Stored::new(encoding, format).internal_context("a foreign shader's target")
+    Stored::new(encoding, format).internal_context("a GL-hosted shader's target")
 }
-
-/// What a foreign shader renders into when nothing says otherwise: 8-bit
-/// display colour for a generator, which reads no image, as its host renders
-/// ([`FOREIGN_GENERATOR_TARGET`]); else the join of what the images
-/// `image_slots` received (`ProducedEncoding::Join`), as they arrive, which
-/// the pass rendering it targets (`compiler::gpu_helpers::ColorTarget::join_of`).
-pub fn foreign_output_produces(image_slots: Vec<SlotId>) -> ProducedEncoding {
-    if image_slots.is_empty() {
-        ProducedEncoding::Fixed(Held::Stored(FOREIGN_GENERATOR_TARGET))
-    } else {
-        ProducedEncoding::Join(image_slots)
-    }
-}
-
-/// What a foreign generator renders into ([`foreign_output_produces`]): 8-bit
-/// display colour, as its host renders.
-pub const FOREIGN_GENERATOR_TARGET: Stored = Stored::SRGB_U8_STRAIGHT;
 
 /// The name of the texture binding the image `image` is declared as.
 pub fn texture_binding_name(image: &str) -> String {

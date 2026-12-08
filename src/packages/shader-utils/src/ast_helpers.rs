@@ -1,5 +1,5 @@
 //! Generic GLSL AST queries, reusable on GLSL from any source (not specific to ISF or
-//! the foreign-GLSL fixes).
+//! the imported-GLSL fixes).
 
 use crate::ast::{self, Host as _, Visit, Visitor, ast as glsl_ast};
 
