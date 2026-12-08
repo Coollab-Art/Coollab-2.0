@@ -124,3 +124,8 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 - A generic input's contract declares its parameter's unbound ValueType (`Genericity::Parameter`, `GenericBound::unbound_value_type`: a Mix's `T` reads as a Number), so any code reading `InputSlotContract::leaf().slot_type` gets a type that is not the one placed: the wiring read a colour wired into a Mix as a Number, inserting a luminance reading the codegen then refused (fixed in `wiring.rs`'s `plugged_types`, reading the pin's bound type there). Every other reader of a contract's leaf type has the same trap. A contract bound by the placement (`Interface::bind` giving bound contracts, not only `BoundTypes`) would make the unbound type unreachable where a placement exists?
 - A Value UiNode of an Angle is refused ("a single value of Angle", `slots::table.rs`), so a test or a user wanting a constant angle places a Brick computing one. Every ValueType a Value UiNode offers should build?
+
+## Design friction, from step 7a of the functions plan (bakes worth their cost)
+
+- A callee's real signature is no longer its interface: a call passes every role its callee's compile reads past its arguments (`pass_roles_callees_read`, `HirCall::unpassed_roles_read`), added once the callee compiled, so the positional role parameters the interface predicts (`inherited_roles`, above) are a prefix of what the callee takes. Passing roles by role rather than by position would make the prediction unnecessary (`336-Bakes Worth Their Cost.md`).
+- A graph's image Output UiNode stores its image at the (scaled) render size whatever reads it: a reader composing the scene's output as a function would get it procedural from a function Output, but an image Output is always a bake, silently, with no switch of its own.
