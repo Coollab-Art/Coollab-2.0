@@ -10,10 +10,10 @@
 use crate::{
     AcceptedEncodings, Blocked, BoundTypes, Carrier, CodeEncoding, Dimension, Form,
     InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters,
-    PassedAs, Plug, PlugEnd, PlugTo, Role, Side, Signature, SlotId, SlotType, plug,
+    Plug, PlugEnd, PlugTo, Refusal, Role, Side, Signature, SlotId, SlotType, plug,
 };
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{OptionExt, Result, ResultExt, user_error};
 
 /// How the code of an input reads what is wired into it ([`crate::Offer::application`]).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -266,15 +266,15 @@ pub struct ReadAsFunction {
     pub arguments: Vec<SlotId>,
     /// The function its one output computes of them.
     pub function_type: SlotType,
+    /// That output, returning the function: the one output of the scene passed as it
+    /// ([`Interface::as_function`]).
+    pub returned: OutputSlotContract,
 }
 
 impl ReadAsFunction {
     /// The end of a wire reading it: its function, computed by code.
     pub fn plug_end(&self) -> PlugEnd<'_> {
-        PlugEnd {
-            carrier: Carrier::Code,
-            ..PlugEnd::new(&self.function_type)
-        }
+        PlugEnd::of_output(&self.function_type, Some(&self.returned))
     }
 }
 
@@ -304,56 +304,84 @@ impl UsersWires {
     pub fn get(&self, input: &SlotId) -> Option<&SlotType> {
         self.0.get(input)
     }
+
+    pub fn contains(&self, input: &SlotId) -> bool {
+        self.0.contains_key(input)
+    }
+}
+
+/// The scene a UiNode places, as what a wire out of its one output whole reads it as: its value,
+/// or a function of some of its inputs.
+#[derive(Clone, Debug)]
+pub struct PassableScene<'a> {
+    pub interface: &'a Interface,
+    /// Its UiNode's, naming it where a reader refuses it.
+    pub label: &'a str,
+    pub users_wires: UsersWires,
+}
+
+impl PassableScene<'_> {
+    /// The dimension the user's wires bind it to, as its placement binds it.
+    pub fn dimension(&self) -> Result<Dimension> {
+        let bound =
+            (self.interface).bound_dimension(None, |input| self.users_wires.get(input).cloned())?;
+        Ok(bound.unwrap_or_default())
+    }
+
+    /// The function a wire from it into `reader` reads it as
+    /// ([`Interface::read_as_function_by`]); `None` where it reads its value. Refused where
+    /// `reader` takes a function it cannot be passed as.
+    pub fn read_by(
+        &self,
+        reader: &InputSlotContract,
+    ) -> Result<std::result::Result<Option<ReadAsFunction>, Refusal>> {
+        let read =
+            (self.interface).read_as_function_by(reader, self.dimension()?, &self.users_wires)?;
+        Ok(match read {
+            ReadAs::Value => Ok(None),
+            ReadAs::Function(function) => Ok(Some(function)),
+            ReadAs::Blocked(blocked) => Err(Refusal::NotPassedAs {
+                scene_label: self.label.to_owned(),
+                blocked,
+            }),
+        })
+    }
 }
 
 impl Interface {
-    /// It as the function of its inputs `arguments` its one output computes in `dimension`, their
-    /// types in that order to what the output computes: its other inputs, and that output
-    /// returning the function. An internal error on one of several outputs, one no code computes,
-    /// or an argument it has no single-value input of.
-    pub fn as_function_of(&self, arguments: &[SlotId], dimension: Dimension) -> Result<Interface> {
-        let (output, function, encoding) = self.function_type_of(arguments, dimension)?;
-        Ok(Interface {
+    /// It passed as `function`, read of it ([`Self::read_as_function_by`]): its inputs other than
+    /// the function's arguments, and the output returning the function.
+    pub fn as_function(&self, function: &ReadAsFunction) -> Interface {
+        Interface {
             inputs: (self.inputs.iter())
-                .filter(|input| !arguments.contains(&input.contract.id))
+                .filter(|input| !function.arguments.contains(&input.contract.id))
                 .cloned()
                 .collect(),
-            outputs: vec![OutputSlot::new(OutputSlotContract::computed_by_code(
-                output, function, encoding,
-            ))],
-        })
+            outputs: vec![OutputSlot::new(function.returned.clone())],
+        }
     }
 
-    /// The function of its inputs `arguments` its one output computes in `dimension`
-    /// ([`Self::as_function_of`]): that output's id, the function's type, and the encoding its
-    /// code computes it in.
-    fn function_type_of(
+    /// Its one output, where in `dimension` it is a single value its code computes: with that
+    /// value's type and the encoding its code computes it in.
+    fn computed_single_value_in(
         &self,
-        arguments: &[SlotId],
         dimension: Dimension,
-    ) -> Result<(SlotId, LeafType, CodeEncoding)> {
+    ) -> Option<(&OutputSlotContract, &LeafType, CodeEncoding)> {
         let [output] = self.outputs.as_slice() else {
-            return Err(internal_error!(
-                "a scene of {} outputs passed as a function",
-                self.outputs.len()
-            ));
+            return None;
         };
-        let Some(computed) = (output.contract.leaf_in(dimension)).filter(|leaf| {
-            leaf.carrier() == Carrier::Code && *leaf.slot_type.form() == Form::Value
-        }) else {
-            return Err(internal_error!(
-                "a scene passed as a function its code computes, but computing none"
-            ));
-        };
-        let encoding = (computed.code_encoding).internal_context("a code output of no encoding")?;
-        let parameters = self.parameters_of(arguments, dimension)?;
-        let function = (computed.slot_type.clone()).in_form(Form::Function { parameters });
-        Ok((output.contract.id.clone(), function, encoding))
+        let leaf = output.contract.leaf_in(dimension)?;
+        let encoding = leaf.code_encoding?;
+        (*leaf.slot_type.form() == Form::Value).then_some((
+            &output.contract,
+            &leaf.slot_type,
+            encoding,
+        ))
     }
 
     /// The parameters of the function of its inputs `arguments` it is passed as in `dimension`
-    /// ([`Self::as_function_of`]), each named for its input. An internal error on an argument it
-    /// has no single-value input of.
+    /// ([`Self::as_function`]), each named for its input. An internal error on an argument it has
+    /// no single-value input of.
     pub fn parameters_of(&self, arguments: &[SlotId], dimension: Dimension) -> Result<Parameters> {
         let parameters = (arguments.iter())
             .map(|argument| {
@@ -412,12 +440,15 @@ impl Interface {
         dimension: Dimension,
         users_wires: &UsersWires,
     ) -> Result<ReadAs> {
-        let [output] = self.outputs.as_slice() else {
+        let read_functions: Vec<(&Form, &Parameters)> = (read_forms.into_iter())
+            .filter_map(|form| Some((form, form.parameters()?)))
+            .collect();
+        if read_functions.is_empty() {
+            return Ok(ReadAs::Value);
+        }
+        let Some(computed) = self.computed_single_value_in(dimension) else {
             return Ok(ReadAs::Value);
         };
-        let computes_one_value = (output.contract.leaf_in(dimension)).is_some_and(|leaf| {
-            leaf.carrier() == Carrier::Code && *leaf.slot_type.form() == Form::Value
-        });
         // A function wired into an input taking one value makes what it computes a function
         // already.
         let applies_a_function = (self.inputs.iter()).any(|input| {
@@ -428,30 +459,27 @@ impl Interface {
                 .is_some_and(|wired| *wired.form() != Form::Value);
             takes_one_value && wires_a_function
         });
-        if !computes_one_value || applies_a_function {
+        if applies_a_function {
             return Ok(ReadAs::Value);
         }
         let mut blocked = None;
-        for read_form in read_forms {
-            let Some(parameters) = read_form.parameters() else {
-                continue;
-            };
-            let signature = signature_of(parameters)?;
-            match self.arguments_for(&signature, |input| users_wires.get(input).is_some()) {
-                PassedAs::Passable { arguments } => {
-                    let arguments: Vec<SlotId> = arguments.into_iter().map(|(id, _)| id).collect();
-                    let (_, function, _) = self.function_type_of(&arguments, dimension)?;
-                    if function.form().fits_into(read_form) {
-                        return Ok(ReadAs::Function(ReadAsFunction {
-                            arguments,
-                            function_type: SlotType::Leaf(function),
-                        }));
+        for (read_form, parameters) in read_functions {
+            match self.arguments_for(&signature_of(parameters)?, users_wires) {
+                Ok(arguments) => {
+                    let arguments = (arguments.into_iter())
+                        .map(|input| input.contract.id.clone())
+                        .collect();
+                    let function = self.passed_as(arguments, computed, dimension)?;
+                    let fits = (function.function_type.as_leaf())
+                        .is_some_and(|leaf| leaf.form().fits_into(read_form));
+                    if fits {
+                        return Ok(ReadAs::Function(function));
                     }
                 }
                 // A scene taking none of the parameters is read as its value, a constant
                 // function.
-                PassedAs::Blocked(Blocked::NoInputFor { .. }) => {}
-                PassedAs::Blocked(reason) => {
+                Err(Blocked::NoInputFor { .. }) => {}
+                Err(reason) => {
                     blocked.get_or_insert(reason);
                 }
             }
@@ -459,6 +487,23 @@ impl Interface {
         Ok(match blocked {
             Some(reason) => ReadAs::Blocked(reason),
             None => ReadAs::Value,
+        })
+    }
+
+    /// It as the function of its inputs `arguments`, returned by the output computing a single
+    /// value ([`Self::computed_single_value_in`]).
+    fn passed_as(
+        &self,
+        arguments: Vec<SlotId>,
+        (output, value_type, encoding): (&OutputSlotContract, &LeafType, CodeEncoding),
+        dimension: Dimension,
+    ) -> Result<ReadAsFunction> {
+        let parameters = self.parameters_of(&arguments, dimension)?;
+        let function = (value_type.clone()).in_form(Form::Function { parameters });
+        Ok(ReadAsFunction {
+            arguments,
+            function_type: SlotType::Leaf(function.clone()),
+            returned: OutputSlotContract::computed_by_code(output.id.clone(), function, encoding),
         })
     }
 }

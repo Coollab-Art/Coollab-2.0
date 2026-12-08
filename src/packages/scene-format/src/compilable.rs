@@ -4,11 +4,11 @@ use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee, OutputsAs, WeakCallees};
 use derivative::Derivative;
-use slots::{Interface, LibraryEntryId, SlotId};
+use slots::{Interface, LibraryEntryId, ReadAsFunction, SlotId};
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::Arc;
-use utils::{Error, OptionExt, Result, ResultExt, session_hash};
+use utils::{Error, OptionExt, Result, session_hash};
 
 /// A scene ready to be placed in a graph: its interface, and its [`Callee`]s, one per
 /// [`BoundSlots`] (the types its generic inputs are bound to, the scenes picked for its function
@@ -309,20 +309,19 @@ impl Scene {
         Ok((call, self.interface_warnings.clone()))
     }
 
-    /// It placed as the function of its inputs `arguments` its one output computes
-    /// (`slots::PassedAs::Passable`), labelled `label`, its other inputs bound as `bound` says
-    /// ([`OutputsAs::FunctionOf`]): a call taking its other inputs, returning that function.
-    pub fn place_as_function_of(
+    /// It placed as `function`, the function of some of its inputs its one output computes
+    /// (`slots::Interface::read_as_function_by`), labelled `label`, its other inputs bound as
+    /// `bound` says ([`OutputsAs::FunctionOf`]): a call taking its other inputs, returning that
+    /// function.
+    pub fn place_as_function(
         &self,
         label: impl Into<String>,
         bound: &BoundSlots,
-        arguments: &[SlotId],
+        function: &ReadAsFunction,
     ) -> Result<HirCall> {
-        let as_function = (self.interface.ready_or_error()?)
-            .as_function_of(arguments, bound.types.dimension())
-            .with_context(|| format!("placing '{}'", self.name))?;
+        let as_function = self.interface.ready_or_error()?.as_function(function);
         let bound = BoundSlots {
-            outputs: OutputsAs::FunctionOf(arguments.to_vec()),
+            outputs: OutputsAs::FunctionOf(function.arguments.clone()),
             ..bound.clone()
         };
         HirCall::new(

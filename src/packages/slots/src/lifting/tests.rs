@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     ArchetypePart, ArgumentUse, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract,
-    PlugInto, Refusal, SlotPath, UnplugSourceInput, ValueType, refusal_error,
+    PlugInto, SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 
 fn id(text: &str) -> SlotId {
@@ -300,13 +300,15 @@ fn a_scene_lifting_a_function_is_read_as_its_value() {
 
 #[test]
 fn a_value_wired_into_the_input_taking_the_argument_is_refused() {
-    let ReadAs::Blocked(blocked) = read_by(&sine(), &curve_reader(), &["x"]) else {
-        panic!("a wire into `x` blocks passing the Sine");
-    };
     let number = SlotType::single(ValueType::Number);
-    let refusal = Refusal::NotPassedAs {
-        scene_label: "Sine".to_owned(),
-        blocked,
+    let sine = sine();
+    let passable = PassableScene {
+        interface: &sine,
+        label: "Sine",
+        users_wires: UsersWires::new([(id("x"), number.clone())]),
+    };
+    let Err(refusal) = passable.read_by(&curve_reader().contract).unwrap() else {
+        panic!("a wire into `x` blocks passing the Sine");
     };
     let error = refusal_error(&number, &number, "curve", &refusal);
     let fixes = error.fixes().join(" ");
@@ -337,7 +339,7 @@ fn a_value_wired_into_another_input_keeps_the_scene_passable() {
 #[test]
 fn sole_arguments_are_refused_together() {
     let sole_argument = |name: &str| InputSlot {
-        argument_use: ArgumentUse::SoleArgument,
+        argument_use_override: Some(ArgumentUse::SoleArgument),
         ..code_input(name, LeafType::single(ValueType::Number), None)
     };
     let scene = brick(

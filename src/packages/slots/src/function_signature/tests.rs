@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     AcceptedEncodings, ArchetypePart, BundleContract, Dimension, Encoding, Generic, GenericBound,
     GenericName, InputSlot, InputSlotContract, LeafType, OutputSlot, OutputSlotContract,
-    ProducedEncoding, Role, Table, ValueType,
+    ProducedEncoding, Role, Table, UsersWires, ValueType,
 };
 
 fn id(text: &str) -> SlotId {
@@ -389,7 +389,10 @@ fn wired_inputs(signature: &FunctionSignature, candidate: &Interface) -> Vec<Slo
         panic!("a signature of named parameters");
     };
     let wired = signature.arguments_in(candidate).unwrap();
-    wired.into_iter().map(|(input, _)| input).collect()
+    wired
+        .into_iter()
+        .map(|input| input.contract.id.clone())
+        .collect()
 }
 
 /// An input its code reads one value of `value_type` of.
@@ -434,8 +437,9 @@ fn colour_of(parameter: InputSlotContract) -> Signature {
 #[test]
 fn a_parameter_is_taken_by_the_input_of_its_name_before_one_of_its_type() {
     let gradient = colour_of(input("t", ValueType::Percentage).contract);
-    let arguments = gradient.arguments_in(&mix_colors()).unwrap();
-    assert_eq!(arguments[0].0, id("t"));
+    let mix = mix_colors();
+    let arguments = gradient.arguments_in(&mix).unwrap();
+    assert_eq!(arguments[0].contract.id, id("t"));
     // An input of its name not taking it refuses it rather than leaving it to `a`.
     let of_a_number = colour_of(input("t", ValueType::Number).contract);
     assert!(matches!(
@@ -470,8 +474,9 @@ fn a_parameter_goes_into_the_main_input_before_the_positional_ones() {
         inputs: vec![input("position", ValueType::Number).contract],
         outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
     };
-    let arguments = curve.arguments_in(&sine()).unwrap();
-    assert_eq!(arguments[0].0, id("x"));
+    let sine = sine();
+    let arguments = curve.arguments_in(&sine).unwrap();
+    assert_eq!(arguments[0].contract.id, id("x"));
 }
 
 /// A percentage goes into a Number input, which reads it as is, though it is no subtype of one:
@@ -482,8 +487,9 @@ fn a_percentage_parameter_goes_into_a_number_input() {
         inputs: vec![input("age", ValueType::Percentage).contract],
         outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
     };
-    let arguments = over_life.arguments_in(&sine()).unwrap();
-    assert_eq!(arguments[0].0, id("x"));
+    let sine = sine();
+    let arguments = over_life.arguments_in(&sine).unwrap();
+    assert_eq!(arguments[0].contract.id, id("x"));
 }
 
 /// A parameter playing a role is taken by the input playing it, whatever its name and wherever
@@ -500,7 +506,7 @@ fn a_parameter_playing_a_role_is_taken_by_the_input_playing_it() {
         InputSlot::new(code_input("amount", ValueType::Percentage)),
     );
     let arguments = colour_of(progress).arguments_in(&mix).unwrap();
-    assert_eq!(arguments[0].0, id("t"));
+    assert_eq!(arguments[0].contract.id, id("t"));
 }
 
 /// A row predicate's inputs are matched to the row's columns by name, by the rule a function
@@ -514,21 +520,20 @@ fn a_row_predicate_s_inputs_are_matched_to_columns_by_name() {
 }
 
 /// The user's wire into an input taking an argument blocks passing the scene; a pick or a
-/// default there does not, which `is_users_wire` leaves out.
+/// default there does not, which the user's wires leave out.
 #[test]
 fn a_user_wire_into_an_argument_blocks_passing_a_pick_does_not() {
     let gradient = colour_of(input("t", ValueType::Percentage).contract);
-    let wired_t = |input: &SlotId| *input == id("t");
+    let wired = |input: &str| UsersWires::new([(id(input), SlotType::single(ValueType::Number))]);
+    let mix = mix_colors();
     assert!(matches!(
-        mix_colors().arguments_for(&gradient, wired_t),
-        PassedAs::Blocked(Blocked::Wired { .. })
+        mix.arguments_for(&gradient, &wired("t")),
+        Err(Blocked::Wired { .. })
     ));
     // A wire into `a`, which takes no argument, is captured with the scene.
-    let wired_a = |input: &SlotId| *input == id("a");
-    let PassedAs::Passable { arguments } = mix_colors().arguments_for(&gradient, wired_a) else {
-        panic!("a wire into another input leaves the scene passable");
-    };
-    assert_eq!(arguments[0].0, id("t"));
+    let arguments = (mix.arguments_for(&gradient, &wired("a")))
+        .expect("a wire into another input leaves the scene passable");
+    assert_eq!(arguments[0].contract.id, id("t"));
 }
 
 /// An input its scene reads as data, computed once before any point is, cannot take an argument.
@@ -544,8 +549,8 @@ fn an_input_read_as_data_cannot_be_an_argument() {
         outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
     };
     assert!(matches!(
-        sine.arguments_for(&curve, |_| false),
-        PassedAs::Blocked(Blocked::NotAnArgument {
+        sine.arguments_for(&curve, &UsersWires::default()),
+        Err(Blocked::NotAnArgument {
             why: NotAnArgument::ReadAsData { by: None },
             ..
         })

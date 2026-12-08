@@ -1240,7 +1240,7 @@ fn child_input_as_argument(scenes: &Scenes, id: &str) -> ArgumentUse {
         .interface()
         .ready_or_error()
         .unwrap();
-    interface.input(id).unwrap().argument_use.clone()
+    interface.input(id).unwrap().argument_use()
 }
 
 /// A graph scene of Bricks - its Input into a Sine, smoothed - is passed into a Plot as the

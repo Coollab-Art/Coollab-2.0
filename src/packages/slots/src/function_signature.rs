@@ -82,14 +82,14 @@ impl FunctionSignature {
 /// [`FunctionSignature::fit`] for [`FunctionSignature::Of`]: `candidate` placed with each
 /// parameter wired into the input standing for it, as a wire places it.
 fn fit_of(signature: &Signature, candidate: &Interface) -> Result<(usize, BoundTypes)> {
-    let wired = (signature.arguments_in(candidate)).map_err(|blocked| blocked.error())?;
+    let arguments = (signature.arguments_in(candidate)).map_err(|blocked| blocked.error())?;
     // A parameter arrives in the encoding its signature's code reads it in; a parameter of data
     // in its caller's, known as it runs.
     let placement = candidate.placement(None, |id| {
-        let ((_, slot_type), parameter) =
-            (wired.iter().zip(&signature.inputs)).find(|((wired, _), _)| wired == id)?;
+        let (_, parameter) = (arguments.iter().zip(&signature.inputs))
+            .find(|(argument, _)| argument.contract.id == *id)?;
         Some(Arriving {
-            slot_type: slot_type.clone(),
+            slot_type: parameter.slot_type(),
             encoding: parameter.leaf().and_then(|leaf| leaf.code_encoding),
         })
     })?;

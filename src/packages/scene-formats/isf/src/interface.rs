@@ -244,7 +244,7 @@ mod tests {
         );
         for input in &interface.inputs {
             assert!(
-                matches!(input.argument_use, ArgumentUse::Refused(_)),
+                matches!(input.argument_use(), ArgumentUse::Refused(_)),
                 "{}",
                 input.contract.id
             );

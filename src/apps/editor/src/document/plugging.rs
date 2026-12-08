@@ -7,7 +7,7 @@ use crate::wire_conversion::wire_badge;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::{
     Arriving, Conversion, Dimension, InputSlot, InputSlotContract, Interface, Offer,
-    OutputSlotContract, PlugEnd, PlugInto, QuickFix, ReadAs, ReadAsFunction, Refusal, SlotId,
+    OutputSlotContract, PassableScene, PlugEnd, PlugInto, QuickFix, ReadAsFunction, SlotId,
     SlotPath, SlotType, UnplugSourceInput, UsersWires, ValueRange, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -303,8 +303,7 @@ impl GraphSource {
         let interface = producer.interface()?;
         Some(PassableScene {
             interface,
-            scene_label: &producer.instance_label,
-            dimension: producer.bound_types().dimension(),
+            label: &producer.instance_label,
             users_wires: self.users_wires_into(node, interface),
         })
     }
@@ -489,19 +488,10 @@ struct OutputEnd<'a> {
     passable: Option<&'a PassableScene<'a>>,
 }
 
-/// A UiNode's scene, as what a wire out of it may read it as: a function of some of its inputs
-/// (`slots::Interface::read_as_function_by`).
-struct PassableScene<'a> {
-    interface: &'a Interface,
-    scene_label: &'a str,
-    dimension: Dimension,
-    users_wires: UsersWires,
-}
-
 impl OutputEnd<'_> {
     /// The function its scene is passed as where `reader`, the input `label`, takes it
-    /// (`slots::Interface::read_as_function_by`); `None` where a wire into it reads its value. Why
-    /// the wire is refused, and what could bridge it, where `reader` takes a function it cannot be
+    /// (`slots::PassableScene::read_by`); `None` where a wire into it reads its value. Why the
+    /// wire is refused, and what could bridge it, where `reader` takes a function it cannot be
     /// passed as.
     fn function_read_by(
         &self,
@@ -511,24 +501,12 @@ impl OutputEnd<'_> {
         let (Some(passable), Some(reader)) = (self.passable, reader) else {
             return Ok(None);
         };
-        let read = passable.interface.read_as_function_by(
-            reader,
-            passable.dimension,
-            &passable.users_wires,
-        );
-        match read {
-            Ok(ReadAs::Value) => Ok(None),
-            Ok(ReadAs::Function(function)) => Ok(Some(function)),
-            Ok(ReadAs::Blocked(blocked)) => {
-                let refusal = Refusal::NotPassedAs {
-                    scene_label: passable.scene_label.to_owned(),
-                    blocked,
-                };
-                Err((
-                    refusal_error(&self.slot_type, &reader.slot_type(), label, &refusal),
-                    refusal.fixes().to_vec(),
-                ))
-            }
+        match passable.read_by(reader) {
+            Ok(Ok(read)) => Ok(read),
+            Ok(Err(refusal)) => Err((
+                refusal_error(&self.slot_type, &reader.slot_type(), label, &refusal),
+                refusal.fixes().to_vec(),
+            )),
             Err(error) => Err((error, Vec::new())),
         }
     }

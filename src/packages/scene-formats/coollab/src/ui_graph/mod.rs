@@ -414,10 +414,6 @@ pub fn build_scene_graph(
         let identity = HirValueFunction::identity(argument.clone(), value_encoding(&leaf)?.into())?;
         parameters.insert(argument.clone(), graph.add_node(identity).into_output_pin());
     }
-    let returned_function_parameters = match arguments {
-        [] => None,
-        arguments => Some(interface.parameters_of(arguments, bound.types.dimension())?),
-    };
     let outputs: BTreeMap<&SlotId, (UiNodeIndex, &OutputDeclaration)> = ui_graph
         .output_nodes()
         .map(|(index, output)| (&output.id, (index, output)))
@@ -433,7 +429,6 @@ pub fn build_scene_graph(
         AuthoredSceneKind::Graph,
         Vec::new(),
         InputsFrom::Parameters(parameters),
-        returned_function_parameters,
     );
     let warnings = lowering.lower(&mut graph, &wanted)?;
     for output in &interface.outputs {
@@ -527,7 +522,6 @@ pub fn build_preview_graph(
         AuthoredSceneKind::Graph,
         Vec::new(),
         InputsFrom::Defaults,
-        None,
     );
     lowering.previewed = Some((previewed, previewed_as));
     let warnings = lowering.lower(&mut graph, &[previewed])?;

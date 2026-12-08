@@ -4,20 +4,9 @@
 
 use crate::{
     Arriving, Carrier, Form, InputSlot, InputSlotContract, Interface, Signature, SlotId, SlotType,
-    UnplugSourceInput, reads_as_is,
+    UnplugSourceInput, UsersWires, reads_as_is,
 };
 use utils::{Error, unsupported_error, user_error};
-
-/// Whether a scene can be passed as the function a reader's signature calls
-/// ([`Interface::arguments_for`]).
-#[derive(Clone, PartialEq, Debug)]
-pub enum PassedAs {
-    /// Its input taking each parameter, with the parameter's type, in the signature's order.
-    Passable {
-        arguments: Vec<(SlotId, SlotType)>,
-    },
-    Blocked(Blocked),
-}
 
 /// Why a scene cannot be passed as the function a reader's signature calls.
 #[derive(Clone, PartialEq, Debug)]
@@ -78,45 +67,44 @@ pub enum NotAnArgument {
 }
 
 impl Interface {
-    /// The inputs taking the arguments of `signature`, as [`Signature::arguments_in`] picks them,
-    /// unless one of them is an input `is_users_wire` says the user wired - a pick or a default
-    /// is no wire of the user's - or one that cannot be an argument ([`InputSlot::argument_use`]).
+    /// The inputs taking the arguments of `signature`, in its order, as
+    /// [`Signature::arguments_in`] picks them; blocked where one of them is an input the user
+    /// wired, in `users_wires`, or one that cannot be an argument ([`InputSlot::argument_use`]).
     pub fn arguments_for(
         &self,
         signature: &Signature,
-        is_users_wire: impl Fn(&SlotId) -> bool,
-    ) -> PassedAs {
-        let arguments = match signature.arguments_in(self) {
-            Ok(arguments) => arguments,
-            Err(blocked) => return PassedAs::Blocked(blocked),
-        };
-        for ((input, _), parameter) in arguments.iter().zip(&signature.inputs) {
-            let (parameter, input) = (parameter.id.clone(), input.clone());
-            if is_users_wire(&input) {
-                return PassedAs::Blocked(Blocked::Wired { parameter, input });
+        users_wires: &UsersWires,
+    ) -> Result<Vec<&InputSlot>, Blocked> {
+        let arguments = signature.arguments_in(self)?;
+        for (input, parameter) in arguments.iter().zip(&signature.inputs) {
+            let (parameter, id) = (parameter.id.clone(), input.contract.id.clone());
+            if users_wires.contains(&id) {
+                return Err(Blocked::Wired {
+                    parameter,
+                    input: id,
+                });
             }
-            let argument_use = (self.input(input.as_str())).map(|input| &input.argument_use);
-            match argument_use {
-                Some(ArgumentUse::Refused(why)) => {
-                    return PassedAs::Blocked(Blocked::NotAnArgument {
+            match input.argument_use() {
+                ArgumentUse::Refused(why) => {
+                    return Err(Blocked::NotAnArgument {
                         parameter,
-                        input,
-                        why: why.clone(),
+                        input: id,
+                        why,
                     });
                 }
-                Some(ArgumentUse::SoleArgument) => {
-                    if let Some((other, _)) = arguments.iter().find(|(other, _)| *other != input) {
-                        return PassedAs::Blocked(Blocked::NotSoleArgument {
+                ArgumentUse::SoleArgument => {
+                    if let Some(other) = arguments.iter().find(|other| other.contract.id != id) {
+                        return Err(Blocked::NotSoleArgument {
                             parameter,
-                            input,
-                            other: other.clone(),
+                            input: id,
+                            other: other.contract.id.clone(),
                         });
                     }
                 }
-                Some(ArgumentUse::Argument) | None => {}
+                ArgumentUse::Argument => {}
             }
         }
-        PassedAs::Passable { arguments }
+        Ok(arguments)
     }
 }
 
@@ -141,24 +129,23 @@ impl InputSlotContract {
 }
 
 impl Signature {
-    /// The input of `candidate` each of its parameters is passed into, with the parameter's type,
-    /// in its order. Per parameter: the input playing its role; else the one of its name; else the
-    /// candidate's main input - one playing an archetype's input part, a Sine's `x` - taking its
-    /// type; else its first positional input left taking it. Each step claims inputs for every
-    /// parameter before the next: a name is never lost to an earlier parameter's type. An input
-    /// takes a type as it is, a subtype or lifted, never converted.
-    pub fn arguments_in(&self, candidate: &Interface) -> Result<Vec<(SlotId, SlotType)>, Blocked> {
+    /// The input of `candidate` each of its parameters is passed into, in its order. Per
+    /// parameter: the input playing its role; else the one of its name; else the candidate's main
+    /// input - one playing an archetype's input part, a Sine's `x` - taking its type; else its
+    /// first positional input left taking it. Each step claims inputs for every parameter before
+    /// the next: a name is never lost to an earlier parameter's type. An input takes a type as it
+    /// is, a subtype or lifted, never converted.
+    pub fn arguments_in<'a>(
+        &self,
+        candidate: &'a Interface,
+    ) -> Result<Vec<&'a InputSlot>, Blocked> {
         let matched = matched_inputs(&self.inputs, candidate)?;
         (self.inputs.iter().zip(matched))
             .map(|(parameter, input)| {
-                let slot_type = parameter.slot_type();
-                match input {
-                    Some(input) => Ok((input.contract.id.clone(), slot_type)),
-                    None => Err(Blocked::NoInputFor {
-                        parameter: parameter.id.clone(),
-                        slot_type,
-                    }),
-                }
+                input.ok_or_else(|| Blocked::NoInputFor {
+                    parameter: parameter.id.clone(),
+                    slot_type: parameter.slot_type(),
+                })
             })
             .collect()
     }
@@ -172,9 +159,6 @@ fn matched_inputs<'a>(
     candidate: &'a Interface,
 ) -> Result<Vec<Option<&'a InputSlot>>, Blocked> {
     let mut matched: Vec<Option<&InputSlot>> = vec![None; parameters.len()];
-    let is_taken = |matched: &[Option<&InputSlot>], input: &InputSlot| {
-        (matched.iter().flatten()).any(|taken| taken.contract.id == input.contract.id)
-    };
     // By role, then by name: an input standing for a parameter claims it, or blocks.
     let stands_for: [fn(&InputSlotContract, &InputSlot) -> bool; 2] = [
         |parameter, input| {
@@ -204,23 +188,45 @@ fn matched_inputs<'a>(
         }
     }
     // Then by type: the main inputs first - those playing its archetype's input parts; with no
-    // archetype, none - then every positional one.
+    // archetype, none - then every other positional one. A main input left to the second pass
+    // was taken, or does not take the parameter's type.
     let main_inputs = match candidate.archetype() {
         Some(_) => candidate.main_inputs(),
         None => Vec::new(),
     };
-    for inputs in [main_inputs, candidate.positional_inputs().collect()] {
-        for (index, parameter) in parameters.iter().enumerate() {
-            if matched[index].is_some() {
-                continue;
-            }
-            let slot_type = parameter.slot_type();
-            matched[index] = (inputs.iter().copied()).find(|input| {
-                !is_taken(&matched, input) && takes(candidate, &input.contract, &slot_type)
-            });
-        }
-    }
+    let is_main =
+        |input: &InputSlot| (main_inputs.iter()).any(|main| main.contract.id == input.contract.id);
+    claim_by_type(parameters, candidate, &mut matched, || {
+        main_inputs.iter().copied()
+    });
+    claim_by_type(parameters, candidate, &mut matched, || {
+        (candidate.positional_inputs()).filter(|input| !is_main(input))
+    });
     Ok(matched)
+}
+
+/// Each of `parameters` not `matched` yet claimed by the first of `inputs` not taken that takes
+/// its type ([`matched_inputs`]).
+fn claim_by_type<'a, Inputs: Iterator<Item = &'a InputSlot>>(
+    parameters: &[InputSlotContract],
+    candidate: &Interface,
+    matched: &mut [Option<&'a InputSlot>],
+    inputs: impl Fn() -> Inputs,
+) {
+    for (index, parameter) in parameters.iter().enumerate() {
+        if matched[index].is_some() {
+            continue;
+        }
+        let slot_type = parameter.slot_type();
+        matched[index] = inputs().find(|input| {
+            !is_taken(matched, input) && takes(candidate, &input.contract, &slot_type)
+        });
+    }
+}
+
+/// Whether `input` is one of the inputs `matched` to a parameter already.
+fn is_taken(matched: &[Option<&InputSlot>], input: &InputSlot) -> bool {
+    (matched.iter().flatten()).any(|taken| taken.contract.id == input.contract.id)
 }
 
 /// `input`, of `candidate`, takes a wire of `slot_type` as it is, a subtype, lifted - its code

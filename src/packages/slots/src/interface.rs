@@ -28,11 +28,11 @@ pub struct InputSlot {
     /// The rows a Table input starts as where nothing is wired into it; `None` for any other
     /// input, and a Table input starting empty. Outside the contract for the reason `default` is.
     pub default_rows: Option<TableRows>,
-    /// Whether it can take the argument of a function its scene is passed as: what its contract
-    /// says ([`InputSlotContract::argument_use`]), which [`Self::new`] gives, unless its format
-    /// knows better - a graph's Input crosses its call as data, while the UiNodes reading it may
-    /// compute per point. Outside the contract: a refusal names a UiNode by its label.
-    pub argument_use: ArgumentUse,
+    /// Whether it can take the argument of a function its scene is passed as, where its format
+    /// knows better than its contract ([`Self::argument_use`]): a graph's Input crosses its call
+    /// as data, while the UiNodes reading it may compute per point. Outside the contract: a
+    /// refusal names a UiNode by its label.
+    pub argument_use_override: Option<ArgumentUse>,
 }
 
 /// What an [`InputSlot`] shows and starts at in one dimension; its domain is its contract's leaf
@@ -146,9 +146,15 @@ impl InputSlot {
             fields: ByDimension::Same(InputFields::default()),
             default_function: None,
             default_rows: None,
-            argument_use: contract.argument_use(),
+            argument_use_override: None,
             contract,
         }
+    }
+
+    /// Whether it can take the argument of a function its scene is passed as: its format's
+    /// override, else what its contract says ([`InputSlotContract::argument_use`]).
+    pub fn argument_use(&self) -> ArgumentUse {
+        (self.argument_use_override.clone()).unwrap_or_else(|| self.contract.argument_use())
     }
 
     /// An Enum input of `T`'s options, its id `id`, starting at `T`'s default option and edited

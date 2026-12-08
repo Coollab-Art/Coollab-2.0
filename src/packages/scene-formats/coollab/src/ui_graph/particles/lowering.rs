@@ -276,7 +276,6 @@ fn lower_scene<'a>(
         AuthoredSceneKind::Particles,
         enclosing,
         inputs,
-        None,
     );
     let warnings = lowering.lower(graph, &wanted)?;
     Ok((lowering, warnings))

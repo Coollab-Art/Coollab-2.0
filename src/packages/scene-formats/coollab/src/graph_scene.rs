@@ -137,8 +137,8 @@ pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
 }
 
 /// Decides whether each of `inputs`, those of `ui_graph`'s Input UiNodes taking a single value,
-/// can take the argument of a function its graph is passed as (`InputSlot::argument_use`), as
-/// [`argument_use_of`] says.
+/// can take the argument of a function its graph is passed as
+/// (`InputSlot::argument_use_override`), as [`argument_use_of`] says.
 fn decide_argument_uses(
     ui_graph: &UiGraph,
     scenes: &Scenes,
@@ -165,13 +165,13 @@ fn decide_argument_uses(
         if (input.slot_type.as_leaf()).is_none_or(|leaf| *leaf.form() != Form::Value) {
             continue;
         }
-        slot.argument_use = argument_use_of(
+        slot.argument_use_override = Some(argument_use_of(
             ui_graph,
             scenes,
             UiNodeIndex(index),
             &built,
             outputs_returning_code,
-        )?;
+        )?);
     }
     Ok(())
 }
