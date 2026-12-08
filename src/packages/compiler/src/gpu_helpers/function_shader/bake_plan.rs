@@ -4,7 +4,7 @@
 //! bake - rather than at the first path walked (`336-Bakes Worth Their Cost.md`).
 
 use super::{
-    BakeReader, Called, ImageFilter, ReaderPoints, Wired, sampled_image_wired_into, wired_at,
+    BakeReader, Called, ImageFilter, ReaderPoints, Wired, sampled_image_data_wired_into, wired_at,
     wired_into,
 };
 use crate::ir::{
@@ -388,7 +388,7 @@ fn bake_candidate(
     } else if reads_as_a_texture {
         // Read over the render size where nothing sampled gives it one (`texture_read_size`).
         let render_size = graph.existing_role_parameter(&InheritedRole::render_size());
-        let read_over_the_grid = sampled_image_wired_into(graph, &input.pin)?.is_none()
+        let read_over_the_grid = sampled_image_data_wired_into(graph, &input.pin)?.is_none()
             && grid.map(|grid| grid.address) == render_size.map(|size| size.address);
         (grid.filter(|_| read_over_the_grid), BakeReach::AtItsPoints)
     } else {

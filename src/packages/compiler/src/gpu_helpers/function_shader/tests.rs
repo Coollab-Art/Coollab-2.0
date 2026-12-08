@@ -299,7 +299,7 @@ fn an_image_wired_is_read_through_a_texture() {
         assert!(matches!(
             shader.leaves(),
             [FunctionLeaf {
-                kind: LeafKind::Image(_),
+                kind: LeafKind::ImageData(_),
                 ..
             }]
         ));

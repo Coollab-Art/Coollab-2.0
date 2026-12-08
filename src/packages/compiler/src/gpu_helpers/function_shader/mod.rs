@@ -1,5 +1,5 @@
 //! A ValueFunction and every one it calls, composed into the parts of a shader its caller
-//! composes: the single values it reads are uniform fields, and the images it reads textures,
+//! composes: the single values it reads are uniform fields, and the ImageData it reads textures,
 //! which the caller declares in its prelude where it binds the rest of its shader's resources
 //! (`FunctionLeaf`).
 
@@ -64,7 +64,7 @@ use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_er
 pub(crate) const UNIFORM_STRUCT: &str = "Inputs";
 /// The name of the uniform block's variable.
 pub(crate) const UNIFORM_VARIABLE: &str = "inputs";
-/// The uniform fields a pass drawing a ValueFunction holds its image's size in, in pixels.
+/// The uniform fields a pass drawing a ValueFunction holds its ImageData's size in, in pixels.
 pub(crate) const WIDTH_FIELD: &str = "width_in_pixels";
 pub(crate) const HEIGHT_FIELD: &str = "height_in_pixels";
 /// The private variable holding the footprint ([`footprint_wgsl`]).
@@ -127,18 +127,19 @@ pub(crate) fn conversions_wgsl() -> &'static str {
     &WGSL
 }
 
-/// How a consumer composing a function filters the images it samples (`sample.rs`)
+/// How a consumer composing a function filters the ImageData it samples (`sample.rs`)
 /// between their texels: by hand by default, measured as fast
 /// (`321-Function Inputs in Particle Kernels.md`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ImageFilter {
     /// A hardware sampler: one fetch, but its bilinear fraction is quantized with vendor-specific
     /// precision, so its values differ slightly from one GPU to the next. It filters what it is
-    /// given, so it reads the image in premultiplied light, which a conversion pass makes first.
+    /// given, so it reads the ImageData in premultiplied light, which a conversion pass makes
+    /// first.
     Hardware,
     /// Four `textureLoad`s mixed in the shader (`runtime::gpu::bilinear_filter`): the same values
-    /// on every GPU (`284-Image Inputs and Image Pixels.md`), each texel premultiplied in the
-    /// filter.
+    /// on every GPU (`284-Image Inputs and Image Pixels.md`), each texel premultiplied in
+    /// the filter.
     ByHand,
 }
 
@@ -171,7 +172,7 @@ pub(crate) struct FunctionShader {
     /// The root's index in `calls`.
     root: usize,
     leaves: Vec<FunctionLeaf>,
-    /// How each image it samples is filtered: its consumer's choice.
+    /// How each ImageData it samples is filtered: its consumer's choice.
     filter: ImageFilter,
     /// The UiNode that placed the outermost call whose returned function it composes: what an
     /// IrNode drawing it serves (`IrGraph::placing_for`), the code it composes from other
@@ -208,13 +209,13 @@ impl FunctionCode {
         &self.capture_types
     }
 
-    /// What each part of the input passing each capture across a call accepts: an image what its
-    /// sampling reads, any other as it arrives - a value is converted where it is written into a
-    /// uniform field, a Table packed as it is.
+    /// What each part of the input passing each capture across a call accepts: an ImageData what
+    /// its sampling reads, any other as it arrives - a value is converted where it is written into
+    /// a uniform field, a Table packed as it is.
     pub(crate) fn capture_accepts(&self) -> Vec<AcceptedEncodings> {
         (self.capture_kinds.iter())
             .map(|kind| match kind {
-                LeafKind::Image(accepts) => accepts.clone(),
+                LeafKind::ImageData(accepts) => accepts.clone(),
                 LeafKind::Value { .. }
                 | LeafKind::Rows { .. }
                 | LeafKind::ConversionFlags { .. } => AcceptedEncodings::Any,
@@ -258,22 +259,22 @@ pub(crate) enum LeafKind {
         takes: ValueType,
         encoding: Encoding,
     },
-    /// An image sampled as a function (`Called::Sample`): a `texture_2d<f32>` accepting this, with
-    /// how its image spans the frame ([`LeafBindingKind::Image`]).
-    Image(AcceptedEncodings),
-    /// A Table's rows packed into one buffer of 32-bit words as this lays them out (`HirPackTable`),
-    /// read through accessors: a read-only storage `array<u32>`. Its producer is the Table, packed
-    /// by the pass binding it, so only a Table ever crosses a call.
+    /// An ImageData sampled as a function (`Called::Sample`): a `texture_2d<f32>` accepting this,
+    /// with how its ImageData spans the frame ([`LeafBindingKind::Texture`]).
+    ImageData(AcceptedEncodings),
+    /// A Table's rows packed into one buffer of 32-bit words as this lays them out
+    /// (`HirPackTable`), read through accessors: a read-only storage `array<u32>`. Its producer is
+    /// the Table, packed by the pass binding it, so only a Table ever crosses a call.
     Rows {
         layout: RowLayout,
         /// The leaf holding the `ColorSpace` option its colour members read in a space known
         /// only at runtime are packed in.
         space: Option<usize>,
     },
-    /// The flags converting the texels of an image whose encoding is known only at runtime - its
-    /// producer - into `to` (`HirConversionFlags`), in the `ColorSpace` option the leaf `space`
-    /// holds where `to`'s space is known only at runtime: a field of the caller's uniform block,
-    /// a `vec2<i32>` whose bits are the flags.
+    /// The flags converting the texels of an ImageData whose encoding is known only at runtime -
+    /// its producer - into `to` (`HirConversionFlags`), in the `ColorSpace` option the leaf `space`
+    /// holds where `to`'s space is known only at runtime: a field of the caller's uniform block, a
+    /// `vec2<i32>` whose bits are the flags.
     ConversionFlags {
         to: CodeEncoding,
         space: Option<usize>,
@@ -297,8 +298,8 @@ pub(crate) enum LeafBindingKind<'a> {
         encoding: &'a Encoding,
     },
     /// A `texture_2d<f32>` accepting `accepts`, fed by the leaf's producer, and what the shader
-    /// reads of how its image spans the frame, named as `span` says ([`bind_image_span`]).
-    Image {
+    /// reads of how its ImageData spans the frame, named as `span` says ([`bind_image_span`]).
+    Texture {
         accepts: &'a AcceptedEncodings,
         span: ImageSpanNames,
     },
@@ -309,7 +310,7 @@ pub(crate) enum LeafBindingKind<'a> {
         /// What holds the space its colour members are packed in, where known only at runtime.
         space: Option<&'a FunctionLeaf>,
     },
-    /// A field of the uniform block holding the flags converting the leaf's producer, an image,
+    /// A field of the uniform block holding the flags converting the leaf's producer, an ImageData,
     /// into `to` ([`LeafKind::ConversionFlags`]), computed in `graph` (`HirConversionFlags`).
     ConversionFlags {
         to: &'a CodeEncoding,
@@ -318,9 +319,9 @@ pub(crate) enum LeafBindingKind<'a> {
     },
 }
 
-/// The names a shader reading an image as a function gives what it reads of how the image spans
-/// the frame (`HirReadImageSpan`): the uniform fields of its region's corners, `vec2f`s, and of
-/// what it is outside it, the `i32` position of its [`Outside`] option, and, where the hardware
+/// The names a shader reading an ImageData as a function gives what it reads of how the ImageData
+/// spans the frame (`HirReadImageSpan`): the uniform fields of its region's corners, `vec2f`s, and
+/// of what it is outside it, the `i32` position of its [`Outside`] option, and, where the hardware
 /// filters it, its sampler, wrapping as that says.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ImageSpanNames {
@@ -331,7 +332,7 @@ pub struct ImageSpanNames {
 }
 
 impl ImageSpanNames {
-    /// As a shader declares them for an image bound as `texture`, filtered as `filter` says.
+    /// As a shader declares them for an ImageData bound as `texture`, filtered as `filter` says.
     pub(crate) fn of(texture: &str, filter: ImageFilter) -> Self {
         Self {
             region_min: format!("{texture}_region_min"),
@@ -369,8 +370,8 @@ impl ImageSpanNames {
 }
 
 /// Plugs what a shader reads of how `image` spans the frame into `pass`'s pins named as `names`
-/// says - each as the shader writes it - read from the image (`HirReadImageSpan`) where the pass
-/// binds it, so it never crosses a call: its region's corners, what it is outside it, and a
+/// says - each as the shader writes it - read from the ImageData (`HirReadImageSpan`) where the
+/// pass binds it, so it never crosses a call: its region's corners, what it is outside it, and a
 /// linear sampler wrapping as that says.
 pub(crate) fn bind_image_span(
     graph: &mut impl GraphBuilder,
@@ -400,7 +401,7 @@ pub(crate) fn bind_image_span(
 }
 
 /// How the parts of a [`FunctionShader`] read its leaves from its caller's prelude: a value as
-/// `<uniform_variable>.<binding>`, an image's texture (and sampler) as `<binding>`
+/// `<uniform_variable>.<binding>`, an ImageData's texture (and sampler) as `<binding>`
 /// ([`Self::binding`]).
 pub(crate) struct LeafNames {
     pub(crate) uniform_variable: &'static str,
@@ -442,7 +443,7 @@ enum Called {
         read: ValueFunctionType,
         spaces: SpaceLeaves,
     },
-    /// The image of the leaf at this index, sampled at the 2D position its caller passes,
+    /// The ImageData of the leaf at this index, sampled at the 2D position its caller passes,
     /// filtered as the shader's consumer chooses (`sample.rs`), read as its reader reads it.
     Sample {
         leaf: usize,
@@ -453,14 +454,14 @@ enum Called {
     },
 }
 
-/// What the texels of an image a function samples are in, then converted into what its reader
+/// What the texels of an ImageData a function samples are in, then converted into what its reader
 /// reads.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Sampled {
     /// This encoding, known when compiling: converted by code written for it.
     Known(Encoding),
-    /// The image's own, known only at runtime: converted by the flags the leaf at this index
-    /// holds ([`LeafKind::ConversionFlags`]), computed then from the image's `Stored`.
+    /// The ImageData's own, known only at runtime: converted by the flags the leaf at this index
+    /// holds ([`LeafKind::ConversionFlags`]), computed then from the ImageData's `Stored`.
     AtRuntime { flags: usize },
 }
 
@@ -621,7 +622,7 @@ impl FunctionShader {
 
     /// What is wired into `pin`, called as `read`: a ValueFunction, converted to its ValueType
     /// and its encoding where it computes others (`encoding_read_as`: a shape drawn), a single
-    /// value, called as a constant function of it, or an image, sampled as a function of a 2D
+    /// value, called as a constant function of it, or an ImageData, sampled as a function of a 2D
     /// position (`sample.rs`) - filtered as `filter` says, its
     /// consumer's choice. Each Table a ValueFunction reads is a leaf, once per Table and layout,
     /// packed where it is bound ([`LeafKind::Rows`]).
@@ -638,9 +639,9 @@ impl FunctionShader {
         Self::read_as(graph, pin, read, filter, ImageReading::OfTheScene, reader)
     }
 
-    /// [`Self::of`], an image wired straight into `pin` read as `reading` says. An image read
-    /// through the read functions of code reading it as a texture is read as its convention says
-    /// ([`ImageReading::AsATexture`]).
+    /// [`Self::of`], an ImageData wired straight into `pin` read as `reading` says. An ImageData
+    /// read through the read functions of code reading it as a texture is read as its convention
+    /// says ([`ImageReading::AsATexture`]).
     pub(crate) fn read_as(
         graph: &mut IrGraph,
         pin: &InputPin<TypedAtConstruction>,
@@ -695,14 +696,14 @@ impl FunctionShader {
         &self.leaves
     }
 
-    /// How it filters the images it samples.
+    /// How it filters the ImageData it samples.
     pub(crate) fn filter(&self) -> ImageFilter {
         self.filter
     }
 
     /// Its root's function, its parts added to `composer`, whose prelude declares its leaves as
     /// `names` says, [`footprint_wgsl`], [`conversions_wgsl`] and the frame's functions
-    /// ([`FRAME_WGSL`]), which an image read calls.
+    /// ([`FRAME_WGSL`]), which an ImageData read calls.
     pub(crate) fn add_to(
         &self,
         composer: &mut WgslComposer,
@@ -718,7 +719,7 @@ impl FunctionShader {
 
     /// Why it needs the fragment stage - a derivative, a sample choosing its own level - in the
     /// code of a ValueFunction it calls; empty when it runs in any stage. What it generates
-    /// around them, its constants and its image reads (`textureSampleLevel`), never does. A
+    /// around them, its constants and its ImageData reads (`textureSampleLevel`), never does. A
     /// compute consumer bakes a function needing it, which it can never compose.
     pub(crate) fn fragment_stage_uses(&self) -> Result<Vec<FunctionFragmentStageUse>> {
         let mut uses = Vec::new();
@@ -737,13 +738,14 @@ impl FunctionShader {
         Ok(uses)
     }
 
-    /// The texture of the image it is, when it is one sampled ([`sampled_image_wired_into`]), as
-    /// `names` names it.
-    pub(crate) fn sampled_image_binding(&self, names: &LeafNames) -> Option<String> {
+    /// The texture of the ImageData it is, when it is one sampled
+    /// ([`sampled_image_data_wired_into`]), as `names` names it.
+    pub(crate) fn sampled_texture_binding(&self, names: &LeafNames) -> Option<String> {
         self.sampled_binding_of(self.root, names)
     }
 
-    /// The texture of the image the call `index` samples, if it samples one, as `names` names it.
+    /// The texture of the ImageData the call `index` samples, if it samples one, as `names` names
+    /// it.
     fn sampled_binding_of(&self, index: usize, names: &LeafNames) -> Option<String> {
         let Some(Called::Sample { leaf, .. }) = self.calls.get(index) else {
             return None;
@@ -752,7 +754,7 @@ impl FunctionShader {
     }
 
     /// What a shader composing it declares for its leaves, named as `names` says: a field for a
-    /// value, a texture for an image, with how it spans the frame.
+    /// value, a texture for an ImageData, with how it spans the frame.
     pub(crate) fn bindings(&self, names: &LeafNames) -> Vec<LeafBinding<'_>> {
         let mut bindings = Vec::new();
         for leaf in &self.leaves {
@@ -787,8 +789,8 @@ impl FunctionShader {
                         filtering: *filtering,
                     },
                 }),
-                LeafKind::Image(accepts) => bindings.push(LeafBinding {
-                    kind: LeafBindingKind::Image {
+                LeafKind::ImageData(accepts) => bindings.push(LeafBinding {
+                    kind: LeafBindingKind::Texture {
                         accepts,
                         span: ImageSpanNames::of(&name, self.filter),
                     },
@@ -810,7 +812,7 @@ impl FunctionShader {
         let mut reads = Vec::new();
         for LeafBinding { name, kind, .. } in self.bindings(leaf_names) {
             match kind {
-                LeafBindingKind::Image { accepts, .. } => {
+                LeafBindingKind::Texture { accepts, .. } => {
                     // Compacted away where no read of it is called.
                     if let Some(texture) = shader.binding_if_kept(&name) {
                         reads.push((texture.to_owned(), accepts.clone()));
@@ -824,11 +826,11 @@ impl FunctionShader {
         Ok(TextureReads::ByName(reads))
     }
 
-    /// Plugs `pass`'s pins of its bindings, named as `leaf_names` says, each named after the
-    /// field or binding as the shaders write it: a field as `field_names` names it in the uniform
-    /// block, declared and fed by its leaf; a texture as `binding_names` names it, fed by its
-    /// leaf, with how its image spans the frame read in `graph` ([`bind_image_span`]); rows too,
-    /// fed by its Table packed in `graph`.
+    /// Plugs `pass`'s pins of its bindings, named as `leaf_names` says, each named after the field
+    /// or binding as the shaders write it: a field as `field_names` names it in the uniform block,
+    /// declared and fed by its leaf; a texture as `binding_names` names it, fed by its leaf, with
+    /// how its ImageData spans the frame read in `graph` ([`bind_image_span`]); rows too, fed by
+    /// its Table packed in `graph`.
     pub(crate) fn plug_bindings(
         &self,
         pass: &mut (impl UniformFields + InputPinGroup),
@@ -844,7 +846,7 @@ impl FunctionShader {
                     pass.declare_uniform_field_taking(field, takes, *encoding, None)?;
                     pass.input_pin(field)?.connect(leaf.producer.clone())?;
                 }
-                LeafBindingKind::Image { span, .. } => {
+                LeafBindingKind::Texture { span, .. } => {
                     // Compacted away, its sampler too, where no read of it is called: what
                     // spans the frame stays a field of the uniform block.
                     let mut span = span.clone();
@@ -900,7 +902,7 @@ impl FunctionShader {
     }
 
     /// The shader of its own: each function a part of it, the uniform block holding
-    /// `consumer_fields` (each a name and a WGSL type) and the single values, its images bound
+    /// `consumer_fields` (each a name and a WGSL type) and the single values, its ImageData bound
     /// after it, and the entry point `entry` writes, given the written name of the root
     /// function - which sets the footprint ([`FOOTPRINT_VARIABLE`]). Its leaves are bound as
     /// [`Self::bindings`] says of [`LeafNames::own`].
@@ -975,7 +977,7 @@ pub(crate) fn prelude_wgsl_of(
                 LeafBindingKind::Field { encoding, .. } => {
                     members.push(format!("{name}: {}", wgsl_type_of(encoding)?));
                 }
-                LeafBindingKind::Image { span, .. } => {
+                LeafBindingKind::Texture { span, .. } => {
                     bindings.push(format!("var {name}: texture_2d<f32>;"));
                     if let Some(sampler) = &span.sampler {
                         bindings.push(format!("var {sampler}: sampler;"));
@@ -1045,7 +1047,7 @@ enum Wired<'g> {
     Captured(&'g HirCapturedFunction),
     /// A single value, typed as it produces, not as the pin reads it.
     Value(OutputPin<TypedAtConstruction>),
-    /// Stored data - an image, a row of texels - sampled as a function of its grid.
+    /// Stored data - an ImageData, a row of texels - sampled as a function of its grid.
     Sample(OutputPin<TypedAtConstruction>),
 }
 
@@ -1096,10 +1098,10 @@ fn wired_at<'g>(
     }
 }
 
-/// The image wired into `pin`, when what is wired is one sampled - an image, or a function that
-/// crossed a call being one - rather than code: what gives a reading of it its resolution. Asks
-/// the root only, never resolving the code.
-pub(crate) fn sampled_image_wired_into(
+/// The ImageData wired into `pin`, when what is wired is one sampled - an ImageData, or a function
+/// that crossed a call being one - rather than code: what gives a reading of it its resolution.
+/// Asks the root only, never resolving the code.
+pub(crate) fn sampled_image_data_wired_into(
     graph: &IrGraph,
     pin: &InputPin<TypedAtConstruction>,
 ) -> Result<Option<OutputPin<TypedAtConstruction>>> {
@@ -1117,11 +1119,11 @@ pub(crate) fn sampled_image_wired_into(
     }
 }
 
-/// The ValueFunctions, single values and images called, resolved as the wiring is walked.
+/// The ValueFunctions, single values and ImageData called, resolved as the wiring is walked.
 struct Calls<'a> {
     /// Where a function read baked gets its `HirStored`.
     graph: &'a mut IrGraph,
-    /// How each image sampled is filtered.
+    /// How each ImageData sampled is filtered.
     filter: ImageFilter,
     reader: &'a BakeReader<'a>,
     /// Which functions it reads baked, decided before anything is called.
@@ -1149,7 +1151,7 @@ pub(crate) struct BakeReader<'a> {
 /// The points a [`BakeReader`] evaluates the function at: what a bake it reads is taken at.
 #[derive(Clone, Copy)]
 pub(crate) enum ReaderPoints<'a> {
-    /// The pixels of an image of this size, its footprint one of them: a bake it reads is taken
+    /// The pixels of an ImageData of this size, its footprint one of them: a bake it reads is taken
     /// at this size, as many texels as it has points.
     Grid(OutputPin<DtyImageSize>),
     /// Particles, a function they need baked taken at one texel per footprint of their kernels
@@ -1175,7 +1177,8 @@ pub(crate) struct FunctionDilation<'a> {
 }
 
 impl<'a> BakeReader<'a> {
-    /// A reader of the function once per pixel of an image of `resolution`, in the fragment stage.
+    /// A reader of the function once per pixel of an ImageData of `resolution`, in the fragment
+    /// stage.
     pub(crate) fn pixels_of(resolution: OutputPin<DtyImageSize>) -> Self {
         Self {
             points: ReaderPoints::Grid(resolution),
@@ -1209,8 +1212,8 @@ impl<'a> BakeReader<'a> {
 struct CallKey {
     producer: OutputPinAddress,
     read: ValueFunctionType,
-    /// How an image it is or returns is read; `None` for code and a value, one call however their
-    /// reader reads images.
+    /// How an ImageData it is or returns is read; `None` for code and a value, one call however
+    /// their reader reads ImageData.
     image_reading: Option<ImageReading>,
     /// The leaf holding the space a colour read in a space known only at runtime is read in.
     read_space: Option<usize>,
@@ -1234,7 +1237,7 @@ impl NamedSpaces {
 }
 
 impl Calls<'_> {
-    /// What is wired into `pin`, read as `read`, an image it is or returns read as `reading`
+    /// What is wired into `pin`, read as `read`, an ImageData it is or returns read as `reading`
     /// says, a colour read in a space known only at runtime in the one the leaf `read_space`
     /// holds - else in the one it is computed in: its index in `calls`, those it calls before it.
     fn call(
@@ -1245,8 +1248,8 @@ impl Calls<'_> {
         read_space: Option<usize>,
     ) -> Result<usize> {
         let wired = wired_into(self.graph, pin)?;
-        // Code and a value are one call however their reader reads images: each image the code
-        // reads is read as its own input says.
+        // Code and a value are one call however their reader reads ImageData: each ImageData the
+        // code reads is read as its own input says.
         let image_reading = match wired {
             Wired::Captured(_) | Wired::Sample(_) => Some(reading),
             Wired::Code(_) | Wired::Value(_) => None,
@@ -1343,7 +1346,7 @@ impl Calls<'_> {
                 let (leaf, sampled) = match known {
                     Some(encoding) => {
                         let accepts = sampled_accepts(self.filter, encoding, reading);
-                        let leaf = self.leaf(image, LeafKind::Image(accepts), "image");
+                        let leaf = self.leaf(image, LeafKind::ImageData(accepts), "image");
                         (leaf, Sampled::Known(encoding))
                     }
                     None => {
@@ -1354,7 +1357,7 @@ impl Calls<'_> {
                             reading,
                         );
                         let leaf =
-                            self.leaf(image, LeafKind::Image(AcceptedEncodings::Any), "image");
+                            self.leaf(image, LeafKind::ImageData(AcceptedEncodings::Any), "image");
                         (leaf, Sampled::AtRuntime { flags })
                     }
                 };
@@ -1385,7 +1388,7 @@ impl Calls<'_> {
 
     /// The encoding the colours of `image`, read in a space known only at runtime, are sampled in
     /// when known when compiling: its producer's, as it is, then converted by the flags of each
-    /// space it may be read in. `None` for an image whose encoding only its data knows (a file
+    /// space it may be read in. `None` for an ImageData whose encoding only its data knows (a file
     /// loaded), or of another ValueType (a radiance, tonemapped on the way): sampled as it
     /// arrives, then converted by flags computed at runtime from its `Stored`.
     fn arriving_color_encoding(
@@ -1644,8 +1647,8 @@ impl Calls<'_> {
         Ok(NamedSpaces(leaves))
     }
 
-    /// The root of `captured`'s code read as `read`, every call before it added: each of its
-    /// leaves a leaf of this shader, fed by what is wired into its capture of that index, an image
+    /// The root of `captured`'s code read as `read`, every call before it added: each of its leaves
+    /// a leaf of this shader, fed by what is wired into its capture of that index, an ImageData
     /// read as this shader's filter reads one.
     fn splice(
         &mut self,
@@ -1657,7 +1660,7 @@ impl Calls<'_> {
         let code = captured.code();
         let (root, before) = (code.calls.split_last())
             .with_internal_context(|| "a captured function of no code".to_owned())?;
-        // A function that is an image is read past its edge, and its texels filtered, as its
+        // A function that is an ImageData is read past its edge, and its texels filtered, as its
         // reader reads it.
         let root = match root.clone() {
             Called::Sample {
@@ -1717,8 +1720,8 @@ impl Calls<'_> {
                         sampled == Sampled::AtRuntime { flags: index }
                     })
                     .with_internal_context(|| format!("no call converts by the flags {index}"))?;
-                    // The root's, sampled as its image arrives, convert into what its new reader
-                    // reads, in the space its leaf `read_space` holds.
+                    // The root's, sampled as its ImageData arrives, convert into what its new
+                    // reader reads, in the space its leaf `read_space` holds.
                     let (to, space) = if root_flags == Some(index) {
                         (read.encoding, read_space)
                     } else {
@@ -1734,14 +1737,14 @@ impl Calls<'_> {
                     };
                     (kind, "flags")
                 }
-                LeafKind::Image(_) => {
+                LeafKind::ImageData(_) => {
                     let (sampled, reading) = sample_reading(&|leaf, _| leaf == index)
                         .with_internal_context(|| format!("no call samples the image {index}"))?;
                     let accepts = match sampled {
                         Sampled::Known(encoding) => sampled_accepts(self.filter, encoding, reading),
                         Sampled::AtRuntime { .. } => AcceptedEncodings::Any,
                     };
-                    (LeafKind::Image(accepts), "image")
+                    (LeafKind::ImageData(accepts), "image")
                 }
             };
             leaves.push(self.leaf(producer, kind, name_prefix));
@@ -1952,11 +1955,11 @@ fn add_leaf_function(
     part.function(name)
 }
 
-/// What an image sampled as `encoding` is bound as, filtered by `filter`, read as `reading` says:
-/// weighting its texels by their alpha, the hand filter premultiplies each texel itself, and a
-/// hardware sampler filters what it is given. An image read as a texture is bound in the encoding
-/// it is read in.
-// TODO(Color) a hardware sampler blends an sRGB-encoded image's colours in sRGB, not in linear
+/// What an ImageData sampled as `encoding` is bound as, filtered by `filter`, read as `reading`
+/// says: weighting its texels by their alpha, the hand filter premultiplies each texel itself, and
+/// a hardware sampler filters what it is given. An ImageData read as a texture is bound in the
+/// encoding it is read in.
+// TODO(Color) a hardware sampler blends an sRGB-encoded ImageData's colours in sRGB, not in linear
 // light: to settle with the conversions in files (the plan's step 8).
 fn sampled_accepts(
     filter: ImageFilter,
@@ -1973,12 +1976,13 @@ fn sampled_accepts(
     }
 }
 
-/// Where a shader filtering by `filter` an image it reads as `reading` says, sampled as it arrives,
-/// filters the texels it converts by flags: by hand only where it weighs them by their alpha, as
-/// a texel premultiplied first; else as stored.
-// TODO(Color) a hardware sampler blends the texels of an image sampled as it arrives as they are
-// stored, a straight one's transparent colours bleeding into its neighbours: a sampler reading
-// such an image as an image of the scene would need it premultiplied first, in its own space.
+/// Where a shader filtering by `filter` an ImageData it reads as `reading` says, sampled as it
+/// arrives, filters the texels it converts by flags: by hand only where it weighs them by their
+/// alpha, as a texel premultiplied first; else as stored.
+// TODO(Color) a hardware sampler blends the texels of an ImageData sampled as it arrives as they
+// are stored, a straight one's transparent colours bleeding into its neighbours: a sampler reading
+// such an ImageData as an ImageFunction of the scene would need it premultiplied first, in its own
+// space.
 fn flags_filtering(filter: ImageFilter, reading: ImageReading) -> FlagsFiltering {
     match (filter, reading) {
         (ImageFilter::ByHand, ImageReading::OfTheScene) => FlagsFiltering::ByHand,

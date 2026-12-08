@@ -3,7 +3,7 @@
 //! `331-Foreign Code Composed as Functions.md`.
 
 use super::function_shader::{
-    FOOTPRINT_VARIABLE, ImageFilter, ImageSpanNames, sampled_image_wired_into,
+    FOOTPRINT_VARIABLE, ImageFilter, ImageSpanNames, sampled_image_data_wired_into,
 };
 use crate::ir::*;
 use crate::pin::*;
@@ -28,7 +28,7 @@ pub(crate) fn texture_read_size(
     graph: &mut IrGraph,
     pin: &InputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<DtyImageSize>> {
-    Ok(match sampled_image_wired_into(graph, pin)? {
+    Ok(match sampled_image_data_wired_into(graph, pin)? {
         Some(image) => graph.add_node(HirImageSize::new(image)),
         None => graph.render_size(),
     })

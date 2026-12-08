@@ -137,7 +137,7 @@ pub enum InputBinding {
     },
     /// A texture read as what its input accepts, and what the kernel reads of how its image
     /// spans the frame, named as `span` says (`bind_image_span`).
-    Image {
+    Texture {
         accepts: AcceptedEncodings,
         span: ImageSpanNames,
     },
@@ -174,7 +174,7 @@ impl BoundInput {
                 let rows = HirPackTable::of(layout.clone(), value, space)?;
                 return pass.input_pin(&self.name)?.connect(graph.add_node(rows));
             }
-            InputBinding::Image { span, .. } => {
+            InputBinding::Texture { span, .. } => {
                 bind_image_span(graph, pass, value.clone(), span)?;
             }
             InputBinding::Uniform { stored_as: None } => {}
@@ -211,7 +211,7 @@ pub fn connect_bound_inputs(
                 space_holder: None, ..
             }
             | InputBinding::Uniform { .. }
-            | InputBinding::Image { .. } => None,
+            | InputBinding::Texture { .. } => None,
         };
         input.connect(graph, pass, argument(input)?, space)?;
     }
@@ -235,7 +235,9 @@ impl Kernel {
     pub fn unwired_pass(&self, label: &str) -> Result<HirAllInOneComputePass> {
         let reads = (self.bound_inputs.iter())
             .filter_map(|input| match &input.binding {
-                InputBinding::Image { accepts, .. } => Some((input.name.clone(), accepts.clone())),
+                InputBinding::Texture { accepts, .. } => {
+                    Some((input.name.clone(), accepts.clone()))
+                }
                 InputBinding::Uniform { .. } | InputBinding::Rows { .. } => None,
             })
             .collect();
@@ -733,9 +735,9 @@ fn compose_kernel(
             let (name, binding) = match input.binding {
                 InputBinding::Uniform { .. } => (field(&input.name)?, input.binding),
                 InputBinding::Rows { .. } => (binding(&input.name)?, input.binding),
-                InputBinding::Image { accepts, span } => (
+                InputBinding::Texture { accepts, span } => (
                     binding(&input.name)?,
-                    InputBinding::Image {
+                    InputBinding::Texture {
                         accepts,
                         span: span.written(field, binding)?,
                     },

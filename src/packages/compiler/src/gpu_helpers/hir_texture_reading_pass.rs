@@ -296,7 +296,7 @@ impl HirTextureReadingPass {
                     .function("size")?,
                 sampled_region: (resolved
                     .function
-                    .sampled_image_binding(&resolved.leaf_names))
+                    .sampled_texture_binding(&resolved.leaf_names))
                 .map(|texture| {
                     SampledRegion::of(&texture, UNIFORM_VARIABLE, ImageFilter::Hardware)
                 }),

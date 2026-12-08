@@ -81,7 +81,7 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf, filter: ImageFilter) ->
             let accepts = AcceptedEncodings::of_cpu_value(*produced.value_type());
             InputSlotContract::new(id, produced, accepts)
         }
-        LeafKind::Image(accepts) => {
+        LeafKind::ImageData(accepts) => {
             let storage = StorageRequirement::native(filter.storage_formats());
             InputSlotContract::new(id, produced()?, accepts.clone()).with_storage(storage)
         }

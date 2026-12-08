@@ -82,13 +82,13 @@ pub(super) fn kernel_interface(
                                     stored_as: Some((takes, *encoding)),
                                 }
                             }
-                            LeafBindingKind::Image { accepts, span } => {
+                            LeafBindingKind::Texture { accepts, span } => {
                                 textures.push(name.clone());
                                 hardware_samplers.extend(span.sampler.clone());
                                 for (field, ty) in span.fields() {
                                     fields += &format!("    {field}: {ty},\n");
                                 }
-                                InputBinding::Image {
+                                InputBinding::Texture {
                                     accepts: accepts.clone(),
                                     span,
                                 }
