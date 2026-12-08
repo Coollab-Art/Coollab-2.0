@@ -128,7 +128,6 @@ fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
         filter: node.payload.filter().clone(),
         owner: node.payload.owner().cloned(),
         values_set_by_owner: node.payload.values_set_by_owner().clone(),
-        resolution_scale: node.payload.quality().resolution_scale,
-        bake: node.payload.quality().bake,
+        quality: node.payload.quality(),
     }
 }

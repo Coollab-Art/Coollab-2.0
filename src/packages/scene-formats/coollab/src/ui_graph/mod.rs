@@ -85,7 +85,8 @@ use runtime::NodeId;
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{
-    BoundTypes, Conversion, InheritedRole, Interface, LeafType, OutputSlot, Role, SlotId, SlotPath,
+    BoundTypes, Conversion, InheritedRole, Interface, LeafType, OutputSlot, ResolutionScale, Role,
+    SlotId, SlotPath,
     SlotType,
 };
 use std::borrow::Cow;
@@ -143,11 +144,15 @@ pub struct UiNode {
     /// ([`slots::DefaultInput::Value`]): what an input left unwired reads until edited, in place
     /// of its scene's default.
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
-    /// The user's trade of quality for speed: what it places renders at the graph's render size
-    /// times this (its `render_size` role), and a function it outputs is stored at that size,
-    /// read by every reader at full size. Greater than 0; 1 for the graph's own resolution, past
-    /// 1 supersampling.
-    pub resolution_scale: f64,
+    pub quality: QualityTrade,
+}
+
+/// The user's trade of a UiNode's image for speed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+pub struct QualityTrade {
+    /// What it places renders at the graph's render size times this (its `render_size` role),
+    /// and a function it outputs is stored at that size, read by every reader at full size.
+    pub resolution_scale: ResolutionScale,
     /// Whether what reads a function it outputs reads it baked (`compiler::worth_baking`): the
     /// user's switch, where Auto's estimate is wrong.
     pub bake: BakeSetting,
@@ -199,8 +204,7 @@ impl UiNode {
             filter: ParticleFilter::default(),
             owner: None,
             values_set_by_owner: BTreeMap::new(),
-            resolution_scale: 1.,
-            bake: BakeSetting::default(),
+            quality: QualityTrade::default(),
         }
     }
 
@@ -219,12 +223,9 @@ impl UiNode {
             filter,
             owner,
             values_set_by_owner,
-            resolution_scale,
-            bake,
+            quality,
         } = self;
-        (instance_label, id, update_rate.map(|_| ()), split_inputs).hash(compiled);
-        resolution_scale.to_bits().hash(compiled);
-        bake.hash(compiled);
+        (instance_label, id, update_rate.map(|_| ()), split_inputs, quality).hash(compiled);
         (enabled, filter, owner, values_set_by_owner).hash(compiled);
         for (slot, value) in compile_time_values {
             slot.hash(compiled);
@@ -278,10 +279,9 @@ pub struct UiGraph {
     pub connections: Vec<UiConnection>,
     /// The user's trade of quality for speed over the whole scene: what each UiNode places
     /// renders at the render size times this (times the UiNode's own
-    /// [`UiNode::resolution_scale`]), and its image Outputs, and the preview of any of its
-    /// UiNodes, are stored at the render size times this, read at full size. Greater than 0; 1
-    /// for the render size itself.
-    pub resolution_scale: f64,
+    /// [`QualityTrade::resolution_scale`]), and its image Outputs, and the preview of any of its
+    /// UiNodes, are stored at the render size times this, read at full size.
+    pub resolution_scale: ResolutionScale,
 }
 
 impl UiGraph {
@@ -291,7 +291,7 @@ impl UiGraph {
             scene,
             nodes,
             connections,
-            resolution_scale: 1.,
+            resolution_scale: ResolutionScale::ONE,
         }
     }
 }
@@ -337,7 +337,7 @@ impl UiGraph {
             resolution_scale,
         } = self;
         split_hashes(|compiled, interface_only| {
-            (scene, connections, resolution_scale.to_bits()).hash(compiled);
+            (scene, connections, resolution_scale).hash(compiled);
             for node in nodes {
                 node.hash_split(compiled, interface_only);
             }

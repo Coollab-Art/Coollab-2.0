@@ -7,13 +7,13 @@
 //! split, drawn under it (`PinAddress`).
 
 use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
-use compiler::BakeSetting;
 use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{
     AuthoredSceneKind, PinsFrom, RuleCall, inherited_input_name, role_defaults_arriving,
 };
+pub use coollab_formats::ui_graph::QualityTrade;
 pub use coollab_formats::{PlacedScene, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
@@ -194,23 +194,6 @@ pub enum PinKind {
     /// or an implicit input, filled by its scene unless a wire feeds it - see
     /// [`UiNode::is_implicit_input`].
     Inherited,
-}
-
-/// The user's trade of a UiNode's image for speed (`ui_graph::UiNode::resolution_scale`, `bake`).
-#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
-pub struct QualityTrade {
-    /// What it places renders at, times its graph's render size: greater than 0.
-    pub resolution_scale: f64,
-    pub bake: BakeSetting,
-}
-
-impl Default for QualityTrade {
-    fn default() -> Self {
-        Self {
-            resolution_scale: 1.,
-            bake: BakeSetting::Auto,
-        }
-    }
 }
 
 /// What the user authored on a UiNode, as the document stores it: what [`UiNode::new`] takes.

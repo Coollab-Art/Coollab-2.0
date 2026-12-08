@@ -15,6 +15,8 @@ use egui_noodle::InPin;
 use egui_noodle::{IdInUse, UnknownNode, Wire};
 #[cfg(test)]
 use scene_format::EntryMetadata;
+#[cfg(test)]
+use slots::ResolutionScale;
 use slots::{Interface, Placement, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
@@ -461,7 +463,7 @@ type SceneFields = (
     String,
     Option<String>,
     EntryMetadata,
-    Option<(f64, f64)>,
+    Option<(f64, ResolutionScale)>,
 );
 
 #[cfg(test)]

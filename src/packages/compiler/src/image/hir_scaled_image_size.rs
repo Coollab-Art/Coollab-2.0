@@ -2,7 +2,7 @@ use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyInteger, DtyNumber};
-use slots::{ResolvedConversion, Rounding, WireReading};
+use slots::{ResolutionScale, ResolvedConversion, Rounding, WireReading};
 use utils::Result;
 
 /// `size` times `scale`, each side rounded, at least one pixel: the render size a placement at a
@@ -12,12 +12,11 @@ use utils::Result;
 pub struct HirScaledImageSize {
     pub label: Option<String>,
     pub size: InputPin<DtyImageSize>,
-    /// Greater than 0: past 1 it supersamples.
-    scale: f64,
+    scale: ResolutionScale,
 }
 
 impl HirScaledImageSize {
-    pub fn new(scale: f64) -> Self {
+    pub fn new(scale: ResolutionScale) -> Self {
         hir_scaled_image_size_with_pins!({
             label: None,
             scale,
@@ -38,7 +37,7 @@ impl TypedHirNode for HirScaledImageSize {
             split.size.connect(self.size.require_producer()?);
             graph.add_node(split)
         };
-        let scale = self.scale;
+        let scale = self.scale.get();
         let mut scaled = |side: OutputPin<DtyInteger>| -> Result<OutputPin<DtyInteger>> {
             let mut times = HirMathExpression::new(format!("max({{side}} * {scale:?}, 1.0)"));
             times.input_pin("side")?.connect(side)?;

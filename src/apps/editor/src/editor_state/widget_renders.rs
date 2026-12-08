@@ -257,8 +257,7 @@ fn widget_compile_key(
         .with_internal_context(|| format!("scene {scene} is no graph"))?
         .resolution_scale();
     let mut hasher = DefaultHasher::new();
-    (scene, kind.compile_hash(), quality.bake, debug_options).hash(&mut hasher);
-    (quality.resolution_scale.to_bits(), scene_scale.to_bits()).hash(&mut hasher);
+    (scene, kind.compile_hash(), quality, scene_scale, debug_options).hash(&mut hasher);
     if let Some(placed_scene) = kind.scene() {
         document.compiled_scene_key(placed_scene)?.hash(&mut hasher);
     }

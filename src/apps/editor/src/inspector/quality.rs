@@ -5,7 +5,7 @@ use crate::document::{NodeId, QualityTrade};
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use compiler::{BakeDecisions, BakeSetting};
 use egui::{RichText, Ui};
-use slots::{Domain, SoftRange};
+use slots::{Domain, ResolutionScale, SoftRange};
 
 /// The user's trade of the image of the UiNode `id` for speed: its resolution scale, and under
 /// Advanced, its bake switch with what Auto decided and why, from the preview's last compile
@@ -36,7 +36,7 @@ pub(super) fn quality_editor(
         });
 }
 
-fn resolution_scale_row(ui: &mut Ui, id: NodeId, scale: f64, commands: &mut CommandQueue) {
+fn resolution_scale_row(ui: &mut Ui, id: NodeId, scale: ResolutionScale, commands: &mut CommandQueue) {
     let (edited, ended) = resolution_scale_slider(
         ui,
         scale,
@@ -54,9 +54,13 @@ fn resolution_scale_row(ui: &mut Ui, id: NodeId, scale: f64, commands: &mut Comm
 
 /// A row editing a resolution scale, `hover` saying what it scales: the scale edited, and whether
 /// the gesture editing it ended.
-pub(super) fn resolution_scale_slider(ui: &mut Ui, scale: f64, hover: &str) -> (Option<f64>, bool) {
+pub(super) fn resolution_scale_slider(
+    ui: &mut Ui,
+    scale: ResolutionScale,
+    hover: &str,
+) -> (Option<ResolutionScale>, bool) {
     const SOFT_MIN: f64 = 0.1;
-    let mut edited = scale;
+    let mut edited = scale.get();
     let response = ui
         .horizontal(|ui| {
             ui.label("Resolution").on_hover_text(hover);
@@ -74,7 +78,7 @@ pub(super) fn resolution_scale_slider(ui: &mut Ui, scale: f64, hover: &str) -> (
         })
         .inner;
     (
-        (edited != scale).then_some(edited),
+        (ResolutionScale::new(edited).ok()).filter(|edited| *edited != scale),
         gesture_ended(&response),
     )
 }

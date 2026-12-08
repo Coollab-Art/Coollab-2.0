@@ -64,7 +64,7 @@ use loro::{
 use scene_format::EntryMetadata;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use slots::Conversion;
+use slots::{Conversion, ResolutionScale};
 use std::collections::{BTreeMap, BTreeSet};
 use tables::TableFields;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -146,7 +146,7 @@ pub(super) struct StoredGraph {
     /// Where it sits among the graphs: they are listed by increasing order.
     pub order: f64,
     /// The user's trade of the whole scene's image for speed (`UiGraph::resolution_scale`).
-    pub resolution_scale: f64,
+    pub resolution_scale: ResolutionScale,
     pub nodes: BTreeMap<NodeId, serde_json::Value>,
     /// Those whose UiNodes are gone included, for the caller to leave out.
     pub wires: BTreeSet<Wire<NodeId>>,
@@ -176,13 +176,13 @@ struct SceneFields {
 enum SourceFields {
     Graph {
         order: f64,
-        resolution_scale: f64,
+        resolution_scale: ResolutionScale,
         nodes: BTreeMap<String, serde_json::Value>,
         wires: BTreeMap<String, WireFields>,
     },
     Particles {
         order: f64,
-        resolution_scale: f64,
+        resolution_scale: ResolutionScale,
         nodes: BTreeMap<String, serde_json::Value>,
         wires: BTreeMap<String, WireFields>,
         dimension: Dimension,
@@ -220,7 +220,7 @@ pub(super) fn insert_scene(
         }
     }
     .and_then(|()| scene.insert(ORDER, order))
-    .and_then(|()| scene.insert(RESOLUTION_SCALE, 1.))
+    .and_then(|()| scene.insert(RESOLUTION_SCALE, ResolutionScale::ONE.get()))
     .internal_context("could not write a scene")?;
     for child in [NODES, WIRES] {
         scene
@@ -264,9 +264,13 @@ pub(super) fn set_particle_shape(doc: &LoroDoc, id: SceneId, shape: ParticleShap
 }
 
 /// What the authored scene `id` renders at, times its render size.
-pub(super) fn set_scene_resolution_scale(doc: &LoroDoc, id: SceneId, scale: f64) -> Result<()> {
+pub(super) fn set_scene_resolution_scale(
+    doc: &LoroDoc,
+    id: SceneId,
+    scale: ResolutionScale,
+) -> Result<()> {
     scene(doc, id)?
-        .insert(RESOLUTION_SCALE, scale)
+        .insert(RESOLUTION_SCALE, scale.get())
         .internal_context("could not write the resolution scale of a scene")
 }
 
@@ -553,7 +557,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
 
 /// An authored scene's graph, as its fields hold it.
 fn stored_graph(
-    (order, resolution_scale): (f64, f64),
+    (order, resolution_scale): (f64, ResolutionScale),
     nodes: BTreeMap<String, serde_json::Value>,
     wires: BTreeMap<String, WireFields>,
 ) -> Result<StoredGraph> {

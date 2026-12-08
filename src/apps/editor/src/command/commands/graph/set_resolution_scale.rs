@@ -5,6 +5,7 @@ use crate::command::{
 use crate::document::{Edit, NodeId};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use slots::ResolutionScale;
 use utils::Result;
 
 /// Render what a node places at a fraction of the scene's resolution: `scale` times the render
@@ -14,8 +15,7 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 pub struct SetResolutionScale {
     pub node: NodeId,
-    /// Greater than 0.
-    pub scale: f64,
+    pub scale: ResolutionScale,
 }
 
 impl Command for SetResolutionScale {
@@ -28,12 +28,6 @@ impl Command for SetResolutionScale {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if self.scale.is_nan() || self.scale <= 0. {
-            return Availability::unavailable(format!(
-                "a resolution scale of {}: set one above 0",
-                self.scale
-            ));
-        }
         super::require_scene_node(ctx, self.node)
     }
 

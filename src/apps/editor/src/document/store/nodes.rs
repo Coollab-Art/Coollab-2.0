@@ -11,7 +11,7 @@ use egui::Pos2;
 use egui_noodle::InputId;
 use loro::{Container, LoroDoc, LoroMap, LoroValue, ValueOrContainer};
 use serde::{Deserialize, Deserializer};
-use slots::SlotId;
+use slots::{ResolutionScale, SlotId};
 use slots::SlotPath;
 use slots::prelude::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,7 +85,7 @@ pub(in crate::document) fn set_resolution_scale(
     doc: &LoroDoc,
     scene: SceneId,
     id: NodeId,
-    scale: f64,
+    scale: ResolutionScale,
 ) -> Result<()> {
     write_resolution_scale(&node(doc, scene, id)?, scale)
 }
@@ -306,8 +306,8 @@ fn write_enabled(node: &LoroMap, enabled: bool) -> Result<()> {
         .internal_context("could not write whether a node is enabled")
 }
 
-fn write_resolution_scale(node: &LoroMap, scale: f64) -> Result<()> {
-    node.insert(RESOLUTION_SCALE, scale)
+fn write_resolution_scale(node: &LoroMap, scale: ResolutionScale) -> Result<()> {
+    node.insert(RESOLUTION_SCALE, scale.get())
         .internal_context("could not write a node's resolution scale")
 }
 

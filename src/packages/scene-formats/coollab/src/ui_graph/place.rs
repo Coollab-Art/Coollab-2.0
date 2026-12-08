@@ -28,7 +28,7 @@ use scene_format::{Scene, Scenes};
 use slots::{
     AcceptedEncodings, Arriving, BoundTypes, Dimension, Form, FunctionSignature, GridShape,
     InheritedRole, InputKind, Interface, Passability, PassedAsFunction, Placement,
-    ResolutionSource, Role, SampleType, SlotId, SlotPath, SlotType, StorageFormats,
+    ResolutionScale, ResolutionSource, Role, SampleType, SlotId, SlotPath, SlotType, StorageFormats,
     StorageRequirement,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -171,8 +171,6 @@ impl<'a> SceneLowering<'a> {
         graph: &mut HirGraph,
         wanted: &[UiNodeIndex],
     ) -> Result<Vec<Error>> {
-        verify_resolution_scale(self.ui_graph.resolution_scale)
-            .context("the scene's resolution scale")?;
         if self.scene_render_size.is_none() {
             self.scene_render_size = scaled_render_size(graph, self.ui_graph.resolution_scale);
         }
@@ -501,20 +499,19 @@ impl<'a> SceneLowering<'a> {
         // size, but only its own scale stores its outputs - what the scene's alone shrinks, the
         // scene's image Outputs store (`place_output`), so a scene at 50% does not bake between
         // every UiNode.
-        verify_resolution_scale(ui_node.resolution_scale)?;
-        let render_size = if ui_node.resolution_scale == 1. {
+        let scale = ui_node.quality.resolution_scale;
+        let render_size = if scale.is_one() {
             self.scene_render_size
         } else {
-            scaled_render_size(
-                graph,
-                ui_node.resolution_scale * self.ui_graph.resolution_scale,
-            )
+            let within_the_scene = (scale.within(self.ui_graph.resolution_scale))
+                .with_context(|| format!("the resolution scale of '{}'", ui_node.instance_label))?;
+            scaled_render_size(graph, within_the_scene)
         };
         if let Some(size) = render_size {
             plug_render_size(&mut call, size)?;
         }
         call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
-        call.bake = ui_node.bake;
+        call.bake = ui_node.quality.bake;
         if let Some(implicit) = implicit {
             call.input_pin(implicit.id.as_str())?
                 .connect(implicit.producer)?;
@@ -528,7 +525,7 @@ impl<'a> SceneLowering<'a> {
             graph.add_node(call)
         };
         let outputs = match render_size {
-            Some(size) if ui_node.resolution_scale != 1. => stored_at(graph, &outputs, size)?,
+            Some(size) if !scale.is_one() => stored_at(graph, &outputs, size)?,
             Some(_) | None => outputs,
         };
         let function = match &passed_as_function {
@@ -859,20 +856,12 @@ impl SceneLowering<'_> {
     }
 }
 
-/// Errs where `scale` is no resolution scale: at 0 or below nothing would render.
-pub(super) fn verify_resolution_scale(scale: f64) -> Result<()> {
-    if scale.is_nan() || scale <= 0. {
-        return Err(user_error!("a resolution scale of {scale}").fix("set it above 0%"));
-    }
-    Ok(())
-}
-
 /// The graph's render size times `scale`, where `scale` is not 1.
 pub(super) fn scaled_render_size(
     graph: &mut HirGraph,
-    scale: f64,
+    scale: ResolutionScale,
 ) -> Option<OutputPin<DtyImageSize>> {
-    if scale == 1. {
+    if scale.is_one() {
         return None;
     }
     let mut size = HirScaledImageSize::new(scale);

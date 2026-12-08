@@ -30,7 +30,7 @@ impl Command for AddExported {
             spec: file.spec,
             metadata: file.metadata,
         })?;
-        if file.resolution_scale != 1. {
+        if !file.resolution_scale.is_one() {
             ctx.apply(Edit::SetSceneResolutionScale {
                 scene,
                 scale: file.resolution_scale,

@@ -17,7 +17,7 @@ use egui_noodle::{InPin, InputId, Wire};
 use runtime::ColumnId;
 use scene_format::EntryMetadata;
 use slots::prelude::Value;
-use slots::{Conversion, SlotId, SlotPath};
+use slots::{Conversion, ResolutionScale, SlotId, SlotPath};
 use std::collections::BTreeMap;
 use table::{AuthoredTable, Column, Row, RowId, RowsLocation, TableSource};
 use utils::{OptionExt, Result, internal_error};
@@ -161,7 +161,7 @@ pub enum Edit {
     /// (`UiGraph::resolution_scale`). Recompiles it.
     SetSceneResolutionScale {
         scene: SceneId,
-        scale: f64,
+        scale: ResolutionScale,
     },
     /// The UiNode arrives isolated, at its pins' defaults - those of a graph
     /// scene copied from its Inputs onto its pin values
@@ -247,7 +247,7 @@ pub enum Edit {
     /// (`QualityTrade::resolution_scale`). Recompiles.
     SetResolutionScale {
         id: NodeId,
-        scale: f64,
+        scale: ResolutionScale,
     },
     /// Whether a function the UiNode outputs is read baked
     /// (`QualityTrade::bake`). Recompiles.

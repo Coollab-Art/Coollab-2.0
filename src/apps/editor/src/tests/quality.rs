@@ -3,16 +3,20 @@
 //! scale.
 
 use super::{nodes, place};
-use crate::command::CommandCompletion;
 use crate::command::commands::{canvas, graph, history, scene};
 use crate::document::{NodeId, QualityTrade};
 use crate::test_harness::TestEditor;
 use compiler::BakeSetting;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
+use slots::ResolutionScale;
 
 fn quality_of(editor: &TestEditor, node: NodeId) -> QualityTrade {
     editor.document().node(node).unwrap().payload.quality()
+}
+
+fn scale(scale: f64) -> ResolutionScale {
+    ResolutionScale::new(scale).unwrap()
 }
 
 #[test]
@@ -21,13 +25,19 @@ fn a_resolution_scale_is_set_undone_and_refused_at_zero() {
     let node = place(&mut editor, "generator.fs", Pos2::ZERO);
     assert_eq!(quality_of(&editor, node), QualityTrade::default());
     editor
-        .run_command(graph::SetResolutionScale { node, scale: 0.5 })
+        .run_command(graph::SetResolutionScale {
+            node,
+            scale: scale(0.5),
+        })
         .unwrap();
-    assert_eq!(quality_of(&editor, node).resolution_scale, 0.5);
+    assert_eq!(quality_of(&editor, node).resolution_scale, scale(0.5));
     editor.run_command(history::Undo).unwrap();
-    assert_eq!(quality_of(&editor, node).resolution_scale, 1.);
-    let refused = editor.try_run_command(graph::SetResolutionScale { node, scale: 0. });
-    assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
+    assert!(quality_of(&editor, node).resolution_scale.is_one());
+    let refused = editor.try_run_command_from_json(
+        "graph.set_resolution_scale",
+        serde_json::json!({ "node": node, "scale": 0 }),
+    );
+    assert!(refused.is_err());
 }
 
 /// What a UiNode trades is part of it: its copy trades the same.
@@ -36,7 +46,10 @@ fn a_duplicate_keeps_its_original_s_trade() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "generator.fs", Pos2::ZERO);
     editor
-        .run_command(graph::SetResolutionScale { node, scale: 0.25 })
+        .run_command(graph::SetResolutionScale {
+            node,
+            scale: scale(0.25),
+        })
         .unwrap();
     editor
         .run_command(graph::SetBake {
@@ -94,21 +107,27 @@ fn a_scene_s_resolution_scale_is_set_compiled_and_undone() {
         graph.resolution_scale()
     };
     editor
-        .run_command(scene::SetResolutionScale { scene, scale: 0.5 })
+        .run_command(scene::SetResolutionScale {
+            scene,
+            scale: scale(0.5),
+        })
         .unwrap();
-    assert_eq!(scale_of(&editor), 0.5);
+    assert_eq!(scale_of(&editor), scale(0.5));
     assert_eq!(
         editor
             .document()
             .to_ui_graph(scene)
             .unwrap()
             .resolution_scale,
-        0.5
+        scale(0.5)
     );
     editor.run_command(history::Undo).unwrap();
-    assert_eq!(scale_of(&editor), 1.);
-    let refused = editor.try_run_command(scene::SetResolutionScale { scene, scale: 0. });
-    assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
+    assert!(scale_of(&editor).is_one());
+    let refused = editor.try_run_command_from_json(
+        "scene.set_resolution_scale",
+        serde_json::json!({ "scene": scene, "scale": 0 }),
+    );
+    assert!(refused.is_err());
 }
 
 /// A UiNode's render in the Inspector - a Keyframes' plot - is what the scene computes of it: at
@@ -130,13 +149,16 @@ fn an_inspector_render_takes_its_scene_s_resolution_scale() {
         let graph = editor.document().ui_graph_of_node_alone(scene, node);
         graph.unwrap().resolution_scale
     };
-    assert_eq!(alone(&editor), 1.);
+    assert!(alone(&editor).is_one());
     let compiles = editor.compiles_ended();
     editor
-        .run_command(scene::SetResolutionScale { scene, scale: 0.5 })
+        .run_command(scene::SetResolutionScale {
+            scene,
+            scale: scale(0.5),
+        })
         .unwrap();
     editor.settle();
-    assert_eq!(alone(&editor), 0.5);
+    assert_eq!(alone(&editor), scale(0.5));
     assert_eq!(
         editor.compiles_ended(),
         compiles + 2,

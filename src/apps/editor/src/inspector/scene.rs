@@ -16,6 +16,7 @@ use coollab_formats::ParticleSceneSettings;
 use coollab_scenes::{EntrySpot, GroupBox, SceneLibrary, SpotPlace};
 use egui::Ui;
 use scene_format::EntryMetadata;
+use slots::ResolutionScale;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -124,7 +125,7 @@ fn particle_fields(
 }
 
 /// The user's trade of the whole scene's image for speed.
-fn resolution_scale_row(ui: &mut Ui, id: SceneId, scale: f64, commands: &mut CommandQueue) {
+fn resolution_scale_row(ui: &mut Ui, id: SceneId, scale: ResolutionScale, commands: &mut CommandQueue) {
     let (edited, ended) = resolution_scale_slider(
         ui,
         scale,

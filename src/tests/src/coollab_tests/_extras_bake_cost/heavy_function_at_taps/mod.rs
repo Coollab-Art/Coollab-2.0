@@ -93,7 +93,7 @@ fn project(iterations: u32, side: u32, bake: BakeSetting) -> Result<Project> {
 /// [`project`] of the Brick `function`.
 fn project_of(function: String, side: u32, bake: BakeSetting) -> Result<Project> {
     let mut heavy = ui_node("heavy", UiNodeKind::Scene(PlacedScene::new(HEAVY)));
-    heavy.bake = bake;
+    heavy.quality.bake = bake;
     let graph = UiGraph::new(
         SceneId::from_raw(0),
         vec![

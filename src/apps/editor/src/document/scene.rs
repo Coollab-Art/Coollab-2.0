@@ -14,7 +14,7 @@ use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::{EntryMetadata, FileOnDisk, read_sidecar_of};
 use serde::{Deserialize, Serialize};
-use slots::{Conversion, Interface};
+use slots::{Conversion, Interface, ResolutionScale};
 use slots::{DefaultFunction, LibraryEntryId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -120,7 +120,7 @@ pub struct GraphSource {
     /// Where it sits among the graphs: listed by increasing order.
     pub(super) order: f64,
     /// The user's trade of the whole scene's image for speed (`UiGraph::resolution_scale`).
-    pub(super) resolution_scale: f64,
+    pub(super) resolution_scale: ResolutionScale,
     pub(super) graph: Graph<UiNode, NodeId>,
     /// Every wire the document holds in the scene, those the graph hides
     /// included - into an input its UiNode no longer declares - so they come
@@ -322,7 +322,7 @@ impl<G> EntrySource<G> {
 }
 
 impl GraphSource {
-    pub(super) fn new(order: f64, resolution_scale: f64) -> Self {
+    pub(super) fn new(order: f64, resolution_scale: ResolutionScale) -> Self {
         Self {
             order,
             resolution_scale,
@@ -354,7 +354,7 @@ impl GraphSource {
         &self.graph
     }
 
-    pub fn resolution_scale(&self) -> f64 {
+    pub fn resolution_scale(&self) -> ResolutionScale {
         self.resolution_scale
     }
 

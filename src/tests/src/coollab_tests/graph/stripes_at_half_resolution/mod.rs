@@ -10,6 +10,7 @@ use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
 use scene_format::{SceneId, Scenes};
+use slots::ResolutionScale;
 
 const STRIPES: SceneId = SceneId::from_raw(1);
 
@@ -26,9 +27,9 @@ pub fn test_scene_at_half() -> Result<Project> {
 /// The stripes placed by a UiNode at `node_scale`, in a scene at `scene_scale`.
 fn stripes(node_scale: f64, scene_scale: f64) -> Result<Project> {
     let mut stripes = ui_node("stripes", UiNodeKind::Scene(PlacedScene::new(STRIPES)));
-    stripes.resolution_scale = node_scale;
+    stripes.quality.resolution_scale = ResolutionScale::new(node_scale)?;
     let graph = UiGraph {
-        resolution_scale: scene_scale,
+        resolution_scale: ResolutionScale::new(scene_scale)?,
         ..UiGraph::new(
             SceneId::from_raw(0),
             vec![stripes, image_output_node()?],

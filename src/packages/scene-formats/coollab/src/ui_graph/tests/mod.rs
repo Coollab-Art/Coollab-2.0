@@ -6,7 +6,7 @@ use crate::{PlacedScene, own_ui_node_value_key, shipped_modules};
 use compiler::hir_graph::HirNode;
 use compiler::ir::{HirBundle, HirBundleMember};
 use compiler::particles::{Dimension, ParticleRule, ParticleShape};
-use compiler::{BakeSetting, CompileDebugOptions, compile_root};
+use compiler::{CompileDebugOptions, compile_root};
 use isf::IsfSource;
 use runtime::operations::Executable;
 use runtime::{UiNodePath, ValueKey};
@@ -218,8 +218,7 @@ fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
         filter: Default::default(),
         owner: None,
         values_set_by_owner: BTreeMap::new(),
-        resolution_scale: 1.,
-        bake: BakeSetting::default(),
+        quality: QualityTrade::default(),
     }
 }
 
@@ -593,13 +592,12 @@ mod scenes_of_numbers;
 mod bricks;
 
 /// A UiNode at a resolution scale renders what it places at that fraction of the render size, a
-/// UiNode reading it at its own: the graph compiles, at half the resolution and at twice, and a
-/// scale of 0 is refused.
+/// UiNode reading it at its own: the graph compiles, at half the resolution and at twice.
 #[test]
 fn a_ui_node_at_a_resolution_scale_compiles() {
     let previewed_at = |scale: f64| {
         let mut generator = ui_node(GENERATOR_ID, "generator");
-        generator.resolution_scale = scale;
+        generator.quality.resolution_scale = ResolutionScale::new(scale).unwrap();
         Previewed {
             graph: UiGraph::new(
                 GRAPH_ID,
@@ -611,20 +609,18 @@ fn a_ui_node_at_a_resolution_scale_compiles() {
     };
     compile(&previewed_at(0.5)).unwrap();
     compile(&previewed_at(2.)).unwrap();
-    assert!(compile(&previewed_at(0.)).is_err());
 }
 
 /// A scene at a resolution scale, a UiNode in it at its own: the graph compiles, at half the
-/// resolution, with its UiNode at twice (rendering at the render size itself), and a scale of 0
-/// or below is refused.
+/// resolution, with its UiNode at twice (rendering at the render size itself).
 #[test]
 fn a_scene_at_a_resolution_scale_compiles() {
     let previewed_at = |scene_scale: f64, node_scale: f64| {
         let mut generator = ui_node(GENERATOR_ID, "generator");
-        generator.resolution_scale = node_scale;
+        generator.quality.resolution_scale = ResolutionScale::new(node_scale).unwrap();
         Previewed {
             graph: UiGraph {
-                resolution_scale: scene_scale,
+                resolution_scale: ResolutionScale::new(scene_scale).unwrap(),
                 ..UiGraph::new(
                     GRAPH_ID,
                     vec![generator, ui_node(POST_ID, "post")],
@@ -636,6 +632,4 @@ fn a_scene_at_a_resolution_scale_compiles() {
     };
     compile(&previewed_at(0.5, 1.)).unwrap();
     compile(&previewed_at(0.5, 2.)).unwrap();
-    assert!(compile(&previewed_at(0., 1.)).is_err());
-    assert!(compile(&previewed_at(-0.5, -2.)).is_err());
 }

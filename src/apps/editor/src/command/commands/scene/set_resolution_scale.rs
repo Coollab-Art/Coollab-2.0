@@ -5,6 +5,7 @@ use crate::command::{
 use crate::document::{Edit, SceneId};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use slots::ResolutionScale;
 use utils::Result;
 
 /// Render a whole authored scene at a fraction of its resolution: `scale` times the render size,
@@ -15,8 +16,7 @@ use utils::Result;
 #[serde(deny_unknown_fields)]
 pub struct SetResolutionScale {
     pub scene: SceneId,
-    /// Greater than 0.
-    pub scale: f64,
+    pub scale: ResolutionScale,
 }
 
 impl Command for SetResolutionScale {
@@ -29,12 +29,6 @@ impl Command for SetResolutionScale {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if self.scale.is_nan() || self.scale <= 0. {
-            return Availability::unavailable(format!(
-                "a resolution scale of {}: set one above 0",
-                self.scale
-            ));
-        }
         match ctx.document.scene(self.scene) {
             None => super::require_scene(ctx, self.scene),
             Some(scene) if scene.graph_source().is_none() => Availability::unavailable(format!(

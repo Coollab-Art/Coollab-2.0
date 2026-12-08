@@ -17,7 +17,7 @@ use persistence::Migration;
 use scene_format::EntryMetadata;
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
-use slots::{Conversion, SlotId, SlotPath};
+use slots::{Conversion, ResolutionScale, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use table::AuthoredTable;
@@ -36,7 +36,7 @@ pub struct SceneFile {
     pub name: String,
     pub spec: AuthoredSceneSpec,
     /// What it renders at, times its render size (`UiGraph::resolution_scale`).
-    pub resolution_scale: f64,
+    pub resolution_scale: ResolutionScale,
     pub metadata: EntryMetadata,
     pub nodes: PortableNodes,
 }
