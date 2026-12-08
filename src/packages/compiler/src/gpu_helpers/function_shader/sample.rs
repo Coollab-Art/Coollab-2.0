@@ -112,6 +112,9 @@ pub(crate) fn sample_body_wgsl(
         constant: &constant,
     };
     let (min, max) = (field(&span.region_min), field(&span.region_max));
+    // TODO(Compiler) a level picked from the footprint (`footprint()` against the texel size)
+    // would read here in place of level 0, which 7c's pyramid blur may want: the level-read
+    // machinery to restore from is in commits 018ef8817 and ecf5673c4.
     let filtered = match &span.sampler {
         Some(sampler) => format!(
             r"    let sampled = textureSampleLevel({texture}, {sampler}, uv, 0.0);
