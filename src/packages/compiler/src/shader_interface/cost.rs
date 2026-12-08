@@ -24,7 +24,7 @@ pub(crate) const INSTRUCTION_COST: f64 = 1.;
 // counted here, plus 16 instructions of the reader's own per tap) and 1.418 ms for the loop of 64
 // rounds of arithmetic (841 instructions, plus the reader's 16): an instruction is 1.655 us of
 // that frame, a transcendental 3.53 us, 2.1 instructions. Only frames this heavy keep the GPU at
-// its full clock: a light source's time varied by 2x between runs.
+// its full clock: a light source's time varied by up to 2.6x between runs.
 pub(crate) const TRANSCENDENTAL_COST: f64 = 2.;
 /// A texture read (`textureSample`, `textureLoad`): a sampled read's measured 120
 /// (`worth_baking::sampled_read_cost`) less the 41 this module counts in the code placing its texel,
