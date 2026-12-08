@@ -63,7 +63,7 @@ pub struct Row {
 }
 
 impl Column {
-    /// A column named `name` by the user, playing the role its name names, as an import's
+    /// A column named `name` by the user, playing the role its name names if it can, as an import's
     /// column does ([`ColumnDeclaration::new`]), its alpha normalized to its ValueType
     /// ([`ColumnAlpha::for_value_type`]).
     pub fn new(
@@ -74,7 +74,7 @@ impl Column {
         creation_rank: u64,
     ) -> Self {
         Self {
-            role: Member::role_named_by(&SlotId::normalized_from(&name)),
+            role: Member::role_named_by(&SlotId::normalized_from(&name), value_type),
             id,
             name,
             value_type,

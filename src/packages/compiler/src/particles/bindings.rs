@@ -1,4 +1,3 @@
-use super::roles::read_encoding_of_column;
 use crate::gpu_helpers::{HirAllInOneComputePass, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use slots::{Encoding, SlotType};
@@ -78,7 +77,7 @@ pub(super) fn declare_elements<'a>(
 /// Connects the storage array `name` of `pass` to the column `buffer`, declared as holding
 /// `element` - or, for a column of numbers where `element` is what a number stands for (an
 /// opacity, a duration in seconds, a 2D rotation in radians: a CSV's columns), as numbers, read as
-/// they are (`column_read_encoding`).
+/// they are (`Encoding::column_read_encoding`).
 pub(super) fn declare_and_connect_array(
     pass: &mut HirAllInOneComputePass,
     name: &str,
@@ -92,7 +91,7 @@ pub(super) fn declare_and_connect_array(
         .cloned();
     let read_as = column
         .as_ref()
-        .and_then(|column| read_encoding_of_column(*column.value_type(), element))
+        .and_then(|column| element.column_read_encoding(*column.value_type()))
         .unwrap_or(element);
     match column {
         // A colour without alpha, which gains one of 1 where it is bound.

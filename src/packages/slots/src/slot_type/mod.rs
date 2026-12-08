@@ -77,9 +77,10 @@ impl Member {
         }
     }
 
-    /// A member named `id`, playing the role `id` names ([`Self::role_named_by`]).
+    /// A member named `id`, playing the role `id` names, if it can ([`Self::role_named_by`]).
     pub fn deducing_role(id: SlotId, slot_type: SlotType) -> Self {
-        let role = Self::role_named_by(&id);
+        let role =
+            (slot_type.as_leaf()).and_then(|leaf| Self::role_named_by(&id, *leaf.value_type()));
         Self {
             id,
             slot_type,
@@ -89,13 +90,17 @@ impl Member {
 
     /// The role `id` names, which whoever makes a Table deduces a member's
     /// from (a CSV's `position` column): an element role, its British
-    /// spelling and the usual abbreviation of a position, `pos`, included.
-    pub fn role_named_by(id: &SlotId) -> Option<Role> {
+    /// spelling and the usual abbreviation of a position, `pos`, included -
+    /// only when a member of `value_type` can play it
+    /// ([`ElementRole::can_be_played_by`]): a Text column named `color` plays none.
+    pub fn role_named_by(id: &SlotId, value_type: ValueType) -> Option<Role> {
         let name = match id.as_str() {
             "pos" => "position",
             name => name,
         };
-        ElementRole::from_name(name).map(Role::Element)
+        ElementRole::from_name(name)
+            .filter(|role| role.can_be_played_by(value_type))
+            .map(Role::Element)
     }
 }
 

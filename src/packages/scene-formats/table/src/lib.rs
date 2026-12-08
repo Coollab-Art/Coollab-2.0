@@ -193,11 +193,11 @@ impl<Location> TableSource<Location> {
 }
 
 impl ColumnDeclaration {
-    /// A column of `value_type` playing the role its id names (`Member::role_named_by`: a
+    /// A column of `value_type` playing the role its id names, if it can (`Member::role_named_by`: a
     /// `position` column plays Position), labelled by its id.
     pub fn new(id: SlotId, value_type: ValueType) -> Self {
         Self {
-            role: Member::role_named_by(&id),
+            role: Member::role_named_by(&id, value_type),
             id,
             value_type,
             alpha: ColumnAlpha::for_value_type(value_type, None),

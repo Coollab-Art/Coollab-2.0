@@ -11,7 +11,7 @@ use super::is_filtered;
 use super::rule_functions::RuleFunction;
 use super::{
     CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, ReflectedRule,
-    RuleDeclaration, SimulationRole, SizePart, Stage, StageMember, role_encoding,
+    RuleDeclaration, SimulationRole, SizePart, Stage, StageMember,
 };
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::UiNodePath;
@@ -939,7 +939,7 @@ fn attributes(
 
 fn encoding_of(source: &SystemSource, key: &AttributeKey) -> Option<Encoding> {
     match key {
-        AttributeKey::Role(role) => Some(role_encoding(*role, source.dimension)),
+        AttributeKey::Role(role) => Some(role.stored_encoding(source.dimension)),
         AttributeKey::Custom(id, attribute) => {
             Some(custom_attribute(source, id, attribute)?.encoding)
         }

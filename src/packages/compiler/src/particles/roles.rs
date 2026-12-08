@@ -1,5 +1,5 @@
-//! What a particle attribute is on the GPU: the encoding each canonical role is stored in, in each
-//! dimension, its default, and which Table columns can play it, written once for every reader.
+//! What a particle attribute is on the GPU: the shader type holding each role (stored as
+//! `ElementRole::stored_encoding` says), its default, and the column of a Table playing it.
 
 use super::{Derived, Dimension};
 use crate::shader_interface::shader_type_of_type;
@@ -8,10 +8,9 @@ use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::ValueTypeFamily;
 use slots::{
-    AlphaEncoding, DeclaredEncoding, Domain, ElementRole, Encoding, Form, Format, LeafType, Member,
-    Stored, Table, TimeEncodingUnit, ValueType,
+    DeclaredEncoding, Domain, ElementRole, Encoding, Form, Format, LeafType, Member, Stored, Table,
+    ValueType,
 };
-use strum::IntoEnumIterator;
 use utils::{Result, ResultExt, unsupported_error, user_error};
 
 /// The shader type of a field of type `inner`, if an attribute may have it: what a GPU buffer
@@ -78,10 +77,6 @@ fn attribute_wgsl_of_shader_type(shader_type: ShaderType) -> Result<&'static str
     }
 }
 
-/// A particle's colour as its system stores it: in linear light, where colours blend and add up,
-/// its alpha straight, overshooting 1 to hold light brighter than white.
-pub const PARTICLE_COLOR_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
-
 /// Where a particle born of a row of a Table takes an attribute from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AtBirth {
@@ -108,56 +103,6 @@ pub fn role_at_birth(role: ElementRole) -> AtBirth {
     }
 }
 
-/// The encoding `role` is stored in, in `dimension`: the system's, never its first writer's,
-/// each rule converting into the one it declares (`305-Every Encoding Declared.md`).
-pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
-    match role {
-        ElementRole::Position | ElementRole::Velocity | ElementRole::Size => {
-            ValueTypeFamily::Vector.shader_encoding(dimension)
-        }
-        ElementRole::Rotation => ValueTypeFamily::Rotation.shader_encoding(dimension),
-        ElementRole::Color => PARTICLE_COLOR_ENCODING,
-        ElementRole::Opacity => Encoding::Opacity,
-        ElementRole::Age | ElementRole::Lifetime => Encoding::Duration {
-            unit: TimeEncodingUnit::Seconds,
-        },
-        ElementRole::Id => Encoding::Integer,
-    }
-}
-
-/// The encoding a shader reads a column of `value_type` playing `role` in, in `dimension`: the
-/// role's own, for a column of its ValueType - converted into its storage where it is bound - or a
-/// Number's, for a column of numbers playing a role a number stands for, as the role holds it (an
-/// opacity, an age or a lifetime in seconds, a 2D rotation in radians): what a CSV's column of
-/// them is. `None` for a column that cannot play it.
-pub(super) fn column_read_encoding(
-    value_type: ValueType,
-    role: ElementRole,
-    dimension: Dimension,
-) -> Option<Encoding> {
-    read_encoding_of_column(value_type, role_encoding(role, dimension))
-}
-
-/// Whether a column of `value_type` can play `role` in a dimension ([`column_read_encoding`]):
-/// what a user is offered to set it to.
-pub fn column_can_play(value_type: ValueType, role: ElementRole) -> bool {
-    Dimension::iter().any(|dimension| column_read_encoding(value_type, role, dimension).is_some())
-}
-
-/// The encoding a shader reads a column of `value_type` standing for elements of `element` in:
-/// `element`, for a column of its ValueType - converted into it where it is bound - or a Number's,
-/// for a column of numbers standing for what a number is as it is
-/// (`Encoding::holds_plain_numbers`). `None` for a column that cannot stand for it.
-pub(super) fn read_encoding_of_column(
-    value_type: ValueType,
-    element: Encoding,
-) -> Option<Encoding> {
-    if value_type == element.value_type() {
-        return Some(element);
-    }
-    (value_type == ValueType::Number && element.holds_plain_numbers()).then_some(Encoding::Number)
-}
-
 /// The encoding the code of a parameter or a member playing `role` reads or writes it in, in
 /// `dimension`, `declared` beside it: the one it declares where the role's type has a choice -
 /// `color`'s space and alpha, a 2D `rotation`'s unit - else the role's storage. A user error where
@@ -168,7 +113,7 @@ pub fn role_code_encoding(
     dimension: Dimension,
     declared: &DeclaredEncoding,
 ) -> Result<Encoding> {
-    let stored = role_encoding(role, dimension);
+    let stored = role.stored_encoding(dimension);
     if (role, dimension) == (ElementRole::Rotation, Dimension::Three) {
         return Ok(stored);
     }
@@ -197,10 +142,10 @@ pub fn force_encoding(dimension: Dimension) -> Encoding {
     ValueTypeFamily::Vector.shader_encoding(dimension)
 }
 
-/// The value a particle has for `role` when nothing writes it, as WGSL of [`role_encoding`]'s
+/// The value a particle has for `role` when nothing writes it, as WGSL of `ElementRole::stored_encoding`'s
 /// type: white, at the origin, living forever, etc.
 pub fn role_default_wgsl(role: ElementRole, dimension: Dimension) -> Result<String> {
-    let ty = attribute_wgsl_type(role_encoding(role, dimension))?;
+    let ty = attribute_wgsl_type(role.stored_encoding(dimension))?;
     Ok(match role {
         ElementRole::Position | ElementRole::Velocity | ElementRole::Age | ElementRole::Id => {
             format!("{ty}()")
@@ -220,7 +165,7 @@ pub fn role_default_wgsl(role: ElementRole, dimension: Dimension) -> Result<Stri
 }
 
 /// The column of `table` playing `role`, if any, and the encoding a shader reads it in
-/// ([`column_read_encoding`]). A user error when it holds what cannot play the role in
+/// (`ElementRole::column_read_encoding`). A user error when it holds what cannot play the role in
 /// `dimension`.
 pub(super) fn column_playing(
     table: &Table,
@@ -231,7 +176,7 @@ pub(super) fn column_playing(
         return Ok(None);
     };
     let read_as = (column.slot_type.column_type())
-        .and_then(|column_type| column_read_encoding(*column_type.value_type(), role, dimension));
+        .and_then(|column_type| role.column_read_encoding(*column_type.value_type(), dimension));
     let Some(read_as) = read_as else {
         return Err(user_error!(
             "the column `{}` plays the {} role, but holds {}",
@@ -241,7 +186,7 @@ pub(super) fn column_playing(
         )
         .fix(format!(
             "give it a column of {}",
-            role_encoding(role, dimension).value_type().label()
+            role.stored_encoding(dimension).value_type().label()
         )));
     };
     Ok(Some((column, read_as)))
@@ -250,6 +195,7 @@ pub(super) fn column_playing(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use strum::IntoEnumIterator;
 
     /// A role is stored as what it means, never as bare numbers: its ValueType, in each dimension,
     /// and a shader type holding it.
@@ -257,45 +203,12 @@ mod tests {
     fn every_role_is_stored_in_an_encoding_a_shader_holds() {
         for dimension in Dimension::iter() {
             for role in ElementRole::iter() {
-                let encoding = role_encoding(role, dimension);
+                let encoding = role.stored_encoding(dimension);
                 assert!(
                     attribute_wgsl_type(encoding).is_ok(),
                     "{role:?} in {dimension:?}"
                 );
             }
         }
-    }
-
-    /// A Table's colours play `color` as they are, and its numbers an opacity, but not a colour.
-    #[test]
-    fn a_column_plays_a_role_of_its_kind_or_a_number_one() {
-        let two = Dimension::Two;
-        assert_eq!(
-            column_read_encoding(ValueType::Color, ElementRole::Color, two),
-            Some(PARTICLE_COLOR_ENCODING)
-        );
-        assert_eq!(
-            column_read_encoding(ValueType::Number, ElementRole::Opacity, two),
-            Some(Encoding::Number)
-        );
-        assert_eq!(
-            column_read_encoding(ValueType::Vector4, ElementRole::Color, two),
-            None
-        );
-        assert_eq!(
-            column_read_encoding(ValueType::Number, ElementRole::Color, two),
-            None
-        );
-    }
-
-    /// A column is offered a role it plays in one dimension at least: a Vector2 a position (in
-    /// 2D), a Vector3 too (in 3D), a word none.
-    #[test]
-    fn a_column_can_play_a_role_it_plays_in_either_dimension() {
-        assert!(column_can_play(ValueType::Vector2, ElementRole::Position));
-        assert!(column_can_play(ValueType::Vector3, ElementRole::Position));
-        assert!(!column_can_play(ValueType::Vector4, ElementRole::Position));
-        assert!(!column_can_play(ValueType::Color, ElementRole::Opacity));
-        assert!(!ElementRole::iter().any(|role| column_can_play(ValueType::Text, role)));
     }
 }

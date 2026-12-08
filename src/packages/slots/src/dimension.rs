@@ -452,7 +452,7 @@ impl TryFrom<String> for DeclaredValueType {
 impl ValueRole {
     /// The ValueType a graph holds a value playing it as, as a declaration names it: a force a
     /// `Displacement`, a colour a `Color`. `None` for a role it holds none of yet. Not what a
-    /// particle stores it in (`compiler::particles::role_encoding`: a position is stored as a
+    /// particle stores it in (`ElementRole::stored_encoding`: a position is stored as a
     /// plain vector).
     // TODO(Particles) Every role, once a graph holds what it plays.
     pub fn declared_value_type(&self) -> Option<DeclaredValueType> {

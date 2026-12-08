@@ -14,7 +14,7 @@ use super::step::RuleArgumentOwner;
 use super::system_plan::sorted;
 use super::{
     AttributeKey, Birth, Dimension, GridKind, GridPlan, Mode, ParticleSystemPlan, RuleInstance,
-    SimulationRole, SpawnSource, Stage, SystemSource, role_encoding,
+    SimulationRole, SpawnSource, Stage, SystemSource,
 };
 use crate::gpu_helpers::{
     HirAllInOneComputePass, ImageSpanNames, TextureReads, UniformFields, bind_image_span,
@@ -809,7 +809,7 @@ fn position_in_code(plan: &ParticleSystemPlan, dimension: Dimension) -> Result<S
     converted_wgsl(
         role.slot_id().as_str(),
         &stored,
-        &role_encoding(role, dimension),
+        &role.stored_encoding(dimension),
     )
 }
 

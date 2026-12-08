@@ -1,7 +1,7 @@
 //! Which particles a rule's stages run on, or a renderer draws.
 
 use super::system_plan::source_hash;
-use super::{AttributeKey, Dimension, attribute_wgsl_type, role_encoding};
+use super::{AttributeKey, Dimension, attribute_wgsl_type};
 use crate::parse_wgsl::parse_validated_wgsl_on_any_thread;
 use crate::wgsl_composer::family_aliases_wgsl;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIERS, RESERVED};
@@ -118,7 +118,7 @@ impl<Source: Clone + PartialEq> ParticleFilter<Source> {
             .map(|role| {
                 (
                     AttributeKey::of_table_role(role),
-                    role_encoding(role, dimension),
+                    role.stored_encoding(dimension),
                 )
             })
             .chain(

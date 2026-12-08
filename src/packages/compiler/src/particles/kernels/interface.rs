@@ -12,7 +12,7 @@ use crate::particles::step::RuleArgumentOwner;
 use crate::particles::system_plan::stage_written_members;
 use crate::particles::{
     AttributeKey, Dimension, GridPlan, ParticleSystemPlan, RuleInstance, SimulationRole, Storage,
-    SystemSource, attribute_wgsl_type, role_encoding,
+    SystemSource, attribute_wgsl_type,
 };
 use crate::uniform_field::wgsl_type_of;
 use slots::{ElementRole, Encoding};
@@ -270,7 +270,7 @@ pub(super) fn column_encoding(
     dimension: Dimension,
 ) -> Result<Encoding> {
     Ok(match key {
-        AttributeKey::Role(role) => role_encoding(*role, dimension),
+        AttributeKey::Role(role) => role.stored_encoding(dimension),
         AttributeKey::Column(_)
         | AttributeKey::Custom(..)
         | AttributeKey::Source

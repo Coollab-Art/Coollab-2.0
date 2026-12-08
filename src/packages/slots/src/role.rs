@@ -1,6 +1,6 @@
 use crate::{
-    Encoding, Form, LeafType, SimulationRole, SlotId, SlotType, TimeEncodingUnit, ValueType,
-    parse_one_of,
+    AlphaEncoding, Dimension, Encoding, Form, LeafType, SimulationRole, SlotId, SlotType,
+    TimeEncodingUnit, ValueType, ValueTypeFamily, parse_one_of,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -464,6 +464,10 @@ impl fmt::Display for Role {
     }
 }
 
+/// A particle's colour as its system stores it: in linear light, where colours blend and add up,
+/// its alpha straight, overshooting 1 to hold light brighter than white.
+pub const PARTICLE_COLOR_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
+
 impl ElementRole {
     /// What a member playing it is called when nothing else names it.
     pub fn slot_id(self) -> SlotId {
@@ -488,6 +492,42 @@ impl ElementRole {
             name => name,
         };
         ElementRole::iter().find(|role| role.slot_id().as_str() == name)
+    }
+
+    /// The encoding an element stores it in, in `dimension`: a particle system's, never its first
+    /// writer's, each rule converting into the one it declares (`305-Every Encoding Declared.md`).
+    pub fn stored_encoding(self, dimension: Dimension) -> Encoding {
+        match self {
+            ElementRole::Position | ElementRole::Velocity | ElementRole::Size => {
+                ValueTypeFamily::Vector.shader_encoding(dimension)
+            }
+            ElementRole::Rotation => ValueTypeFamily::Rotation.shader_encoding(dimension),
+            ElementRole::Color => PARTICLE_COLOR_ENCODING,
+            ElementRole::Opacity => Encoding::Opacity,
+            ElementRole::Age | ElementRole::Lifetime => Encoding::Duration {
+                unit: TimeEncodingUnit::Seconds,
+            },
+            ElementRole::Id => Encoding::Integer,
+        }
+    }
+
+    /// The encoding a column of `value_type` playing it is read in, in `dimension`
+    /// ([`Encoding::column_read_encoding`] of its [`Self::stored_encoding`]): `None` for a column
+    /// that cannot play it.
+    pub fn column_read_encoding(
+        self,
+        value_type: ValueType,
+        dimension: Dimension,
+    ) -> Option<Encoding> {
+        self.stored_encoding(dimension)
+            .column_read_encoding(value_type)
+    }
+
+    /// Whether a column of `value_type` can play it in a dimension at least: what a user is
+    /// offered to set it to, and what a column's name is guessed to play only when it holds.
+    pub fn can_be_played_by(self, value_type: ValueType) -> bool {
+        Dimension::iter()
+            .any(|dimension| self.column_read_encoding(value_type, dimension).is_some())
     }
 
     /// What the user reads it as: "Color", "Element Id".
@@ -791,6 +831,34 @@ mod tests {
         );
         let half = [ArchetypePart::RendererInput, ArchetypePart::ModifierOutput];
         assert_eq!(Archetype::of(&half), None);
+    }
+
+    /// A Table's colours play `color` as they are, and its numbers an opacity, but not a colour.
+    #[test]
+    fn a_column_plays_a_role_of_its_kind_or_a_number_one() {
+        let two = Dimension::Two;
+        let read = |role: ElementRole, value_type| role.column_read_encoding(value_type, two);
+        assert_eq!(
+            read(ElementRole::Color, ValueType::Color),
+            Some(PARTICLE_COLOR_ENCODING)
+        );
+        assert_eq!(
+            read(ElementRole::Opacity, ValueType::Number),
+            Some(Encoding::Number)
+        );
+        assert_eq!(read(ElementRole::Color, ValueType::Vector4), None);
+        assert_eq!(read(ElementRole::Color, ValueType::Number), None);
+    }
+
+    /// A column can play a role it plays in one dimension at least: a Vector2 a position (in
+    /// 2D), a Vector3 too (in 3D), a word none.
+    #[test]
+    fn a_column_can_play_a_role_it_plays_in_either_dimension() {
+        assert!(ElementRole::Position.can_be_played_by(ValueType::Vector2));
+        assert!(ElementRole::Position.can_be_played_by(ValueType::Vector3));
+        assert!(!ElementRole::Position.can_be_played_by(ValueType::Vector4));
+        assert!(!ElementRole::Opacity.can_be_played_by(ValueType::Color));
+        assert!(!ElementRole::iter().any(|role| role.can_be_played_by(ValueType::Text)));
     }
 
     #[test]

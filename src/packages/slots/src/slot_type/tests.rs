@@ -463,3 +463,20 @@ fn a_kind_counts_its_numbers() {
     assert_eq!(ValueType::Direction3D.component_count(), Some(3));
     assert_eq!(ValueType::Text.component_count(), None);
 }
+
+/// A name guesses a role only for a member that can play it: a word named `color` is no colour.
+#[test]
+fn a_name_guesses_a_role_only_a_member_of_its_type_can_play() {
+    let guessed =
+        |name: &str, value_type| Member::role_named_by(&SlotId::new(name).unwrap(), value_type);
+    assert_eq!(guessed("color", ValueType::Text), None);
+    assert_eq!(
+        guessed("color", ValueType::Color),
+        Some(Role::Element(ElementRole::Color))
+    );
+    assert_eq!(guessed("position", ValueType::Number), None);
+    assert_eq!(
+        guessed("pos", ValueType::Vector3),
+        Some(Role::Element(ElementRole::Position))
+    );
+}

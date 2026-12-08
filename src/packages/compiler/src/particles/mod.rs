@@ -42,8 +42,7 @@ pub use reflect::{
 };
 pub use roles::{
     AtBirth, attribute_domain, attribute_shader_type, attribute_shader_type_of, attribute_stored,
-    attribute_wgsl_type, column_can_play, force_encoding, role_at_birth, role_code_encoding, role_default_wgsl,
-    role_encoding,
+    attribute_wgsl_type, force_encoding, role_at_birth, role_code_encoding, role_default_wgsl,
 };
 pub use shape::{DtyParticleShape, ParticleShape, carried_shape, shape_member_contract};
 pub use slots::Dimension;

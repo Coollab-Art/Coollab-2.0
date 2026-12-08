@@ -875,7 +875,7 @@ fn evolve(color: vec4<f32>) -> vec4<f32> { return mix_values(color, vec4<f32>(1.
 /// back - never the linear one by what the rule wrote.
 #[test]
 fn a_multiply_in_srgb_combines_in_srgb() {
-    let stored = role_encoding(ElementRole::Color, Dimension::Two);
+    let stored = ElementRole::Color.stored_encoding(Dimension::Two);
     let srgb = Encoding::Color {
         space: ColorSpace::Srgb {
             range: slots::ColorRange::Overshoot,

@@ -17,8 +17,8 @@ use utils::Result;
 /// when its components are complete and every cell of theirs reads as
 /// one: `x y` a Vector2, `x y z` a Vector3, `x y z w` a Vector4, `r g b`
 /// a Color, `r g b a` one with alpha. A header naming an element role
-/// (`position`, `pos`, `color`, `colour`), merged or not, plays it
-/// (`Member::role_named_by`).
+/// (`position`, `pos`, `color`, `colour`), merged or not, plays it when its
+/// ValueType can (`Member::role_named_by`): a column of numbers named `color` plays none.
 pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
     let mut csv = CsvRows::read(bytes)?;
     let headers: Vec<String> = csv.header().iter().map(str::to_owned).collect();
@@ -238,14 +238,27 @@ mod tests {
         assert_eq!(value_types, [ValueType::Bool, ValueType::Text]);
     }
 
+    /// A header naming an element role plays it when its column can: numbers named `color` are no
+    /// colour, nor words named `opacity` an opacity.
     #[test]
-    fn a_header_naming_an_element_role_plays_it() {
-        let roles: Vec<Option<Role>> = columns("Color,ID,weight,colour\n1,2,3,4\n")
-            .into_iter()
-            .map(|column| column.role)
-            .collect();
-        let color = Some(Role::Element(ElementRole::Color));
-        assert_eq!(roles, [color.clone(), None, None, color]);
+    fn a_header_naming_an_element_role_plays_it_if_its_column_can() {
+        let roles: Vec<Option<Role>> =
+            columns("Opacity,ID,weight,colour,age,lifetime\n1,2,3,4,5,six\n")
+                .into_iter()
+                .map(|column| column.role)
+                .collect();
+        let age = Some(Role::Element(ElementRole::Age));
+        assert_eq!(
+            roles,
+            [
+                Some(Role::Element(ElementRole::Opacity)),
+                None,
+                None,
+                None,
+                age,
+                None
+            ]
+        );
     }
 
     #[test]

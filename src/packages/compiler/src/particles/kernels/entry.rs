@@ -13,7 +13,6 @@ use crate::particles::{
     AttributeKey, Birth, Composition, Derived, Dimension, Field, Mode, NeighborReach,
     ParticleSystemPlan, RuleInstance, SimulationRole, Stage, StageMember, StageOutput,
     StageParameter, Storage, Writer, attribute_wgsl_type, force_encoding, role_code_encoding,
-    role_encoding,
 };
 use crate::particles::{ParticleShape, is_filtered};
 use crate::wgsl_composer::{PartNames, WrittenNames};
@@ -649,7 +648,7 @@ impl Entry<'_> {
         let AttributeKey::Role(role) = key else {
             return Ok(None);
         };
-        let stored = role_encoding(*role, self.dimension);
+        let stored = role.stored_encoding(self.dimension);
         let view = role_code_encoding(*role, self.dimension, declared)?;
         Ok((stored != view).then_some((stored, view)))
     }

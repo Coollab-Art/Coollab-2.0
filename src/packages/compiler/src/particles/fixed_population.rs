@@ -96,7 +96,7 @@ pub(super) fn output_table(
             AttributeColumn::Population(id) => population_member(population, id)?.clone(),
             AttributeColumn::Seeded | AttributeColumn::State(_) => Member::playing(
                 role,
-                SlotType::column_holding(&super::role_encoding(role, dimension)),
+                SlotType::column_holding(&role.stored_encoding(dimension)),
             ),
         };
         columns.push(member);

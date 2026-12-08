@@ -176,7 +176,7 @@ fn sorted_by(table: &Table, table_type: DataType, key: &str) -> crate::Result<Hi
 /// table-wide member its default, for the branch of a readback with no particle. Not a CSV of
 /// its header alone: a CSV holds no duration nor opacity.
 fn no_rows(table: &Table) -> crate::Result<HirGraph> {
-    use compiler::particles::{attribute_stored, role_encoding};
+    use compiler::particles::attribute_stored;
     use compiler::pin::InputPinGroup;
     use slots::{ElementRole, Held, Role};
     use strum::IntoEnumIterator;
@@ -185,7 +185,7 @@ fn no_rows(table: &Table) -> crate::Result<HirGraph> {
     for column in table.columns() {
         let column_type = column.slot_type.column_type().expect("a Table's column");
         // A role's, or a column of a role's kind renamed: a lifetime read as `first`.
-        let stored_as = |role| role_encoding(role, Dimension::Two);
+        let stored_as = |role: ElementRole| role.stored_encoding(Dimension::Two);
         let stored = match column.role {
             Some(Role::Element(role)) => attribute_stored(stored_as(role))?,
             _ => match (ElementRole::iter().map(stored_as))

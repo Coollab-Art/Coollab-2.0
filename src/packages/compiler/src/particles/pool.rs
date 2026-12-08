@@ -95,7 +95,7 @@ fn role_columns(plan: &ParticleSystemPlan, dimension: Dimension) -> Vec<Member> 
         .map(|(role, _)| {
             Member::playing(
                 role,
-                SlotType::column_holding(&super::role_encoding(role, dimension)),
+                SlotType::column_holding(&role.stored_encoding(dimension)),
             )
         })
         .collect()
@@ -624,7 +624,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph>
                     // are counted; here the count is only bounded by the buffers' length.
                     for (role, buffer) in &deaths {
                         let name = deaths_binding(*role);
-                        let encoding = super::role_encoding(*role, parts.source.dimension);
+                        let encoding = role.stored_encoding(parts.source.dimension);
                         declare_elements(&mut update, [(name.as_str(), encoding)])?;
                         update.input_pin(&name)?.connect(buffer.clone())?;
                     }

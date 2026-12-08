@@ -9,7 +9,7 @@ use super::kernels::SPREAD_ENTRY_WGSL;
 use super::shape::{carried_shape, shape_member, shape_member_contract};
 use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_domain,
-    attribute_stored, attribute_wgsl_type, role_encoding,
+    attribute_stored, attribute_wgsl_type,
 };
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use crate::hir_graph::HirGraph;
@@ -56,7 +56,7 @@ pub(super) fn drawn_columns(
     let roles = (table.members().iter()).filter_map(|member| match member.role {
         Some(Role::Element(role)) if member.slot_type.column_type().is_some() => Some((
             AttributeKey::of_table_role(role),
-            role_encoding(role, dimension),
+            role.stored_encoding(dimension),
         )),
         _ => None,
     });

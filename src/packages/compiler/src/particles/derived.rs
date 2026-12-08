@@ -1,7 +1,7 @@
 //! The particle attributes computed from two others wherever they are read, never written by a
 //! rule, and the two parts `size` is computed from. See `299-Particle Size and Shape.md`.
 
-use super::{AttributeKey, Dimension, attribute_wgsl_type, role_default_wgsl, role_encoding};
+use super::{AttributeKey, Dimension, attribute_wgsl_type, role_default_wgsl};
 use slots::ValueTypeFamily;
 use slots::{ElementRole, Encoding, SlotId};
 use utils::{Result, internal_error};
@@ -45,7 +45,7 @@ impl Derived {
     pub fn encoding(self, dimension: Dimension) -> Encoding {
         match self {
             Derived::NormalizedAge => Encoding::Number,
-            Derived::Size => role_encoding(ElementRole::Size, dimension),
+            Derived::Size => ElementRole::Size.stored_encoding(dimension),
         }
     }
 
@@ -130,7 +130,7 @@ impl SizePart {
     }
 
     pub fn encoding(self, dimension: Dimension) -> Encoding {
-        role_encoding(self.driven_by(), dimension)
+        self.driven_by().stored_encoding(dimension)
     }
 
     /// Its value when nothing writes it, as WGSL of a vector of its dimension.

@@ -324,6 +324,17 @@ impl Encoding {
         )
     }
 
+    /// The encoding a shader reads a column of `value_type` standing for values of this encoding
+    /// in: this one, for a column of its ValueType - converted into it where it is bound - or a
+    /// Number's, for a column of numbers standing for what a number is as it is
+    /// ([`Self::holds_plain_numbers`]). `None` for a column that cannot stand for it.
+    pub fn column_read_encoding(&self, value_type: ValueType) -> Option<Encoding> {
+        if value_type == self.value_type() {
+            return Some(*self);
+        }
+        (value_type == ValueType::Number && self.holds_plain_numbers()).then_some(Encoding::Number)
+    }
+
     /// Whether this encoding stores values of `value_type`, as `value_type` is held
     /// ([`ValueType::held_as`]: an `Index` in an integer one).
     pub fn stores(&self, value_type: &ValueType) -> bool {
