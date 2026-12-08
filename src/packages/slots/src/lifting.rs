@@ -346,6 +346,15 @@ impl Interface {
             ));
         };
         let encoding = (computed.code_encoding).internal_context("a code output of no encoding")?;
+        let parameters = self.parameters_of(arguments, dimension)?;
+        let function = (computed.slot_type.clone()).in_form(Form::Function { parameters });
+        Ok((output.contract.id.clone(), function, encoding))
+    }
+
+    /// The parameters of the function of its inputs `arguments` it is passed as in `dimension`
+    /// ([`Self::as_function_of`]), each named for its input. An internal error on an argument it
+    /// has no single-value input of.
+    pub fn parameters_of(&self, arguments: &[SlotId], dimension: Dimension) -> Result<Parameters> {
         let parameters = (arguments.iter())
             .map(|argument| {
                 let leaf = (self.input(argument.as_str()))
@@ -362,10 +371,8 @@ impl Interface {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let parameters = Parameters::new(parameters)
-            .internal_context("the parameters of a scene passed as a function")?;
-        let function = (computed.slot_type.clone()).in_form(Form::Function { parameters });
-        Ok((output.contract.id.clone(), function, encoding))
+        Parameters::new(parameters)
+            .internal_context("the parameters of a scene passed as a function")
     }
 
     /// The inputs whose code applies what `bound_types` binds them to ([`InputSlotContract::applied`]).

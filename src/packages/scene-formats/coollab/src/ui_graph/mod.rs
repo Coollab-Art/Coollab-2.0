@@ -416,13 +416,7 @@ pub fn build_scene_graph(
     }
     let passed_as_function_of = match arguments {
         [] => None,
-        arguments => {
-            let as_function = interface.as_function_of(arguments, bound.types.dimension())?;
-            let returned = (as_function.outputs.first())
-                .and_then(|output| output.contract.leaf_in(bound.types.dimension()))
-                .internal_context("a scene passed as a function returns none")?;
-            returned.slot_type.form().parameters().cloned()
-        }
+        arguments => Some(interface.parameters_of(arguments, bound.types.dimension())?),
     };
     let outputs: BTreeMap<&SlotId, (UiNodeIndex, &OutputDeclaration)> = ui_graph
         .output_nodes()
@@ -590,7 +584,7 @@ pub(crate) fn at_node(node: &UiNode) -> impl Fn(Error) -> Error + '_ {
     }
 }
 
-fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
+pub(crate) fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
     ui_graph
         .nodes
         .get(index.0)

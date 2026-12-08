@@ -752,7 +752,7 @@ impl OutputDeclaration {
     }
 
     /// The output it declares in its graph's interface where its graph returns `function`
-    /// ([`crate::graph_scene::returned_function_type`]): computed by code in the encoding it is
+    /// ([`crate::graph_scene::returned_code_type`]): computed by code in the encoding it is
     /// computed in inside the graph, its caller composing it where it reads it.
     pub fn returned_function_slot(&self, function: &ValueFunctionType) -> Result<OutputSlot> {
         let mut contract = OutputSlotContract::computed_by_code(

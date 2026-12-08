@@ -20,6 +20,7 @@ use slots::{
     InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, ProducedEncoding,
     Role, SlotId, SlotType, Table, ValueType,
 };
+use std::collections::HashSet;
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
@@ -186,11 +187,13 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
     let system = particle_system(parts, system_nodes, system_nodes.sources()?)?;
     inputs.push(min_rate_slot()?);
     let mut outputs = system.readable_outputs();
-    // A pack's roles are those of the scene it places, among `roles`.
+    // A pack's roles are those of the scene it places, among `roles`. Its outputs are implicit:
+    // no Output UiNode is among what its system reads.
     let mut roles = inherited_roles(
         parts.ui_graph,
         parts.scenes,
         &system_nodes.ui_nodes_read(&[]),
+        &HashSet::new(),
     )?;
     let renderers: Vec<&Member> = (system_nodes.renderers())
         .map(|(member, _)| member)

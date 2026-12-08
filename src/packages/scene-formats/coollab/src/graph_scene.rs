@@ -4,7 +4,8 @@
 //! See `266-Graph Scenes.md`.
 
 use crate::ui_graph::{
-    UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph, interface_of, upstream_of,
+    UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph, interface_of, node_at,
+    upstream_of,
 };
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownValueType, UiNodeKind};
@@ -74,11 +75,11 @@ impl SceneFormat for GraphScene {
 pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface> {
     let mut inputs = input_slots(ui_graph)?;
     let mut outputs: Vec<OutputSlot> = Vec::new();
-    let mut returning_code = HashSet::new();
+    let mut outputs_returning_code = HashSet::new();
     for (index, output) in ui_graph.output_nodes() {
-        let slot = match returned_function_type(ui_graph, scenes, index, output) {
+        let slot = match returned_code_type(ui_graph, scenes, index, output) {
             Ok(Some(function)) => {
-                returning_code.insert(index);
+                outputs_returning_code.insert(index);
                 output.returned_function_slot(&function)
             }
             Ok(None) => {
@@ -99,11 +100,16 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
     sort_in_interface_order(&mut outputs, |output| {
         (output.label(Dimension::Two), &output.contract.id)
     });
-    decide_arguments(ui_graph, scenes, &returning_code, &mut inputs)?;
+    decide_argument_uses(ui_graph, scenes, &outputs_returning_code, &mut inputs)?;
     inputs.extend(
-        inherited_roles(ui_graph, scenes, &outputs_of(ui_graph))?
-            .into_iter()
-            .map(InputSlot::of_inherited_role),
+        inherited_roles(
+            ui_graph,
+            scenes,
+            &outputs_of(ui_graph),
+            &outputs_returning_code,
+        )?
+        .into_iter()
+        .map(InputSlot::of_inherited_role),
     );
     let interface = Interface { inputs, outputs };
     interface
@@ -131,16 +137,12 @@ pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
 }
 
 /// Decides whether each of `inputs`, those of `ui_graph`'s Input UiNodes taking a single value,
-/// can take the argument of a function its graph is passed as (`InputSlot::argument_use`): where
-/// every UiNode between its Input and the Outputs reads it as code, and the Output it reaches
-/// returns code (`returning_code`, as [`returned_function_type`] says) - the identity of the
-/// argument the lowering gives in its place is then lifted through them
-/// (`ui_graph::build_scene_graph`). Else not, naming the first UiNode reading it as data (a
-/// particle system, a bake), or as one reaching no Output.
-fn decide_arguments(
+/// can take the argument of a function its graph is passed as (`InputSlot::argument_use`), as
+/// [`argument_use_of`] says.
+fn decide_argument_uses(
     ui_graph: &UiGraph,
     scenes: &Scenes,
-    returning_code: &HashSet<UiNodeIndex>,
+    outputs_returning_code: &HashSet<UiNodeIndex>,
     inputs: &mut [InputSlot],
 ) -> Result<()> {
     // What the Outputs are built of, the UiNodes owned by them included: no other UiNode is
@@ -163,27 +165,32 @@ fn decide_arguments(
         if (input.slot_type.as_leaf()).is_none_or(|leaf| *leaf.form() != Form::Value) {
             continue;
         }
-        let read = read_by_code(ui_graph, scenes, UiNodeIndex(index), &built, returning_code);
-        slot.argument_use = match read {
-            // The UiNodes lifting the identities of two arguments merge them.
-            Ok(()) => ArgumentUse::SoleArgument,
-            Err(why) => ArgumentUse::Refused(why),
-        };
+        slot.argument_use = argument_use_of(
+            ui_graph,
+            scenes,
+            UiNodeIndex(index),
+            &built,
+            outputs_returning_code,
+        )?;
     }
     Ok(())
 }
 
-/// Whether every UiNode `built` reads what comes of the UiNode at `from` as code, until an Output,
-/// which returns it as code where `returning_code` says, and one does.
-fn read_by_code(
+/// Whether the Input UiNode at `input` can take an argument: its graph's sole argument where every
+/// UiNode `built` between it and the Outputs reads it as code, until an Output returning code
+/// (`outputs_returning_code`, as [`returned_code_type`] says) - the identity of the argument the
+/// lowering gives in its place is then lifted through them (`ui_graph::build_scene_graph`). Else
+/// refused, naming the first UiNode reading it as data (a particle system, a bake, an Output
+/// returning data), or as reaching no Output. An error where a UiNode reading it does not load.
+fn argument_use_of(
     ui_graph: &UiGraph,
     scenes: &Scenes,
-    from: UiNodeIndex,
+    input: UiNodeIndex,
     built: &HashSet<UiNodeIndex>,
-    returning_code: &HashSet<UiNodeIndex>,
-) -> std::result::Result<(), NotAnArgument> {
+    outputs_returning_code: &HashSet<UiNodeIndex>,
+) -> Result<ArgumentUse> {
     let mut reaches_an_output = false;
-    let mut to_visit = vec![from];
+    let mut to_visit = vec![input];
     let mut visited = HashSet::new();
     while let Some(producer) = to_visit.pop() {
         if !visited.insert(producer) {
@@ -192,32 +199,33 @@ fn read_by_code(
         let wires = (ui_graph.connections.iter())
             .filter(|wire| wire.from == producer && built.contains(&wire.to));
         for wire in wires {
-            let Some(reader) = ui_graph.nodes.get(wire.to.0) else {
-                continue;
-            };
-            let read_as_data = || NotAnArgument::ReadAsData {
-                by: Some(reader.instance_label.clone()),
+            let reader = node_at(ui_graph, wire.to)?;
+            let read_as_data = || {
+                ArgumentUse::Refused(NotAnArgument::ReadAsData {
+                    by: Some(reader.instance_label.clone()),
+                })
             };
             if let UiNodeKind::Output(_) = reader.kind {
-                if !returning_code.contains(&wire.to) {
-                    return Err(read_as_data());
+                if !outputs_returning_code.contains(&wire.to) {
+                    return Ok(read_as_data());
                 }
                 reaches_an_output = true;
                 continue;
             }
-            let carrier = (interface_of(&reader.kind, scenes).ok()).and_then(|interface| {
-                (interface.input_contract_at(&wire.to_input)).and_then(InputSlotContract::carrier)
-            });
+            let interface = interface_of(&reader.kind, scenes).map_err(at_node(reader))?;
+            let carrier =
+                (interface.input_contract_at(&wire.to_input)).and_then(InputSlotContract::carrier);
             if carrier != Some(Carrier::Code) {
-                return Err(read_as_data());
+                return Ok(read_as_data());
             }
             to_visit.push(wire.to);
         }
     }
     if !reaches_an_output {
-        return Err(NotAnArgument::Unused);
+        return Ok(ArgumentUse::Refused(NotAnArgument::Unused));
     }
-    Ok(())
+    // The UiNodes lifting the identities of two arguments merge them.
+    Ok(ArgumentUse::SoleArgument)
 }
 
 /// The colour ValueType of what the image Output UiNode at `index`, declaring
@@ -266,7 +274,7 @@ fn shown_value_type<'a>(
 /// it is computed in. `None` for an image output - a function wired into one is baked - and for
 /// anything else wired. An unsupported error for a function of another colour ValueType, or of an
 /// encoding known only as it runs.
-pub(crate) fn returned_function_type(
+pub(crate) fn returned_code_type(
     ui_graph: &UiGraph,
     scenes: &Scenes,
     index: UiNodeIndex,
@@ -281,7 +289,7 @@ pub(crate) fn returned_function_type(
     // TODO(Compiler) a generic image input is typed a Color only to type what is wired; the
     // Output's pin typed through `slots::plug` like any input would return any function
     // convertible to the declared type, the conversion composed into the returned code.
-    let Some(Wired {
+    let Some(Predicted {
         slot_type: wired,
         encoding,
         carrier,
@@ -335,7 +343,7 @@ pub(crate) fn wired_type(
 
 /// What is wired into an Output UiNode, as its graph's interface predicts it
 /// ([`wired_into_output`]).
-struct Wired {
+struct Predicted {
     slot_type: SlotType,
     /// Where it is known before it runs.
     encoding: Option<CodeEncoding>,
@@ -344,7 +352,7 @@ struct Wired {
 }
 
 /// The output of a UiNode, as [`wired_into_output`] predicts it: its id, and what it gives.
-type PredictedOutput = (SlotId, Wired);
+type PredictedOutput = (SlotId, Predicted);
 
 /// [`wired_type`], the encoding of what is wired where it is known before it runs - as the
 /// placement of the UiNode it comes from, solved from what arrives into it, says
@@ -356,7 +364,7 @@ fn wired_into_output(
     scenes: &Scenes,
     index: UiNodeIndex,
     input_value_type: &dyn Fn(&SlotId) -> ValueType,
-) -> Option<Wired> {
+) -> Option<Predicted> {
     type Outputs = HashMap<UiNodeIndex, Vec<PredictedOutput>>;
     let order = upstream_of(ui_graph, &[index]).ok()?;
     let mut outputs: Outputs = HashMap::new();
@@ -369,7 +377,7 @@ fn wired_into_output(
             .iter()
             .find(|(id, _)| *id == wire.from_output.slot)?;
         let is_root = wire.from_output.member.is_root();
-        Some(Wired {
+        Some(Predicted {
             slot_type: wired.slot_type.member_type(&wire.from_output.member)?,
             encoding: wired.encoding.filter(|_| is_root),
             carrier: if is_root {
@@ -404,7 +412,7 @@ fn wired_into_output(
                     .zip(placement.output_types)
                     .filter_map(|(output, slot_type)| {
                         let contract = &output.contract;
-                        let wired = Wired {
+                        let wired = Predicted {
                             slot_type: slot_type?,
                             encoding: (interface.arriving_encoding(contract, bound_types)).ok()?,
                             carrier: contract.carrier().unwrap_or_default(),
@@ -422,7 +430,7 @@ fn wired_into_output(
                         leaf.wrappers(),
                     )
                     .ok()?;
-                    let wired = Wired {
+                    let wired = Predicted {
                         slot_type: SlotType::Leaf(slot_type),
                         encoding: None,
                         carrier: Carrier::Data,
@@ -446,7 +454,7 @@ fn own_outputs(kind: &UiNodeKind) -> Option<Vec<PredictedOutput>> {
         (interface.outputs.iter())
             .map(|output| {
                 let contract = &output.contract;
-                let wired = Wired {
+                let wired = Predicted {
                     slot_type: contract.slot_type(),
                     encoding: declared_encoding(contract),
                     carrier: contract.carrier().unwrap_or_default(),
@@ -485,11 +493,13 @@ pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (Cow<'
 /// before lowering any UiNode, in this order, so the parameters its calls
 /// pass are the ones its function reads: `build_scene_graph` checks the
 /// lowering read no other. A scene that does not load gives none: the
-/// graph does not build.
+/// graph does not build. `outputs_returning_code` are the Output UiNodes
+/// returning what code computes as code ([`returned_code_type`]), baking none.
 pub(crate) fn inherited_roles(
     ui_graph: &UiGraph,
     scenes: &Scenes,
     wanted: &[UiNodeIndex],
+    outputs_returning_code: &HashSet<UiNodeIndex>,
 ) -> Result<Vec<InheritedRole>> {
     let mut roles: Vec<InheritedRole> = Vec::new();
     let mut add = |role: InheritedRole| {
@@ -512,10 +522,7 @@ pub(crate) fn inherited_roles(
         ) else {
             return false;
         };
-        // An Output returning what code computes returns it as code.
-        if let UiNodeKind::Output(output) = &to.kind
-            && let Ok(Some(_)) = returned_function_type(ui_graph, scenes, wire.to, output)
-        {
+        if outputs_returning_code.contains(&wire.to) {
             return false;
         }
         let (Ok(from), Ok(to)) = (

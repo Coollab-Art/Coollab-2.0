@@ -7,7 +7,7 @@ use super::{
     interface_of, node_at, renderer_table_input,
 };
 use crate::default_function::places_a_function;
-use crate::graph_scene::returned_function_type;
+use crate::graph_scene::returned_code_type;
 use crate::ui_node_kind::{graph_ui_node_pin_id, image_accepts};
 use crate::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, UiNodeKind,
@@ -347,7 +347,7 @@ impl<'a> SceneLowering<'a> {
         index: UiNodeIndex,
         output: &OutputDeclaration,
     ) -> Result<(OutputPins, Vec<Error>)> {
-        let returned = returned_function_type(self.ui_graph, self.scenes, index, output)?;
+        let returned = returned_code_type(self.ui_graph, self.scenes, index, output)?;
         // An Output returning a function reads none: its own pin is of a single value, which some
         // ValueTypes have no storage for.
         let interface = match returned {
