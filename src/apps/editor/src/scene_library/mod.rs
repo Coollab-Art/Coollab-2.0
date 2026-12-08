@@ -154,7 +154,7 @@ mod tests {
     use compiler::pin::PinType;
     use compiler::{CompileDebugOptions, NotShownAsAnImage};
     use coollab_formats::ui_graph::{
-        PreviewedAs, UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
+        UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
     };
     use coollab_formats::{Audience, PlacedScene, RuleReflection, UiNodeKind};
     use coollab_scenes::{CopySource, EntryLocation, LibraryEntry, SceneCopySource};
@@ -357,9 +357,8 @@ void main() { gl_FragColor = vec4(1.0); }
                         vec![],
                     );
                     // As the document holds it: its defaults placed into its inputs.
-                    let built = place_owned_defaults(&mut ui_graph, &scenes, None).and_then(|_| {
-                        build_preview_graph(&ui_graph, UiNodeIndex(0), PreviewedAs::Value, &scenes)
-                    });
+                    let built = place_owned_defaults(&mut ui_graph, &scenes, None)
+                        .and_then(|_| build_preview_graph(&ui_graph, UiNodeIndex(0), &scenes));
                     let compiled = match built {
                         Ok((graph, _)) => {
                             compiler::compile_root(

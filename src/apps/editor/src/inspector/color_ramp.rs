@@ -15,6 +15,7 @@ use crate::editor_state::{PlotView, WidgetImage, WidgetRenders, WidgetRequest};
 use crate::errors::show_error_body;
 use crate::number_widget::{NumberWidget, gesture_ended};
 use crate::preview::paint_checkerboard;
+use coollab_formats::DrawnBy;
 use egui::{Color32, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
 use slots::DragSpeed;
 use slots::prelude::glam::DVec2;
@@ -58,6 +59,7 @@ pub(super) fn color_ramp(
             arguments: span,
             ..PlotView::default()
         },
+        drawn_by: DrawnBy::ColorRamp,
     };
     let failure = draw_bar(ui, bar, widget_renders.show(at, request));
     let along = AxisMapping {

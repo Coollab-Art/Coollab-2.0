@@ -735,26 +735,6 @@ fn a_brick_previewed_alone_shows_its_value() {
     compile_against(&previewed, &scenes).unwrap();
 }
 
-/// A Sine previewed as a function of a number - the curve a widget draws over - is the function
-/// of its `x`, its amplitude still read, drawn as a plot.
-#[test]
-fn a_brick_previewed_as_a_function_of_a_number_is_its_curve() {
-    let previewed = shown_last(vec![ui_node(SINE_ID, "sine")], vec![]);
-    let scenes = lifting_scenes();
-    let (graph, warnings) =
-        build_preview_as(&previewed, PreviewedAs::FunctionOfANumber, &scenes).unwrap();
-    let shown = &graph.output_pin_specs()[0].pin_type;
-    let is_a_function =
-        matches!(shown, PinType::ValueFunction(function) if function.form != slots::Form::Value);
-    assert!(is_a_function, "the Sine previewed is shown as {shown:?}");
-    let (executable, _) = compile_graph(graph, warnings).unwrap();
-    let read = unwired_inputs_read(&executable);
-    assert!(
-        read.iter().any(|(_, input)| input == "amplitude"),
-        "{read:?}"
-    );
-}
-
 /// An unwired role input of a number keeps its value: read from the value store.
 #[test]
 fn an_unwired_role_input_of_a_number_is_a_value() {

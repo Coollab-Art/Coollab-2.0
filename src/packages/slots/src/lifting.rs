@@ -425,22 +425,10 @@ impl Interface {
         users_wires: &UsersWires,
     ) -> Result<ReadAs> {
         // A reader following the dimension takes the function of either dimension: the wire
-        // binds it to that of the function.
-        let read_forms = (reader.leaves())
+        // binds it to that of the function. The first it can be passed as is read.
+        let read_functions: Vec<(&Form, &Parameters)> = (reader.leaves())
             .filter(|leaf| leaf.carrier() == Carrier::Code)
-            .map(|leaf| leaf.slot_type.form());
-        self.read_as_first_function_of(read_forms, dimension, users_wires)
-    }
-
-    /// [`Self::read_as_function_by`] a reader whose code takes a function of one of `read_forms`,
-    /// the first it can be passed as.
-    pub fn read_as_first_function_of<'a>(
-        &self,
-        read_forms: impl IntoIterator<Item = &'a Form>,
-        dimension: Dimension,
-        users_wires: &UsersWires,
-    ) -> Result<ReadAs> {
-        let read_functions: Vec<(&Form, &Parameters)> = (read_forms.into_iter())
+            .map(|leaf| leaf.slot_type.form())
             .filter_map(|form| Some((form, form.parameters()?)))
             .collect();
         if read_functions.is_empty() {

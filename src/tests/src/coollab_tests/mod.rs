@@ -14,8 +14,7 @@ use crate::graph_tests::verify_all_files_registered;
 use crate::test_definition::{Authored, IntoRoot, Root, TestDef};
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{
-    PreviewedAs, UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph,
-    place_owned_defaults,
+    UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
 };
 use coollab_formats::{
     BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind,
@@ -71,9 +70,8 @@ pub struct Project {
 impl IntoRoot for Project {
     fn into_root(mut self) -> Result<Root> {
         as_the_document_holds(&mut self.graph, &self.scenes, &mut self.authored.tables)?;
-        let (graph, warnings) =
-            build_preview_graph(&self.graph, self.shown, PreviewedAs::Value, &self.scenes)
-                .context("building the shown graph as the preview does")?;
+        let (graph, warnings) = build_preview_graph(&self.graph, self.shown, &self.scenes)
+            .context("building the shown graph as the preview does")?;
         if let Some(warning) = warnings.into_iter().next() {
             return Err(warning.context("building the shown graph warned"));
         }

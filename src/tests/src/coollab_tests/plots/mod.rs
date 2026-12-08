@@ -11,9 +11,9 @@ use crate::coollab_tests;
 use crate::coollab_tests::{Project, shipped_brick, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
+use coollab_formats::{DrawnBy, PlacedScene, UiNodeKind};
 use runtime::{AuthoredTables, NodeId, TableId, ValueKey};
-use scene_format::{Scene, SceneHashes, SceneId, Scenes};
+use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, Value};
 use slots::{NamedTable, SlotId, SlotPath, TableRows, ValueType};
 use table::AuthoredTable;
@@ -38,34 +38,6 @@ coollab_tests!(
 const ROOT: SceneId = SceneId::from_raw(0);
 const SHOWN: SceneId = SceneId::from_raw(1);
 const DRAWING: SceneId = SceneId::from_raw(2);
-
-/// What draws a function of a number: the built-in scene of its [`DrawnBy::id`].
-#[derive(Clone, Copy)]
-enum DrawnBy {
-    Plot,
-    ColorRamp,
-}
-
-impl DrawnBy {
-    fn id(self) -> &'static str {
-        match self {
-            DrawnBy::Plot => "view.plot",
-            DrawnBy::ColorRamp => "view.color_ramp",
-        }
-    }
-}
-
-/// The built-in scene `drawn_by` names, as the scene [`DRAWING`].
-fn drawing_scene(drawn_by: DrawnBy) -> Scene {
-    Scene::from_source(
-        DRAWING,
-        drawn_by.id(),
-        SceneHashes::of_whole_source(0),
-        BuiltInSource {
-            id: drawn_by.id().to_owned(),
-        },
-    )
-}
 
 /// How the Keyframes extends its keys, by its option's position.
 #[derive(Clone, Copy)]
@@ -141,13 +113,13 @@ fn shipped_drawn(
         })
         .collect::<Result<_>>()?;
     let drawing = UiNode::new(
-        NodeId::new(0, utils::stable_hash(drawn_by.id())),
-        drawn_by.id(),
+        NodeId::new(0, utils::stable_hash(drawn_by.built_in().id)),
+        drawn_by.built_in().id,
         UiNodeKind::Scene(PlacedScene::new(DRAWING)),
     );
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(shipped_brick(SHOWN, name)?);
-    scenes.insert_keeping_compiles(drawing_scene(drawn_by));
+    scenes.insert_keeping_compiles(drawn_by.scene(DRAWING));
     Ok(Project {
         graph: UiGraph::new(
             ROOT,

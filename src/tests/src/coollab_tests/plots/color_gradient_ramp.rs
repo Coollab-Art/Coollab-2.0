@@ -2,9 +2,10 @@
 //! function of its `t`, drawn as a ramp - opaque red at the left blending into opaque blue at the
 //! middle, held there up to 0.75, then fading out to transparent at the right edge.
 
-use super::{DrawnBy, shipped_drawn};
+use super::shipped_drawn;
 use crate::Result;
 use crate::coollab_tests::Project;
+use coollab_formats::DrawnBy;
 use slots::{NamedTable, ValueType};
 
 pub fn test() -> Result<Project> {

@@ -13,6 +13,7 @@ use crate::command::commands::history::Batch;
 use crate::document::TableAt;
 use crate::editor_state::{PlotView, WidgetRenders, WidgetRequest};
 use crate::errors::show_error_body;
+use coollab_formats::DrawnBy;
 use egui::{Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
 use slots::prelude::glam::DVec2;
 use slots::prelude::{NumberValue, Value};
@@ -96,6 +97,7 @@ pub(super) fn keyframe_editor(
     let request = WidgetRequest {
         size: widget_size(ui, rect, None),
         view,
+        drawn_by: DrawnBy::Plot,
     };
     let failure = widget_renders.show(at, request).paint(&painter, rect);
     draw_keys(ui, &mapping, &keys, memory.drag.map(|drag| drag.grabbed));

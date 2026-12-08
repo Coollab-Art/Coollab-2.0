@@ -25,7 +25,7 @@ use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::ValueFunctionType;
 use compiler::particles::HirParticleSprites;
 use compiler::table::{HirAddColumns, HirFilterRows, HirKeepFirstRows, HirSortRows};
-use scene_format::{EntryDeclaration, EntryMetadata, SceneFormat};
+use scene_format::{EntryDeclaration, EntryMetadata, Scene, SceneFormat, SceneHashes, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
@@ -41,6 +41,37 @@ use utils::{Error, OptionExt, Result, ResultExt, user_error};
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct BuiltInSource {
     pub id: String,
+}
+
+/// The built-in scenes drawing the function of a number wired into their input
+/// [`DRAWN_FUNCTION_INPUT`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DrawnBy {
+    /// A curve: a function of a number computing a number.
+    Plot,
+    /// The colours along it: a function of a number computing a colour.
+    ColorRamp,
+}
+
+impl DrawnBy {
+    pub fn built_in(self) -> &'static BuiltInScene {
+        match self {
+            DrawnBy::Plot => &PLOT,
+            DrawnBy::ColorRamp => &COLOR_RAMP,
+        }
+    }
+
+    /// Its built-in scene, as the scene `id`.
+    pub fn scene(self, id: SceneId) -> Scene {
+        let built_in = self.built_in();
+        // Its compile depends on nothing but this build.
+        Scene::from_source(
+            id,
+            built_in.label,
+            SceneHashes::of_whole_source(0),
+            built_in.source(),
+        )
+    }
 }
 
 /// Who a built-in scene is for.

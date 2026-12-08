@@ -3,8 +3,8 @@ use super::wiring::{
     wired_slot_type,
 };
 use super::{
-    InputsFrom, Owner, PreviewedAs, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node,
-    interface_of, node_at, renderer_table_input,
+    InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
+    renderer_table_input,
 };
 use crate::default_function::places_a_function;
 use crate::graph_scene::returned_code_type;
@@ -27,8 +27,8 @@ use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
     Arriving, BoundTypes, Dimension, Form, FunctionSignature, GridShape, InheritedRole, Interface,
-    PassableScene, Placement, ReadAs, ReadAsFunction, Refusal, ResolutionScale, Role, SlotId,
-    SlotPath, SlotType, UsersWires,
+    PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role, SlotId, SlotPath,
+    SlotType, UsersWires,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -46,11 +46,8 @@ pub(super) struct SceneLowering<'a> {
     inputs: InputsFrom,
     producers: HashMap<UiNodeIndex, Placed>,
     /// The UiNode previewed, placed even where it feeds only inputs taking a scene as a function,
-    /// which compile it into their own; and what the preview shows of it.
-    pub(super) previewed: Option<(UiNodeIndex, PreviewedAs)>,
-    /// The function of a number the previewed UiNode is passed as, once placed, where it is
-    /// previewed as one.
-    pub(super) previewed_function: Option<OutputPin<TypedAtConstruction>>,
+    /// which compile it into their own.
+    pub(super) previewed: Option<UiNodeIndex>,
     /// The owners whose owned UiNodes are being placed, the outermost first: an owner owned,
     /// through its own, by an owned UiNode it is placing is refused.
     placing_owned_of: Vec<UiNodeIndex>,
@@ -138,7 +135,6 @@ impl<'a> SceneLowering<'a> {
             inputs,
             producers: HashMap::new(),
             previewed: None,
-            previewed_function: None,
             placing_owned_of: Vec::new(),
             index: GraphIndex::of(ui_graph),
             scene_render_size: None,
@@ -212,10 +208,7 @@ impl<'a> SceneLowering<'a> {
         index: UiNodeIndex,
         inherited: Option<&Inherited>,
     ) -> Result<Vec<Error>> {
-        let is_previewed = self
-            .previewed
-            .is_some_and(|(previewed, _)| previewed == index);
-        if !is_previewed && self.feeds_only_function_inputs(index)? {
+        if self.previewed != Some(index) && self.feeds_only_function_inputs(index)? {
             return Ok(Vec::new());
         }
         let ui_node = self.ui_node(index)?;
@@ -531,10 +524,6 @@ impl<'a> SceneLowering<'a> {
             bound: &bound,
         };
         let read_as_function = self.functions_by_wire(graph, index, &passable)?;
-        if self.previewed == Some((index, PreviewedAs::FunctionOfANumber)) {
-            let function = self.function_of_a_number(graph, &passable)?;
-            self.previewed_function = Some(function);
-        }
         let placed = Placed {
             outputs,
             read_as_function,
@@ -576,33 +565,6 @@ impl<'a> SceneLowering<'a> {
             read.insert((connection.to, connection.to_input.clone()), function);
         }
         Ok(read)
-    }
-
-    /// The scene `passable` describes as the function of a number a reader of one passes it as.
-    fn function_of_a_number(
-        &self,
-        graph: &mut HirGraph,
-        passable: &PassableUiNode,
-    ) -> Result<OutputPin<TypedAtConstruction>> {
-        let label = &passable.ui_node.instance_label;
-        let read = passable.passable.interface.read_as_first_function_of(
-            [&Form::FUNCTION_OF_A_NUMBER],
-            passable.passable.dimension()?,
-            &passable.passable.users_wires,
-        )?;
-        let function = match read {
-            ReadAs::Function(function) => function,
-            ReadAs::Value => {
-                return Err(internal_error!(
-                    "'{label}', previewed as a function of a number, is none"
-                ));
-            }
-            ReadAs::Blocked(blocked) => {
-                return Err((blocked.error())
-                    .context(format!("showing '{label}' as a function of a number")));
-            }
-        };
-        self.place_as_function(graph, passable, &function)
     }
 
     /// The scene `passable` describes as `function`: its inputs other than the function's

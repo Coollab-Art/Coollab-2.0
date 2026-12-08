@@ -1,6 +1,7 @@
 //! The renders the Inspector's widgets draw over: beside the preview's executable, one small
-//! executable per widget shown - the function of a number of the UiNode holding the table it
-//! edits, placed alone, a Keyframes' plot or a Color Gradient's ramp. Each compiles, as a task like
+//! executable per widget shown - the UiNode holding the table it edits, placed alone, wired into
+//! the built-in Plot or Color Ramp as a user would to see it: a Keyframes' curve, a Color
+//! Gradient's ramp. Each compiles, as a task like
 //! the preview's, when what that UiNode placed alone compiles to changes, never on a key edit,
 //! which only changes the table's version; it is stepped and rendered with the preview, over the
 //! view its widget asks for, a role value - so panning recompiles nothing - and dropped once its
@@ -9,23 +10,27 @@
 use super::driven_simulation::{DrivenSimulation, bind_texture, role_values};
 use super::graph::{CompiledFor, CompiledSimulation, GraphCompile, ShownPart};
 use super::{EditorState, PlotView};
-use crate::document::{Document, NodeId, SceneId, TableAt};
+use crate::document::{Document, NodeId, SceneId, TableAt, new_scene_id};
 use crate::preview::BoundTexture;
 use crate::preview_png::PNG_STORAGE;
 use compiler::CompileDebugOptions;
-use coollab_formats::ui_graph::{PreviewedAs, UiGraph, UiNodeIndex};
+use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
+use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use coollab_formats::{DrawnBy, PlacedScene, UiNodeKind};
 use runtime::{DeviceLost, LiveEvaluation};
-use std::collections::BTreeMap;
+use scene_format::Scene;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use tasks::{TaskEnd, TaskHandle};
-use utils::{Error, ImageSize, Result};
+use utils::{Error, ImageSize, OptionExt, Result};
 
-/// What a widget shown this frame asks to draw over: its render's size, and the view of the
-/// function it shows.
+/// What a widget shown this frame asks to draw over: its render's size, the view of the
+/// function it shows, and what draws that function.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WidgetRequest {
     pub size: ImageSize,
     pub view: PlotView,
+    pub drawn_by: DrawnBy,
 }
 
 /// What a widget draws over.
@@ -57,6 +62,9 @@ impl WidgetImage<'_> {
 pub struct WidgetRenders {
     requested: BTreeMap<TableAt, WidgetRequest>,
     renders: BTreeMap<TableAt, WidgetRender>,
+    /// The built-in scenes drawing them, each made the first time a widget asks for it, under an
+    /// id of its own: the document holds one only where the user placed it.
+    drawing_scenes: HashMap<DrawnBy, Scene>,
 }
 
 #[derive(Default)]
@@ -148,12 +156,16 @@ impl EditorState {
         request: WidgetRequest,
     ) {
         let debug_options = CompileDebugOptions::current();
-        match widget_compile_key(&self.document, scene, node, debug_options) {
+        let keyed = (self.widget_renders.drawing_scene(request.drawn_by)).and_then(|drawing| {
+            widget_compile_key(&self.document, (scene, node), drawing, debug_options)
+        });
+        match keyed {
             Ok((key, ui_graph)) => {
                 let compiled_from =
                     (self.widget_renders.renders.get(at)).and_then(|render| render.compiled_from);
                 if compiled_from != Some(key) {
-                    let started = self.start_widget_compile(at, ui_graph, debug_options);
+                    let started =
+                        self.start_widget_compile(at, ui_graph, request.drawn_by, debug_options);
                     let render = self.widget_renders.renders.entry(at.clone()).or_default();
                     render.compiled_from = Some(key);
                     match started {
@@ -216,45 +228,77 @@ impl EditorState {
         render.render_failure = bound.err();
     }
 
-    /// Compiles `ui_graph`, a UiNode placed alone, unwired (`Document::ui_graph_of_node_alone`):
-    /// what it shows is the function of a number it is passed as (`PreviewedAs::FunctionOfANumber`),
-    /// which a wire into the input taking that number would otherwise give.
+    /// Compiles `ui_graph`, a UiNode placed alone wired into what draws it, `drawn_by`
+    /// ([`widget_compile_key`]), showing that drawing.
     fn start_widget_compile(
         &self,
         at: &TableAt,
         ui_graph: UiGraph,
+        drawn_by: DrawnBy,
         debug_options: CompileDebugOptions,
     ) -> Result<TaskHandle<CompiledSimulation>> {
+        let drawing = (self.widget_renders.drawing_scenes.get(&drawn_by))
+            .internal_context("compiling a widget render before its drawing scene is made")?;
+        let mut compilable_scenes = self.document.compilable_scenes().clone();
+        compilable_scenes.insert_keeping_compiles(drawing.clone());
         // TODO(Editor) an input of the UiNode a wire feeds is read at its pin's value here, not as
         // the wire gives it: the render of a Keyframes whose extrapolation is wired shows its own.
         self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Widget(at.clone()),
             ui_graph,
-            shown: ShownPart::UiNode(UiNodeIndex(0), PreviewedAs::FunctionOfANumber),
-            compilable_scenes: self.document.compilable_scenes().clone(),
+            shown: ShownPart::UiNode(DRAWING),
+            compilable_scenes,
             runtime: self.gpu_lane.runtime.handle(),
             debug_options,
         })
     }
 }
 
-/// The UiNode `node` of `scene` placed alone, and what its compile depends on: the graph's compile
-/// hash, the scenes the UiNode places, as they compile (`Document::compiled_scene_key`), and the
-/// debug options its compile reads. An edit elsewhere in its scene, or that only its interface
-/// reads, recompiles nothing.
+/// Where the UiNode drawing a widget's function is, in the graph [`widget_compile_key`] makes.
+const DRAWING: UiNodeIndex = UiNodeIndex(1);
+
+/// The UiNode `node` of `scene` placed alone, its one output wired into a UiNode placing
+/// `drawing`, and what its compile depends on: the graph's compile hash, the scenes the UiNode
+/// places, as they compile (`Document::compiled_scene_key`), and the debug options its compile
+/// reads. An edit elsewhere in its scene, or that only its interface reads, recompiles nothing.
 fn widget_compile_key(
     document: &Document,
-    scene: SceneId,
-    node: NodeId,
+    (scene, node): (SceneId, NodeId),
+    drawing: &Scene,
     debug_options: CompileDebugOptions,
 ) -> Result<(u64, UiGraph)> {
-    let ui_graph = document.ui_graph_of_node_alone(scene, node)?;
+    let mut ui_graph = document.ui_graph_of_node_alone(scene, node)?;
     let mut hasher = DefaultHasher::new();
-    (ui_graph.compile_hash(), debug_options).hash(&mut hasher);
     for placed_scene in (ui_graph.nodes.iter()).filter_map(|ui_node| ui_node.kind.scene()) {
         document.compiled_scene_key(placed_scene)?.hash(&mut hasher);
     }
+    let output = (document.node(node))
+        .and_then(|placed| placed.payload.scene_outputs().next())
+        .with_internal_context(|| format!("node {node}, drawn by a widget, has no output"))?;
+    ui_graph.nodes.push(UiNode::new(
+        node.derived(drawing.name()),
+        drawing.name(),
+        UiNodeKind::Scene(PlacedScene::new(drawing.id())),
+    ));
+    ui_graph.connections.push(UiConnection::new(
+        UiNodeIndex(0),
+        output.contract.id.as_str(),
+        DRAWING,
+        DRAWN_FUNCTION_INPUT,
+    )?);
+    (ui_graph.compile_hash(), debug_options).hash(&mut hasher);
     Ok((hasher.finish(), ui_graph))
+}
+
+impl WidgetRenders {
+    /// The scene drawing as `drawn_by` says, made the first time it is asked for.
+    fn drawing_scene(&mut self, drawn_by: DrawnBy) -> Result<&Scene> {
+        if !self.drawing_scenes.contains_key(&drawn_by) {
+            let scene = drawn_by.scene(new_scene_id()?);
+            self.drawing_scenes.insert(drawn_by, scene);
+        }
+        (self.drawing_scenes.get(&drawn_by)).internal_context("the drawing scene just made")
+    }
 }
 
 impl WidgetRender {
