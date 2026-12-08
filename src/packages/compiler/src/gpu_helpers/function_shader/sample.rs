@@ -14,7 +14,7 @@ use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::FlagsFiltering;
 use runtime::operations::prelude::Outside;
 use shader_utils::TextureEdge;
-use slots::{AlphaEncoding, CodeEncoding, Encoding, EnumValueBridge};
+use slots::{AlphaEncoding, CodeEncoding, Encoding, EnumValueBridge, GridShape};
 use utils::{Result, unsupported_error};
 
 /// What the constants of the [`Outside`] options a sample compares with are prefixed with.
@@ -76,13 +76,15 @@ pub(crate) enum SampledTexels<'a> {
 /// constants it compares what the image is outside its region with. A hardware sampler
 /// wraps as its address modes say, read from the same span, and fades out past the edge of an
 /// image transparent outside it as the hand filter does. It reads the base level, filtering its
-/// texels as `reading` says.
+/// texels as `reading` says. A row of texels (`GridShape::Texture1D`, a function of one float
+/// stored) is read at its point along it, from 0 to 1, its edge texels past them.
 pub(crate) fn sample_body_wgsl(
     texture: &str,
     span: &ImageSpanNames,
     uniform_variable: &str,
     texels: &SampledTexels,
     reading: ImageReading,
+    grid: GridShape,
 ) -> Result<(String, String)> {
     let point = argument_name(0);
     let shader_type = match texels {
@@ -95,11 +97,15 @@ pub(crate) fn sample_body_wgsl(
             && encoding.alpha() == Some(AlphaEncoding::Straight));
     let field = |name: &str| format!("{uniform_variable}.{name}");
     let constant = |option: Outside| option_constant(OUTSIDE_PREFIX, option.label());
-    let outside = match reading {
-        ImageReading::OfTheScene => field(&span.outside),
-        ImageReading::AsATexture {
-            edge: TextureEdge::ClampToEdgeTexel,
-        } => constant(Outside::Clamp),
+    let outside = match (grid, reading) {
+        (GridShape::Texture1D, _)
+        | (
+            GridShape::Texture2D,
+            ImageReading::AsATexture {
+                edge: TextureEdge::ClampToEdgeTexel,
+            },
+        ) => constant(Outside::Clamp),
+        (GridShape::Texture2D, ImageReading::OfTheScene) => field(&span.outside),
     };
     let read_outside = FilterOutside::Read {
         position: &outside,
@@ -161,11 +167,13 @@ pub(crate) fn sample_body_wgsl(
             format!("converted_by_flags(filtered, {after}){components}")
         }
     };
+    let uv = match grid {
+        GridShape::Texture2D => format!("uv_from_scene_in_region({point}, {min}, {max})"),
+        GridShape::Texture1D => format!("vec2<f32>({point}, 0.5)"),
+    };
     Ok((
         enum_position_constants_wgsl::<Outside>(OUTSIDE_PREFIX),
-        format!(
-            "let uv = uv_from_scene_in_region({point}, {min}, {max});\n{filtered}    return {result};"
-        ),
+        format!("let uv = {uv};\n{filtered}    return {result};"),
     ))
 }
 

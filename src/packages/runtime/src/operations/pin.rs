@@ -1,5 +1,5 @@
 use slots::prelude::Value;
-use slots::{EditingSpec, Encoding, Form, LeafType, MemberPath, SlotType, ValueType};
+use slots::{EditingSpec, Encoding, Form, GridShape, LeafType, MemberPath, SlotType, ValueType};
 use std::fmt;
 
 /// Index of an operation in `DataFunction::operations` (topological order).
@@ -453,7 +453,8 @@ macro_rules! define_pin_data_types {
 
             /// Whether a producer of `self` feeds a pin of `target` with
             /// nothing to convert (`SlotType::connects_as_is`): into a pin
-            /// reading any image, an image of any ValueType but depth, missing
+            /// reading any image, any texture of any ValueType but depth - an
+            /// image, a row a function of one float is stored in - missing
             /// only where the pin takes a missing one.
             pub fn connects_as_is(&self, target: &DataType) -> bool {
                 match (self, target) {
@@ -461,7 +462,7 @@ macro_rules! define_pin_data_types {
                         produced.connects_as_is(expected)
                     }
                     (DataType::Slot(SlotType::Leaf(produced)), DataType::AnyImage { optional }) => {
-                        produced.is_image()
+                        GridShape::of_function(produced.form()).is_ok()
                             && *produced.value_type() != ValueType::Depth
                             && produced.wrappers().optional == *optional
                     }
@@ -475,6 +476,24 @@ macro_rules! define_pin_data_types {
                     DataType::AnyImage { .. } => true,
                     DataType::Plumbing { .. } => false,
                 }
+            }
+
+            /// How the texels of data held in a texture lie: an image's on a
+            /// 2D grid, a function of one float's stored in a row of them -
+            /// stored data keeping its function's form (`slots::GridShape`).
+            /// `None` for anything else.
+            pub fn texture_grid(&self) -> Option<GridShape> {
+                match self {
+                    DataType::Slot(SlotType::Leaf(leaf)) => GridShape::of_function(leaf.form()).ok(),
+                    DataType::AnyImage { .. } => Some(GridShape::Texture2D),
+                    DataType::Slot(SlotType::Bundle { .. } | SlotType::Function(_))
+                    | DataType::Plumbing { .. } => None,
+                }
+            }
+
+            /// Held in a texture ([`Self::texture_grid`]).
+            pub fn is_texture(&self) -> bool {
+                self.texture_grid().is_some()
             }
 
             /// `None` for plumbing, and for any image.

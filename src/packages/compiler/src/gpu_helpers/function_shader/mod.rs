@@ -1043,7 +1043,7 @@ enum Wired {
     Captured(Box<HirCapturedFunction>),
     /// A single value, typed as it produces, not as the pin reads it.
     Value(OutputPin<TypedAtConstruction>),
-    /// An image, sampled as a function of a 2D position.
+    /// Stored data - an image, a row of texels - sampled as a function of its grid.
     Sample(OutputPin<TypedAtConstruction>),
 }
 
@@ -1057,13 +1057,15 @@ fn wired_into(graph: &IrGraph, pin: &InputPin<TypedAtConstruction>) -> Result<Wi
         _ => {}
     }
     let pin_type = output_spec(&graph.nodes, address)?.pin_type;
-    let is_image = pin_type.as_data().is_some_and(DataType::is_image);
+    let is_texture = pin_type.as_data().is_some_and(DataType::is_texture);
     match pin_type {
         PinType::ValueFunction(_) => Err(unsupported_error!(
             "calling the {pin_type} wired into `{}`, which no ValueFunction computes",
             pin.name
         )),
-        PinType::Data(_) if is_image => Ok(Wired::Sample(OutputPin::new_typed(address, pin_type))),
+        PinType::Data(_) if is_texture => {
+            Ok(Wired::Sample(OutputPin::new_typed(address, pin_type)))
+        }
         PinType::Data(_) => Ok(Wired::Value(OutputPin::new_typed(address, pin_type))),
     }
 }
@@ -1317,9 +1319,11 @@ impl Calls<'_> {
                 }
             }
             Wired::Sample(image) => {
-                if GridShape::of_function(&read.form)? != GridShape::Texture2D {
+                let stored = image.pin_type().data()?.texture_grid();
+                if stored != Some(GridShape::of_function(&read.form)?) {
                     return Err(unsupported_error!(
-                        "reading the image wired into `{}` as a {}, a function of another parameter than a 2D position",
+                        "reading the {} wired into `{}` as a {}, a function of another grid",
+                        image.pin_type(),
                         pin.name,
                         PinType::ValueFunction(read.clone())
                     ));
@@ -1566,10 +1570,11 @@ impl Calls<'_> {
     }
 
     /// Whether what is wired into the input `input` of `function` may be read baked, as what its
-    /// switch says: code computing a function of a 2D position, read as wired. With it, the size
-    /// its bake would take where it loses no detail: the resolution code reading textures reads
-    /// it over, where its reader's points are that grid; else its reader's grid where the input
-    /// is read at its point only. `None` where a bake could magnify, or cover less than is read.
+    /// switch says: code computing a function of a grid (`GridShape`), read as wired. With it, the
+    /// size its bake would take where it loses no detail: for a function of one float, a row as
+    /// wide as its reader's grid; the resolution code reading textures reads it over, where its
+    /// reader's points are that grid; else its reader's grid where the input is read at its point
+    /// only. `None` where a bake could magnify, or cover less than is read.
     // TODO(Compiler) an input of a Brick declaring `bounds` is read away from its point: baked
     // over the frame grown by them, as a particle rule's input is (`rule_functions.rs`), once its
     // HirValueFunction holds them, not just that it declares some.
@@ -1586,7 +1591,13 @@ impl Calls<'_> {
         };
         let reads_as_a_texture = (function.texture_reading_code())
             .is_some_and(|code| (code.reads().iter()).any(|read| read.function_input == input.id));
-        let resolution = if reads_as_a_texture {
+        let row = GridShape::of_function(&input.reads.form)? == GridShape::Texture1D;
+        let resolution = if row {
+            // TODO(Compiler) a row spans the arguments from 0 to 1, its edge texels past them: a
+            // function of one float read outside them (a curve of a time in seconds) reads its
+            // edge once baked. The range of the arguments it is read at would tell.
+            self.reader.resolution
+        } else if reads_as_a_texture {
             let size = texture_read_size(self.graph, &input.pin)?;
             let reader = self.reader.resolution.map(|resolution| resolution.address);
             (reader == Some(size.address)).then_some(size)
@@ -1599,13 +1610,13 @@ impl Calls<'_> {
     }
 
     /// The switch of the code wired into `pin`, read as `read`, where it may be read baked: a
-    /// function of a 2D position computed by code.
+    /// function of a grid (`GridShape`) computed by code.
     fn bake_setting_of(
         &self,
         pin: &InputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
     ) -> Result<Option<BakeSetting>> {
-        if GridShape::of_function(&read.form).ok() != Some(GridShape::Texture2D) {
+        if GridShape::of_function(&read.form).is_err() {
             return Ok(None);
         }
         let address = pin.require_producer()?.address;
@@ -1945,6 +1956,7 @@ fn add_part(
                         names.uniform_variable,
                         &SampledTexels::Encoded(encoding),
                         *reading,
+                        GridShape::of_function(&read.form)?,
                     )?;
                     let held = ValueFunctionType {
                         encoding: (*encoding).into(),
@@ -1975,6 +1987,7 @@ fn add_part(
                             read: &read.encoding,
                         },
                         *reading,
+                        GridShape::of_function(&read.form)?,
                     )?;
                     let by_flags = composer
                         .add_part(converted_by_flags_wgsl(), &[], &CodeEnvironment::none())?

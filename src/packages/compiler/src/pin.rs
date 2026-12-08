@@ -29,7 +29,7 @@ use runtime::operations::prelude::{
 };
 use slots::prelude::Value;
 use slots::{
-    AcceptedEncodings, CodeEncoding, EditingSpec, Encoding, Form, Held, InheritedRole,
+    AcceptedEncodings, CodeEncoding, EditingSpec, Encoding, Form, GridShape, Held, InheritedRole,
     LeafAcceptance, LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding,
     ResolutionSource, Role, SlotId, SlotType, StorageFormats, StorageRequirement, Stored,
     SubtypeReading, ValueType, ValueTypeStep, plug,
@@ -187,10 +187,10 @@ fn is_value_held_as(produced: &DataType, expected: &ValueFunctionType) -> bool {
             == Some(expected.encoding)
 }
 
-/// Whether `produced` is an image a function of `expected` reads at a position, through a texture
-/// its consumer binds (`Called::Sample`): an image of its
-/// ValueType - or of any colour, for one of a colour - read by a function of one 2D position,
-/// of what a texture of floats gives.
+/// Whether `produced` is stored data a function of `expected` reads at its argument, through a
+/// texture its consumer binds (`Called::Sample`): data of its form - an image for a function of
+/// one 2D position, a row of texels for one of one float (`GridShape`) - and of its ValueType,
+/// or of any colour for one of a colour, of what a texture of floats gives.
 fn is_image_read_as_function(produced: &DataType, expected: &ValueFunctionType) -> bool {
     if !expected
         .encoding
@@ -201,15 +201,19 @@ fn is_image_read_as_function(produced: &DataType, expected: &ValueFunctionType) 
         return false;
     }
     let expected = expected.leaf_type();
-    if !expected.is_image() {
+    let Ok(grid) = GridShape::of_function(expected.form()) else {
         return false;
-    }
+    };
     match produced.as_slot().and_then(SlotType::as_leaf) {
-        Some(image) if image.is_image() => {
-            let (from, to) = (image.value_type(), expected.value_type());
+        Some(stored) if stored.form() == expected.form() => {
+            let (from, to) = (stored.value_type(), expected.value_type());
             from == to || (from.is_color() && to.is_color())
         }
-        _ => *produced == DataType::ANY_IMAGE && expected.value_type().is_color(),
+        _ => {
+            grid == GridShape::Texture2D
+                && *produced == DataType::ANY_IMAGE
+                && expected.value_type().is_color()
+        }
     }
 }
 
@@ -231,9 +235,10 @@ fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
 /// into ([`baked_function_type`]): the function's own, for a pin reading images of it; a colour for
 /// a shape, drawn, or an opacity, white at that alpha, into a pin reading colours or any image -
 /// a shape stored in an image could only be drawn per texel; else its own, into a pin reading
-/// any image. A constant function fills the image. `None` where it is baked into nothing: a
-/// function of anything but one position, a pin of images of another ValueType or of other data.
-/// See `329-Functions Across Calls.md`.
+/// any image. A constant function fills the image. A function of one float is stored keeping its
+/// form, in a row of texels (`GridShape::Texture1D`): its own ValueType, into a pin reading data
+/// of that form only. `None` where it is baked into nothing: a function of no grid, a pin of
+/// images of another ValueType or of other data. See `329-Functions Across Calls.md`.
 pub(crate) fn baked_value_type(
     function: &ValueFunctionType,
     data_type: &DataType,
@@ -246,8 +251,13 @@ pub(crate) fn baked_value_type(
         .leaf_type(),
         Form::Function { .. } | Form::List => function.leaf_type(),
     };
-    if !computed.is_image() {
-        return None;
+    match GridShape::of_function(computed.form()).ok()? {
+        GridShape::Texture2D => {}
+        GridShape::Texture1D => {
+            let stored = data_type.as_slot()?.as_leaf()?;
+            return (stored.form() == computed.form() && computed.is_subtype_of(stored))
+                .then_some(*computed.value_type());
+        }
     }
     let shown_as_colour = is_drawn(&computed, &LeafType::of(ValueType::Color, Form::IMAGE))
         || computed.value_type().subtype_reading(ValueType::Color)
@@ -294,13 +304,16 @@ pub(crate) fn baked_function_type(
     })
 }
 
-/// The image a ValueFunction of `function` is baked into for a pin of `reader`
-/// ([`baked_function_type`]), whatever its grid.
+/// The data a ValueFunction of `function` is baked into for a pin of `reader`
+/// ([`baked_function_type`]), keeping its form: an image, or a row of texels for a function of
+/// one float. A constant function fills an image.
 pub fn baked_image_type(function: &ValueFunctionType, reader: &DataType) -> Result<DataType> {
     let baked = baked_function_type(function, reader)?;
-    Ok(DataType::Slot(SlotType::Leaf(
-        baked.encoding.leaf_type(Form::IMAGE),
-    )))
+    let form = match baked.form {
+        Form::Value => Form::IMAGE,
+        form @ (Form::Function { .. } | Form::List) => form,
+    };
+    Ok(DataType::Slot(SlotType::Leaf(baked.encoding.leaf_type(form))))
 }
 
 impl From<DataType> for PinType {

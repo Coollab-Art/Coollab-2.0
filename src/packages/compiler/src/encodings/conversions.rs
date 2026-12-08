@@ -5,13 +5,12 @@ use crate::image::image_type_of;
 use crate::ir::{GraphOutput, HirConstant, HirConvertImage, IrGraph, IrNode, output_spec};
 use crate::pin::{
     InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
-    image_leaf_type,
 };
 use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::ImageStorageValue;
 use slots::{
     AcceptedAsItIs, AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, ColorSpace,
-    Encoding, Form, Held, InputAdaptation, LeafType, RadianceToColor, SlotType, StorageFormats,
+    Encoding, Form, GridShape, Held, InputAdaptation, LeafType, RadianceToColor, SlotType, StorageFormats,
     Stored, ValueType,
 };
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
@@ -265,7 +264,8 @@ pub(super) fn leaf_conversion(
 ) -> Result<Option<ImageConversion>> {
     let value_type = leaf.value_type();
     match leaf.form() {
-        form if form.is_image() => {
+        // Stored in a texture: an image, a row of texels.
+        form if GridShape::of_function(form).is_ok() => {
             let produced = stored_image(produced()?, name)?;
             return image_conversion(
                 &produced_value_type.unwrap_or(*value_type),
@@ -550,9 +550,10 @@ impl PendingConversion {
     }
 }
 
-/// The ValueType of the images `pin_type` declares; `None` for anything else.
+/// The ValueType of the images - or the rows of texels - `pin_type` declares; `None` for anything
+/// else.
 pub(super) fn declared_value_type(pin_type: &PinType) -> Option<ValueType> {
-    (pin_type.as_data())
-        .and_then(image_leaf_type)
-        .map(|leaf| *leaf.value_type())
+    let data = pin_type.as_data().filter(|data| data.is_texture())?;
+    let leaf = data.as_slot()?.as_leaf()?;
+    Some(*leaf.value_type())
 }

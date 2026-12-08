@@ -18,8 +18,9 @@ use utils::{OptionExt, Result, internal_error, unsupported_error};
 /// scene frame (`slots`'s `frame.rs`), or `region` where its readers read more of it
 /// (`insert_bakes`), which its image says it spans (`HirSetImageSpan`), clamped outside it; one of one float a row of texels as wide as
 /// `resolution`, spanning [0, 1]. A single value or a constant function wired in fills the
-/// image. A consumer composing a function reads an image of a `Position2D` back as one
-/// (`FunctionShader`'s `Called::Sample`); nothing reads a row back as a function yet. See
+/// image. Its data keeps the function's form - an image, or a row for a function of one float - so
+/// a consumer composing a function reads it back as one along its grid (`FunctionShader`'s
+/// `Called::Sample`). See
 /// `307-ValueFunctions in the Compiler.md` and `327-The Bake as One Mechanism.md`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
@@ -114,10 +115,10 @@ impl HirBake {
 }
 
 impl DataOutputNode for HirBake {
-    /// Its image: of its encoding, whatever its grid.
+    /// Of its encoding, keeping its function's form: an image, or a row of texels.
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(
-            self.function_type.encoding.leaf_type(Form::IMAGE),
+            (self.function_type.encoding).leaf_type(self.function_type.form.clone()),
         ))
     }
 }

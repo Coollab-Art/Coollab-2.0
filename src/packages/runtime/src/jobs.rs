@@ -433,7 +433,7 @@ pub enum Placeholder {
 impl Placeholder {
     /// What stands in for a pending output of `data_type`, if anything does.
     pub fn of_data_type(data_type: &DataType) -> Option<Self> {
-        if data_type.is_image() {
+        if data_type.is_texture() {
             Some(Placeholder::TransparentImage)
         } else if *data_type == DataType::FONT_SYSTEM {
             Some(Placeholder::DefaultFont)

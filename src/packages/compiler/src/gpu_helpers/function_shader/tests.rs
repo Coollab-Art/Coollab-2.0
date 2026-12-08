@@ -2,7 +2,7 @@ use super::*;
 use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
-use crate::test_utils::{compile_blocking, image_function, image_function_type};
+use crate::test_utils::{compile_blocking, function_of_one, image_function, image_function_type};
 use runtime::operations::prelude::Operation;
 use slots::prelude::NumberValue;
 use slots::{AlphaEncoding, Form, InputKind, NamedTable, SlotId, ValueType};
@@ -559,4 +559,85 @@ fn a_nested_reader_s_cost_counts_the_decision_inside_it() {
         .filter(|called| matches!(called, Called::Sample { .. }))
         .count();
     assert_eq!((code, samples), (2, 1));
+}
+
+/// A colour of a number costing many instructions per evaluation: a heavy curve.
+const HEAVY_CURVE: &str = "fn main(t: f32) -> vec4f { var sum = 0.0; for (var i = 0; i < 200; i++) { sum += sin(t * f32(i)); } return vec4f(sum); }";
+
+/// A function of a 2D position reading its input `curve`, a function of a number, as `wgsl` says.
+fn curve_reader(
+    graph: &mut HirGraph,
+    wgsl: &str,
+    wired: OutputPin<TypedAtConstruction>,
+) -> OutputPin<TypedAtConstruction> {
+    let mut reader = HirValueFunction::new(
+        wgsl,
+        "main",
+        image_function_type(COLOR),
+        vec![(
+            SlotId::new("curve").unwrap(),
+            function_of_one(ValueType::Number, COLOR),
+            InputKind::Ordinary,
+        )],
+        CodeEnvironment::none(),
+    )
+    .unwrap();
+    reader.input_pin("curve").unwrap().connect(wired).unwrap();
+    graph.add_node(reader).into_output_pin()
+}
+
+fn curve(graph: &mut HirGraph, wgsl: &str) -> OutputPin<TypedAtConstruction> {
+    let curve = HirValueFunction::new(
+        wgsl,
+        "main",
+        function_of_one(ValueType::Number, COLOR),
+        vec![],
+        CodeEnvironment::none(),
+    )
+    .unwrap();
+    graph.add_node(curve).into_output_pin()
+}
+
+/// A function of a number stored keeps its form, a row of texels, which a function of a number
+/// reads back along it: the 1D read-back.
+#[test]
+fn a_function_of_a_number_stored_in_a_row_is_read_back() {
+    let passes = render_passes(|graph| {
+        let wired = curve(
+            graph,
+            "fn main(t: f32) -> vec4f { return vec4f(t, 0.0, 0.0, 1.0); }",
+        );
+        let stored = {
+            let storage = StorageRequirement::new(
+                ImageFilter::ByHand.storage_formats(),
+                ResolutionSource::RenderSize,
+            );
+            let row = function_of_one(ValueType::Number, COLOR).leaf_type();
+            let row = DataType::Slot(SlotType::Leaf(row));
+            let mut stored = HirStored::new(row, AcceptedEncodings::Any, storage).unwrap();
+            stored.image.connect(wired).unwrap();
+            graph.add_node(stored)
+        };
+        curve_reader(
+            graph,
+            "fn main(position: vec2f) -> vec4f { return curve(position.x); }",
+            stored,
+        )
+    });
+    assert_eq!(passes, 2);
+}
+
+/// A heavy curve read at many points per pixel is baked into a row; read once, composed.
+#[test]
+fn a_heavy_curve_read_many_times_is_baked() {
+    const READ_NINE_TIMES: &str = "fn main(position: vec2f) -> vec4f { var sum = vec4f(0.0); for (var i = 0; i < 9; i++) { sum += curve(position.x + f32(i) * 0.01); } return sum / 9.0; }";
+    const READ_ONCE: &str = "fn main(position: vec2f) -> vec4f { return curve(position.x); }";
+    let passes_reading = |wgsl: &str| {
+        render_passes(|graph| {
+            let heavy = curve(graph, HEAVY_CURVE);
+            curve_reader(graph, wgsl, heavy)
+        })
+    };
+    assert_eq!(passes_reading(READ_NINE_TIMES), 2);
+    assert_eq!(passes_reading(READ_ONCE), 1);
 }
