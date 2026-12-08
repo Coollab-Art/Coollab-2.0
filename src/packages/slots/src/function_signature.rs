@@ -5,8 +5,9 @@
 //! is fed. See `333-Function Inputs and Owned Picks.md`.
 
 use crate::{
-    Archetype, Arriving, BoundTypes, Carrier, InputSlotContract, Interface, Member, OutputSlot,
-    OutputSlotContract, Placement, Signature, SlotId, SlotType,
+    AcceptedEncodings, Archetype, Arriving, BoundTypes, Carrier, Form, InputSlotContract,
+    Interface, Member, OutputSlot, OutputSlotContract, Placement, Signature, SlotId, SlotType,
+    Table,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -16,15 +17,14 @@ use utils::{Result, ResultExt, unsupported_error, user_error};
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FunctionSignature {
-    /// Called with these inputs, each found among the scene's by its role where it has one,
-    /// else by its type, whatever its id: the scene's unroled positional input a wire of the
-    /// parameter's type goes into, several such paired in order. Its outputs are found the same
-    /// way: a transition's `from`, `to` and `progress` to an image. Inputs of the scene it does
-    /// not list keep what they are set to.
+    /// Called with these inputs, each passed into the scene's input playing its role, else of its
+    /// name, else taking its type ([`Signature::arguments_in`]). Its outputs are found by role,
+    /// else by type: a transition's `from`, `to` and `progress` to an image. Inputs of the scene
+    /// it does not list keep what they are set to.
     Of(Signature),
     /// Called on each row of the Table the generic input `table` is bound to, each input of
-    /// the scene reading the member of the row standing for it, as the implicit map finds one
-    /// (`SlotType::row_source_for`): a Filter's predicate. It gives exactly `returns`, in order.
+    /// the scene reading the column of the row playing its role, else of its name: a Filter's
+    /// predicate. It gives exactly `returns`, in order.
     OnRowsOf {
         table: SlotId,
         returns: Vec<OutputSlotContract>,
@@ -82,7 +82,7 @@ impl FunctionSignature {
 /// [`FunctionSignature::fit`] for [`FunctionSignature::Of`]: `candidate` placed with each
 /// parameter wired into the input standing for it, as a wire places it.
 fn fit_of(signature: &Signature, candidate: &Interface) -> Result<(usize, BoundTypes)> {
-    let wired = signature.wired_into(candidate)?;
+    let wired = (signature.arguments_in(candidate)).map_err(|blocked| blocked.error())?;
     // A parameter arrives in the encoding its signature's code reads it in; a parameter of data
     // in its caller's, known as it runs.
     let placement = candidate.placement(None, |id| {
@@ -123,52 +123,6 @@ fn fit_of(signature: &Signature, candidate: &Interface) -> Result<(usize, BoundT
     Ok((first, placement.bound_types))
 }
 
-impl Signature {
-    /// The input of `candidate` each of its parameters is wired into, with the parameter's
-    /// type, in its order: the input playing its role where it has one, else the first unroled
-    /// positional input not taken that takes its type, as it is or lifted, never converted.
-    /// Errs, as the user's, on a parameter no input takes.
-    pub fn wired_into(&self, candidate: &Interface) -> Result<Vec<(SlotId, SlotType)>> {
-        let mut wired: Vec<(SlotId, SlotType)> = Vec::new();
-        for parameter in &self.inputs {
-            let slot_type = parameter.slot_type();
-            let found = match &parameter.role {
-                Some(role) => (candidate.inputs.iter())
-                    .find(|input| input.contract.role.as_ref() == Some(role)),
-                None => (candidate.positional_inputs()).find(|input| {
-                    input.contract.role.is_none()
-                        && !wired.iter().any(|(wired, _)| *wired == input.contract.id)
-                        && takes(candidate, &input.contract, &slot_type)
-                }),
-            };
-            let Some(found) = found else {
-                return Err(user_error!("it takes no '{}', a {slot_type}", parameter.id));
-            };
-            wired.push((found.contract.id.clone(), slot_type));
-        }
-        Ok(wired)
-    }
-}
-
-/// `input`, of `candidate`, takes a wire of `slot_type` as it is, a subtype, or lifted: its
-/// code applying a function of it.
-fn takes(candidate: &Interface, input: &InputSlotContract, slot_type: &SlotType) -> bool {
-    // Whether it takes it depends on the types it binds alone, which no encoding changes.
-    let placed = candidate.placement(None, |id| {
-        (*id == input.id).then(|| Arriving {
-            slot_type: slot_type.clone(),
-            encoding: None,
-        })
-    });
-    let Ok(placed) = placed else {
-        return false;
-    };
-    let dimension = placed.bound_types.dimension();
-    input.applied(slot_type, dimension).is_some()
-        || (input.bound_type(&placed.bound_types))
-            .is_ok_and(|bound| slot_type.is_subtype_of(&bound))
-}
-
 /// [`FunctionSignature::fit`] for [`FunctionSignature::OnRowsOf`], `row` the Table its rows
 /// are of, if bound.
 fn fit_on_rows(
@@ -199,12 +153,48 @@ fn fit_on_rows(
             returns.len()
         ));
     }
-    candidate.verify_reads_rows(row)?;
+    match row.and_then(SlotType::as_table) {
+        Some(table) => verify_reads_columns(candidate, &table)?,
+        None => candidate.verify_reads_rows(row)?,
+    }
     let placement = candidate.unbound_placement();
     for (index, (output, wanted)) in candidate.outputs.iter().zip(returns).enumerate() {
         fit_of_output(output, &placement, index, &wanted.slot_type())?;
     }
     Ok((0, placement.bound_types))
+}
+
+/// Errs, as the user's, unless each positional input of `candidate` reads a column of `table`,
+/// matched by the rule a function input's arguments are ([`Signature::arguments_in`]), by role
+/// and by name alone: a row's columns are named, never ordered. A column read by no input is
+/// left unread.
+fn verify_reads_columns(candidate: &Interface, table: &Table) -> Result<()> {
+    // TODO(Functions) the per-row call reads its columns by `SlotType::row_source_for`, which
+    // never matches an input playing a role by its name: read them through this rule.
+    let columns: Vec<InputSlotContract> = (table.columns())
+        .filter_map(|column| {
+            let element = column.slot_type.column_type()?.clone().in_form(Form::Value);
+            let parameter =
+                InputSlotContract::new(column.id.clone(), element, AcceptedEncodings::Any);
+            Some(match &column.role {
+                Some(role) => parameter.with_role(role.clone()),
+                None => parameter,
+            })
+        })
+        .collect();
+    let matched = matched_inputs(&columns, candidate, Matching::ByRoleAndName)
+        .map_err(|blocked| blocked.error())?;
+    let read: Vec<&SlotId> = (matched.iter().flatten())
+        .map(|input| &input.contract.id)
+        .collect();
+    match (candidate.positional_inputs()).find(|input| !read.contains(&&input.contract.id)) {
+        Some(unread) => Err(user_error!(
+            "its input '{}' reads no column of the rows",
+            unread.contract.id
+        )
+        .fix("rename it after a column of the Table")),
+        None => Ok(()),
+    }
 }
 
 /// Errs unless `output`, the `index`th of a scene placed at `placement`, gives a subtype of
@@ -314,6 +304,9 @@ impl Interface {
         Ok(())
     }
 }
+
+mod arguments;
+pub use arguments::*;
 
 #[cfg(test)]
 mod tests;

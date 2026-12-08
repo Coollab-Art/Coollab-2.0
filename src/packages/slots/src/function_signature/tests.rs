@@ -306,8 +306,8 @@ fn distance_field() -> FunctionSignature {
     })
 }
 
-/// An unroled parameter is the candidate's unroled input of its type, whatever its id: a
-/// shape taking its `point` fits a function of a `position`.
+/// A parameter no input plays the role of or is named after is the candidate's input of its
+/// type: a shape taking its `point` fits a function of a `position`.
 #[test]
 fn an_unroled_parameter_is_found_by_type_not_by_id() {
     let mut shape = predicate(&["point"]);
@@ -318,10 +318,10 @@ fn an_unroled_parameter_is_found_by_type_not_by_id() {
     assert!(fit(&distance_field(), &takes_nothing, &BoundTypes::default()).is_err());
 }
 
-/// Roled inputs and outputs are skipped by the positional count: the first unroled output is
+/// A roled output is skipped by the positional count: the first unroled output is
 /// the one returned, its index in all the outputs given.
 #[test]
-fn roled_slots_do_not_count_among_the_positions() {
+fn roled_outputs_do_not_count_among_the_positions() {
     let mut shape = predicate(&[]);
     shape.inputs.push(InputSlot::new(playing(
         color_input("image", LeafType::COLOR_IMAGE),
@@ -388,6 +388,154 @@ fn wired_inputs(signature: &FunctionSignature, candidate: &Interface) -> Vec<Slo
     let FunctionSignature::Of(signature) = signature else {
         panic!("a signature of named parameters");
     };
-    let wired = signature.wired_into(candidate).unwrap();
+    let wired = signature.arguments_in(candidate).unwrap();
     wired.into_iter().map(|(input, _)| input).collect()
+}
+
+/// An input its code reads one value of `value_type` of.
+fn code_input(name: &str, value_type: ValueType) -> InputSlotContract {
+    let encoding = Encoding::of_cpu_value(value_type).unwrap();
+    InputSlotContract::read_by_code(id(name), LeafType::single(value_type), encoding)
+}
+
+/// Mix Colors: `a` to `b` as `t` goes from 0 to 1, a transition of colours.
+fn mix_colors() -> Interface {
+    let color = |name: &str, part| playing(code_input(name, ValueType::Color), part);
+    let output = OutputSlotContract::computed_by_code(
+        id("main"),
+        LeafType::single(ValueType::Color),
+        Encoding::SRGB_STRAIGHT_IN_RANGE,
+    )
+    .with_role(Role::Archetype(ArchetypePart::TransitionOutput));
+    Interface {
+        inputs: vec![
+            InputSlot::new(color("a", ArchetypePart::TransitionFrom)),
+            InputSlot::new(color("b", ArchetypePart::TransitionTo)),
+            InputSlot::new(playing(
+                code_input("t", ValueType::Percentage),
+                ArchetypePart::TransitionProgress,
+            )),
+        ],
+        outputs: vec![OutputSlot::new(output)],
+    }
+}
+
+/// `(<parameter>) -> Color`, its parameter and output unroled.
+fn colour_of(parameter: InputSlotContract) -> Signature {
+    Signature {
+        inputs: vec![parameter],
+        outputs: vec![output("colour", LeafType::single(ValueType::Color)).contract],
+    }
+}
+
+/// A parameter is taken by the input of its name, even one playing a role, before any input
+/// taking its type: Mix Colors' `a` would take a `t` as a grey, where its `t` makes it a gradient
+/// from `a` to `b`.
+#[test]
+fn a_parameter_is_taken_by_the_input_of_its_name_before_one_of_its_type() {
+    let gradient = colour_of(input("t", ValueType::Percentage).contract);
+    let arguments = gradient.arguments_in(&mix_colors()).unwrap();
+    assert_eq!(arguments[0].0, id("t"));
+    // An input of its name not taking it refuses it rather than leaving it to `a`.
+    let of_a_number = colour_of(input("t", ValueType::Number).contract);
+    assert!(matches!(
+        of_a_number.arguments_in(&mix_colors()),
+        Err(Blocked::Mistyped { .. })
+    ));
+}
+
+/// A Sine, its `x` the input of the modifier it is, declared after its `frequency`.
+fn sine() -> Interface {
+    let number = |name: &str| InputSlot::new(code_input(name, ValueType::Number));
+    let x = playing(
+        code_input("x", ValueType::Number),
+        ArchetypePart::ModifierInput,
+    );
+    let wave = OutputSlotContract::computed_by_code(
+        id("main"),
+        LeafType::single(ValueType::Number),
+        Encoding::Number,
+    )
+    .with_role(Role::Archetype(ArchetypePart::ModifierOutput));
+    Interface {
+        inputs: vec![number("frequency"), InputSlot::new(x), number("amplitude")],
+        outputs: vec![OutputSlot::new(wave)],
+    }
+}
+
+/// An unnamed parameter goes into the scene's main input before its first positional one.
+#[test]
+fn a_parameter_goes_into_the_main_input_before_the_positional_ones() {
+    let curve = Signature {
+        inputs: vec![input("position", ValueType::Number).contract],
+        outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
+    };
+    let arguments = curve.arguments_in(&sine()).unwrap();
+    assert_eq!(arguments[0].0, id("x"));
+}
+
+/// A parameter playing a role is taken by the input playing it, whatever its name and wherever
+/// it is declared.
+#[test]
+fn a_parameter_playing_a_role_is_taken_by_the_input_playing_it() {
+    let progress = playing(
+        input("progress", ValueType::Percentage).contract,
+        ArchetypePart::TransitionProgress,
+    );
+    let mut mix = mix_colors();
+    mix.inputs.insert(
+        0,
+        InputSlot::new(code_input("amount", ValueType::Percentage)),
+    );
+    let arguments = colour_of(progress).arguments_in(&mix).unwrap();
+    assert_eq!(arguments[0].0, id("t"));
+}
+
+/// A row predicate's inputs are matched to the row's columns by name, by the rule a function
+/// input's parameters are, whatever order either is in.
+#[test]
+fn a_row_predicate_s_inputs_are_matched_to_columns_by_name() {
+    let bound_types = bound_to_sizes_and_weights();
+    fit(&on_rows(), &predicate(&["weight", "size"]), &bound_types).unwrap();
+    // Matched by name alone: an input of a column's type but of no column's name reads none.
+    assert!(fit(&on_rows(), &predicate(&["height"]), &bound_types).is_err());
+}
+
+/// The user's wire into an input taking an argument blocks passing the scene; a pick or a
+/// default there does not, which `is_users_wire` leaves out.
+#[test]
+fn a_user_wire_into_an_argument_blocks_passing_a_pick_does_not() {
+    let gradient = colour_of(input("t", ValueType::Percentage).contract);
+    let wired_t = |input: &SlotId| *input == id("t");
+    assert!(matches!(
+        mix_colors().passed_as(&gradient, wired_t),
+        PassedAs::Blocked(Blocked::Wired { .. })
+    ));
+    // A wire into `a`, which takes no argument, is captured with the scene.
+    let wired_a = |input: &SlotId| *input == id("a");
+    let PassedAs::Passable { arguments } = mix_colors().passed_as(&gradient, wired_a) else {
+        panic!("a wire into another input leaves the scene passable");
+    };
+    assert_eq!(arguments[0].0, id("t"));
+}
+
+/// An input its scene reads as data, computed once before any point is, cannot take an argument.
+#[test]
+fn an_input_read_as_data_cannot_be_an_argument() {
+    let mut sine = sine();
+    sine.inputs[1] = InputSlot::new(playing(
+        input("x", ValueType::Number).contract,
+        ArchetypePart::ModifierInput,
+    ));
+    let curve = Signature {
+        inputs: vec![input("position", ValueType::Number).contract],
+        outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
+    };
+    assert!(matches!(
+        sine.passed_as(&curve, |_| false),
+        PassedAs::Blocked(Blocked::NotAnArgument {
+            why: NotAnArgument::ReadAsData,
+            ..
+        })
+    ));
 }
