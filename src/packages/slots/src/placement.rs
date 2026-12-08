@@ -212,9 +212,8 @@ pub fn refused_wire_into_value_only(label: &str) -> Error {
 // wire), deleted while it matched columns by name; restore it from 47ccd16c4, its columns found
 // by role then by ranked type as a Filter's predicate's are.
 fn rows_into_one_value(label: &str) -> Error {
-    user_error!("a Table is wired into '{label}', which takes one value").fix(
-        "wire a single value; mapping a Table over a node's rows comes back with more Table work",
-    )
+    user_error!("a Table is wired into '{label}', which takes one value")
+        .fix("wire a single value into it")
 }
 
 /// The type of `output` at a placement binding `bound_types` where `applied` apply a function

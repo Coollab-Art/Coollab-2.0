@@ -40,7 +40,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         )?;
         let rows_read =
             interface.rows_read(&table, &[&SlotId::new("center")?, &SlotId::new("weight")?])?;
-        let mut discs = HirForEachRow::new(disc, &rows_read)?;
+        let mut discs = HirForEachRow::new(disc, &table, &rows_read)?;
         discs.input_pin("center")?.connect(rows.clone())?;
         discs.input_pin("weight")?.connect(rows)?;
         let scale = graph.add_node(HirConstant::new(NumberValue(12.0)));
@@ -84,8 +84,8 @@ fn bind_disc_columns(
 }
 
 /// `CSV` parsed into a Table of a `position` column, playing the role of an
-/// element's position, and a `weight` column, and the type of that Table.
-fn rows(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, SlotType)> {
+/// element's position, and a `weight` column, and that Table.
+fn rows(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let table = Table::new(
         vec![
             Member::deducing_role(
@@ -104,7 +104,7 @@ fn rows(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, SlotTyp
     parse
         .bytes
         .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), table.slot_type()))
+    Ok((graph.add_node(parse), table))
 }
 
 /// Takes a disc's `center`, an element's position, its `weight` and a

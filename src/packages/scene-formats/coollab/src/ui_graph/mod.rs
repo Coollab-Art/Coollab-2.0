@@ -31,7 +31,7 @@
 //! placed first, so each is already bound, and a chain of UiNodes keeping
 //! "the same Table" carries its exact type through. A scene calling a
 //! scene on each row of a Table is bound to the scene the user wired or picked for each of its
-//! inputs calling one, which must fit it (`slots::InputSlotContract::fit_called_on_rows`), at the
+//! inputs calling one, which must fit it (`slots::InputSlotContract::bound_types_called_on_rows`), at the
 //! types bound.
 //!
 //! What is bound is the UiNode's `slots::Placement` (`Interface::placement`): the one rule its

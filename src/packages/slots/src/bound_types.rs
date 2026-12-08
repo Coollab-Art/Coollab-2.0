@@ -262,13 +262,18 @@ impl Interface {
             types.insert(input.id.clone(), bound);
         }
         for input in self.inputs.iter().map(|input| &input.contract) {
-            let (Some(table), Some(leaf)) = (input.table_called_on(), input.leaf()) else {
+            let (Some(table), Some(leaf)) = (input.table_input_called_on(), input.leaf()) else {
                 continue;
             };
-            // Its declared single value while the Table has no column to read.
-            let bound = (types.get(table).and_then(SlotType::as_table))
-                .and_then(|rows| row_function_type(&rows, &leaf.slot_type))
-                .unwrap_or_else(|| leaf.slot_type.clone());
+            let function = match types.get(table).and_then(SlotType::as_table) {
+                Some(rows) => row_function_type(&rows, &leaf.slot_type)?,
+                None => None,
+            };
+            let bound = match function {
+                Some(function) => function,
+                // Its declared single value while no Table, or one of no column, is there to read.
+                None => leaf.slot_type.clone(),
+            };
             types.insert(input.id.clone(), SlotType::Leaf(bound));
         }
         Ok(BoundTypes {

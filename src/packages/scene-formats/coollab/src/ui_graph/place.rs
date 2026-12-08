@@ -868,7 +868,7 @@ impl SceneLowering<'_> {
         // captures: what is wired into them, or set on them.
         let captured = (self.connections_into(index).iter()).find(|wire| {
             (interface.input(wire.to_input.slot.as_str()))
-                .is_some_and(|input| input.contract.table_called_on().is_none())
+                .is_some_and(|input| !input.contract.is_called_on_rows())
         });
         if let Some(captured) = captured {
             return Err(unsupported_error!(
@@ -878,7 +878,7 @@ impl SceneLowering<'_> {
             )
             .fix("unwire it: a scene called as a function takes its inputs from what calls it"));
         }
-        let types = (input.fit_called_on_rows(interface, bound_types))
+        let types = (input.bound_types_called_on_rows(interface, bound_types))
             .with_context(|| format!("'{}' does not fit it", ui_node.instance_label))?;
         let own = self.bound_slots_of(
             index,
@@ -906,7 +906,7 @@ impl SceneLowering<'_> {
             }
             let reader = interface_of(reader, self.scenes)?;
             let takes_a_scene = (reader.input_contract_at(&wire.to_input))
-                .is_some_and(|input| input.table_called_on().is_some());
+                .is_some_and(|input| input.is_called_on_rows());
             if !takes_a_scene {
                 return Ok(false);
             }

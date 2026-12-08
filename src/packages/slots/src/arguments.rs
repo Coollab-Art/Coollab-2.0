@@ -2,9 +2,10 @@
 //! the one rule every function input matches by, whatever the scene's format. The scene's other
 //! inputs keep what they are wired or set to.
 
+use crate::matching::{Ties, TypeRank, match_by_role_then_rank};
 use crate::{
     Arriving, Carrier, Form, InputSlot, InputSlotContract, Interface, Signature, SlotId, SlotType,
-    SubtypeReading, UnplugSourceInput, UsersWires, ValueType, reads_as_is,
+    UnplugSourceInput, UsersWires,
 };
 use utils::{Error, user_error};
 
@@ -33,7 +34,7 @@ pub enum Blocked {
 }
 
 /// Whether an input can take the argument of a function its scene is passed as
-/// ([`InputSlot::argument_use`]).
+/// ([`InputSlot::argument_use`], [`InputSlotContract::argument_use_by_type`]).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ArgumentUse {
     Argument,
@@ -55,14 +56,15 @@ pub enum NotAnArgument {
 
 impl Interface {
     /// The inputs taking the arguments of `signature`, in its order, as
-    /// [`Signature::arguments_in`] picks them; blocked where one of them is an input the user
-    /// wired, in `users_wires`, or one that cannot be an argument ([`InputSlot::argument_use`]).
+    /// [`Signature::inputs_matching_parameters_in`] picks them; blocked where one of them is an
+    /// input the user wired, in `users_wires`, or one that cannot be an argument
+    /// ([`InputSlot::argument_use`]).
     pub fn arguments_for(
         &self,
         signature: &Signature,
         users_wires: &UsersWires,
     ) -> Result<Vec<&InputSlot>, Blocked> {
-        let arguments = signature.arguments_in(self)?;
+        let arguments = signature.inputs_matching_parameters_in(self)?;
         for (input, parameter) in arguments.iter().zip(&signature.inputs) {
             let (parameter, id) = (parameter.id.clone(), input.contract.id.clone());
             if users_wires.contains(&id) {
@@ -87,9 +89,10 @@ impl Interface {
 }
 
 impl InputSlotContract {
-    /// Whether it can take the argument of a function its scene is passed as: an input of one
-    /// value its scene's code reads, which a reader's code then passes per point.
-    pub fn argument_use(&self) -> ArgumentUse {
+    /// Whether it can take the argument of a function its scene is passed as, as far as its type
+    /// tells: an input of one value its scene's code reads, which a reader's code then passes per
+    /// point. Its scene's format may know better ([`InputSlot::argument_use`]).
+    pub fn argument_use_by_type(&self) -> ArgumentUse {
         let mut leaves = self.leaves().peekable();
         if leaves.peek().is_none() {
             return ArgumentUse::Refused(NotAnArgument::NotOneValue);
@@ -107,133 +110,69 @@ impl InputSlotContract {
 }
 
 impl Signature {
-    /// The input of `candidate` each of its parameters is passed into, in its order. Per
-    /// parameter: the input playing its role, whatever its type's rank; else the input taking its
-    /// type at the best [`TypeRank`], the candidate's main inputs - those playing an archetype's
-    /// input part, a Sine's `x` - first among equals. Each rank claims inputs for every parameter
-    /// before the next. Never by name: a name is the user's, arbitrary, translated, renamed. See
-    /// `337-Arguments Chosen by the Reader.md`.
-    pub fn arguments_in<'a>(
+    /// The input of `candidate` each of its parameters is passed into, in its order
+    /// ([`match_by_role_then_rank`]): per parameter, the input playing its role; else the input
+    /// taking its type at the best [`TypeRank`]. Ties go to the candidate's main inputs - those
+    /// playing an archetype's input part, a Sine's `x` - then to its other inputs in declaration
+    /// order: the author of the scene chose both, while refusing a scene whose inputs share a type
+    /// would leave most scenes unpassable.
+    pub(crate) fn inputs_matching_parameters_in<'a>(
         &self,
         candidate: &'a Interface,
     ) -> Result<Vec<&'a InputSlot>, Blocked> {
-        let matched = matched_inputs(&self.inputs, candidate)?;
+        // The main inputs first - those playing its archetype's input parts; with no archetype,
+        // none - then every other positional one: the order ties are broken in.
+        let main_inputs = match candidate.archetype() {
+            Some(_) => candidate.main_inputs(),
+            None => Vec::new(),
+        };
+        let is_main = |input: &InputSlot| {
+            (main_inputs.iter()).any(|main| main.contract.id == input.contract.id)
+        };
+        let inputs: Vec<&InputSlot> = (main_inputs.iter().copied())
+            .chain((candidate.positional_inputs()).filter(|input| !is_main(input)))
+            .collect();
+        let parameter_types: Vec<SlotType> = (self.inputs.iter())
+            .map(InputSlotContract::slot_type)
+            .collect();
+        let matched = match_by_role_then_rank(
+            &(self.inputs.iter())
+                .map(|parameter| parameter.role.as_ref())
+                .collect::<Vec<_>>(),
+            &(inputs.iter())
+                .map(|input| input.contract.role.as_ref())
+                .collect::<Vec<_>>(),
+            |parameter, input| {
+                type_rank(
+                    candidate,
+                    &inputs[input].contract,
+                    &parameter_types[parameter],
+                )
+            },
+            &TypeRank::BEST_FIRST,
+            Ties::InOrder,
+            |parameter, input| Blocked::Mistyped {
+                parameter: self.inputs[parameter].id.clone(),
+                input: inputs[input].contract.id.clone(),
+                slot_type: parameter_types[parameter].clone(),
+            },
+        )?;
         (self.inputs.iter().zip(matched))
             .map(|(parameter, input)| {
-                input.ok_or_else(|| Blocked::NoInputFor {
-                    parameter: parameter.id.clone(),
-                    slot_type: parameter.slot_type(),
-                })
+                input
+                    .map(|input| inputs[input])
+                    .ok_or_else(|| Blocked::NoInputFor {
+                        parameter: parameter.id.clone(),
+                        slot_type: parameter.slot_type(),
+                    })
             })
             .collect()
     }
 }
 
-/// How an input takes the type of a parameter passed into it, best first: what matching an
-/// unroled parameter ranks its candidates by ([`Signature::arguments_in`]).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum TypeRank {
-    /// Of its ValueType.
-    Same,
-    /// A subtype kept as it is: an `Integer` into a `Number`.
-    Subtype,
-    /// Converted: a `Number` into a `Percentage`, read as is ([`reads_as_is`]).
-    // TODO(Functions) any conversion a wire offers (a colour's luminance into a Number), once a
-    // function's parameters are converted where it is called.
-    Conversion,
-    /// A subtype changing what the value means: a `Number` read as a grey `Color`, an `Opacity` as
-    /// white.
-    MeaningChanged,
-}
-
-impl TypeRank {
-    pub(crate) const BEST_FIRST: [TypeRank; 4] = [
-        TypeRank::Same,
-        TypeRank::Subtype,
-        TypeRank::Conversion,
-        TypeRank::MeaningChanged,
-    ];
-
-    /// How an input of `own` takes a value of `passed`; `None` where it takes none.
-    pub(crate) fn between(own: ValueType, passed: ValueType) -> Option<TypeRank> {
-        if own == passed {
-            return Some(TypeRank::Same);
-        }
-        match passed.subtype_reading(own) {
-            Some(SubtypeReading::Kept) => Some(TypeRank::Subtype),
-            Some(SubtypeReading::Grey | SubtypeReading::WhiteAtAlpha) => {
-                Some(TypeRank::MeaningChanged)
-            }
-            None => reads_as_is(own, passed).then_some(TypeRank::Conversion),
-        }
-    }
-}
-
-/// The input of `candidate` taking each of `parameters`, in their order
-/// ([`Signature::arguments_in`]); `None` for a parameter none takes. Blocked where an input
-/// playing a parameter's role does not take its type.
-fn matched_inputs<'a>(
-    parameters: &[InputSlotContract],
-    candidate: &'a Interface,
-) -> Result<Vec<Option<&'a InputSlot>>, Blocked> {
-    // The main inputs first - those playing its archetype's input parts; with no archetype,
-    // none - then every other positional one: the order ties within a rank are broken in.
-    let main_inputs = match candidate.archetype() {
-        Some(_) => candidate.main_inputs(),
-        None => Vec::new(),
-    };
-    let is_main =
-        |input: &InputSlot| (main_inputs.iter()).any(|main| main.contract.id == input.contract.id);
-    let inputs: Vec<&InputSlot> = (main_inputs.iter().copied())
-        .chain((candidate.positional_inputs()).filter(|input| !is_main(input)))
-        .collect();
-    // `ranks[parameter][input]`: each a placement, computed once.
-    let ranks: Vec<Vec<Option<TypeRank>>> = (parameters.iter())
-        .map(|parameter| {
-            let slot_type = parameter.slot_type();
-            (inputs.iter())
-                .map(|input| type_rank(candidate, &input.contract, &slot_type))
-                .collect()
-        })
-        .collect();
-    let mut matched: Vec<Option<usize>> = vec![None; parameters.len()];
-    // By role: an input playing a parameter's role claims it, or blocks.
-    for (index, parameter) in parameters.iter().enumerate() {
-        let Some(role) = &parameter.role else {
-            continue;
-        };
-        let found = (0..inputs.len()).find(|&at| {
-            !matched.contains(&Some(at)) && inputs[at].contract.role.as_ref() == Some(role)
-        });
-        let Some(at) = found else {
-            continue;
-        };
-        if ranks[index][at].is_none() {
-            return Err(Blocked::Mistyped {
-                parameter: parameter.id.clone(),
-                input: inputs[at].contract.id.clone(),
-                slot_type: parameter.slot_type(),
-            });
-        }
-        matched[index] = Some(at);
-    }
-    // Then by rank, best first.
-    for rank in TypeRank::BEST_FIRST {
-        for index in 0..parameters.len() {
-            if matched[index].is_none() {
-                matched[index] = (0..inputs.len())
-                    .find(|&at| !matched.contains(&Some(at)) && ranks[index][at] == Some(rank));
-            }
-        }
-    }
-    Ok((matched.into_iter())
-        .map(|at| at.map(|at| inputs[at]))
-        .collect())
-}
-
 /// How `input`, of `candidate`, takes a wire of `slot_type` ([`TypeRank`]): as it is, a subtype,
 /// lifted - its code applying a function of it - or a single value converted as is (a Number into
-/// a Percentage, [`reads_as_is`]). `None` where it does not take it.
+/// a Percentage, `relabels_as_is`). `None` where it does not take it.
 fn type_rank(
     candidate: &Interface,
     input: &InputSlotContract,

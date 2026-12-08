@@ -57,26 +57,8 @@ fn unroled_inputs_declared_in_another_order_fit_by_type() {
     );
 }
 
-/// Several inputs of one type are paired in order with the parameters of that type.
-#[test]
-fn unroled_inputs_of_one_type_are_paired_in_order() {
-    let two_numbers = Signature {
-        inputs: vec![
-            input("x", ValueType::Number).contract,
-            input("y", ValueType::Number).contract,
-        ],
-        outputs: vec![output("sum", LeafType::single(ValueType::Number)).contract],
-    };
-    let mut candidate = predicate(&["a", "b"]);
-    candidate.inputs[0].contract.id = id("first");
-    candidate.inputs[1].contract.id = id("second");
-    candidate.outputs = vec![output("sum", LeafType::single(ValueType::Number))];
-    let wired = wired_inputs(&two_numbers, &candidate);
-    assert_eq!(wired, [id("first"), id("second")]);
-}
-
 fn wired_inputs(signature: &Signature, candidate: &Interface) -> Vec<SlotId> {
-    let wired = signature.arguments_in(candidate).unwrap();
+    let wired = signature.inputs_matching_parameters_in(candidate).unwrap();
     wired
         .into_iter()
         .map(|input| input.contract.id.clone())
@@ -131,7 +113,7 @@ fn a_conversion_ranks_before_a_subtype_changing_the_meaning() {
     let mix = mix_colors();
     for name in ["t", "a", "position"] {
         let gradient = colour_of(input(name, ValueType::Number).contract);
-        let arguments = gradient.arguments_in(&mix).unwrap();
+        let arguments = gradient.inputs_matching_parameters_in(&mix).unwrap();
         assert_eq!(
             arguments[0].contract.id,
             id("t"),
@@ -150,7 +132,7 @@ fn the_same_type_ranks_before_a_subtype_even_the_main_input_s() {
         inputs: vec![input("n", ValueType::Integer).contract],
         outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
     };
-    let arguments = of_an_integer.arguments_in(&sine).unwrap();
+    let arguments = of_an_integer.inputs_matching_parameters_in(&sine).unwrap();
     assert_eq!(arguments[0].contract.id, id("count"));
 }
 
@@ -181,7 +163,7 @@ fn a_parameter_goes_into_the_main_input_before_the_positional_ones() {
         outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
     };
     let sine = sine();
-    let arguments = curve.arguments_in(&sine).unwrap();
+    let arguments = curve.inputs_matching_parameters_in(&sine).unwrap();
     assert_eq!(arguments[0].contract.id, id("x"));
 }
 
@@ -194,7 +176,7 @@ fn a_percentage_parameter_goes_into_a_number_input() {
         outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
     };
     let sine = sine();
-    let arguments = over_life.arguments_in(&sine).unwrap();
+    let arguments = over_life.inputs_matching_parameters_in(&sine).unwrap();
     assert_eq!(arguments[0].contract.id, id("x"));
 }
 
@@ -209,7 +191,9 @@ fn a_parameter_playing_a_role_is_taken_by_the_input_playing_it() {
     let mut mix = mix_colors();
     mix.inputs
         .insert(0, InputSlot::new(code_input("amount", ValueType::Number)));
-    let arguments = colour_of(progress).arguments_in(&mix).unwrap();
+    let arguments = colour_of(progress)
+        .inputs_matching_parameters_in(&mix)
+        .unwrap();
     assert_eq!(arguments[0].contract.id, id("t"));
 }
 

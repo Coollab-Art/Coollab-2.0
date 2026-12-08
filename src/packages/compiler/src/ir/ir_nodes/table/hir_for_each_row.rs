@@ -2,14 +2,12 @@ use crate::hir_graph::{DataOutputNode, GraphBuilder, HirNode, TypedHirNode};
 use crate::ir::{HirBundleMember, HirCall, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{
-    Bundle, Held, Member, MemberPath, ProducedEncoding, RowRead, RowSource, SlotId, Table,
-};
+use slots::{Bundle, Held, Member, MemberPath, ProducedEncoding, RowSource, SlotId, Table};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// A call made once per row of a Table: a Filter's predicate (`HirCallOnEachRow`). An argument
-/// fed the Table reads it one row at a time (`slots::RowRead`), the others are shared by every
+/// fed the Table reads it one row at a time (`slots::RowSource`), the others are shared by every
 /// row; each output of its callee is gathered into a column of the Table it outputs. Its callee is
 /// compiled once, like a call's, then called per row on the CPU (`OpForEachRow`): one doing GPU
 /// work, or outputting an image, is refused, a column of images being undesigned.
@@ -49,10 +47,14 @@ pub(crate) struct GatheredColumn {
 }
 
 impl HirForEachRow {
-    /// `call` made once per row of the Table `rows_read` says is passed into its arguments
-    /// reading rows, by id. Refuses a call at a rate of its own - `OpForEachRow` steps each row's
-    /// call exactly once - and an output that is no single value a column holds.
-    pub fn new(call: HirCall, rows_read: &BTreeMap<SlotId, RowRead>) -> Result<Self> {
+    /// `call` made once per row of `table`, passed into its arguments `rows_read` says read rows,
+    /// by id. Refuses a call at a rate of its own - `OpForEachRow` steps each row's call exactly
+    /// once - and an output that is no single value a column holds.
+    pub fn new(
+        call: HirCall,
+        table: &Table,
+        rows_read: &BTreeMap<SlotId, RowSource>,
+    ) -> Result<Self> {
         if !call.updates_every_frame() {
             return Err(unsupported_error!(
                 "a scene called on each row updating at a rate of its own"
@@ -79,10 +81,10 @@ impl HirForEachRow {
             .arguments()
             .iter()
             .map(|argument| {
-                let read = rows_read
+                let source = rows_read
                     .iter()
-                    .find_map(|(id, read)| (id.as_str() == argument.name).then_some(read));
-                let Some(read) = read else {
+                    .find_map(|(id, source)| (id.as_str() == argument.name).then_some(*source));
+                let Some(source) = source else {
                     return RowArgumentPin {
                         pin: argument.clone(),
                         row_source: None,
@@ -91,13 +93,13 @@ impl HirForEachRow {
                 // TODO(Slots) each row read as its argument accepts
                 // (`argument.accepts`), converted from its column's encoding.
                 let mut pin =
-                    InputPin::new_typed(&argument.name, DataType::Slot(read.wired.clone()))
+                    InputPin::new_typed(&argument.name, DataType::Slot(table.slot_type()))
                         .with_part_accepts(slots::AcceptedEncodings::Any);
                 pin.label = argument.label.clone();
                 pin.description = argument.description.clone();
                 RowArgumentPin {
                     pin,
-                    row_source: Some(read.source),
+                    row_source: Some(source),
                 }
             })
             .collect();
@@ -270,21 +272,18 @@ mod tests {
     }
 
     /// A Table of the numbers `x` and `y`.
-    fn table() -> SlotType {
+    fn table() -> Table {
         let column = |name: &str| Member {
             id: id(name),
             slot_type: SlotType::column_of(ValueType::Number),
             role: None,
         };
-        Table::new(vec![column("x"), column("y")], vec![])
-            .unwrap()
-            .slot_type()
+        Table::new(vec![column("x"), column("y")], vec![]).unwrap()
     }
 
     /// The inputs `reading` each reading the column of their id in a [`table`] wired into it.
-    fn rows_read(reading: &[&str]) -> BTreeMap<SlotId, RowRead> {
-        let rows = table();
-        let columns = rows.as_table().unwrap();
+    fn rows_read(reading: &[&str]) -> BTreeMap<SlotId, RowSource> {
+        let columns = table();
         reading
             .iter()
             .map(|name| {
@@ -295,11 +294,7 @@ mod tests {
                     column_leaf: columns.leaf_of(column).unwrap(),
                     element_ids_leaf: None,
                 };
-                let read = RowRead {
-                    wired: rows.clone(),
-                    source,
-                };
-                (id(name), read)
+                (id(name), source)
             })
             .collect()
     }
@@ -325,9 +320,10 @@ mod tests {
     fn two_inputs_fed_one_table_read_one_row_of_it() {
         let (interface, body) = passing_x_and_y();
         let mut graph = HirGraph::new();
-        let rows = graph.add_node(HirParameterDyn::new(0, DataType::Slot(table())));
+        let rows = graph.add_node(HirParameterDyn::new(0, DataType::Slot(table().slot_type())));
         let per_row = rows_read(&["x", "y"]);
-        let mut for_each_row = HirForEachRow::new(call(&interface, body), &per_row).unwrap();
+        let mut for_each_row =
+            HirForEachRow::new(call(&interface, body), &table(), &per_row).unwrap();
         for input in ["x", "y"] {
             for_each_row
                 .input_pin(input)
@@ -336,7 +332,10 @@ mod tests {
                 .unwrap();
         }
         let gathered = graph.add_node(for_each_row);
-        assert_eq!(gathered.pin_type(), DataType::Slot(table()).into());
+        assert_eq!(
+            gathered.pin_type(),
+            DataType::Slot(table().slot_type()).into()
+        );
         graph.set_output(gathered);
 
         let op = for_each_row_op(graph).unwrap();
@@ -354,9 +353,10 @@ mod tests {
     fn an_input_fed_one_value_is_shared() {
         let (interface, body) = passing_x_and_y();
         let mut graph = HirGraph::new();
-        let rows = graph.add_node(HirParameterDyn::new(0, DataType::Slot(table())));
+        let rows = graph.add_node(HirParameterDyn::new(0, DataType::Slot(table().slot_type())));
         let per_row = rows_read(&["x"]);
-        let mut for_each_row = HirForEachRow::new(call(&interface, body), &per_row).unwrap();
+        let mut for_each_row =
+            HirForEachRow::new(call(&interface, body), &table(), &per_row).unwrap();
         for_each_row.input_pin("x").unwrap().connect(rows).unwrap();
         let one = graph.add_node(HirConstant::new(NumberValue(1.0)));
         for_each_row.input_pin("y").unwrap().connect(one).unwrap();
@@ -379,7 +379,11 @@ mod tests {
             outputs: vec![output("image", LeafType::RADIANCE_IMAGE)],
         };
         let per_row = rows_read(&["x"]);
-        let made = HirForEachRow::new(call(&interface, Box::new(HirGraph::new())), &per_row);
+        let made = HirForEachRow::new(
+            call(&interface, Box::new(HirGraph::new())),
+            &table(),
+            &per_row,
+        );
         assert_eq!(made.unwrap_err().kind(), utils::ErrorKind::Unsupported);
     }
 
@@ -404,10 +408,10 @@ mod tests {
             outputs: vec![output("width", LeafType::single(ValueType::Integer))],
         };
         let mut graph = HirGraph::new();
-        let rows = graph.add_node(HirParameterDyn::new(0, DataType::Slot(table())));
+        let rows = graph.add_node(HirParameterDyn::new(0, DataType::Slot(table().slot_type())));
         let per_row = rows_read(&["x"]);
         let mut for_each_row =
-            HirForEachRow::new(call(&interface, Box::new(body)), &per_row).unwrap();
+            HirForEachRow::new(call(&interface, Box::new(body)), &table(), &per_row).unwrap();
         for_each_row.input_pin("x").unwrap().connect(rows).unwrap();
         let gathered = graph.add_node(for_each_row);
         graph.set_output(gathered);

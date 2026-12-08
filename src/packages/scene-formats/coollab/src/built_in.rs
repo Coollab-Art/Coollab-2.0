@@ -308,8 +308,8 @@ impl BuiltInScene {
         let mut node = self.hir_node(bound)?;
         node.set_label(label);
         let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
-        let arguments = (interface.positional_inputs())
-            .filter(|input| input.contract.table_called_on().is_none());
+        let arguments =
+            (interface.positional_inputs()).filter(|input| !input.contract.is_called_on_rows());
         for (input, parameter) in arguments.zip(parameters) {
             node.input_pin(input.contract.id.as_str())?
                 .connect(parameter)?;

@@ -90,7 +90,7 @@ fn bound_to(table: &SlotType) -> BoundTypes {
 }
 
 fn fit(candidate: &Interface, table: &SlotType) -> Result<BoundTypes> {
-    predicate_input(ValueType::Bool).fit_called_on_rows(candidate, &bound_to(table))
+    predicate_input(ValueType::Bool).bound_types_called_on_rows(candidate, &bound_to(table))
 }
 
 /// The column each input of `candidate` reads in `table`, by id.
@@ -99,11 +99,11 @@ fn columns_read_by(candidate: &Interface, table: &SlotType) -> Result<Vec<SlotId
         .map(|input| &input.contract.id)
         .collect();
     let rows = table.as_table().unwrap();
-    let read = candidate.rows_read(table, &reading)?;
+    let read = candidate.rows_read(&rows, &reading)?;
     Ok(reading
         .iter()
         .map(|input| {
-            let leaf = read[*input].source.column_leaf;
+            let leaf = read[*input].column_leaf;
             let column = (rows.members().iter())
                 .find(|member| rows.leaf_of(member).unwrap() == leaf)
                 .unwrap();
@@ -152,8 +152,10 @@ fn a_scene_giving_a_subtype_fits() {
     let bound = bound_to(&sizes_and_labels());
     let mut number = predicate(&["x"]);
     number.outputs = vec![output("doubled", ValueType::Number)];
-    gives_a_number.fit_called_on_rows(&number, &bound).unwrap();
-    (gives_a_number.fit_called_on_rows(&predicate(&["x"]), &bound)).unwrap();
+    gives_a_number
+        .bound_types_called_on_rows(&number, &bound)
+        .unwrap();
+    (gives_a_number.bound_types_called_on_rows(&predicate(&["x"]), &bound)).unwrap();
 }
 
 #[test]
@@ -185,7 +187,7 @@ fn a_scene_of_code_alone_is_refused_with_its_reason() {
 fn an_unbound_row_takes_any_single_value() {
     let unbound = BoundTypes::default();
     let predicate_input = predicate_input(ValueType::Bool);
-    (predicate_input.fit_called_on_rows(&predicate(&["anything"]), &unbound)).unwrap();
+    (predicate_input.bound_types_called_on_rows(&predicate(&["anything"]), &unbound)).unwrap();
     let mut image = predicate(&[]);
     image.inputs.push(InputSlot::new(InputSlotContract::new(
         id("image"),
@@ -194,7 +196,7 @@ fn an_unbound_row_takes_any_single_value() {
     )));
     assert!(
         predicate_input
-            .fit_called_on_rows(&image, &unbound)
+            .bound_types_called_on_rows(&image, &unbound)
             .is_err()
     );
 }
@@ -239,5 +241,30 @@ fn a_scene_s_inputs_are_matched_to_columns_by_role_then_by_type_never_by_name() 
     assert_eq!(
         columns_read_by(&reads_both, &one_roled).unwrap(),
         [id("weight"), id("opacity")]
+    );
+}
+
+/// A column playing a role no input claims is read by an input of its type playing none: a
+/// Table's only colour column, its role guessed from its name `color`.
+#[test]
+fn an_unroled_input_reads_a_column_playing_a_role_no_input_claims() {
+    let colors = table_of(vec![
+        column("size", ValueType::Number, None),
+        Member::deducing_role(id("color"), SlotType::column_of(ValueType::Color)),
+    ]);
+    let mut reads_a_colour = predicate(&[]);
+    reads_a_colour.inputs.push(input("c", ValueType::Color));
+    assert_eq!(
+        columns_read_by(&reads_a_colour, &colors).unwrap(),
+        [id("color")]
+    );
+    // An unroled column of its type is read first: the role sets the other apart.
+    let both = table_of(vec![
+        Member::deducing_role(id("color"), SlotType::column_of(ValueType::Color)),
+        column("tint", ValueType::Color, None),
+    ]);
+    assert_eq!(
+        columns_read_by(&reads_a_colour, &both).unwrap(),
+        [id("tint")]
     );
 }

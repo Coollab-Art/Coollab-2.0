@@ -226,7 +226,7 @@ impl HirGraph {
         let mut roles = RoleProducers::new();
         let mut after_a_role = false;
         // A scene called on each row is compiled into the graph: no parameter.
-        for slot in (inputs.into_iter()).filter(|slot| slot.contract.table_called_on().is_none()) {
+        for slot in (inputs.into_iter()).filter(|slot| !slot.contract.is_called_on_rows()) {
             let contract = &slot.contract;
             match contract.role.as_ref().and_then(Role::inherited) {
                 Some(role) => {

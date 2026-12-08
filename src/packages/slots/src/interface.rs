@@ -152,9 +152,9 @@ impl InputSlot {
     }
 
     /// Whether it can take the argument of a function its scene is passed as: its format's
-    /// override, else what its contract says ([`InputSlotContract::argument_use`]).
+    /// override, else what its contract says ([`InputSlotContract::argument_use_by_type`]).
     pub fn argument_use(&self) -> ArgumentUse {
-        (self.argument_use_override.clone()).unwrap_or_else(|| self.contract.argument_use())
+        (self.argument_use_override.clone()).unwrap_or_else(|| self.contract.argument_use_by_type())
     }
 
     /// An Enum input of `T`'s options, its id `id`, starting at `T`'s default option and edited

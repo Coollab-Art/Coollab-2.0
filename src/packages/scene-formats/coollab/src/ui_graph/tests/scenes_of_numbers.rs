@@ -1585,7 +1585,9 @@ mod graph_scenes {
             .slot_type();
         let bound = BoundTypes::binding(id("table"), rows);
         let calling = &filter.inputs_called_on_rows().next().unwrap().contract;
-        calling.fit_called_on_rows(predicate, &bound).unwrap();
+        calling
+            .bound_types_called_on_rows(predicate, &bound)
+            .unwrap();
 
         let filter_node = ui_node(FILTER_ID, "filter");
         let predicate_node = owned_by(&filter_node, "predicate", PREDICATE_ID, "predicate");

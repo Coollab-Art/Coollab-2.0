@@ -610,7 +610,7 @@ impl UiNode {
 
     /// Its scene's inputs calling a scene on each row; none while it is not ready.
     pub fn inputs_called_on_rows(&self) -> impl Iterator<Item = &InputSlot> {
-        (self.scene_inputs()).filter(|slot| slot.contract.table_called_on().is_some())
+        (self.scene_inputs()).filter(|slot| slot.contract.is_called_on_rows())
     }
 
     /// The types its scene's generic inputs are bound to: what a scene

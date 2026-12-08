@@ -33,7 +33,7 @@ impl HirFilterRows {
     /// [`Self::predicate_input`].
     pub fn new(table: Table, predicate: &BoundFunction) -> Result<Self> {
         Self::predicate_input()?
-            .fit_called_on_rows(
+            .bound_types_called_on_rows(
                 &predicate.interface,
                 &BoundTypes::binding(SlotId::new(TABLE)?, table.slot_type()),
             )

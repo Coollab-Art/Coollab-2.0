@@ -41,16 +41,12 @@ impl HirCallOnEachRow {
             function.callee().clone(),
             UpdateRate::EveryFrame,
         )?;
-        let rows = table.slot_type();
-        let reading: Vec<&SlotId> = (function.interface.positional_inputs())
-            .map(|input| &input.contract.id)
-            .collect();
-        let rows_read = (function.interface.rows_read(&rows, &reading))
+        let rows_read = (function.interface.rows_read_by_positional_inputs(&table))
             .fix("call a scene taking single values")?;
         Ok(Self {
             label: None,
-            table: InputPin::new_typed(TABLE, DataType::Slot(rows)),
-            for_each_row: HirForEachRow::new(call, &rows_read)?,
+            table: InputPin::new_typed(TABLE, DataType::Slot(table.slot_type())),
+            for_each_row: HirForEachRow::new(call, &table, &rows_read)?,
             row_arguments: rows_read.into_keys().collect(),
         })
     }

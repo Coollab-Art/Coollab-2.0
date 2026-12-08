@@ -37,9 +37,11 @@ impl FunctionInput<'_> {
         interface: &Interface,
     ) -> Result<()> {
         match &self.takes {
-            TakesAFunction::CalledOnEachRow { bound } => {
-                (self.slot.contract.fit_called_on_rows(interface, bound)).map(|_| ())
-            }
+            TakesAFunction::CalledOnEachRow { bound } => (self
+                .slot
+                .contract
+                .bound_types_called_on_rows(interface, bound))
+            .map(|_| ()),
             TakesAFunction::InPlaceOfDefault { holder, dimension } => {
                 if fits_in_place_of(document, library, scene, holder, *dimension, self.slot) {
                     Ok(())

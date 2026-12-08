@@ -255,7 +255,7 @@ impl HirCall {
     ) -> Result<Self> {
         // A scene called on each row is compiled into the callee: no argument.
         let arguments = (interface.inputs.iter())
-            .filter(|slot| slot.contract.table_called_on().is_none())
+            .filter(|slot| !slot.contract.is_called_on_rows())
             .map(|slot| argument_pin(slot, bound_types))
             .collect::<Result<_>>()?;
         let outputs = interface

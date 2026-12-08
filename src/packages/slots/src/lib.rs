@@ -31,6 +31,7 @@ mod interface;
 mod keyframe_table;
 mod library_entry_id;
 mod lifting;
+mod matching;
 mod one_of;
 mod placement;
 mod plug;
