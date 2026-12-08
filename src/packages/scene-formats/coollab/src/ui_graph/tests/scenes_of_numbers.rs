@@ -1266,7 +1266,9 @@ mod graph_scenes {
         let interface = scenes.interface(id).unwrap();
         let bound_types = interface
             .bind(None, |_| {
-                Some(SlotType::Leaf(slots::LeafType::image(wired)))
+                Some(slots::Arriving::encoding_unknown(SlotType::Leaf(
+                    slots::LeafType::image(wired),
+                )))
             })
             .unwrap();
         let bound = interface.outputs[0]
@@ -1356,7 +1358,9 @@ mod graph_scenes {
         let interface = scenes.interface(CHILD_ID).unwrap();
         let bound_types = interface
             .bind(None, |_| {
-                Some(SlotType::Leaf(slots::LeafType::image(ValueType::Color)))
+                Some(slots::Arriving::encoding_unknown(SlotType::Leaf(
+                    slots::LeafType::image(ValueType::Color),
+                )))
             })
             .unwrap();
         let accepts = interface.inputs[0]

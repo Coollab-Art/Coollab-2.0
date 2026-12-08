@@ -57,7 +57,9 @@ fn bound_to_sizes_and_weights() -> BoundTypes {
     };
     let table =
         SlotType::bundle(Table::new(vec![column("size"), column("weight")], vec![]).unwrap());
-    filter().bind(None, |_| Some(table.clone())).unwrap()
+    filter()
+        .bind(None, |_| Some(Arriving::encoding_unknown(table.clone())))
+        .unwrap()
 }
 
 /// A Filter: any Table, its predicate on each row.

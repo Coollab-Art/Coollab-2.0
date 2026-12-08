@@ -5,7 +5,7 @@ use crate::ir::UpdateRate;
 use crate::ir::{HirCall, HirForEachRow, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
-use slots::{BoundTypes, SlotId, Table};
+use slots::{Arriving, BoundTypes, SlotId, Table};
 use utils::{Result, ResultExt};
 
 /// Calls a function - a scene fed to a function input - on each row of a
@@ -45,9 +45,9 @@ impl HirCallOnEachRow {
             .interface
             .verify_reads_rows(Some(&table.slot_type()))
             .fix("call a scene taking single values")?;
-        let placement = function
-            .interface
-            .placement(None, |_| Some(table.slot_type()))?;
+        let placement = function.interface.placement(None, |_| {
+            Some(Arriving::encoding_unknown(table.slot_type()))
+        })?;
         Ok(Self {
             label: None,
             table: InputPin::new_typed(TABLE, DataType::Slot(table.slot_type())),

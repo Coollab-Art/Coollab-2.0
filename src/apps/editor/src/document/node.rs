@@ -11,7 +11,7 @@ use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{
-    AuthoredSceneKind, PinsFrom, RuleCall, inherited_input_name, role_default_types,
+    AuthoredSceneKind, PinsFrom, RuleCall, inherited_input_name, role_defaults_arriving,
 };
 pub use coollab_formats::{PlacedScene, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
@@ -19,8 +19,9 @@ use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
 use slots::{
-    BoundTypes, Dimension, ElementRole, FunctionSignature, InputKind, InputSlot, Interface,
-    OutputSlot, PassedAsFunction, Placement, Role, Side, SlotId, SlotPath, SlotType,
+    Arriving, BoundTypes, CodeEncoding, Dimension, ElementRole, FunctionSignature, InputKind,
+    InputSlot, Interface, OutputSlot, PassedAsFunction, Placement, Role, Side, SlotId, SlotPath,
+    SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -94,10 +95,10 @@ pub struct UiNode {
     /// its pins showing the types they declare, while it does not place.
     /// Derived by the projection, from the wires shown. Set with [`Self::set_placement`].
     placement: Placement,
-    /// The type of the function each of its scene's role inputs of a single value places while
-    /// nothing is wired into it (`coollab_formats::role_default_types`, which the compile places
+    /// What arrives from the function each of its scene's role inputs of a single value places while
+    /// nothing is wired into it (`coollab_formats::role_defaults_arriving`, which the compile places
     /// it with): what its placement binds such an input to, unwired. Set with `interface`.
-    pub(super) role_defaults: BTreeMap<SlotId, SlotType>,
+    pub(super) role_defaults: BTreeMap<SlotId, Arriving>,
     /// What errors and profiles call it: its name and its id. Display only;
     /// what keys its unwired pins' values is its id. Set with `interface`.
     pub(super) instance_label: String,
@@ -338,7 +339,7 @@ impl UiNode {
     fn refresh_role_defaults(&mut self, entries: &DerivedEntries) {
         self.role_defaults = match &self.kind {
             UiNodeKind::Scene(call) if self.interface().is_some() => {
-                role_default_types(&entries.scenes, &call.scene, &mut Vec::new())
+                role_defaults_arriving(&entries.scenes, &call.scene, &mut Vec::new())
                     // A default missing or not loading places none: its pins show the types its
                     // scene declares, and the compile of this UiNode reports the same error.
                     .unwrap_or_else(|_| BTreeMap::new())
@@ -739,6 +740,20 @@ impl UiNode {
 
     pub fn output_pin(&self, output: OutputId) -> Option<Pin<OutputId>> {
         self.output_pins().into_iter().find(|pin| pin.id == output)
+    }
+
+    /// The encoding what its output `output` gives arrives in where it is known before it runs,
+    /// as its placement says (`Interface::arriving_encoding`); `None` for a member of an output,
+    /// and while its pins are not known.
+    pub fn output_encoding(&self, output: OutputId) -> Option<CodeEncoding> {
+        let pin = self.output_pin(output)?;
+        if !pin.path.member.is_root() {
+            return None;
+        }
+        let interface = self.interface()?;
+        let contract = interface.output_contract_at(&pin.path)?;
+        // Its placement failing leaves it unbound: what arrives is not known yet.
+        (interface.arriving_encoding(contract, &self.placement.bound_types)).ok()?
     }
 
     /// The type of the pin at `path` on `side`, if it draws one there.

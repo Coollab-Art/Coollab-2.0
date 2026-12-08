@@ -14,10 +14,10 @@ use scene_format::{InterfaceState, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    AcceptedEncodings, AlphaEncoding, ArchetypePart, BundleContract, ClockRole, ColorAccepts,
-    EditingSpec, Encoding, Form, Generic, Held, InheritedRole, InputSlot, InputSlotContract,
-    Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, RadianceParts, Role,
-    SlotId, SlotPath, SlotType, ValueType,
+    AcceptedEncodings, AlphaEncoding, ArchetypePart, Arriving, BundleContract, ClockRole,
+    ColorAccepts, EditingSpec, Encoding, Form, Generic, Held, InheritedRole, InputSlot,
+    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding,
+    RadianceParts, Role, SlotId, SlotPath, SlotType, ValueType,
 };
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, LazyLock};
@@ -798,7 +798,10 @@ impl OutputDeclaration {
             inputs: vec![pin],
             outputs: Vec::new(),
         };
-        let bound_types = interface.bind(None, |_| wired.clone()).ok()?;
+        // Only the ValueType it binds is asked, which no encoding changes.
+        let bound_types = (interface)
+            .bind(None, |_| wired.clone().map(Arriving::encoding_unknown))
+            .ok()?;
         let bound = bound_types.type_of(&graph_ui_node_pin_id())?;
         bound.as_leaf().map(|leaf| *leaf.value_type())
     }

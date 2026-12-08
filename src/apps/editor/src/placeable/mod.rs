@@ -17,7 +17,7 @@ use coollab_scenes::{EntryLocation, EntrySpot, SceneLibrary, intrinsic_ui_node_s
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::EntryMetadata;
-use slots::{Dimension, Interface, SlotId};
+use slots::{Arriving, Dimension, Interface, SlotId};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -300,12 +300,12 @@ fn output_plugging(
     fed: Option<(&SlotId, OutPin<NodeId>)>,
     to: InPin<NodeId>,
 ) -> Result<SlotId> {
-    let fed_type = fed.and_then(|(input, from)| Some((input, document.output_type(from)?)));
-    let placement = interface.placement(placed_in, |slot| match fed_type.as_ref() {
-        Some((input, slot_type)) if *input == slot => Some(slot_type.clone()),
+    let fed = fed.and_then(|(input, from)| Some((input, document.output_arriving(from)?)));
+    let placement = interface.placement(placed_in, |slot| match fed.as_ref() {
+        Some((input, arriving)) if *input == slot => Some(arriving.clone()),
         _ => {
             let contract = &interface.input(slot.as_str())?.contract;
-            contract.is_generic().then(|| contract.slot_type())
+            (contract.is_generic()).then(|| Arriving::encoding_unknown(contract.slot_type()))
         }
     })?;
     let mut first_refusal = None;

@@ -6,7 +6,7 @@
 //! types. A generic input is a Bundle (any Table holding its members), or a slot naming a
 //! generic parameter (`T`, `KeyframeTable<T>`), every slot naming it bound to the same type within
 //! its bound - "any colour" (a `Color` or `Radiance`, one value or an image), anything
-//! `Interpolable` but a colour - and, for slots of code, to one encoding (`Interface::solve_encodings`). The encodings the other parts are produced in are resolved later, after expansion
+//! `Interpolable` but a colour - and, for slots of code, to one encoding (`Interface::bind`), solved from what arrives (`Arriving`). The encodings the other parts are produced in are resolved later, after expansion
 //! (`resolve_produced`). See `260-Generic Interfaces.md`.
 
 use crate::prelude::Value;
@@ -14,8 +14,8 @@ use crate::{
     AcceptedEncodings, AlphaEncoding, Application, Carrier, CodeEncoding, Dimension, Encoding,
     Generic, GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface,
     KeyframeTable, LeafAcceptance, LeafProduction, LeafType, MemberPath, OutputContent,
-    OutputSlotContract, ParameterBindings, ParameterEncodings, ProducedEncoding, SlotId, SlotType,
-    ValueType, code_encoding_nearest, columns_added_produces, same_as_produces,
+    OutputSlotContract, ParameterBindings, ProducedEncoding, SlotId, SlotType, ValueType,
+    code_encoding_nearest, columns_added_produces, same_as_produces,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -31,13 +31,49 @@ pub struct BoundTypes {
     /// `None` for a scene with no slot following the dimension.
     dimension: Option<Dimension>,
     /// What each generic parameter its slots name is bound to.
-    parameters: ParameterBindings,
-    /// The encoding each generic parameter its slots of code name is bound to
-    /// ([`Interface::solve_encodings`]).
-    encodings: ParameterEncodings,
+    parameters: BTreeMap<GenericName, BoundParameter>,
     /// The encoding of the function wired into each input applying it by the domain rule
-    /// (`Application::ByDomainRule`), which its UiNode computes in ([`Interface::solve_encodings`]).
-    applied_encodings: BTreeMap<SlotId, CodeEncoding>,
+    /// (`Application::ByDomainRule`), which its UiNode computes in ([`Interface::placement`]).
+    pub(crate) applied_encodings: BTreeMap<SlotId, CodeEncoding>,
+}
+
+/// What a placement binds a generic parameter to.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum BoundParameter {
+    /// A ValueType, for a parameter only slots of data name.
+    Data(ValueType),
+    /// An encoding, of the ValueType it is bound to, which every slot of code naming it shares
+    /// ([`Interface::bind`]).
+    Code(Encoding),
+}
+
+impl BoundParameter {
+    pub fn value_type(&self) -> ValueType {
+        match self {
+            BoundParameter::Data(value_type) => *value_type,
+            BoundParameter::Code(encoding) => encoding.value_type(),
+        }
+    }
+}
+
+/// What arrives into an input: the type of what is wired whole into it, and its encoding where it
+/// is known before it runs (`OutputSlotContract::arriving_encoding`); `None` for one known only as
+/// it runs, or one produced as an input of its UiNode received it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Arriving {
+    pub slot_type: SlotType,
+    pub encoding: Option<CodeEncoding>,
+}
+
+impl Arriving {
+    /// Of `slot_type`, in an encoding not known before it runs, or a Bundle, of no encoding of its
+    /// own.
+    pub fn encoding_unknown(slot_type: SlotType) -> Self {
+        Self {
+            slot_type,
+            encoding: None,
+        }
+    }
 }
 
 impl BoundTypes {
@@ -69,7 +105,10 @@ impl BoundTypes {
     /// The encoding the generic parameter `name` is bound to, which every slot of code naming it
     /// shares; `None` for a parameter no slot of code names.
     pub fn parameter_encoding(&self, name: &GenericName) -> Option<Encoding> {
-        self.encodings.get(name).copied()
+        match self.parameters.get(name)? {
+            BoundParameter::Data(_) => None,
+            BoundParameter::Code(encoding) => Some(*encoding),
+        }
     }
 
     /// The encoding of the function wired into `input`, which applies it by the domain rule;
@@ -78,20 +117,10 @@ impl BoundTypes {
         self.applied_encodings.get(input).copied()
     }
 
-    /// Each generic parameter named by slots of code and the encoding it is bound to, by name.
-    pub fn parameter_encodings(&self) -> &ParameterEncodings {
-        &self.encodings
-    }
-
-    /// What the generic parameter `name` is bound to; `None` for a parameter its scene's slots do
-    /// not name.
+    /// The ValueType the generic parameter `name` is bound to; `None` for a parameter its scene's
+    /// slots do not name.
     pub fn parameter(&self, name: &GenericName) -> Option<ValueType> {
-        self.parameters.get(name).copied()
-    }
-
-    /// Each generic parameter and what it is bound to, by name.
-    pub fn parameters(&self) -> impl Iterator<Item = (&GenericName, ValueType)> {
-        self.parameters.iter().map(|(name, bound)| (name, *bound))
+        self.parameters.get(name).map(BoundParameter::value_type)
     }
 
     /// The type the generic input `input` is bound to.
@@ -177,20 +206,24 @@ impl Interface {
         ))
     }
 
-    /// Binds each generic input to the type `wired` gives for it, what is
-    /// wired into it whole: a Bundle generic by subtype to that type; each generic parameter to
-    /// the ValueType what is wired into the slots naming it binds it to, all the same one
-    /// ([`GenericBound::binding_of`]), its bound's unbound one when nothing is
-    /// ([`GenericBound::unbound_value_type`]); and its dimension-following slots as
-    /// [`Self::bound_dimension`] says, `placed_in` the dimension of the scene placing it where it
-    /// has one. Errs, as the user's, on a generic Bundle wired nothing, a type its declared one is
-    /// no supertype of, a type a parameter's bound admits not, or two slots of one parameter wired
-    /// two types.
+    /// Binds each generic input to the type of what `arriving` says is wired whole into it: a
+    /// Bundle generic by subtype to that type; each generic parameter to the ValueType what is
+    /// wired into the slots naming it binds it to, all the same one ([`GenericBound::binding_of`]),
+    /// its bound's unbound one when nothing is ([`GenericBound::unbound_value_type`]) - and, for
+    /// one slots of code name, to one encoding every slot of it shares: the one arriving into the
+    /// first slot of it, in declaration order, that a wire feeds a value of known encoding - the
+    /// other slots converted into it, its outputs produced in it - else the one a value set on its
+    /// first slot is stored in, each as near as code reads it (`code_encoding_nearest`); and its
+    /// dimension-following slots as [`Self::bound_dimension`] says, `placed_in` the dimension of
+    /// the scene placing it where it has one. Errs, as the user's, on a generic Bundle wired
+    /// nothing, a type its declared one is no supertype of, a type a parameter's bound admits not,
+    /// or two slots of one parameter wired two types.
     pub fn bind(
         &self,
         placed_in: Option<Dimension>,
-        wired: impl Fn(&SlotId) -> Option<SlotType>,
+        arriving: impl Fn(&SlotId) -> Option<Arriving>,
     ) -> Result<BoundTypes> {
+        let wired = |input: &SlotId| arriving(input).map(|arriving| arriving.slot_type);
         let mut types = BTreeMap::new();
         let parameters = self.bound_parameters(&wired)?;
         for input in self.inputs.iter().map(|input| &input.contract) {
@@ -226,44 +259,25 @@ impl Interface {
         Ok(BoundTypes {
             types,
             dimension: self.bound_dimension(placed_in, wired)?,
-            encodings: self.solved_encodings(&parameters, &|_| None)?,
-            parameters,
+            parameters: self.encoded_parameters(parameters, &arriving)?,
             applied_encodings: BTreeMap::new(),
         })
     }
 
-    /// Binds each generic parameter its slots of code name, in `bound_types`, to one encoding,
-    /// which every slot of it shares, solved from what producers declare: the encoding `arriving`
-    /// gives for the first slot of it, in declaration order, that a wire feeds a value of known
-    /// encoding - the other slots converted into it, its outputs produced in it - else the one a
-    /// value set on its first slot is stored in, each as near as code reads it
-    /// (`code_encoding_nearest`). And each input applying the function wired into it by the
-    /// domain rule to the encoding `arriving` gives for it, which its UiNode computes in - a
-    /// colour in a space known only at runtime kept in it; for one known only as it runs, the
-    /// one a value set is stored in, as for a parameter. [`Self::bind`] and [`Self::placement`]
-    /// solve it with no wire known.
-    pub fn solve_encodings(
-        &self,
-        bound_types: &mut BoundTypes,
-        arriving: impl Fn(&SlotId) -> Option<CodeEncoding>,
-    ) -> Result<()> {
-        bound_types.encodings = self.solved_encodings(&bound_types.parameters, &arriving)?;
-        bound_types.applied_encodings = self.solved_applied_encodings(bound_types, &arriving)?;
-        Ok(())
-    }
-
-    /// [`Self::solve_encodings`]'s encodings of the inputs applying a function by the domain
-    /// rule, at a placement binding `bound_types`.
-    fn solved_applied_encodings(
+    /// The encoding of the function wired into each of its inputs applying it by the domain rule,
+    /// at a placement binding `bound_types`, which its UiNode computes in: the one `arriving` gives
+    /// for it - a colour in a space known only at runtime kept in it; for one known only as it
+    /// runs, the one a value set is stored in, as for a parameter ([`Self::bind`]).
+    pub(crate) fn applied_encodings(
         &self,
         bound_types: &BoundTypes,
-        arriving: &impl Fn(&SlotId) -> Option<CodeEncoding>,
+        arriving: &impl Fn(&SlotId) -> Option<Arriving>,
     ) -> Result<BTreeMap<SlotId, CodeEncoding>> {
         (self.applied_inputs(bound_types).into_iter())
             .filter(|input| input.application == Application::ByDomainRule)
             .map(|input| {
                 let value_type = *input.wired.value_type();
-                let encoding = match arriving(&input.id) {
+                let encoding = match arriving(&input.id).and_then(|arriving| arriving.encoding) {
                     Some(encoding) if encoding.value_type() != value_type => {
                         return Err(internal_error!(
                             "a {value_type:?} function wired into '{}' arrives as a {:?}",
@@ -287,26 +301,27 @@ impl Interface {
             .collect()
     }
 
-    /// [`Self::solve_encodings`]'s encodings, for `parameters` bound as they are.
-    fn solved_encodings(
+    /// `parameters`, each one slots of code name bound to the encoding [`Self::bind`] says.
+    fn encoded_parameters(
         &self,
-        parameters: &ParameterBindings,
-        arriving: &impl Fn(&SlotId) -> Option<CodeEncoding>,
-    ) -> Result<ParameterEncodings> {
-        let mut encodings = ParameterEncodings::new();
-        for (name, &value_type) in parameters {
+        parameters: ParameterBindings,
+        arriving: &impl Fn(&SlotId) -> Option<Arriving>,
+    ) -> Result<BTreeMap<GenericName, BoundParameter>> {
+        let mut bound = BTreeMap::new();
+        for (name, value_type) in parameters {
             let slots: Vec<&InputSlotContract> = (self.inputs.iter())
                 .map(|input| &input.contract)
                 .filter(|contract| {
                     contract
                         .parameter()
-                        .is_some_and(|generic| generic.name == *name)
+                        .is_some_and(|generic| generic.name == name)
                         && contract
                             .leaf()
                             .is_some_and(|leaf| leaf.carrier == Carrier::Code)
                 })
                 .collect();
             if slots.is_empty() {
+                bound.insert(name, BoundParameter::Data(value_type));
                 continue;
             }
             // TODO(Compiler) the encoding most slots of the parameter already share, ties broken
@@ -318,7 +333,7 @@ impl Interface {
             // into on its wire: a parameter's encoding a `CodeEncoding`, its space carried from
             // its producer as the domain rule's is, would keep it.
             let wired = (slots.iter())
-                .filter_map(|slot| arriving(&slot.id)?.fixed())
+                .filter_map(|slot| arriving(&slot.id)?.encoding?.fixed())
                 .find(|encoding| encoding.value_type() == value_type);
             let encoding = match wired {
                 Some(encoding) => code_encoding_nearest(&encoding),
@@ -326,9 +341,15 @@ impl Interface {
             };
             let encoding =
                 encoding.with_context(|| format!("the encoding `{name}` is bound to"))?;
-            encodings.insert(name.clone(), encoding);
+            if encoding.value_type() != value_type {
+                return Err(internal_error!(
+                    "`{name}`, bound to a {value_type:?}, is held by code as a {:?}",
+                    encoding.value_type()
+                ));
+            }
+            bound.insert(name, BoundParameter::Code(encoding));
         }
-        Ok(encodings)
+        Ok(bound)
     }
 
     /// What each generic parameter its inputs name is bound to by what `wired` wires into them.
@@ -719,10 +740,10 @@ mod tests {
         }
     }
 
-    fn wired(a: Option<ValueType>, b: Option<ValueType>) -> impl Fn(&SlotId) -> Option<SlotType> {
+    fn wired(a: Option<ValueType>, b: Option<ValueType>) -> impl Fn(&SlotId) -> Option<Arriving> {
         move |slot: &SlotId| {
             let value_type = if slot.as_str() == "a" { a } else { b };
-            value_type.map(SlotType::single)
+            value_type.map(|value_type| Arriving::encoding_unknown(SlotType::single(value_type)))
         }
     }
 
@@ -760,20 +781,38 @@ mod tests {
     }
 
     /// Every slot of `T` shares one encoding: the one arriving into the first wired, `b`
-    /// converted into it, the output produced in it.
+    /// converted into it, the output produced in it - each arriving as its producer computes it
+    /// (`OutputSlotContract::arriving_encoding`), as the editor's placement and the compile's both
+    /// read it.
     #[test]
     fn a_parameter_shares_the_encoding_arriving_into_its_first_wired_slot() {
         let interface = mixes();
-        let angles = wired(Some(ValueType::Angle), Some(ValueType::Angle));
-        let mut bound = interface.bind(None, angles).unwrap();
         let unit = |unit| Encoding::Angle { unit };
-        interface
-            .solve_encodings(&mut bound, |slot| match slot.as_str() {
-                "a" => Some(unit(crate::AngleUnit::Degrees).into()),
-                _ => Some(unit(crate::AngleUnit::Radians).into()),
+        let degrees = unit(crate::AngleUnit::Degrees);
+        let output = |name: &str, encoding: Encoding| {
+            OutputSlot::new(OutputSlotContract::computed_by_code(
+                id(name),
+                LeafType::single(ValueType::Angle),
+                encoding,
+            ))
+        };
+        let producers = Interface {
+            inputs: Vec::new(),
+            outputs: vec![
+                output("in_degrees", degrees),
+                output("in_radians", unit(crate::AngleUnit::Radians)),
+            ],
+        };
+        let bound = interface
+            .bind(None, |slot| {
+                let producer = &producers.outputs[usize::from(slot.as_str() != "a")].contract;
+                Some(Arriving {
+                    slot_type: SlotType::single(ValueType::Angle),
+                    encoding: (producers.arriving_encoding(producer, &BoundTypes::default()))
+                        .unwrap(),
+                })
             })
             .unwrap();
-        let degrees = unit(crate::AngleUnit::Degrees);
         assert_eq!(bound.parameter_encoding(&t()), Some(degrees));
         let [(_, b_accepts, _)] = &interface.inputs[1]
             .contract
@@ -884,7 +923,9 @@ mod tests {
     fn an_output_the_same_as_a_generic_input_is_its_bound_type() {
         let interface = sorts_positions();
         let wired = points_table("where");
-        let bound_types = interface.bind(None, |_| Some(wired.clone())).unwrap();
+        let bound_types = interface
+            .bind(None, |_| Some(Arriving::encoding_unknown(wired.clone())))
+            .unwrap();
         let output = &interface.outputs[0].contract;
         assert_eq!(output.bound_type(&bound_types).unwrap(), wired);
         let accepts = interface.inputs[0]
@@ -936,10 +977,10 @@ mod tests {
         interface.signature().verify().unwrap();
         let bound_types = interface
             .bind(None, |input| {
-                Some(match input.as_str() {
+                Some(Arriving::encoding_unknown(match input.as_str() {
                     "table" => table_of(&[("x", ValueType::Number), ("word", ValueType::Text)]),
                     _ => table_of(&[("size", ValueType::Number), ("x", ValueType::Integer)]),
-                })
+                }))
             })
             .unwrap();
         let output = &interface.outputs[0].contract;
@@ -986,7 +1027,13 @@ mod tests {
             )
             .unwrap(),
         );
-        assert!(interface.bind(None, |_| Some(no_position.clone())).is_err());
+        assert!(
+            interface
+                .bind(None, |_| Some(Arriving::encoding_unknown(
+                    no_position.clone()
+                )))
+                .is_err()
+        );
     }
 
     /// What a blur reads: a `Color` in sRGB, an overshoot kept, or `Radiance`.
@@ -1029,7 +1076,9 @@ mod tests {
     fn a_generic_colour_input_binds_the_colour_kind_wired_into_it() {
         let interface = blurs();
         let bound_value_type = |wired: Option<SlotType>| {
-            let bound_types = interface.bind(None, |_| wired.clone()).unwrap();
+            let bound_types = interface
+                .bind(None, |_| wired.clone().map(Arriving::encoding_unknown))
+                .unwrap();
             let output = interface.outputs[0].contract.bound_type(&bound_types);
             let bound = output.unwrap();
             assert!(bound.as_leaf().unwrap().is_image());
@@ -1053,9 +1102,17 @@ mod tests {
             ValueType::Color
         );
         assert!(
-            (interface.bind(None, |_| Some(SlotType::single(ValueType::SignedDistance)))).is_err()
+            (interface.bind(None, |_| Some(Arriving::encoding_unknown(
+                SlotType::single(ValueType::SignedDistance)
+            ))))
+            .is_err()
         );
-        assert!(interface.bind(None, |_| image(ValueType::Text)).is_err());
+        assert!(
+            interface
+                .bind(None, |_| image(ValueType::Text)
+                    .map(Arriving::encoding_unknown))
+                .is_err()
+        );
     }
 
     /// An output of an input's colour ValueType takes that ValueType, keeping its own
@@ -1074,7 +1131,9 @@ mod tests {
         for value_type in [ValueType::Color, ValueType::Radiance] {
             let bound_types = interface
                 .bind(None, |_| {
-                    Some(SlotType::Leaf(LeafType::image(value_type).with_alpha()))
+                    Some(Arriving::encoding_unknown(SlotType::Leaf(
+                        LeafType::image(value_type).with_alpha(),
+                    )))
                 })
                 .unwrap();
             assert_eq!(
@@ -1102,7 +1161,11 @@ mod tests {
         let input = &interface.inputs[0].contract;
         let accepts_when_bound_to = |value_type| {
             let bound_types = interface
-                .bind(None, |_| Some(SlotType::Leaf(LeafType::image(value_type))))
+                .bind(None, |_| {
+                    Some(Arriving::encoding_unknown(SlotType::Leaf(LeafType::image(
+                        value_type,
+                    ))))
+                })
                 .unwrap();
             let [(path, accepts, _)] = &input.bound_leaf_accepts(&bound_types).unwrap()[..] else {
                 panic!("a leaf input has one leaf");
@@ -1212,7 +1275,7 @@ mod tests {
         let in_three = SlotType::single(ValueType::Position3D);
         let bound = interface
             .bind(None, |input| {
-                (input.as_str() == "p").then(|| in_three.clone())
+                (input.as_str() == "p").then(|| Arriving::encoding_unknown(in_three.clone()))
             })
             .unwrap();
         assert_eq!(bound.dimension(), Dimension::Three);
@@ -1236,7 +1299,10 @@ mod tests {
             "p" => Some(SlotType::single(ValueType::Position2D)),
             _ => Some(SlotType::single(ValueType::Vector3)),
         };
-        let error = interface.bind(None, wired).unwrap_err().to_string();
+        let error = interface
+            .bind(None, |input| wired(input).map(Arriving::encoding_unknown))
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("'p'") && error.contains("'offset'"));
     }
 }

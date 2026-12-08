@@ -708,7 +708,7 @@ mod tests {
     use compiler::table::HirLoadCsv;
     use scene_format::{Scene, SceneHashes, SceneId};
     use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};
-    use slots::{Dimension, Member, SlotType};
+    use slots::{Arriving, Dimension, Member, SlotType};
     use std::collections::BTreeSet;
     use tasks::{Config, Tasks};
 
@@ -760,7 +760,9 @@ mod tests {
                             slot_type: SlotType::column_of(ValueType::Number),
                             role: None,
                         };
-                        Some(Table::new(vec![column], vec![]).unwrap().slot_type())
+                        Some(Arriving::encoding_unknown(
+                            Table::new(vec![column], vec![]).unwrap().slot_type(),
+                        ))
                     })
                     .unwrap(),
             );
@@ -861,7 +863,9 @@ mod tests {
         };
         let bound = BoundSlots::of_types(
             interface
-                .bind(None, |_| table.pin_type().as_data_slot().cloned())
+                .bind(None, |_| {
+                    (table.pin_type().as_data_slot().cloned()).map(Arriving::encoding_unknown)
+                })
                 .unwrap(),
         );
         let (placed, _) = scene.place(id, &bound, UpdateRate::EveryFrame).unwrap();

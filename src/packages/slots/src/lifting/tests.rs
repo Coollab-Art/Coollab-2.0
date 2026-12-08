@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    AcceptedEncodings, ArchetypePart, Encoding, InputSlot, OutputSlot, OutputSlotContract,
-    PlugInto, SlotPath, UnplugSourceInput, ValueType, refusal_error,
+    AcceptedEncodings, ArchetypePart, Arriving, Encoding, InputSlot, OutputSlot,
+    OutputSlotContract, PlugInto, SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 
 fn id(text: &str) -> SlotId {
@@ -102,7 +102,7 @@ fn placed_output_of(interface: &Interface, wired: &[(&str, LeafType)]) -> Result
     let placement = interface.placement(None, |input| {
         (wired.iter())
             .find(|(name, _)| *name == input.as_str())
-            .map(|(_, leaf)| SlotType::Leaf(leaf.clone()))
+            .map(|(_, leaf)| Arriving::encoding_unknown(SlotType::Leaf(leaf.clone())))
     })?;
     Ok(placement.output_types[0].clone().unwrap())
 }
@@ -150,9 +150,16 @@ fn the_domain_rule_applies_to_role_inputs_only() {
 fn a_function_applied_by_the_domain_rule_keeps_the_encoding_it_arrives_in() {
     let interface = rotate();
     let heading = function_of(&[ValueType::Position2D], ValueType::Angle);
-    let wired =
-        |input: &SlotId| (input.as_str() == "point").then(|| SlotType::Leaf(heading.clone()));
-    let mut placement = interface.placement(None, wired).unwrap();
+    let heading = &heading;
+    let arriving_in = |encoding: Option<CodeEncoding>| {
+        move |input: &SlotId| {
+            (input.as_str() == "point").then(|| Arriving {
+                slot_type: SlotType::Leaf(heading.clone()),
+                encoding,
+            })
+        }
+    };
+    let placement = interface.placement(None, arriving_in(None)).unwrap();
     let point = id("point");
     let radians = Encoding::Angle {
         unit: crate::AngleUnit::Radians,
@@ -164,8 +171,7 @@ fn a_function_applied_by_the_domain_rule_keeps_the_encoding_it_arrives_in() {
     let degrees = Encoding::Angle {
         unit: crate::AngleUnit::Degrees,
     };
-    let arriving = |input: &SlotId| (input.as_str() == "point").then_some(degrees.into());
-    (interface.solve_encodings(&mut placement.bound_types, arriving)).unwrap();
+    let placement = (interface.placement(None, arriving_in(Some(degrees.into())))).unwrap();
     let applied = interface.applied_inputs(&placement.bound_types);
     assert_eq!(applied[0].wired_encoding, Some(degrees.into()));
 }
@@ -177,21 +183,25 @@ fn a_function_applied_by_the_domain_rule_keeps_the_encoding_it_arrives_in() {
 fn a_colour_applied_by_the_domain_rule_keeps_its_runtime_space() {
     let interface = rotate();
     let colors = function_of(&[ValueType::Position2D], ValueType::Color).with_alpha();
-    let wired =
-        |input: &SlotId| (input.as_str() == "point").then(|| SlotType::Leaf(colors.clone()));
-    let mut placement = interface.placement(None, wired).unwrap();
+    let colors = &colors;
+    let arriving_in = |encoding: CodeEncoding| {
+        move |input: &SlotId| {
+            (input.as_str() == "point").then(|| Arriving {
+                slot_type: SlotType::Leaf(colors.clone()),
+                encoding: Some(encoding),
+            })
+        }
+    };
     let at_runtime = CodeEncoding::ColorSpaceAtRuntime {
         alpha: crate::AlphaEncoding::Premultiplied,
     };
-    let arriving = |input: &SlotId| (input.as_str() == "point").then_some(at_runtime);
-    (interface.solve_encodings(&mut placement.bound_types, arriving)).unwrap();
+    let placement = (interface.placement(None, arriving_in(at_runtime))).unwrap();
     assert_eq!(
         placement.bound_types.applied_encoding(&id("point")),
         Some(at_runtime)
     );
-    let number = |input: &SlotId| (input.as_str() == "point").then_some(Encoding::Number.into());
     assert!(
-        (interface.solve_encodings(&mut placement.bound_types, number)).is_err(),
+        (interface.placement(None, arriving_in(Encoding::Number.into()))).is_err(),
         "a number arriving where a colour is wired"
     );
 }

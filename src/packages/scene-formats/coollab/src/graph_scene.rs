@@ -10,13 +10,12 @@ use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownValueType, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{ValueFunctionType, callee_output_spec};
-use compiler::pin::PinType;
+use compiler::ir::ValueFunctionType;
 use scene_format::{SceneFormat, Scenes};
 use slots::{
-    Carrier, CodeEncoding, Dimension, Form, InheritedRole, InputSlot, InputSlotContract, Interface,
-    LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotPath, SlotType,
-    ValueType,
+    Arriving, Carrier, CodeEncoding, Dimension, Form, InheritedRole, InputSlot, InputSlotContract,
+    Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotPath,
+    SlotType, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -236,10 +235,10 @@ pub(crate) fn wired_type(
         .map(|(slot_type, _)| slot_type)
 }
 
-/// [`wired_type`], and the encoding of what is wired where it is known before it runs - a
-/// function's, as the call computing it computes it (`compiler::ir::callee_output_spec`), its
-/// placement's encodings solved from what arrives into it (`Interface::solve_encodings`), as the
-/// compile solves them; else the one its output declares it produces.
+/// [`wired_type`], and the encoding of what is wired where it is known before it runs - as the
+/// placement of the UiNode it comes from, solved from what arrives into it, says
+/// (`Interface::arriving_encoding`), as the compile solves it; else, for a UiNode running no
+/// scene, the one its output declares it produces.
 pub(crate) fn wired_type_and_encoding(
     ui_graph: &UiGraph,
     scenes: &Scenes,
@@ -269,12 +268,14 @@ pub(crate) fn wired_type_and_encoding(
             }
             UiNodeKind::Scene(call) => {
                 let interface = scenes.interface(call.scene)?;
-                let wired = |input: &SlotId| wired_into(&outputs, upstream, input);
-                let mut placement = interface
-                    .placement(None, |input| wired(input).map(|(slot_type, _)| slot_type))
-                    .ok()?;
-                (interface)
-                    .solve_encodings(&mut placement.bound_types, |input| wired(input)?.1)
+                let placement = interface
+                    .placement(None, |input| {
+                        let (slot_type, encoding) = wired_into(&outputs, upstream, input)?;
+                        Some(Arriving {
+                            slot_type,
+                            encoding,
+                        })
+                    })
                     .ok()?;
                 let bound_types = &placement.bound_types;
                 interface
@@ -282,13 +283,8 @@ pub(crate) fn wired_type_and_encoding(
                     .iter()
                     .zip(placement.output_types)
                     .filter_map(|(output, slot_type)| {
-                        let encoding = match callee_output_spec(interface, output, bound_types)
-                            .ok()?
-                            .pin_type
-                        {
-                            PinType::ValueFunction(function) => Some(function.encoding),
-                            PinType::Data(_) => declared_encoding(&output.contract),
-                        };
+                        let encoding =
+                            (interface.arriving_encoding(&output.contract, bound_types)).ok()?;
                         Some((output.contract.id.clone(), slot_type?, encoding))
                     })
                     .collect()

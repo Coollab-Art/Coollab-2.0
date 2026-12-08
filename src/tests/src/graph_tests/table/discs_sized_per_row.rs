@@ -20,9 +20,9 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
-    AcceptedEncodings, BoundTypes, Bundle, ElementRole, Encoding, InputSlot, InputSlotContract,
-    Interface, LeafType, Member, OutputSlot, OutputSlotContract, ProducedEncoding, Role, SlotId,
-    SlotType, Table, ValueType,
+    AcceptedEncodings, Arriving, BoundTypes, Bundle, ElementRole, Encoding, InputSlot,
+    InputSlotContract, Interface, LeafType, Member, OutputSlot, OutputSlotContract,
+    ProducedEncoding, Role, SlotId, SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 
@@ -39,8 +39,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             UpdateRate::EveryFrame,
         )?;
         let placement = interface.placement(None, |input| match input.as_str() {
-            "scale" => Some(SlotType::single(ValueType::Number)),
-            _ => Some(table.clone()),
+            "scale" => Some(Arriving::encoding_unknown(SlotType::single(
+                ValueType::Number,
+            ))),
+            _ => Some(Arriving::encoding_unknown(table.clone())),
         })?;
         let mut discs = HirForEachRow::new(disc, &placement.rows_read)?;
         discs.input_pin("center")?.connect(rows.clone())?;

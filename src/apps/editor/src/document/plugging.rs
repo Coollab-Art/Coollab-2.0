@@ -6,7 +6,7 @@ use super::{Document, GraphSource, NodeId, input_id};
 use crate::wire_conversion::wire_badge;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::{
-    Carrier, Conversion, Dimension, InputSlot, InputSlotContract, Interface, Offer,
+    Arriving, Carrier, Conversion, Dimension, InputSlot, InputSlotContract, Interface, Offer,
     OutputSlotContract, PassedAsFunction, PlugEnd, PlugInto, QuickFix, SlotId, SlotPath, SlotType,
     UnplugSourceInput, ValueRange, refusal_error,
 };
@@ -203,6 +203,16 @@ impl Document {
         )
     }
 
+    /// What the output `from` gives ([`Self::output_type`]), and the encoding it arrives in where
+    /// its UiNode's placement knows it (`UiNode::output_encoding`).
+    pub fn output_arriving(&self, from: OutPin<NodeId>) -> Option<Arriving> {
+        let producer = &self.node(from.node)?.payload;
+        Some(Arriving {
+            slot_type: producer.output_pin(from.output)?.slot_type,
+            encoding: producer.output_encoding(from.output),
+        })
+    }
+
     /// The type the input `to` takes; `None` while its UiNode's pins are not
     /// known.
     pub fn input_type(&self, to: InPin<NodeId>) -> Option<SlotType> {
@@ -289,15 +299,25 @@ impl GraphSource {
         })
     }
 
-    /// The type of what is wired whole into the input `slot` of the UiNode `node`, as its
-    /// placement reads it: the wire into its own pin, not one into a member of it, whose pin has
-    /// an id of its own.
-    pub(super) fn wired_type(&self, node: NodeId, slot: &SlotId) -> Option<SlotType> {
-        self.output_type(self.source_of(node, slot)?)
+    /// What arrives into the input `slot` of the UiNode `node` from what is wired whole into it,
+    /// as its placement reads it ([`Self::output_arriving`]): the wire into its own pin, not one
+    /// into a member of it, whose pin has an id of its own.
+    pub(super) fn wired_arriving(&self, node: NodeId, slot: &SlotId) -> Option<Arriving> {
+        self.output_arriving(self.source_of(node, slot)?)
+    }
+
+    /// What the output `from` of a UiNode of this graph gives ([`Self::output_type`]), and the
+    /// encoding it arrives in where its placement knows it (`UiNode::output_encoding`).
+    pub(super) fn output_arriving(&self, from: OutPin<NodeId>) -> Option<Arriving> {
+        let producer = &self.graph.node(from.node)?.payload;
+        Some(Arriving {
+            slot_type: producer.output_pin(from.output)?.slot_type,
+            encoding: producer.output_encoding(from.output),
+        })
     }
 
     /// The output wired whole into the input `slot` of the UiNode `node`, as its placement
-    /// reads it ([`Self::wired_type`]).
+    /// reads it ([`Self::wired_arriving`]).
     pub(super) fn source_of(&self, node: NodeId, slot: &SlotId) -> Option<OutPin<NodeId>> {
         let input = input_id(slot.as_str());
         self.graph.sources_of(InPin { node, input }).next()
@@ -326,7 +346,9 @@ impl GraphSource {
             let refused = consumer.scene_input(to.input).and_then(|slot| {
                 to_interface
                     .placement(consumer.placed_in_dimension(), |id| {
-                        (*id == slot.contract.id).then(|| from.slot_type.clone())
+                        // Whether it refuses the wire depends on no encoding.
+                        (*id == slot.contract.id)
+                            .then(|| Arriving::encoding_unknown(from.slot_type.clone()))
                     })
                     .err()
             });
@@ -349,7 +371,7 @@ impl GraphSource {
             &input.label,
             end,
             consumer.placed_in_dimension(),
-            |slot| self.wired_type(to.node, slot),
+            |slot| self.wired_arriving(to.node, slot),
         );
         (plug.into(), reads_function)
     }

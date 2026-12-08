@@ -6,8 +6,8 @@
 
 use scene_format::{SceneId, Scenes};
 use slots::{
-    Carrier, Dimension, EntryId, Form, InputKind, InputSlot, Interface, LeafType, LibraryEntryId,
-    PlugEnd, PlugInto, SlotId, SlotPath, SlotType, ValueType,
+    Arriving, Carrier, Dimension, EntryId, Form, InputKind, InputSlot, Interface, LeafType,
+    LibraryEntryId, PlugEnd, PlugInto, SlotId, SlotPath, ValueType,
 };
 use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
@@ -109,19 +109,19 @@ impl DefaultFunctions for Scenes {
     }
 }
 
-/// The type of the function each role input of a single value of `holder` places while nothing
-/// is wired into it, by input: what its placement lifts, or reads by the domain rule - its
-/// default, itself placed with its own defaults ([`placed_output_type`]). Where no graph is lowered: the compile places the functions
-/// themselves. `placing` are the defaults being placed, the outermost first: one placing itself
-/// is left out, for the compile to refuse. An error where `holder` or a default is missing or
-/// does not load.
-pub fn role_default_types<D: DefaultFunctions>(
+/// What arrives into each role input of a single value of `holder` from the function it places
+/// while nothing is wired into it, by input: what its placement lifts, or reads by the domain
+/// rule - its default, itself placed with its own defaults ([`placed_output`]). Where no graph is
+/// lowered: the compile places the functions themselves. `placing` are the defaults being placed,
+/// the outermost first: one placing itself is left out, for the compile to refuse. An error
+/// where `holder` or a default is missing or does not load.
+pub fn role_defaults_arriving<D: DefaultFunctions>(
     defaults: &D,
     holder: &D::Id,
     placing: &mut Vec<D::Id>,
-) -> Result<BTreeMap<SlotId, SlotType>> {
+) -> Result<BTreeMap<SlotId, Arriving>> {
     let interface = defaults.interface_of(holder)?;
-    let mut types = BTreeMap::new();
+    let mut arriving = BTreeMap::new();
     let lifts_or_reads_by_domain = |slot: &&InputSlot| {
         form_read_by_code(slot) == Some(&Form::Value) && is_role_input_with_default_function(slot)
     };
@@ -134,32 +134,41 @@ pub fn role_default_types<D: DefaultFunctions>(
             continue;
         }
         placing.push(default.clone());
-        let output = placed_output_type(defaults, &default, placing);
+        let output = placed_output(defaults, &default, placing);
         placing.pop();
         if let Some(output) = output? {
-            types.insert(id.clone(), output);
+            arriving.insert(id.clone(), output);
         }
     }
-    Ok(types)
+    Ok(arriving)
 }
 
-/// The type of the first output of the function `id` placed with nothing wired into it, each of
-/// its role inputs placing its default ([`role_default_types`]); `None` where its placement gives
-/// it none. `placing` as [`role_default_types`] takes it.
-pub fn placed_output_type<D: DefaultFunctions>(
+/// What the first output of the function `id` placed with nothing wired into it gives, each of
+/// its role inputs placing its default ([`role_defaults_arriving`]); `None` where its placement
+/// gives it no type. `placing` as [`role_defaults_arriving`] takes it.
+pub fn placed_output<D: DefaultFunctions>(
     defaults: &D,
     id: &D::Id,
     placing: &mut Vec<D::Id>,
-) -> Result<Option<SlotType>> {
-    let its_defaults = role_default_types(defaults, id, placing)?;
-    let placement =
-        (defaults.interface_of(id)?).placement(None, |input| its_defaults.get(input).cloned())?;
-    Ok(placement.output_types.into_iter().next().flatten())
+) -> Result<Option<Arriving>> {
+    let its_defaults = role_defaults_arriving(defaults, id, placing)?;
+    let interface = defaults.interface_of(id)?;
+    let placement = interface.placement(None, |input| its_defaults.get(input).cloned())?;
+    let (Some(output), Some(Some(slot_type))) = (
+        interface.outputs.first(),
+        placement.output_types.into_iter().next(),
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some(Arriving {
+        slot_type,
+        encoding: interface.arriving_encoding(&output.contract, &placement.bound_types)?,
+    }))
 }
 
 /// Whether the function `candidate` may be placed into the input `input` of a scene of `holder`
 /// while nothing is wired into it ([`places_a_function`]): its one output, computed by code and
-/// placed with its own defaults ([`placed_output_type`]: an Outline outlining a Disk is a shape),
+/// placed with its own defaults ([`placed_output`]: an Outline outlining a Disk is a shape),
 /// plugs into it as it is, lifted or by the domain rule, converting nothing - what an input
 /// places is wired straight in.
 pub fn fits_in_place_of_default<D: DefaultFunctions>(
@@ -177,10 +186,10 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
     if output.contract.carrier() != Some(Carrier::Code) {
         return false;
     }
-    let Ok(Some(output_type)) = placed_output_type(defaults, candidate, &mut Vec::new()) else {
+    let Ok(Some(placed)) = placed_output(defaults, candidate, &mut Vec::new()) else {
         return false;
     };
-    let from = PlugEnd::of_output(&output_type, Some(&output.contract));
+    let from = PlugEnd::of_output(&placed.slot_type, Some(&output.contract));
     let path = SlotPath::of_slot(input.contract.id.clone());
     match holder.plug_into(&path, &input.label(Dimension::Two), from, None, |_| None) {
         PlugInto::Allowed(offer) => offer.converts_nothing(),
@@ -387,10 +396,10 @@ mod tests {
     fn a_candidate_is_judged_with_its_own_role_defaults_placed() {
         let (mut entries, ring) = (entries(), ring());
         let shape = input(&ring, "shape");
-        let placed = placed_output_type(&entries, &"outline".to_owned(), &mut Vec::new())
+        let placed = placed_output(&entries, &"outline".to_owned(), &mut Vec::new())
             .unwrap()
             .unwrap();
-        let placed = placed.as_leaf().unwrap();
+        let placed = placed.slot_type.as_leaf().unwrap();
         assert_eq!(*placed.value_type(), ValueType::SignedDistance);
         assert!(placed.form().is_image(), "{placed:?}");
         assert!(fits(&entries, "outline", &ring, shape));

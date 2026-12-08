@@ -4,12 +4,12 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    AppliedInput, BoundTypes, Carrier, Dimension, Interface, Offer, OutputSlotContract, Plug,
-    PlugEnd, PlugTo, QuickFix, RowSource, SlotId, SlotPath, SlotType, placed_output, plug,
-    refusal_error,
+    Application, AppliedInput, Arriving, BoundTypes, Carrier, CodeEncoding, Dimension, Interface,
+    Offer, OutputSlotContract, Plug, PlugEnd, PlugTo, ProducedEncoding, QuickFix, RowSource,
+    SlotId, SlotPath, SlotType, placed_output, plug, refusal_error,
 };
 use std::collections::BTreeMap;
-use utils::{Error, Result, ResultExt, internal_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// A scene's interface at one placement: its generic inputs bound, the
 /// inputs reading one row at a time of what is wired into them, and the type
@@ -71,7 +71,7 @@ impl Interface {
     /// What wiring `from` into `input`, labelled `label`, takes: the type
     /// `input` has once the scene is placed with the wire, in the dimension `placed_in` where the
     /// scene placing it has one ([`Self::placement`]) - its other inputs
-    /// as `wired` says, a generic one nothing is wired into at the type it
+    /// as `arriving` says, a generic one nothing is wired into at the type it
     /// declares - then [`plug`] between the two ends.
     pub fn plug_into(
         &self,
@@ -79,15 +79,25 @@ impl Interface {
         label: &str,
         from: PlugEnd<'_>,
         placed_in: Option<Dimension>,
-        wired: impl Fn(&SlotId) -> Option<SlotType>,
+        arriving: impl Fn(&SlotId) -> Option<Arriving>,
     ) -> PlugInto {
         let wired_whole = input.member.is_root();
         let placement = self.placement(placed_in, |slot| {
             if wired_whole && *slot == input.slot {
-                return Some(from.slot_type.clone());
+                // What a wire takes depends on the types it binds alone, which no encoding
+                // changes.
+                return Some(Arriving {
+                    slot_type: from.slot_type.clone(),
+                    encoding: None,
+                });
             }
             let contract = &self.input(slot.as_str())?.contract;
-            wired(slot).or_else(|| contract.is_generic().then(|| contract.slot_type()))
+            arriving(slot).or_else(|| {
+                (contract.is_generic()).then(|| Arriving {
+                    slot_type: contract.slot_type(),
+                    encoding: None,
+                })
+            })
         });
         let placement = match placement {
             Ok(placement) => placement,
@@ -125,24 +135,28 @@ impl Interface {
         }
     }
 
-    /// Its placement where `wired` gives the type of what is wired whole
-    /// into each input, its dimension-following slots bound as `Self::bind` binds them,
-    /// `placed_in` the dimension of the scene placing it where it has one. Errs as the user's on a wire into an input no wire
-    /// feeds ([`crate::InputSlotContract::takes_a_wire`]), a generic input it cannot
-    /// bind (`Self::bind`), or an input reading rows of a Table with no
-    /// column for it (`SlotType::row_source_for`).
+    /// Its placement where `arriving` says what is wired whole into each input, its generic and
+    /// dimension-following slots bound as `Self::bind` binds them, `placed_in` the dimension of
+    /// the scene placing it where it has one, and the encoding of each function it applies by the
+    /// domain rule solved (`BoundTypes::applied_encoding`). Errs as the user's on a wire into an
+    /// input no wire feeds ([`crate::InputSlotContract::takes_a_wire`]), a generic input it cannot
+    /// bind (`Self::bind`), or an input reading rows of a Table with no column for it
+    /// (`SlotType::row_source_for`).
     pub fn placement(
         &self,
         placed_in: Option<Dimension>,
-        wired: impl Fn(&SlotId) -> Option<SlotType>,
+        arriving: impl Fn(&SlotId) -> Option<Arriving>,
     ) -> Result<Placement> {
-        let mut bound_types = self.bind(placed_in, &wired)?;
+        let mut bound_types = self.bind(placed_in, &arriving)?;
         let mut rows_read = BTreeMap::new();
         // The inputs whose code applies a function wired into it by type, with what is wired.
         let mut applied = Vec::new();
         for input in self.positional_inputs() {
             let contract = &input.contract;
-            let Some(wired) = wired(&contract.id) else {
+            let Some(Arriving {
+                slot_type: wired, ..
+            }) = arriving(&contract.id)
+            else {
                 continue;
             };
             if !contract.takes_a_wire() {
@@ -163,8 +177,7 @@ impl Interface {
                 rows_read.insert(contract.id.clone(), RowRead { wired, source });
             }
         }
-        // The encodings of the functions applied by the domain rule, with no wire's known.
-        self.solve_encodings(&mut bound_types, |_| None)?;
+        bound_types.applied_encodings = self.applied_encodings(&bound_types, &arriving)?;
         let output_types = self
             .outputs
             .iter()
@@ -195,6 +208,37 @@ impl Interface {
         bound_types: &BoundTypes,
     ) -> Result<SlotType> {
         output_type_where_applied(output, bound_types, &self.applied_inputs(bound_types))
+    }
+
+    /// The encoding what its output `output` gives arrives in where it is known before it runs,
+    /// at a placement binding `bound_types` (`Arriving::encoding`): for one its code computes, the
+    /// encoding of the function it applies by the domain rule where it applies one
+    /// (`BoundTypes::applied_encoding`), else the one its code computes it in
+    /// (`OutputSlotContract::bound_code_encoding`); else the one it declares it produces. `None`
+    /// for one known only as it runs, or produced as an input of its UiNode received it.
+    pub fn arriving_encoding(
+        &self,
+        output: &OutputSlotContract,
+        bound_types: &BoundTypes,
+    ) -> Result<Option<CodeEncoding>> {
+        if let Some(computed) = output.bound_code_encoding(bound_types)? {
+            let applied = self.applied_inputs(bound_types);
+            let Some(domain) =
+                (applied.iter()).find(|input| input.application == Application::ByDomainRule)
+            else {
+                return Ok(Some(computed));
+            };
+            return (domain.wired_encoding.map(Some)).with_internal_context(|| {
+                format!("`{}` applies a function of no known encoding", domain.id)
+            });
+        }
+        let Some(leaf) = output.leaf_in(bound_types.dimension()) else {
+            return Ok(None);
+        };
+        Ok(match &leaf.encoding {
+            ProducedEncoding::Fixed(held) => Some(held.encoding().into()),
+            _ => None,
+        })
     }
 
     /// Its placement while nothing binds it: each slot of the type it
@@ -318,8 +362,10 @@ mod tests {
         let interface = adding();
         let placement = interface
             .placement(None, |input| match input.as_str() {
-                "x" => Some(table_of_x()),
-                _ => Some(SlotType::single(ValueType::Number)),
+                "x" => Some(Arriving::encoding_unknown(table_of_x())),
+                _ => Some(Arriving::encoding_unknown(SlotType::single(
+                    ValueType::Number,
+                ))),
             })
             .unwrap();
         assert!(placement.is_per_row());
@@ -333,7 +379,11 @@ mod tests {
     #[test]
     fn single_values_keep_each_output_single() {
         let placement = adding()
-            .placement(None, |_| Some(SlotType::single(ValueType::Number)))
+            .placement(None, |_| {
+                Some(Arriving::encoding_unknown(SlotType::single(
+                    ValueType::Number,
+                )))
+            })
             .unwrap();
         assert!(!placement.is_per_row());
         assert_eq!(
@@ -353,7 +403,9 @@ mod tests {
             ProducedEncoding::AtRuntime,
         ))];
         let placement = interface
-            .placement(None, |input| (input.as_str() == "x").then(table_of_x))
+            .placement(None, |input| {
+                (input.as_str() == "x").then(|| Arriving::encoding_unknown(table_of_x()))
+            })
             .unwrap();
         assert!(placement.is_per_row());
         assert_eq!(placement.output_types, [None]);
@@ -366,7 +418,9 @@ mod tests {
         let mut interface = adding();
         interface.inputs[0].contract = interface.inputs[0].contract.clone().value_only();
         let wired = interface.placement(None, |input| match input.as_str() {
-            "x" => Some(SlotType::single(ValueType::Number)),
+            "x" => Some(Arriving::encoding_unknown(SlotType::single(
+                ValueType::Number,
+            ))),
             _ => None,
         });
         assert!(wired.is_err());
@@ -380,7 +434,9 @@ mod tests {
         let mut interface = adding();
         interface.inputs[0].contract.compile_time = true;
         let wired = interface.placement(None, |input| match input.as_str() {
-            "x" => Some(SlotType::single(ValueType::Number)),
+            "x" => Some(Arriving::encoding_unknown(SlotType::single(
+                ValueType::Number,
+            ))),
             _ => None,
         });
         assert!(wired.is_err());

@@ -5,7 +5,7 @@
 //! is fed. See `333-Function Inputs and Owned Picks.md`.
 
 use crate::{
-    Archetype, BoundTypes, Carrier, InputSlotContract, Interface, Member, OutputSlot,
+    Archetype, Arriving, BoundTypes, Carrier, InputSlotContract, Interface, Member, OutputSlot,
     OutputSlotContract, Placement, Signature, SlotId, SlotType,
 };
 use serde::{Deserialize, Serialize};
@@ -83,10 +83,15 @@ impl FunctionSignature {
 /// parameter wired into the input standing for it, as a wire places it.
 fn fit_of(signature: &Signature, candidate: &Interface) -> Result<(usize, BoundTypes)> {
     let wired = signature.wired_into(candidate)?;
+    // A parameter arrives in the encoding its signature's code reads it in; a parameter of data
+    // in its caller's, known as it runs.
     let placement = candidate.placement(None, |id| {
-        (wired.iter())
-            .find(|(wired, _)| wired == id)
-            .map(|(_, slot_type)| slot_type.clone())
+        let ((_, slot_type), parameter) =
+            (wired.iter().zip(&signature.inputs)).find(|((wired, _), _)| wired == id)?;
+        Some(Arriving {
+            slot_type: slot_type.clone(),
+            encoding: parameter.leaf().and_then(|leaf| leaf.code_encoding()),
+        })
     })?;
     let mut first = 0;
     let mut taken = Vec::new();
@@ -148,7 +153,13 @@ impl Signature {
 /// `input`, of `candidate`, takes a wire of `slot_type` as it is, a subtype, or lifted: its
 /// code applying a function of it.
 fn takes(candidate: &Interface, input: &InputSlotContract, slot_type: &SlotType) -> bool {
-    let placed = candidate.placement(None, |id| (*id == input.id).then(|| slot_type.clone()));
+    // Whether it takes it depends on the types it binds alone, which no encoding changes.
+    let placed = candidate.placement(None, |id| {
+        (*id == input.id).then(|| Arriving {
+            slot_type: slot_type.clone(),
+            encoding: None,
+        })
+    });
     let Ok(placed) = placed else {
         return false;
     };

@@ -433,7 +433,9 @@ fn a_brick_following_the_dimension_is_bound_to_what_is_wired_into_it() {
     let point = SlotId::new("point").unwrap();
     let position_3d = SlotType::Leaf(slots::LeafType::single(ValueType::Position3D));
     let wired_3d = interface
-        .bind(None, |id| (*id == point).then(|| position_3d.clone()))
+        .bind(None, |id| {
+            (*id == point).then(|| slots::Arriving::encoding_unknown(position_3d.clone()))
+        })
         .unwrap();
     assert_eq!(wired_3d.dimension(), Dimension::Three);
     let unwired = interface.bind(None, |_| None).unwrap();
@@ -860,7 +862,9 @@ fn a_brick_with_generics_binds_its_slots_to_what_is_wired() {
     let a = SlotId::new("a").unwrap();
     let angle = SlotType::single(ValueType::Angle);
     let bound = interface
-        .bind(None, |id| (*id == a).then(|| angle.clone()))
+        .bind(None, |id| {
+            (*id == a).then(|| slots::Arriving::encoding_unknown(angle.clone()))
+        })
         .unwrap();
     assert_eq!(bound.parameter(&t()), Some(ValueType::Angle));
     brick.graph("mix", &bound, OutputsAs::Computed).unwrap();

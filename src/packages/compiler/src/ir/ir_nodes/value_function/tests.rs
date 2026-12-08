@@ -569,14 +569,12 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
         ))],
     };
     let is_point = |id: &SlotId| id.as_str() == "point";
-    let mut placement = interface
+    let placement = interface
         .placement(None, |id| {
-            is_point(id).then(|| SlotType::Leaf(heading.clone()))
-        })
-        .unwrap();
-    interface
-        .solve_encodings(&mut placement.bound_types, |id| {
-            is_point(id).then_some(degrees.into())
+            is_point(id).then(|| slots::Arriving {
+                slot_type: SlotType::Leaf(heading.clone()),
+                encoding: Some(degrees.into()),
+            })
         })
         .unwrap();
     let output =

@@ -25,7 +25,7 @@ use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    BoundTypes, Dimension, Form, FunctionSignature, InputKind, Interface, Passability,
+    Arriving, BoundTypes, Dimension, Form, FunctionSignature, InputKind, Interface, Passability,
     PassedAsFunction, Placement, Role, SlotId, SlotPath,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -316,7 +316,10 @@ impl<'a> SceneLowering<'a> {
             .collect();
         interface.placement(None, |id| {
             let contract = &interface.input(id.as_str())?.contract;
-            wired.contains(id).then(|| contract.slot_type())
+            // Whether it refuses a wire depends on no encoding.
+            wired
+                .contains(id)
+                .then(|| Arriving::encoding_unknown(contract.slot_type()))
         })?;
         Ok(())
     }
@@ -672,7 +675,7 @@ fn drawn_particles(
 /// The placement of a UiNode of `interface` that `wired` wires into: each generic input bound to
 /// the type of what is wired into it whole - an output of a UiNode placed before it, and so
 /// already bound, or a default function - or what `implicit` feeds into it; each generic
-/// parameter its code names to the encoding its producers declare (`Interface::solve_encodings`).
+/// parameter its code names to the encoding its producers declare (`Interface::bind`).
 pub(super) fn placement_of(
     interface: &Interface,
     wired: &BTreeMap<SlotPath, Wire>,
@@ -686,14 +689,16 @@ pub(super) fn placement_of(
         )),
         None => None,
     };
-    let mut placement = interface.placement(None, |input| match &implicit_type {
-        Some((id, slot_type)) if *id == input => Some(slot_type.clone()),
-        _ => wired_slot_type(wired, input),
-    })?;
-    interface.solve_encodings(&mut placement.bound_types, |input| {
-        wired_encoding(wired, input)
-    })?;
-    Ok(placement)
+    interface.placement(None, |input| match &implicit_type {
+        // The particles' Table, of no encoding of its own.
+        Some((id, slot_type)) if *id == input => {
+            Some(Arriving::encoding_unknown(slot_type.clone()))
+        }
+        _ => Some(Arriving {
+            slot_type: wired_slot_type(wired, input)?,
+            encoding: wired_encoding(wired, input),
+        }),
+    })
 }
 
 /// Whether a wire goes into the input `slot` of the UiNode at `index` of `ui_graph`, whole or

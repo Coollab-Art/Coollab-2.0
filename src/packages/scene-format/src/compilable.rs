@@ -432,9 +432,9 @@ mod tests {
     use runtime::operations::prelude::DtyInteger;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
-        AcceptedEncodings, BundleContract, Encoding, InputSlot, InputSlotContract, LeafType,
-        Member, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotType, Table,
-        ValueType,
+        AcceptedEncodings, Arriving, BundleContract, Encoding, InputSlot, InputSlotContract,
+        LeafType, Member, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotType,
+        Table, ValueType,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
@@ -605,7 +605,9 @@ mod tests {
         for (index, table) in tables.into_iter().enumerate() {
             let bound = BoundSlots::of_types(
                 interface
-                    .bind(None, |_| table.pin_type().as_data_slot().cloned())
+                    .bind(None, |_| {
+                        (table.pin_type().as_data_slot().cloned()).map(Arriving::encoding_unknown)
+                    })
                     .unwrap(),
             );
             let (call, _) = scene
@@ -689,8 +691,11 @@ mod tests {
                     role: None,
                 };
                 let table = Table::new(vec![column], vec![]).unwrap().slot_type();
-                let bound =
-                    BoundSlots::of_types(interface.bind(None, |_| Some(table.clone())).unwrap());
+                let bound = BoundSlots::of_types(
+                    interface
+                        .bind(None, |_| Some(Arriving::encoding_unknown(table.clone())))
+                        .unwrap(),
+                );
                 let callee = scene.callee_for(&bound);
                 (bound, callee)
             })

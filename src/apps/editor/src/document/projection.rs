@@ -689,7 +689,7 @@ impl GraphSource {
     }
 
     /// Each UiNode's placement (`Interface::placement`, which the compile
-    /// places it by) derived from the types of the outputs wired into it,
+    /// places it by) derived from the types and encodings of the outputs wired into it,
     /// producers first, so a chain of UiNodes keeping "the same Table", or
     /// each applied to every row, carries its types through - and from the
     /// function each unwired role input places (`UiNode::role_defaults`): a
@@ -710,7 +710,7 @@ impl GraphSource {
                 Some(interface) => interface
                     .placement(node.payload.placed_in_dimension(), |slot| {
                         match self.source_of(id, slot) {
-                            Some(source) => self.output_type(source),
+                            Some(source) => self.output_arriving(source),
                             None => node.payload.role_defaults.get(slot).cloned(),
                         }
                     })
