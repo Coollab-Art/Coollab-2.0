@@ -258,7 +258,7 @@ void main() {{ color = shade(vec2(0.5)); }}"
     /// `function`, baked at the render size, codegened: its render passes and its mip chains.
     fn passes_and_mip_chains(mut graph: HirGraph, function: HirValueFunction) -> (usize, usize) {
         let function = graph.add_node(function).into_output_pin();
-        let mut image = HirAsImage::at_render_size(DataType::COLOR_IMAGE).unwrap();
+        let mut image = HirStored::at_render_size(DataType::COLOR_IMAGE).unwrap();
         image.image.connect(function).unwrap();
         let image = graph.add_node(image);
         graph.set_output(image);

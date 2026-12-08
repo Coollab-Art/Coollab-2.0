@@ -1,7 +1,7 @@
 //! A function of one number previewed alone: a number's drawn as a plot, its curve white over grey
 //! axes, from the left edge to the right over the arguments its caller gives, bottom to top over
 //! the values (`HirPlot`); a colour's as a ramp, each column the colour of its argument
-//! (`HirRamp`). Most are the shipped Keyframes, its keys a table its UiNode holds: each segment's
+//! (`HirColorRamp`). Most are the shipped Keyframes, its keys a table its UiNode holds: each segment's
 //! interpolation, the degenerate Bezier curves its code solves apart, and each extrapolation past
 //! its keys, seen through a view wider than them.
 

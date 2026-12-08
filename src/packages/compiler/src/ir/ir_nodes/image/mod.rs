@@ -1,4 +1,4 @@
-mod hir_as_image;
+mod hir_stored;
 mod hir_bake_region;
 mod hir_conversion_flags;
 mod hir_convert_image;
@@ -12,7 +12,7 @@ mod hir_resize_image;
 mod hir_set_image_span;
 mod hir_stored_in_space;
 
-pub use hir_as_image::*;
+pub use hir_stored::*;
 pub use hir_bake_region::*;
 pub use hir_conversion_flags::*;
 pub use hir_convert_image::*;

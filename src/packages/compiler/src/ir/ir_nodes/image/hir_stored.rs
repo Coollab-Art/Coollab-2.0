@@ -8,20 +8,21 @@ use slots::{
 };
 use utils::{Result, internal_error};
 
-/// The name of the pin a [`HirAsImage`] taking its resolution from an input reads it from.
+/// The name of the pin a [`HirStored`] taking its resolution from an input reads it from.
 const RESOLUTION: &str = "resolution";
-/// The name of the pin a [`HirAsImage`] taking its dilation from an input reads it from.
+/// The name of the pin a [`HirStored`] taking its dilation from an input reads it from.
 const DILATION: &str = "dilation";
 
-/// What is wired into `image`, as an image: an image passed on as it is, a ValueFunction baked
-/// into one as the pin's storage requirement says (`insert_bakes`). Where data is read through no
-/// input of a HirNode of its own - a graph's image output, the root's, a particle rule's function
-/// needing the fragment stage, an input of a composite whose bake takes its resolution or its
-/// dilation from another of its inputs, gone once it expands (Image Pixels' resolution) - it says
-/// that the function is stored there, and how. Lowers to nothing.
+/// What is wired into `image`, its values stored data: an image passed on as it is, a
+/// ValueFunction baked into one as the pin's storage requirement says (`insert_bakes`). Where data
+/// is read through no input of a HirNode of its own - a graph's image output, the root's, a
+/// function a composition reads through a bake (`worth_baking`), an input of a composite whose
+/// bake takes its resolution or its dilation from another of its inputs, gone once it expands
+/// (Image Pixels' resolution) - it says that the function is stored there, and how. Lowers to
+/// nothing.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
-pub struct HirAsImage {
+pub struct HirStored {
     pub label: Option<String>,
     pub image: InputPin<TypedAtConstruction>,
     /// The size a function is baked at, where the storage requirement takes it from this input
@@ -38,7 +39,7 @@ pub struct HirAsImage {
     stored: Option<Stored>,
 }
 
-impl HirAsImage {
+impl HirStored {
     /// An image of `image_type`, converted to what `accepts` - what its reader accepts - and
     /// stored as `storage` says. An internal error where `storage` takes its resolution or its
     /// dilation from another input than its `resolution` or its `dilation`.
@@ -116,10 +117,10 @@ fn verify_named(slot: &SlotId, name: &str) -> Result<()> {
     Ok(())
 }
 
-impl DataOutputNode for HirAsImage {
+impl DataOutputNode for HirStored {
     fn data_type(&self) -> DataType {
         self.image_type.clone()
     }
 }
 
-impl_ir_node!(boxed HirAsImage => typed, AsImage, produces Self::produces);
+impl_ir_node!(boxed HirStored => typed, Stored, produces Self::produces);

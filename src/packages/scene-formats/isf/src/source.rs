@@ -237,7 +237,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler::ir::{HirAsImage, UpdateRate};
+    use compiler::ir::{HirStored, UpdateRate};
     use runtime::operations::Executable;
     use runtime::operations::prelude::{DataType, Operation};
     use scene_format::{Scene, SceneHashes, SceneId};
@@ -284,7 +284,7 @@ void main() { gl_FragColor = vec4(1.0); }"#
             let (placed, _) = scene.place("a", &BoundSlots::default(), UpdateRate::EveryFrame)?;
             let mut graph = HirGraph::new();
             let placed = graph.add_node(placed).output_pin()?;
-            let mut image = HirAsImage::at_render_size(DataType::COLOR_IMAGE)?;
+            let mut image = HirStored::at_render_size(DataType::COLOR_IMAGE)?;
             image.image.connect(placed)?;
             let image = graph.add_node(image);
             graph.set_output(image);

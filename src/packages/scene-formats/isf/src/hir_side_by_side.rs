@@ -1,7 +1,7 @@
 use crate::IsfSource;
 use compiler::hir_graph::{ErasedHirNode, HirNode, TypedHirNode};
 use compiler::ir::UpdateRate;
-use compiler::ir::{HirAsImage, HirCall, IrGraph};
+use compiler::ir::{HirStored, HirCall, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSpec};
 use compiler::{BoundSlots, Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize};
@@ -159,7 +159,7 @@ impl TypedHirNode for HirSideBySide {
         let roles = RoleProducers::new().with(InheritedRole::render_size(), render_size);
         connect_role_inputs(&mut call, |role| roles.producer_of(role))?;
         // The ISF gives the function of a position it computes: baked at the size it renders at.
-        let mut image = HirAsImage::new(
+        let mut image = HirStored::new(
             DataType::COLOR_IMAGE,
             AcceptedEncodings::Any,
             StorageRequirement::new(

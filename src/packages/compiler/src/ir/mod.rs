@@ -124,7 +124,7 @@ pub enum IrNode {
     JoinImageStorage(HirJoinImageStorage),
     ImageSize(HirImageSize),
     // Boxed: its pin's storage requirement.
-    AsImage(Box<HirAsImage>),
+    Stored(Box<HirStored>),
     SetImageSpan(Box<HirSetImageSpan>),
     ReadImageSpan(HirReadImageSpan),
     ConversionFlags(HirConversionFlags),
@@ -231,7 +231,7 @@ macro_rules! with_node {
             IrNode::Mipmapped($node) => $body,
             IrNode::JoinImageStorage($node) => $body,
             IrNode::ImageSize($node) => $body,
-            IrNode::AsImage($node) => $body,
+            IrNode::Stored($node) => $body,
             IrNode::SetImageSpan($node) => $body,
             IrNode::ReadImageSpan($node) => $body,
             IrNode::ConversionFlags($node) => $body,

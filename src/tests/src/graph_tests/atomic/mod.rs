@@ -8,7 +8,7 @@ use crate::Result;
 use crate::graph_tests;
 use compiler::BoundSlots;
 use compiler::hir_graph::*;
-use compiler::ir::{HirAsImage, UpdateRate};
+use compiler::ir::{HirStored, UpdateRate};
 use compiler::pin::OutputPin;
 use isf::IsfSource;
 use runtime::operations::prelude::{DataType, DtyColorImage};
@@ -61,7 +61,7 @@ pub(super) fn isf_generator_image(
     let (generator, _) =
         scene.place("generator", &BoundSlots::default(), UpdateRate::EveryFrame)?;
     let generator = graph.add_node(generator).output_pin()?;
-    let mut image = HirAsImage::at_render_size(DataType::COLOR_IMAGE)?;
+    let mut image = HirStored::at_render_size(DataType::COLOR_IMAGE)?;
     image.image.connect(generator)?;
     graph.add_node(image).try_typed::<DtyColorImage>()
 }

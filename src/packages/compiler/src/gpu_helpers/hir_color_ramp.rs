@@ -16,7 +16,7 @@ use utils::{Result, internal_error};
 /// checkerboard.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
-pub struct HirRamp {
+pub struct HirColorRamp {
     pub label: Option<String>,
     pub function: InputPin<TypedAtConstruction>,
     /// The size of the image, playing the render size.
@@ -30,7 +30,7 @@ pub struct HirRamp {
     encoding: Encoding,
 }
 
-impl HirRamp {
+impl HirColorRamp {
     /// Errors unless `function_type` is a function of one number computing a colour
     /// ([`is_shown_as_a_ramp`]).
     pub fn new(function_type: ValueFunctionType) -> Result<Self> {
@@ -47,7 +47,7 @@ impl HirRamp {
             CodeEncoding::Fixed(encoding) => encoding,
             CodeEncoding::ColorSpaceAtRuntime { alpha } => Encoding::linear_color(alpha),
         };
-        Ok(hir_ramp_with_pins!({
+        Ok(hir_color_ramp_with_pins!({
             label: None,
             function: InputPin::new_typed("function", pin_type),
             function_type: ValueFunctionType {
@@ -75,7 +75,7 @@ pub(crate) fn is_a_ramp(leaf: &LeafType) -> bool {
     is_of_one_number(leaf.form()) && leaf.value_type().is_color()
 }
 
-impl DataOutputNode for HirRamp {
+impl DataOutputNode for HirColorRamp {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
             &self.encoding,
@@ -84,7 +84,7 @@ impl DataOutputNode for HirRamp {
     }
 }
 
-impl TypedHirNode for HirRamp {
+impl TypedHirNode for HirColorRamp {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
         let encoding = self.encoding;

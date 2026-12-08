@@ -14,7 +14,7 @@ use crate::{
     VALUE_INPUT, own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirAsImage, HirConstant, HirForEachRow};
+use compiler::ir::{HirStored, HirConstant, HirForEachRow};
 use compiler::particles::{carried_shape, shape_member_contract};
 use compiler::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
@@ -383,7 +383,7 @@ impl<'a> SceneLowering<'a> {
             && output.slot_type.is_image()
         {
             let declared = DataType::Slot(output.slot_type.clone());
-            let mut baked = HirAsImage::at_render_size(baked_image_type(&function, &declared)?)?;
+            let mut baked = HirStored::at_render_size(baked_image_type(&function, &declared)?)?;
             baked.image.connect(producer)?;
             producer = graph.add_node(baked);
         }

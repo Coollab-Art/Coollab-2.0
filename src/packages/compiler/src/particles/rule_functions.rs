@@ -2,7 +2,7 @@
 //! (`image(q)`), and one lifted into a value input, which its code reads at the particle's
 //! position. Each is composed into the kernels calling a stage that reads it, its single values,
 //! its images and its Tables arguments of the system's call, which the kernels bind - or, when it needs the
-//! fragment stage no kernel has, sampled from the image it is baked into (`HirAsImage`).
+//! fragment stage no kernel has, sampled from the image it is baked into (`HirStored`).
 
 use super::kernels::rule_input_name;
 use crate::gpu_helpers::{
@@ -143,7 +143,7 @@ pub(super) fn resolve_function(
             Some(Bounds::Unbounded) => Dilation::Unbounded,
         };
         let image_type = DataType::Slot(SlotType::Leaf(read.leaf_type()));
-        let mut baked = HirAsImage::new(image_type, AcceptedEncodings::Any, storage)?;
+        let mut baked = HirStored::new(image_type, AcceptedEncodings::Any, storage)?;
         baked.label = Some(input);
         baked.image.connect(pin.require_producer()?)?;
         if let (Some(Bounds::Dilate(expression)), Some(pin)) =

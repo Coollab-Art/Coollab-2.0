@@ -152,7 +152,7 @@ impl TypedHirNode for HirImagePixels {
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let label = self.label.as_deref().unwrap_or("image pixels").to_owned();
         let image = {
-            let mut image = HirAsImage::new(
+            let mut image = HirStored::new(
                 DataType::COLOR_IMAGE,
                 Self::image_accepts(),
                 Self::image_storage()?,

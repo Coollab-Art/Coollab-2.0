@@ -6,12 +6,12 @@ use crate::Callee;
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
-    HirPlot, HirRamp, encoding_read_as, is_a_plot, is_a_ramp, is_shown_as_a_plot,
+    HirPlot, HirColorRamp, encoding_read_as, is_a_plot, is_a_ramp, is_shown_as_a_plot,
     is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
-    HirAsImage, HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit,
+    HirStored, HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit,
 };
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
@@ -32,8 +32,8 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_err
 /// outputs fitted, letterboxed, to the render size the driver gives and converted to the encoding
 /// it asks (`InheritedRole::OutputStorage`), in one op (`HirConvertImage::fitted`). A
 /// ValueFunction it outputs is drawn first, at the render size: a function of one number plotted
-/// (`HirPlot`), or shown as a ramp where it computes a colour (`HirRamp`), any other baked
-/// (`HirAsImage::at_render_size`). Only the root is sized: a scene placed in it keeps its own
+/// (`HirPlot`), or shown as a ramp where it computes a colour (`HirColorRamp`), any other baked
+/// (`HirStored::at_render_size`). Only the root is sized: a scene placed in it keeps its own
 /// size (`253-Root Fitted to the Render Size.md`). Errors on a Bundle output holding an image,
 /// which is not fitted yet, and on a ValueFunction output no image shows
 /// ([`NotShownAsAnImage`]).
@@ -188,7 +188,7 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
             }
             Rendered::Baked(image_type) => {
                 let baked = {
-                    let mut baked = HirAsImage::at_render_size(image_type)?;
+                    let mut baked = HirStored::at_render_size(image_type)?;
                     baked.image.connect(output.clone())?;
                     graph.add_node(baked)
                 };
@@ -275,7 +275,7 @@ impl Rendered {
                 Ok(Rendered::Drawn(Drawing::of(plot, |plot| &mut plot.function)))
             }
             PinType::ValueFunction(function_type) if is_shown_as_a_ramp(function_type) => {
-                let ramp = HirRamp::new(function_type.clone())?;
+                let ramp = HirColorRamp::new(function_type.clone())?;
                 Ok(Rendered::Drawn(Drawing::of(ramp, |ramp| &mut ramp.function)))
             }
             // TODO(Editor) a value readout: the previews by type of the functions plan.

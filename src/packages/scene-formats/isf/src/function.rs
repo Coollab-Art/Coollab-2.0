@@ -14,7 +14,7 @@ use super::pass_nodes::{
 use super::pass_shaders::isf_defines;
 use super::shader_code::ShaderCodeBuilder;
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirAsImage, HirValueFunction, TextureRead, ValueFunctionType};
+use compiler::ir::{HirStored, HirValueFunction, TextureRead, ValueFunctionType};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use compiler::{CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize, SamplerFilter};
@@ -38,7 +38,7 @@ const SHADE_FUNCTION: &str = "coollab_isf_shade";
 /// The WGSL function of a position its ValueFunction is.
 const FUNCTION: &str = "coollab_isf";
 const USER_MAIN: &str = "_isf_user_main";
-/// The name `HirAsImage` takes the resolution of a bake from.
+/// The name `HirStored` takes the resolution of a bake from.
 const RESOLUTION: &str = "resolution";
 
 /// Appends into `graph` the functions of a position `isf`'s passes are, of `stages`: each reading
@@ -328,7 +328,7 @@ fn bake_into_buffer(
     label: String,
 ) -> Result<OutputPin<DtyColorImage>> {
     let resolution = ResolutionSource::FromInput(SlotId::new(RESOLUTION)?);
-    let mut bake = HirAsImage::stored_as(stored, resolution)?;
+    let mut bake = HirStored::stored_as(stored, resolution)?;
     bake.label = Some(label);
     bake.image.connect(function)?;
     (bake.resolution.as_mut())

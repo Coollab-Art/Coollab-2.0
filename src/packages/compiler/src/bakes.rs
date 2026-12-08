@@ -293,7 +293,7 @@ mod tests {
     use crate::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, TextureReads};
     use crate::hir_graph::HirGraph;
     use crate::ir::{
-        HirAsImage, HirConstant, HirValueFunction, verify_value_functions_stay_in_their_unit,
+        HirStored, HirConstant, HirValueFunction, verify_value_functions_stay_in_their_unit,
     };
     use crate::pin::InputPinView;
     use crate::test_utils::{function_of_one, image_function, image_function_type};
@@ -449,7 +449,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
             ResolutionSource::FromInput(SlotId::new("resolution").unwrap()),
         );
         let mut image =
-            HirAsImage::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
+            HirStored::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
         image.image.connect(red).unwrap();
         let image = graph.add_node(image);
         graph.set_output(image);
@@ -470,14 +470,14 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
             ResolutionSource::FromInput(SlotId::new("resolution").unwrap()),
         );
         let mut image =
-            HirAsImage::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
+            HirStored::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
         image.image.connect(red).unwrap();
         image.resolution.as_mut().unwrap().connect(size);
         let image = graph.add_node(image);
         graph.set_output(image);
         insert_bakes(&mut graph).unwrap();
         let read_by_the_bake = (graph.nodes.iter())
-            .filter(|node| !matches!(node, IrNode::AsImage(_)))
+            .filter(|node| !matches!(node, IrNode::Stored(_)))
             .flat_map(|node| node.input_pins())
             .any(|pin| pin.from() == Some(size.address));
         assert!(read_by_the_bake);
@@ -508,7 +508,7 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
             Reach::Anywhere => Dilation::Unbounded,
         };
         let mut image =
-            HirAsImage::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
+            HirStored::new(DataType::COLOR_IMAGE, AcceptedEncodings::Any, storage).unwrap();
         image.label = Some("a reader".to_owned());
         image.image.connect(function).unwrap();
         image.resolution.as_mut().unwrap().connect(size);
@@ -529,11 +529,11 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
             .collect()
     }
 
-    /// What the image of each [`HirAsImage`] of `graph` is read from, in order.
+    /// What the image of each [`HirStored`] of `graph` is read from, in order.
     fn images_read(graph: &IrGraph) -> Vec<Option<OutputPinAddress>> {
         (graph.nodes.iter())
             .filter_map(|node| match node {
-                IrNode::AsImage(image) => Some(image.image.from()),
+                IrNode::Stored(image) => Some(image.image.from()),
                 _ => None,
             })
             .collect()
