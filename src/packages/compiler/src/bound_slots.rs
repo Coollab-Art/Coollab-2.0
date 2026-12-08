@@ -5,10 +5,10 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use utils::{OptionExt, Result};
 
-/// What a placement binds its scene's generic slots to: each generic
-/// input's type (`Interface::bind`), and the scene fed to each input calling one on each row
-/// (`slots::InputSlotContract::called_on_rows_of`), and what it reads at its outputs. A compiled scene is
-/// compiled once per `BoundSlots`, a scene fed being part of its code.
+/// What a placement binds its scene's generic slots to: each generic input's type
+/// (`Interface::bind`), and the scene fed to each input calling one on each row
+/// (`slots::InputSlotContract::called_on_rows_of`), and what it reads at its outputs. A compiled
+/// scene is compiled once per `BoundSlots`, a scene fed being part of its code.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct BoundSlots {
     pub types: BoundTypes,

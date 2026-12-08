@@ -4,15 +4,13 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::Value;
 
-/// Calls `body` once per row of the tables its arguments read rows of - a
-/// scene a Filter tells the rows it keeps with - and gathers each of its
-/// outputs into a column: the columns of a Table with a row per call. Each call is one repetition
-/// of a single body (`Callees::Repeated`), its state and its cache kept
-/// under the row's identity (`CallIndex::Repeated`): its element id when
-/// its table has one, else its index. So a row keeps its state through a
-/// sort, and a row whose values did not change is not called again. Several
-/// tables are paired row by row: by their element ids when each has them,
-/// else by their index, which then must count as many rows in each. See
+/// Calls `body` once per row of the tables its arguments read rows of - a scene a Filter tells the
+/// rows it keeps with - and gathers each of its outputs into a column: the columns of a Table with
+/// a row per call. Each call is one repetition of a single body (`Callees::Repeated`), its state
+/// and its cache kept under the row's identity (`CallIndex::Repeated`): its element id when its
+/// table has one, else its index. So a row keeps its state through a sort, and a row whose values
+/// did not change is not called again. Several tables are paired row by row: by their element ids
+/// when each has them, else by their index, which then must count as many rows in each. See
 /// `263-Table Operations.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpForEachRow {

@@ -705,17 +705,14 @@ impl GraphSource {
         ))
     }
 
-    /// Each UiNode's placement (`Interface::placement`, which the compile
-    /// places it by) derived from the types and encodings of the outputs wired into it,
-    /// producers first, so a chain of UiNodes keeping "the same Table" carries
-    /// its types through - and from the
-    /// function each unwired picker places (`UiNode::picker_defaults`): a
-    /// lone Outline outlines a Disk, a shape. A wired input whose producer's
-    /// type is not known yet stays unbound rather than taking its picker
-    /// default: what it reads is the wire's. One that does
-    /// not place - a generic input wired nothing, or what it does not take -
-    /// is left unbound, showing the types it declares: the compile says why.
-    /// Returns whether a placement changed. `order` is
+    /// Each UiNode's placement (`Interface::placement`, which the compile places it by) derived
+    /// from the types and encodings of the outputs wired into it, producers first, so a chain of
+    /// UiNodes keeping "the same Table" carries its types through - and from the function each
+    /// unwired picker places (`UiNode::picker_defaults`): a lone Outline outlines a Disk, a shape.
+    /// A wired input whose producer's type is not known yet stays unbound rather than taking its
+    /// picker default: what it reads is the wire's. One that does not place - a generic input wired
+    /// nothing, or what it does not take - is left unbound, showing the types it declares: the
+    /// compile says why. Returns whether a placement changed. `order` is
     /// [`Self::dependency_order`].
     fn project_bindings(&mut self, order: &[NodeId]) -> bool {
         let mut rebound = false;

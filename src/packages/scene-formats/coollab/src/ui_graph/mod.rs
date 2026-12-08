@@ -1,49 +1,42 @@
-//! The graph the user authored in the UI, in a form no UI framework appears in,
-//! and its translation into a `HirGraph` for `compiler` to compile.
+//! The graph the user authored in the UI, in a form no UI framework appears in, and its translation
+//! into a `HirGraph` for `compiler` to compile.
 //!
-//! The editor flattens its own node-graph widget into a [`UiGraph`]; everything
-//! from there on - placing each UiNode's scene as a call, wiring pins, deciding
-//! what feeds the pins the user left alone - happens here, so it is testable
-//! without a UI.
+//! The editor flattens its own node-graph widget into a [`UiGraph`]; everything from there on -
+//! placing each UiNode's scene as a call, wiring pins, deciding what feeds the pins the user left
+//! alone - happens here, so it is testable without a UI.
 //!
-//! A graph is a scene (`GraphScene`): its Input UiNodes are its inputs, each
-//! a parameter of the graph it is built into ([`build_scene_graph`]), and
-//! its Output UiNodes its outputs, each giving what is wired into it. Shown
-//! on its own ([`build_preview_graph`]), nothing feeds its inputs: each
-//! gives its default, as a pin left unwired does. Its Time, Date and Render
-//! Size Input UiNodes read the graph's inherited inputs, its role
-//! parameters; its Value UiNodes an entry of the simulation's value store
-//! each, which the app writes, so editing one never recompiles. An input
-//! left unwired reads an entry of its own too, keyed by the authored scene,
-//! the UiNode and the input (`ValueKey::UnwiredNodeInput`): two placements
-//! of one scene keep separate values, and a rename keeps them.
+//! A graph is a scene (`GraphScene`): its Input UiNodes are its inputs, each a parameter of the
+//! graph it is built into ([`build_scene_graph`]), and its Output UiNodes its outputs, each giving
+//! what is wired into it. Shown on its own ([`build_preview_graph`]), nothing feeds its inputs:
+//! each gives its default, as a pin left unwired does. Its Time, Date and Render Size Input UiNodes
+//! read the graph's inherited inputs, its role parameters; its Value UiNodes an entry of the
+//! simulation's value store each, which the app writes, so editing one never recompiles. An input
+//! left unwired reads an entry of its own too, keyed by the authored scene, the UiNode and the
+//! input (`ValueKey::UnwiredNodeInput`): two placements of one scene keep separate values, and a
+//! rename keeps them.
 //!
-//! A Bundle pin the user split shows its members as pins of their own. A
-//! wire from a member of an output reads that member alone (a
-//! `HirBundleMember`, which costs nothing at runtime: codegen picks the
-//! member's operand). A split input is composed (a `HirBundle`) from what is
-//! wired into each of its members, the others taken from what is wired into
-//! the input whole, its *rest*: wiring a member overrides that member of the
-//! rest.
+//! A Bundle pin the user split shows its members as pins of their own. A wire from a member of an
+//! output reads that member alone (a `HirBundleMember`, which costs nothing at runtime: codegen
+//! picks the member's operand). A split input is composed (a `HirBundle`) from what is wired into
+//! each of its members, the others taken from what is wired into the input whole, its *rest*:
+//! wiring a member overrides that member of the rest.
 //!
-//! A scene with generic inputs is bound, as its UiNode is placed, to the
-//! types of what is wired into them (`Interface::bind`): its producers are
-//! placed first, so each is already bound, and a chain of UiNodes keeping
-//! "the same Table" carries its exact type through. A scene calling a
+//! A scene with generic inputs is bound, as its UiNode is placed, to the types of what is wired
+//! into them (`Interface::bind`): its producers are placed first, so each is already bound, and a
+//! chain of UiNodes keeping "the same Table" carries its exact type through. A scene calling a
 //! scene on each row of a Table is bound to the scene the user wired or picked for each of its
-//! inputs calling one, which must fit it (`slots::InputSlotContract::verify_called_on_rows`), at the
-//! types bound.
+//! inputs calling one, which must fit it (`slots::InputSlotContract::verify_called_on_rows`), at
+//! the types bound.
 //!
 //! What is bound is the UiNode's `slots::Placement` (`Interface::placement`): the one rule its
 //! pins' types follow. A Table, or one of its columns, wired into an input taking one value is
 //! refused there.
 //!
-//! A wire plugs as `slots::plug` says: a subtype as it is, the compiler
-//! converting it like every subtype (`insert_conversions`), a plug with
-//! several readings through the conversion the user chose on the wire
-//! (`UiConnection::conversion`), or each part's default, made an explicit
-//! conversion HirNode here. A wire `plug` refuses is an error naming the
-//! UiNodes that could bridge it.
+//! A wire plugs as `slots::plug` says: a subtype as it is, the compiler converting it like every
+//! subtype (`insert_conversions`), a plug with several readings through the conversion the user
+//! chose on the wire (`UiConnection::conversion`), or each part's default, made an explicit
+//! conversion HirNode here. A wire `plug` refuses is an error naming the UiNodes that could bridge
+//! it.
 
 mod owned;
 mod particles;

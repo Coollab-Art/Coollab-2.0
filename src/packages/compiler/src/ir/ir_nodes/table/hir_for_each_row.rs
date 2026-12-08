@@ -10,7 +10,9 @@ use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 /// (`slots::RowSource`), the others are shared by every row; each output of its callee is gathered
 /// into a column of the Table it outputs. Its callee is compiled once, like a call's, then called
 /// per row on the CPU (`OpForEachRow`): one doing GPU work, or outputting an image, is refused, a
-/// column of images being undesigned.
+/// column of images being undesigned. Its arguments may read the rows of several Tables, paired
+/// row by row (`OpForEachRow`), which only the implicit map feeds it, to be restored (the TODO on
+/// `slots`' `rows_into_one_value`): a scene called on each row reads one.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirForEachRow {
