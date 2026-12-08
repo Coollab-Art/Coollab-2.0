@@ -10,12 +10,17 @@ use std::fmt;
 /// What a read of a function baked costs per read instead of the function, in the units of
 /// `shader_interface`'s cost: one texel read through a hardware sampler, or four mixed by hand,
 /// and the frame arithmetic placing them.
-// TODO(Compiler) provisional, from instruction latencies, until the tests bench's group `bake_cost`
-// calibrates them.
+///
+/// The hardware read measured as `shader_interface/cost.rs` says its weights were: the loop of 64
+/// rounds of transcendentals read baked, from 1 to 25 taps, adds 0.216 ms a tap, and from 1 to 81
+/// taps 0.235 ms; less the reader's own 16 instructions a tap, 115 to 126 instructions.
+// TODO(Compiler) the read filtered by hand is not measured yet: three hardware reads, as the
+// provisional weights had it, until a `bake_cost` source reads a bake by hand.
 pub(crate) fn baked_read_cost(filter: ImageFilter) -> f64 {
+    const HARDWARE: f64 = 120.;
     match filter {
-        ImageFilter::Hardware => 16.,
-        ImageFilter::ByHand => 48.,
+        ImageFilter::Hardware => HARDWARE,
+        ImageFilter::ByHand => 3. * HARDWARE,
     }
 }
 

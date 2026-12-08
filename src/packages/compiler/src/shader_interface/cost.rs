@@ -1,7 +1,16 @@
 //! The static cost of a function of a `naga::Module`: what `worth_baking` weighs a function by, and
 //! how many times one evaluation of a function calls another. Each loop counts its body by its
 //! trip count where a constant bound gives it, else by [`UNKNOWN_LOOP_TRIPS`]. The weights are
-//! to be calibrated by the tests bench's group `bake_cost` (`guidelines/profiling.md`).
+//! calibrated by the tests bench's group `bake_cost` (`guidelines/profiling.md`).
+//!
+//! Measured on an NVIDIA GeForce RTX 2060 (laptop, on mains power, Vulkan), 2026-12-08, by
+//! `bake_cost/heavy_function_at_taps` at 3840x2160, the medians of the warm first frame's GPU time
+//! over four runs: what one more tap of the reader adds, from 1 to 25 taps, is 1.764 ms for the
+//! loop of 64 rounds of transcendentals (777 instructions and 128 transcendentals as counted
+//! here, plus 16 instructions of the reader's own per tap) and 1.418 ms for the loop of 64 rounds
+//! of arithmetic (841 instructions, plus the reader's 16): an instruction is 1.655 us of that
+//! frame, a transcendental 3.53 us, 2.1 instructions. Only frames this heavy keep the GPU at its
+//! full clock, which a light one does not reach: a light source's time varied by 2x between runs.
 
 use naga::{
     BinaryOperator, Block, Expression, Function, Handle, Literal, LocalVariable, MathFunction,
@@ -9,15 +18,16 @@ use naga::{
 };
 use std::collections::HashMap;
 
-/// What an expression costs, in units of [`INSTRUCTION_COST`].
-// TODO(Compiler) provisional weights, from instruction latencies, until the tests bench's group
-// `bake_cost` calibrates them.
+/// What an expression costs, in units of [`INSTRUCTION_COST`]: every expression naga emits, loads
+/// and accesses included, which a GPU's compiler mostly folds away - so a unit is less than one of
+/// its instructions, and a texture read worth many.
 pub(crate) const INSTRUCTION_COST: f64 = 1.;
 /// A transcendental function (`sin`, `exp`, `pow`, `sqrt`...), run by a GPU's special-function
-/// units at a fraction of the rate of an arithmetic instruction.
-pub(crate) const TRANSCENDENTAL_COST: f64 = 4.;
-/// A texture read (`textureSample`, `textureLoad`): its latency hidden only in part.
-pub(crate) const TEXTURE_READ_COST: f64 = 8.;
+/// units at a fraction of the rate of an arithmetic instruction: measured 2.1.
+pub(crate) const TRANSCENDENTAL_COST: f64 = 2.;
+/// A texture read (`textureSample`, `textureLoad`): a baked read's measured cost
+/// (`worth_baking::baked_read_cost`) less the 41 instructions of the code placing it.
+pub(crate) const TEXTURE_READ_COST: f64 = 80.;
 /// The trip count of a loop whose bound no constant gives (an ISF blur's uniform radius): a wrong
 /// guess only flips a decision between two renderings that differ by their resolution.
 pub(crate) const UNKNOWN_LOOP_TRIPS: f64 = 8.;

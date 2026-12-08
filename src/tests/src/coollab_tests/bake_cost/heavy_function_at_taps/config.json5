@@ -1,0 +1,3 @@
+// At 4K, not the usual 128x96: what the bench times is the shaders, which a small frame would
+// leave under the cost of its passes, and at a clock the GPU lowers for a light frame.
+[{ inputs: { render_size: [3840, 2160] } }]

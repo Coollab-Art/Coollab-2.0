@@ -1,11 +1,14 @@
 //! The scenario calibrating the weights of `worth_baking`'s cost model (`compiler`'s
-//! `shader_interface/cost.rs` and `worth_baking.rs`): a function of growing cost - a loop of
-//! transcendentals, `iterations` long - read by a Brick averaging it at growing taps on a square
-//! grid, read procedurally (its UiNode's bake switch at Never) or baked (at Always). Its sources
-//! only differ by what the bench times them at (`cargo bench -p tests -- --group bake_cost`): the
-//! warm first frame's GPU time, every op computing again. A procedural source's time over its taps
-//! and iterations gives what an instruction and a transcendental cost; a baked one's, less the
-//! function's single evaluation per texel, what a baked read costs.
+//! `shader_interface/cost.rs` and `worth_baking.rs`): a function of growing cost - a loop,
+//! `iterations` long, of two transcendentals or of arithmetic only - read by a Brick averaging it
+//! at growing taps on a square grid, read procedurally (its UiNode's bake switch at Never) or
+//! baked (at Always), at 4K (`config.json5`) so the GPU time is the shaders', at its full clock.
+//! Its sources only differ by what the bench times them at (`cargo bench -p tests -- --group
+//! bake_cost`): the warm first frame's GPU time, every op computing again. A procedural source's
+//! time over its taps gives what one evaluation of its function costs: the long loop's less the
+//! short one's what an iteration costs, the transcendental loop's less the arithmetic one's what
+//! a transcendental costs over an instruction. A baked source's time over its taps gives what a
+//! baked read costs.
 //!
 //! What it checks is only that each source renders: what it is for is its time, which no
 //! reference would say anything about.
@@ -44,6 +47,15 @@ pub fn test_heavy_at_9_procedural() -> Result<Project> {
 pub fn test_heavy_at_25_procedural() -> Result<Project> {
     project(HEAVY_ITERATIONS, 5, BakeSetting::Never)
 }
+pub fn test_arithmetic_at_1_procedural() -> Result<Project> {
+    project_of(arithmetic(HEAVY_ITERATIONS), 1, BakeSetting::Never)
+}
+pub fn test_arithmetic_at_9_procedural() -> Result<Project> {
+    project_of(arithmetic(HEAVY_ITERATIONS), 3, BakeSetting::Never)
+}
+pub fn test_arithmetic_at_25_procedural() -> Result<Project> {
+    project_of(arithmetic(HEAVY_ITERATIONS), 5, BakeSetting::Never)
+}
 pub fn test_cheap_at_1_baked() -> Result<Project> {
     project(CHEAP, 1, BakeSetting::Always)
 }
@@ -62,15 +74,24 @@ pub fn test_heavy_at_9_baked() -> Result<Project> {
 pub fn test_heavy_at_25_baked() -> Result<Project> {
     project(HEAVY_ITERATIONS, 5, BakeSetting::Always)
 }
+/// Enough reads that the frame keeps the GPU at its full clock, which a light frame may not reach.
+pub fn test_heavy_at_81_baked() -> Result<Project> {
+    project(HEAVY_ITERATIONS, 9, BakeSetting::Always)
+}
 
 pub fn check(run: &mut CheckRun) -> Result<()> {
     run.advance_to(0)?;
     Ok(())
 }
 
-/// The function of `iterations` read by the average of its values on a grid of `side` by `side`
-/// taps, its UiNode's bake switch at `bake`.
+/// The function of `iterations` rounds of two transcendentals read by the average of its values on
+/// a grid of `side` by `side` taps, its UiNode's bake switch at `bake`.
 fn project(iterations: u32, side: u32, bake: BakeSetting) -> Result<Project> {
+    project_of(heavy_function(iterations), side, bake)
+}
+
+/// [`project`] of the Brick `function`.
+fn project_of(function: String, side: u32, bake: BakeSetting) -> Result<Project> {
     let mut heavy = ui_node("heavy", UiNodeKind::Scene(PlacedScene::new(HEAVY)));
     heavy.bake = bake;
     let graph = UiGraph::new(
@@ -86,7 +107,7 @@ fn project(iterations: u32, side: u32, bake: BakeSetting) -> Result<Project> {
         ],
     );
     let mut scenes = Scenes::new();
-    scenes.insert_keeping_compiles(brick(HEAVY, "heavy", heavy_function(iterations)));
+    scenes.insert_keeping_compiles(brick(HEAVY, "heavy", function));
     scenes.insert_keeping_compiles(brick(AVERAGED, "averaged", averaged(side)));
     Ok(Project {
         graph,
@@ -104,6 +125,17 @@ fn brick(id: SceneId, name: &str, text: String) -> Scene {
 
 /// A colour of a position costing `iterations` rounds of two transcendentals.
 fn heavy_function(iterations: u32) -> String {
+    function_of_rounds(iterations, "sin(v * 1.7 + p.y) * cos(v - p.x)")
+}
+
+/// A colour of a position costing `iterations` rounds of arithmetic, about as many instructions
+/// as [`heavy_function`]'s besides its transcendentals.
+fn arithmetic(iterations: u32) -> String {
+    function_of_rounds(iterations, "fract(v * 1.7 + p.y) * (v - p.x)")
+}
+
+/// A colour of a position costing `iterations` rounds of `round`, a new `v` of `v` and `p`.
+fn function_of_rounds(iterations: u32, round: &str) -> String {
     format!(
         r#"
 ```json5
@@ -117,7 +149,7 @@ fn heavy_function(iterations: u32) -> String {
 fn main(p: vec2f) -> vec4f {{
     var v = p.x;
     for (var i = 0; i < {iterations}; i++) {{
-        v = sin(v * 1.7 + p.y) * cos(v - p.x);
+        v = {round};
     }}
     return vec4f(v * 0.5 + 0.5, fract(p.x), fract(p.y), 1.0);
 }}
