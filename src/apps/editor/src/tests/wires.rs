@@ -6,7 +6,7 @@
 //! values of its unwired inputs there.
 
 use super::tables::{new_table, node_placing};
-use super::{add_intrinsic, place, undo, wires};
+use super::{add_intrinsic, built_in, place, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{AddNode, Connect, ResetWireConversion, SetWireConversion};
@@ -14,7 +14,7 @@ use crate::document::test_support::{image_output, input};
 use crate::document::{NodeId, WirePlug, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
-use coollab_formats::{GRAPH_UI_NODE_PIN, built_in_scenes};
+use coollab_formats::GRAPH_UI_NODE_PIN;
 use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
@@ -33,13 +33,9 @@ fn take_user_errors(editor: &mut TestEditor, expected: &str) {
 
 /// Places the built-in scene `id` at `pos`.
 fn place_built_in(editor: &mut TestEditor, id: &str, pos: Pos2) -> NodeId {
-    let scene = built_in_scenes()
-        .iter()
-        .find(|scene| scene.id == id)
-        .unwrap();
     let in_scene = editor.shown_scene();
     let node = editor.node(AddNode {
-        placing: scene.entry_id().unwrap().into(),
+        placing: built_in(id).into(),
         place_at: PlaceAt::Free {
             scene: in_scene,
             top_left: pos,

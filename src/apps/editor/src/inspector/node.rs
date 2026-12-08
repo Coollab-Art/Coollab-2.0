@@ -274,7 +274,7 @@ fn value_grid(
                     continue;
                 }
                 let widget_id = egui::Id::new(("inspector_value", id, pin));
-                let enabled = Enabled::when(!node.is_function_argument(slot), ARGUMENT_HINT)
+                let enabled = Enabled::when(!node.is_function_argument(pin), ARGUMENT_HINT)
                     .and_when(
                         document.is_input_used(id, slot),
                         "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
@@ -488,7 +488,10 @@ fn show_picks(
             slot,
             label: &label,
             picked: picked_for(slot),
-            enabled: Enabled::when(!node.is_function_argument(input.slot), ARGUMENT_HINT),
+            enabled: Enabled::when(
+                !node.is_function_argument(&input.slot.contract.id),
+                ARGUMENT_HINT,
+            ),
         };
         pick_dropdown(ui, document, library, id, pick, commands, || {
             input.fitting_scenes(document, library)

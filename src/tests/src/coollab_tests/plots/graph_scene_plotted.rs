@@ -5,15 +5,15 @@
 
 use super::{DRAWING, ROOT, SHOWN};
 use crate::Result;
-use crate::coollab_tests::{Project, shipped_brick, ui_node, wire};
+use crate::coollab_tests::{Project, number_input, shipped_brick, ui_node, wire};
 use crate::test_definition::Authored;
+use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    DrawnBy, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, PlacedScene,
-    UiNodeKind,
+    DrawnBy, GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, PlacedScene, UiNodeKind,
 };
 use scene_format::{Scene, SceneHashes, SceneId, Scenes};
-use slots::{EditingSpec, SlotId, SlotType, ValueType};
+use slots::{SlotId, SlotType, ValueType};
 
 const SINE: SceneId = SceneId::from_raw(3);
 const SMOOTHSTEP: SceneId = SceneId::from_raw(4);
@@ -25,7 +25,7 @@ pub fn test() -> Result<Project> {
     let eased_wave = UiGraph::new(
         SHOWN,
         vec![
-            ui_node("x", UiNodeKind::Input(number_input()?)),
+            ui_node("x", UiNodeKind::Input(number_input("x")?)),
             ui_node("sine", UiNodeKind::Scene(PlacedScene::new(SINE))),
             ui_node(
                 "smoothstep",
@@ -52,23 +52,13 @@ pub fn test() -> Result<Project> {
             ui_node("eased wave", UiNodeKind::Scene(PlacedScene::new(SHOWN))),
             ui_node("plot", UiNodeKind::Scene(PlacedScene::new(DRAWING))),
         ],
-        vec![wire(0, "y", 1, "function")?],
+        vec![wire(0, "y", 1, DRAWN_FUNCTION_INPUT)?],
     );
     Ok(Project {
         graph,
         shown: UiNodeIndex(1),
         scenes,
         authored: Authored::default(),
-    })
-}
-
-fn number_input() -> Result<InputDeclaration> {
-    Ok(InputDeclaration {
-        id: SlotId::new("x")?,
-        label: "x".to_owned(),
-        slot_type: SlotType::single(ValueType::Number),
-        editing_spec: EditingSpec::default(),
-        archetype_part: None,
     })
 }
 

@@ -10,6 +10,7 @@ use slots::{
     OutputSlotContract, PassableScene, PlugEnd, PlugInto, QuickFix, ReadAsFunction, SlotId,
     SlotPath, SlotType, UnplugSourceInput, UsersWires, ValueRange, refusal_error,
 };
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Error, Result, user_error};
 
@@ -300,11 +301,10 @@ impl GraphSource {
     /// UiNode's pins are not known.
     fn passable_scene(&self, node: NodeId) -> Option<PassableScene<'_>> {
         let producer = &self.graph.node(node)?.payload;
-        let interface = producer.interface()?;
         Some(PassableScene {
-            interface,
+            interface: producer.interface()?,
             label: &producer.instance_label,
-            users_wires: self.users_wires_into(node, interface),
+            users_wires: &producer.users_wires,
         })
     }
 
@@ -326,18 +326,32 @@ impl GraphSource {
         })
     }
 
-    /// What the user wired into each input of the UiNode `node`, of `interface`, by its type:
-    /// never what it owns, a default or a pick, which an argument replaces.
-    fn users_wires_into(&self, node: NodeId, interface: &Interface) -> UsersWires {
+    /// What the user wired into each input of each UiNode (`UiNode::users_wires`).
+    fn project_users_wires(&mut self) {
+        let sources: BTreeMap<InPin<NodeId>, OutPin<NodeId>> = (self.graph.wires().iter())
+            .map(|wire| (wire.to, wire.from))
+            .collect();
         let is_owned = |node: NodeId| {
             (self.graph.node(node)).is_some_and(|node| node.payload.owner().is_some())
         };
-        UsersWires::new((interface.inputs.iter()).filter_map(|input| {
-            let id = &input.contract.id;
-            let from = self.source_of(node, id)?;
-            (!is_owned(from.node)).then_some(())?;
-            Some((id.clone(), self.output_type(from)?))
-        }))
+        let users_wires: Vec<(NodeId, UsersWires)> = (self.graph.nodes())
+            .filter_map(|(node, placed)| {
+                let interface = placed.payload.interface()?;
+                let wired = (interface.inputs.iter()).filter_map(|input| {
+                    let id = &input.contract.id;
+                    let input = input_id(id.as_str());
+                    let from = *sources.get(&InPin { node, input })?;
+                    (!is_owned(from.node)).then_some(())?;
+                    Some((id.clone(), self.output_type(from)?))
+                });
+                Some((node, UsersWires::new(wired)))
+            })
+            .collect();
+        for (node, users_wires) in users_wires {
+            if let Some(placed) = self.graph.node_mut(node) {
+                placed.payload.users_wires = users_wires;
+            }
+        }
     }
 
     /// What arrives into the input `slot` of the UiNode `node` from what is wired whole into it,
@@ -425,17 +439,15 @@ impl GraphSource {
     /// whenever a conversion chosen on one changes. Then which inputs of each UiNode are the
     /// arguments of the function every wire out of it reads it as.
     pub(super) fn project_plugs(&mut self) {
-        // Each UiNode's scene read once, however many wires go out of it.
-        let mut passable: BTreeMap<NodeId, Option<PassableScene>> = BTreeMap::new();
+        self.project_users_wires();
         self.plugs = self
             .graph
             .wires()
             .iter()
             .map(|wire| {
-                let from = (passable.entry(wire.from.node))
-                    .or_insert_with(|| self.passable_scene(wire.from.node));
+                let passable = self.passable_scene(wire.from.node);
                 let (plug, function_arguments) =
-                    self.plug_and_function_arguments(wire.from, wire.to, from.as_ref());
+                    self.plug_and_function_arguments(wire.from, wire.to, passable.as_ref());
                 let badge = match &plug {
                     // A wire into a UiNode missing gets no badge.
                     WirePlug::Allowed(offer) => (self.graph.node(wire.to.node)).and_then(|node| {
@@ -465,14 +477,17 @@ impl GraphSource {
     fn project_function_arguments(&mut self) {
         let mut arguments: BTreeMap<NodeId, Option<BTreeSet<SlotId>>> = BTreeMap::new();
         for projected in self.plugs.values() {
-            let node = projected.from.node;
-            let wire_arguments: Option<BTreeSet<SlotId>> =
-                (projected.function_arguments.as_ref()).map(|ids| ids.iter().cloned().collect());
-            let kept = match arguments.remove(&node) {
-                None => wire_arguments,
-                Some(kept) => (kept.zip(wire_arguments)).map(|(kept, wire)| &kept & &wire),
-            };
-            arguments.insert(node, kept);
+            let wire_arguments = projected.function_arguments.as_ref();
+            match arguments.entry(projected.from.node) {
+                Entry::Vacant(vacant) => {
+                    vacant.insert(wire_arguments.map(|ids| ids.iter().cloned().collect()));
+                }
+                // A wire reading its value leaves none.
+                Entry::Occupied(mut kept) => match (kept.get_mut(), wire_arguments) {
+                    (Some(kept), Some(wire)) => kept.retain(|id| wire.contains(id)),
+                    (kept, _) => *kept = None,
+                },
+            }
         }
         for (id, node) in self.graph.nodes_mut() {
             node.payload.function_arguments = (arguments.remove(&id).flatten()).unwrap_or_default();

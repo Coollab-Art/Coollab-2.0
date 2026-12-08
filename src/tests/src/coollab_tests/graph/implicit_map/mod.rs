@@ -10,18 +10,16 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
-use crate::coollab_tests::{ui_node, wire};
+use crate::coollab_tests::{number_value, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    BuiltInSource, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, ValueDeclaration,
-    own_ui_node_value_key,
+    BuiltInSource, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, own_ui_node_value_key,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{NumberValue, Value};
-use slots::{EditingSpec, SlotType, ValueType};
 use std::path::Path;
 
 const ROOT: SceneId = SceneId::from_raw(0);
@@ -87,12 +85,4 @@ fn scenes() -> Result<Scenes> {
         ));
     }
     Ok(scenes)
-}
-
-fn number_value(label: &str) -> ValueDeclaration {
-    ValueDeclaration {
-        label: label.to_owned(),
-        slot_type: SlotType::single(ValueType::Number),
-        editing_spec: EditingSpec::default(),
-    }
 }

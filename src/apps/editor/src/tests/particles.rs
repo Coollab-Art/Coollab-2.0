@@ -5,7 +5,9 @@
 //! drawing them by default; an Event of a rule triggered from the Inspector.
 
 use super::preview::export;
-use super::{forget_library_files, is_shown, open_nodes_menu, reload_entry, reload_rule_file};
+use super::{
+    built_in, forget_library_files, is_shown, open_nodes_menu, reload_entry, reload_rule_file,
+};
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::runtime::ReadCounters;
@@ -26,9 +28,7 @@ use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
-use coollab_formats::{
-    AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs, built_in_scenes,
-};
+use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs};
 use coollab_scenes::LibraryFileChange;
 use coollab_scenes::{EntryLocation, LibraryEntry};
 use egui::{Key, Pos2};
@@ -435,11 +435,8 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
-    let sprites_scene = (built_in_scenes().iter())
-        .find(|scene| scene.id == "particles.sprites")
-        .unwrap();
     let sprites = editor.node(AddNode {
-        placing: sprites_scene.entry_id().unwrap().into(),
+        placing: built_in("particles.sprites").into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -494,11 +491,8 @@ fn a_wire_into_a_renderer_s_particles_input_is_accepted() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
-    let sprites_scene = (built_in_scenes().iter())
-        .find(|scene| scene.id == "particles.sprites")
-        .unwrap();
     let sprites = editor.node(AddNode {
-        placing: sprites_scene.entry_id().unwrap().into(),
+        placing: built_in("particles.sprites").into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -538,11 +532,8 @@ fn a_pool_exports_and_renders() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
-    let sprites_scene = (built_in_scenes().iter())
-        .find(|scene| scene.id == "particles.sprites")
-        .unwrap();
     let sprites = editor.node(AddNode {
-        placing: sprites_scene.entry_id().unwrap().into(),
+        placing: built_in("particles.sprites").into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -859,11 +850,8 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
     let shown = editor.shown_scene();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
-    let sprites_scene = (built_in_scenes().iter())
-        .find(|scene| scene.id == "particles.sprites")
-        .unwrap();
     editor.node(AddNode {
-        placing: sprites_scene.entry_id().unwrap().into(),
+        placing: built_in("particles.sprites").into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -1088,11 +1076,8 @@ fn a_particle_scene_with_no_renderer_draws_its_particles_as_sprites() {
 
 /// The sprite renderer, placed in `scene`.
 fn place_sprites(editor: &mut TestEditor, scene: SceneId) -> NodeId {
-    let sprites = (built_in_scenes().iter())
-        .find(|scene| scene.id == "particles.sprites")
-        .unwrap();
     editor.node(AddNode {
-        placing: sprites.entry_id().unwrap().into(),
+        placing: built_in("particles.sprites").into(),
         place_at: PlaceAt::Free {
             scene,
             top_left: Pos2::ZERO,

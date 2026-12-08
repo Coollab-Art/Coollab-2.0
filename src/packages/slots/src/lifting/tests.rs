@@ -305,7 +305,7 @@ fn a_value_wired_into_the_input_taking_the_argument_is_refused() {
     let passable = PassableScene {
         interface: &sine,
         label: "Sine",
-        users_wires: UsersWires::new([(id("x"), number.clone())]),
+        users_wires: &UsersWires::new([(id("x"), number.clone())]),
     };
     let Err(refusal) = passable.read_by(&curve_reader().contract).unwrap() else {
         panic!("a wire into `x` blocks passing the Sine");

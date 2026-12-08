@@ -5,7 +5,7 @@
 
 use super::library_copies::render;
 use super::project::{files_under, folder};
-use super::{redo, reload_entry, undo};
+use super::{built_in, redo, reload_entry, undo};
 use crate::command::commands::graph::{AddNode, Connect, SetPinValue};
 use crate::command::commands::{canvas, preview, project, table};
 use crate::command::{Command, CommandCompletion, CommandOutput};
@@ -14,7 +14,6 @@ use crate::document::{NodeId, SceneId, TableAt, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use ::table::{AuthoredTable, ColumnAlpha, CsvCells};
-use coollab_formats::built_in_scenes;
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use runtime::Data;
@@ -616,12 +615,8 @@ fn first_rows_of_a_new_table(editor: &mut TestEditor) -> (SceneId, NodeId) {
 /// its input `table`, and selects and previews it: answers its UiNode.
 fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> NodeId {
     let table_node = node_placing(editor, table);
-    let scene = built_in_scenes()
-        .iter()
-        .find(|scene| scene.id == id)
-        .unwrap();
     let placed = editor.node(AddNode {
-        placing: scene.entry_id().unwrap().into(),
+        placing: built_in(id).into(),
         place_at: PlaceAt::Free {
             scene: editor.shown_scene(),
             top_left: pos,

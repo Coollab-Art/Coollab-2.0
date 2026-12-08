@@ -17,13 +17,13 @@ use coollab_formats::ui_graph::{
     UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
 };
 use coollab_formats::{
-    BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind,
-    shipped_modules,
+    BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene,
+    UiNodeKind, ValueDeclaration, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::{AuthoredTables, NodeId, TableId};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
-use slots::{LeafType, SlotId, SlotType};
+use slots::{EditingSpec, LeafType, SlotId, SlotType, ValueType};
 use std::collections::BTreeMap;
 use std::path::Path;
 use utils::ResultExt;
@@ -138,6 +138,26 @@ fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
 /// From the output `output` of the UiNode at `from` into the input `input` of the one at `to`.
 fn wire(from: usize, output: &str, to: usize, input: &str) -> Result<UiConnection> {
     UiConnection::new(UiNodeIndex(from), output, UiNodeIndex(to), input)
+}
+
+/// The Input `label`, of a Number.
+fn number_input(label: &str) -> Result<InputDeclaration> {
+    Ok(InputDeclaration {
+        id: SlotId::new(label)?,
+        label: label.to_owned(),
+        slot_type: SlotType::single(ValueType::Number),
+        editing_spec: EditingSpec::default(),
+        archetype_part: None,
+    })
+}
+
+/// The Value UiNode `label`, of a Number.
+fn number_value(label: &str) -> ValueDeclaration {
+    ValueDeclaration {
+        label: label.to_owned(),
+        slot_type: SlotType::single(ValueType::Number),
+        editing_spec: EditingSpec::default(),
+    }
 }
 
 /// The Output `image`, of `slot_type`.

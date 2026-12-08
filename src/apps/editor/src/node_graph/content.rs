@@ -104,16 +104,12 @@ impl NodeContent for GraphContent<'_> {
     /// taking the argument of the function every wire out of the UiNode
     /// passes it as says so.
     fn inputs(&mut self, node: &UiNode) -> Vec<InputSpec> {
-        // Asked of every pin each frame: most UiNodes are passed as no function.
-        let is_passed_as_function = node.is_passed_as_function();
         node.input_pins()
             .into_iter()
             .map(|pin| {
                 let look = pin_look(&pin.slot_type, self.theme);
-                let is_function_argument = is_passed_as_function
-                    && (pin.path.member.is_root())
-                    && (node.scene_input(pin.id))
-                        .is_some_and(|slot| node.is_function_argument(slot));
+                let is_function_argument =
+                    pin.path.member.is_root() && node.is_function_argument(&pin.path.slot);
                 InputSpec {
                     id: pin.id,
                     label: match pin.kind {

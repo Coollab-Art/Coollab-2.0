@@ -21,7 +21,7 @@ use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
 use slots::{
     Arriving, BoundTypes, CodeEncoding, Dimension, ElementRole, FunctionSignature, InputSlot,
-    Interface, OutputSlot, Placement, Role, Side, SlotId, SlotPath, SlotType,
+    Interface, OutputSlot, Placement, Role, Side, SlotId, SlotPath, SlotType, UsersWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -114,6 +114,10 @@ pub struct UiNode {
     /// (`slots::Interface::read_as_function_by`): none where one reads its value, which reads
     /// them as they are. Derived by the projection, with what each wire takes.
     pub(super) function_arguments: BTreeSet<SlotId>,
+    /// What the user wired into each of its inputs, by its type: never what it owns, a default or
+    /// a pick, which an argument replaces. What decides whether a wire out of it reads it as a
+    /// function (`slots::PassableScene`). Derived by the projection.
+    pub(super) users_wires: UsersWires,
 }
 
 /// Which pin of a UiNode: its side and its path. In `UiNode::split_pins`,
@@ -262,6 +266,7 @@ impl UiNode {
             instance_label: String::new(),
             particle_role: ParticleRole::Ordinary,
             function_arguments: BTreeSet::new(),
+            users_wires: UsersWires::default(),
         };
         node.refresh_from_entries(entries, id, placed_in);
         node
@@ -597,16 +602,10 @@ impl UiNode {
         &self.values_set_by_owner
     }
 
-    /// Whether its scene's input `slot` is an argument of the function every wire out of it
-    /// passes it as, which that function takes in place of its value or default.
-    pub fn is_function_argument(&self, slot: &InputSlot) -> bool {
-        self.function_arguments.contains(&slot.contract.id)
-    }
-
-    /// Whether some of its inputs are arguments of the function every wire out of it passes it as
-    /// ([`Self::is_function_argument`]).
-    pub fn is_passed_as_function(&self) -> bool {
-        !self.function_arguments.is_empty()
+    /// Whether its scene's input `id` is an argument of the function every wire out of it passes
+    /// it as, which that function takes in place of its value or default.
+    pub fn is_function_argument(&self, id: &SlotId) -> bool {
+        self.function_arguments.contains(id)
     }
 
     /// Its scene's inputs taking a scene as a function, each with the signature it calls it

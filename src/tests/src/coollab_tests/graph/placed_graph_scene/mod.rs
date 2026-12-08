@@ -7,18 +7,17 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
-use crate::coollab_tests::{image_output, ui_node, wire};
+use crate::coollab_tests::{image_output, number_input, number_value, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, PlacedScene, UiNodeKind, ValueDeclaration,
-    own_ui_node_value_key,
+    GRAPH_UI_NODE_PIN, GraphScene, PlacedScene, UiNodeKind, own_ui_node_value_key,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
+use slots::SlotType;
 use slots::prelude::{NumberValue, Value};
-use slots::{EditingSpec, SlotId, SlotType, ValueType};
 use std::path::Path;
 
 const ROOT: SceneId = SceneId::from_raw(0);
@@ -94,22 +93,4 @@ fn scenes(child: UiGraph) -> Result<Scenes> {
         child,
     ));
     Ok(scenes)
-}
-
-fn number_input(label: &str) -> Result<InputDeclaration> {
-    Ok(InputDeclaration {
-        id: SlotId::new(label)?,
-        label: label.to_owned(),
-        slot_type: SlotType::single(ValueType::Number),
-        editing_spec: EditingSpec::default(),
-        archetype_part: None,
-    })
-}
-
-fn number_value(label: &str) -> ValueDeclaration {
-    ValueDeclaration {
-        label: label.to_owned(),
-        slot_type: SlotType::single(ValueType::Number),
-        editing_spec: EditingSpec::default(),
-    }
 }

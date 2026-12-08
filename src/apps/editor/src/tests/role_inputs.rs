@@ -13,7 +13,7 @@ use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene};
 use crate::command::commands::history::Batch;
 use crate::command::commands::{SceneToRun, canvas};
 use crate::document::test_support::{brick_entry, entry_id, input};
-use crate::document::{NodeId, TakesAFunction, WirePlug, input_id, output_id};
+use crate::document::{NodeId, TakesAFunction, WirePlug, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -173,8 +173,7 @@ fn a_brick_passed_as_a_function_takes_the_reader_s_parameter_as_its_argument() {
         projected.badge
     );
     let payload = &editor.document().node(sine).unwrap().payload;
-    let argument =
-        |slot: &str| payload.is_function_argument(payload.scene_input(input_id(slot)).unwrap());
+    let argument = |slot: &str| payload.is_function_argument(&id(slot));
     assert!(argument("x"));
     assert!(!argument("amplitude"));
     render(&mut editor, plot);
@@ -371,6 +370,5 @@ fn a_brick_also_read_as_a_value_has_no_argument() {
     let projected = editor.document().projected_plug(passed).unwrap();
     assert!(projected.function_arguments.is_some());
     let payload = &editor.document().node(sine).unwrap().payload;
-    let x = payload.scene_input(input_id("x")).unwrap();
-    assert!(!payload.is_function_argument(x));
+    assert!(!payload.is_function_argument(&id("x")));
 }

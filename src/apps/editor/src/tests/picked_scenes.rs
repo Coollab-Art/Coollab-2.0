@@ -6,7 +6,7 @@
 
 use super::particles::{add_particle_scene, place_spray};
 use super::tables::{authored, cell, new_table, node_placing};
-use super::{click_label, is_shown, place, reload_entries, selection, undo};
+use super::{built_in, click_label, is_shown, place, reload_entries, selection, undo};
 use crate::command::CommandCompletion;
 use crate::command::commands::SceneToRun;
 use crate::command::commands::graph::{
@@ -17,23 +17,13 @@ use crate::document::test_support::{PLOT_BRICK, brick_entry, entry_id, input};
 use crate::document::{NodeId, SceneId, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
-use coollab_formats::built_in_scenes;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use runtime::Data;
+use slots::SlotId;
 use slots::prelude::{LengthValue, NumberValue, Value};
-use slots::{LibraryEntryId, SlotId};
 use std::collections::BTreeSet;
 use utils::ErrorKind;
-
-/// Where the library lists the built-in scene `id`.
-fn built_in(id: &str) -> LibraryEntryId {
-    let scene = built_in_scenes()
-        .iter()
-        .find(|scene| scene.id == id)
-        .unwrap();
-    scene.entry_id().unwrap()
-}
 
 /// Places Call on each row, built in, and answers it; with `wired`, after a
 /// new table wired into it, selected, and answers the table's scene too.

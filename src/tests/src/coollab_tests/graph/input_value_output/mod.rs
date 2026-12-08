@@ -8,18 +8,17 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
-use crate::coollab_tests::{image_output, ui_node, wire};
+use crate::coollab_tests::{image_output, number_input, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, InputDeclaration, PlacedScene, UiNodeKind, ValueDeclaration,
-    own_ui_node_value_key,
+    GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, ValueDeclaration, own_ui_node_value_key,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, NumberValue, Value};
-use slots::{EditingSpec, LeafType, SlotId, SlotType, ValueType};
+use slots::{EditingSpec, LeafType, SlotType, ValueType};
 use std::path::Path;
 
 const ROOT: SceneId = SceneId::from_raw(0);
@@ -76,16 +75,6 @@ fn scenes() -> Result<Scenes> {
         source.with_modules(SharedModuleResolver::none()),
     ));
     Ok(scenes)
-}
-
-fn number_input(label: &str) -> Result<InputDeclaration> {
-    Ok(InputDeclaration {
-        id: SlotId::new(label)?,
-        label: label.to_owned(),
-        slot_type: SlotType::single(ValueType::Number),
-        editing_spec: EditingSpec::default(),
-        archetype_part: None,
-    })
 }
 
 /// A colour with its alpha, the Color the nodes menu offers.

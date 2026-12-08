@@ -551,7 +551,7 @@ impl<'a> SceneLowering<'a> {
         let mut built: BTreeMap<Vec<SlotId>, OutputPin<TypedAtConstruction>> = BTreeMap::new();
         let mut read = HashMap::new();
         // Made for the first wire into an input taking a function: most read a value.
-        let mut passable_scene = None;
+        let mut users_wires = None;
         let wires_out = self.connections_out_of(index).iter();
         for connection in wires_out.filter(|wire| wire.from_output.member.is_root()) {
             let reader = interface_of(&self.ui_node(connection.to)?.kind, self.scenes);
@@ -563,7 +563,11 @@ impl<'a> SceneLowering<'a> {
             if reads.code_functions_read().next().is_none() {
                 continue;
             }
-            let passable_scene = passable_scene.get_or_insert_with(|| passable.scene());
+            let passable_scene = PassableScene {
+                interface: passable.interface,
+                label: &passable.ui_node.instance_label,
+                users_wires: users_wires.get_or_insert_with(|| passable.users_wires()),
+            };
             let function = match passable_scene.read_by(reads)? {
                 Ok(None) => continue,
                 Ok(Some(function)) => match built.get(&function.arguments) {
@@ -669,22 +673,17 @@ struct PassableUiNode<'a> {
 }
 
 impl PassableUiNode<'_> {
-    /// Its scene, as a wire out of it may read it. The user's wires alone decide whether it can
-    /// be passed as a function: what it owns fills an input only for what reads its value, while a
-    /// wire reading it as a function takes it as an argument there.
-    fn scene(&self) -> PassableScene<'_> {
-        let users_wires = (self.interface.inputs.iter()).filter_map(|input| {
+    /// What the user wired into its inputs, which alone decides whether it can be passed as a
+    /// function: what it owns fills an input only for what reads its value, while a wire reading
+    /// it as a function takes it as an argument there.
+    fn users_wires(&self) -> UsersWires {
+        UsersWires::new((self.interface.inputs.iter()).filter_map(|input| {
             let id = &input.contract.id;
             if self.not_users.contains(&SlotPath::of_slot(id.clone())) {
                 return None;
             }
             Some((id.clone(), wired_slot_type(self.wired, id)?))
-        });
-        PassableScene {
-            interface: self.interface,
-            label: &self.ui_node.instance_label,
-            users_wires: UsersWires::new(users_wires),
-        }
+        }))
     }
 }
 

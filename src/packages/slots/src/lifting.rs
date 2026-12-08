@@ -317,7 +317,7 @@ pub struct PassableScene<'a> {
     pub interface: &'a Interface,
     /// Its UiNode's, naming it where a reader refuses it.
     pub label: &'a str,
-    pub users_wires: UsersWires,
+    pub users_wires: &'a UsersWires,
 }
 
 impl PassableScene<'_> {

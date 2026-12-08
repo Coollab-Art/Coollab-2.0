@@ -10,6 +10,7 @@ use crate::Result;
 use crate::coollab_tests;
 use crate::coollab_tests::{Project, shipped_brick, wire};
 use crate::test_definition::Authored;
+use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{DrawnBy, PlacedScene, UiNodeKind};
 use runtime::{AuthoredTables, NodeId, TableId, ValueKey};
@@ -124,7 +125,7 @@ fn shipped_drawn(
         graph: UiGraph::new(
             ROOT,
             vec![node, drawing],
-            vec![wire(0, "main", 1, "function")?],
+            vec![wire(0, "main", 1, DRAWN_FUNCTION_INPUT)?],
         ),
         shown: UiNodeIndex(1),
         scenes,
