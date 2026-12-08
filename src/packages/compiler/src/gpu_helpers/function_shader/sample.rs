@@ -13,7 +13,6 @@ use runtime::gpu::bilinear_filter::{FilterOutside, bilinear_filter_wgsl};
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::FlagsFiltering;
 use runtime::operations::prelude::Outside;
-use shader_utils::TextureEdge;
 use slots::{AlphaEncoding, CodeEncoding, Encoding, EnumValueBridge, GridShape};
 use utils::{Result, unsupported_error};
 
@@ -49,9 +48,9 @@ pub(crate) enum ImageReading {
     /// weighted by their alpha, so a transparent texel's colour, which it does not show, bleeds
     /// into no neighbour.
     OfTheScene,
-    /// As code reads a texture through its read functions: past its edge as `edge` says, its
+    /// As code reads a texture through its read functions: past its edge its edge texel, its
     /// texels filtered as they are stored, a colour where its alpha is 0 included.
-    AsATexture { edge: TextureEdge },
+    AsATexture,
 }
 
 /// What the texels of an image a function samples are, and what its sample returns.
@@ -98,13 +97,9 @@ pub(crate) fn sample_body_wgsl(
     let field = |name: &str| format!("{uniform_variable}.{name}");
     let constant = |option: Outside| option_constant(OUTSIDE_PREFIX, option.label());
     let outside = match (grid, reading) {
-        (GridShape::Texture1D, _)
-        | (
-            GridShape::Texture2D,
-            ImageReading::AsATexture {
-                edge: TextureEdge::ClampToEdgeTexel,
-            },
-        ) => constant(Outside::Clamp),
+        (GridShape::Texture1D, _) | (GridShape::Texture2D, ImageReading::AsATexture) => {
+            constant(Outside::Clamp)
+        }
         (GridShape::Texture2D, ImageReading::OfTheScene) => field(&span.outside),
     };
     let read_outside = FilterOutside::Read {

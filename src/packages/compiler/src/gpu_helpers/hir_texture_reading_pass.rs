@@ -227,9 +227,7 @@ impl HirTextureReadingPass {
                 function,
                 &read.function_type(),
                 ImageFilter::Hardware,
-                ImageReading::AsATexture {
-                    edge: read.convention.edge,
-                },
+                ImageReading::AsATexture,
                 &reader,
             )?;
             resolved.push(ResolvedRead {

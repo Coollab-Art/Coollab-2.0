@@ -3,7 +3,7 @@
 
 use crate::ast;
 use crate::{
-    InitializerScope, TextureConvention, TextureEdge, UvOrigin, rewrite_unshadowed_variables,
+    InitializerScope, TextureConvention, rewrite_unshadowed_variables,
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
@@ -54,8 +54,6 @@ const GL_SHADER_ALPHA: AlphaEncoding = AlphaEncoding::Straight;
 /// (`rewrite_image_reads`): its uv's origin bottom-left, clamped to its edge texels, in
 /// [`GL_SHADER_COLOR`], as its host uploads an image.
 pub const GL_TEXTURE_CONVENTION: TextureConvention = TextureConvention {
-    uv_origin: UvOrigin::BottomLeft,
-    edge: TextureEdge::ClampToEdgeTexel,
     encoding: GL_SHADER_COLOR,
 };
 

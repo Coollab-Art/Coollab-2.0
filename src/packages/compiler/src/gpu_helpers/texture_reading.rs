@@ -9,7 +9,7 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, WgslComposer};
 use runtime::operations::prelude::*;
-use shader_utils::{ImageReadFunction, TextureConvention, TextureEdge, UvOrigin};
+use shader_utils::ImageReadFunction;
 use slots::{Encoding, Form};
 use utils::Result;
 
@@ -129,24 +129,18 @@ fn adapter_name(function: ImageReadFunction) -> &'static str {
 
 /// The three functions of [`add_read_functions`], calling [`ROOT`] and [`SIZE`].
 fn read_functions_wgsl(sampled_region: Option<&SampledRegion>, read: &TextureRead) -> String {
-    let TextureConvention {
-        uv_origin, edge, ..
-    } = read.convention;
-    // Where a uv reads, before its filter snaps it.
-    let uv = match (sampled_region, edge) {
-        (Some(_), TextureEdge::ClampToEdgeTexel) => "clamp(uv, 0.5 / size, 1.0 - 0.5 / size)",
-        (None, _) => "uv",
+    // Where a uv reads, before its filter snaps it: its edge texel past its edge.
+    let uv = match sampled_region {
+        Some(_) => "clamp(uv, 0.5 / size, 1.0 - 0.5 / size)",
+        None => "uv",
     };
     let read_uv = match read.filter {
         SamplerFilter::Linear => uv.to_owned(),
         // The centre of the texel it falls in.
         SamplerFilter::Nearest => format!("(floor({uv} * size) + 0.5) / size"),
     };
-    // The texture uv it reads, `(0, 0)` top-left.
-    let texture_uv = match uv_origin {
-        UvOrigin::BottomLeft => "vec2f(read_uv.x, 1.0 - read_uv.y)",
-        UvOrigin::TopLeft => "read_uv",
-    };
+    // The texture uv it reads, `(0, 0)` top-left: GL's `y` is up.
+    let texture_uv = "vec2f(read_uv.x, 1.0 - read_uv.y)";
     // Where it reads in the scene, and what it spans there.
     let (position, extent) = match sampled_region {
         Some(SampledRegion {

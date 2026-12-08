@@ -1432,13 +1432,13 @@ impl Calls<'_> {
                     Application::Direct => input.reads.clone(),
                     Application::Lifted | Application::ByDomainRule => input.wired_type()?,
                 };
-                let input_reading = (texture_reading.iter())
-                    .find(|inputs| inputs.function_input == input.id)
-                    .map_or(ImageReading::OfTheScene, |inputs| {
-                        ImageReading::AsATexture {
-                            edge: inputs.texture_read.convention.edge,
-                        }
-                    });
+                let input_reading = if (texture_reading.iter())
+                    .any(|inputs| inputs.function_input == input.id)
+                {
+                    ImageReading::AsATexture
+                } else {
+                    ImageReading::OfTheScene
+                };
                 let read_space = spaces.leaf_of(input.space.as_ref())?;
                 let decided = decisions.iter().find(|decided| decided.input == input.id);
                 let baked = match decided {
@@ -2051,7 +2051,7 @@ fn sampled_accepts(
         (ImageFilter::Hardware, ImageReading::OfTheScene) => {
             AcceptedEncodings::only(premultiplied(encoding))
         }
-        (ImageFilter::ByHand, ImageReading::OfTheScene) | (_, ImageReading::AsATexture { .. }) => {
+        (ImageFilter::ByHand, ImageReading::OfTheScene) | (_, ImageReading::AsATexture) => {
             AcceptedEncodings::only(encoding)
         }
     }
@@ -2067,7 +2067,7 @@ fn flags_filtering(filter: ImageFilter, reading: ImageReading) -> FlagsFiltering
     match (filter, reading) {
         (ImageFilter::ByHand, ImageReading::OfTheScene) => FlagsFiltering::ByHand,
         (ImageFilter::Hardware, ImageReading::OfTheScene)
-        | (_, ImageReading::AsATexture { .. }) => FlagsFiltering::AsStored,
+        | (_, ImageReading::AsATexture) => FlagsFiltering::AsStored,
     }
 }
 
