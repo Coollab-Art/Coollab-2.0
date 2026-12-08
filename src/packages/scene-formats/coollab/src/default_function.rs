@@ -76,6 +76,16 @@ pub fn places_a_function(slot: &InputSlot) -> bool {
     }
 }
 
+/// Whether the input `slot`, nothing wired into it, reads nothing but its default function: a
+/// function read by code, unless an image of colours, which reads transparent. Without a default
+/// function its scene placed alone does not compile (a Plot's function): the user wires one.
+pub fn needs_a_function_wired(slot: &InputSlot) -> bool {
+    places_a_function(slot)
+        && (slot.contract.leaf()).is_some_and(|leaf| {
+            !leaf.slot_type.is_color_image() && leaf.slot_type.form() != &Form::Value
+        })
+}
+
 /// The form of what `slot`'s code reads; `None` for an input of data.
 fn form_read_by_code(slot: &InputSlot) -> Option<&Form> {
     let leaf = slot.contract.leaf()?;

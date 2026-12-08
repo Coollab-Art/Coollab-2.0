@@ -156,7 +156,9 @@ mod tests {
     use coollab_formats::ui_graph::{
         UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
     };
-    use coollab_formats::{Audience, PlacedScene, RuleReflection, UiNodeKind};
+    use coollab_formats::{
+        Audience, PlacedScene, RuleReflection, UiNodeKind, needs_a_function_wired,
+    };
     use coollab_scenes::{CopySource, EntryLocation, LibraryEntry, SceneCopySource};
     use runtime::{NodeId, UiNodePath};
     use slots::LibraryEntryId;
@@ -340,9 +342,14 @@ void main() { gl_FragColor = vec4(1.0); }
                     }
                     // Only what is wired into it binds a generic scene, and
                     // only a pick an input calling one on each row: the built-in ones' own
-                    // tests place them on a Table, their functions picked.
+                    // tests place them on a Table, their functions picked. Nor does a function
+                    // input with no default compile unwired (a Plot's): their own tests wire one.
                     if scenes.interface(scene).is_some_and(|interface| {
-                        interface.is_generic() || interface.inputs_called_on_rows().next().is_some()
+                        interface.is_generic()
+                            || interface.inputs_called_on_rows().next().is_some()
+                            || (interface.inputs.iter()).any(|input| {
+                                needs_a_function_wired(input) && input.default_function.is_none()
+                            })
                     }) {
                         continue;
                     }

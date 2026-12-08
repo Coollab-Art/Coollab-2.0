@@ -37,8 +37,8 @@ pub use built_in::{
     scene_for_quick_fix,
 };
 pub use default_function::{
-    DefaultFunctions, fits_in_place_of_default, places_a_function, role_defaults_arriving,
-    type_default_function,
+    DefaultFunctions, fits_in_place_of_default, needs_a_function_wired, places_a_function,
+    role_defaults_arriving, type_default_function,
 };
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;

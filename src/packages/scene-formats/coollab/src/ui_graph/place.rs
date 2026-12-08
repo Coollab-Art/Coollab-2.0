@@ -6,7 +6,7 @@ use super::{
     InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
     renderer_table_input,
 };
-use crate::default_function::places_a_function;
+use crate::default_function::{needs_a_function_wired, places_a_function};
 use crate::graph_scene::returned_code_type;
 use crate::ui_node_kind::{graph_ui_node_pin_id, image_accepts};
 use crate::{
@@ -26,7 +26,7 @@ use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    Arriving, BoundTypes, Dimension, Form, GridShape, InheritedRole, InputSlotContract, Interface,
+    Arriving, BoundTypes, Dimension, GridShape, InheritedRole, InputSlotContract, Interface,
     PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role, SlotId, SlotPath,
     SlotType, UsersWires,
 };
@@ -716,9 +716,8 @@ fn particle_shapes(
 }
 
 /// A user error where an input of `interface`, `scene`'s, reading a function `wired` wires
-/// nothing into: nothing stands in for it, unless it is an image of colours, which reads
-/// transparent, or a role input of a single value, which reads its value. Also, whatever its
-/// type, one whose default function the project holds no copy of.
+/// nothing into ([`needs_a_function_wired`]), its default function placed in its stead
+/// included. Also, whatever its type, one whose default function the project holds no copy of.
 pub(super) fn verify_functions_wired(
     (interface, scene): (&Interface, &Scene),
     wired: &BTreeMap<SlotPath, Wire>,
@@ -728,9 +727,6 @@ pub(super) fn verify_functions_wired(
         if wired.keys().any(|wired| wired.is_at_or_within(&path)) {
             continue;
         }
-        let Some(leaf) = slot.contract.leaf() else {
-            continue;
-        };
         if let Some(default) = &slot.default_function
             && scene.resolved_entry(&default.entry).is_none()
         {
@@ -741,7 +737,7 @@ pub(super) fn verify_functions_wired(
             )
             .fix("wire a function into it, or place it from the library again"));
         }
-        if leaf.slot_type.is_color_image() || leaf.slot_type.form() == &Form::Value {
+        if !needs_a_function_wired(slot) {
             continue;
         }
         return Err(user_error!(
