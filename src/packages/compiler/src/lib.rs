@@ -23,7 +23,7 @@
 //! `insert_conversions`, converting what reaches an input in another encoding or
 //! ValueType than it declares, a subtype's included, and following along the
 //! wires the encoding each producer declares). It compiles the
-//! root - through `compile_root`, which first fits its image to the render
+//! root - through `compile_root`, which first fits its ImageData to the render
 //! size - and each
 //! [`Callee`] the root reaches - a gated container's body, a scene a
 //! `HirCall` places - each built, then compiled on its own, in a task of its

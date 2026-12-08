@@ -1056,8 +1056,8 @@ fn leaf_type(slot_type: &SlotType) -> Result<&LeafType> {
     })
 }
 
-/// What a graph's input of type `leaf` accepts: a value in the 64-bit form the CPU holds values
-/// in, an image as it arrives ([`image_accepts`]). What arrives in another is converted at the
+/// What a graph's input of type `leaf` accepts: a value in the 64-bit form the CPU holds values in,
+/// an image as it arrives ([`image_function_accepts`]). What arrives in another is converted at the
 /// call.
 fn accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
     if leaf.is_function_of_a_position_2d() {

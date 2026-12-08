@@ -106,7 +106,7 @@ An input whose type is a function (`{parameters: [{id: "position", type: "Positi
 
 ### Reading an image elsewhere: bounds
 
-What is wired into an image input is sometimes stored as an image first (see *Function inputs in a rule*), or because your code reads it so many times that computing it once per pixel is cheaper, which covers only part of the scene. So a Brick reading an image input anywhere but at the point it is computed at says how far, with `bounds`, and the stored image covers that much more around the visible frame:
+What is wired into an image input is sometimes stored in memory first, as pixels (see *Function inputs in a rule*), or because your code reads it so many times that computing it once per pixel is cheaper, which covers only part of the scene. So a Brick reading an image input anywhere but at the point it is computed at says how far, with `bounds`, and the stored image covers that much more around the visible frame:
 
 - `bounds: {dilate: "{your_input} + {footprint}"}`: at most that far, in the unit of every 2D length (1 = half the image's height). It is a math expression, as a node's expression is written, of the Brick's inputs holding one number - a Number, an Integer - by their ids in braces, and of `{footprint}` (see *The footprint*): `"{radius} * 2 + {footprint}"`. An animated input regrows what is covered each frame, without a recompile. An expression that does not parse, or names anything else, is an error when the Brick loads.
 - `bounds: "unbounded"`: anywhere - a copy turned around the middle, a point drawn at random. What is stored then may not cover what the code reads, and a warning says so whenever a stored image is read this way.
@@ -272,9 +272,9 @@ A Brick's output can be wired into more than what its type says, and is converte
 
 - **A shape where a colour is read is drawn**: white inside, transparent outside, its edge antialiased over one pixel of the image it is drawn into (in a particle rule, a pixel of a frame 1024 pixels high, whatever the output's resolution). So Disk wired into the image output, or into Invert Color, just works.
 - **An encoding is converted**: a colour computed in `Srgb` straight, read by an input declaring `Linear` premultiplied, is converted in the shader between the two.
-- **A function where stored data is read is baked**: an ISF's image input, or the scene's image output, reads an image stored in memory, not a function. The Brick is then rendered into an image at the render size, over the scene frame, before it is read.
+- **A function where stored data is read is baked**: an ISF's image input, or the scene's image output, reads an image stored in memory, not a function. The Brick is then rendered into pixels stored at the render size, over the scene frame, before it is read.
 
-Everything stays a function until something requires an image: a chain of Bricks is one shader, rendered once.
+Everything stays a function until something requires stored pixels: a chain of Bricks is one shader, rendered once.
 
 A Brick computing a single value (a colour, a number) still plugs into a function input, as a value that is the same everywhere, and is shown filling the image when previewed - a number as a grey. To see a Brick computing a number as its curve, wire it into a Plot (a colour into a Color Ramp). It does not plug into the input of a node that is no Brick (an ISF's colour, the scene's colour output) yet: no shader computes it there.
 
