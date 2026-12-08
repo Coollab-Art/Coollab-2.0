@@ -1,7 +1,7 @@
 //! The static cost of a function of a `naga::Module`: what `worth_baking` weighs a function by, and
 //! how many times one evaluation of a function calls another. Each loop counts its body by its
 //! trip count where a constant bound gives it, else by [`UNKNOWN_LOOP_TRIPS`]. The weights are
-//! calibrated by the editor's bench scenario `bake_cost` (`guidelines/profiling.md`).
+//! to be calibrated by the tests bench's group `bake_cost` (`guidelines/profiling.md`).
 
 use naga::{
     BinaryOperator, Block, Expression, Function, Handle, Literal, LocalVariable, MathFunction,
@@ -10,7 +10,7 @@ use naga::{
 use std::collections::HashMap;
 
 /// What an expression costs, in units of [`INSTRUCTION_COST`].
-// TODO(Compiler) provisional weights, from instruction latencies, until the bench scenario
+// TODO(Compiler) provisional weights, from instruction latencies, until the tests bench's group
 // `bake_cost` calibrates them.
 pub(crate) const INSTRUCTION_COST: f64 = 1.;
 /// A transcendental function (`sin`, `exp`, `pow`, `sqrt`...), run by a GPU's special-function

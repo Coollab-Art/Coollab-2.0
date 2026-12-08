@@ -10,7 +10,7 @@ use std::fmt;
 /// What a read of a function baked costs per read instead of the function, in the units of
 /// `shader_interface`'s cost: one texel read through a hardware sampler, or four mixed by hand,
 /// and the frame arithmetic placing them.
-// TODO(Compiler) provisional, from instruction latencies, until the bench scenario `bake_cost`
+// TODO(Compiler) provisional, from instruction latencies, until the tests bench's group `bake_cost`
 // calibrates them.
 pub(crate) fn baked_read_cost(filter: ImageFilter) -> f64 {
     match filter {
