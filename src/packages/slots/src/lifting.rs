@@ -148,34 +148,39 @@ pub(crate) fn fits_the_domain_of(declared: &LeafType, wired: &LeafType) -> bool 
 }
 
 /// The form of a UiNode evaluated at `own`, its own parameters (none for a single value), whose
-/// inputs `lifted`, each an id and the form of what is lifted into it, read at its point: their
-/// parameters merged with its own by ValueType, or the lifted ones' when it has none. A user error
-/// naming both when two disagree.
-pub fn merged_form(own: &Form, lifted: &[(&SlotId, &Form)]) -> Result<Form> {
-    let mut merged: Option<(Option<&SlotId>, &Form)> = match own {
+/// inputs `lifted`, each an id and the form of what is lifted into it, read at its point: the
+/// point it is evaluated at - its own parameters, else the lifted ones' - which every function
+/// lifted is a function of, the same ValueTypes in order. Lifting merges no parameters: a function
+/// of anything else - a curve of a Number into a Disk's radius - is refused, a user error naming
+/// both. See `337-Arguments Chosen by the Reader.md`.
+pub fn point_form(own: &Form, lifted: &[(&SlotId, &Form)]) -> Result<Form> {
+    let mut point: Option<(Option<&SlotId>, &Form)> = match own {
         Form::Function { .. } => Some((None, own)),
         Form::Value | Form::List => None,
     };
     for &(input, form) in lifted {
-        let Some((first, merged_form)) = merged else {
-            merged = Some((Some(input), form));
+        let Some((first, point_form)) = point else {
+            point = Some((Some(input), form));
             continue;
         };
-        if !have_the_same_value_types(merged_form, form) {
+        if !form.is_same_as(point_form) {
             let first = match first {
                 Some(first) => {
-                    format!("'{first}', a function of {}", parameters_label(merged_form))
+                    format!("'{first}', a function of {}", parameters_label(point_form))
                 }
-                None => format!("its own point, of {}", parameters_label(merged_form)),
+                None => format!("its own point, of {}", parameters_label(point_form)),
             };
             return Err(user_error!(
-                "'{input}' reads a function of {}, which does not merge with {first}",
+                "'{input}' reads a function of {}, which is not the point {first} is evaluated at",
                 parameters_label(form)
             )
-            .fix("wire functions of the same parameters"));
+            .fix(format!(
+                "wire into '{input}' a function of {}, or a single value",
+                parameters_label(point_form)
+            )));
         }
     }
-    Ok(merged.map_or(Form::Value, |(_, form)| form.clone()))
+    Ok(point.map_or(Form::Value, |(_, form)| form.clone()))
 }
 
 /// The encoding code computing in `computed` gives its value in once its inputs are `applied`:
@@ -200,8 +205,8 @@ pub fn applied_code_encoding(
 }
 
 /// The type an output declared `declared` gives once its inputs are `applied`: the function a
-/// domain input is called as, of what the UiNode computes at; else `declared` over the parameters
-/// merged with the lifted ones' ([`merged_form`]). A user error on two inputs read by the domain
+/// domain input is called as, of what the UiNode computes at; else `declared` over the point its
+/// lifted inputs read at ([`point_form`]). A user error on two inputs read by the domain
 /// rule, or one in a UiNode computing no single value of its parameter.
 pub fn placed_output(declared: &LeafType, applied: &[AppliedInput]) -> Result<LeafType> {
     let mut by_domain_rule =
@@ -224,7 +229,7 @@ pub fn placed_output(declared: &LeafType, applied: &[AppliedInput]) -> Result<Le
         ..
     }) = domain
     else {
-        let form = merged_form(declared.form(), &lifted)?;
+        let form = point_form(declared.form(), &lifted)?;
         return Ok(declared.clone().in_form(form));
     };
     let computes_its_parameter = fits_the_domain_of(declared, function);
@@ -236,22 +241,11 @@ pub fn placed_output(declared: &LeafType, applied: &[AppliedInput]) -> Result<Le
         .fix(format!("wire into '{input}' a function of a {}", declared.value_type().label())));
     }
     // Only its error matters: the UiNode becomes the function its domain input is called as.
-    merged_form(function.form(), &lifted)?;
+    point_form(function.form(), &lifted)?;
     Ok(function.clone())
 }
 
-fn have_the_same_value_types(first: &Form, second: &Form) -> bool {
-    let sorted = |form: &Form| {
-        let mut value_types: Vec<_> = (form.parameters().into_iter())
-            .flat_map(Parameters::value_types)
-            .collect();
-        value_types.sort_by_key(|value_type| value_type.label());
-        value_types
-    };
-    sorted(first) == sorted(second)
-}
-
-/// The parameters of `form`, for a user: a merged form is always a function.
+/// The parameters of `form`, for a user: a point form is always a function.
 fn parameters_label(form: &Form) -> String {
     match form.parameters() {
         Some(parameters) => parameters.to_string(),

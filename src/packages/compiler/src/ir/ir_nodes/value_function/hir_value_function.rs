@@ -266,7 +266,7 @@ pub(crate) struct ArgumentInput {
 
 /// What code declared to compute `declared` computes once `applied` apply what is wired into them
 /// ([`ValueFunctionType::applied`]): the function a domain input is called as, in the encoding it
-/// is wired in; else `declared` over the parameters merged with the lifted ones'
+/// is wired in; else `declared` over the point its lifted inputs read at
 /// (`slots::placed_output`). What a call's output and the ValueFunction it places both compute.
 pub fn placed_function_type(
     declared: &ValueFunctionType,
@@ -726,21 +726,36 @@ impl HirValueFunction {
         Ok(passed)
     }
 
-    /// The function of its one parameter `parameter`, a single value its code holds in `encoding`,
-    /// returning it: what a scene passed as the function of its input `parameter` reads that input
-    /// as, where its format composes no code of its own around it (a graph's Input UiNode).
-    pub fn identity(parameter: SlotId, encoding: CodeEncoding) -> Result<Self> {
-        let value = ValueFunctionType {
+    /// The function of `parameters`, each a single value its code holds in an encoding, returning
+    /// the one `returned`: what a scene passed as the function of its inputs `parameters` reads
+    /// its input `returned` as, where its format composes no code of its own around it (a graph's
+    /// Input UiNode). A function of every parameter, the point what reads it is evaluated at: what
+    /// lifts it merges no parameters (`slots::point_form`). An internal error where `returned` is
+    /// none of them.
+    pub fn identity(parameters: &[(SlotId, CodeEncoding)], returned: &SlotId) -> Result<Self> {
+        let value = |encoding: CodeEncoding| ValueFunctionType {
             encoding,
             form: Form::Value,
         };
+        let (_, encoding) = (parameters.iter())
+            .find(|(id, _)| id == returned)
+            .with_internal_context(|| format!("the identity of `{returned}`, no parameter"))?;
         let wgsl = format!(
-            "fn main() -> {} {{ return {parameter}(); }}",
-            wgsl_type_of_code(&encoding)?
+            "fn main() -> {} {{ return {returned}(); }}",
+            wgsl_type_of_code(encoding)?
         );
-        let inputs = vec![(parameter.clone(), value.clone(), InputKind::Ordinary)];
-        Self::new(wgsl, "main", value, inputs, CodeEnvironment::none())?
-            .as_function_of(&[parameter])
+        let inputs = (parameters.iter())
+            .map(|(id, encoding)| (id.clone(), value(*encoding), InputKind::Ordinary))
+            .collect();
+        let ids: Vec<SlotId> = parameters.iter().map(|(id, _)| id.clone()).collect();
+        Self::new(
+            wgsl,
+            "main",
+            value(*encoding),
+            inputs,
+            CodeEnvironment::none(),
+        )?
+        .as_function_of(&ids)
     }
 
     /// Errs on code that does not compile, each input bound to a stub of its type, or declares no

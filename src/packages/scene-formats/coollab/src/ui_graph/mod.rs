@@ -405,14 +405,19 @@ pub fn build_scene_graph(
         .map(|input| input.contract.id.clone())
         .zip(parameters)
         .collect();
-    // Its Input UiNode gives an argument as the identity of it, which the UiNodes reading it lift,
-    // making what they compute a function of it, up to the Output returning it: of the parameter
-    // the function its graph returns takes.
+    // Its Input UiNode gives an argument as the identity of it, a function of every argument -
+    // the point its readers are evaluated at - which the UiNodes reading it lift, making what they
+    // compute a function of the arguments, up to the Output returning it.
     if !arguments.is_empty() {
         let function_parameters = interface.parameters_of(arguments, bound.types.dimension())?;
-        for (argument, parameter) in arguments.iter().zip(function_parameters.as_slice()) {
-            let encoding = value_encoding(&LeafType::single(parameter.value_type))?;
-            let identity = HirValueFunction::identity(argument.clone(), encoding.into())?;
+        let point = (arguments.iter().zip(function_parameters.as_slice()))
+            .map(|(argument, parameter)| {
+                let encoding = value_encoding(&LeafType::single(parameter.value_type))?;
+                Ok((argument.clone(), encoding.into()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for argument in arguments {
+            let identity = HirValueFunction::identity(&point, argument)?;
             parameters.insert(argument.clone(), graph.add_node(identity).into_output_pin());
         }
     }

@@ -266,7 +266,8 @@ fn a_function_passed_reads_its_argument_and_keeps_its_other_inputs() {
 fn the_identity_of_a_parameter_lifted_makes_its_reader_a_function_of_it() {
     let mut graph = HirGraph::new();
     let number = typed(ValueType::Number, Form::Value);
-    let x = HirValueFunction::identity(SlotId::new("x").unwrap(), number.encoding).unwrap();
+    let x = SlotId::new("x").unwrap();
+    let x = HirValueFunction::identity(&[(x.clone(), number.encoding)], &x).unwrap();
     let x = graph.add_node(x);
     let sine = function(
         "fn main() -> f32 { return 0.2 * sin(x() * 10.0); }",
@@ -287,6 +288,70 @@ fn the_identity_of_a_parameter_lifted_makes_its_reader_a_function_of_it() {
     plot.input_pin("curve").unwrap().connect(sine).unwrap();
     let plot = graph.add_node(plot);
     compiles(graph, plot);
+}
+
+/// The identities of two Number parameters are each a function of both, the point their readers
+/// are evaluated at: a sum of them lifts both into a function of two Numbers, never merging them
+/// into one.
+#[test]
+fn the_identities_of_two_parameters_lifted_make_a_function_of_both() {
+    let mut graph = HirGraph::new();
+    let number = typed(ValueType::Number, Form::Value);
+    let (x, y) = (SlotId::new("x").unwrap(), SlotId::new("y").unwrap());
+    let parameters = [(x.clone(), number.encoding), (y.clone(), number.encoding)];
+    let identity = |of: &SlotId| HirValueFunction::identity(&parameters, of).unwrap();
+    let mut difference = function(
+        "fn main() -> f32 { return x() - y(); }",
+        number.clone(),
+        &[("x", number.clone()), ("y", number)],
+    );
+    for of in [&x, &y] {
+        let identity = graph.add_node(identity(of)).into_output_pin();
+        let PinType::ValueFunction(wired_type) = identity.pin_type() else {
+            panic!("an identity is code");
+        };
+        (difference.apply_wired(
+            of.as_str(),
+            &wired_type.leaf_type(),
+            Some(wired_type.encoding),
+        ))
+        .unwrap();
+        difference
+            .input_pin(of.as_str())
+            .unwrap()
+            .connect(identity)
+            .unwrap();
+    }
+    let difference = graph.add_node(difference);
+    let of_both = Form::Function {
+        parameters: Parameters::new(vec![
+            Parameter {
+                id: "x".into(),
+                value_type: ValueType::Number,
+            },
+            Parameter {
+                id: "y".into(),
+                value_type: ValueType::Number,
+            },
+        ])
+        .unwrap(),
+    };
+    assert_eq!(
+        difference.pin_type(),
+        typed(ValueType::Number, of_both.clone()).pin_type()
+    );
+    let mut field = function(
+        "fn main(position: vec2f) -> f32 { return field(position.x, position.y); }",
+        typed(ValueType::SignedDistance, Form::IMAGE),
+        &[("field", typed(ValueType::Number, of_both))],
+    );
+    field
+        .input_pin("field")
+        .unwrap()
+        .connect(difference)
+        .unwrap();
+    let field = graph.add_node(field);
+    compiles(graph, field);
 }
 
 #[test]

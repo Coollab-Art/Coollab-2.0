@@ -1241,16 +1241,62 @@ fn a_graph_scene_of_bricks_is_passed_as_the_function_of_its_input() {
             connection(2, "main", 3, GRAPH_UI_NODE_PIN),
         ],
     );
-    assert_eq!(
-        child_input_as_argument(&scenes, "x"),
-        ArgumentUse::SoleArgument
-    );
+    assert_eq!(child_input_as_argument(&scenes, "x"), ArgumentUse::Argument);
     let plotted = shown_last(
         vec![ui_node(CHILD_ID, "child"), ui_node(PLOT_ID, "plot")],
         vec![connection(0, "y", 1, "curve")],
     );
     assert!(places_as_function_of(&plotted, &scenes, "x"));
     compile_against(&plotted, &scenes).unwrap();
+}
+
+const FIELD_ID: SceneId = SceneId::from_raw(48);
+
+/// A field drawn: reads a function of two numbers.
+const FIELD: &str = r#"
+```json5
+{
+    inputs: [{
+        id: "field",
+        type: {parameters: [{id: "a", type: "Number"}, {id: "b", type: "Number"}], returns: "Number"},
+    }],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return field(p.x, p.y);
+}
+```
+"#;
+
+/// A graph scene of two Inputs, a Sine's `x` and amplitude, is passed into a field as the function
+/// of both, each its own parameter: the identity of each a function of both, lifted through the
+/// Sine, never merged into one.
+#[test]
+fn a_graph_scene_is_passed_as_a_function_of_two_arguments() {
+    let mut scenes = with_child(
+        vec![
+            number_input("x"),
+            number_input("amplitude"),
+            ui_node(SINE_ID, "sine"),
+            number_output(),
+        ],
+        vec![
+            connection(0, GRAPH_UI_NODE_PIN, 2, "x"),
+            connection(1, GRAPH_UI_NODE_PIN, 2, "amplitude"),
+            connection(2, "main", 3, GRAPH_UI_NODE_PIN),
+        ],
+    );
+    scenes.insert_keeping_compiles(brick_scene(FIELD_ID, "Field", FIELD));
+    let drawn = shown_last(
+        vec![ui_node(CHILD_ID, "child"), ui_node(FIELD_ID, "field")],
+        vec![connection(0, "y", 1, "field")],
+    );
+    assert!(places_as_function_of(&drawn, &scenes, "x"));
+    assert!(places_as_function_of(&drawn, &scenes, "amplitude"));
+    compile_against(&drawn, &scenes).unwrap();
 }
 
 /// Whether `previewed` places the UiNode "child" as the function of its input `argument`: a call
@@ -1294,13 +1340,14 @@ fn a_graph_scene_input_read_as_data_is_refused_at_the_wire_naming_its_reader() {
 }
 
 /// A graph scene passed as the function of its `t` keeps the wire into its other input: a number
-/// wired into its amplitude is captured with the function the Plot reads, never read unwired.
+/// wired into its volume, the Sine's amplitude, is captured with the function the Plot reads, never
+/// read unwired. Its Inputs are ordered by label, `t` first: the one a Plot's parameter takes.
 #[test]
 fn a_graph_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
     let scenes = with_child(
         vec![
             number_input("t"),
-            number_input("amplitude"),
+            number_input("volume"),
             ui_node(SINE_ID, "sine"),
             number_output(),
         ],
@@ -1322,7 +1369,7 @@ fn a_graph_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
             ui_node(PLOT_ID, "plot"),
         ],
         vec![
-            connection(0, GRAPH_UI_NODE_PIN, 1, "amplitude"),
+            connection(0, GRAPH_UI_NODE_PIN, 1, "volume"),
             connection(1, "y", 2, "curve"),
         ],
     );
@@ -1330,7 +1377,7 @@ fn a_graph_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
     let executable = compile_against(&plotted, &scenes).unwrap();
     let read = unwired_inputs_read(&executable);
     assert!(
-        !read.iter().any(|(_, input)| input == "amplitude"),
-        "the wire into the amplitude is read, not its value: {read:?}"
+        !read.iter().any(|(_, input)| input == "volume"),
+        "the wire into the volume is read, not its value: {read:?}"
     );
 }

@@ -6,7 +6,7 @@ use crate::{
     Arriving, Carrier, Form, InputSlot, InputSlotContract, Interface, Signature, SlotId, SlotType,
     SubtypeReading, UnplugSourceInput, UsersWires, ValueType, reads_as_is,
 };
-use utils::{Error, unsupported_error, user_error};
+use utils::{Error, user_error};
 
 /// Why a scene cannot be passed as the function a reader's signature calls.
 #[derive(Clone, PartialEq, Debug)]
@@ -30,13 +30,6 @@ pub enum Blocked {
         input: SlotId,
         why: NotAnArgument,
     },
-    /// `input`, which would take `parameter`, can only be its scene's sole argument
-    /// ([`ArgumentUse::SoleArgument`]), but `other` would take another.
-    NotSoleArgument {
-        parameter: SlotId,
-        input: SlotId,
-        other: SlotId,
-    },
 }
 
 /// Whether an input can take the argument of a function its scene is passed as
@@ -44,12 +37,6 @@ pub enum Blocked {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ArgumentUse {
     Argument,
-    /// An argument where no other input of its scene takes one: its scene's code merges the
-    /// functions of two arguments into one - a graph scene, whose UiNodes lift the identity of
-    /// each and merge their parameters by ValueType ([`crate::merged_form`],
-    /// `337-Arguments Chosen by the Reader.md`).
-    // TODO(Functions) a graph passed as a function of several arguments, each read apart.
-    SoleArgument,
     Refused(NotAnArgument),
 }
 
@@ -91,15 +78,6 @@ impl Interface {
                         input: id,
                         why,
                     });
-                }
-                ArgumentUse::SoleArgument => {
-                    if let Some(other) = arguments.iter().find(|other| other.contract.id != id) {
-                        return Err(Blocked::NotSoleArgument {
-                            parameter,
-                            input: id,
-                            other: other.contract.id.clone(),
-                        });
-                    }
                 }
                 ArgumentUse::Argument => {}
             }
@@ -328,13 +306,6 @@ impl Blocked {
                     NotAnArgument::Unused => refused("is used by nothing it gives"),
                 }
             }
-            Blocked::NotSoleArgument {
-                parameter,
-                input,
-                other,
-            } => unsupported_error!(
-                "passing it as a function of both '{other}' and '{input}', which would take '{parameter}': it merges them into one"
-            ),
         }
     }
 }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    ArchetypePart, ArgumentUse, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract,
-    PlugInto, SlotPath, UnplugSourceInput, ValueType, refusal_error,
+    ArchetypePart, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract, PlugInto,
+    SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 
 fn id(text: &str) -> SlotId {
@@ -240,8 +240,10 @@ fn the_domain_rule_gives_the_type_of_what_is_wired() {
     );
 }
 
+/// Lifting reads a function at the point its reader is evaluated at, merging no parameters: a
+/// curve of a Number into a Disk's radius is refused, where a noise lifts.
 #[test]
-fn lifted_parameters_of_different_value_types_are_refused() {
+fn only_a_function_of_the_reader_s_point_is_lifted() {
     let curve = function_of(&[ValueType::Number], ValueType::Length);
     let error = placed_output_of(&disk(), &[("radius", curve)])
         .unwrap_err()
@@ -250,6 +252,30 @@ fn lifted_parameters_of_different_value_types_are_refused() {
         error.contains("Position 2D") && error.contains("Number"),
         "{error}"
     );
+    let noise = function_of(&[ValueType::Position2D], ValueType::Length);
+    placed_output_of(&disk(), &[("radius", noise)]).unwrap();
+    // Two functions of a point and a number are of one point, which neither merges into another.
+    let of_two = function_of(
+        &[ValueType::Position2D, ValueType::Number],
+        ValueType::Number,
+    );
+    let mix = brick(
+        vec![
+            code_input("a", LeafType::single(ValueType::Number), None),
+            code_input("b", LeafType::single(ValueType::Number), None),
+        ],
+        LeafType::single(ValueType::Number),
+    );
+    let placed = placed_output_of(&mix, &[("a", of_two.clone()), ("b", of_two.clone())]);
+    assert_eq!(placed.unwrap(), SlotType::Leaf(of_two));
+}
+
+/// A Sine wired into a Disk's radius gives its value, at the `x` its widget or its wire sets: a
+/// reader of one value reads no function.
+#[test]
+fn a_scene_wired_into_a_value_input_is_read_as_its_value() {
+    let radius = disk().inputs.remove(0);
+    assert_eq!(read_by(&sine(), &radius, &[]), ReadAs::Value);
 }
 
 /// What a wire from `interface` into `reader` reads in place of its value, the user having wired a
@@ -332,34 +358,6 @@ fn a_value_wired_into_another_input_keeps_the_scene_passable() {
         panic!("a wire into another input leaves the scene passable");
     };
     assert_eq!(read.arguments, vec![id("x")]);
-}
-
-/// A scene whose inputs can each only be its sole argument is refused as a function of two of
-/// them, and passed as a function of one.
-#[test]
-fn sole_arguments_are_refused_together() {
-    let sole_argument = |name: &str| InputSlot {
-        argument_use_override: Some(ArgumentUse::SoleArgument),
-        ..code_input(name, LeafType::single(ValueType::Number), None)
-    };
-    let scene = brick(
-        vec![sole_argument("a"), sole_argument("b")],
-        LeafType::single(ValueType::Number),
-    );
-    let of_two = code_input(
-        "field",
-        function_of(&[ValueType::Number, ValueType::Number], ValueType::Number),
-        None,
-    );
-    let read = read_by(&scene, &of_two, &[]);
-    assert!(
-        matches!(read, ReadAs::Blocked(Blocked::NotSoleArgument { .. })),
-        "{read:?}"
-    );
-    let ReadAs::Function(read) = read_by(&scene, &curve_reader(), &[]) else {
-        panic!("one sole argument is passed");
-    };
-    assert_eq!(read.arguments, vec![id("a")]);
 }
 
 /// The editor's check and the compile agree: wiring a noise into a Disk's radius plugs, lifted.

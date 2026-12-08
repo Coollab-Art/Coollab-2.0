@@ -183,7 +183,8 @@ fn point_{index}() -> {ty} {{ return point_value_{index}; }}
 }
 
 /// The index in `parameters`, those a node computes over, of each of `read`, those of a function
-/// it reads: each ValueType's n-th one there, as lifting merges them (`slots::merged_form`).
+/// it reads: each ValueType's n-th one there - in order, as every function lifted is one of the
+/// point (`slots::point_form`).
 fn parameter_indices(parameters: &[ValueType], read: &[ValueType]) -> Result<Vec<usize>> {
     let mut seen: HashMap<ValueType, usize> = HashMap::new();
     (read.iter())
