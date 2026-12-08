@@ -428,7 +428,11 @@ fn main() -> f32 { return sin(x() * frequency()); }
 "#;
     let x = SlotId::new("x").unwrap();
     let mut graph = (read(wave).unwrap())
-        .graph("wave", &BoundTypes::default(), &OutputsAs::FunctionOf(vec![x]))
+        .graph(
+            "wave",
+            &BoundTypes::default(),
+            &OutputsAs::FunctionOf(vec![x]),
+        )
         .unwrap();
     assert!(graph.input_pin("x").is_err());
     assert!(graph.input_pin("frequency").is_ok());
