@@ -201,17 +201,15 @@ impl GridShape {
     }
 
     /// The grid a function of `form` is laid on: its one parameter's ([`Self::of_parameter`]).
-    pub fn of_function(form: &Form) -> Result<GridShape> {
+    /// `None` for a single value, a list, a function of several parameters or of one laid on no
+    /// grid: a routine answer, which [`Self::of_parameter`] says the why of.
+    pub fn of_function(form: &Form) -> Option<GridShape> {
         match form {
             Form::Function { parameters } => match parameters.as_slice() {
-                [only] => Self::of_parameter(only.value_type),
-                _ => Err(unsupported_error!(
-                    "a function of several parameters has no grid"
-                )),
+                [only] => Self::of_parameter(only.value_type).ok(),
+                _ => None,
             },
-            Form::Value | Form::List => Err(unsupported_error!(
-                "a single value or a list has no grid of a function"
-            )),
+            Form::Value | Form::List => None,
         }
     }
 }

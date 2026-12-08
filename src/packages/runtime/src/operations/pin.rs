@@ -462,7 +462,7 @@ macro_rules! define_pin_data_types {
                         produced.connects_as_is(expected)
                     }
                     (DataType::Slot(SlotType::Leaf(produced)), DataType::AnyImage { optional }) => {
-                        GridShape::of_function(produced.form()).is_ok()
+                        GridShape::of_function(produced.form()).is_some()
                             && *produced.value_type() != ValueType::Depth
                             && produced.wrappers().optional == *optional
                     }
@@ -484,7 +484,7 @@ macro_rules! define_pin_data_types {
             /// `None` for anything else.
             pub fn texture_grid(&self) -> Option<GridShape> {
                 match self {
-                    DataType::Slot(SlotType::Leaf(leaf)) => GridShape::of_function(leaf.form()).ok(),
+                    DataType::Slot(SlotType::Leaf(leaf)) => GridShape::of_function(leaf.form()),
                     DataType::AnyImage { .. } => Some(GridShape::Texture2D),
                     DataType::Slot(SlotType::Bundle { .. } | SlotType::Function(_))
                     | DataType::Plumbing { .. } => None,

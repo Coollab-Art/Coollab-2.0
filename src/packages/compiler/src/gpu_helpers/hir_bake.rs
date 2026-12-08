@@ -57,7 +57,18 @@ impl HirBake {
             },
             Form::Function { .. } | Form::List => function_type,
         };
-        let grid = GridShape::of_function(&function_type.form)?;
+        // The why of a grid missing is `of_parameter`'s.
+        let parameters = match &function_type.form {
+            Form::Function { parameters } => parameters.as_slice(),
+            Form::Value | Form::List => &[],
+        };
+        let [only] = parameters else {
+            return Err(unsupported_error!(
+                "baking a {}: only a function of one parameter has a grid",
+                PinType::ValueFunction(function_type)
+            ));
+        };
+        let grid = GridShape::of_parameter(only.value_type)?;
         let stored = match function_type.encoding {
             CodeEncoding::Fixed(encoding) => PassStored::Known(Stored::baked(encoding, formats)?),
             // Kept in its space, so a reader in that space converts nothing: in the format of

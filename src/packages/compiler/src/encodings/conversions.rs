@@ -265,7 +265,7 @@ pub(super) fn leaf_conversion(
     let value_type = leaf.value_type();
     match leaf.form() {
         // Stored in a texture: an image, a row of texels.
-        form if GridShape::of_function(form).is_ok() => {
+        form if GridShape::of_function(form).is_some() => {
             let produced = stored_image(produced()?, name)?;
             return image_conversion(
                 &produced_value_type.unwrap_or(*value_type),

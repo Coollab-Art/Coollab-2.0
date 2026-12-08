@@ -48,27 +48,15 @@ pub(crate) struct BakeQuestion {
     pub(crate) cost: f64,
     /// What one read of its bake costs instead ([`baked_read_cost`]).
     pub(crate) baked_read_cost: f64,
+    /// How many texels its bake has per point its reader evaluates: 1 for a bake over the
+    /// reader's grid, more for one over the frame grown as far as it is read from its points.
+    pub(crate) texels_per_point: f64,
     /// How a bake would change the image beyond its resolution, where it would: `Auto` never bakes
     /// it for cost there.
     pub(crate) loss: Option<BakeLoss>,
     /// Whether it needs the fragment stage its reader does not have: only a bake can read it.
     pub(crate) needs_fragment_stage: bool,
     pub(crate) setting: BakeSetting,
-}
-
-impl BakeQuestion {
-    /// A function read once per point, which `Auto` never bakes for cost: what a site deciding
-    /// only whether a bake is required asks.
-    pub(crate) fn composed_once() -> Self {
-        Self {
-            reads: 1.,
-            cost: 0.,
-            baked_read_cost: 0.,
-            loss: None,
-            needs_fragment_stage: false,
-            setting: BakeSetting::Auto,
-        }
-    }
 }
 
 /// Whether a function is read baked, and why.
@@ -184,9 +172,9 @@ impl fmt::Display for BakeDecision {
 }
 
 /// Whether reading the function `question` describes through a bake is worth it: required where
-/// it needs the fragment stage; else as the setting says, `Auto` baking where a bake at the
-/// reader's resolution - evaluated once per point - plus reading it costs less than evaluating it
-/// at every read, and never where the bake would change the image beyond its resolution
+/// it needs the fragment stage; else as the setting says, `Auto` baking where evaluating it once
+/// per texel of its bake, plus reading the bake at every read, costs less than evaluating it at
+/// every read - `texels x cost + points x reads x baked read < points x reads x cost`, per point - and never where the bake would change the image beyond its resolution
 /// ([`BakeLoss`]): Auto only trades speed, never the image. Deterministic, so the same graph
 /// renders the same.
 pub(crate) fn worth_baking(question: &BakeQuestion) -> BakeDecision {
@@ -198,6 +186,7 @@ pub(crate) fn worth_baking(question: &BakeQuestion) -> BakeDecision {
         reads,
         cost,
         baked_read_cost,
+        texels_per_point,
         ..
     } = *question;
     match question.setting {
@@ -205,9 +194,8 @@ pub(crate) fn worth_baking(question: &BakeQuestion) -> BakeDecision {
         BakeSetting::Never => return decided(false, BakeReason::Set(BakeSetting::Never)),
         BakeSetting::Auto => {}
     }
-    // Per point of the reader: the bake evaluates the function once per texel, as many texels as
-    // the reader has points.
-    let cheaper = cost + reads * baked_read_cost < reads * cost;
+    // Per point of the reader: the bake evaluates the function once per texel.
+    let cheaper = texels_per_point * cost + reads * baked_read_cost < reads * cost;
     match (cheaper, question.loss) {
         (true, None) => decided(true, BakeReason::Cheaper { reads, cost }),
         (true, Some(loss)) => decided(false, BakeReason::WouldLose { reads, cost, loss }),
@@ -224,6 +212,7 @@ mod tests {
             reads,
             cost,
             baked_read_cost: baked_read_cost(ImageFilter::ByHand),
+            texels_per_point: 1.,
             loss: None,
             needs_fragment_stage: false,
             setting: BakeSetting::Auto,
@@ -240,6 +229,18 @@ mod tests {
         let decision = worth_baking(&question(9., 1000.));
         assert!(decision.baked);
         assert!(matches!(decision.reason, BakeReason::Cheaper { .. }));
+    }
+
+    /// Read twice per point, a heavy function is cheaper baked over its reader's grid, but not
+    /// over a frame grown to twice the texels: each texel evaluates it once.
+    #[test]
+    fn a_bake_s_texels_beyond_its_reader_s_points_count() {
+        assert!(worth_baking(&question(2., 1000.)).baked);
+        let grown = BakeQuestion {
+            texels_per_point: 2.,
+            ..question(2., 1000.)
+        };
+        assert!(!worth_baking(&grown).baked);
     }
 
     #[test]

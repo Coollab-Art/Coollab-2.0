@@ -567,6 +567,95 @@ fn a_nested_reader_s_cost_counts_the_decision_inside_it() {
     assert_eq!(code_and_samples(&mut graph, outer), (2, 1));
 }
 
+/// Reading its input `image` five times at its point.
+const READ_FIVE_TIMES: &str = "fn main(position: vec2f) -> vec4f { var sum = vec4f(0.0); for (var i = 0; i < 5; i++) { sum += image(position); } return sum / 5.0; }";
+
+/// A function read along two paths (a diamond), five times along each, is read ten times per
+/// point: decided once, over both.
+#[test]
+fn a_function_read_along_two_paths_is_decided_over_their_reads() {
+    let mut graph = IrGraph::new();
+    let ui_node = NodeId::new(0, 1);
+    let heavy = graph.placing_for(Some(ui_node), |graph| {
+        function_of_a_position(graph, HEAVY, COLOR)
+    });
+    let a = expanded_reader_of(&mut graph, READ_FIVE_TIMES, heavy.clone());
+    let b = expanded_reader_of(&mut graph, READ_FIVE_TIMES, heavy);
+    let mut sum = HirValueFunction::new(
+        "fn main(position: vec2f) -> vec4f { return a(position) + b(position); }",
+        "main",
+        image_function_type(COLOR),
+        ["a", "b"]
+            .map(|id| {
+                let input_type = image_function_type(COLOR);
+                (SlotId::new(id).unwrap(), input_type, InputKind::Ordinary)
+            })
+            .into(),
+        CodeEnvironment::none(),
+    )
+    .unwrap();
+    sum.input_pin("a").unwrap().connect(a).unwrap();
+    sum.input_pin("b").unwrap().connect(b).unwrap();
+    let sum = graph.add_node(sum).unwrap();
+    code_and_samples(&mut graph, sum);
+    let [recorded] = (graph.bake_decisions.of_ui_node(ui_node)).collect::<Vec<_>>()[..] else {
+        panic!("one decision of the UiNode: {:?}", graph.bake_decisions);
+    };
+    assert_eq!(recorded.reads, 10.);
+    assert!(recorded.decision.baked);
+}
+
+/// A heavy function read by a heavy root its reader reads at nine taps: the root is baked, so
+/// what it reads is composed by its bake, never here - and no decision of it recorded here.
+#[test]
+fn a_decision_is_recorded_only_where_it_is_applied() {
+    let mut graph = IrGraph::new();
+    let inner = NodeId::new(0, 1);
+    let heavy = graph.placing_for(Some(inner), |graph| {
+        function_of_a_position(graph, HEAVY, COLOR)
+    });
+    let heavy_reader = "fn main(position: vec2f) -> vec4f { var sum = image(position); for (var i = 0; i < 200; i++) { sum += vec4f(sin(position.x * f32(i))); } return sum; }";
+    let root = expanded_reader_of(&mut graph, heavy_reader, heavy);
+    let read = image_function_type(COLOR);
+    let mut pin = InputPin::new_typed("function", read.pin_type());
+    pin.connect(root).unwrap();
+    let reader = BakeReader {
+        reads: 9.,
+        ..BakeReader::pixels_of(graph.render_size())
+    };
+    let shader = FunctionShader::of(&mut graph, &pin, &read, ImageFilter::ByHand, &reader).unwrap();
+    assert!(matches!(shader.calls[..], [Called::Sample { .. }]));
+    assert_eq!(graph.bake_decisions.of_ui_node(inner).count(), 0);
+    assert_eq!(graph.bake_decisions.all().len(), 1);
+}
+
+/// A kernel has no fragment stage: a function calling a derivative is read baked, at one texel
+/// per footprint of the kernels, by the one rule.
+#[test]
+fn a_kernel_reads_a_function_needing_the_fragment_stage_baked() {
+    let mut graph = IrGraph::new();
+    let derivative = function_of_a_position(
+        &mut graph,
+        "fn main(position: vec2f) -> vec4f { return vec4f(dpdx(position.x)); }",
+        COLOR,
+    );
+    let read = image_function_type(COLOR);
+    let mut pin = InputPin::new_typed("function", read.pin_type());
+    pin.connect(derivative).unwrap();
+    let dilation = FunctionDilation {
+        bounds: None,
+        value_of: &|name| panic!("no dilation reads `{name}`"),
+    };
+    let reader = BakeReader::particle_kernel(&dilation);
+    let shader = FunctionShader::of(&mut graph, &pin, &read, ImageFilter::Hardware, &reader).unwrap();
+    assert!(shader.fragment_stage_uses().unwrap().is_empty());
+    assert!(matches!(shader.calls[..], [Called::Sample { .. }]));
+    let [recorded] = graph.bake_decisions.all() else {
+        panic!("one decision: {:?}", graph.bake_decisions);
+    };
+    assert_eq!(recorded.decision.reason, BakeReason::NeedsFragmentStage);
+}
+
 /// `bakes.force` is read as the graph's compile took it, whatever it is set to since: a heavy
 /// function read at nine taps composed under `never`.
 #[test]

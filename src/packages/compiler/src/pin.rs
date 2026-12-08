@@ -201,7 +201,7 @@ fn is_image_read_as_function(produced: &DataType, expected: &ValueFunctionType) 
         return false;
     }
     let expected = expected.leaf_type();
-    let Ok(grid) = GridShape::of_function(expected.form()) else {
+    let Some(grid) = GridShape::of_function(expected.form()) else {
         return false;
     };
     match produced.as_slot().and_then(SlotType::as_leaf) {
@@ -251,7 +251,7 @@ pub(crate) fn baked_value_type(
         .leaf_type(),
         Form::Function { .. } | Form::List => function.leaf_type(),
     };
-    match GridShape::of_function(computed.form()).ok()? {
+    match GridShape::of_function(computed.form())? {
         GridShape::Texture2D => {}
         GridShape::Texture1D => {
             let stored = data_type.as_slot()?.as_leaf()?;

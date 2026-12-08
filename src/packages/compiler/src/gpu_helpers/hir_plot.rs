@@ -76,7 +76,7 @@ pub(crate) fn is_a_plot(leaf: &LeafType) -> bool {
 /// Whether `form` is a function of one number, which a plot or a ramp shows along its width, as
 /// a bake lays it on a row (`GridShape::Texture1D`).
 pub(super) fn is_of_one_number(form: &Form) -> bool {
-    GridShape::of_function(form).is_ok_and(|grid| grid == GridShape::Texture1D)
+    GridShape::of_function(form) == Some(GridShape::Texture1D)
 }
 
 impl DataOutputNode for HirPlot {

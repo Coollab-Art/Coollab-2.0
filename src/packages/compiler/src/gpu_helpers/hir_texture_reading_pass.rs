@@ -5,7 +5,7 @@
 //! of, so a shape wired into it is read as code, never baked, at any resolution the code asks for.
 
 use super::function_shader::{
-    BakeReader, FunctionShader, ImageFilter, ImageReading, LeafNames, UNIFORM_STRUCT,
+    BakeReader, FunctionShader, ImageFilter, ImageReading, LeafNames, ReaderPoints, UNIFORM_STRUCT,
     UNIFORM_VARIABLE, prelude_wgsl_of,
 };
 use super::texture_reading::{ReadAdapters, SampledRegion, add_read_functions, texture_read_size};
@@ -218,9 +218,15 @@ impl HirTextureReadingPass {
         let mut resolved = Vec::with_capacity(self.reads.len());
         for (index, PassRead { read, function }) in self.reads.iter().enumerate() {
             let size = texture_read_size(graph, function)?;
+            let points = if size.address == pass_size.address {
+                ReaderPoints::Grid(size)
+            } else {
+                ReaderPoints::Unknown
+            };
             let reader = BakeReader {
-                resolution: (size.address == pass_size.address).then_some(size),
+                points,
                 reads: self.reads_per_pixel(read),
+                has_fragment_stage: true,
             };
             let function = FunctionShader::read_as(
                 graph,

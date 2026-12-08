@@ -28,11 +28,12 @@ pub(crate) use enum_position::{
 };
 pub use function_shader::ImageFilter;
 pub(crate) use function_shader::{
-    BakeReader, FunctionCode, FunctionLeaf, FunctionShader, HEIGHT_FIELD, ImageSpanNames,
+    BakeReader, FunctionCode, FunctionDilation, FunctionLeaf, FunctionShader, HEIGHT_FIELD,
+    ImageSpanNames,
     LeafBinding, LeafBindingKind, LeafKind, LeafName, LeafNames, REFERENCE_FRAME_HEIGHT_IN_PIXELS,
     UNIFORM_STRUCT, UNIFORM_VARIABLE, WHITE_AT_ALPHA_ENCODING, WIDTH_FIELD,
     bake_setting_wired_into, bind_image_span, conversions_wgsl, encoding_read_as, footprint_wgsl,
-    needs_the_fragment_stage_error, reads_images_of, reference_footprint, set_footprint_wgsl,
+    needs_the_fragment_stage_error, reads_images_of, set_footprint_wgsl,
     white_at_alpha_wgsl,
 };
 pub use hir_all_in_one_compute_pass::*;

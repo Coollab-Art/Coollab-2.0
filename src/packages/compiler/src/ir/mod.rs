@@ -551,25 +551,41 @@ impl IrGraph {
     /// [`Self::render_size`] is for any role, and what a call passes a callee reading a role its
     /// interface does not list (`pass_roles_callees_read`).
     pub(crate) fn role_parameter(&mut self, role: InheritedRole) -> OutputPin<TypedAtConstruction> {
-        let mut next_index = 0;
+        if let Some(parameter) = self.existing_role_parameter(&role) {
+            return parameter;
+        }
+        let next_index = (self.nodes.iter())
+            .filter_map(|node| match node {
+                IrNode::Parameter(parameter) => Some(parameter.index + 1),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        let parameter = HirParameterDyn::new(next_index, role_input(&role).pin_type())
+            .with_role(Role::Inherited(role));
+        self.add_node(parameter)
+    }
+
+    /// The unit's parameter playing `role`, where it has one already.
+    pub(crate) fn existing_role_parameter(
+        &self,
+        role: &InheritedRole,
+    ) -> Option<OutputPin<TypedAtConstruction>> {
         for (index, node) in self.nodes.iter().enumerate() {
             let IrNode::Parameter(parameter) = node else {
                 continue;
             };
-            if parameter.role.as_ref().and_then(Role::inherited) == Some(&role) {
-                return OutputPin::new_typed(
+            if parameter.role.as_ref().and_then(Role::inherited) == Some(role) {
+                return Some(OutputPin::new_typed(
                     OutputPinAddress {
                         node: NodeIndex(index),
                         output: 0,
                     },
                     parameter.pin_type.clone(),
-                );
+                ));
             }
-            next_index = next_index.max(parameter.index + 1);
         }
-        let parameter = HirParameterDyn::new(next_index, role_input(&role).pin_type())
-            .with_role(Role::Inherited(role));
-        self.add_node(parameter)
+        None
     }
 
     /// Expand `node` into this graph - **one syntax for every HirNode**, atomic or
@@ -638,20 +654,15 @@ impl IrGraph {
         reads: f64,
         cost: f64,
         decision: BakeDecision,
-    ) {
-        let node = self.nodes.get(function.node.0);
+    ) -> Result<()> {
+        let node = (self.nodes.get(function.node.0))
+            .with_internal_context(|| format!("recording the bake of IrNode {}, none", function.node.0))?;
         let returned_by = match node {
-            Some(IrNode::CapturedFunction(captured)) => captured.returned_by,
+            IrNode::CapturedFunction(captured) => captured.returned_by,
             _ => None,
         };
         let ui_node = (self.placed_for.get(&function.node).copied()).or(returned_by);
-        let label = node.map_or_else(
-            || "a function".to_owned(),
-            |node| {
-                node.label()
-                    .map_or_else(|| node.display_name(), str::to_owned)
-            },
-        );
+        let label = (node.label()).map_or_else(|| node.display_name(), str::to_owned);
         self.bake_decisions.record(RecordedBake {
             ui_node,
             function: label,
@@ -659,6 +670,7 @@ impl IrGraph {
             cost,
             decision,
         });
+        Ok(())
     }
 
     /// The units its IrNodes call, each compiled on its own: what `codegen`

@@ -917,7 +917,7 @@ pub(super) fn stored_pin_at(
     let PinType::ValueFunction(function) = output.pin_type() else {
         return Ok(output.clone());
     };
-    if GridShape::of_function(&function.form).ok() != Some(GridShape::Texture2D) {
+    if GridShape::of_function(&function.form) != Some(GridShape::Texture2D) {
         return Ok(output.clone());
     }
     let image_type = DataType::Slot(SlotType::Leaf(function.leaf_type()));

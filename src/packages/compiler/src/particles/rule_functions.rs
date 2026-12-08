@@ -5,20 +5,16 @@
 //! fragment stage no kernel has, sampled from the image it is baked into (`HirStored`).
 
 use super::kernels::rule_input_name;
-use crate::bakes::add_dilation_expression;
 use crate::gpu_helpers::{
-    BakeReader, FunctionLeaf, FunctionShader, ImageFilter, LeafKind, LeafNames,
-    needs_the_fragment_stage_error, reference_footprint,
+    BakeReader, FunctionDilation, FunctionLeaf, FunctionShader, ImageFilter, LeafKind, LeafNames,
+    needs_the_fragment_stage_error,
 };
 use crate::ir::*;
-use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
-use crate::worth_baking::{BakeQuestion, worth_baking};
+use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::UiNodePath;
-use runtime::operations::prelude::*;
-use slots::prelude::NumberValue;
 use slots::{
-    AcceptedEncodings, Bounds, BundleContract, Dilation, InputSlot, InputSlotContract,
-    ResolutionSource, SlotId, SlotType, StorageRequirement,
+    AcceptedEncodings, BundleContract, InputSlot, InputSlotContract, SlotId, SlotType,
+    StorageRequirement,
 };
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
@@ -103,21 +99,12 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf, filter: ImageFilter) ->
     Ok(InputSlot::new(contract))
 }
 
-/// How far from a particle's position its rule calls the function wired into one of its inputs:
-/// what a bake of that function covers.
-pub(super) struct FunctionDilation<'a> {
-    /// As the rule declares it; `None` where it declares nothing, at the position only.
-    pub(super) bounds: Option<&'a Bounds>,
-    /// What gives the rule's single value input of an id a `dilate` names.
-    pub(super) value_of: &'a dyn Fn(&str) -> Result<OutputPin<TypedAtConstruction>>,
-}
-
-/// What is wired into `pin`, called as `read`: composed as it is when it runs in any stage, else,
-/// a function of a 2D position, sampled from the image it is baked into at one texel per
-/// footprint of the kernels (`ResolutionSource::HostFootprint`), so a simulation reading it
-/// behaves the same at every output resolution, over the frame grown by as far as `dilation` says
-/// the rule calls it from a particle; `filter` filtering the images it reads. A user error naming
-/// why it needs the fragment stage where nothing bakes it; `input` names the input in it.
+/// What is wired into `pin`, called as `read`, composed into a particle rule's kernels: as it is
+/// where it runs in any stage, else read baked by the one rule (`BakeReason::NeedsFragmentStage`),
+/// at one texel per footprint of the kernels over the frame grown as far as `dilation` says the
+/// rule calls it from a particle (`ReaderPoints::Particles`); `filter` filtering the images it
+/// reads. A user error naming why it needs the fragment stage where nothing can bake it - a
+/// function of no grid; `input` names the input in it.
 pub(super) fn resolve_function(
     graph: &mut IrGraph,
     pin: &InputPin<TypedAtConstruction>,
@@ -126,51 +113,11 @@ pub(super) fn resolve_function(
     input: &str,
     dilation: &FunctionDilation,
 ) -> Result<FunctionShader> {
-    let reader = BakeReader::without_grid();
-    let shader = FunctionShader::of(graph, pin, read, filter, &reader)?;
+    let shader = FunctionShader::of(graph, pin, read, filter, &BakeReader::particle_kernel(dilation))?;
     let uses = shader.fragment_stage_uses()?;
-    let decision = worth_baking(&BakeQuestion {
-        needs_fragment_stage: !uses.is_empty(),
-        ..BakeQuestion::composed_once()
-    });
-    if !decision.baked {
-        return Ok(shader);
-    }
-    // Baked whatever it costs: its cost is never weighed.
-    graph.record_bake(pin.require_producer()?.address, 1., 0., decision);
-    let input = format!("the particle rule's input `{input}`");
-    if !read.leaf_type().is_image() {
+    if !uses.is_empty() {
+        let input = format!("the particle rule's input `{input}`");
         return Err(needs_the_fragment_stage_error(&uses, &input));
     }
-    let baked = {
-        let mut storage =
-            StorageRequirement::new(filter.storage_formats(), ResolutionSource::HostFootprint);
-        storage.dilation = match dilation.bounds {
-            None | Some(Bounds::AtThePoint) => Dilation::AtItsPoints,
-            Some(Bounds::Dilate(_)) => Dilation::FromInput(SlotId::new(HirStored::DILATION)?),
-            Some(Bounds::Unbounded) => Dilation::Unbounded,
-        };
-        let image_type = DataType::Slot(SlotType::Leaf(read.leaf_type()));
-        let mut baked = HirStored::new(image_type, AcceptedEncodings::Any, storage)?;
-        baked.label = Some(input);
-        baked.image.connect(pin.require_producer()?)?;
-        if let (Some(Bounds::Dilate(expression)), Some(pin)) =
-            (dilation.bounds, baked.dilation.as_mut())
-        {
-            // The footprint of its kernels.
-            let footprint = |graph: &mut IrGraph| -> Result<OutputPin<DtyNumber>> {
-                Ok(graph.add_node(HirConstant::new(NumberValue(reference_footprint()))))
-            };
-            pin.connect(add_dilation_expression(
-                graph,
-                expression,
-                dilation.value_of,
-                &footprint,
-            )?);
-        }
-        graph.add_node(baked)
-    };
-    let mut reading = InputPin::new_typed("baked", read.pin_type());
-    reading.connect(baked)?;
-    FunctionShader::of(graph, &reading, read, filter, &reader)
+    Ok(shader)
 }

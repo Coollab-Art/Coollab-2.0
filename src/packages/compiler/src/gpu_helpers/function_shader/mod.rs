@@ -3,6 +3,7 @@
 //! which the caller declares in its prelude where it binds the rest of its shader's resources
 //! (`FunctionLeaf`).
 
+mod bake_plan;
 mod placed;
 mod sample;
 #[cfg(test)]
@@ -17,7 +18,7 @@ use value_read::{RuntimeSpaces, converted, read_as};
 pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
 use super::texture_reading::{
-    ReadAdapters, SampledRegion, add_texture_reading_part, texture_read_size,
+    ReadAdapters, SampledRegion, add_texture_reading_part,
 };
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
@@ -25,22 +26,21 @@ use crate::bakes::add_dilation_expression;
 use crate::encodings::{ProducedEncodings, produced_encoding};
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
-    HirCapturedFunction, HirConversionFlags, HirMathExpression, HirReadImageSpan, HirRegionCorners,
+    HirCapturedFunction, HirConstant, HirConversionFlags, HirMathExpression, HirReadImageSpan, HirRegionCorners,
     HirSplitImageSize, HirValueFunction, IrGraph, IrNode, RowLayout, TextureReadingCode,
     ValueFunctionTable, ValueFunctionType, output_spec,
 };
-use crate::ir::{HirStored, ValueFunctionInput};
+use crate::ir::HirStored;
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
-use crate::shader_interface::INSTRUCTION_COST;
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
     BindingNames, CodeEnvironment, ComposedShader, PartFunction, WgslComposer, WrittenNames,
 };
-use crate::worth_baking::{BakeQuestion, baked_read_cost, worth_baking};
-use crate::{BakeDecision, BakeLoss, BakeSetting};
+use crate::BakeSetting;
+use bake_plan::{BakePlan, BakeReach, Reading};
 use glam::DVec2;
 use runtime::NodeId;
 use runtime::gpu::texel_conversion::{
@@ -49,9 +49,10 @@ use runtime::gpu::texel_conversion::{
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyNumber, FlagsFiltering, Outside};
 
 use slots::pixels_per_scene_unit;
+use slots::prelude::NumberValue;
 use slots::{
     AcceptedEncodings, Application, Bounds, CodeEncoding, Dilation, Encoding,
-    FOOTPRINT_PLACEHOLDER, GridShape, RadianceToColor, ResolutionSource, SampleType, SlotId,
+    GridShape, RadianceToColor, ResolutionSource, SampleType, SlotId,
     SlotType, StorageFormats, StorageRequirement, ValueType,
 };
 use std::collections::HashMap;
@@ -650,19 +651,20 @@ impl FunctionShader {
         reading: ImageReading,
         reader: &BakeReader,
     ) -> Result<Self> {
+        let plan = BakePlan::of(graph, reader, filter, pin, read)?;
         let mut calls = Calls {
             graph,
             filter,
             reader,
-            appraisals: HashMap::new(),
+            plan,
             calls: Vec::new(),
             resolved: HashMap::new(),
             leaves: Vec::new(),
             returned_by: None,
         };
-        let baked_root = calls.baked_root(pin, read)?;
+        let baked_root = calls.read_baked_where_decided(&Reading::Root, pin, read, "a function read baked")?;
         let pin = baked_root.as_ref().unwrap_or(pin);
-        let root = calls.call(pin, read, reading, None, reader.reads)?;
+        let root = calls.call(pin, read, reading, None)?;
         let Calls {
             calls,
             leaves,
@@ -1042,11 +1044,11 @@ pub(crate) fn needs_the_fragment_stage_error(
     )
 }
 
-/// What a pin is wired to, as a ValueFunction calls it.
-enum Wired {
-    Code(Box<HirValueFunction>),
+/// What a pin is wired to, as a ValueFunction calls it, borrowed from its graph.
+enum Wired<'g> {
+    Code(&'g HirValueFunction),
     /// Code that crossed a call, its captures read from its pins.
-    Captured(Box<HirCapturedFunction>),
+    Captured(&'g HirCapturedFunction),
     /// A single value, typed as it produces, not as the pin reads it.
     Value(OutputPin<TypedAtConstruction>),
     /// Stored data - an image, a row of texels - sampled as a function of its grid.
@@ -1069,21 +1071,24 @@ pub(crate) fn bake_setting_wired_into(
     Ok(Some(graph.debug_options.forced_bakes.unwrap_or(own)))
 }
 
-fn wired_into(graph: &IrGraph, pin: &InputPin<TypedAtConstruction>) -> Result<Wired> {
-    let address = pin.require_producer()?.address;
+fn wired_into<'g>(graph: &'g IrGraph, pin: &InputPin<TypedAtConstruction>) -> Result<Wired<'g>> {
+    wired_at(graph, pin.require_producer()?.address, &pin.name)
+}
+
+/// [`wired_into`] a pin named `pin_name` reading `address`.
+fn wired_at<'g>(graph: &'g IrGraph, address: OutputPinAddress, pin_name: &str) -> Result<Wired<'g>> {
     let node = (graph.nodes.get(address.node.0))
-        .with_internal_context(|| format!("the pin `{}` reads no IrNode", pin.name))?;
+        .with_internal_context(|| format!("the pin `{pin_name}` reads no IrNode"))?;
     match node {
-        IrNode::ValueFunction(function) => return Ok(Wired::Code(function.clone())),
-        IrNode::CapturedFunction(captured) => return Ok(Wired::Captured(captured.clone())),
+        IrNode::ValueFunction(function) => return Ok(Wired::Code(function)),
+        IrNode::CapturedFunction(captured) => return Ok(Wired::Captured(captured)),
         _ => {}
     }
     let pin_type = output_spec(&graph.nodes, address)?.pin_type;
     let is_texture = pin_type.as_data().is_some_and(DataType::is_texture);
     match pin_type {
         PinType::ValueFunction(_) => Err(unsupported_error!(
-            "calling the {pin_type} wired into `{}`, which no ValueFunction computes",
-            pin.name
+            "calling the {pin_type} wired into `{pin_name}`, which no ValueFunction computes"
         )),
         PinType::Data(_) if is_texture => {
             Ok(Wired::Sample(OutputPin::new_typed(address, pin_type)))
@@ -1119,10 +1124,9 @@ struct Calls<'a> {
     graph: &'a mut IrGraph,
     /// How each image sampled is filtered.
     filter: ImageFilter,
-    reader: &'a BakeReader,
-    /// What each producer of code costs, what it reads decided first, and how it reads each of
-    /// its inputs ([`Self::appraise`]).
-    appraisals: HashMap<OutputPinAddress, Appraisal>,
+    reader: &'a BakeReader<'a>,
+    /// Which functions it reads baked, decided before anything is called.
+    plan: BakePlan,
     calls: Vec<Called>,
     /// The index in `calls` of each call: a ValueFunction read along several paths (a diamond) is
     /// resolved once.
@@ -1133,172 +1137,69 @@ struct Calls<'a> {
 }
 
 /// What reads a [`FunctionShader`], as [`worth_baking`] weighs it.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct BakeReader {
-    /// The grid the points it evaluates the function at are, its footprint one of its pixels: the
-    /// size a bake it reads is taken at, as many texels as it has points. `None` where its points
-    /// are no grid it knows - a particle, a sprite's pixel -: nothing is baked for cost, since a
-    /// bake could be read finer than its texels.
-    pub(crate) resolution: Option<OutputPin<DtyImageSize>>,
+#[derive(Clone, Copy)]
+pub(crate) struct BakeReader<'a> {
+    pub(crate) points: ReaderPoints<'a>,
     /// How many times it evaluates the function per point.
     pub(crate) reads: f64,
+    /// Whether it runs in the fragment stage: where not - a compute kernel - a function needing
+    /// it is read baked (`BakeReason::NeedsFragmentStage`).
+    pub(crate) has_fragment_stage: bool,
 }
 
-impl BakeReader {
-    /// A reader of the function once per pixel of an image of `resolution`.
+/// The points a [`BakeReader`] evaluates the function at: what a bake it reads is taken at.
+#[derive(Clone, Copy)]
+pub(crate) enum ReaderPoints<'a> {
+    /// The pixels of an image of this size, its footprint one of them: a bake it reads is taken
+    /// at this size, as many texels as it has points.
+    Grid(OutputPin<DtyImageSize>),
+    /// Particles, a function they need baked taken at one texel per footprint of their kernels
+    /// (`ResolutionSource::HostFootprint`), so a simulation behaves the same at every output
+    /// resolution, over the frame grown as far as the rule calls it from a particle. Nothing is
+    /// baked for cost, since a bake could be read finer than its texels.
+    Particles(&'a FunctionDilation<'a>),
+    /// No grid it knows - code crossing a call, a sprite's pixel: nothing baked for cost; what is
+    /// baked anyway taken at the render size.
+    Unknown,
+}
+
+/// How far from a particle's position its rule calls the function wired into one of its inputs:
+/// what a bake of that function covers.
+pub(crate) struct FunctionDilation<'a> {
+    /// As the rule declares it; `None` where it declares nothing, at the position only.
+    pub(crate) bounds: Option<&'a Bounds>,
+    /// What gives the rule's single value input of an id a `dilate` names.
+    pub(crate) value_of: &'a dyn Fn(&str) -> Result<OutputPin<TypedAtConstruction>>,
+}
+
+impl<'a> BakeReader<'a> {
+    /// A reader of the function once per pixel of an image of `resolution`, in the fragment stage.
     pub(crate) fn pixels_of(resolution: OutputPin<DtyImageSize>) -> Self {
         Self {
-            resolution: Some(resolution),
+            points: ReaderPoints::Grid(resolution),
             reads: 1.,
+            has_fragment_stage: true,
         }
     }
 
-    /// A reader of the function once per point of no grid it knows.
+    /// A reader of the function once per point of no grid it knows, in the fragment stage.
     pub(crate) fn without_grid() -> Self {
         Self {
-            resolution: None,
+            points: ReaderPoints::Unknown,
             reads: 1.,
+            has_fragment_stage: true,
         }
     }
-}
 
-/// What one evaluation of a producer costs, what it reads decided first ([`Calls::appraise`]).
-struct Appraisal {
-    cost: f64,
-    /// How code reads each of its inputs that may be read baked.
-    inputs: Vec<InputDecision>,
-}
-
-/// Whether code reads what is wired into one of its inputs through a bake.
-#[derive(Clone, Debug)]
-struct InputDecision {
-    input: SlotId,
-    /// How many times one evaluation of the code calls it.
-    reads: f64,
-    decision: BakeDecision,
-    /// The size its bake takes, where it loses no detail.
-    resolution: Option<OutputPin<DtyImageSize>>,
-    reach: BakeReach,
-}
-
-/// Where an input may be read baked, as [`Calls::bake_candidate`] finds it.
-struct BakeCandidate {
-    /// The size its bake would take, where it loses no detail.
-    resolution: Option<OutputPin<DtyImageSize>>,
-    /// How its bake would change the image beyond its resolution, where it would.
-    loss: Option<BakeLoss>,
-    setting: BakeSetting,
-    reach: BakeReach,
-}
-
-/// How a bake of a function read as `read`, at `resolution` - `None` where none loses no detail -
-/// would change the image beyond its resolution: a row covers the arguments from 0 to 1, and
-/// nothing yet says the arguments a function of a number is read at lie there.
-fn bake_loss(
-    read: &ValueFunctionType,
-    resolution: Option<&OutputPin<DtyImageSize>>,
-) -> Result<Option<BakeLoss>> {
-    Ok(
-        if GridShape::of_function(&read.form)? == GridShape::Texture1D {
-            Some(BakeLoss::Range)
-        } else if resolution.is_none() {
-            Some(BakeLoss::Detail)
-        } else {
-            None
-        },
-    )
-}
-
-/// How far from its reader's points code reads an input: what its bake covers.
-#[derive(Clone, Debug)]
-enum BakeReach {
-    AtItsPoints,
-    /// As far as the expression of its `bounds` gives (`Bounds::Dilate`), of the single values
-    /// wired into the inputs it names, each given with its name.
-    By {
-        expression: String,
-        values: Vec<(String, OutputPin<TypedAtConstruction>)>,
-    },
-    /// Anywhere: `Bounds::Unbounded`, or bounds naming an input a function is wired into.
-    Anywhere,
-}
-
-impl BakeReach {
-    /// How far from its point the code of `function`, in `graph`, reads `input`, as its `bounds`
-    /// say.
-    fn of_bounds(
-        graph: &IrGraph,
-        function: &HirValueFunction,
-        input: &ValueFunctionInput,
-    ) -> Result<Self> {
-        let expression = match &input.bounds {
-            None | Some(Bounds::AtThePoint) => return Ok(Self::AtItsPoints),
-            Some(Bounds::Unbounded) => return Ok(Self::Anywhere),
-            Some(Bounds::Dilate(expression)) => expression,
-        };
-        let mut values = Vec::new();
-        for pin in HirMathExpression::new(expression.as_str()).input_pins() {
-            let name = pin.name();
-            if name == FOOTPRINT_PLACEHOLDER {
-                continue;
-            }
-            let named = (function
-                .inputs
-                .iter()
-                .find(|named| named.id.as_str() == name))
-            .with_internal_context(|| {
-                format!("the bounds of `{}` read `{name}`, no input", input.id)
-            })?;
-            match wired_into(graph, &named.pin)? {
-                Wired::Value(value) => values.push((name.to_owned(), value)),
-                // Computed by code: how far it reaches is unknown before it runs.
-                Wired::Sample(_) | Wired::Captured(_) | Wired::Code(_) => {
-                    return Ok(Self::Anywhere);
-                }
-            }
+    /// A particle rule's kernel, reading the function once per particle, as far from it as
+    /// `dilation` says.
+    pub(crate) fn particle_kernel(dilation: &'a FunctionDilation<'a>) -> Self {
+        Self {
+            points: ReaderPoints::Particles(dilation),
+            reads: 1.,
+            has_fragment_stage: false,
         }
-        Ok(Self::By {
-            expression: expression.clone(),
-            values,
-        })
     }
-}
-
-/// What one evaluation of the call `index` of `calls` costs, each composed as it was where its
-/// code was resolved, `costs` the cost of each call found so far.
-fn code_cost(
-    calls: &[Called],
-    index: usize,
-    filter: ImageFilter,
-    costs: &mut Vec<Option<f64>>,
-) -> Result<f64> {
-    if let Some(Some(cost)) = costs.get(index) {
-        return Ok(*cost);
-    }
-    let cost = match calls
-        .get(index)
-        .with_internal_context(|| format!("no call {index}"))?
-    {
-        Called::Code {
-            function,
-            bound_functions,
-            ..
-        } => {
-            let profile = function.cost_profile()?;
-            let mut cost = profile.own_cost;
-            for (id, bound) in bound_functions {
-                let reads = profile.reads_of(&SlotId::new(id)?);
-                cost += reads * code_cost(calls, *bound, filter, costs)?;
-            }
-            cost
-        }
-        Called::Constant { .. } => INSTRUCTION_COST,
-        Called::Sample { .. } => baked_read_cost(filter),
-    };
-    if let Some(slot) = costs.get_mut(index) {
-        *slot = Some(cost);
-    }
-    Ok(cost)
 }
 
 /// What a call is resolved once for ([`Calls::resolved`]).
@@ -1334,14 +1235,12 @@ impl Calls<'_> {
     /// What is wired into `pin`, read as `read`, an image it is or returns read as `reading`
     /// says, a colour read in a space known only at runtime in the one the leaf `read_space`
     /// holds - else in the one it is computed in: its index in `calls`, those it calls before it.
-    /// It is evaluated `evaluations` times per point of the reader.
     fn call(
         &mut self,
         pin: &InputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
         reading: ImageReading,
         read_space: Option<usize>,
-        evaluations: f64,
     ) -> Result<usize> {
         let wired = wired_into(self.graph, pin)?;
         // Code and a value are one call however their reader reads images: each image the code
@@ -1361,18 +1260,17 @@ impl Calls<'_> {
         }
         let mut called = match wired {
             Wired::Captured(captured) => {
+                // Its code kept, spliced in.
+                let captured = captured.clone();
                 // Walked from the root down: the first is the outermost.
                 self.returned_by = self.returned_by.or(captured.returned_by);
                 self.splice(&captured, read, reading, read_space)?
             }
             Wired::Code(function) => {
-                self.appraise(pin, evaluations)?;
-                let decisions = (self.appraisals.get(&key.producer))
-                    .map(|appraisal| appraisal.inputs.clone())
-                    .unwrap_or_default();
+                // Its code kept, called.
+                let function = Box::new(function.clone());
                 let spaces = self.named_spaces(&function)?;
-                let bound_functions =
-                    self.call_inputs(&function, &spaces, &decisions, evaluations)?;
+                let bound_functions = self.call_inputs(&function, key.producer, &spaces)?;
                 let tables = (function.tables.iter())
                     .map(|table| {
                         let producer = table.pin.require_producer()?;
@@ -1426,7 +1324,7 @@ impl Calls<'_> {
             }
             Wired::Sample(image) => {
                 let stored = image.pin_type().data()?.texture_grid();
-                if stored != Some(GridShape::of_function(&read.form)?) {
+                if stored != GridShape::of_function(&read.form) {
                     return Err(unsupported_error!(
                         "reading the {} wired into `{}` as a {}, a function of another grid",
                         image.pin_type(),
@@ -1518,16 +1416,15 @@ impl Calls<'_> {
         self.leaf(image, kind, "flags")
     }
 
-    /// What is wired into each input of `function`, called as its code reads it, the colours of
-    /// one naming a space known only at runtime read in the one `spaces` holds - read through a
-    /// bake where `decisions` say so, `function` evaluated `evaluations` times per point of the
-    /// reader: each input's id, and its index in `calls`.
+    /// What is wired into each input of `function`, the code `producer` outputs, called as its
+    /// code reads it, the colours of one naming a space known only at runtime read in the one
+    /// `spaces` holds - read through a bake where the plan says so: each input's id, and its index
+    /// in `calls`.
     fn call_inputs(
         &mut self,
         function: &HirValueFunction,
+        producer: OutputPinAddress,
         spaces: &NamedSpaces,
-        decisions: &[InputDecision],
-        evaluations: f64,
     ) -> Result<Vec<(String, usize)>> {
         let texture_reading =
             (function.texture_reading_code()).map_or(&[][..], TextureReadingCode::reads);
@@ -1545,258 +1442,120 @@ impl Calls<'_> {
                         ImageReading::OfTheScene
                     };
                 let read_space = spaces.leaf_of(input.space.as_ref())?;
-                let decided = decisions.iter().find(|decided| decided.input == input.id);
-                let baked = match decided {
-                    Some(decided) if decided.decision.baked => Some(self.read_baked(
-                        input.pin.require_producer()?,
-                        &read,
-                        decided.resolution,
-                        &decided.reach,
-                        format!("the input `{}` read baked", input.id),
-                    )?),
-                    Some(_) | None => None,
-                };
-                let reads = decided.map_or(1., |decided| decided.reads);
+                let reading = Reading::Input(producer, input.id.clone());
+                let label = format!("the input `{}` read baked", input.id);
+                let baked = self.read_baked_where_decided(&reading, &input.pin, &read, &label)?;
+                let pin = baked.as_ref().unwrap_or(&input.pin);
                 Ok((
                     input.id.to_string(),
-                    self.call(
-                        baked.as_ref().unwrap_or(&input.pin),
-                        &read,
-                        input_reading,
-                        read_space,
-                        evaluations * reads,
-                    )?,
+                    self.call(pin, &read, input_reading, read_space)?,
                 ))
             })
             .collect()
     }
 
-    /// What is wired into `pin` read through a bake when its reader reads it more than once per
-    /// point and `worth_baking` says so: the pin reading the bake.
-    fn baked_root(
+    /// What is wired into `pin`, which `reading` reads as `read`, read through a bake labelled
+    /// `label` where the plan decided so: the pin reading the bake. Where the plan decided it,
+    /// either way, its decision is recorded (`IrGraph::record_bake`): only where it is applied.
+    fn read_baked_where_decided(
         &mut self,
+        reading: &Reading,
         pin: &InputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
+        label: &str,
     ) -> Result<Option<InputPin<TypedAtConstruction>>> {
-        let reads = self.reader.reads;
-        if reads <= 1. {
-            return Ok(None);
-        }
-        let Some(setting) = self.bake_setting_of(pin, read)? else {
+        let producer = pin.require_producer()?;
+        let Some((decided, candidate)) = self.plan.of_reading(reading, producer.address) else {
             return Ok(None);
         };
-        let cost = self.appraise(pin, reads)?;
-        let resolution = self.reader.resolution;
-        let decision = worth_baking(&BakeQuestion {
-            reads,
-            cost,
-            baked_read_cost: baked_read_cost(self.filter),
-            loss: bake_loss(read, resolution.as_ref())?,
-            needs_fragment_stage: false,
-            setting,
-        });
-        self.record(pin, reads, cost, decision)?;
-        if !decision.baked {
+        let (decided, candidate) = (*decided, candidate.clone());
+        self.graph.record_bake(producer.address, decided.reads, decided.cost, decided.decision)?;
+        if !decided.decision.baked {
             return Ok(None);
         }
-        let label = "a function read baked".to_owned();
-        Ok(Some(self.read_baked(
-            pin.require_producer()?,
-            read,
-            resolution,
-            &BakeReach::AtItsPoints,
-            label,
-        )?))
-    }
-
-    /// What one evaluation of what is wired into `pin` costs, evaluated `evaluations` times per
-    /// point of the reader, each function it reads decided first - from the inside out: a call
-    /// read baked costs reading its bake. Each of code's inputs decided ([`Appraisal`]).
-    fn appraise(&mut self, pin: &InputPin<TypedAtConstruction>, evaluations: f64) -> Result<f64> {
-        let producer = pin.require_producer()?.address;
-        if let Some(appraisal) = self.appraisals.get(&producer) {
-            return Ok(appraisal.cost);
-        }
-        let (cost, inputs) = match wired_into(self.graph, pin)? {
-            Wired::Value(_) => (INSTRUCTION_COST, Vec::new()),
-            Wired::Sample(_) => (baked_read_cost(self.filter), Vec::new()),
-            Wired::Captured(captured) => {
-                let calls = &captured.code().calls;
-                let root = calls.len().checked_sub(1);
-                let root =
-                    root.with_internal_context(|| "a captured function of no code".to_owned())?;
-                let cost = code_cost(calls, root, self.filter, &mut vec![None; calls.len()])?;
-                (cost, Vec::new())
-            }
-            Wired::Code(function) => self.appraise_code(&function, evaluations)?,
-        };
-        self.appraisals.insert(producer, Appraisal { cost, inputs });
-        Ok(cost)
-    }
-
-    /// [`Self::appraise`] of `function`.
-    fn appraise_code(
-        &mut self,
-        function: &HirValueFunction,
-        evaluations: f64,
-    ) -> Result<(f64, Vec<InputDecision>)> {
-        let profile = function.cost_profile()?;
-        let mut cost = profile.own_cost;
-        let mut decisions = Vec::new();
-        for input in &function.inputs {
-            let reads = profile.reads_of(&input.id);
-            if reads == 0. {
-                continue;
-            }
-            let input_cost = self.appraise(&input.pin, evaluations * reads)?;
-            let Some(BakeCandidate {
-                resolution,
-                loss,
-                setting,
-                reach,
-            }) = self.bake_candidate(function, input)?
-            else {
-                cost += reads * input_cost;
-                continue;
-            };
-            let decision = worth_baking(&BakeQuestion {
-                reads: evaluations * reads,
-                cost: input_cost,
-                baked_read_cost: baked_read_cost(self.filter),
-                loss,
-                needs_fragment_stage: false,
-                setting,
-            });
-            self.record(&input.pin, evaluations * reads, input_cost, decision)?;
-            cost += reads
-                * if decision.baked {
-                    baked_read_cost(self.filter)
-                } else {
-                    input_cost
-                };
-            decisions.push(InputDecision {
-                input: input.id.clone(),
-                reads,
-                decision,
-                resolution,
-                reach,
-            });
-        }
-        Ok((cost, decisions))
-    }
-
-    /// Whether what is wired into the input `input` of `function` may be read baked, as what its
-    /// switch says: code computing a function of a grid (`GridShape`), read as wired. With it, the
-    /// size its bake would take where it loses no detail: for a function of one float, a row as
-    /// wide as its reader's grid; the resolution code reading textures reads it over, where its
-    /// reader's points are that grid; else its reader's grid, over the frame grown by as far as
-    /// the input's `bounds` say it is read from its point. `None` where a bake could magnify, or
-    /// cover less than is read: read anywhere, or as far as a function wired into an input says.
-    /// A row is never known to cover the arguments it is read at.
-    fn bake_candidate(
-        &mut self,
-        function: &HirValueFunction,
-        input: &ValueFunctionInput,
-    ) -> Result<Option<BakeCandidate>> {
-        if input.application != Application::Direct {
-            return Ok(None);
-        }
-        let Some(setting) = self.bake_setting_of(&input.pin, &input.reads)? else {
-            return Ok(None);
-        };
-        let reads_as_a_texture = (function.texture_reading_code())
-            .is_some_and(|code| (code.reads().iter()).any(|read| read.function_input == input.id));
-        let row = GridShape::of_function(&input.reads.form)? == GridShape::Texture1D;
-        let (resolution, reach) = if row {
-            (self.reader.resolution, BakeReach::AtItsPoints)
-        } else if reads_as_a_texture {
-            let size = texture_read_size(self.graph, &input.pin)?;
-            let reader = self.reader.resolution.map(|resolution| resolution.address);
-            (
-                (reader == Some(size.address)).then_some(size),
-                BakeReach::AtItsPoints,
-            )
-        } else {
-            match BakeReach::of_bounds(self.graph, function, input)? {
-                BakeReach::Anywhere => (None, BakeReach::Anywhere),
-                reach => (self.reader.resolution, reach),
-            }
-        };
-        Ok(Some(BakeCandidate {
-            loss: bake_loss(&input.reads, resolution.as_ref())?,
-            resolution,
-            setting,
-            reach,
-        }))
-    }
-
-    /// Records `decision` of the function wired into `pin`, read `reads` times per point of the
-    /// reader at `cost` an evaluation (`IrGraph::record_bake`).
-    fn record(
-        &mut self,
-        pin: &InputPin<TypedAtConstruction>,
-        reads: f64,
-        cost: f64,
-        decision: BakeDecision,
-    ) -> Result<()> {
-        let producer = pin.require_producer()?.address;
-        self.graph.record_bake(producer, reads, cost, decision);
-        Ok(())
-    }
-
-    /// The switch of the code wired into `pin`, read as `read`, where it may be read baked: a
-    /// function of a grid (`GridShape`) computed by code.
-    fn bake_setting_of(
-        &self,
-        pin: &InputPin<TypedAtConstruction>,
-        read: &ValueFunctionType,
-    ) -> Result<Option<BakeSetting>> {
-        if GridShape::of_function(&read.form).is_err() {
-            return Ok(None);
-        }
-        bake_setting_wired_into(self.graph, pin)
+        let baked = self.read_baked(producer, read, candidate.resolution, &candidate.reach, label)?;
+        Ok(Some(baked))
     }
 
     /// A pin reading `producer`, a function read as `read`, through a `HirStored` of it baked at
-    /// `resolution` - the render size where none is given - over the frame grown by `reach`, added
-    /// to the graph, labelled `label`.
+    /// `resolution` - where none is given, as the reader's points say - over the frame grown by
+    /// `reach`, added to the graph, labelled `label`.
     fn read_baked(
         &mut self,
         producer: OutputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
         resolution: Option<OutputPin<DtyImageSize>>,
         reach: &BakeReach,
-        label: String,
+        label: &str,
     ) -> Result<InputPin<TypedAtConstruction>> {
-        let resolution = match resolution {
-            Some(resolution) => resolution,
-            None => self.graph.render_size(),
+        let resolution = match (resolution, self.reader.points) {
+            (Some(resolution), _) => Some(resolution),
+            (None, ReaderPoints::Particles(_)) => None,
+            (None, ReaderPoints::Grid(_) | ReaderPoints::Unknown) => Some(self.graph.render_size()),
         };
-        let mut storage = StorageRequirement::new(
-            self.filter.storage_formats(),
-            ResolutionSource::FromInput(SlotId::new(HirStored::RESOLUTION)?),
-        );
-        storage.dilation = match reach {
-            BakeReach::AtItsPoints => Dilation::AtItsPoints,
-            BakeReach::By { .. } => Dilation::FromInput(SlotId::new(HirStored::DILATION)?),
-            BakeReach::Anywhere => Dilation::Unbounded,
+        let values = |name: &str, values: &[(String, OutputPin<TypedAtConstruction>)]| {
+            (values.iter().find(|(id, _)| id == name))
+                .map(|(_, value)| value.clone())
+                .with_internal_context(|| format!("a dilation reads `{name}`, never given"))
         };
+        // How far it is read from its points, and what gives each value it names.
+        let dilation: Option<(&str, &dyn Fn(&str) -> Result<OutputPin<TypedAtConstruction>>)>;
+        let by_values;
+        let stored_dilation = match reach {
+            BakeReach::AtItsPoints => {
+                dilation = None;
+                Dilation::AtItsPoints
+            }
+            BakeReach::By { expression, values: given } => {
+                by_values = move |name: &str| values(name, given);
+                dilation = Some((expression, &by_values));
+                Dilation::FromInput(SlotId::new(HirStored::DILATION)?)
+            }
+            BakeReach::AsItsReaderSays => {
+                let ReaderPoints::Particles(rule) = self.reader.points else {
+                    return Err(internal_error!("only a particle rule says how far it reads"));
+                };
+                match rule.bounds {
+                    None | Some(Bounds::AtThePoint) => {
+                        dilation = None;
+                        Dilation::AtItsPoints
+                    }
+                    Some(Bounds::Dilate(expression)) => {
+                        dilation = Some((expression, rule.value_of));
+                        Dilation::FromInput(SlotId::new(HirStored::DILATION)?)
+                    }
+                    Some(Bounds::Unbounded) => {
+                        dilation = None;
+                        Dilation::Unbounded
+                    }
+                }
+            }
+            BakeReach::Anywhere => {
+                dilation = None;
+                Dilation::Unbounded
+            }
+        };
+        let source = match resolution {
+            Some(_) => ResolutionSource::FromInput(SlotId::new(HirStored::RESOLUTION)?),
+            None => ResolutionSource::HostFootprint,
+        };
+        let mut storage = StorageRequirement::new(self.filter.storage_formats(), source);
+        storage.dilation = stored_dilation;
         let image_type = DataType::Slot(SlotType::Leaf(read.leaf_type()));
         let mut stored = HirStored::new(image_type, AcceptedEncodings::Any, storage)?;
-        stored.label = Some(label);
+        stored.label = Some(label.to_owned());
         stored.image.connect(producer)?;
-        (stored.resolution.as_mut())
-            .internal_context("a bake at a resolution from its input has none")?
-            .connect(resolution);
-        if let (BakeReach::By { expression, values }, Some(pin)) = (reach, stored.dilation.as_mut())
-        {
-            let value_of = |name: &str| {
-                (values.iter().find(|(id, _)| id == name))
-                    .map(|(_, value)| value.clone())
-                    .with_internal_context(|| format!("a dilation reads `{name}`, never given"))
-            };
+        if let Some(resolution) = resolution {
+            (stored.resolution.as_mut())
+                .internal_context("a bake at a resolution from its input has none")?
+                .connect(resolution);
+        }
+        if let (Some((expression, value_of)), Some(pin)) = (dilation, stored.dilation.as_mut()) {
             // One texel of the bake, in the scene's units.
             let footprint = |graph: &mut IrGraph| -> Result<OutputPin<DtyNumber>> {
+                let Some(resolution) = resolution else {
+                    return Ok(graph.add_node(HirConstant::new(NumberValue(reference_footprint()))));
+                };
                 let mut split = HirSplitImageSize::new();
                 split.size.connect(resolution);
                 let split = graph.add_node(split);
@@ -1805,7 +1564,7 @@ impl Calls<'_> {
                 Ok(graph.add_node(texel))
             };
             pin.connect(add_dilation_expression(
-                self.graph, expression, &value_of, &footprint,
+                self.graph, expression, value_of, &footprint,
             )?);
         }
         let baked = self.graph.add_node(stored);
@@ -1858,7 +1617,7 @@ impl Calls<'_> {
             }
             let input = (function.inputs.iter().find(|input| input.id == *space))
                 .with_internal_context(|| format!("no input `{space}` names a colour space"))?;
-            let index = self.call(&input.pin, &input.reads, ImageReading::OfTheScene, None, 1.)?;
+            let index = self.call(&input.pin, &input.reads, ImageReading::OfTheScene, None)?;
             let Some(Called::Constant { leaf, .. }) = self.calls.get(index) else {
                 return Err(unsupported_error!(
                     "a colour space computed by a function: wire a value into `{space}`"
@@ -2111,7 +1870,8 @@ fn add_part(
                         names.uniform_variable,
                         &SampledTexels::Encoded(encoding),
                         *reading,
-                        GridShape::of_function(&read.form)?,
+                        GridShape::of_function(&read.form)
+                            .internal_context("a sampled function of no grid")?,
                     )?;
                     let held = ValueFunctionType {
                         encoding: (*encoding).into(),
@@ -2142,7 +1902,8 @@ fn add_part(
                             read: &read.encoding,
                         },
                         *reading,
-                        GridShape::of_function(&read.form)?,
+                        GridShape::of_function(&read.form)
+                            .internal_context("a sampled function of no grid")?,
                     )?;
                     let by_flags = composer
                         .add_part(converted_by_flags_wgsl(), &[], &CodeEnvironment::none())?
