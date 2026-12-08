@@ -3,7 +3,7 @@ use crate::{
     BrickText, BuiltInSource, ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes,
 };
 use crate::{PlacedScene, own_ui_node_value_key, shipped_modules};
-use compiler::compile_root;
+use compiler::{BakeSetting, compile_root};
 use compiler::hir_graph::HirNode;
 use compiler::ir::{HirBundle, HirBundleMember};
 use compiler::particles::{Dimension, ParticleRule, ParticleShape};
@@ -219,6 +219,7 @@ fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
         owner: None,
         values_set_by_owner: BTreeMap::new(),
         resolution_scale: 1.,
+        bake: BakeSetting::default(),
     }
 }
 

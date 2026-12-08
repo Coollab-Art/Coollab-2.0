@@ -486,6 +486,7 @@ impl<'a> SceneLowering<'a> {
         let wiring = NodeWires::new(self, ui_node, interface, &wired);
         let scaled_render_size = scale_render_size(graph, &mut call, ui_node.resolution_scale)?;
         call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
+        call.bake = ui_node.bake;
         if let Some(implicit) = implicit {
             call.input_pin(implicit.id.as_str())?
                 .connect(implicit.producer)?;

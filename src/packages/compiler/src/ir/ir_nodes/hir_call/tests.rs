@@ -3,7 +3,9 @@ use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirStored, HirValueFunction};
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::test_utils::{compile_root_blocking, image_function, image_function_type};
+use crate::BakeSetting;
 use runtime::operations::Executable;
+use runtime::operations::prelude::Operation;
 use slots::prelude::NumberValue;
 use slots::{
     AlphaEncoding, Encoding, InputSlotContract, LeafType, OutputSlotContract, ProducedEncoding,
@@ -225,4 +227,65 @@ fn a_function_a_callee_returns_is_composed_by_its_caller() {
         graph.add_output(output, image);
     }
     compiled_both(graph);
+}
+
+/// Its UiNode's switch reaches a function a call returns, wherever it is read: a heavy function
+/// read at nine taps, baked by Auto, composed by Never; read once, baked by Always.
+#[test]
+fn a_call_s_bake_switch_reaches_the_function_it_returns() {
+    const HEAVY: &str = "fn main(position: vec2f) -> vec4f { var sum = 0.0; for (var i = 0; i < 200; i++) { sum += sin(position.x * f32(i)); } return vec4f(sum); }";
+    const READ_NINE_TIMES: &str = "fn main(position: vec2f) -> vec4f { var sum = vec4f(0.0); for (var i = 0; i < 9; i++) { sum += image(position); } return sum / 9.0; }";
+    const READ_ONCE: &str = "fn main(position: vec2f) -> vec4f { return image(position); }";
+    let returning = {
+        let mut graph = HirGraph::new();
+        let heavy = graph.add_node(image_function(HEAVY, shape_encoding()));
+        graph.add_output("heavy", heavy);
+        let interface = Interface {
+            inputs: vec![],
+            outputs: vec![OutputSlot::new(OutputSlotContract::computed_by_code(
+                SlotId::new("heavy").unwrap(),
+                LeafType::COLOR_IMAGE,
+                shape_encoding(),
+            ))],
+        };
+        (Callee::compiling("returning", graph), interface)
+    };
+    let render_passes = |bake: BakeSetting, reader: &str| {
+        let mut graph = HirGraph::new();
+        let mut call = HirCall::new(
+            "returning",
+            &returning.1,
+            &BoundTypes::default(),
+            returning.0.clone(),
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
+        call.bake = bake;
+        let heavy = graph.add_node(call).output_pin_named("heavy").unwrap();
+        let mut reading = HirValueFunction::new(
+            reader,
+            "main",
+            image_function_type(shape_encoding()),
+            vec![(
+                SlotId::new("image").unwrap(),
+                image_function_type(shape_encoding()),
+                slots::InputKind::Ordinary,
+            )],
+            crate::CodeEnvironment::none(),
+        )
+        .unwrap();
+        reading.input_pin("image").unwrap().connect(heavy).unwrap();
+        let reading = graph.add_node(reading).into_output_pin();
+        let mut image = HirStored::at_render_size(DataType::COLOR_IMAGE).unwrap();
+        image.image.connect(reading).unwrap();
+        let image = graph.add_node(image);
+        graph.set_output(image);
+        let executable = compile_root_blocking(Box::new(graph)).unwrap();
+        (executable.entry_function().code.operations.iter())
+            .filter(|operation| matches!(operation, Operation::RenderPass(_)))
+            .count()
+    };
+    let composed = render_passes(BakeSetting::Never, READ_NINE_TIMES);
+    assert_eq!(render_passes(BakeSetting::Auto, READ_NINE_TIMES), composed + 1);
+    assert_eq!(render_passes(BakeSetting::Always, READ_ONCE), composed + 1);
 }

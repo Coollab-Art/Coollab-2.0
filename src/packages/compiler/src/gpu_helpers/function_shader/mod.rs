@@ -1047,6 +1047,21 @@ enum Wired {
     Sample(OutputPin<TypedAtConstruction>),
 }
 
+/// The switch of the code wired into `pin` - a ValueFunction's, or that of the UiNode a function
+/// crossing a call comes from - saying whether a composition reads it baked; `None` for anything
+/// but code.
+pub(crate) fn bake_setting_wired_into(
+    graph: &IrGraph,
+    pin: &InputPin<TypedAtConstruction>,
+) -> Result<Option<BakeSetting>> {
+    let address = pin.require_producer()?.address;
+    Ok(match graph.nodes.get(address.node.0) {
+        Some(IrNode::ValueFunction(function)) => Some(function.bake),
+        Some(IrNode::CapturedFunction(captured)) => Some(captured.bake),
+        _ => None,
+    })
+}
+
 fn wired_into(graph: &IrGraph, pin: &InputPin<TypedAtConstruction>) -> Result<Wired> {
     let address = pin.require_producer()?.address;
     let node = (graph.nodes.get(address.node.0))
@@ -1635,13 +1650,7 @@ impl Calls<'_> {
         if GridShape::of_function(&read.form).is_err() {
             return Ok(None);
         }
-        let address = pin.require_producer()?.address;
-        Ok(match self.graph.nodes.get(address.node.0) {
-            Some(IrNode::ValueFunction(function)) => Some(function.bake),
-            // TODO(Compiler) the switch of the UiNode a function crossing a call comes from.
-            Some(IrNode::CapturedFunction(_)) => Some(BakeSetting::Auto),
-            _ => None,
-        })
+        bake_setting_wired_into(self.graph, pin)
     }
 
     /// A pin reading `producer`, a function read as `read`, through a `HirStored` of it baked at

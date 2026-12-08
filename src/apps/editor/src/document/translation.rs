@@ -2,6 +2,7 @@
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
 use super::{Document, NodeId, SceneId, UiNode, UiNodeKind};
+use compiler::BakeSetting;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
 use egui_noodle::Node;
@@ -125,7 +126,8 @@ fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
         filter: node.payload.filter().clone(),
         owner: node.payload.owner().cloned(),
         values_set_by_owner: node.payload.values_set_by_owner().clone(),
-        // TODO(Editor) the UiNode's Inspector sets it, saved in the document.
+        // TODO(Editor) the UiNode's Inspector sets both, saved in the document.
         resolution_scale: 1.,
+        bake: BakeSetting::default(),
     }
 }

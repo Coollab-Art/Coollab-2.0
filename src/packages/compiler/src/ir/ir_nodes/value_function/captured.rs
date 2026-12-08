@@ -1,3 +1,4 @@
+use crate::BakeSetting;
 use crate::gpu_helpers::FunctionCode;
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
@@ -16,6 +17,9 @@ pub struct HirCapturedFunction {
     /// The UiNode that placed the call returning it, for a function a call returned: what the
     /// cost of composing it is attributed to (`IrGraph::placing_for`).
     pub(crate) returned_by: Option<NodeId>,
+    /// Whether a composition reading it reads it baked (`worth_baking`): the switch of the UiNode
+    /// it comes from, whichever way it crossed.
+    pub(crate) bake: BakeSetting,
     code: FunctionCode,
     /// One per leaf of `code`, in its order, typed as what fed it where it was composed.
     pub(crate) captures: Vec<InputPin<TypedAtConstruction>>,
@@ -37,6 +41,7 @@ impl HirCapturedFunction {
         Self {
             label: None,
             returned_by: None,
+            bake: BakeSetting::default(),
             code,
             captures,
         }

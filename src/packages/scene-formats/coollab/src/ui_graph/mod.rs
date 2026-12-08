@@ -75,7 +75,7 @@ pub(crate) use particles::{
 
 use crate::ui_node_kind::split_hashes;
 use crate::{AuthoredSceneKind, OutputDeclaration, UiNodeKind};
-use compiler::BoundSlots;
+use compiler::{BakeSetting, BoundSlots};
 use compiler::hir_graph::HirGraph;
 use compiler::ir::UpdateRate;
 use compiler::particles::ParticleFilter;
@@ -148,6 +148,9 @@ pub struct UiNode {
     /// read by every reader at full size. Greater than 0; 1 for the graph's own resolution, past
     /// 1 supersampling.
     pub resolution_scale: f64,
+    /// Whether what reads a function it outputs reads it baked (`compiler::worth_baking`): the
+    /// user's switch, where Auto's estimate is wrong.
+    pub bake: BakeSetting,
 }
 
 /// What placed an owned UiNode ([`UiNode::owner`]).
@@ -197,6 +200,7 @@ impl UiNode {
             owner: None,
             values_set_by_owner: BTreeMap::new(),
             resolution_scale: 1.,
+            bake: BakeSetting::default(),
         }
     }
 
@@ -216,9 +220,11 @@ impl UiNode {
             owner,
             values_set_by_owner,
             resolution_scale,
+            bake,
         } = self;
         (instance_label, id, update_rate.map(|_| ()), split_inputs).hash(compiled);
         resolution_scale.to_bits().hash(compiled);
+        bake.hash(compiled);
         (enabled, filter, owner, values_set_by_owner).hash(compiled);
         for (slot, value) in compile_time_values {
             slot.hash(compiled);

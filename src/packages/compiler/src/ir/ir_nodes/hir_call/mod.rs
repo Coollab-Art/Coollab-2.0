@@ -1,4 +1,4 @@
-use crate::Callee;
+use crate::{BakeSetting, Callee};
 use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::ir::{ValueFunctionType, placed_function_type};
@@ -220,6 +220,9 @@ pub struct HirCall {
     /// recompiles, its outermost UiNode the one its callee's errors, warnings
     /// and costs point at (`OpCall::call_site`).
     pub call_site: Option<UiNodePath>,
+    /// Whether a composition reading a function it returns reads it baked (`worth_baking`): the
+    /// switch of the UiNode placing it, wherever what that UiNode outputs is read.
+    pub bake: BakeSetting,
     #[hir_node(callees)]
     callee: Callee,
     arguments: Vec<InputPin<TypedAtConstruction>>,
@@ -276,6 +279,7 @@ impl HirCall {
         Ok(Self {
             label: label.into(),
             call_site: None,
+            bake: BakeSetting::default(),
             callee,
             arguments,
             outputs,
