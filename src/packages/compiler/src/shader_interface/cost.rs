@@ -397,6 +397,24 @@ mod tests {
         assert_eq!(reads(&wgsl), 20.);
     }
 
+    /// As naga lowers an ISF's GLSL.
+    #[test]
+    fn a_glsl_loop_of_constant_bound_counts_its_body_by_its_bound() {
+        let glsl = r"#version 450
+layout(location = 0) out vec4 color;
+float read(vec2 p) { return p.x; }
+float main_(vec2 p) { float sum = 0.0; for (int i = 0; i < 9; i++) { sum += read(p); } return sum; }
+void main() { color = vec4(main_(vec2(0.5))); }";
+        let module = shader_utils::glsl_to_naga_module(
+            glsl,
+            naga::ShaderStage::Fragment,
+            naga::FastHashMap::default(),
+        )
+        .unwrap();
+        let reads = calls_per_evaluation(&module, handle(&module, "main_"), handle(&module, "read"));
+        assert_eq!(reads, 9.);
+    }
+
     #[test]
     fn a_loop_of_unknown_bound_counts_its_body_by_a_guess() {
         let wgsl = format!(
