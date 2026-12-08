@@ -384,14 +384,15 @@ fn default_of(input: &InputSlot) -> Option<String> {
     input.default_entry().map(ToString::to_string)
 }
 
-/// A Brick computing a single value of a role input, built as the function of it, takes it as
-/// its argument: no parameter of its graph, whatever is bound to it - its role default lifted.
+/// A Brick computing a single value, built as the function of one of its inputs, takes it as its
+/// argument: no parameter of its graph, whatever is bound to it - its role default lifted.
 #[test]
-fn a_brick_built_as_the_function_of_its_role_input_takes_it_as_its_argument() {
+fn a_brick_built_as_the_function_of_an_input_takes_it_as_its_argument() {
     let image = SlotType::Leaf(slots::LeafType::COLOR_IMAGE);
-    let defaulted = BoundTypes::binding(SlotId::new("color").unwrap(), image);
+    let color = SlotId::new("color").unwrap();
+    let defaulted = BoundTypes::binding(color.clone(), image);
     let mut graph = (read(INVERT).unwrap())
-        .graph("invert", &defaulted, OutputsAs::FunctionOfRoleInputs)
+        .graph("invert", &defaulted, &OutputsAs::FunctionOf(vec![color]))
         .unwrap();
     assert!(graph.input_pin("color").is_err());
     let [(_, output)] = graph.outputs() else {
@@ -404,6 +405,33 @@ fn a_brick_built_as_the_function_of_its_role_input_takes_it_as_its_argument() {
         function.form.is_function_of(ValueType::Color),
         "{function:?}"
     );
+}
+
+/// A Brick passed as the function of one input keeps its others, which the graph placing it
+/// wires or sets: a wave of `x` keeps its frequency.
+#[test]
+fn a_brick_passed_as_a_function_keeps_its_other_inputs() {
+    let wave = r#"
+```json5
+{
+    inputs: [
+        {id: "x", type: "Number", default: 0, role: "modifier.input"},
+        {id: "frequency", type: "Number", default: 1},
+    ],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 { return sin(x() * frequency()); }
+```
+"#;
+    let x = SlotId::new("x").unwrap();
+    let mut graph = (read(wave).unwrap())
+        .graph("wave", &BoundTypes::default(), &OutputsAs::FunctionOf(vec![x]))
+        .unwrap();
+    assert!(graph.input_pin("x").is_err());
+    assert!(graph.input_pin("frequency").is_ok());
 }
 
 /// Its graph compiles as the app compiles a scene's: its function baked at the root.
@@ -460,7 +488,7 @@ fn a_brick_following_the_dimension_composes_in_3d() {
         .bind(Some(Dimension::Three), |_| None)
         .unwrap();
     let graph = brick
-        .graph("translate", &in_3d, OutputsAs::Computed)
+        .graph("translate", &in_3d, &OutputsAs::Computed)
         .unwrap();
     let [(_, output)] = graph.outputs() else {
         panic!("one output");
@@ -577,7 +605,7 @@ fn an_output_meaning_nothing_on_a_wire_has_no_pin() {
         .collect();
     assert_eq!(ids, ["pull"]);
     let graph = brick
-        .graph("fall", &BoundTypes::default(), OutputsAs::Computed)
+        .graph("fall", &BoundTypes::default(), &OutputsAs::Computed)
         .unwrap();
     let outputs: Vec<&str> = (graph.outputs().iter())
         .map(|(id, _)| id.as_str())
@@ -875,7 +903,7 @@ fn a_brick_with_generics_binds_its_slots_to_what_is_wired() {
         })
         .unwrap();
     assert_eq!(bound.parameter(&t()), Some(ValueType::Angle));
-    brick.graph("mix", &bound, OutputsAs::Computed).unwrap();
+    brick.graph("mix", &bound, &OutputsAs::Computed).unwrap();
     let degrees = slots::Encoding::Angle {
         unit: slots::AngleUnit::Degrees,
     };
@@ -953,7 +981,7 @@ fn a_brick_with_generics_and_a_table_input_reads() {
     assert_eq!(keys.default_rows.map(|rows| rows.rows.len()), Some(1));
     let unwired = brick.interface().bind(None, |_| None).unwrap();
     let mut graph = brick
-        .graph("first key", &unwired, OutputsAs::Computed)
+        .graph("first key", &unwired, &OutputsAs::Computed)
         .unwrap();
     let pin = graph.input_pin("keys").unwrap();
     assert!(matches!(

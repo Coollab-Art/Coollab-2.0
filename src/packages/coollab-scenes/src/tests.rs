@@ -457,7 +457,7 @@ fn a_brick_importing_a_library_module_compiles() {
         .graph(
             "tinted",
             &slots::BoundTypes::default(),
-            compiler::OutputsAs::Computed,
+            &compiler::OutputsAs::Computed,
         )
         .unwrap();
     let tasks = tasks::Tasks::new(tasks::Config {

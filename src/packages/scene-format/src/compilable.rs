@@ -4,7 +4,7 @@ use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee, OutputsAs, WeakCallees};
 use derivative::Derivative;
-use slots::{Interface, LibraryEntryId, SlotId, SlotType};
+use slots::{Interface, LibraryEntryId, SlotId};
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -309,21 +309,20 @@ impl Scene {
         Ok((call, self.interface_warnings.clone()))
     }
 
-    /// It placed as `function_type`, the function of its role inputs its one output computes
-    /// (`slots::Passability::Passable`), labelled `label`, its other inputs bound as `bound` says
-    /// ([`OutputsAs::FunctionOfRoleInputs`]): a call taking its other inputs, returning that
-    /// function.
-    pub fn place_as_function_of_role_inputs(
+    /// It placed as the function of its inputs `arguments` its one output computes
+    /// (`slots::PassedAs::Passable`), labelled `label`, its other inputs bound as `bound` says
+    /// ([`OutputsAs::FunctionOf`]): a call taking its other inputs, returning that function.
+    pub fn place_as_function_of(
         &self,
         label: impl Into<String>,
         bound: &BoundSlots,
-        function_type: &SlotType,
+        arguments: &[SlotId],
     ) -> Result<HirCall> {
         let as_function = (self.interface.ready_or_error()?)
-            .as_function_of_role_inputs(function_type, bound.types.dimension())
+            .as_function_of(arguments, bound.types.dimension())
             .with_context(|| format!("placing '{}'", self.name))?;
         let bound = BoundSlots {
-            outputs: OutputsAs::FunctionOfRoleInputs,
+            outputs: OutputsAs::FunctionOf(arguments.to_vec()),
             ..bound.clone()
         };
         HirCall::new(

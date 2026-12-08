@@ -21,8 +21,9 @@
 //! from it by the domain rule (a shape into a point turned) - `slots::Application`. An unwired
 //! role input places a function, as a function input does: the entry its `default` names
 //! (`default: "coollab::Disk"`), else its type's (`default_function`). A Brick computing a single
-//! value is also the function of its role inputs, which a reader of such a function takes while
-//! nothing is wired into them (`compiler::OutputsAs::FunctionOfRoleInputs`).
+//! value is also a function of its inputs, which a reader of a function takes as the reader's
+//! signature picks its arguments (`slots::Interface::passed_as`,
+//! `compiler::OutputsAs::FunctionOf`).
 //!
 //! An output may instead play a simulation role (`role: "force"`, `slots::SimulationRole`): its
 //! parameters and the members it returns are declared by role, each named and typed as its role
@@ -435,7 +436,7 @@ impl SceneFormat for BrickSource {
     ) -> Result<(HirGraph, Vec<Error>)> {
         let brick = read_unverified_brick(&self.text.text, &self.modules)?;
         Ok((
-            brick.graph(scene_name, &bound.types, bound.outputs)?,
+            brick.graph(scene_name, &bound.types, &bound.outputs)?,
             Vec::new(),
         ))
     }

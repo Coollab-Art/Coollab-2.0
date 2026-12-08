@@ -12,7 +12,7 @@ use crate::{
     LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters, Plug, PlugEnd, PlugTo,
     Refusal, Role, Side, SlotId, SlotType, plug,
 };
-use utils::{OptionExt, Result, user_error};
+use utils::{OptionExt, Result, ResultExt, user_error};
 
 /// How the code of an input reads what is wired into it ([`crate::Offer::application`]).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -337,40 +337,63 @@ impl PassedAsFunction {
 }
 
 impl Interface {
-    /// It as the function of its role inputs its one output computes, of `function_type` in
-    /// `dimension` ([`Self::passed_as_function`]): its other inputs, and that output
-    /// returning the function. An internal error on one of several outputs, or one no code
-    /// computes.
-    pub fn as_function_of_role_inputs(
-        &self,
-        function_type: &SlotType,
-        dimension: Dimension,
-    ) -> Result<Interface> {
-        let [output] = self.outputs.as_slice() else {
-            return Err(utils::internal_error!(
-                "a scene of {} outputs passed as the function of its role inputs",
-                self.outputs.len()
-            ));
-        };
-        let (Some(encoding), Some(function)) = (
-            (output.contract.leaf_in(dimension)).and_then(|leaf| leaf.code_encoding),
-            function_type.as_leaf(),
-        ) else {
-            return Err(utils::internal_error!(
-                "a scene passed as a {function_type}, which is no function its code computes"
-            ));
-        };
+    /// It as the function of its inputs `arguments` its one output computes in `dimension`, their
+    /// types in that order to what the output computes: its other inputs, and that output
+    /// returning the function. An internal error on one of several outputs, one no code computes,
+    /// or an argument it has no single-value input of.
+    pub fn as_function_of(&self, arguments: &[SlotId], dimension: Dimension) -> Result<Interface> {
+        let (output, function, encoding) = self.function_of(arguments, dimension)?;
         Ok(Interface {
             inputs: (self.inputs.iter())
-                .filter(|input| input.contract.input_kind() != InputKind::Role)
+                .filter(|input| !arguments.contains(&input.contract.id))
                 .cloned()
                 .collect(),
             outputs: vec![OutputSlot::new(OutputSlotContract::computed_by_code(
-                output.contract.id.clone(),
-                function.clone(),
-                encoding,
+                output, function, encoding,
             ))],
         })
+    }
+
+    /// The function of its inputs `arguments` its one output computes in `dimension`
+    /// ([`Self::as_function_of`]): that output's id, the function's type, and the encoding its
+    /// code computes it in.
+    fn function_of(
+        &self,
+        arguments: &[SlotId],
+        dimension: Dimension,
+    ) -> Result<(SlotId, LeafType, CodeEncoding)> {
+        let [output] = self.outputs.as_slice() else {
+            return Err(utils::internal_error!(
+                "a scene of {} outputs passed as a function",
+                self.outputs.len()
+            ));
+        };
+        let Some(computed) = (output.contract.leaf_in(dimension))
+            .filter(|leaf| leaf.carrier() == Carrier::Code && *leaf.slot_type.form() == Form::Value)
+        else {
+            return Err(utils::internal_error!(
+                "a scene passed as a function its code computes, but computing none"
+            ));
+        };
+        let encoding = (computed.code_encoding).internal_context("a code output of no encoding")?;
+        let parameters = (arguments.iter())
+            .map(|argument| {
+                let leaf = (self.input(argument.as_str()))
+                    .and_then(|input| input.contract.leaf_in(dimension))
+                    .filter(|leaf| *leaf.slot_type.form() == Form::Value)
+                    .with_internal_context(|| {
+                        format!("a scene passed as a function of `{argument}`, no single value it takes")
+                    })?;
+                Ok(Parameter {
+                    id: argument.to_string().into(),
+                    value_type: *leaf.slot_type.value_type(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let parameters = Parameters::new(parameters)
+            .internal_context("the parameters of a scene passed as a function")?;
+        let function = (computed.slot_type.clone()).in_form(Form::Function { parameters });
+        Ok((output.contract.id.clone(), function, encoding))
     }
 
     /// The inputs whose code applies what `bound_types` binds them to ([`InputSlotContract::applied`]).

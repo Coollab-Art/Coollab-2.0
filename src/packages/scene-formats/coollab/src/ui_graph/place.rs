@@ -555,17 +555,18 @@ impl<'a> SceneLowering<'a> {
         passed: &PassedAsFunction,
     ) -> Result<OutputPin<TypedAtConstruction>> {
         let interface = scene.interface().ready_or_error()?;
-        let Passability::Passable(function_type) = &passed.passability else {
+        let Passability::Passable(_) = &passed.passability else {
             return Err(internal_error!(
                 "'{}' is read as a function, which it cannot be passed as",
                 ui_node.instance_label
             ));
         };
-        let mut function = scene.place_as_function_of_role_inputs(
-            &ui_node.instance_label,
-            bound,
-            function_type,
-        )?;
+        let arguments: Vec<SlotId> = (interface.inputs.iter())
+            .filter(|input| input.contract.input_kind() == InputKind::Role)
+            .map(|input| input.contract.id.clone())
+            .collect();
+        let mut function =
+            scene.place_as_function_of(&ui_node.instance_label, bound, &arguments)?;
         // Its role inputs are its arguments: what is wired into them is their default, never read.
         let parameters: BTreeMap<SlotPath, Wire> = (wired.iter())
             .filter(|(path, _)| {

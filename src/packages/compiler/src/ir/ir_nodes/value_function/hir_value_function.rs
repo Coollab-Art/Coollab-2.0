@@ -77,8 +77,8 @@ struct ComposedAlone {
 /// function of `p` - and a single value wired into an input is called as a constant function of
 /// it. A function wired where it reads one value is applied by type ([`Self::apply_wired`]):
 /// lifted, read at the point it is evaluated at, or called at the value of a role input by the
-/// domain rule. Passed as a function of its role inputs ([`Self::as_function_of_role_inputs`]),
-/// it reads them from its arguments. See `307-ValueFunctions in the Compiler.md`.
+/// domain rule. Passed as a function of some of its inputs ([`Self::as_function_of`]), it reads
+/// them from its arguments. See `307-ValueFunctions in the Compiler.md`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirValueFunction {
@@ -101,9 +101,9 @@ pub struct HirValueFunction {
     /// (`RowLayout`), which its consumer packs when it composes it.
     #[hir_node(pin_in = "pin")]
     pub(crate) tables: Vec<ValueFunctionTable>,
-    /// The role inputs its code reads from its own arguments, in order: those of a ValueFunction
-    /// passed as a function of them, none otherwise.
-    pub(crate) role_arguments: Vec<RoleArgument>,
+    /// The inputs its code reads from its own arguments, in order: those of a ValueFunction passed
+    /// as a function of them, none otherwise.
+    pub(crate) arguments: Vec<Argument>,
     /// The input naming the space it computes a colour in, known only at runtime
     /// (`CodeEncoding::ColorSpaceAtRuntime`).
     computed_space: Option<SlotId>,
@@ -202,8 +202,7 @@ pub(crate) struct ValueFunctionInput {
     pub(crate) id: SlotId,
     pub(crate) pin: InputPin<TypedAtConstruction>,
     pub(crate) reads: ValueFunctionType,
-    /// A role input is what the domain rule applies to, and what a ValueFunction passed as a
-    /// function takes as its arguments.
+    /// A role input is what the domain rule applies to.
     pub(crate) kind: InputKind,
     pub(crate) application: Application,
     /// An Enum's options, each a constant its code compares it with (`extrapolation_REPEAT`);
@@ -258,9 +257,9 @@ impl ValueFunctionTable {
     }
 }
 
-/// A role input a ValueFunction passed as a function reads from its argument.
+/// An input a ValueFunction passed as a function reads from its argument.
 #[derive(Debug, Clone)]
-pub(crate) struct RoleArgument {
+pub(crate) struct Argument {
     pub(crate) id: SlotId,
     pub(crate) reads: ValueFunctionType,
 }
@@ -421,7 +420,7 @@ impl HirValueFunction {
         for table in &self.tables {
             (&table.id, &table.layout, &table.space).hash(hasher);
         }
-        for argument in &self.role_arguments {
+        for argument in &self.arguments {
             (&argument.id, &argument.reads).hash(hasher);
         }
         if let Some(code) = &self.texture_reading_code {
@@ -451,7 +450,7 @@ impl HirValueFunction {
             environment,
             inputs: Vec::with_capacity(inputs.len()),
             tables: Vec::new(),
-            role_arguments: Vec::new(),
+            arguments: Vec::new(),
             texture_reading_code: None,
             cost_profile: CostProfileCache::default(),
             computed_space: None,
@@ -682,14 +681,14 @@ impl HirValueFunction {
         placed_function_type(&self.declared_type, &applied)
     }
 
-    /// It passed as the function of its role inputs it computes: their types, in order, to what
-    /// it declares, read from its arguments, which have no pin. Only where
-    /// `slots::Interface::passed_as_function` says it can be: an internal error where it is no
-    /// single value, has no role input, or one is a function or applies a function wired into it.
-    pub fn as_function_of_role_inputs(&self) -> Result<Self> {
-        let not_passable = |why: &str| {
-            internal_error!("a ValueFunction passed as the function of its role inputs, {why}")
-        };
+    /// It passed as the function of its inputs `arguments` it computes: their types, in that
+    /// order, to what it declares, read from its arguments, which have no pin; its other inputs
+    /// keep theirs. Only where `slots::Interface::passed_as` says it can be: an internal error
+    /// where it is no single value, applies a function wired into an input, or an argument is
+    /// none of its inputs, a function, or given twice.
+    pub fn as_function_of(&self, arguments: &[SlotId]) -> Result<Self> {
+        let not_passable =
+            |why: &str| internal_error!("a ValueFunction passed as a function, {why}");
         if self.declared_type.form != Form::Value {
             return Err(not_passable("computing no single value"));
         }
@@ -702,33 +701,35 @@ impl HirValueFunction {
             )));
         }
         let mut passed = self.clone();
-        let (roles, inputs): (Vec<_>, Vec<_>) =
-            (passed.inputs.into_iter()).partition(|input| input.kind == InputKind::Role);
-        passed.inputs = inputs;
-        if let Some(function) = roles.iter().find(|role| role.reads.form != Form::Value) {
-            return Err(not_passable(&format!(
-                "its role input `{}` a function",
-                function.id
-            )));
+        let mut taken = Vec::with_capacity(arguments.len());
+        for id in arguments {
+            let Some(at) = (passed.inputs.iter()).position(|input| input.id == *id) else {
+                return Err(not_passable(&format!(
+                    "of `{id}`, none of its inputs or given twice"
+                )));
+            };
+            let input = passed.inputs.remove(at);
+            if input.reads.form != Form::Value {
+                return Err(not_passable(&format!("of `{id}`, a function")));
+            }
+            taken.push(Argument {
+                id: input.id,
+                reads: input.reads,
+            });
         }
-        let parameters = (roles.iter())
-            .map(|role| Parameter {
-                id: role.id.to_string().into(),
-                value_type: role.reads.encoding.value_type(),
+        let parameters = (taken.iter())
+            .map(|argument| Parameter {
+                id: argument.id.to_string().into(),
+                value_type: argument.reads.encoding.value_type(),
             })
             .collect();
-        let parameters = Parameters::new(parameters)
-            .internal_context("a ValueFunction passed as the function of its role inputs")?;
+        let parameters =
+            Parameters::new(parameters).internal_context("a ValueFunction passed as a function")?;
         passed.computed_type = ValueFunctionType {
             encoding: self.declared_type.encoding,
             form: Form::Function { parameters },
         };
-        passed.role_arguments = (roles.into_iter())
-            .map(|role| RoleArgument {
-                id: role.id,
-                reads: role.reads,
-            })
-            .collect();
+        passed.arguments = taken;
         Ok(passed)
     }
 
@@ -832,7 +833,7 @@ impl HirValueFunction {
         let reads = (self.inputs.iter())
             .map(|input| (input.id.as_str(), &input.reads))
             .chain(
-                (self.role_arguments.iter())
+                (self.arguments.iter())
                     .map(|argument| (argument.id.as_str(), &argument.reads)),
             );
         let named_stubs = reads

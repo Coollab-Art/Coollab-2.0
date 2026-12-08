@@ -10,8 +10,7 @@ use utils::{OptionExt, Result, unsupported_error};
 /// The part computing `function` where it is placed, each of its inputs bound to the function
 /// `bound` names, and its Tables' `accessors` to their names: its own code alone, or - where a
 /// function is lifted into an input or called by the domain rule, or it is passed as a function of
-/// its role inputs - wrapped by an entry taking
-/// the parameters it computes over. The entry keeps them in private variables of this instance,
+/// some of its inputs - wrapped by an entry taking the parameters it computes over. The entry keeps them in private variables of this instance,
 /// which each input reads at the point its own UiNode is evaluated at wherever its code calls it -
 /// inside a helper, a loop - without rewriting that code (`315-Lifting and the Domain Rule.md`).
 pub(super) fn add_placed_function(
@@ -21,7 +20,7 @@ pub(super) fn add_placed_function(
     accessors: &[(String, PartItem)],
 ) -> Result<PartFunction> {
     let is_applied = (function.inputs.iter()).any(|input| input.application != Application::Direct);
-    if !is_applied && function.role_arguments.is_empty() {
+    if !is_applied && function.arguments.is_empty() {
         let all_bound: Vec<(String, PartItem)> = (bound.iter())
             .map(|(name, function)| (name.clone(), PartItem::from(*function)))
             .chain(accessors.iter().cloned())
@@ -58,7 +57,7 @@ pub(super) fn add_placed_function(
     };
 
     let mut author_bound: Vec<(String, PartItem)> =
-        Vec::with_capacity(bound.len() + function.role_arguments.len() + accessors.len());
+        Vec::with_capacity(bound.len() + function.arguments.len() + accessors.len());
     for input in &function.inputs {
         let name = input.id.as_str();
         let read_by_author = match input.application {
@@ -72,7 +71,7 @@ pub(super) fn add_placed_function(
         };
         author_bound.push((name.to_owned(), read_by_author.into()));
     }
-    for (index, argument) in function.role_arguments.iter().enumerate() {
+    for (index, argument) in function.arguments.iter().enumerate() {
         author_bound.push((
             argument.id.to_string(),
             getter(index, &argument.reads, argument.id.as_str())?.into(),

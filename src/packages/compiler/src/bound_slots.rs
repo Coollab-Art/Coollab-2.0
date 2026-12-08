@@ -17,15 +17,15 @@ pub struct BoundSlots {
 }
 
 /// What a placement reads at a scene's outputs.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub enum OutputsAs {
     /// What it computes where it is placed.
     #[default]
     Computed,
-    /// The function of its role inputs each computes, which a wire reads in place of its value
-    /// where `slots::PassedAsFunction::function_read_by` says: its role inputs are that
-    /// function's arguments, with no pin, whatever is bound to them. A Brick's.
-    FunctionOfRoleInputs,
+    /// The function of these inputs each computes, in this order, which a wire into a reader of a
+    /// function reads in place of its value (`slots::Interface::passed_as`): they are its
+    /// arguments, with no pin, whatever is bound to them; its other inputs keep theirs.
+    FunctionOf(Vec<SlotId>),
 }
 
 /// A scene fed to an input taking it as a function, ready to be called: its interface,

@@ -23,14 +23,15 @@ impl Brick {
     /// parameter of the graph - edited from the default it declares, in that dimension - and each
     /// output computed by a function of the graph. Each input `bound` binds is applied to the
     /// function of that type wired into it (`HirValueFunction::apply_wired`). Built as
-    /// [`OutputsAs::FunctionOfRoleInputs`], each is the function of its role inputs, which are
-    /// its arguments: no parameter of the graph, whatever `bound` binds them to. A Brick none of
-    /// whose outputs a graph wires is an empty graph.
+    /// [`OutputsAs::FunctionOf`] some of its inputs, each is the function of them, its arguments:
+    /// no parameter of the graph, whatever `bound` binds them to; its other inputs stay parameters,
+    /// captured by what reads the function. A Brick none of whose outputs a graph wires is an
+    /// empty graph.
     pub fn graph(
         &self,
         scene_name: &str,
         bound: &BoundTypes,
-        output: OutputsAs,
+        output: &OutputsAs,
     ) -> Result<HirGraph> {
         if let Some(reading) = &self.generic_reading
             && is_bound_otherwise_by(&reading.bindings, |name| bound.parameter_encoding(name))
@@ -42,10 +43,11 @@ impl Brick {
                 .graph(scene_name, bound, output);
         }
         let mut graph = HirGraph::new();
-        let is_argument = |slot: &&InputSlot| {
-            output == OutputsAs::FunctionOfRoleInputs
-                && slot.contract.input_kind() == InputKind::Role
+        let arguments = match output {
+            OutputsAs::Computed => &[][..],
+            OutputsAs::FunctionOf(arguments) => arguments.as_slice(),
         };
+        let is_argument = |slot: &&InputSlot| arguments.contains(&slot.contract.id);
         let parameters: Vec<&InputSlot> = (self.inputs.iter())
             .filter(|slot| !is_argument(slot))
             .collect();
@@ -61,8 +63,8 @@ impl Brick {
                         .with_context(|| format!("applying what is wired into `{id}`"))?;
                 }
             }
-            if output == OutputsAs::FunctionOfRoleInputs {
-                function = function.as_function_of_role_inputs()?;
+            if !arguments.is_empty() {
+                function = function.as_function_of(arguments)?;
             }
             functions.push((function_output.slot.contract.id.as_str(), function));
         }

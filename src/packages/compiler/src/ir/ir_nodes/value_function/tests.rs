@@ -1,5 +1,5 @@
 //! A function wired where a ValueFunction reads one value: lifted, called by the domain rule, or
-//! the ValueFunction passed as a function of its role inputs.
+//! the ValueFunction passed as a function of some of its inputs.
 
 use super::*;
 use crate::convert_function_with;
@@ -221,18 +221,27 @@ fn a_lifted_input_read_inside_a_loop_of_its_caller_compiles() {
     compiles(graph, ring);
 }
 
-/// A wave of `x`, passed where a function of a number is read.
+/// A wave of `x`, passed where a function of a number is read: `x` its argument, its frequency
+/// still wired.
 #[test]
-fn a_function_passed_reads_its_argument_through_its_role_input() {
+fn a_function_passed_reads_its_argument_and_keeps_its_other_inputs() {
     let mut graph = HirGraph::new();
-    let sine = function_of_roles(
-        "fn main() -> f32 { return 0.2 * sin(x() * 10.0); }",
+    let frequency = graph.add_node(HirConstant::new(NumberValue(10.0)));
+    let mut sine = function(
+        "fn main() -> f32 { return 0.2 * sin(x() * frequency()); }",
         typed(ValueType::Number, Form::Value),
-        &[("x", typed(ValueType::Number, Form::Value))],
-        &["x"],
+        &[
+            ("x", typed(ValueType::Number, Form::Value)),
+            ("frequency", typed(ValueType::Number, Form::Value)),
+        ],
     )
-    .as_function_of_role_inputs()
+    .as_function_of(&[SlotId::new("x").unwrap()])
     .unwrap();
+    sine.input_pin("frequency")
+        .unwrap()
+        .connect(frequency)
+        .unwrap();
+    assert!(sine.input_pin("x").is_err(), "an argument has no pin");
     let curve_form = Form::Function {
         parameters: Parameters::new(vec![Parameter {
             id: "t".into(),
@@ -252,9 +261,13 @@ fn a_function_passed_reads_its_argument_through_its_role_input() {
 }
 
 #[test]
-fn a_function_with_no_role_input_is_not_passed_as_a_function() {
+fn a_function_is_not_passed_as_one_of_an_input_it_lacks() {
     let radius_only = disk();
-    assert!(radius_only.as_function_of_role_inputs().is_err());
+    assert!(
+        radius_only
+            .as_function_of(&[SlotId::new("x").unwrap()])
+            .is_err()
+    );
 }
 
 /// What a disk declares it computes: a function of `position`, never of another name.
