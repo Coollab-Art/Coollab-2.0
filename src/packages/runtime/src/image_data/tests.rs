@@ -617,7 +617,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
     let middle = Domain::inclusive(0.25, 0.75).unwrap();
     let reading = |reading| Some(ValueTypeStep::Reading(reading));
     let srgb = |linear: [f32; 3]| {
-        let [red, green, blue] = linear.map(|channel| srgb_channel_from_linear(channel));
+        let [red, green, blue] = linear.map(srgb_channel_from_linear);
         ColorValue::new(red, green, blue, 1.)
     };
     // Each pixel, the value it stands for, the value's target and the value conversion.
@@ -823,9 +823,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
                 [number as f32; 3]
             }
             Value::Integer(IntegerValue(integer)) => [integer as f32; 3],
-            Value::Color(color) => {
-                [color.r, color.g, color.b].map(|channel| srgb_channel_to_linear(channel))
-            }
+            Value::Color(color) => [color.r, color.g, color.b].map(srgb_channel_to_linear),
             Value::Radiance(light) => [light.r, light.g, light.b],
             other => panic!("case {index}: a {other:?} out"),
         };

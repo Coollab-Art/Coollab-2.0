@@ -233,7 +233,7 @@ fn read_as(
                 RadianceToColor::Tonemap => aces_fitted(linear),
                 RadianceToColor::Clamp => linear.map(|channel| channel.clamped(0., 1.)),
             };
-            let [r, g, b] = shown.map(|channel| srgb_channel_from_linear(channel));
+            let [r, g, b] = shown.map(srgb_channel_from_linear);
             Some(Value::Color(ColorValue::new(r, g, b, light.a)))
         }
         WireReading::ColorToNumber(reading) => {
@@ -356,8 +356,7 @@ fn kept_as_supertype(value: &Value, supertype: ValueType) -> Option<Value> {
         }
         // The light it shows, 1 being the reference white.
         (Value::Color(color), ValueType::Radiance) => {
-            let [r, g, b] =
-                [color.r, color.g, color.b].map(|channel| srgb_channel_to_linear(channel));
+            let [r, g, b] = [color.r, color.g, color.b].map(srgb_channel_to_linear);
             Value::Radiance(RadianceValue::new(r, g, b, color.a))
         }
         (Value::Text(TextValue(text)), ValueType::RichText) => Value::RichText(RichTextValue(
