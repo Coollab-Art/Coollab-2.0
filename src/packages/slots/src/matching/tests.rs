@@ -31,9 +31,10 @@ fn matched(
         wanted: wanted.to_vec(),
         candidates: candidates.to_vec(),
     };
-    let ties = match refusing_ties {
-        true => Ties::Refused(&tied),
-        false => Ties::InOrder,
+    let ties = if refusing_ties {
+        Ties::Refused(&tied)
+    } else {
+        Ties::InOrder
     };
     match_by_role_then_rank(
         &(wanted.iter().map(Option::as_ref)).collect::<Vec<_>>(),

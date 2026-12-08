@@ -217,15 +217,16 @@ fn grey_wgsl(level: &str) -> String {
 /// The colour a single value is read as where `reading` reads it as one: the encoding of that
 /// colour, and what writes its WGSL from an expression of the value - an opacity white at that
 /// alpha, a level the opaque grey of that linear light. `None` for a value kept as it is.
-pub(crate) fn subtype_read_as_colour(
-    reading: SubtypeReading,
-) -> Option<(Encoding, fn(&str) -> String)> {
+pub(crate) fn subtype_read_as_colour(reading: SubtypeReading) -> Option<(Encoding, WgslOf)> {
     match reading {
         SubtypeReading::WhiteAtAlpha => Some((WHITE_AT_ALPHA_ENCODING, white_at_alpha_wgsl)),
         SubtypeReading::Grey => Some((GREY_ENCODING, grey_wgsl)),
         SubtypeReading::Kept => None,
     }
 }
+
+/// What writes a colour's WGSL from an expression of the value it is read from.
+pub(crate) type WgslOf = fn(&str) -> String;
 
 /// How a ValueFunction's code computing one ValueType is read as another ([`ValueRead::of`]).
 enum ValueRead {
@@ -235,7 +236,7 @@ enum ValueRead {
     Drawn,
     /// A subtype of the colour read as one ([`subtype_read_as_colour`]): in this encoding, its
     /// WGSL written from the value's.
-    Subtype(Encoding, fn(&str) -> String),
+    Subtype(Encoding, WgslOf),
 }
 
 impl ValueRead {

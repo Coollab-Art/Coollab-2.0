@@ -278,7 +278,7 @@ impl ReadAsFunction {
 pub enum ReadAs {
     /// Its value: a constant function of it, or a function already.
     Value,
-    Function(ReadAsFunction),
+    Function(Box<ReadAsFunction>),
     /// Nothing: the reader takes a function the scene cannot be passed as.
     Blocked(Blocked),
 }
@@ -330,10 +330,10 @@ impl PassableScene<'_> {
         reader: &InputSlotContract,
     ) -> Result<std::result::Result<Option<ReadAsFunction>, Refusal>> {
         let read =
-            (self.interface).read_as_function_by(reader, self.dimension()?, &self.users_wires)?;
+            (self.interface).read_as_function_by(reader, self.dimension()?, self.users_wires)?;
         Ok(match read {
             ReadAs::Value => Ok(None),
-            ReadAs::Function(function) => Ok(Some(function)),
+            ReadAs::Function(function) => Ok(Some(*function)),
             ReadAs::Blocked(blocked) => Err(Refusal::NotPassedAs {
                 scene_label: self.label.to_owned(),
                 blocked,
@@ -451,7 +451,7 @@ impl Interface {
                     let fits = (function.function_type.as_leaf())
                         .is_some_and(|leaf| leaf.form().fits_into(read_form));
                     if fits {
-                        return Ok(ReadAs::Function(function));
+                        return Ok(ReadAs::Function(Box::new(function)));
                     }
                 }
                 // A scene taking none of the parameters is read as its value, a constant

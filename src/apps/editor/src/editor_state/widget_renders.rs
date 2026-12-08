@@ -19,6 +19,7 @@ use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{DrawnBy, PlacedScene, UiNodeKind};
 use runtime::{DeviceLost, LiveEvaluation};
 use scene_format::Scene;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use tasks::{TaskEnd, TaskHandle};
@@ -293,11 +294,10 @@ fn widget_compile_key(
 impl WidgetRenders {
     /// The scene drawing as `drawn_by` says, made the first time it is asked for.
     fn drawing_scene(&mut self, drawn_by: DrawnBy) -> Result<&Scene> {
-        if !self.drawing_scenes.contains_key(&drawn_by) {
-            let scene = drawn_by.scene(new_scene_id()?);
-            self.drawing_scenes.insert(drawn_by, scene);
-        }
-        (self.drawing_scenes.get(&drawn_by)).internal_context("the drawing scene just made")
+        Ok(match self.drawing_scenes.entry(drawn_by) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(drawn_by.scene(new_scene_id()?)),
+        })
     }
 }
 
