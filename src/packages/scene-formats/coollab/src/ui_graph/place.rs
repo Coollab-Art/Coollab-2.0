@@ -396,7 +396,7 @@ impl<'a> SceneLowering<'a> {
         {
             let declared = DataType::Slot(output.slot_type.clone());
             let image_type = baked_image_type(&function, &declared)?;
-            let mut baked = match &self.scene_render_size {
+            let mut baked = match self.scene_render_size {
                 Some(size) => baked_at(image_type, size)?,
                 None => HirStored::at_render_size(image_type)?,
             };
@@ -503,14 +503,14 @@ impl<'a> SceneLowering<'a> {
         // every UiNode.
         verify_resolution_scale(ui_node.resolution_scale)?;
         let render_size = if ui_node.resolution_scale == 1. {
-            self.scene_render_size.clone()
+            self.scene_render_size
         } else {
             scaled_render_size(
                 graph,
                 ui_node.resolution_scale * self.ui_graph.resolution_scale,
             )
         };
-        if let Some(size) = &render_size {
+        if let Some(size) = render_size {
             plug_render_size(&mut call, size)?;
         }
         call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
@@ -528,7 +528,7 @@ impl<'a> SceneLowering<'a> {
             graph.add_node(call)
         };
         let outputs = match render_size {
-            Some(size) if ui_node.resolution_scale != 1. => stored_at(graph, &outputs, &size)?,
+            Some(size) if ui_node.resolution_scale != 1. => stored_at(graph, &outputs, size)?,
             Some(_) | None => outputs,
         };
         let function = match &passed_as_function {
@@ -882,14 +882,14 @@ pub(super) fn scaled_render_size(
 
 /// Plugs each pin of `call` playing the render size with `size`: what it places renders at that
 /// size, inheriting it through the role.
-fn plug_render_size(call: &mut dyn InputPinGroup, size: &OutputPin<DtyImageSize>) -> Result<()> {
+fn plug_render_size(call: &mut dyn InputPinGroup, size: OutputPin<DtyImageSize>) -> Result<()> {
     for pin in call.input_pins_mut() {
         let plays_render_size = pin
             .role()
             .and_then(Role::inherited)
             .is_some_and(|role| matches!(role, InheritedRole::RenderSize { .. }));
         if plays_render_size && pin.from().is_none() {
-            pin.connect(size.clone().into_output_pin())?;
+            pin.connect(size.into_output_pin())?;
         }
     }
     Ok(())
@@ -900,7 +900,7 @@ fn plug_render_size(call: &mut dyn InputPinGroup, size: &OutputPin<DtyImageSize>
 fn stored_at(
     graph: &mut HirGraph,
     outputs: &OutputPins,
-    size: &OutputPin<DtyImageSize>,
+    size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPins> {
     let stored = (outputs.iter())
         .map(|(name, output)| Ok((name.to_owned(), stored_pin_at(graph, output, size)?)))
@@ -912,7 +912,7 @@ fn stored_at(
 pub(super) fn stored_pin_at(
     graph: &mut HirGraph,
     output: &OutputPin<TypedAtConstruction>,
-    size: &OutputPin<DtyImageSize>,
+    size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let PinType::ValueFunction(function) = output.pin_type() else {
         return Ok(output.clone());
@@ -928,7 +928,7 @@ pub(super) fn stored_pin_at(
 
 /// A function of a 2D position baked at `size` into an image of `image_type`, sampled by any
 /// shader; its `image` left to connect.
-fn baked_at(image_type: DataType, size: &OutputPin<DtyImageSize>) -> Result<HirStored> {
+fn baked_at(image_type: DataType, size: OutputPin<DtyImageSize>) -> Result<HirStored> {
     let storage = StorageRequirement::new(
         StorageFormats::Sampled(SampleType::Float { filterable: true }),
         ResolutionSource::FromInput(SlotId::new("resolution")?),
@@ -936,6 +936,6 @@ fn baked_at(image_type: DataType, size: &OutputPin<DtyImageSize>) -> Result<HirS
     let mut stored = HirStored::new(image_type, AcceptedEncodings::Any, storage)?;
     (stored.resolution.as_mut())
         .internal_context("a bake at a resolution from its input has none")?
-        .connect(size.clone());
+        .connect(size);
     Ok(stored)
 }

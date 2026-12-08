@@ -508,7 +508,7 @@ pub fn build_preview_graph(
         .or_else(|| outputs.iter().next())
         .internal_context("the previewed node has no output")?;
     // Shown at full size, as an image Output gives it: stored at the scene's resolution scale.
-    let output = match &lowering.scene_render_size {
+    let output = match lowering.scene_render_size {
         Some(size) => stored_pin_at(&mut graph, output, size)?,
         None => output.clone(),
     };
