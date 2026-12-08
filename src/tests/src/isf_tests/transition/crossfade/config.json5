@@ -1,0 +1,10 @@
+// The endpoints are the correctness check: at 0 the output must be exactly the
+// "from" image, at 1 exactly the "to" image. The three middles are what catches
+// a transition that is right at the ends and wrong in between.
+[
+  {name: "progress_0", inputs: {progress: 0.0}},
+  {name: "progress_25", inputs: {progress: 0.25}},
+  {name: "progress_50", inputs: {progress: 0.5}},
+  {name: "progress_75", inputs: {progress: 0.75}},
+  {name: "progress_100", inputs: {progress: 1.0}},
+]

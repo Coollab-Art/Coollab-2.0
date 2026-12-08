@@ -220,8 +220,8 @@ fn a_node_graph_s_particles_tab_creates_a_particle_scene() {
     );
 }
 
-/// A wire of a colour, or of a radiance, is offered Mix Colors: listed under Color, and in a search
-/// for "mix" ahead of the generic Mix, whose `a` and `b` refuse it and only `t` takes it.
+/// A wire of a colour, or of a radiance, is offered Mix Colors: listed with the transitions, and in
+/// a search for "mix" ahead of the generic Mix, whose `a` and `b` refuse it and only `t` takes it.
 #[test]
 fn a_colour_or_a_radiance_wire_is_offered_mix_colors() {
     for value in ["value.color", "value.radiance"] {
@@ -234,11 +234,8 @@ fn a_colour_or_a_radiance_wire_is_offered_mix_colors() {
             output: output_id(GRAPH_UI_NODE_PIN),
         })));
         open(&mut editor, dragged);
-        // The secondary tab, before any group box of that name.
-        let other_tab = editor.ui().query_all_by_label("Other").next();
-        other_tab.expect("an Other tab").click();
-        editor.settle();
-        assert!(is_shown(&editor, "Color"), "{value}");
+        super::click_label(&mut editor, "Transitions");
+        assert!(is_shown(&editor, "Transition"), "{value}");
         assert!(is_shown(&editor, "Mix Colors"), "{value}");
         search(&mut editor, "mix");
         let first = editor.ui().query_all_by_label_contains("Mix").next();

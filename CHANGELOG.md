@@ -24,6 +24,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 💥 A Brick's slots of a generic type `T` share one encoding, that of what is wired into the first of them, and declare none of their own; Bricks mix with `coollab::mix::mix_values`, written for what they compute, which replaces the `coollab::oklab` module: a Brick computing in Oklab declares `space: "oklab"` instead.
 - 🟦 Mix Colors and Color Gradient get a Color Space input: they mix in Oklab by default, or in linear sRGB, sRGB or OkLCh, switched without recompiling.
 - ✨ A Brick can let the user pick the colour space its code works in: a `ColorSpace` input, which its colours name with `space: {input: "space"}`.
+- 🟦 Mix Colors is a transition, listed with the transitions and found by "crossfade", "dissolve" and "fade"; the Crossfade ISF, the same effect in sRGB only, leaves the library.
 - 🤏 A search in the nodes menu opened by dragging a wire lists first the nodes taking it into their main input: dragging a colour and typing "mix" offers Mix Colors before Mix, which would read the colour as a number.
 - ⚡ An ISF filter or a Brick reading an expensive function at many points (a blur of a heavy shape) computes it once into an image and reads that, when it is estimated cheaper and loses no detail.
 - ✨ A node's Resolution, in the Inspector: what it computes renders at a fraction of the scene's resolution - 50% computes four times fewer pixels - and the nodes reading it read it upscaled. Trade a heavy node's sharpness for speed, or go above 100% to supersample.

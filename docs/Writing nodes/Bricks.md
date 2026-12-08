@@ -172,6 +172,7 @@ A role says what an input or the output is to the node, by the archetype part it
 | `generator.output`                     | What a generator makes out of nothing: Disk's shape, Checkerboard's image.    |
 | `modifier.input`, `modifier.output`    | What a modifier changes, and what it gives back: Outline's shape, Invert Color's colour, Rotate's point. |
 | `blend.over`, `blend.under`, `blend.output` | The two things a blend mixes, and the mix: Screen.                       |
+| `transition.from`, `transition.to`, `transition.progress`, `transition.output` | What a transition goes from and to, how far along it is, and what it shows: Mix Colors. |
 
 A role input is the heart of most Bricks, and is declared as **a single value**: Invert Color reads one `Color`, Outline one `SignedDistance`, Rotate one `Position2D`. Its code reads it with `x()`, never at a point - and yet anything computing it at each point can be wired into it, an image into Invert Color, a shape into Outline: the Brick then works on each of its values, and becomes a function itself (see *Wiring a function into a value input*). Written this way, one Brick works on a single colour, on an image, on a colour varying over time, alike.
 
@@ -279,7 +280,7 @@ A Brick computing a single value (a colour, a number) still plugs into a functio
 A function input, or a role input, nothing is wired into places a default function, so a Brick always shows something:
 
 - the one it declares, named in full - its **package**, then its **id** - as an import names a module: `default: "coollab::Disk"` for the Disk Coollab ships, `default: "user::Star"` for a Brick of your own library (the package `user`). A default naming no package (`"Disk"`) is an error;
-- else its type's: a `Position2D -> SignedDistance` places `coollab::Disk`, a `Position2D -> Color` (an image) places `coollab::Checkerboard`. A role input's is chosen by its ValueType: a `SignedDistance` places `coollab::Disk`, a `Color` and a `Position2D` `coollab::Checkerboard` - so a lone Rotate shows a turned checkerboard. A role input of another ValueType (Sine's `Number`) places none: it keeps its value, its `default` then being a value (`default: 0`).
+- else its type's: a `Position2D -> SignedDistance` places `coollab::Disk`, a `Position2D -> Color` (an image) places `coollab::Checkerboard`. A role input's is chosen by its ValueType: a `SignedDistance` places `coollab::Disk`, a `Color` and a `Position2D` `coollab::Checkerboard` - so a lone Rotate shows a turned checkerboard. A role input of another ValueType (Sine's `Number`) places none: it keeps its value, its `default` then being a value (`default: 0`). A role input's `default` names a function only when written as one - a string with its package, or an object with a `function` - and one declaring a value keeps it, whatever its ValueType: Mix Colors' two colours (`{r: 1, g: 1, b: 1, a: 1}`) stay colours to pick while nothing is wired into them.
 
 An entry's id is the one it declares (`id` in its json5 block, or in a `.clbmeta` sidecar beside the file), else its file's name without the extension: moving the file into another folder never changes it.
 

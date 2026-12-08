@@ -9,14 +9,14 @@ Between two colours: `a` at 0, `b` at 1, and a blend of the two in between, mixe
 ```json5
 {
     inputs: [
-        {id: "a", type: "Color", space: {input: "space"}, alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 1}},
-        {id: "b", type: "Color", space: {input: "space"}, alpha: "Premultiplied", default: {r: 1, g: 1, b: 1, a: 1}},
-        {id: "t", type: "Percentage", default: 0.5},
+        {id: "a", type: "Color", space: {input: "space"}, alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 1}, role: "transition.from"},
+        {id: "b", type: "Color", space: {input: "space"}, alpha: "Premultiplied", default: {r: 1, g: 1, b: 1, a: 1}, role: "transition.to"},
+        {id: "t", type: "Percentage", default: 0.5, role: "transition.progress"},
         {id: "space", label: "Color Space", type: "ColorSpace", default: "oklab"},
     ],
-    outputs: [{id: "main", type: "Color", space: {input: "space"}, alpha: "Premultiplied"}],
-    categories: ["Color"],
-    keywords: ["blend", "lerp", "interpolate", "fade"],
+    outputs: [{id: "main", type: "Color", space: {input: "space"}, alpha: "Premultiplied", role: "transition.output"}],
+    categories: ["Transition"],
+    keywords: ["blend", "lerp", "interpolate", "fade", "crossfade", "dissolve"],
 }
 ```
 
