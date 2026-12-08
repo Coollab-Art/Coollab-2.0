@@ -667,10 +667,12 @@ mod tests {
         let ten = Value::Enum(EnumValue::from_option(&EnumOption {
             as_int: 10,
             as_string: "ten".to_owned(),
+            shown_as: None,
         }));
         let not_ten = Value::Enum(EnumValue::from_option(&EnumOption {
             as_int: 999,
             as_string: "ten".to_owned(),
+            shown_as: None,
         }));
         assert_ne!(hash_of([&ten]), hash_of([&not_ten]));
     }

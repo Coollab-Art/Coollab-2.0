@@ -676,6 +676,7 @@ mod tests {
         let options = [EnumOption {
             as_int: 2,
             as_string: "Alpha".to_owned(),
+            shown_as: None,
         }];
         assert_eq!(
             enum_position_of(EnumValue::from_index(0, &options).unwrap()).unwrap(),

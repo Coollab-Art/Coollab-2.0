@@ -1,9 +1,9 @@
 ```md
-Between two colours: `a` at 0, `b` at 1, and a blend of the two in between, mixed in the colour space `Space` picks - Oklab by default, where a colour halfway between two looks halfway, with no dull, darker middle - and a colour fading toward transparent keeps its colour. The mix comes out in that space, converted only where something reads it in another. Wired images, it mixes each of their colours.
+Between two colours: `a` at 0, `b` at 1, and a blend of the two in between, mixed in the colour space `Color Space` picks - Oklab by default, where a colour halfway between two looks halfway, with no dull, darker middle - and a colour fading toward transparent keeps its colour. The mix comes out in that space, converted only where something reads it in another. Wired images, it mixes each of their colours.
 
 - **A** and **B**: the two colours.
 - **T**: how far from `a` to `b`.
-- **Space**: the colour space the two are mixed in: switching it recolours the mix without recompiling.
+- **Color Space**: the colour space the two are mixed in: switching it recolours the mix without recompiling.
 ```
 
 ```json5
@@ -12,7 +12,7 @@ Between two colours: `a` at 0, `b` at 1, and a blend of the two in between, mixe
         {id: "a", type: "Color", space: {input: "space"}, alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 1}},
         {id: "b", type: "Color", space: {input: "space"}, alpha: "Premultiplied", default: {r: 1, g: 1, b: 1, a: 1}},
         {id: "t", type: "Percentage", default: 0.5},
-        {id: "space", type: "ColorSpace", default: "oklab"},
+        {id: "space", label: "Color Space", type: "ColorSpace", default: "oklab"},
     ],
     outputs: [{id: "main", type: "Color", space: {input: "space"}, alpha: "Premultiplied"}],
     categories: ["Color"],

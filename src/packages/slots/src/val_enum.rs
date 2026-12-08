@@ -113,10 +113,22 @@ impl EnumValue {
     }
 }
 
+/// One entry of an Enum's dropdown: the int a shader reads it as and the label a value selecting
+/// it keeps.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash, schemars::JsonSchema)]
 pub struct EnumOption {
     pub as_int: i64,
     pub as_string: String,
+    /// What the dropdown shows a user, where it differs from `as_string`: an option whose label
+    /// is an id a file writes (`linear_srgb`).
+    pub shown_as: Option<String>,
+}
+
+impl EnumOption {
+    /// What the dropdown shows a user.
+    pub fn shown(&self) -> &str {
+        self.shown_as.as_deref().unwrap_or(&self.as_string)
+    }
 }
 
 /// Bridges a Rust enum to its `Value::Enum` representation in both
@@ -145,6 +157,7 @@ pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
             .map(|(index, variant)| EnumOption {
                 as_int: index as i64,
                 as_string: variant.label().to_owned(),
+                shown_as: None,
             })
             .collect()
     }
@@ -213,6 +226,7 @@ mod tests {
             .map(|(as_int, as_string)| EnumOption {
                 as_int: *as_int,
                 as_string: (*as_string).to_string(),
+                shown_as: None,
             })
             .collect()
     }

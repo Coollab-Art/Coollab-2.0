@@ -217,6 +217,7 @@ impl SoftDisk {
         let inside = EnumValue::from_option(&EnumOption {
             as_int: 1,
             as_string: "inside".to_owned(),
+            shown_as: None,
         });
         Ok(Self {
             nodes: [

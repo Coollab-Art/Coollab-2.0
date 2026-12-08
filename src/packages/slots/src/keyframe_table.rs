@@ -67,6 +67,7 @@ impl Interpolation {
         EnumOption {
             as_int,
             as_string: self.label().to_owned(),
+            shown_as: None,
         }
     }
 

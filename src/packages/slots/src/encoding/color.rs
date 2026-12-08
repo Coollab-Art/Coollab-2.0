@@ -144,6 +144,16 @@ impl ColorSpaceId {
         }
     }
 
+    /// Its name for a user, in a `ColorSpace` Enum's dropdown.
+    pub fn label(self) -> &'static str {
+        match self {
+            ColorSpaceId::LinearSrgb => "Linear sRGB",
+            ColorSpaceId::Srgb => "sRGB",
+            ColorSpaceId::Oklab => "Oklab",
+            ColorSpaceId::OkLCh => "OkLCh",
+        }
+    }
+
     /// The straight colour `channels`, in this space, in linear sRGB, as `encoding_conversion.wgsl`
     /// converts it.
     pub fn to_linear_srgb(self, channels: [f32; 3]) -> [f32; 3] {

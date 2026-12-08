@@ -374,6 +374,7 @@ pub(super) fn value_input_of_type(
                 .map(|(value, label)| EnumOption {
                     as_int: *value,
                     as_string: label.clone(),
+                    shown_as: None,
                 })
                 .collect();
             // ISF DEFAULT is an option *value* (as_int), not a position. See `86-Enum Value Model.md`.

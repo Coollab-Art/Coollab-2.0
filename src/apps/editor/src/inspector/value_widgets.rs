@@ -213,35 +213,34 @@ pub(super) fn typed_enum_dropdown<E: EnumValueBridge>(
     picked.then(|| E::resolve(&selected).ok()).flatten()
 }
 
-/// A dropdown of `options`, keyed by `id`, picking one into `selected`:
-/// whether one was picked.
+/// A dropdown of `options`, keyed by `id`, picking one into `selected`, each shown as it is to a
+/// user (`EnumOption::shown`): whether one was picked.
 fn enum_dropdown(
     ui: &mut Ui,
     id: egui::Id,
     selected: &mut EnumValue,
     options: &[EnumOption],
 ) -> bool {
-    let shown = match (selected.as_str(), selected.as_int()) {
-        (Some(label), _) => label.to_owned(),
-        (None, Some(as_int)) => as_int.to_string(),
-        (None, None) => "(none)".to_owned(),
+    // An Enum held by its integer alone (an ISF `long`'s default) has no label to compare.
+    let is_selected = |selected: &EnumValue, option: &EnumOption| match selected.as_str() {
+        Some(label) => label == option.as_string,
+        None => selected.as_int() == Some(option.as_int),
+    };
+    let shown = match options.iter().find(|option| is_selected(selected, option)) {
+        Some(option) => option.shown().to_owned(),
+        None => match (selected.as_str(), selected.as_int()) {
+            (Some(label), _) => label.to_owned(),
+            (None, Some(as_int)) => as_int.to_string(),
+            (None, None) => "(none)".to_owned(),
+        },
     };
     let mut picked = false;
     egui::ComboBox::from_id_salt(id)
         .selected_text(shown)
         .show_ui(ui, |ui| {
             for option in options {
-                // An Enum held by its integer alone (an ISF `long`'s
-                // default) has no label to compare.
-                let is_selected = match selected.as_str() {
-                    Some(label) => label == option.as_string,
-                    None => selected.as_int() == Some(option.as_int),
-                };
-                if ui
-                    .selectable_label(is_selected, &option.as_string)
-                    .clicked()
-                    && !is_selected
-                {
+                let is_selected = is_selected(selected, option);
+                if ui.selectable_label(is_selected, option.shown()).clicked() && !is_selected {
                     *selected = EnumValue::from_option(option);
                     picked = true;
                 }

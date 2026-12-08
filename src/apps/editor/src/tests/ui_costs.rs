@@ -410,6 +410,7 @@ fn switching_a_colour_space_recompiles_nothing() {
         let linear = EnumValue::from_option(&EnumOption {
             as_int: 0,
             as_string: "linear_srgb".to_owned(),
+            shown_as: None,
         });
         editor
             .run_command(graph::SetPinValue {

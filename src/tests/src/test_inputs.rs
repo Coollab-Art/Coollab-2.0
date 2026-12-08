@@ -511,6 +511,7 @@ mod tests {
             .map(|(i, label)| EnumOption {
                 as_int: i as i64,
                 as_string: (*label).to_owned(),
+                shown_as: None,
             })
             .collect()
     }

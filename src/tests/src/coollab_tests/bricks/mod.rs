@@ -73,6 +73,7 @@ fn three_aligned(aligned: &str, values: &[(&str, Value)]) -> Result<Project> {
         let align = EnumValue::from_option(&EnumOption {
             as_int,
             as_string: align.to_owned(),
+            shown_as: None,
         });
         authored.push((pin_key(&nodes[shaped], "align")?, Value::Enum(align)));
         for (input, value) in values {

@@ -945,11 +945,11 @@ impl DeclaredInput {
         }
     }
 
-    /// Its options as declared: a `ColorSpace`'s the colour spaces, in the order of
-    /// `ColorSpaceId::iter`, which the conversions of a colour in its space index by its number
-    /// (`CodeEncoding::possible`); else those it lists. A user error for a `ColorSpace` listing
-    /// its own.
-    fn declared_options(&self) -> Result<Vec<OptionId>> {
+    /// Its options as declared, each with what the dropdown shows a user where that is not its id:
+    /// a `ColorSpace`'s the colour spaces, in the order of `ColorSpaceId::iter`, which the
+    /// conversions of a colour in its space index by its number (`CodeEncoding::possible`), shown
+    /// by their names; else those it lists. A user error for a `ColorSpace` listing its own.
+    fn declared_options(&self) -> Result<Vec<(OptionId, Option<&'static str>)>> {
         let is_color_space = matches!(
             self.declared_type,
             DeclaredType::Value(DeclaredLeaf {
@@ -958,14 +958,16 @@ impl DeclaredInput {
             })
         );
         if !is_color_space {
-            return Ok(self.options.clone());
+            return Ok((self.options.iter())
+                .map(|option| (option.clone(), None))
+                .collect());
         }
         if !self.options.is_empty() {
             return Err(user_error!("a `ColorSpace` lists its options")
                 .fix("remove `options`: its options are the colour spaces"));
         }
         ColorSpaceId::iter()
-            .map(|space| OptionId::new(space.option_id()))
+            .map(|space| Ok((OptionId::new(space.option_id())?, Some(space.label()))))
             .collect()
     }
 
@@ -973,16 +975,21 @@ impl DeclaredInput {
     /// tell them apart by a suffix the file never wrote.
     pub fn enum_options(&self) -> Result<Vec<EnumOption>> {
         let options = self.declared_options()?;
-        for (index, option) in options.iter().enumerate() {
-            if options.iter().take(index).any(|earlier| earlier == option) {
+        for (index, (option, _)) in options.iter().enumerate() {
+            if options
+                .iter()
+                .take(index)
+                .any(|(earlier, _)| earlier == option)
+            {
                 return Err(user_error!("the option `{option}` is listed twice")
                     .fix("remove one, or rename it"));
             }
         }
-        Ok((options.iter().zip(0..))
-            .map(|(option, as_int)| EnumOption {
+        Ok((options.into_iter().zip(0..))
+            .map(|((option, shown_as), as_int)| EnumOption {
                 as_int,
                 as_string: option.as_str().to_owned(),
+                shown_as: shown_as.map(str::to_owned),
             })
             .collect())
     }

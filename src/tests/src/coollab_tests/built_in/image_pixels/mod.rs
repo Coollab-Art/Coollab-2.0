@@ -34,6 +34,7 @@ pub fn test() -> Result<Project> {
     let brightness = EnumValue::from_option(&EnumOption {
         as_int: 0,
         as_string: KeepPixelsBy::Brightness.label().to_owned(),
+        shown_as: None,
     });
     let values = vec![
         (pin_key(&pixels, "keep_by")?, Value::Enum(brightness)),

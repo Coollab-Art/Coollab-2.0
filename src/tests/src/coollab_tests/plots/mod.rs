@@ -55,6 +55,7 @@ fn keyframes(rows: serde_json::Value, extrapolation: Extrapolation) -> Result<Pr
     let extrapolation = Value::Enum(EnumValue::from_option(&EnumOption {
         as_int,
         as_string: as_string.to_owned(),
+        shown_as: None,
     }));
     shipped_alone(
         "Keyframes",
