@@ -150,13 +150,17 @@ fn the_domain_rule_applies_to_role_inputs_only() {
 fn a_function_applied_by_the_domain_rule_keeps_the_encoding_it_arrives_in() {
     let interface = rotate();
     let heading = function_of(&[ValueType::Position2D], ValueType::Angle);
-    let wired = |input: &SlotId| (input.as_str() == "point").then(|| SlotType::Leaf(heading.clone()));
+    let wired =
+        |input: &SlotId| (input.as_str() == "point").then(|| SlotType::Leaf(heading.clone()));
     let mut placement = interface.placement(None, wired).unwrap();
     let point = id("point");
     let radians = Encoding::Angle {
         unit: crate::AngleUnit::Radians,
     };
-    assert_eq!(placement.bound_types.applied_encoding(&point), Some(radians));
+    assert_eq!(
+        placement.bound_types.applied_encoding(&point),
+        Some(radians)
+    );
     let degrees = Encoding::Angle {
         unit: crate::AngleUnit::Degrees,
     };

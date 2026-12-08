@@ -13,10 +13,9 @@ use crate::prelude::Value;
 use crate::{
     AcceptedEncodings, AlphaEncoding, Application, Carrier, Dimension, Encoding, Generic,
     GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface, KeyframeTable,
-    LeafAcceptance, LeafType, LeafProduction,
-    MemberPath, OutputContent, OutputSlotContract, ParameterBindings, ParameterEncodings,
-    ProducedEncoding, SlotId, SlotType, ValueType, code_encoding_nearest, columns_added_produces,
-    same_as_produces,
+    LeafAcceptance, LeafProduction, LeafType, MemberPath, OutputContent, OutputSlotContract,
+    ParameterBindings, ParameterEncodings, ProducedEncoding, SlotId, SlotType, ValueType,
+    code_encoding_nearest, columns_added_produces, same_as_produces,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};

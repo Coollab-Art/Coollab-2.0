@@ -346,7 +346,9 @@ impl<'a> SceneLowering<'a> {
             );
         };
         let Some(interface) = interface else {
-            let returned_type = returned.internal_context("no function returned")?.pin_type();
+            let returned_type = returned
+                .internal_context("no function returned")?
+                .pin_type();
             let wired_type = wire.producer.pin_type();
             // Its interface typed what is wired as the compile places it.
             if wired_type != returned_type {

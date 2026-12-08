@@ -11,8 +11,8 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::NumberValue;
 use slots::{
-    AcceptedEncodings, Affine, AlphaEncoding, ArchetypePart, ColorToNumber, Domain,
-    Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
+    AcceptedEncodings, Affine, AlphaEncoding, ArchetypePart, ColorToNumber, Domain, Encoding, Fit,
+    Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
     OutputSlotContract, Parameter, Parameters, ResolvedConversion, ResolvedFit,
     ResolvedValueConversion, Role, Rounding, SlotId, SlotType, TruthThreshold, ValueType,
     ValueTypeStep, WireReading,
@@ -498,7 +498,9 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
     let degrees = Encoding::Angle {
         unit: slots::AngleUnit::Degrees,
     };
-    rotate.apply_wired("point", &heading, Some(degrees)).unwrap();
+    rotate
+        .apply_wired("point", &heading, Some(degrees))
+        .unwrap();
 
     let code_input = |id: &str, reads: &ValueFunctionType| {
         InputSlotContract::new(
@@ -525,7 +527,9 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
     };
     let is_point = |id: &SlotId| id.as_str() == "point";
     let mut placement = interface
-        .placement(None, |id| is_point(id).then(|| SlotType::Leaf(heading.clone())))
+        .placement(None, |id| {
+            is_point(id).then(|| SlotType::Leaf(heading.clone()))
+        })
         .unwrap();
     interface
         .solve_encodings(&mut placement.bound_types, |id| {
