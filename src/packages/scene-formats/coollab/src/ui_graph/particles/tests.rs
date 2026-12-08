@@ -251,7 +251,7 @@ fn compile(graph: HirGraph) -> runtime::operations::Executable {
         compiler::compile_root(Box::new(graph), &task).await
     });
     tasks.shutdown();
-    compiled.unwrap().0
+    Arc::unwrap_or_clone(compiled.unwrap().executable)
 }
 
 /// A renderer inside draws the system's particles, wired by nobody, and

@@ -1,4 +1,5 @@
 use super::*;
+use crate::BakeReason;
 use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
@@ -596,6 +597,43 @@ fn curve(graph: &mut HirGraph, wgsl: &str) -> OutputPin<TypedAtConstruction> {
     )
     .unwrap();
     graph.add_node(curve).into_output_pin()
+}
+
+/// Each decision is recorded under the UiNode the function serves, with what it weighed: a heavy
+/// function read at nine taps, baked as cheaper.
+#[test]
+fn a_decision_is_recorded_under_its_ui_node() {
+    let mut graph = IrGraph::new();
+    let ui_node = NodeId::new(0, 1);
+    let heavy = graph.placing_for(Some(ui_node), |graph| {
+        function_of_a_position(graph, HEAVY, COLOR)
+    });
+    let mut reader = HirValueFunction::new(
+        READ_NINE_TIMES,
+        "main",
+        image_function_type(COLOR),
+        vec![(
+            SlotId::new("image").unwrap(),
+            image_function_type(COLOR),
+            InputKind::Ordinary,
+        )],
+        CodeEnvironment::none(),
+    )
+    .unwrap();
+    reader.input_pin("image").unwrap().connect(heavy).unwrap();
+    let reader = graph.add_node(reader).unwrap();
+    let read = image_function_type(COLOR);
+    let mut pin = InputPin::new_typed("function", read.pin_type());
+    pin.connect(reader).unwrap();
+    let bake_reader = BakeReader::pixels_of(graph.render_size());
+    FunctionShader::of(&mut graph, &pin, &read, ImageFilter::ByHand, &bake_reader).unwrap();
+    let [recorded] = (graph.bake_decisions.of_ui_node(ui_node)).collect::<Vec<_>>()[..] else {
+        panic!("one decision of the UiNode: {:?}", graph.bake_decisions);
+    };
+    assert!(recorded.decision.baked);
+    assert!(matches!(recorded.decision.reason, BakeReason::Cheaper { .. }));
+    assert_eq!(recorded.reads, 9.);
+    assert!(recorded.cost > 0.);
 }
 
 /// A function of a number stored keeps its form, a row of texels, which a function of a number

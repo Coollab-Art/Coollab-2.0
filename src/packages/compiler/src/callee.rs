@@ -11,6 +11,7 @@
 use crate::compile::{
     BodySignature, compile_body, compile_expanded, compile_unit, verify_signature,
 };
+use crate::BakeDecisions;
 use crate::hir_graph::ErasedHirNode;
 use crate::ir::{IrGraph, ReturnedFunction};
 use derivative::Derivative;
@@ -138,13 +139,15 @@ struct Body {
     roles: Vec<InheritedRole>,
 }
 
-/// What a callee compiled to.
+/// What a unit - a callee, a root - compiled to.
 #[derive(Debug, Clone)]
 pub struct Compiled {
     pub executable: Arc<Executable>,
     /// What built or compiled degraded (an ISF pass reading a buffer no pass wrote
     /// yet).
     pub warnings: Vec<Error>,
+    /// What each composition decided to read baked, and why: its own and its callees'.
+    pub bake_decisions: BakeDecisions,
 }
 
 /// What a callee built to: the HirNode it compiles - which a caller composing the functions it
@@ -383,7 +386,7 @@ impl Callee {
 
     /// Its HirNode built - or the build its cell holds - then compiled like every unit, and what
     /// both degraded.
-    async fn build_and_compile(&self, task: &TaskContext) -> Result<(Executable, Vec<Error>)> {
+    async fn build_and_compile(&self, task: &TaskContext) -> Result<Compiled> {
         match &self.0.unit {
             Unit::Specialized { graph, .. } => {
                 let taken = utils::lock(graph).take();
@@ -394,29 +397,34 @@ impl Callee {
                 if compiled.as_ref().is_err_and(is_cancelled) {
                     *utils::lock(graph) = Some(expanded);
                 }
-                let (executable, compile_warnings) = compiled?;
+                let compiled = compiled?;
                 // What building the callee it specializes degraded, which it compiles.
                 let built_warnings =
                     match (self.0.specialized_from.as_ref()).and_then(Callee::built) {
                         Some(built) => built?.warnings.clone(),
                         None => Vec::new(),
                     };
-                Ok((executable, [built_warnings, compile_warnings].concat()))
+                Ok(Compiled {
+                    warnings: [built_warnings, compiled.warnings].concat(),
+                    ..compiled
+                })
             }
             Unit::ToBuild(_) => {
-                let Built { node, mut warnings } = match self.built() {
+                let Built { node, warnings } = match self.built() {
                     Some(built) => built?.clone(),
                     None => self.build(task).await?,
                 };
-                let (executable, compile_warnings) = match &self.0.body {
+                let compiled = match &self.0.body {
                     Some(body) => {
                         verify_signature(node.as_ref(), &body.signature)?;
                         compile_body(node, &body.signature.outputs, task).await?
                     }
                     None => compile_unit(node, task).await?,
                 };
-                warnings.extend(compile_warnings);
-                Ok((executable, warnings))
+                Ok(Compiled {
+                    warnings: [warnings, compiled.warnings].concat(),
+                    ..compiled
+                })
             }
         }
     }
@@ -479,13 +487,7 @@ impl Stage for Compile {
         &callee.compiled
     }
     fn run(callee: Callee, task: TaskContext) -> StageFuture<Compiled> {
-        Box::pin(async move {
-            let (executable, warnings) = callee.build_and_compile(&task).await?;
-            Ok(Compiled {
-                executable: Arc::new(executable),
-                warnings,
-            })
-        })
+        Box::pin(async move { callee.build_and_compile(&task).await })
     }
 }
 

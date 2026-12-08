@@ -3,6 +3,7 @@
 //! `insert_bakes` then places like any bake.
 
 use crate::gpu_helpers::ImageFilter;
+use runtime::NodeId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -83,6 +84,54 @@ pub enum BakeReason {
     WouldMagnify { reads: f64, cost: f64 },
     /// As the UiNode's switch says, `Always` or `Never`.
     Set(BakeSetting),
+}
+
+/// A decision [`worth_baking`] made where a composition read a function, as compiling records it
+/// for whoever shows why a function is read baked (a UiNode's Inspector, a debug view).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordedBake {
+    /// The UiNode whose output the function is - the outermost of the scene compiled - where a
+    /// UiNode placed it.
+    pub ui_node: Option<NodeId>,
+    /// What the function is labelled.
+    pub function: String,
+    /// How many times it is read per point its outermost reader evaluates.
+    pub reads: f64,
+    /// What one evaluation of it costs, in `shader_interface`'s units (`function_cost`).
+    pub cost: f64,
+    pub decision: BakeDecision,
+}
+
+/// Every [`RecordedBake`] of a compile, those of the scenes it places included, each once.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BakeDecisions(Vec<RecordedBake>);
+
+impl BakeDecisions {
+    pub fn all(&self) -> &[RecordedBake] {
+        &self.0
+    }
+
+    /// Those of the function `ui_node` outputs, or of the functions inside the scene it places.
+    pub fn of_ui_node(&self, ui_node: NodeId) -> impl Iterator<Item = &RecordedBake> {
+        (self.0.iter()).filter(move |bake| bake.ui_node == Some(ui_node))
+    }
+
+    pub(crate) fn record(&mut self, bake: RecordedBake) {
+        if !self.0.contains(&bake) {
+            self.0.push(bake);
+        }
+    }
+
+    /// Adds `inside`'s, those of the scene the UiNode `placed_by` places, each then that UiNode's:
+    /// the one its scene's functions are seen through. Placed by no UiNode, each keeps its own.
+    pub(crate) fn extend_placed_by(&mut self, inside: &BakeDecisions, placed_by: Option<NodeId>) {
+        for bake in &inside.0 {
+            self.record(RecordedBake {
+                ui_node: placed_by.or(bake.ui_node),
+                ..bake.clone()
+            });
+        }
+    }
 }
 
 impl fmt::Display for BakeDecision {
@@ -191,6 +240,26 @@ mod tests {
             assert_eq!(decision.reason, BakeReason::NeedsFragmentStage);
             assert!(decision.baked);
         }
+    }
+
+    /// A scene's decisions are seen through the UiNode placing it; one recorded twice, once.
+    #[test]
+    fn decisions_inside_a_placed_scene_are_its_ui_node_s() {
+        let (inner, placing) = (NodeId::new(0, 1), NodeId::new(0, 2));
+        let mut inside = BakeDecisions::default();
+        for _ in 0..2 {
+            inside.record(RecordedBake {
+                ui_node: Some(inner),
+                function: "noise".to_owned(),
+                reads: 9.,
+                cost: 1000.,
+                decision: worth_baking(&question(9., 1000.)),
+            });
+        }
+        let mut placed = BakeDecisions::default();
+        placed.extend_placed_by(&inside, Some(placing));
+        assert_eq!(placed.of_ui_node(placing).count(), 1);
+        assert_eq!(placed.of_ui_node(inner).count(), 0);
     }
 
     #[test]

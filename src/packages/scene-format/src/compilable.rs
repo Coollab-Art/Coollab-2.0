@@ -539,13 +539,13 @@ mod tests {
                 .0,
         );
         graph.set_output(first.output_pin().unwrap());
-        let (executable, _) = tasks
+        let compiled = tasks
             .run_and_wait("build", move |task| async move {
                 compiler::compile_root(Box::new(graph), &task).await
             })
             .unwrap();
         tasks.shutdown();
-        executable
+        Arc::unwrap_or_clone(compiled.executable)
     }
 
     #[test]

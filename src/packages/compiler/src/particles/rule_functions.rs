@@ -135,6 +135,8 @@ pub(super) fn resolve_function(
     if !decision.baked {
         return Ok(shader);
     }
+    // Baked whatever it costs: its cost is never weighed.
+    graph.record_bake(pin.require_producer()?.address, 1., 0., decision);
     let input = format!("the particle rule's input `{input}`");
     if !read.leaf_type().is_image() {
         return Err(needs_the_fragment_stage_error(&uses, &input));

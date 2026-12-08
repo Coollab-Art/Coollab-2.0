@@ -1489,6 +1489,7 @@ impl Calls<'_> {
             needs_fragment_stage: false,
             setting,
         });
+        self.record(pin, reads, cost, decision)?;
         if !decision.baked {
             return Ok(None);
         }
@@ -1553,6 +1554,7 @@ impl Calls<'_> {
                 needs_fragment_stage: false,
                 setting,
             });
+            self.record(&input.pin, evaluations * reads, input_cost, decision)?;
             cost += reads
                 * if decision.baked {
                     baked_read_cost(self.filter)
@@ -1607,6 +1609,20 @@ impl Calls<'_> {
             self.reader.resolution
         };
         Ok(Some((resolution, setting)))
+    }
+
+    /// Records `decision` of the function wired into `pin`, read `reads` times per point of the
+    /// reader at `cost` an evaluation (`IrGraph::record_bake`).
+    fn record(
+        &mut self,
+        pin: &InputPin<TypedAtConstruction>,
+        reads: f64,
+        cost: f64,
+        decision: BakeDecision,
+    ) -> Result<()> {
+        let producer = pin.require_producer()?.address;
+        self.graph.record_bake(producer, reads, cost, decision);
+        Ok(())
     }
 
     /// The switch of the code wired into `pin`, read as `read`, where it may be read baked: a

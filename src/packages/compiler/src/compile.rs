@@ -2,7 +2,7 @@
 //! body goes through. A scene format hands out a graph and never compiles it
 //! (`258-Scenes Hand Out a Graph.md`).
 
-use crate::Callee;
+use crate::{Callee, Compiled};
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
@@ -18,15 +18,17 @@ use crate::pin::{
     baked_image_type,
 };
 use runtime::operations::prelude::{
-    DataType, DtyImageStorage, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
+    DataType, DtyImageStorage, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, CodeEncoding,
     ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, InheritedRole, LeafType, Part,
     RadianceToColor, SlotType, ValueType,
 };
+use runtime::NodeId;
+use std::sync::Arc;
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
+use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// What a driver renders, compiled: `root` through [`compile_unit`], each of its leaf image
 /// outputs fitted, letterboxed, to the render size the driver gives and converted to the encoding
@@ -40,7 +42,7 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_err
 pub async fn compile_root(
     root: Box<dyn ErasedHirNode>,
     task: &TaskContext,
-) -> Result<(Executable, Vec<Error>)> {
+) -> Result<Compiled> {
     compile_unit(fitted_to_render_size(root)?, task).await
 }
 
@@ -56,7 +58,7 @@ pub async fn compile_root(
 pub async fn compile_unit(
     node: Box<dyn ErasedHirNode>,
     task: &TaskContext,
-) -> Result<(Executable, Vec<Error>)> {
+) -> Result<Compiled> {
     build_callees(node.callees(), task).await?;
     compile_expanded(expand(node)?, task).await
 }
@@ -133,7 +135,7 @@ pub(crate) async fn compile_body(
     node: Box<dyn ErasedHirNode>,
     outputs: &[BodyOutput],
     task: &TaskContext,
-) -> Result<(Executable, Vec<Error>)> {
+) -> Result<Compiled> {
     build_callees(node.callees(), task).await?;
     let mut graph = expand(node)?;
     for (output, read) in graph.outputs.iter_mut().zip(outputs) {
@@ -152,13 +154,28 @@ pub(crate) async fn compile_body(
 pub(crate) async fn compile_expanded(
     mut graph: IrGraph,
     task: &TaskContext,
-) -> Result<(Executable, Vec<Error>)> {
+) -> Result<Compiled> {
     let mut warnings = insert_bakes(&mut graph)?;
     verify_value_functions_stay_in_their_unit(&graph)?;
     warnings.extend(insert_conversions(&mut graph)?);
+    let mut bake_decisions = std::mem::take(&mut graph.bake_decisions);
+    let placed: Vec<(Callee, Option<NodeId>)> = (graph.nodes.iter())
+        .flat_map(|node| {
+            let placed_by = node.placed_by();
+            (node.callees().into_iter()).map(move |callee| (callee, placed_by))
+        })
+        .collect();
     let (executable, codegen_warnings) = codegen(graph, task).await?;
     warnings.extend(codegen_warnings);
-    Ok((executable, warnings))
+    // Each callee compiled before the graph was lowered.
+    for (callee, placed_by) in placed {
+        bake_decisions.extend_placed_by(&callee.compiled()?.bake_decisions, placed_by);
+    }
+    Ok(Compiled {
+        executable: Arc::new(executable),
+        warnings,
+        bake_decisions,
+    })
 }
 
 /// `root`, each image it outputs fitted to the render size - drawn first where it is a
@@ -464,7 +481,7 @@ mod tests {
     use crate::ir::{HirBundle, HirConstant, HirFlatColorImage, HirUninitializedImage};
     use crate::pin::{NodeIndex, OutputPinAddress};
     use crate::test_utils::{compile_blocking, function_of_one, radiance_f16, reads_role};
-    use runtime::operations::prelude::{DtyColor, DtyColorImage, DtyNumber, Operation};
+    use runtime::operations::prelude::{DtyColor, DtyColorImage, DtyNumber, Executable, Operation};
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{Bundle, Encoding, InheritedRole, Member, Role, SlotId, Stored};
     use utils::ImageSize;

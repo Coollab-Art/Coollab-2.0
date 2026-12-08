@@ -30,7 +30,6 @@ use runtime::{
 use scene_format::Scenes;
 use slots::prelude::{EventValue, Value};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
@@ -194,11 +193,12 @@ impl Task for GraphCompile {
             }
         };
         task.checkpoint()?;
-        let (executable, compile_warnings) = compiler::compile_root(Box::new(graph), &task).await?;
-        warnings.extend(compile_warnings);
-        let executable = Arc::new(executable);
+        // TODO(Editor) `compiled.bake_decisions`: the reason beside a UiNode's bake switch, and
+        // the bakes viewer.
+        let compiled = compiler::compile_root(Box::new(graph), &task).await?;
+        warnings.extend(compiled.warnings);
         task.checkpoint()?;
-        Ok((self.runtime.instantiate(executable)?, warnings))
+        Ok((self.runtime.instantiate(compiled.executable)?, warnings))
     }
 }
 

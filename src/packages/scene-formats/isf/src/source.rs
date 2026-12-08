@@ -242,6 +242,7 @@ mod tests {
     use runtime::operations::prelude::{DataType, Operation};
     use scene_format::{Scene, SceneHashes, SceneId};
     use shader_utils::NAGA_STACK_SIZE;
+    use std::sync::Arc;
     use tasks::{Config, Tasks};
 
     #[test]
@@ -288,8 +289,8 @@ void main() { gl_FragColor = vec4(1.0); }"#
             image.image.connect(placed)?;
             let image = graph.add_node(image);
             graph.set_output(image);
-            let (executable, _) = compiler::compile_unit(Box::new(graph), &task).await?;
-            Ok((executable, warnings))
+            let executable = compiler::compile_unit(Box::new(graph), &task).await?.executable;
+            Ok((Arc::unwrap_or_clone(executable), warnings))
         });
         tasks.shutdown();
         compiled

@@ -287,9 +287,9 @@ fn compile_graph(graph: HirGraph, mut warnings: Vec<Error>) -> Result<(Executabl
         compile_root(Box::new(graph), &task).await
     });
     tasks.shutdown();
-    let (executable, compile_warnings) = compiled?;
-    warnings.extend(compile_warnings);
-    Ok((executable, warnings))
+    let compiled = compiled?;
+    warnings.extend(compiled.warnings);
+    Ok((Arc::unwrap_or_clone(compiled.executable), warnings))
 }
 
 #[test]

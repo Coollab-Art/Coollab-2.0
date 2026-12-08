@@ -322,10 +322,10 @@ pub(crate) fn compile_with_signature(
 ) -> Result<(Arc<Executable>, RootSignature)> {
     let signature = RootSignature::of_root(hir_node.as_ref())?;
     let executable = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
-        Ok(compile_root(hir_node, &task).await?.0)
+        Ok(compile_root(hir_node, &task).await?.executable)
     })?;
     let signature = signature.with_roles_read_by(&executable);
-    Ok((Arc::new(executable), signature))
+    Ok((executable, signature))
 }
 
 /// What a test's graph produces, from the data type of its root node's output

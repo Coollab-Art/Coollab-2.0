@@ -33,7 +33,7 @@ pub use ir_nodes::*;
 pub(crate) use mip_chains::place_mip_chains;
 pub use ubo_layout::*;
 
-use crate::Callee;
+use crate::{BakeDecision, BakeDecisions, Callee, RecordedBake};
 use crate::hir_graph::{AddressedOutputs, HirNode, TypedHirNode};
 use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
@@ -512,6 +512,8 @@ pub struct IrGraph {
     pub(crate) placed_for: HashMap<NodeIndex, NodeId>,
     /// The UiNode the IrNodes added now serve, inside [`Self::placing_for`].
     placing_for: Option<NodeId>,
+    /// What each composition expanding into it decided to read baked, and why.
+    pub(crate) bake_decisions: BakeDecisions,
 }
 
 /// A pre-erased HirNode nests via `add_node` like any other; its output set is not
@@ -614,6 +616,35 @@ impl IrGraph {
         let added = add(self);
         self.placing_for = outer;
         added
+    }
+
+    /// Records `decision`, of whether a composition reads the function `function` outputs
+    /// baked - read `reads` times per point of its reader, at `cost` an evaluation - for whoever
+    /// shows it ([`RecordedBake`]): the UiNode it serves, or that placed the call returning it.
+    pub(crate) fn record_bake(
+        &mut self,
+        function: OutputPinAddress,
+        reads: f64,
+        cost: f64,
+        decision: BakeDecision,
+    ) {
+        let node = self.nodes.get(function.node.0);
+        let returned_by = match node {
+            Some(IrNode::CapturedFunction(captured)) => captured.returned_by,
+            _ => None,
+        };
+        let ui_node = (self.placed_for.get(&function.node).copied()).or(returned_by);
+        let label = node.map_or_else(
+            || "a function".to_owned(),
+            |node| node.label().map_or_else(|| node.display_name(), str::to_owned),
+        );
+        self.bake_decisions.record(RecordedBake {
+            ui_node,
+            function: label,
+            reads,
+            cost,
+            decision,
+        });
     }
 
     /// The units its IrNodes call, each compiled on its own: what `codegen`
