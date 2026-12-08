@@ -1,6 +1,6 @@
 use super::place;
 use crate::command::CommandCompletion;
-use crate::command::commands::debug_options::Set;
+use crate::command::commands::debug_options::{OptionValue, Set};
 use crate::command::commands::graph;
 use crate::command::commands::profiler::{
     ReadFrameTimes, ReadPreviewCosts, ReadScopeTimings, StartRecording, StopRecording,
@@ -86,7 +86,7 @@ fn closing_the_window_leaves_the_commands_recording_running() {
         editor
             .run_command(Set {
                 id: PROFILER_SCOPE_TIMINGS.id.to_owned(),
-                value,
+                value: OptionValue::On(value),
             })
             .unwrap();
         editor.step();
@@ -164,7 +164,7 @@ fn the_op_profile_window_and_the_performance_badges_draw() {
     editor
         .run_command(Set {
             id: PROFILER_OP_PROFILE.id.to_owned(),
-            value: true,
+            value: OptionValue::On(true),
         })
         .unwrap();
     editor.ui().get_by_label("Performance").click();

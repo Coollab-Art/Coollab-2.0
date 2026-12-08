@@ -23,6 +23,7 @@ use coollab_formats::ui_graph::{
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
 use runtime::DeviceLost;
+use compiler::debug_options::BAKES_FORCE;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
     Clock, LiveEvaluation, Runtime, RuntimeHandle, SetOutcome, Simulation, ValueKey, ValueStore,
@@ -629,6 +630,7 @@ impl EditorState {
             previewed_ui_node,
             pretend_failure: FAULT_COMPILE.is_on(),
             pretend_call_failure: FAULT_CALL.is_on(),
+            forced_bakes: BAKES_FORCE.choice(),
         }
     }
 
@@ -775,6 +777,8 @@ pub(super) struct CompileKey {
     /// `fault.call_error`: switching it recompiles, so a pull that
     /// changed nothing else is not reused from before.
     pretend_call_failure: bool,
+    /// `bakes.force`: switching it recompiles.
+    forced_bakes: Option<&'static str>,
 }
 
 impl CompileKey {
@@ -799,6 +803,10 @@ impl CompileKey {
             (
                 self.pretend_call_failure != previous.pretend_call_failure,
                 "the fault.call_error debug option",
+            ),
+            (
+                self.forced_bakes != previous.forced_bakes,
+                "the bakes.force debug option",
             ),
         ]
         .into_iter()

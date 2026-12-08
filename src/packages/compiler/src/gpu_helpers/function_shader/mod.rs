@@ -40,6 +40,7 @@ use crate::wgsl_composer::{
     BindingNames, CodeEnvironment, ComposedShader, PartFunction, WgslComposer, WrittenNames,
 };
 use crate::worth_baking::{BakeQuestion, baked_read_cost, worth_baking};
+use crate::debug_options::forced_bake_setting;
 use crate::{BakeDecision, BakeLoss, BakeSetting};
 use glam::DVec2;
 use runtime::NodeId;
@@ -1055,17 +1056,18 @@ enum Wired {
 
 /// The switch of the code wired into `pin` - a ValueFunction's, or that of the UiNode a function
 /// crossing a call comes from - saying whether a composition reads it baked; `None` for anything
-/// but code.
+/// but code. `bakes.force` overrides it.
 pub(crate) fn bake_setting_wired_into(
     graph: &IrGraph,
     pin: &InputPin<TypedAtConstruction>,
 ) -> Result<Option<BakeSetting>> {
     let address = pin.require_producer()?.address;
-    Ok(match graph.nodes.get(address.node.0) {
-        Some(IrNode::ValueFunction(function)) => Some(function.bake),
-        Some(IrNode::CapturedFunction(captured)) => Some(captured.bake),
-        _ => None,
-    })
+    let own = match graph.nodes.get(address.node.0) {
+        Some(IrNode::ValueFunction(function)) => function.bake,
+        Some(IrNode::CapturedFunction(captured)) => captured.bake,
+        _ => return Ok(None),
+    };
+    Ok(Some(forced_bake_setting().unwrap_or(own)))
 }
 
 fn wired_into(graph: &IrGraph, pin: &InputPin<TypedAtConstruction>) -> Result<Wired> {

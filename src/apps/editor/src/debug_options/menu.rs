@@ -1,11 +1,11 @@
 use super::{all_options, label};
-use crate::command::commands::debug_options::{ResetAll, Set};
+use crate::command::commands::debug_options::{OptionValue, ResetAll, Set};
 use crate::command::registry::{self, CommandCall, CommandInfo};
 use crate::command::{Command, CommandQueue};
 use crate::command_button::{command_button, with_chords};
 use crate::widgets;
 use egui::{Button, Key, PopupCloseBehavior, RichText};
-use utils::DebugOption;
+use utils::{DebugOption, DebugOptionKind};
 use utils::ranked_by_similarity;
 
 /// View state of the Debug menu: opened and closed by its button, or closed
@@ -59,18 +59,23 @@ fn show_entries(ui: &mut egui::Ui, query: &mut String, commands: &mut CommandQue
     for (rank, entry) in ranked(menu_entries(), query).into_iter().enumerate() {
         let picked_with_enter = enter && rank == 0;
         match entry {
-            MenuEntry::Option(option) => {
-                let mut on = option.is_on();
-                let response = ui
-                    .checkbox(&mut on, label(option))
-                    .on_hover_text(option.description());
-                if response.changed() || picked_with_enter {
-                    commands.push(Set {
-                        id: option.id.to_owned(),
-                        value: !option.is_on(),
-                    });
+            MenuEntry::Option(option) => match option.kind {
+                DebugOptionKind::Choice(choices) => {
+                    choice_row(ui, option, choices, picked_with_enter, commands);
                 }
-            }
+                DebugOptionKind::Toggle | DebugOptionKind::Window => {
+                    let mut on = option.is_on();
+                    let response = ui
+                        .checkbox(&mut on, label(option))
+                        .on_hover_text(option.description());
+                    if response.changed() || picked_with_enter {
+                        commands.push(Set {
+                            id: option.id.to_owned(),
+                            value: OptionValue::On(!option.is_on()),
+                        });
+                    }
+                }
+            },
             MenuEntry::Button { info, command } => {
                 let description = (info.schema)()
                     .as_value()
@@ -89,6 +94,37 @@ fn show_entries(ui: &mut egui::Ui, query: &mut String, commands: &mut CommandQue
 
     ui.separator();
     command_button::<ResetAll>(ui, commands, Button::new("Reset all"));
+}
+
+/// A choice's row: its label and a radio button per value. Enter moves it to its next value.
+fn choice_row(
+    ui: &mut egui::Ui,
+    option: &DebugOption,
+    choices: &[&str],
+    picked_with_enter: bool,
+    commands: &mut CommandQueue,
+) {
+    let current = option.choice();
+    let set = |choice: &str| Set {
+        id: option.id.to_owned(),
+        value: OptionValue::Choice(choice.to_owned()),
+    };
+    ui.horizontal(|ui| {
+        ui.label(label(option))
+            .on_hover_text(option.description());
+        for choice in choices {
+            if ui.radio(current == Some(*choice), *choice).clicked() && current != Some(*choice) {
+                commands.push(set(choice));
+            }
+        }
+    });
+    if picked_with_enter {
+        let index = (choices.iter()).position(|choice| Some(*choice) == current);
+        let next = index.map_or(0, |index| (index + 1) % choices.len());
+        if let Some(next) = choices.get(next) {
+            commands.push(set(next));
+        }
+    }
 }
 
 /// One row of the Debug menu.

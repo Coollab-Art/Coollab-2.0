@@ -24,8 +24,14 @@ impl Command for List {
                     "kind": match option.kind {
                         DebugOptionKind::Toggle => "toggle",
                         DebugOptionKind::Window => "window",
+                        DebugOptionKind::Choice(_) => "choice",
                     },
                     "on": option.is_on(),
+                    "choice": option.choice(),
+                    "choices": match option.kind {
+                        DebugOptionKind::Choice(choices) => choices,
+                        DebugOptionKind::Toggle | DebugOptionKind::Window => &[][..],
+                    },
                     "description": option.description(),
                 })
             })

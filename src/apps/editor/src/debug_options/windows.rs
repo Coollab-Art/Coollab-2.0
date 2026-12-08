@@ -1,5 +1,6 @@
 #[cfg(debug_assertions)]
 use super::EGUI_DEBUG_ON_HOVER;
+use super::bake_decisions::show_bake_decisions;
 use super::hidden_entries::show_hidden_entries;
 use super::profiler_frame_times::show_profiler_frame_times;
 use super::profiler_op_profile::show_profiler_op_profile;
@@ -8,16 +9,17 @@ use super::runtime_resources::show_runtime_resources;
 use super::tasks_monitor::show_tasks_monitor;
 use super::value_changes::show_value_changes;
 use super::{
-    EGUI_INSPECTION, PROFILER_FRAME_TIMES, PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS,
+    BAKES_DECISIONS, EGUI_INSPECTION, PROFILER_FRAME_TIMES, PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS,
     PROJECT_HIDDEN_ENTRIES, RUNTIME_RESOURCES, TASKS_MONITOR, VALUE_CHANGES, label,
 };
 use crate::command::CommandQueue;
-use crate::command::commands::debug_options::Set;
+use crate::command::commands::debug_options::{OptionValue, Set};
 use crate::document::Document;
 use crate::frame_times::EditorFrameTimes;
 use crate::preview_profile::PreviewProfile;
 use crate::resource_monitor::ResourceMonitor;
 use crate::scope_recordings::ScopeRecordings;
+use compiler::BakeDecisions;
 use runtime::ValueStore;
 use utils::{DebugOption, DebugOptionKind};
 
@@ -36,6 +38,7 @@ pub fn show_debug_views(
     frame_times: &EditorFrameTimes,
     document: &Document,
     preview_values: Option<&ValueStore>,
+    bake_decisions: &BakeDecisions,
 ) {
     #[cfg(debug_assertions)]
     if ctx.debug_on_hover() != EGUI_DEBUG_ON_HOVER.is_on() {
@@ -66,6 +69,11 @@ pub fn show_debug_views(
     show_window(&PROJECT_HIDDEN_ENTRIES, ctx, commands, |ui, _| {
         egui::ScrollArea::both().show(ui, |ui| show_hidden_entries(ui, document));
     });
+    show_window(&BAKES_DECISIONS, ctx, commands, |ui, _| {
+        egui::ScrollArea::both().show(ui, |ui| {
+            show_bake_decisions(ui, bake_decisions, document)
+        });
+    });
     show_window(&EGUI_INSPECTION, ctx, commands, |ui, _| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             egui::CollapsingHeader::new("Settings").show(ui, |ui| ctx.settings_ui(ui));
@@ -95,7 +103,7 @@ fn show_window(
     if !open {
         commands.push(Set {
             id: option.id.to_owned(),
-            value: false,
+            value: OptionValue::On(false),
         });
     }
 }

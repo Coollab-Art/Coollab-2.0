@@ -79,7 +79,7 @@ fn every_fault_surfaces_an_error() {
             editor
                 .run_command(commands::debug_options::Set {
                     id: (*id).to_owned(),
-                    value,
+                    value: commands::debug_options::OptionValue::On(value),
                 })
                 .unwrap();
         }

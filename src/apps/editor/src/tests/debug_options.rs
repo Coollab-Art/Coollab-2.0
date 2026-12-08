@@ -1,5 +1,7 @@
 use super::{click_label, place};
-use crate::command::commands::debug_options::{ResetAll, Set};
+use crate::command::CommandCompletion;
+use compiler::debug_options::BAKES_FORCE;
+use crate::command::commands::debug_options::{OptionValue, ResetAll, Set};
 use crate::command::commands::graph;
 use crate::debug_options::{LOG_RECOMPILES, TASKS_MONITOR, VALUE_CHANGES, label};
 use crate::test_harness::TestEditor;
@@ -12,7 +14,7 @@ fn switch_on(editor: &mut TestEditor, id: &str) {
     editor
         .run_command(Set {
             id: id.to_owned(),
-            value: true,
+            value: OptionValue::On(true),
         })
         .unwrap();
 }
@@ -76,4 +78,26 @@ fn the_value_changes_window_lists_a_value_set_on_a_pin() {
     let ui = editor.ui();
     assert!(ui.query_by_label_contains(": amount (in ").is_some());
     assert!(ui.query_by_label("Document").is_some());
+}
+
+/// A choice is set by the name of its value, as an agent spells it, kept after a restart, and
+/// refuses on or off - which several of its values would answer.
+#[test]
+fn a_choice_is_set_by_name_and_refuses_on_or_off() {
+    let mut editor = TestEditor::new();
+    editor
+        .run_command_from_json(
+            "debug_options.set",
+            serde_json::json!({"id": BAKES_FORCE.id, "value": "never"}),
+        )
+        .unwrap();
+    assert_eq!(BAKES_FORCE.choice(), Some("never"));
+    let refused = editor.try_run_command(Set {
+        id: BAKES_FORCE.id.to_owned(),
+        value: OptionValue::On(true),
+    });
+    assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
+
+    let _editor = editor.restart();
+    assert_eq!(BAKES_FORCE.choice(), Some("never"));
 }

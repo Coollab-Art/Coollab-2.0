@@ -164,7 +164,7 @@ fn every_window_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
         editor
             .run_command(debug_options::Set {
                 id: option.id.to_owned(),
-                value: true,
+                value: debug_options::OptionValue::On(true),
             })
             .expect("a debug window opens");
     }

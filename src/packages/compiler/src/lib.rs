@@ -89,6 +89,7 @@ mod bound_slots;
 mod callee;
 mod compile;
 mod convert;
+pub mod debug_options;
 mod encodings;
 mod frame;
 mod glsl_uniform_block;

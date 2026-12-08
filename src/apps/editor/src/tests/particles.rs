@@ -844,7 +844,7 @@ fn fail_every_call(editor: &mut TestEditor) {
     editor
         .run_command(debug_options::Set {
             id: "fault.call_error".to_owned(),
-            value: true,
+            value: debug_options::OptionValue::On(true),
         })
         .unwrap();
 }

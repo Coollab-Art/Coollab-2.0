@@ -437,6 +437,7 @@ impl EditorState {
             frame_times,
             document,
             preview_values,
+            bake_decisions,
         );
         show_progress_bars(ui, tasks, commands);
         show_errors_window(ui.ctx(), errors, commands);

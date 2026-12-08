@@ -1,11 +1,13 @@
 //! Adding a debug option is one entry in the `debug_options!` block below: a
 //! doc comment (its description everywhere), a static, a kind (`Toggle`, read
-//! with `is_on()`; or `Window`, drawn in `windows.rs`'s `show_debug_views`)
+//! with `is_on()`; `Window`, drawn in `windows.rs`'s `show_debug_views`; or
+//! `Choice`, one of several named values, read with `choice()`)
 //! and a dotted id prefixed by what it acts on, like command ids. It then
 //! appears in the Debug menu, the palette, `debug_options.list` and
 //! `debug_options.set`, and is saved. Why it is shaped this way:
 //! `185-Debug Options.md`.
 
+mod bake_decisions;
 mod dummy_task;
 mod hidden_entries;
 mod menu;
@@ -65,6 +67,10 @@ utils::debug_options! {
     /// The last values the preview's steps changed, newest first: which
     /// value, what to, and who wrote it.
     pub VALUE_CHANGES: Window = "values.changes";
+    /// Every function the preview reads where a bake could happen: the
+    /// UiNode it serves, how often it is read per point, what it costs, and
+    /// whether it is read baked and why.
+    pub BAKES_DECISIONS: Window = "bakes.decisions";
     /// The project's entries no list shows - the copies of library entries
     /// its UiNodes run, the default functions their unwired inputs place
     /// among them - each with where it comes from.
@@ -91,7 +97,10 @@ utils::debug_options! {
 /// Every option the editor shows - its own, then those of the packages it
 /// uses.
 pub fn all_options() -> impl Iterator<Item = &'static DebugOption> {
-    ALL.iter().chain(runtime::debug_options::ALL).copied()
+    (ALL.iter())
+        .chain(runtime::debug_options::ALL)
+        .chain(compiler::debug_options::ALL)
+        .copied()
 }
 
 /// The option named `id`. An unknown id lists what it could have been.
