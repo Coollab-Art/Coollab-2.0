@@ -88,17 +88,11 @@ impl Member {
         }
     }
 
-    /// The role `id` names, which whoever makes a Table deduces a member's
-    /// from (a CSV's `position` column): an element role, its British
-    /// spelling and the usual abbreviation of a position, `pos`, included -
-    /// only when a member of `value_type` can play it
+    /// The role `id` names ([`ElementRole::from_name`]), which whoever makes a Table deduces a
+    /// member's from (a CSV's `position` column) - only when a member of `value_type` can play it
     /// ([`ElementRole::can_be_played_by`]): a Text column named `color` plays none.
     pub fn role_named_by(id: &SlotId, value_type: ValueType) -> Option<Role> {
-        let name = match id.as_str() {
-            "pos" => "position",
-            name => name,
-        };
-        ElementRole::from_name(name)
+        ElementRole::from_name(id.as_str())
             .filter(|role| role.can_be_played_by(value_type))
             .map(Role::Element)
     }

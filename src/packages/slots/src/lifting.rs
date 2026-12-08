@@ -159,16 +159,16 @@ pub fn point_form(own: &Form, lifted: &[(&SlotId, &Form)]) -> Result<Form> {
         Form::Value | Form::List => None,
     };
     for &(input, form) in lifted {
-        let Some((first, point_form)) = point else {
+        let Some((first, first_point)) = point else {
             point = Some((Some(input), form));
             continue;
         };
-        if !form.is_same_as(point_form) {
+        if !form.is_same_as(first_point) {
             let first = match first {
                 Some(first) => {
-                    format!("'{first}', a function of {}", parameters_label(point_form))
+                    format!("'{first}', a function of {}", parameters_label(first_point))
                 }
-                None => format!("its own point, of {}", parameters_label(point_form)),
+                None => format!("its own point, of {}", parameters_label(first_point)),
             };
             return Err(user_error!(
                 "'{input}' reads a function of {}, which is not the point {first} is evaluated at",
@@ -176,7 +176,7 @@ pub fn point_form(own: &Form, lifted: &[(&SlotId, &Form)]) -> Result<Form> {
             )
             .fix(format!(
                 "wire into '{input}' a function of {}, or a single value",
-                parameters_label(point_form)
+                parameters_label(first_point)
             )));
         }
     }

@@ -466,7 +466,7 @@ impl fmt::Display for Role {
 
 /// A particle's colour as its system stores it: in linear light, where colours blend and add up,
 /// its alpha straight, overshooting 1 to hold light brighter than white.
-pub const PARTICLE_COLOR_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
+const PARTICLE_COLOR_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
 
 impl ElementRole {
     /// What a member playing it is called when nothing else names it.
@@ -484,11 +484,12 @@ impl ElementRole {
         })
     }
 
-    /// The role whose [`Self::slot_id`] is `name`, British spellings included
-    /// (`colour`).
+    /// The role whose [`Self::slot_id`] is `name`, British spellings and usual abbreviations
+    /// included (`colour`, `pos`).
     pub fn from_name(name: &str) -> Option<Self> {
         let name = match name {
             "colour" => "color",
+            "pos" => "position",
             name => name,
         };
         ElementRole::iter().find(|role| role.slot_id().as_str() == name)
