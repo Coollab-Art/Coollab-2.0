@@ -1,6 +1,6 @@
 use crate::hir_graph::{DataOutputNode, HirNode};
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, IntoOutputPin, image_type_of, same_as_pin};
+use crate::pin::{InputPin, IntoOutputPin, image_data_type_of, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
@@ -36,7 +36,7 @@ impl HirResizeImage {
         let image = image.into_output_pin();
         let mut node = hir_resize_image_with_pins!({
             label: None,
-            image_type: image_type_of(&image)?,
+            image_type: image_data_type_of(&image)?,
         });
         node.image.connect(image)?;
         Ok(node)

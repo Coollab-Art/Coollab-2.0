@@ -1,5 +1,5 @@
 use crate::hir_graph::HirGraph;
-use crate::image::image_type_of;
+use crate::image::image_data_type_of;
 use crate::ir::codegen::Codegen;
 use crate::ir::{FixedOrFromPinSlot, HirJoinImageStorage, HirRenderPipeline};
 use crate::pin::{
@@ -31,7 +31,7 @@ impl From<Stored> for ColorTarget {
     fn from(stored: Stored) -> Self {
         Self {
             stored: FixedOrFromPinSlot::Fixed { value: stored },
-            image_type: image_type_of(&stored.encoding()),
+            image_type: image_data_type_of(&stored.encoding()),
         }
     }
 }

@@ -275,7 +275,7 @@ pub(crate) fn baked_value_type(
     match data_type {
         DataType::AnyImage { .. } => Some(shown),
         DataType::Slot(_) | DataType::Plumbing { .. } => {
-            let image = image_leaf_type(data_type)?;
+            let image = image_data_leaf_type(data_type)?;
             if computed.value_type() == image.value_type() {
                 // Its own ValueType, an opacity staying one.
                 computed
@@ -631,21 +631,21 @@ pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<S
     producer.pin_type().slot_type()
 }
 
-/// The type of the image `producer` outputs - a ValueFunction's, the one it is baked into
+/// The type of the ImageData `producer` outputs - a ValueFunction's, the one it is baked into
 /// ([`baked_data_type`]) - which a HirNode passing it through outputs too: our bug for
 /// anything else.
-pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result<LeafType> {
+pub(crate) fn image_data_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result<LeafType> {
     let pin_type = producer.pin_type();
     let data_type = match &pin_type {
         PinType::Data(data_type) => data_type.clone(),
         PinType::ValueFunction(function) => baked_data_type(function, &DataType::ANY_IMAGE)?,
     };
-    (image_leaf_type(&data_type).cloned())
+    (image_data_leaf_type(&data_type).cloned())
         .with_internal_context(|| format!("an image was expected, not a {pin_type}"))
 }
 
-/// The type of the images `data_type` declares; `None` for anything else.
-pub(crate) fn image_leaf_type(data_type: &DataType) -> Option<&LeafType> {
+/// The type of the ImageData `data_type` declares; `None` for anything else.
+pub(crate) fn image_data_leaf_type(data_type: &DataType) -> Option<&LeafType> {
     match data_type.as_slot()? {
         SlotType::Leaf(leaf) if leaf.is_function_of_a_position_2d() => Some(leaf),
         SlotType::Leaf(_) | SlotType::Bundle { .. } => None,

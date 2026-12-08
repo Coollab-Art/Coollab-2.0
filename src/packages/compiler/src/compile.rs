@@ -36,7 +36,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 /// (`HirPlot`), or shown as a ramp where it computes a colour (`HirColorRamp`), a single value no
 /// image shows read as a colour input reads it (a number as a grey), any other baked
 /// (`HirStored::at_render_size`). Only the root is sized: a scene placed in it keeps its own
-/// size (`253-Root Fitted to the Render Size.md`). Errors on a Bundle output holding an image,
+/// size (`253-Root Fitted to the Render Size.md`). Errors on a Bundle output holding an ImageData,
 /// which is not fitted yet, and on a ValueFunction output no image shows
 /// ([`NotShownAsAnImage`]).
 pub async fn compile_root(
@@ -299,7 +299,7 @@ impl Rendered {
                 Ok(Rendered::Drawn(Drawing::of(ramp, |ramp| &mut ramp.function)))
             }
             PinType::ValueFunction(function_type)
-                if !is_read_as_a_color_image(&function_type.encoding) =>
+                if !is_read_as_an_image_function(&function_type.encoding) =>
             {
                 Err(unsupported_error!(
                     "showing the output `{name}`, a {} computed by a function: only colours, shapes and functions of one number are shown yet",
@@ -314,8 +314,8 @@ impl Rendered {
                     .with_context(|| format!("rendering the output `{name}`"))?;
                 Ok(Rendered::Baked(image_type))
             }
-            // TODO(Slots) split a Bundle output by member and fit each image.
-            PinType::Data(data_type) if holds_an_image_in_a_bundle(data_type) => Err(
+            // TODO(Slots) split a Bundle output by member and fit each ImageData.
+            PinType::Data(data_type) if holds_image_data_in_a_bundle(data_type) => Err(
                 unsupported_error!("rendering the Bundle output `{name}`, which holds an image"),
             ),
             PinType::Data(_)
@@ -330,14 +330,14 @@ impl Rendered {
     }
 }
 
-/// Whether a function computing `computed` is baked as the image of the colours it reads as: a
-/// colour, a shape drawn, an opacity or a level ([`encoding_read_as`]).
-fn is_read_as_a_color_image(computed: &CodeEncoding) -> bool {
+/// Whether a function computing `computed` reads as an ImageFunction, baked as the ImageData of
+/// the colours it reads as: a colour, a shape drawn, an opacity or a level ([`encoding_read_as`]).
+fn is_read_as_an_image_function(computed: &CodeEncoding) -> bool {
     encoding_read_as(computed, ValueType::Color).is_ok()
 }
 
-/// A Bundle with an image among its leaves.
-fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
+/// A Bundle with an ImageData among its leaves.
+fn holds_image_data_in_a_bundle(data_type: &DataType) -> bool {
     match data_type.as_slot() {
         Some(slot_type @ SlotType::Bundle { .. }) => slot_type
             .leaf_types()

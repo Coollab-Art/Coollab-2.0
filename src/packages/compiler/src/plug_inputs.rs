@@ -102,12 +102,11 @@ pub fn plug_unwired_value_inputs_with_constants(
     Ok(())
 }
 
-/// Plug every still-unwired image input of `node`, and every input taking an image of colours as a
-/// function (`slots::LeafType::is_image_function`: an ISF's image read as a function), with a
-/// producer that
-/// `make_producer` adds to `graph`. Called once per such pin, with that pin's
-/// name, so each can be fed differently. Two pins asking for the same thing get
-/// two producers; collapsing those is the optimize phase's job, not this one's.
+/// Plug every still-unwired input of `node` taking an ImageData or an ImageFunction
+/// (`slots::LeafType::is_image_function`: an ISF's image read as a function), with a producer that
+/// `make_producer` adds to `graph`. Called once per such pin, with that pin's name, so each can be
+/// fed differently. Two pins asking for the same thing get two producers; collapsing those is the
+/// optimize phase's job, not this one's.
 /// See `161-ISF Transition Tests.md` and `148-Load Image Split.md`.
 pub fn plug_unwired_image_inputs_with<Producer: IntoOutputPin>(
     graph: &mut HirGraph,

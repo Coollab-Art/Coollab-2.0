@@ -12,7 +12,7 @@ use super::{
     TextureReads, is_sampled_texture, reflect_bind_group_layouts, reflect_ubo_layout_of_binding,
 };
 use crate::hir_graph::GraphBuilder;
-use crate::image::image_type_of;
+use crate::image::image_data_type_of;
 use crate::ir::{BindingSlot, HirUniformBuffer, StorageContent, UboLayout, UniformProducers};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::{shader_type_of_stored, value_type_of};
@@ -183,9 +183,9 @@ impl ShaderInterface {
                         name: entry.name.clone(),
                         kind: WrittenBindingKind::of(&entry.entry.ty, stored)?,
                         data_type: match stored {
-                            Some(stored) => {
-                                DataType::Slot(SlotType::Leaf(image_type_of(&stored.encoding())))
-                            }
+                            Some(stored) => DataType::Slot(SlotType::Leaf(image_data_type_of(
+                                &stored.encoding(),
+                            ))),
                             None => data_type,
                         },
                     });

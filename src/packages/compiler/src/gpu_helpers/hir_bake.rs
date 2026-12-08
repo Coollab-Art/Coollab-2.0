@@ -236,7 +236,7 @@ mod tests {
     use super::*;
     use crate::gpu_helpers::encoding_read_as;
     use crate::hir_graph::HirGraph;
-    use crate::pin::image_leaf_type;
+    use crate::pin::image_data_leaf_type;
     use crate::rendered_output_type;
     use crate::test_utils::{
         compile_blocking, compile_root_blocking, function_of_one, image_function,
@@ -546,7 +546,7 @@ mod tests {
         );
         graph.set_output(half);
         let rendered = rendered_output_type(&graph.output_pin_specs()[0]).unwrap();
-        let shown = image_leaf_type(&rendered).map(|image| *image.value_type());
+        let shown = image_data_leaf_type(&rendered).map(|image| *image.value_type());
         assert_eq!(shown, Some(ValueType::Color), "{rendered}");
     }
 

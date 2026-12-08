@@ -1,5 +1,5 @@
 use crate::hir_graph::{DataOutputNode, HirNode};
-use crate::image::image_type_of;
+use crate::image::image_data_type_of;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
@@ -46,7 +46,7 @@ impl HirMipmapped {
             also_accepted: None,
             losses: ColorLosses::default(),
             runtime_clamp_warning: None,
-            image_type: image_type_of(&target.encoding()),
+            image_type: image_data_type_of(&target.encoding()),
         })
     }
 }
