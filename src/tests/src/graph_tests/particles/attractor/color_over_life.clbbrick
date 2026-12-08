@@ -9,11 +9,11 @@ Tip: Init Lifetime says how long that life is; a particle living forever (Never 
 ```json5
 {
     inputs: [
-        {id: "start", label: "Start", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 0.9, b: 0.5, a: 1}, space: "LinearSrgb", alpha: "Straight"},
-        {id: "end", label: "End", type: {value_type: "Color", with_alpha: true}, default: {r: 0.8, g: 0.1, b: 0.1, a: 1}, space: "LinearSrgb", alpha: "Straight"},
+        {id: "start", label: "Start", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 0.9, b: 0.5, a: 1}, space: "linear_srgb", alpha: "Straight"},
+        {id: "end", label: "End", type: {value_type: "Color", with_alpha: true}, default: {r: 0.8, g: 0.1, b: 0.1, a: 1}, space: "linear_srgb", alpha: "Straight"},
     ],
     // The colour read and written in linear light, where colours blend as light does.
-    outputs: [{role: "evolve", type: {parameters: [{role: "normalized_age"}], returns: {role: "color", space: "LinearSrgb", alpha: "Straight"}}}],
+    outputs: [{role: "evolve", type: {parameters: [{role: "normalized_age"}], returns: {role: "color", space: "linear_srgb", alpha: "Straight"}}}],
 }
 ```
 

@@ -371,7 +371,7 @@ pub const KEYED_BRICK: &str = r#"
         {
             id: "keys",
             type: "KeyframeTable<Color>",
-            space: "LinearSrgb",
+            space: "linear_srgb",
             alpha: "Premultiplied",
             default: [
                 {position: 0, value: {r: 0, g: 0, b: 0, a: 1}, interpolation: "Linear"},
@@ -379,7 +379,7 @@ pub const KEYED_BRICK: &str = r#"
             ],
         },
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
 }
 ```
 

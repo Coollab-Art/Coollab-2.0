@@ -19,9 +19,9 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 On macOS, a project or library folder reached through a symbolic link picks up your edits to its files again.
 - 🐛 The performance badges and the op profile no longer read zero for a preview with feedback or particles.
 - 🐛 An ISF reading its image at a level of detail of its choosing (`textureLod`, a bias) reads it at full resolution, as in other ISF apps, instead of blurred.
-- 💥 Bricks declare a colour's encoding with `space` - `"LinearSrgb"`, `"Srgb"`, `"Oklab"` or `"OkLCh"` - replacing `transfer`: a Brick can read and write its colours in Oklab or OkLCh, converted from and into what is wired into it.
+- 💥 Bricks declare a colour's encoding with `space` - `"linear_srgb"`, `"srgb"`, `"oklab"` or `"oklch"`, as the options of a `ColorSpace` input are spelled - replacing `transfer`: a Brick can read and write its colours in Oklab or OkLCh, converted from and into what is wired into it.
 - 💥 Colours mix with the new Mix Colors node, in Oklab - no dull, darker middle, and a colour fading toward transparent keeps its colour - and no longer with Mix. HDR colours wired into it are tonemapped first.
-- 💥 A Brick's slots of a generic type `T` share one encoding, that of what is wired into the first of them, and declare none of their own; Bricks mix with `coollab::mix::mix_values`, written for what they compute, which replaces `coollab::oklab::oklab_mix`.
+- 💥 A Brick's slots of a generic type `T` share one encoding, that of what is wired into the first of them, and declare none of their own; Bricks mix with `coollab::mix::mix_values`, written for what they compute, which replaces the `coollab::oklab` module: a Brick computing in Oklab declares `space: "oklab"` instead.
 - 🟦 Mix Colors and Color Gradient get a Color Space input: they mix in Oklab by default, or in linear sRGB, sRGB or OkLCh, switched without recompiling.
 - ✨ A Brick can let the user pick the colour space its code works in: a `ColorSpace` input, which its colours name with `space: {input: "space"}`.
 - 🤏 A search in the nodes menu opened by dragging a wire lists first the nodes taking it into their main input: dragging a colour and typing "mix" offers Mix Colors before Mix, which would read the colour as a number.

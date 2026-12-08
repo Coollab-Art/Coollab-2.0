@@ -99,11 +99,6 @@ pub fn shipped_modules() -> compiler::SharedModuleResolver {
             include_str!("../../../../apps/editor/res/Library/Modules/dimension/3d.wgsl"),
         ),
         (
-            "coollab::oklab",
-            None,
-            include_str!("../../../../apps/editor/res/Library/Modules/oklab.wgsl"),
-        ),
-        (
             "coollab::keyframe_table",
             None,
             include_str!("../../../../apps/editor/res/Library/Modules/keyframe_table.wgsl"),

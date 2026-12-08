@@ -247,7 +247,7 @@ fn main() -> f32 {
 const WHITE: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied"}],
 }
 ```
 

@@ -43,7 +43,7 @@ fn main(p: vec2f) -> f32 {
 const WHITE: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied"}],
 }
 ```
 
@@ -60,9 +60,9 @@ const INVERT: &str = r#"
 ```json5
 {
     inputs: [
-        {id: "color", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "modifier.input"},
+        {id: "color", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "modifier.input"},
     ],
-    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "modifier.output"}],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "modifier.output"}],
 }
 ```
 
@@ -225,7 +225,7 @@ fn a_function_returning_another_type_than_declared_is_refused() {
 
 #[test]
 fn a_colour_output_declaring_no_space_is_refused() {
-    assert!(read(&WHITE.replace(r#", space: "LinearSrgb""#, "")).is_err());
+    assert!(read(&WHITE.replace(r#", space: "linear_srgb""#, "")).is_err());
 }
 
 /// A colour declaring the alpha its code returns has one; one declaring none is opaque.
@@ -241,8 +241,8 @@ fn a_colour_output_declaring_its_alpha_has_one() {
 #[test]
 fn an_encoding_beside_a_function_type_is_refused() {
     let image = WHITE.replace(
-            r#"type: "Color", space: "LinearSrgb", alpha: "Premultiplied""#,
-            r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: "Color"}, space: "LinearSrgb""#,
+            r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied""#,
+            r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: "Color"}, space: "linear_srgb""#,
         );
     assert!(read(&image).is_err());
 }
@@ -308,12 +308,12 @@ fn a_function_input_declaring_no_default_takes_its_types() {
     let invert = WHITE
             .replace(
                 "outputs:",
-                r#"inputs: [{id: "image", type: {parameters: [{id: "uv", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+                r#"inputs: [{id: "image", type: {parameters: [{id: "uv", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
     outputs:"#,
             )
             .replace(
-                r#"type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}]"#,
-                r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}]"#,
+                r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied"}]"#,
+                r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}]"#,
             )
             .replace("fn main()", "fn main(p: vec2f)")
             .replace("vec4f(1.0)", "image(p)");
@@ -402,8 +402,8 @@ fn a_brick_built_as_the_function_of_its_role_input_takes_it_as_its_argument() {
 #[test]
 fn its_graph_compiles() {
     let image = WHITE.replace(
-            r#"type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}]"#,
-            r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}]"#,
+            r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied"}]"#,
+            r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}]"#,
         )
         .replace("fn main()", "fn main(p: vec2f)");
     let brick = BrickText::new(image).with_modules(shipped_modules());
@@ -667,9 +667,9 @@ const TINT: &str = r#"
 ```json5
 {
     inputs: [
-        {id: "tint", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 0.5, b: 0, a: 1}, space: "LinearSrgb", alpha: "Straight"},
+        {id: "tint", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 0.5, b: 0, a: 1}, space: "linear_srgb", alpha: "Straight"},
     ],
-    outputs: [{role: "init", type: {returns: {role: "color", space: "LinearSrgb", alpha: "Straight"}}}],
+    outputs: [{role: "init", type: {returns: {role: "color", space: "linear_srgb", alpha: "Straight"}}}],
 }
 ```
 
@@ -684,12 +684,12 @@ fn init() -> vec4<f32> { return tint(); }
 fn a_colour_declares_its_encoding() {
     assert!(rule(TINT).is_ok());
     let undeclared_role = TINT.replace(
-        r#"{role: "color", space: "LinearSrgb", alpha: "Straight"}"#,
+        r#"{role: "color", space: "linear_srgb", alpha: "Straight"}"#,
         r#"{role: "color"}"#,
     );
     assert!(read(&undeclared_role).is_err());
     let undeclared_input = TINT.replace(
-        r#"a: 1}, space: "LinearSrgb", alpha: "Straight"},"#,
+        r#"a: 1}, space: "linear_srgb", alpha: "Straight"},"#,
         "a: 1}},",
     );
     assert!(read(&undeclared_input).is_err());
@@ -1085,10 +1085,10 @@ fn blurring(bounds: &str, other: &str) -> Result<Brick> {
 ```json5
 {{
     inputs: [
-        {{id: "image", type: {{parameters: [{{id: "position", type: "Position2D"}}], returns: {{type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}}{bounds}}},
+        {{id: "image", type: {{parameters: [{{id: "position", type: "Position2D"}}], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}{bounds}}},
         {other},
     ],
-    outputs: [{{id: "main", type: {{parameters: [{{id: "p", type: "Position2D"}}], returns: {{type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}}}}],
+    outputs: [{{id: "main", type: {{parameters: [{{id: "p", type: "Position2D"}}], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}}}],
 }}
 ```
 

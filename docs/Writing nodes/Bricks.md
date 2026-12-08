@@ -62,7 +62,7 @@ A type is written one of two ways:
 - **a single value**: its ValueType, `"Length"`, `"Color"`, `"Position2D"`.
 - **a function**: its parameters and what it returns, `{parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}`. An image is a function of a position returning a colour, a shape one returning a signed distance.
 
-A colour, an angle, a 2D rotation or a 3D direction also says how its code holds it - its encoding, declared with `space`, `alpha`, `unit` and `frame` (see *Inputs*). For a single value they sit beside its `type`; for a function, on what it returns: `returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`. A colour declaring an `alpha` has one; a colour declaring none is opaque.
+A colour, an angle, a 2D rotation or a 3D direction also says how its code holds it - its encoding, declared with `space`, `alpha`, `unit` and `frame` (see *Inputs*). For a single value they sit beside its `type`; for a function, on what it returns: `returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}`. A colour declaring an `alpha` has one; a colour declaring none is opaque.
 
 ## Inputs
 
@@ -79,7 +79,7 @@ Each input is an object:
 | `domain`      | The range of values it takes.                                                                                                                          |
 | `bounds`      | For an image input (a function of a `Position2D`): how far from the point it is computed at the code reads it, `{dilate: "{your_input} + {footprint}"}`, `"same"` or `"unbounded"` (see *Reading an image elsewhere: bounds*). |
 | `editing`     | How its slider edits it.                                                                                                                               |
-| `space`       | For a colour: the colour space the code reads it in, `"LinearSrgb"`, `"Srgb"`, `"Oklab"` or `"OkLCh"` (lightness, chroma, and hue in degrees). Required for a colour. Or the space a `ColorSpace` input picks, `{input: "space"}` (see *A colour space picked by an input*). |
+| `space`       | For a colour: the colour space the code reads it in, `"linear_srgb"`, `"srgb"`, `"oklab"` or `"oklch"` (lightness, chroma, and hue in degrees), spelled as the options of a `ColorSpace` input. Required for a colour. Or the space a `ColorSpace` input picks, `{input: "space"}` (see *A colour space picked by an input*). |
 | `alpha`       | For a colour with alpha: `"Straight"` or `"Premultiplied"`. Absent, the colour is opaque.                                                              |
 | `unit`        | For an angle or a 2D rotation: `"Radians"`, `"Degrees"` or `"Turns"`. Required for one.                                                               |
 | `frame`       | For a 3D direction: the frame the code reads it in, `"World"` or `"Tangent"`. Required for one.                                                       |
@@ -101,7 +101,7 @@ There is no global to declare: the call is all it takes.
 
 ### Function inputs
 
-An input whose type is a function (`{parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, a single value (a colour plugged into an image input reads as that colour everywhere), or an image, read at each point between its pixels. Left unplugged, it takes the default function of its type (a Checkerboard for an image, a Disk for a shape). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
+An input whose type is a function (`{parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, a single value (a colour plugged into an image input reads as that colour everywhere), or an image, read at each point between its pixels. Left unplugged, it takes the default function of its type (a Checkerboard for an image, a Disk for a shape). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
 
 ### Reading an image elsewhere: bounds
 
@@ -209,7 +209,7 @@ Its `type` declares, by role, what its function reads and writes - the role impl
 - `parameters`: what it reads, each an argument of its function in order: a part of the particle (`{role: "position"}`, `velocity`, `color`, `opacity`, `rotation`, `age`, `lifetime`, `size`, `element_id`), a derived one (`normalized_age`, `base_size`, `scale`), its own attribute (`{attribute: "phase"}`), the random state it draws from (`{role: "rng"}`, a `ptr<function, u32>`), the neighbours' sum of an `interact` (`{id: "neighbors", role: "interact"}`, in a force or a constraint), or in an `interact`, the neighbour's (`{id: "other_position", role: "position", of: "other"}`). Two read the system rather than the particle: the duration of the step in seconds (`{id: "dt", role: "frame_delta"}`, an `f32`, a substep's when the system substeps, 0 while seeding a population from a Table), and the shape of its particles (`{id: "shape", role: "particle_shape"}`, a `u32` compared with `coollab::particle_shape::DISK` or `SQUARE`).
 - `returns`: what it writes - one member, the value its function returns (`returns: {role: "velocity"}`), or several, a struct whose fields are named after them (`returns: {members: [{role: "position"}, {role: "velocity"}]}`). A member sets its value by default; `compose: "multiply"` or `compose: "add"` combines it with the other rules' writes. A force, a count or a verdict declares no `returns`: its role says it.
 
-A colour or an angle declares its encoding beside its role (`{role: "color", space: "LinearSrgb", alpha: "Straight"}`), converted from and into how the particle stores it around each call. Each role's options sit in an object named after it: `force: {min_rate_hz: 60}`, `constraint: {hard: true, iterations: 4, min_rate_hz: 60}`, `interact: {needs: {neighbors: {reach: {radius: "reach"}}}}` (or `{reach: "touching"}`). A particle's vectors are named without their dimension (see *2D and 3D*), `Vector` in the code, so one rule works in a 2D and a 3D particle scene alike.
+A colour or an angle declares its encoding beside its role (`{role: "color", space: "linear_srgb", alpha: "Straight"}`), converted from and into how the particle stores it around each call. Each role's options sit in an object named after it: `force: {min_rate_hz: 60}`, `constraint: {hard: true, iterations: 4, min_rate_hz: 60}`, `interact: {needs: {neighbors: {reach: {radius: "reach"}}}}` (or `{reach: "touching"}`). A particle's vectors are named without their dimension (see *2D and 3D*), `Vector` in the code, so one rule works in a 2D and a 3D particle scene alike.
 
 Random numbers come from the random state the output takes, passed on to each draw of `coollab::random`: `random(rng)`, `random_round(rng, x)` (`x` rounded up or down so that it averages to `x`: `random_round(rng, rate() * dt)` emits `rate` particles a second), `random_direction(rng)`, `random_in_ball(rng)`, `random_in_box(rng)`, `random_in_cone(rng, direction, spread)`, and without a state, `hash(a, b, c, d)`, `hashed_unit(a, b, draw)` and `hashed_direction(a, b)`. Each output of each placed Brick draws from a stream of its own, per particle and per step; a helper of the file drawing through the state it is passed continues the output's sequence.
 
@@ -373,11 +373,11 @@ fn main() -> f32 {
 ```json5
 {
     inputs: [
-        {id: "over", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.over"},
-        {id: "under", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.under"},
+        {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
         {id: "opacity", type: "Percentage", default: 1},
     ],
-    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.output"}],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
     categories: ["Blend"],
     keywords: ["lighten"],
 }

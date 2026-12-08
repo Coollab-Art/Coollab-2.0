@@ -399,7 +399,7 @@ fn brick_of(wgsl: &str) -> String {
         r#"
 ```json5
 {{
-    outputs: [{{id: "main", type: {{parameters: [{{id: "p", type: "Position2D"}}], returns: {{type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}}}}],
+    outputs: [{{id: "main", type: {{parameters: [{{id: "p", type: "Position2D"}}], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}}}],
 }}
 ```
 

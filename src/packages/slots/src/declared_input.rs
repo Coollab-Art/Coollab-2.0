@@ -253,13 +253,13 @@ impl DeclaredEncoding {
                     return Err(user_error!(
                         "it declares no colour `space`, the one its code reads the colour in"
                     )
-                    .fix(r#"add `space: "LinearSrgb"` to read it in linear light, where colours blend and add up, `space: "Srgb"` to read it as a picker shows it, or `space: "Oklab"` or `space: "OkLCh"`"#));
+                    .fix(r#"add `space: "linear_srgb"` to read it in linear light, where colours blend and add up, `space: "srgb"` to read it as a picker shows it, or `space: "oklab"` or `space: "oklch"`"#));
                 };
                 let DeclaredSpace::Literal(space) = space else {
                     return Err(user_error!(
                         "its colour space is an input's, known only at runtime, which only a Brick's code reads"
                     )
-                    .fix(r#"declare one space: `space: "LinearSrgb"`"#));
+                    .fix(r#"declare one space: `space: "linear_srgb"`"#));
                 };
                 Encoding::color(space.overshooting(), declared_alpha(slot_type, alpha)?)
             }
@@ -1102,8 +1102,8 @@ mod tests {
         let declared = read(
             r#"[
                 {"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}],
-                 "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}},
-                {"id": "opaque", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb"}}}
+                 "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}},
+                {"id": "opaque", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb"}}}
             ]"#,
         );
         let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
@@ -1214,7 +1214,7 @@ mod tests {
     #[test]
     fn an_image_with_a_default_is_refused() {
         let declared = read(
-            r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "Srgb"}}, "default": 1}]"#,
+            r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "srgb"}}, "default": 1}]"#,
         );
         assert!(declared_input_slots(&declared, Carrier::Data).is_err());
     }
@@ -1240,7 +1240,7 @@ mod tests {
     #[test]
     fn a_colour_is_read_with_its_declared_space_and_alpha() {
         let declared = read(
-            r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "OkLCh", "alpha": "Premultiplied"}]"#,
+            r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "oklch", "alpha": "Premultiplied"}]"#,
         );
         let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         assert_eq!(
@@ -1256,7 +1256,7 @@ mod tests {
     fn a_colour_or_an_angle_declaring_no_encoding_is_refused() {
         for undeclared in [
             r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}}]"#,
-            r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "Srgb"}]"#,
+            r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "srgb"}]"#,
             r#"[{"id": "turn", "type": {"value_type": "Angle"}}]"#,
             r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": "Color"}}]"#,
         ] {
@@ -1271,8 +1271,8 @@ mod tests {
     fn a_part_its_kind_has_not_is_refused() {
         for misplaced in [
             r#"[{"id": "gain", "type": "Number", "unit": "Degrees"}]"#,
-            r#"[{"id": "turn", "type": {"value_type": "Angle"}, "unit": "Turns", "space": "Srgb"}]"#,
-            r#"[{"id": "picture", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "Color"}, "space": "Srgb"}]"#,
+            r#"[{"id": "turn", "type": {"value_type": "Angle"}, "unit": "Turns", "space": "srgb"}]"#,
+            r#"[{"id": "picture", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "Color"}, "space": "srgb"}]"#,
         ] {
             assert!(
                 declared_input_slots(&read(misplaced), Carrier::Data).is_err(),
@@ -1285,7 +1285,7 @@ mod tests {
     #[test]
     fn a_colour_declaring_an_alpha_has_one() {
         let declared =
-            read(r#"[{"id": "tint", "type": "Color", "space": "Srgb", "alpha": "Straight"}]"#);
+            read(r#"[{"id": "tint", "type": "Color", "space": "srgb", "alpha": "Straight"}]"#);
         let slots = declared_input_slots(&declared, Carrier::Data).unwrap();
         let leaf = slots[0].contract.leaf().unwrap();
         assert!(leaf.slot_type.wrappers().with_alpha);
@@ -1323,7 +1323,7 @@ mod tests {
         let declared = read(
             r#"[
                 {"id": "shape", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}, "default": "coollab::Disk"},
-                {"id": "tint", "type": "Color", "space": "Srgb", "role": "modifier.input", "default": "user::Gradient"},
+                {"id": "tint", "type": "Color", "space": "srgb", "role": "modifier.input", "default": "user::Gradient"},
                 {"id": "x", "type": "Number", "role": "transition.progress", "default": 0.25}
             ]"#,
         );
@@ -1551,8 +1551,8 @@ mod tests {
     fn a_misspelt_key_is_refused() {
         for misspelt in [
             r#"[{"id": "tint", "type": "Color", "tranfser": "Srgb"}]"#,
-            r#"[{"id": "tint", "type": "Color", "space": "Srgb", "labl": "Tint"}]"#,
-            r#"[{"id": "tint", "type": "Color", "space": "Srgb", "aplha": "Straight"}]"#,
+            r#"[{"id": "tint", "type": "Color", "space": "srgb", "labl": "Tint"}]"#,
+            r#"[{"id": "tint", "type": "Color", "space": "srgb", "aplha": "Straight"}]"#,
         ] {
             assert!(
                 serde_json::from_str::<Vec<DeclaredInput>>(misspelt).is_err(),

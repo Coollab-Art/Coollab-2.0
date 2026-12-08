@@ -806,7 +806,10 @@ fn a_neighbor_constraint_cuts_the_update_into_valid_kernels() {
 #[test]
 fn a_rule_reads_and_writes_a_colour_in_the_space_it_declares() {
     let tint = |space: ColorSpaceId, compose: Compose| {
-        let color = format!(r#"{{"role": "color", "space": "{space:?}", "alpha": "Straight"}}"#);
+        let color = format!(
+            r#"{{"role": "color", "space": "{}", "alpha": "Straight"}}"#,
+            space.option_id()
+        );
         let declaration = format!(
             r#"{{"outputs": [{{"role": "evolve", "type": {{"parameters": [{color}], "returns": {color}}}}}]}}"#
         );
@@ -842,7 +845,7 @@ fn a_rule_reads_and_writes_a_colour_in_the_space_it_declares() {
             wgsl: r"
 fn evolve() -> vec4<f32> { return vec4<f32>(amount()); }
 ",
-            declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "color", "space": "Srgb", "alpha": "Straight"}}}]}"#,
+            declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "color", "space": "srgb", "alpha": "Straight"}}}]}"#,
         },
         "amount",
     );
@@ -860,7 +863,7 @@ import coollab::mix::mix_values;
 
 fn evolve(color: vec4<f32>) -> vec4<f32> { return mix_values(color, vec4<f32>(1.0), amount()); }
 ",
-            declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "color", "space": "Oklab", "alpha": "Premultiplied"}], "returns": {"role": "color", "space": "Oklab", "alpha": "Premultiplied"}}}]}"#,
+            declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "color", "space": "oklab", "alpha": "Premultiplied"}], "returns": {"role": "color", "space": "oklab", "alpha": "Premultiplied"}}}]}"#,
         },
         "amount",
     );
@@ -1105,11 +1108,11 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
         return EvolveOut(phase2 + scale2(), texture2(position));
         }
         ",
-                declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}]}}}]}"#,
+                declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "space": "linear_srgb", "alpha": "Straight"}]}}}]}"#,
             },
             &[
                 r#"{"id": "scale2", "type": {"value_type": "Number"}, "default": 1.0}"#,
-                r#"{"id": "texture2", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#,
+                r#"{"id": "texture2", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#,
             ],
         ),
         Dimension::Two,

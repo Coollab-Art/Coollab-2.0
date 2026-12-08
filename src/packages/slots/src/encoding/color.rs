@@ -1,7 +1,8 @@
 use super::{Bits, Encoding, Format, Packing, Refusal};
 use crate::RadianceToColor;
 use serde::{Deserialize, Serialize};
-use utils::FloatBits;
+use strum::IntoEnumIterator;
+use utils::{Error, FloatBits, Result, user_error};
 
 /// Which colours of an RGB space an encoding holds: a promise its producer makes of every
 /// channel. A unorm format holds [0, 1] only, so only an `InRange` colour sits in one
@@ -60,7 +61,8 @@ pub enum ColorSpace {
 }
 
 /// A [`ColorSpace`] by its name alone, without the range an RGB space promises: what a file
-/// declares (the Brick key `space`), and the options of a `ColorSpace` Enum input, in order.
+/// declares (the Brick key `space`), and the options of a `ColorSpace` Enum input, in order -
+/// both spelled by its option's id ([`Self::option_id`]).
 #[derive(
     Clone,
     Copy,
@@ -74,6 +76,7 @@ pub enum ColorSpace {
     Deserialize,
     strum::EnumIter,
 )]
+#[serde(try_from = "String", into = "&'static str")]
 pub enum ColorSpaceId {
     LinearSrgb,
     Srgb,
@@ -167,6 +170,25 @@ impl ColorSpaceId {
             ColorSpaceId::Oklab => oklab_from_linear_srgb(linear),
             ColorSpaceId::OkLCh => oklch_from_oklab(oklab_from_linear_srgb(linear)),
         }
+    }
+}
+
+impl From<ColorSpaceId> for &'static str {
+    fn from(space: ColorSpaceId) -> Self {
+        space.option_id()
+    }
+}
+
+impl TryFrom<String> for ColorSpaceId {
+    type Error = Error;
+    fn try_from(option_id: String) -> Result<Self> {
+        ColorSpaceId::iter()
+            .find(|space| space.option_id() == option_id)
+            .ok_or_else(|| {
+                let ids: Vec<&str> = ColorSpaceId::iter().map(ColorSpaceId::option_id).collect();
+                user_error!("`{option_id}` is no colour space")
+                    .fix(format!("write one of {}", ids.join(", ")))
+            })
     }
 }
 
@@ -567,7 +589,6 @@ impl Encoding {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use strum::IntoEnumIterator;
 
     /// By default a colour shows over black what it would over anything,
     /// its light times its alpha: half-transparent sRGB red is linear 0.5,

@@ -264,7 +264,7 @@ mod tests {
 
     fn checkerboard() -> Interface {
         brick(
-            r#"{outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}]}"#,
+            r#"{outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}]}"#,
             "fn main(p: vec2f) -> vec4f { return vec4f(p, 0.0, 1.0); }",
         )
     }

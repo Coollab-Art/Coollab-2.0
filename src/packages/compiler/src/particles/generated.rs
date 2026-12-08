@@ -453,7 +453,7 @@ mod tests {
     #[test]
     fn a_colour_input_reaches_its_code_in_its_declared_space() {
         let tint = declared(
-            r#"{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "default": {"r": 0.5, "g": 0.5, "b": 0.5, "a": 1}, "space": "LinearSrgb", "alpha": "Straight"}"#,
+            r#"{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "default": {"r": 0.5, "g": 0.5, "b": 0.5, "a": 1}, "space": "linear_srgb", "alpha": "Straight"}"#,
         );
         let (_, stored) = parameter_stored_as(&tint, Dimension::Two).unwrap().unwrap();
         assert_eq!(

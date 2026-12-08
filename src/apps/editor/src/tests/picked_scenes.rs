@@ -705,8 +705,8 @@ fn the_keys_of_a_pick_are_edited_in_its_owner_s_inspector() {
 const PAINTED_BRICK: &str = r#"
 ```json5
 {
-    inputs: [{id: "paint", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}, default: {function: "coollab::Keyed"}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
+    inputs: [{id: "paint", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, default: {function: "coollab::Keyed"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
 }
 ```
 

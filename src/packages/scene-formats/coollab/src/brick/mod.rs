@@ -8,7 +8,7 @@
 //! an angle's `unit`), in the shape an input is: `type: "Number"` for a single value,
 //! `type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}` for a function,
 //! what it returns declared with its encoding where it has a choice
-//! (`returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`). Its id names the WGSL
+//! (`returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}`). Its id names the WGSL
 //! function computing it (`main` by convention, never reserved), whose signature is its type: one
 //! argument per parameter, named after it, returning the value - `fn main(p: vec2f) -> f32`, or
 //! `fn main() -> f32` for a single value (`315-Lifting and the Domain Rule.md`). Every other
