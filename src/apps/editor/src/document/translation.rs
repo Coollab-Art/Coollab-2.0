@@ -125,5 +125,7 @@ fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
         filter: node.payload.filter().clone(),
         owner: node.payload.owner().cloned(),
         values_set_by_owner: node.payload.values_set_by_owner().clone(),
+        // TODO(Editor) the UiNode's Inspector sets it, saved in the document.
+        resolution_scale: 1.,
     }
 }

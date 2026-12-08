@@ -11,6 +11,7 @@ mod hir_added_images;
 mod hir_image_pixels;
 mod hir_load_image;
 mod hir_reference_frame_size;
+mod hir_scaled_image_size;
 mod hir_square_render_size;
 mod rendered_image;
 
@@ -19,5 +20,6 @@ pub use hir_added_images::*;
 pub use hir_image_pixels::*;
 pub use hir_load_image::*;
 pub use hir_reference_frame_size::*;
+pub use hir_scaled_image_size::*;
 pub use hir_square_render_size::*;
 pub use rendered_image::*;

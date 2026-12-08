@@ -218,6 +218,7 @@ fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
         filter: Default::default(),
         owner: None,
         values_set_by_owner: BTreeMap::new(),
+        resolution_scale: 1.,
     }
 }
 
@@ -625,3 +626,25 @@ mod scenes_of_numbers;
 
 /// Bricks, each called with the code of the functions wired into it spliced into its own.
 mod bricks;
+
+/// A UiNode at a resolution scale renders what it places at that fraction of the render size, a
+/// UiNode reading it at its own: the graph compiles, at half the resolution and at twice, and a
+/// scale of 0 is refused.
+#[test]
+fn a_ui_node_at_a_resolution_scale_compiles() {
+    let previewed_at = |scale: f64| {
+        let mut generator = ui_node(GENERATOR_ID, "generator");
+        generator.resolution_scale = scale;
+        Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![generator, ui_node(POST_ID, "post")],
+                connections: vec![wire(0, 1, "input_image")],
+            },
+            shown: UiNodeIndex(1),
+        }
+    };
+    compile(&previewed_at(0.5)).unwrap();
+    compile(&previewed_at(2.)).unwrap();
+    assert!(compile(&previewed_at(0.)).is_err());
+}

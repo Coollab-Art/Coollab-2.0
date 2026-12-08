@@ -14,19 +14,21 @@ use crate::{
     VALUE_INPUT, own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirStored, HirConstant, HirForEachRow};
+use compiler::image::HirScaledImageSize;
+use compiler::ir::{HirConstant, HirForEachRow, HirStored};
 use compiler::particles::{carried_shape, shape_member_contract};
 use compiler::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
     baked_image_type,
 };
 use compiler::{BoundFunction, BoundSlots, OutputsAs, convert_implicitly};
-use runtime::operations::prelude::DataType;
+use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
     Arriving, BoundTypes, Dimension, Form, FunctionSignature, InputKind, Interface, Passability,
-    PassedAsFunction, Placement, Role, SlotId, SlotPath,
+    PassedAsFunction, Placement, Role, SlotId, SlotPath, AcceptedEncodings, GridShape,
+    InheritedRole, ResolutionSource, SampleType, SlotType, StorageFormats, StorageRequirement,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -481,6 +483,7 @@ impl<'a> SceneLowering<'a> {
             scene.place(&ui_node.instance_label, &bound, update_rate)?;
         warnings.extend(scene_warnings);
         let wiring = NodeWires::new(self, ui_node, interface, &wired);
+        let scaled_render_size = scale_render_size(graph, &mut call, ui_node.resolution_scale)?;
         call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
         if let Some(implicit) = implicit {
             call.input_pin(implicit.id.as_str())?
@@ -493,6 +496,10 @@ impl<'a> SceneLowering<'a> {
         } else {
             warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
             graph.add_node(call)
+        };
+        let outputs = match scaled_render_size {
+            Some(size) => stored_at(graph, &outputs, size)?,
+            None => outputs,
         };
         let function = match &passed_as_function {
             Some(passed) if previewed_as_function || self.is_read_as_function(index, passed) => {
@@ -820,4 +827,65 @@ impl SceneLowering<'_> {
         }
         Ok(true)
     }
+}
+
+/// Plugs each pin of `call` playing the render size with the graph's render size times `scale`,
+/// where `scale` is not 1: what it places renders at that size, inheriting it through the role.
+/// The size, where scaled.
+fn scale_render_size(
+    graph: &mut HirGraph,
+    call: &mut dyn InputPinGroup,
+    scale: f64,
+) -> Result<Option<OutputPin<DtyImageSize>>> {
+    if scale == 1. {
+        return Ok(None);
+    }
+    if scale.is_nan() || scale <= 0. {
+        return Err(user_error!("a resolution scale of {scale}").fix("set it above 0%"));
+    }
+    let size = {
+        let mut size = HirScaledImageSize::new(scale);
+        size.size.connect(graph.render_size());
+        graph.add_node(size)
+    };
+    for pin in call.input_pins_mut() {
+        let plays_render_size = pin.role().and_then(Role::inherited).is_some_and(|role| {
+            matches!(role, InheritedRole::RenderSize { .. })
+        });
+        if plays_render_size && pin.from().is_none() {
+            pin.connect(size.into_output_pin())?;
+        }
+    }
+    Ok(Some(size))
+}
+
+/// `outputs`, each function of a 2D position stored at `size`: what a UiNode at a resolution scale
+/// outputs, which its readers sample at their own size.
+fn stored_at(
+    graph: &mut HirGraph,
+    outputs: &OutputPins,
+    size: OutputPin<DtyImageSize>,
+) -> Result<OutputPins> {
+    let stored = (outputs.iter())
+        .map(|(name, output)| {
+            let PinType::ValueFunction(function) = output.pin_type() else {
+                return Ok((name.to_owned(), output.clone()));
+            };
+            if GridShape::of_function(&function.form).ok() != Some(GridShape::Texture2D) {
+                return Ok((name.to_owned(), output.clone()));
+            }
+            let storage = StorageRequirement::new(
+                StorageFormats::Sampled(SampleType::Float { filterable: true }),
+                ResolutionSource::FromInput(SlotId::new("resolution")?),
+            );
+            let image_type = DataType::Slot(SlotType::Leaf(function.leaf_type()));
+            let mut stored = HirStored::new(image_type, AcceptedEncodings::Any, storage)?;
+            stored.image.connect(output.clone())?;
+            (stored.resolution.as_mut())
+                .internal_context("a bake at a resolution from its input has none")?
+                .connect(size);
+            Ok((name.to_owned(), graph.add_node(stored)))
+        })
+        .collect::<Result<_>>()?;
+    Ok(OutputPins::new(stored))
 }

@@ -143,6 +143,11 @@ pub struct UiNode {
     /// ([`slots::DefaultInput::Value`]): what an input left unwired reads until edited, in place
     /// of its scene's default.
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
+    /// The user's trade of quality for speed: what it places renders at the graph's render size
+    /// times this (its `render_size` role), and a function it outputs is stored at that size,
+    /// read by every reader at full size. Greater than 0; 1 for the graph's own resolution, past
+    /// 1 supersampling.
+    pub resolution_scale: f64,
 }
 
 /// What placed an owned UiNode ([`UiNode::owner`]).
@@ -191,6 +196,7 @@ impl UiNode {
             filter: ParticleFilter::default(),
             owner: None,
             values_set_by_owner: BTreeMap::new(),
+            resolution_scale: 1.,
         }
     }
 
@@ -209,8 +215,10 @@ impl UiNode {
             filter,
             owner,
             values_set_by_owner,
+            resolution_scale,
         } = self;
         (instance_label, id, update_rate.map(|_| ()), split_inputs).hash(compiled);
+        resolution_scale.to_bits().hash(compiled);
         (enabled, filter, owner, values_set_by_owner).hash(compiled);
         for (slot, value) in compile_time_values {
             slot.hash(compiled);
