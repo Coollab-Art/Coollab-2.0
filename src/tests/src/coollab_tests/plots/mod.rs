@@ -1,8 +1,8 @@
 //! A function of one number wired into the built-in Plot, which draws a number's as a curve, white
 //! over grey axes, from the left edge to the right over the arguments its caller gives, bottom to
 //! top over the values (`HirPlot`), or into Color Ramp, which draws a colour's as a ramp, each
-//! column the colour of its argument (`HirColorRamp`): a Brick passed as the function of the input
-//! taking the number. Most are the shipped Keyframes, its keys a table its UiNode holds: each segment's
+//! column the colour of its argument (`HirColorRamp`): a Brick, or a graph scene, passed as the
+//! function of the input taking the number. Most are the shipped Keyframes, its keys a table its UiNode holds: each segment's
 //! interpolation, the degenerate Bezier curves its code solves apart, and each extrapolation past
 //! its keys, seen through a view wider than them.
 
@@ -20,6 +20,7 @@ use table::AuthoredTable;
 
 coollab_tests!(
     color_gradient_ramp,
+    graph_scene_plotted,
     keyframes_bezier,
     keyframes_bezier_double_root,
     keyframes_bezier_folded,
