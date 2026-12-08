@@ -1,16 +1,22 @@
 use super::*;
+use crate::CodeEnvironment;
 use crate::particles::ParticleRule;
 use crate::particles::shape::{is_shape_member, shape_member};
+use crate::particles::sprites::test_sprite;
 use crate::particles::ui_node_path;
-use crate::particles::{RADIUS_INPUT, TestRule, test_rule, test_rule_source};
+use crate::particles::{HirParticleSprites, RADIUS_INPUT, TestRule, test_rule, test_rule_source};
 use crate::pin::OutputPin;
 use crate::test_utils::compile_blocking;
 use runtime::{NodeId, UiNodePath};
 use slots::SimulationRole;
 use slots::prelude::{EnumValue, NumberValue};
-use slots::{ElementRole, Form, Member, SlotType};
+use slots::{
+    AlphaEncoding, CodeEncoding, ColorSpaceId, DeclaredEncoding, DeclaredSpace, ElementRole, Form,
+    InputKind, Member, NamedTable, Parameter, Parameters, SlotType,
+};
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use strum::IntoEnumIterator;
 use utils::ErrorKind;
 
 const GRAVITY: TestRule = TestRule {
@@ -116,11 +122,11 @@ fn a_colour_column_plays_the_colour_role_and_a_number_one_the_opacity() {
         .add_node(system)
         .output_pin_named("particles")
         .unwrap();
-    let mut sprites = crate::particles::HirParticleSprites::new(output_table).unwrap();
+    let mut sprites = HirParticleSprites::new(output_table).unwrap();
     sprites.particles.connect(particles).unwrap();
     sprites
         .sprite
-        .connect(graph.add_node(crate::particles::sprites::test_sprite()))
+        .connect(graph.add_node(test_sprite()))
         .unwrap();
     crate::plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites).unwrap();
     let image = graph.add_node(sprites);
@@ -203,8 +209,8 @@ fn a_rule_reading_a_tables_colours_in_a_runtime_space_packs_them_in_it() {
                 "fn main(position: vec2f) -> vec4f { return keys_value(keys_segment(position.x)); }",
                 "main",
                 ValueFunctionType {
-                    encoding: slots::CodeEncoding::ColorSpaceAtRuntime {
-                        alpha: slots::AlphaEncoding::Premultiplied,
+                    encoding: CodeEncoding::ColorSpaceAtRuntime {
+                        alpha: AlphaEncoding::Premultiplied,
                     },
                     form: Form::IMAGE,
                 },
@@ -214,19 +220,19 @@ fn a_rule_reading_a_tables_colours_in_a_runtime_space_packs_them_in_it() {
                         encoding: Encoding::of_shader_value(ValueType::Enum).unwrap().into(),
                         form: Form::Value,
                     },
-                    slots::InputKind::Ordinary,
+                    InputKind::Ordinary,
                 )],
-                crate::CodeEnvironment::none(),
+                CodeEnvironment::none(),
             )
             .unwrap();
             let keys = RowLayout::of_named(
-                &slots::NamedTable::KeyframeTable(ValueType::Color),
-                &slots::DeclaredEncoding {
-                    space: Some(slots::DeclaredSpace::Input {
+                &NamedTable::KeyframeTable(ValueType::Color),
+                &DeclaredEncoding {
+                    space: Some(DeclaredSpace::Input {
                         input: space.clone(),
                     }),
-                    alpha: Some(slots::AlphaEncoding::Premultiplied),
-                    ..slots::DeclaredEncoding::default()
+                    alpha: Some(AlphaEncoding::Premultiplied),
+                    ..DeclaredEncoding::default()
                 },
             )
             .unwrap();
@@ -238,7 +244,11 @@ fn a_rule_reading_a_tables_colours_in_a_runtime_space_packs_them_in_it() {
             gradient.compute_in_space_of(&space).unwrap();
             let table = graph.add_parameter_dyn("keys", DataType::Slot(keys_type));
             gradient.input_pin("keys").unwrap().connect(table).unwrap();
-            let oklab = graph.add_node(HirConstant::new(EnumValue::from_int(2, &[])));
+            // Numbered by its position among the `ColorSpace` Enum's options
+            // (`CodeEncoding::possible_encodings`).
+            let oklab = ColorSpaceId::iter().position(|space| space == ColorSpaceId::Oklab);
+            let oklab = EnumValue::from_int(oklab.unwrap() as i64, &[]);
+            let oklab = graph.add_node(HirConstant::new(oklab));
             gradient.input_pin("space").unwrap().connect(oklab).unwrap();
             graph.add_node(gradient)
         })
@@ -1262,7 +1272,7 @@ fn function(
             form,
         },
         vec![],
-        crate::CodeEnvironment::none(),
+        CodeEnvironment::none(),
     )
     .unwrap();
     graph.add_node(function)
@@ -1316,7 +1326,7 @@ fn a_function_calling_a_derivative_wired_into_a_rule_is_baked() {
             function(
                 graph,
                 "fn main(position: vec2f) -> vec4f { return vec4f(dpdx(position.x)); }",
-                Encoding::linear_color(slots::AlphaEncoding::Premultiplied),
+                Encoding::linear_color(AlphaEncoding::Premultiplied),
                 Form::IMAGE,
             )
         })
@@ -1350,7 +1360,7 @@ fn calling_a_derivative(graph: &mut HirGraph) -> OutputPin<TypedAtConstruction> 
     function(
         graph,
         "fn main(position: vec2f) -> vec4f { return vec4f(dpdx(position.x)); }",
-        Encoding::linear_color(slots::AlphaEncoding::Premultiplied),
+        Encoding::linear_color(AlphaEncoding::Premultiplied),
         Form::IMAGE,
     )
 }
@@ -1400,7 +1410,7 @@ fn a_function_calling_a_derivative_nothing_bakes_is_refused_with_its_reason() {
         "curve",
         None,
         |graph| {
-            let parameters = slots::Parameters::new(vec![slots::Parameter {
+            let parameters = Parameters::new(vec![Parameter {
                 id: "t".into(),
                 value_type: ValueType::Number,
             }])
@@ -1488,7 +1498,7 @@ fn a_rule_reading_a_lifted_input_runs_after_the_rule_setting_the_position() {
 #[test]
 fn a_function_of_a_number_lifted_into_a_value_input_is_refused() {
     let mut rule = instance(1, GRAVITY, "strength", None);
-    let parameters = slots::Parameters::new(vec![slots::Parameter {
+    let parameters = Parameters::new(vec![Parameter {
         id: "t".into(),
         value_type: ValueType::Number,
     }])

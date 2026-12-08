@@ -15,7 +15,8 @@ use super::ParticleShape;
 use super::bindings::{Access, Bindings, declare_elements};
 use super::kernels::{
     ALIVE, BoundInput, Kernel, SPREAD_ENTRY_WGSL, SPREAD_INDEX_WGSL, SPREAD_INVOCATION_WGSL,
-    SPREAD_WORKGROUP_SIZE, parameters_wgsl, role_binding, run_time_inputs, uniform_input,
+    SPREAD_WORKGROUP_SIZE, connect_bound_inputs, parameters_wgsl, role_binding, run_time_inputs,
+    uniform_input,
 };
 use super::step::{RuleArguments, rule_argument};
 use super::system_plan::sorted;
@@ -342,14 +343,9 @@ fn grid_start(
     let (radii, wgsl) = grid_start_wgsl(source, rules, largest_extent)?;
     let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::NONE, &[])?;
     pass.label = Some("particle grid start".to_owned());
-    for radius in &radii {
-        radius.connect(
-            graph,
-            &mut pass,
-            &|input| rule_argument(rule_arguments, input),
-            &radii,
-        )?;
-    }
+    connect_bound_inputs(&radii, graph, &mut pass, |input| {
+        rule_argument(rule_arguments, input)
+    })?;
     pass.invocation_count_x
         .connect(constant_count(graph, (2 * GRID_TABLE_LENGTH).into()));
     let cell_size = HirUninitializedBuffer::new(U32, BufferLengthSlot::elements(1))?;

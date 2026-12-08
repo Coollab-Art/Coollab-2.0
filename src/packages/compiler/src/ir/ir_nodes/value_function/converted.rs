@@ -5,7 +5,7 @@
 //! which the shader composing it declares. See `315-Lifting and the Domain Rule.md`.
 
 use super::{HirValueFunction, ValueFunctionType, parameter_wgsl_type};
-use crate::gpu_helpers::{WHITE_AT_ALPHA_ENCODING, white_at_alpha_wgsl};
+use crate::gpu_helpers::{GREY_ENCODING, WHITE_AT_ALPHA_ENCODING, grey_wgsl, white_at_alpha_wgsl};
 use crate::uniform_field::{shader_type_of, shader_type_of_code};
 use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
@@ -109,12 +109,10 @@ fn value_type_step_wgsl(
             return match from_value_type.subtype_reading(to_value_type) {
                 Some(SubtypeReading::Kept) => the_same_number(),
                 // A level of linear light, opaque, in the colour encoding it is read in.
-                Some(SubtypeReading::Grey) => TexelConversion::between(
-                    &Encoding::linear_color(AlphaEncoding::Straight),
-                    to_encoding,
-                    ColorLosses::default(),
-                )?
-                .wgsl_applied_to(&format!("vec4f(vec3f(f32({value})), 1.0)")),
+                Some(SubtypeReading::Grey) => {
+                    TexelConversion::between(&GREY_ENCODING, to_encoding, ColorLosses::default())?
+                        .wgsl_applied_to(&grey_wgsl(value))
+                }
                 // In the colour encoding it is read in.
                 Some(SubtypeReading::WhiteAtAlpha) => TexelConversion::between(
                     &WHITE_AT_ALPHA_ENCODING,

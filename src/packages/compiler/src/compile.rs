@@ -5,7 +5,7 @@
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
-    HirColorRamp, HirPlot, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
+    GREY_ENCODING, HirColorRamp, HirPlot, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::ValueFunctionType;
@@ -23,8 +23,8 @@ use runtime::operations::prelude::{
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, CodeEncoding,
-    ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, Encoding, Form, InheritedRole, LeafType,
-    Part, RadianceToColor, ResolvedConversion, SlotType, SubtypeReading, ValueType, ValueTypeStep,
+    ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, Form, InheritedRole, LeafType, Part,
+    RadianceToColor, ResolvedConversion, SlotType, SubtypeReading, ValueType, ValueTypeStep,
 };
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -285,8 +285,10 @@ impl Drawing {
 }
 
 impl Rendered {
-    /// Errors on what the root cannot render: a ValueFunction of a value no image shows, unless it
-    /// is plotted or shown as a ramp, and a Bundle holding an image.
+    /// How the root renders an output of `pin_type`: a function of one number plotted, or shown
+    /// as a ramp where it computes a colour; a single value a colour input reads - a number -
+    /// shown as the colour it reads, a grey. Errors on any other ValueFunction of a value no image
+    /// shows, and on a Bundle holding an image.
     fn of(name: &str, pin_type: &PinType) -> Result<Self> {
         match pin_type {
             PinType::ValueFunction(function_type) if is_shown_as_a_plot(function_type) => {
@@ -302,11 +304,11 @@ impl Rendered {
             // TODO(Editor) a value readout: the previews by type of the functions plan.
             PinType::ValueFunction(function_type)
                 if function_type.form == Form::Value
-                    && !is_shown_as_an_image(&function_type.encoding)
+                    && !is_read_as_a_color_image(&function_type.encoding)
                     && let Some(step) = color_step_of(function_type) =>
             {
                 let color = ValueFunctionType {
-                    encoding: Encoding::linear_color(AlphaEncoding::Straight).into(),
+                    encoding: GREY_ENCODING.into(),
                     form: Form::Value,
                 };
                 let image_type = baked_data_type(&color, &DataType::ANY_IMAGE)
@@ -323,7 +325,7 @@ impl Rendered {
                 }))
             }
             PinType::ValueFunction(function_type)
-                if !is_shown_as_an_image(&function_type.encoding) =>
+                if !is_read_as_a_color_image(&function_type.encoding) =>
             {
                 Err(unsupported_error!(
                     "showing the output `{name}`, a {} computed by a function: only colours, shapes and functions of one number are shown yet",
@@ -362,10 +364,10 @@ fn color_step_of(function: &ValueFunctionType) -> Option<ValueTypeStep> {
     )
 }
 
-/// Whether a function computing `computed` is an image once read as a colour: a colour, or a
-/// shape, drawn ([`encoding_read_as`]) - not a level, which a colour input reads as a grey, but an
-/// image of which stores the level.
-fn is_shown_as_an_image(computed: &CodeEncoding) -> bool {
+/// Whether a function computing `computed` is baked as the image of the colours it reads as: a
+/// colour, or a shape drawn ([`encoding_read_as`]). Never a level: its image would store the
+/// level, where a colour input reads it as a grey.
+fn is_read_as_a_color_image(computed: &CodeEncoding) -> bool {
     let is_a_level =
         computed.value_type().subtype_reading(ValueType::Color) == Some(SubtypeReading::Grey);
     !is_a_level && encoding_read_as(computed, ValueType::Color).is_ok()

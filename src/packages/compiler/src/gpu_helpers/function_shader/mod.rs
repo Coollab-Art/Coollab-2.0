@@ -14,8 +14,10 @@ use placed::add_placed_function;
 pub(crate) use sample::ImageReading;
 pub(crate) use sample::reads_images_of;
 use sample::{SampledTexels, premultiplied, sample_body_wgsl};
+pub(crate) use value_read::{
+    GREY_ENCODING, WHITE_AT_ALPHA_ENCODING, encoding_read_as, grey_wgsl, white_at_alpha_wgsl,
+};
 use value_read::{RuntimeSpaces, converted, read_as};
-pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
 use super::texture_reading::{ReadAdapters, SampledRegion, add_texture_reading_part};
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};

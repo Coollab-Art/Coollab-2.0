@@ -205,6 +205,15 @@ pub(crate) fn white_at_alpha_wgsl(alpha: &str) -> String {
     format!("vec4f({alpha})")
 }
 
+/// The encoding a level read as a colour is computed in: the opaque grey of that linear light
+/// ([`grey_wgsl`]).
+pub(crate) const GREY_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
+
+/// The opaque grey of the level `level`, an expression of a number, in [`GREY_ENCODING`].
+pub(crate) fn grey_wgsl(level: &str) -> String {
+    format!("vec4f(vec3f(f32({level})), 1.0)")
+}
+
 /// How a ValueFunction's code computing one ValueType is read as another ([`ValueRead::of`]).
 enum ValueRead {
     /// Its values as they are, in its own encoding.
@@ -219,16 +228,13 @@ enum ValueRead {
     Grey,
 }
 
-/// The encoding a level read as a colour is computed in.
-const GREY_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
-
 impl ValueRead {
     /// How a ValueFunction computing `computed` is read as a `value_type`: as it is when of that
     /// ValueType - or of a colour ValueType read as another, which its encoding conversion shows
     /// as one - else an opacity as white at that alpha (`SubtypeReading::WhiteAtAlpha`), a level
-    /// as a grey (`SubtypeReading::Grey`), or as the
-    /// step between the two ValueTypes says (`ValueTypeStep::between`): a shape drawn. Errs on a step no shader takes by itself:
-    /// a conversion its wire chooses is a ValueFunction of its own (`convert_function_with`).
+    /// as a grey (`SubtypeReading::Grey`), or as the step between the two ValueTypes says
+    /// (`ValueTypeStep::between`): a shape drawn. Errs on a step no shader takes by itself: a
+    /// conversion its wire chooses is a ValueFunction of its own (`convert_function_with`).
     /// Composed here rather than by `insert_conversions`, which runs once every ValueFunction is
     /// spliced (`329-Functions Across Calls.md`).
     fn of(computed: &CodeEncoding, value_type: ValueType) -> Result<Self> {
@@ -289,7 +295,7 @@ fn read_as_value_type(
             format!("vec4f(antialiased_step(0.0, -computed({arguments})))"),
         ),
         ValueRead::WhiteAtAlpha => ("", white_at_alpha_wgsl(&format!("computed({arguments})"))),
-        ValueRead::Grey => ("", format!("vec4f(vec3f(f32(computed({arguments}))), 1.0)")),
+        ValueRead::Grey => ("", grey_wgsl(&format!("computed({arguments})"))),
     };
     let encoding = value_read.encoding();
     let wgsl = ValueFunctionType {

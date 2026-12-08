@@ -28,11 +28,11 @@ pub(crate) use enum_position::{
 };
 pub use function_shader::ImageFilter;
 pub(crate) use function_shader::{
-    BakeReader, FunctionCode, FunctionDilation, FunctionLeaf, FunctionShader, HEIGHT_FIELD,
-    ImageSpanNames, LeafBinding, LeafBindingKind, LeafKind, LeafName, LeafNames,
+    BakeReader, FunctionCode, FunctionDilation, FunctionLeaf, FunctionShader, GREY_ENCODING,
+    HEIGHT_FIELD, ImageSpanNames, LeafBinding, LeafBindingKind, LeafKind, LeafName, LeafNames,
     REFERENCE_FRAME_HEIGHT_IN_PIXELS, UNIFORM_STRUCT, UNIFORM_VARIABLE, WHITE_AT_ALPHA_ENCODING,
     WIDTH_FIELD, bake_setting_wired_into, bind_image_span, conversions_wgsl, encoding_read_as,
-    footprint_wgsl, needs_the_fragment_stage_error, reads_images_of, set_footprint_wgsl,
+    footprint_wgsl, grey_wgsl, needs_the_fragment_stage_error, reads_images_of, set_footprint_wgsl,
     white_at_alpha_wgsl,
 };
 pub use hir_all_in_one_compute_pass::*;
@@ -45,8 +45,8 @@ pub use hir_fullscreen_pass::*;
 pub use hir_initial_color_attachment::*;
 pub use hir_initial_depth_stencil_attachment::*;
 pub use hir_mesh_pass::*;
-pub use hir_plot::{DRAWN_FUNCTION_INPUT, HirPlot};
 pub(crate) use hir_plot::is_shown_as_a_plot;
+pub use hir_plot::{DRAWN_FUNCTION_INPUT, HirPlot};
 pub use hir_texture_reading_pass::HirTextureReadingPass;
 pub use texture_reading::texture_read_size_type;
 pub(crate) use texture_reading::{ReadAdapters, add_texture_reading_part, texture_read_size};

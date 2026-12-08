@@ -147,43 +147,34 @@ pub enum InputBinding {
         layout: RowLayout,
         /// The leaf holding the `ColorSpace` option its colour members are packed in, where known
         /// only at runtime: another input of the kernel.
-        space: Option<RuleArgumentOwner>,
+        space_holder: Option<RuleArgumentOwner>,
     },
 }
 
 impl BoundInput {
     /// Declares what the field stores on the pass `pass` dispatching its kernel, when its WGSL
-    /// type alone does not say it, then connects its pin to what `argument` gives for it - a
-    /// Table's rows packed in `graph`, for rows, in the space `argument` gives for the one of
-    /// `inputs` holding it; with how it spans the frame, for an image.
-    pub fn connect(
+    /// type alone does not say it, then connects its pin to `value` - a Table's rows packed in
+    /// `graph`, for rows, in `space` where known only at runtime; with how it spans the frame, for
+    /// an image.
+    fn connect(
         &self,
         graph: &mut HirGraph,
         pass: &mut HirAllInOneComputePass,
-        argument: &impl Fn(&BoundInput) -> Result<OutputPin<TypedAtConstruction>>,
-        inputs: &[BoundInput],
+        value: OutputPin<TypedAtConstruction>,
+        space: Option<OutputPin<TypedAtConstruction>>,
     ) -> Result<()> {
-        let value = argument(self)?;
         match &self.binding {
             InputBinding::Uniform {
                 stored_as: Some((takes, encoding)),
             } => {
                 pass.declare_uniform_field_taking(&self.name, *takes, *encoding, None)?;
             }
-            InputBinding::Rows { layout, space } => {
+            InputBinding::Rows { layout, .. } => {
                 pass.declare_packed_rows(&self.name)?;
                 let mut rows = HirPackTable::new(layout.clone());
                 rows.table.connect(value)?;
                 if let Some(space) = space {
-                    let holder = (inputs.iter())
-                        .find(|input| input.owner == *space)
-                        .with_internal_context(|| {
-                            format!(
-                                "no input of the kernel holds the space the rows `{}` are packed in",
-                                self.name
-                            )
-                        })?;
-                    rows.pack_in_space_of(argument(holder)?)?;
+                    rows.pack_in_space_of(space)?;
                 }
                 return pass.input_pin(&self.name)?.connect(graph.add_node(rows));
             }
@@ -196,19 +187,51 @@ impl BoundInput {
     }
 }
 
+/// Connects each of `inputs`, bound by the kernel `pass` dispatches, to what `argument` gives for
+/// it ([`BoundInput::connect`]): rows in the space `argument` gives for their space's holder.
+pub fn connect_bound_inputs(
+    inputs: &[BoundInput],
+    graph: &mut HirGraph,
+    pass: &mut HirAllInOneComputePass,
+    argument: impl Fn(&BoundInput) -> Result<OutputPin<TypedAtConstruction>>,
+) -> Result<()> {
+    for input in inputs {
+        let space = match &input.binding {
+            InputBinding::Rows {
+                space_holder: Some(space_holder),
+                ..
+            } => {
+                let holder = (inputs.iter())
+                    .find(|holder| holder.owner == *space_holder)
+                    .with_internal_context(|| {
+                        format!(
+                            "no input of the kernel holds the space the rows `{}` are packed in",
+                            input.name
+                        )
+                    })?;
+                Some(argument(holder)?)
+            }
+            InputBinding::Rows {
+                space_holder: None, ..
+            }
+            | InputBinding::Uniform { .. }
+            | InputBinding::Image { .. } => None,
+        };
+        input.connect(graph, pass, argument(input)?, space)?;
+    }
+    Ok(())
+}
+
 impl Kernel {
     /// Connects what `pass`, dispatching it, binds of the rules' inputs: each to what `argument`
-    /// gives for it.
+    /// gives for it ([`connect_bound_inputs`]).
     pub fn connect_inputs(
         &self,
         graph: &mut HirGraph,
         pass: &mut HirAllInOneComputePass,
         argument: impl Fn(&BoundInput) -> Result<OutputPin<TypedAtConstruction>>,
     ) -> Result<()> {
-        for input in &self.bound_inputs {
-            input.connect(graph, pass, &argument, &self.bound_inputs)?;
-        }
-        Ok(())
+        connect_bound_inputs(&self.bound_inputs, graph, pass, argument)
     }
 
     /// A pass dispatching it, labelled `label`, reading each image the functions wired into its

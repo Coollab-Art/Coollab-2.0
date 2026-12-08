@@ -103,7 +103,7 @@ pub struct HirValueFunction {
     pub(crate) tables: Vec<ValueFunctionTable>,
     /// The inputs its code reads from its own arguments, in order: those of a ValueFunction passed
     /// as a function of them, none otherwise.
-    pub(crate) arguments: Vec<Argument>,
+    pub(crate) argument_inputs: Vec<ArgumentInput>,
     /// The input naming the space it computes a colour in, known only at runtime
     /// (`CodeEncoding::ColorSpaceAtRuntime`).
     computed_space: Option<SlotId>,
@@ -259,7 +259,7 @@ impl ValueFunctionTable {
 
 /// An input a ValueFunction passed as a function reads from its argument.
 #[derive(Debug, Clone)]
-pub(crate) struct Argument {
+pub(crate) struct ArgumentInput {
     pub(crate) id: SlotId,
     pub(crate) reads: ValueFunctionType,
 }
@@ -420,7 +420,7 @@ impl HirValueFunction {
         for table in &self.tables {
             (&table.id, &table.layout, &table.space).hash(hasher);
         }
-        for argument in &self.arguments {
+        for argument in &self.argument_inputs {
             (&argument.id, &argument.reads).hash(hasher);
         }
         if let Some(code) = &self.texture_reading_code {
@@ -450,7 +450,7 @@ impl HirValueFunction {
             environment,
             inputs: Vec::with_capacity(inputs.len()),
             tables: Vec::new(),
-            arguments: Vec::new(),
+            argument_inputs: Vec::new(),
             texture_reading_code: None,
             cost_profile: CostProfileCache::default(),
             computed_space: None,
@@ -704,15 +704,18 @@ impl HirValueFunction {
         let mut taken = Vec::with_capacity(arguments.len());
         for id in arguments {
             let Some(at) = (passed.inputs.iter()).position(|input| input.id == *id) else {
-                return Err(not_passable(&format!(
-                    "of `{id}`, none of its inputs or given twice"
-                )));
+                let why = if (taken.iter()).any(|argument: &ArgumentInput| argument.id == *id) {
+                    "given twice"
+                } else {
+                    "none of its inputs"
+                };
+                return Err(not_passable(&format!("of `{id}`, {why}")));
             };
             let input = passed.inputs.remove(at);
             if input.reads.form != Form::Value {
                 return Err(not_passable(&format!("of `{id}`, a function")));
             }
-            taken.push(Argument {
+            taken.push(ArgumentInput {
                 id: input.id,
                 reads: input.reads,
             });
@@ -729,7 +732,7 @@ impl HirValueFunction {
             encoding: self.declared_type.encoding,
             form: Form::Function { parameters },
         };
-        passed.arguments = taken;
+        passed.argument_inputs = taken;
         Ok(passed)
     }
 
@@ -849,7 +852,10 @@ impl HirValueFunction {
         ))?;
         let reads = (self.inputs.iter())
             .map(|input| (input.id.as_str(), &input.reads))
-            .chain((self.arguments.iter()).map(|argument| (argument.id.as_str(), &argument.reads)));
+            .chain(
+                (self.argument_inputs.iter())
+                    .map(|argument| (argument.id.as_str(), &argument.reads)),
+            );
         let named_stubs = reads
             .map(|(id, reads)| {
                 let zero = format!("{}()", wgsl_type_of_code(&reads.encoding)?);

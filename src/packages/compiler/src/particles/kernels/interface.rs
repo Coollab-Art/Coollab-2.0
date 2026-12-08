@@ -97,7 +97,7 @@ pub(super) fn kernel_interface(
                                 rows.push(name.clone());
                                 InputBinding::Rows {
                                     layout: layout.clone(),
-                                    space: space.map(|space| RuleArgumentOwner {
+                                    space_holder: space.map(|space| RuleArgumentOwner {
                                         rule: rule.id.clone(),
                                         slot: slot.clone(),
                                         leaf: Some(space.name.clone()),
