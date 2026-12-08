@@ -5,7 +5,7 @@ use runtime::operations::{bool_cell_text, float_cell_layout, parse_bool_cell, pa
 use slots::prelude::{
     BoolValue, ColorValue, EnumOption, EnumValue, IntegerValue, TextValue, Value,
 };
-use slots::{Encoding, LeafType, ValueType};
+use slots::{ColorSpace, Encoding, LeafType, ValueType};
 use utils::{Clamped, OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// `value` as a cell of a column stored as `encoding` holds it: a number as Rust prints it,
@@ -33,7 +33,8 @@ pub fn cell_text(value: &Value, encoding: &Encoding) -> Result<String> {
         // In seconds, as a person reads a reference CSV.
         Value::Duration(duration) => duration.in_seconds_f64().to_string(),
         Value::Color(color) => {
-            let is_srgb_straight = encoding.transfer() == ColorValue::ENCODING.transfer()
+            let is_srgb_straight = encoding.color_space().map(ColorSpace::id)
+                == ColorValue::ENCODING.color_space().map(ColorSpace::id)
                 && (encoding.alpha() == ColorValue::ENCODING.alpha() || !encoding.has_alpha());
             let (count, range) = (float_cell_layout(encoding).filter(|_| is_srgb_straight))
                 .with_internal_context(|| {

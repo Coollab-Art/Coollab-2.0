@@ -47,14 +47,16 @@ impl BlitSettings {
     /// `UNIFORM` buffer.
     pub fn uniform_bytes(&self) -> [u8; size_of::<BlitParams>()] {
         let rect = self.destination_rect;
+        let [per_texel_steps, after_filtering_steps] = self.conversion.flags();
         let params = BlitParams {
             rect: [rect.x, rect.y, rect.w, rect.h],
             filter_mode: match self.filter {
                 FilterMode::Nearest => 0,
                 FilterMode::Linear => 1,
             },
-            conversion: self.conversion.flags(),
-            _padding: [0; 2],
+            per_texel_steps,
+            after_filtering_steps,
+            _padding: 0,
             texel: self.conversion.params(),
         };
         bytemuck::cast(params)
@@ -62,14 +64,15 @@ impl BlitSettings {
 }
 
 /// Matches the `BlitParams` struct in blit.wgsl (uniform layout: vec4<f32> +
-/// two u32, padded to a 16-byte multiple, then the `TexelParams`).
+/// three u32, padded to a 16-byte multiple, then the `TexelParams`).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct BlitParams {
     rect: [f32; 4],
     filter_mode: u32,
-    conversion: u32,
-    _padding: [u32; 2],
+    per_texel_steps: u32,
+    after_filtering_steps: u32,
+    _padding: u32,
     texel: TexelParams,
 }
 
@@ -125,7 +128,7 @@ impl TextureBlitter {
 
         let clamped = FilterOutside::Fixed(Outside::Clamp);
         let filtered = bilinear_filter_wgsl("source_texture", "uv", "level", clamped, |texel| {
-            format!("per_texel({texel}, params.conversion, params.texel)")
+            format!("per_texel({texel}, params.per_texel_steps, params.texel)")
         });
         let source = format!(
             "{}fn sample_bilinear_at_level(uv: vec2<f32>, level: i32) -> vec4<f32> {{\n{filtered}    return filtered;\n}}\n",

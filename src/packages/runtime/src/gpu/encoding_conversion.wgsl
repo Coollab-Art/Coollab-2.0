@@ -94,7 +94,7 @@ fn aces_fitted(color: vec3<f32>) -> vec3<f32> {
     return clamp(output * (a / b), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-// `Transfer::channel_to_linear`'s.
+// `slots::srgb_channel_to_linear`'s.
 fn srgb_to_linear(channel: f32) -> f32 {
     if (channel <= 0.04045) {
         return channel / 12.92;
@@ -102,10 +102,58 @@ fn srgb_to_linear(channel: f32) -> f32 {
     return pow((channel + 0.055) / 1.055, 2.4);
 }
 
-// `Transfer::channel_from_linear`'s.
+// `slots::srgb_channel_from_linear`'s.
 fn linear_to_srgb(channel: f32) -> f32 {
     if (channel <= 0.0031308) {
         return channel * 12.92;
     }
     return 1.055 * pow(channel, 1.0 / 2.4) - 0.055;
+}
+
+// Oklab (Bjorn Ottosson's), from and to linear sRGB: `slots::oklab_from_linear_srgb` and
+// `linear_srgb_from_oklab`. A cube root of each sign, so a colour beyond the sRGB gamut, or
+// brighter than white, still has one.
+fn texel_to_oklab(texel: vec4<f32>) -> vec4<f32> {
+    let lms = vec3<f32>(
+        dot(texel.rgb, vec3<f32>(0.4122214708, 0.5363325363, 0.0514459929)),
+        dot(texel.rgb, vec3<f32>(0.2119034982, 0.6806995451, 0.1073969566)),
+        dot(texel.rgb, vec3<f32>(0.0883024619, 0.2817188376, 0.6299787005)),
+    );
+    let root = sign(lms) * pow(abs(lms), vec3<f32>(1.0 / 3.0));
+    return vec4<f32>(
+        dot(root, vec3<f32>(0.2104542553, 0.7936177850, -0.0040720468)),
+        dot(root, vec3<f32>(1.9779984951, -2.4285922050, 0.4505937099)),
+        dot(root, vec3<f32>(0.0259040371, 0.7827717662, -0.8086757660)),
+        texel.a,
+    );
+}
+
+fn texel_from_oklab(texel: vec4<f32>) -> vec4<f32> {
+    let root = vec3<f32>(
+        dot(texel.rgb, vec3<f32>(1.0, 0.3963377774, 0.2158037573)),
+        dot(texel.rgb, vec3<f32>(1.0, -0.1055613458, -0.0638541728)),
+        dot(texel.rgb, vec3<f32>(1.0, -0.0894841775, -1.2914855480)),
+    );
+    let lms = root * root * root;
+    return vec4<f32>(
+        dot(lms, vec3<f32>(4.0767416621, -3.3077115913, 0.2309699292)),
+        dot(lms, vec3<f32>(-1.2684380046, 2.6097574011, -0.3413193965)),
+        dot(lms, vec3<f32>(-0.0041960863, -0.7034186147, 1.7076147010)),
+        texel.a,
+    );
+}
+
+// Oklab in polar coordinates, its hue in degrees in [0, 360): `slots::oklch_from_oklab`.
+fn texel_to_oklch(texel: vec4<f32>) -> vec4<f32> {
+    // Not `degrees`/`radians`: a shader may declare its own of those names, which shadow them.
+    var hue = atan2(texel.b, texel.g) * (180.0 / 3.14159265358979);
+    if (hue < 0.0) {
+        hue += 360.0;
+    }
+    return vec4<f32>(texel.r, length(texel.gb), hue, texel.a);
+}
+
+fn texel_from_oklch(texel: vec4<f32>) -> vec4<f32> {
+    let hue = texel.b * (3.14159265358979 / 180.0);
+    return vec4<f32>(texel.r, texel.g * cos(hue), texel.g * sin(hue), texel.a);
 }

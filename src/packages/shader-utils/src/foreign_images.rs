@@ -6,8 +6,9 @@ use crate::ast;
 use crate::{InitializerScope, rewrite_unshadowed_variables};
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
-    ColorRange, Encoding, Format, Held, InputSlotContract, LeafType, Part, ProducedEncoding,
-    RadianceToColor, SampleType, SlotId, StorageFormats, StorageRequirement, Stored, Transfer,
+    ColorRange, ColorSpace, ColorSpaceId, Encoding, Format, Held, InputSlotContract, LeafType,
+    Part, ProducedEncoding, RadianceToColor, SampleType, SlotId, StorageFormats,
+    StorageRequirement, Stored,
 };
 use utils::{Result, ResultExt, internal_error};
 
@@ -21,7 +22,7 @@ use utils::{Result, ResultExt, internal_error};
 pub fn foreign_image_accepts() -> AcceptedEncodings {
     AcceptedEncodings::Color(ColorAccepts {
         color: Some(ColorParts {
-            transfers: Part::List(vec![Transfer::Srgb]),
+            spaces: Part::List(vec![ColorSpaceId::Srgb]),
             alphas: Part::List(vec![AlphaEncoding::Straight]),
             range: AcceptedRange::Overshoot,
         }),
@@ -47,9 +48,10 @@ pub fn foreign_image_input(id: SlotId) -> InputSlotContract {
 /// uploads one ([`foreign_image_accepts`]).
 pub fn foreign_read_encoding() -> Encoding {
     Encoding::color(
-        Transfer::Srgb,
+        ColorSpace::Srgb {
+            range: ColorRange::Overshoot,
+        },
         AlphaEncoding::Straight,
-        ColorRange::Overshoot,
     )
 }
 
@@ -78,7 +80,7 @@ pub fn foreign_color_convention(format: Format) -> Result<Stored> {
             ));
         }
     };
-    let encoding = Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, range);
+    let encoding = Encoding::color(ColorSpace::Srgb { range }, AlphaEncoding::Straight);
     Stored::new(encoding, format).internal_context("a foreign shader's target")
 }
 

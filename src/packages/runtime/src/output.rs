@@ -205,19 +205,18 @@ fn surface_storage(
         | wgpu::CompositeAlphaMode::PreMultiplied
         | wgpu::CompositeAlphaMode::Inherit => AlphaEncoding::Premultiplied,
     };
-    let in_range = |transfer| Encoding::Color {
-        transfer,
+    let in_range = |space: ColorSpaceId| Encoding::Color {
+        space: space.with_range(ColorRange::InRange),
         alpha,
-        range: ColorRange::InRange,
     };
     let (encoding, format) = match format {
         TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm => {
-            (in_range(Transfer::Srgb), Format::UNORM8)
+            (in_range(ColorSpaceId::Srgb), Format::UNORM8)
         }
         // More than 8 bits: rendered in halves, narrowed by the copy.
-        TextureFormat::Rgb10a2Unorm => (in_range(Transfer::Srgb), Format::F16),
+        TextureFormat::Rgb10a2Unorm => (in_range(ColorSpaceId::Srgb), Format::F16),
         TextureFormat::Rgba8UnormSrgb | TextureFormat::Bgra8UnormSrgb => {
-            (in_range(Transfer::Linear), Format::F16)
+            (in_range(ColorSpaceId::LinearSrgb), Format::F16)
         }
         // TODO(Color) what 1 is on an extended-range surface depends on the
         // platform (the SDR white on macOS, 80 nits in Windows' scRGB): nits,

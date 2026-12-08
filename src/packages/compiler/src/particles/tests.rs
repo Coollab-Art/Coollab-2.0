@@ -90,7 +90,7 @@ struct InitOut { color: vec4<f32>, phase: f32 }
 fn init() -> InitOut { return InitOut(vec4<f32>(1.0), 0.0); }
 fn force(velocity: Vector, phase: f32) -> Vector { return velocity * -strength() * sin(phase); }
 ",
-        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "transfer": "Linear", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"attribute": "phase"}]}}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "force", "type": {"parameters": [{"role": "velocity"}, {"attribute": "phase"}]}}]}"#,
     },
         &[r#"{"id": "strength", "type": {"value_type": "Number"}, "default": 0.5}"#],
     )
@@ -466,7 +466,7 @@ fn init() -> InitOut { return InitOut(vec4<f32>(1.0), 0.0); }
 fn evolve() -> vec4<f32> { return vec4<f32>(0.5); }
 fn force() -> Vector { return Vector(); }
 ",
-        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "transfer": "Linear", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "evolve", "type": {"returns": {"role": "color", "transfer": "Linear", "alpha": "Straight"}}}, {"role": "force"}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"attribute": "phase"}]}}}, {"role": "evolve", "type": {"returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}, {"role": "force"}]}"#,
     };
     let rule = reflect(rule, &[]).unwrap();
     let toggles: Vec<&str> = (rule.inputs().iter())
@@ -479,7 +479,7 @@ fn force() -> Vector { return Vector(); }
 const GAIN: &str = r#"{"id": "gain", "type": {"value_type": "Number"}, "default": 1.0}"#;
 
 /// What an `evolve` returning a colour and an opacity declares.
-const COLOR_AND_OPACITY: &str = r#"{"outputs": [{"role": "evolve", "type": {"returns": {"members": [{"role": "color", "transfer": "Linear", "alpha": "Straight"}, {"role": "opacity"}]}}}]}"#;
+const COLOR_AND_OPACITY: &str = r#"{"outputs": [{"role": "evolve", "type": {"returns": {"members": [{"role": "color", "space": "LinearSrgb", "alpha": "Straight"}, {"role": "opacity"}]}}}]}"#;
 
 #[test]
 fn a_slot_reaching_a_role_is_used_when_that_role_is_driven() {
@@ -571,7 +571,7 @@ fn init() -> Out { return Out(gain(), 1.0); }
 }
 
 /// Read anywhere: a test calls it at a point of no particle's position.
-const IMAGE: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Straight"}}, "bounds": "unbounded"}"#;
+const IMAGE: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}, "bounds": "unbounded"}"#;
 
 /// A function input is called by its id, a stage calling it reading it.
 #[test]
@@ -579,7 +579,7 @@ fn a_stage_calling_a_function_input_reads_it() {
     let rule = reflect(
         TestRule {
         wgsl: "fn init(position: Vector) -> vec4<f32> { return image(position.xy); }",
-        declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "transfer": "Linear", "alpha": "Straight"}}}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"parameters": [{"role": "position"}], "returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
     },
         &[IMAGE],
     )
@@ -608,7 +608,7 @@ fn evolve() -> Out { return Out(image(vec2<f32>(gain())), 1.0); }
 /// A function input's id names the function its code calls, so it may not be a built-in's.
 #[test]
 fn a_function_input_named_like_a_built_in_is_refused() {
-    let named_like_a_built_in = r#"{"id": "footprint", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Straight"}}}"#;
+    let named_like_a_built_in = r#"{"id": "footprint", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#;
     assert!(reflect(OPACITY_INIT, &[named_like_a_built_in]).is_err());
 }
 

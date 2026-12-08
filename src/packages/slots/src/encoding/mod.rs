@@ -2,18 +2,20 @@ use crate::ValueType;
 use serde::{Deserialize, Serialize};
 use utils::{Result, user_error};
 
+mod axes;
 mod color;
 mod format;
 mod narrowing;
 mod stored;
 
+pub use axes::*;
 pub use color::*;
 pub use format::*;
 pub use narrowing::*;
 pub use stored::*;
 
 /// What the numbers of a value of one ValueType mean: that ValueType's own parameters (a unit,
-/// a colour's transfer and alpha), never how they sit in memory, which is its `Format`. One
+/// a colour's space and alpha), never how they sit in memory, which is its `Format`. One
 /// variant per ValueType, so an encoding of another ValueType's values cannot be written. A
 /// stored value is described by both (`Stored`), the pairs a format holds checked in one place
 /// (`Encoding::admits`). See `325-Encodings and Formats.md`.
@@ -31,12 +33,11 @@ pub enum Encoding {
     Enum,
     Event,
     Color {
-        transfer: Transfer,
+        space: ColorSpace,
         alpha: AlphaEncoding,
-        range: ColorRange,
     },
-    /// Always linear, in Rec. 709 primaries: a transfer function means
-    /// nothing for `Radiance`.
+    /// Always linear, in Rec. 709 primaries: light is neither mixed nor made into gradients,
+    /// which a colour's space is for.
     Radiance {
         unit: RadianceUnit,
         alpha: AlphaEncoding,
@@ -274,11 +275,7 @@ impl Encoding {
                     fix: "store it as 16-bit unorm or 32-bit floats",
                 },
             ),
-            Encoding::Color {
-                transfer,
-                alpha,
-                range,
-            } => return color_refusal(*transfer, *alpha, *range, format),
+            Encoding::Color { space, alpha } => return color_refusal(*space, *alpha, format),
             Encoding::Text
             | Encoding::RichText
             | Encoding::Path
@@ -571,8 +568,11 @@ mod tests {
     /// nanosecond count needs 64 integer bits: each refused.
     #[test]
     fn a_format_refuses_what_it_cannot_hold_faithfully() {
-        let srgb = |range| Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, range);
-        let linear = Encoding::color(Transfer::Linear, AlphaEncoding::Straight, InRange);
+        let srgb = |range| Encoding::color(ColorSpace::Srgb { range }, AlphaEncoding::Straight);
+        let linear = Encoding::color(
+            ColorSpace::LinearSrgb { range: InRange },
+            AlphaEncoding::Straight,
+        );
         assert!(!linear.admits(&Format::UNORM8));
         assert!(!srgb(Overshoot).admits(&Format::UNORM8));
         assert!(!srgb(Overshoot).admits(&Format::UNORM16));
@@ -603,21 +603,42 @@ mod tests {
         assert!(!Encoding::Vector4.admits(&bgra));
     }
 
+    /// Oklab and OkLCh have signed and periodic axes, which no unorm format holds, nor a packed
+    /// unsigned float.
+    #[test]
+    fn a_lab_colour_is_held_in_floats_only() {
+        for space in [ColorSpace::Oklab, ColorSpace::OkLCh] {
+            let lab = Encoding::color(space, AlphaEncoding::Premultiplied);
+            assert!(!lab.admits(&Format::UNORM8));
+            assert!(!lab.admits(&Format::UNORM16));
+            let opaque = Encoding::color(space, AlphaEncoding::Opaque);
+            let packed = Format {
+                packing: Packing::Rg11b10,
+                ..Format::F32
+            };
+            assert!(!opaque.admits(&packed));
+            assert!(lab.admits(&Format::F16));
+        }
+    }
+
     /// The pairs stored everywhere today are admitted.
     #[test]
     fn a_format_admits_the_usual_pairs() {
         let admitted = [
             (
-                Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, InRange),
+                Encoding::color(ColorSpace::Srgb { range: InRange }, AlphaEncoding::Straight),
                 Format::UNORM8,
             ),
             (
-                Encoding::color(Transfer::Linear, AlphaEncoding::Straight, InRange),
+                Encoding::color(
+                    ColorSpace::LinearSrgb { range: InRange },
+                    AlphaEncoding::Straight,
+                ),
                 Format::UNORM16,
             ),
             (Encoding::linear_color(AlphaEncoding::Straight), Format::F16),
             (
-                Encoding::color(Transfer::Srgb, AlphaEncoding::Opaque, Overshoot),
+                Encoding::color(ColorSpace::Srgb { range: Overshoot }, AlphaEncoding::Opaque),
                 Format {
                     packing: Packing::Rg11b10,
                     ..Format::F32

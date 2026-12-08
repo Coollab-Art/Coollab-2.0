@@ -20,7 +20,7 @@ A colour for each number: colours placed along `t`, and between two of them a bl
         },
     ],
     // Linear and premultiplied, as each key's colour is read.
-    outputs: [{id: "main", type: "Color", transfer: "Linear", alpha: "Premultiplied", role: "modifier.output"}],
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "modifier.output"}],
     categories: ["Color"],
     keywords: ["gradient", "color ramp", "color map", "palette"],
 }

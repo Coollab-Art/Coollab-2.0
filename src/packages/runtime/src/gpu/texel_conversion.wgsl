@@ -4,8 +4,8 @@
 // `texel_conversion_wgsl`, from the Rust that sets them
 // (`TexelStep::IN_ORDER`), as are `TexelValueConversion`'s (`VALUE_TYPE_GREY`,
 // ...), and `encoding_conversion.wgsl` itself.
-// `TexelConversion::flags` puts the steps done to each texel in the low
-// sixteen bits, those done after filtering in the next sixteen. Only the
+// `TexelConversion::flags` gives the steps done to each texel, then those
+// done after filtering, each word passed to its function below. Only the
 // value filtered goes through the value conversion (`apply_value_conversion`).
 
 // `TexelConversion::params`: the backdrop a colour is composited over, in
@@ -24,12 +24,12 @@ struct TexelParams {
 // a mip level's.
 const NO_TEXEL_PARAMS: TexelParams = TexelParams(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0u);
 
-fn per_texel(texel: vec4<f32>, conversion: u32, params: TexelParams) -> vec4<f32> {
-    return converted(texel, conversion & 65535u, params, false);
+fn per_texel(texel: vec4<f32>, steps: u32, params: TexelParams) -> vec4<f32> {
+    return converted(texel, steps, params, false);
 }
 
-fn after_filtering(texel: vec4<f32>, conversion: u32, params: TexelParams) -> vec4<f32> {
-    return converted(texel, conversion >> 16u, params, true);
+fn after_filtering(texel: vec4<f32>, steps: u32, params: TexelParams) -> vec4<f32> {
+    return converted(texel, steps, params, true);
 }
 
 // `TexelValueConversion`'s steps, in linear straight light: a ValueType step,

@@ -100,7 +100,7 @@ impl BufferData {
                     )))
                 })
             }
-            // In the unit or the transfer and alpha a value of its ValueType holds.
+            // In the unit or the space and alpha a value of its ValueType holds.
             (Encoding::Angle { .. }, Format::F32) => {
                 let conversion = in_cpu_value_encoding(&stored)?;
                 self.each(rows, |angle: f32| {

@@ -1,10 +1,11 @@
 use crate::gpu::shader_module::create_shader_module;
 use crate::operations::aces_fitted;
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorToNumber, DirectionRemap,
-    Encoding, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit,
-    ResolvedFit, ResolvedValueConversion, Rounding, SubtypeReading, Transfer, ValueType,
-    ValueTypeStep, WireReading,
+    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorSpaceId, ColorToNumber,
+    DirectionRemap, Encoding, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
+    RadianceUnit, ResolvedFit, ResolvedValueConversion, Rounding, SubtypeReading, ValueType,
+    ValueTypeStep, WireReading, linear_srgb_from_oklab, oklab_from_linear_srgb, oklab_from_oklch,
+    oklch_from_oklab, srgb_channel_from_linear, srgb_channel_to_linear,
 };
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
@@ -113,10 +114,10 @@ impl TexelConversion {
         Ok(conversion)
     }
 
-    /// `per_texel`'s flags in the low sixteen bits, `after_filtering`'s in
-    /// the next sixteen, as the shaders read them (`texel_conversion.wgsl`).
-    pub(crate) fn flags(self) -> u32 {
-        self.per_texel.flags() | self.after_filtering.flags() << 16
+    /// `per_texel`'s flags, then `after_filtering`'s, as the shaders read them
+    /// (`texel_conversion.wgsl`).
+    pub(crate) fn flags(self) -> [u32; 2] {
+        [self.per_texel.flags(), self.after_filtering.flags()]
     }
 
     /// What `texel_conversion.wgsl`'s `TexelParams` holds.
@@ -402,13 +403,16 @@ fn is_composited_into(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemova
     from.has_alpha() && to.alpha() == Some(AlphaEncoding::Opaque) && alpha_removal.is_composite()
 }
 
-/// What is done to a texel, in this order: unpremultiply, set its alpha to
-/// 1, decode sRGB to linear, unmap a direction out of [0, 1], normalise it,
+/// What is done to a texel, in this order: OkLCh to Oklab, unpremultiply, set its alpha to
+/// 1, decode sRGB to linear, Oklab to linear sRGB, unmap a direction out of [0, 1], normalise it,
 /// take `Radiance` out of nits, tonemap it, read it (after filtering), put
-/// it in nits, clamp a colour into [0, 1], encode linear to sRGB, map a
-/// direction into [0, 1], premultiply.
+/// it in nits, clamp a colour into [0, 1], linear sRGB to Oklab, encode linear to sRGB, map a
+/// direction into [0, 1], premultiply, Oklab to OkLCh. Premultiplying scales a space's
+/// non-periodic axes alone (`slots::Axis`): OkLCh's lightness and chroma, which its polar steps
+/// carry over unchanged, so they sit outside (un)premultiplying, where a colour is Cartesian.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelSteps {
+    pub from_oklch: bool,
     pub unpremultiply: Option<Unpremultiply>,
     /// Into a colour with alpha from one without (`AlphaEncoding::Opaque`),
     /// whose alpha channel holds 1; out of one, its alpha dropped
@@ -420,6 +424,7 @@ pub struct TexelSteps {
     /// the backdrop where its alpha leaves room.
     pub composite: bool,
     pub decode_srgb: bool,
+    pub from_oklab: bool,
     pub unmap_direction: bool,
     pub normalize: bool,
     /// `Radiance` from nits to relative to the reference white
@@ -433,9 +438,11 @@ pub struct TexelSteps {
     /// A `Color`'s channels into [0, 1], in straight light: what
     /// the compiler narrows an overshoot into an encoding in range by.
     pub clamp_into_range: bool,
+    pub to_oklab: bool,
     pub encode_srgb: bool,
     pub map_direction: bool,
     pub premultiply: bool,
+    pub to_oklch: bool,
 }
 
 /// How a premultiplied colour is unpremultiplied ([`TexelSteps::unpremultiply`]).
@@ -464,7 +471,7 @@ const MAX_UNBOUNDED_STRAIGHT_CHANNEL: f32 = 65504.;
 
 impl TexelSteps {
     /// From a texel encoded as `from` to one encoded as `to`, their formats
-    /// aside: a colour's transfer and alpha, a direction's
+    /// aside: a colour's space and alpha, a direction's
     /// mapping - renormalised on the way, since a quantised or an averaged
     /// one is no longer of unit length. A colour losing its alpha loses it as
     /// `alpha_removal` says. Errs between two ValueTypes, and where another part
@@ -514,20 +521,21 @@ impl TexelSteps {
     }
 
     fn between_colors(from: &Encoding, to: &Encoding, losses: ColorLosses) -> Result<Self> {
-        let parts = |encoding: &Encoding| match (encoding.transfer(), encoding.alpha()) {
-            (Some(transfer), Some(alpha)) => Ok((transfer, alpha)),
+        let parts = |encoding: &Encoding| match (encoding.color_space(), encoding.alpha()) {
+            (Some(space), Some(alpha)) => Ok((space.id(), alpha)),
             _ => Err(internal_error!("{encoding:?} is not a colour to convert")),
         };
-        let ((from_transfer, from_alpha), (to_transfer, to_alpha)) = (parts(from)?, parts(to)?);
+        let ((from_space, from_alpha), (to_space, to_alpha)) = (parts(from)?, parts(to)?);
         let premultiplied = |alpha| alpha == AlphaEncoding::Premultiplied;
-        let transfer_changes = from_transfer != to_transfer;
+        let space_changes = from_space != to_space;
         let alpha_changes = from_alpha != to_alpha;
+        let is_lab = |space| matches!(space, ColorSpaceId::Oklab | ColorSpaceId::OkLCh);
         // A colour in linear premultiplied light is its light times its
         // alpha: compositing it adds the backdrop where alpha leaves room,
         // and sets its alpha to 1.
         let composites = is_composited_into(from, to, losses.alpha);
         let is_linear_premultiplied =
-            (from_transfer, from_alpha) == (Transfer::Linear, AlphaEncoding::Premultiplied);
+            (from_space, from_alpha) == (ColorSpaceId::LinearSrgb, AlphaEncoding::Premultiplied);
         if composites && !is_linear_premultiplied {
             return Err(internal_error!(
                 "{from:?} composited over its backdrop into {to:?} without going through linear premultiplied light"
@@ -545,15 +553,17 @@ impl TexelSteps {
         let tonemaps = losses.radiance == Some(RadianceToColor::Tonemap)
             && to.value_type() == ValueType::Color;
         let is_nits = |encoding: &Encoding| encoding.radiance_unit() == Some(RadianceUnit::Nits);
-        // Premultiplied colours are multiplied in their own transfer: one
-        // changing transfer, clamped or tonemapped, is unpremultiplied first,
+        // Premultiplied colours are multiplied in their own space: one
+        // changing space, clamped or tonemapped, is unpremultiplied first,
         // and premultiplied after. Dropping an alpha keeps the straight
         // colour. A scale is the same premultiplied or not.
-        let changes_straight = alpha_changes || transfer_changes || clamps || tonemaps;
+        let changes_straight = alpha_changes || space_changes || clamps || tonemaps;
         // Into straight alpha, light beyond the alpha is kept by raising it:
         // into [0, 1] up to the brightest channel, unless a tonemap is what
-        // brings the light there.
+        // brings the light there. Raised by RGB channels only: a Lab colour's
+        // axes are no light.
         let unpremultiply = match to_alpha {
+            _ if is_lab(from_space) => Unpremultiply::Plainly,
             AlphaEncoding::Straight if to.is_in_range() && !tonemaps => {
                 Unpremultiply::RaisingAlphaIntoRange
             }
@@ -561,17 +571,21 @@ impl TexelSteps {
             AlphaEncoding::Premultiplied | AlphaEncoding::Opaque => Unpremultiply::Plainly,
         };
         Ok(Self {
+            from_oklch: space_changes && from_space == ColorSpaceId::OkLCh,
             unpremultiply: (premultiplied(from_alpha) && changes_straight && !composites)
                 .then_some(unpremultiply),
             make_opaque: alpha_changes && !(from_alpha.has_alpha() && to_alpha.has_alpha()),
             composite: composites,
-            decode_srgb: transfer_changes && from_transfer == Transfer::Srgb,
+            decode_srgb: space_changes && from_space == ColorSpaceId::Srgb,
+            from_oklab: space_changes && is_lab(from_space),
             from_nits: is_nits(from) && !is_nits(to),
             tonemap: tonemaps,
             to_nits: is_nits(to) && !is_nits(from),
             clamp_into_range: clamps,
-            encode_srgb: transfer_changes && to_transfer == Transfer::Srgb,
+            to_oklab: space_changes && is_lab(to_space),
+            encode_srgb: space_changes && to_space == ColorSpaceId::Srgb,
             premultiply: premultiplied(to_alpha) && changes_straight,
+            to_oklch: space_changes && to_space == ColorSpaceId::OkLCh,
             ..Self::default()
         })
     }
@@ -614,45 +628,57 @@ impl TexelSteps {
 /// flag - and on the CPU by [`TexelStep::applied_to`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TexelStep {
+    FromOklch,
     Unpremultiply(Unpremultiply),
     Composite,
     MakeOpaque,
     DecodeSrgb,
+    FromOklab,
     UnmapDirection,
     Normalize,
     FromNits,
     Tonemap,
     ToNits,
     ClampIntoRange,
+    ToOklab,
     EncodeSrgb,
     MapDirection,
     Premultiply,
+    ToOklch,
 }
 
 impl TexelStep {
     /// In the order a texel goes through them, a filtered texel's value
     /// conversion (`TexelValueConversion`) between `Tonemap` and `ToNits`.
-    const IN_ORDER: [TexelStep; 15] = [
+    const IN_ORDER: [TexelStep; 19] = [
+        TexelStep::FromOklch,
         TexelStep::Unpremultiply(Unpremultiply::Plainly),
         TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaIntoRange),
         TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaNearZero),
         TexelStep::Composite,
         TexelStep::MakeOpaque,
         TexelStep::DecodeSrgb,
+        TexelStep::FromOklab,
         TexelStep::UnmapDirection,
         TexelStep::Normalize,
         TexelStep::FromNits,
         TexelStep::Tonemap,
         TexelStep::ToNits,
         TexelStep::ClampIntoRange,
+        TexelStep::ToOklab,
         TexelStep::EncodeSrgb,
         TexelStep::MapDirection,
         TexelStep::Premultiply,
+        TexelStep::ToOklch,
     ];
 
     /// The name the shaders know its flag by.
     fn flag_name(self) -> &'static str {
         match self {
+            TexelStep::FromOklch => "FROM_OKLCH",
+            TexelStep::FromOklab => "FROM_OKLAB",
+            TexelStep::ToOklab => "TO_OKLAB",
+            TexelStep::ToOklch => "TO_OKLCH",
             TexelStep::Unpremultiply(Unpremultiply::Plainly) => "UNPREMULTIPLY",
             TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaIntoRange) => {
                 "UNPREMULTIPLY_RAISING_ALPHA_INTO_RANGE"
@@ -677,6 +703,10 @@ impl TexelStep {
 
     fn is_in(self, steps: &TexelSteps) -> bool {
         match self {
+            TexelStep::FromOklch => steps.from_oklch,
+            TexelStep::FromOklab => steps.from_oklab,
+            TexelStep::ToOklab => steps.to_oklab,
+            TexelStep::ToOklch => steps.to_oklch,
             TexelStep::Unpremultiply(how) => steps.unpremultiply == Some(how),
             TexelStep::Composite => steps.composite,
             TexelStep::MakeOpaque => steps.make_opaque,
@@ -697,6 +727,10 @@ impl TexelStep {
     /// `vec4<f32>` `texel`, composited over the `vec3<f32>` `backdrop`.
     fn wgsl_applied_to(self, texel: &str, backdrop: &str) -> String {
         match self {
+            TexelStep::FromOklch => format!("texel_from_oklch({texel})"),
+            TexelStep::FromOklab => format!("texel_from_oklab({texel})"),
+            TexelStep::ToOklab => format!("texel_to_oklab({texel})"),
+            TexelStep::ToOklch => format!("texel_to_oklch({texel})"),
             TexelStep::Unpremultiply(Unpremultiply::Plainly) => {
                 format!("texel_unpremultiplied({texel})")
             }
@@ -727,6 +761,10 @@ impl TexelStep {
         let with_rgb = |[red, green, blue]: [f32; 3]| [red, green, blue, alpha];
         let rgb = [red, green, blue];
         match self {
+            TexelStep::FromOklch => with_rgb(oklab_from_oklch(rgb)),
+            TexelStep::FromOklab => with_rgb(linear_srgb_from_oklab(rgb)),
+            TexelStep::ToOklab => with_rgb(oklab_from_linear_srgb(rgb)),
+            TexelStep::ToOklch => with_rgb(oklch_from_oklab(rgb)),
             TexelStep::Unpremultiply(Unpremultiply::Plainly) => {
                 with_rgb(rgb.map(|channel| channel / alpha.max(1e-6)))
             }
@@ -747,9 +785,7 @@ impl TexelStep {
                 ]
             }
             TexelStep::MakeOpaque => [red, green, blue, 1.],
-            TexelStep::DecodeSrgb => {
-                with_rgb(rgb.map(|channel| Transfer::Srgb.channel_to_linear(channel)))
-            }
+            TexelStep::DecodeSrgb => with_rgb(rgb.map(srgb_channel_to_linear)),
             TexelStep::UnmapDirection => with_rgb(rgb.map(|component| component * 2. - 1.)),
             TexelStep::Normalize => {
                 let length = rgb
@@ -764,9 +800,7 @@ impl TexelStep {
             TexelStep::Tonemap => with_rgb(aces_fitted(rgb)),
             TexelStep::ToNits => with_rgb(rgb.map(|channel| channel * REFERENCE_WHITE_IN_NITS)),
             TexelStep::ClampIntoRange => with_rgb(rgb.map(|channel| channel.clamped(0., 1.))),
-            TexelStep::EncodeSrgb => {
-                with_rgb(rgb.map(|channel| Transfer::Srgb.channel_from_linear(channel)))
-            }
+            TexelStep::EncodeSrgb => with_rgb(rgb.map(srgb_channel_from_linear)),
             TexelStep::MapDirection => with_rgb(rgb.map(|component| component * 0.5 + 0.5)),
             TexelStep::Premultiply => with_rgb(rgb.map(|channel| channel * alpha)),
         }
@@ -932,7 +966,7 @@ pub fn luminance_wgsl() -> String {
 mod tests {
     use super::*;
     use slots::prelude::ColorValue;
-    use slots::{ColorRange, CoordinateFrame};
+    use slots::{ColorRange, ColorSpace, CoordinateFrame};
     use utils::FloatBits;
 
     /// Each fit a ValueFunction's conversion writes fits a number on the GPU as
@@ -983,8 +1017,8 @@ mod tests {
     #[test]
     fn every_step_is_applied_on_the_gpu_as_on_the_cpu() {
         assert!(
-            TexelStep::IN_ORDER.len() <= 16,
-            "a step's flag is one of the low sixteen bits"
+            TexelStep::IN_ORDER.len() <= 32,
+            "a step's flag is one bit of a u32"
         );
         let texels = vec![
             [0.5, 0.25, 1.0, 1.0],
@@ -1047,11 +1081,21 @@ mod tests {
     }
 
     fn srgb_in_range(alpha: AlphaEncoding) -> Encoding {
-        Encoding::color(Transfer::Srgb, alpha, ColorRange::InRange)
+        Encoding::color(
+            ColorSpace::Srgb {
+                range: ColorRange::InRange,
+            },
+            alpha,
+        )
     }
 
     fn linear_in_range(alpha: AlphaEncoding) -> Encoding {
-        Encoding::color(Transfer::Linear, alpha, ColorRange::InRange)
+        Encoding::color(
+            ColorSpace::LinearSrgb {
+                range: ColorRange::InRange,
+            },
+            alpha,
+        )
     }
 
     fn light(unit: RadianceUnit, alpha: AlphaEncoding) -> Encoding {
@@ -1299,5 +1343,88 @@ mod tests {
         let between = |from: &Encoding, to: &Encoding| TexelSteps::between(from, to, OVER_BLACK);
         assert!(between(&tangent, &world).is_err());
         assert!(between(&tangent, &Encoding::SRGB_STRAIGHT_IN_RANGE).is_err());
+    }
+
+    fn in_space(space: ColorSpaceId, alpha: AlphaEncoding) -> Encoding {
+        Encoding::color(space.overshooting(), alpha)
+    }
+
+    /// A colour converted from each space into each other and back is the colour it was, in
+    /// straight and premultiplied alpha, and the GPU converts it as the CPU does.
+    #[test]
+    fn every_colour_space_round_trips_through_every_other() {
+        let linear_texels = [
+            [0.8, 0.3, 0.1, 1.0],
+            [0.2, 0.5, 0.9, 0.5],
+            [1.5, 0.7, 0.2, 0.25],
+        ];
+        let runtime = crate::Runtime::new_headless().unwrap();
+        for alpha in [AlphaEncoding::Straight, AlphaEncoding::Premultiplied] {
+            let linear = in_space(ColorSpaceId::LinearSrgb, AlphaEncoding::Straight);
+            for from in ColorSpaceId::iter() {
+                let from = in_space(from, alpha);
+                let texels = (linear_texels.iter())
+                    .map(|texel| {
+                        (TexelConversion::between(&linear, &from, OVER_BLACK).unwrap())
+                            .applied_to(*texel)
+                            .unwrap()
+                    })
+                    .collect::<Vec<_>>();
+                for to in ColorSpaceId::iter() {
+                    let to = in_space(to, alpha);
+                    let there = TexelConversion::between(&from, &to, OVER_BLACK).unwrap();
+                    let back = TexelConversion::between(&to, &from, OVER_BLACK).unwrap();
+                    let on_the_cpu = (texels.iter())
+                        .map(|texel| there.applied_to(*texel).unwrap())
+                        .collect::<Vec<_>>();
+                    let on_the_gpu = crate::buffer_data::mapped_on_gpu(
+                        &runtime,
+                        &texel_conversion_wgsl(),
+                        &there.wgsl_applied_to("source[index]").unwrap(),
+                        &texels,
+                    );
+                    let close = |actual: &[f32; 4], expected: &[f32; 4]| {
+                        (actual.iter().zip(expected)).all(|(actual, expected)| {
+                            (actual - expected).abs() <= 1e-3 * expected.abs().max(1.)
+                        })
+                    };
+                    for ((texel, cpu), gpu) in texels.iter().zip(&on_the_cpu).zip(&on_the_gpu) {
+                        assert!(
+                            close(gpu, cpu),
+                            "{from:?} to {to:?}: {gpu:?} on the GPU, {cpu:?} on the CPU"
+                        );
+                        let round_trip = back.applied_to(*cpu).unwrap();
+                        assert!(
+                            close(&round_trip, texel),
+                            "{from:?} to {to:?} and back: {round_trip:?}, not {texel:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A premultiplied OkLCh colour scales its lightness and chroma by its alpha, never its hue.
+    #[test]
+    fn a_premultiplied_oklch_colour_keeps_its_hue() {
+        let linear = in_space(ColorSpaceId::LinearSrgb, AlphaEncoding::Straight);
+        let into = |alpha| {
+            let conversion = TexelConversion::between(
+                &linear,
+                &in_space(ColorSpaceId::OkLCh, alpha),
+                OVER_BLACK,
+            )
+            .unwrap();
+            conversion.applied_to([0.2, 0.5, 0.9, 0.5]).unwrap()
+        };
+        let [lightness, chroma, hue, _] = into(AlphaEncoding::Straight);
+        let premultiplied = into(AlphaEncoding::Premultiplied);
+        let expected = [lightness * 0.5, chroma * 0.5, hue, 0.5];
+        for (actual, expected) in premultiplied.iter().zip(expected) {
+            assert!(
+                (actual - expected).abs() < 1e-4,
+                "{premultiplied:?}, not {expected:?}"
+            );
+        }
     }
 }

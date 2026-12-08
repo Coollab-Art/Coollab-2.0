@@ -12,7 +12,8 @@ struct BlitParams {
     // 0 = nearest, 1 = linear.
     filter_mode: u32,
     // `TexelConversion::flags`: what is done to each texel, and after filtering.
-    conversion: u32,
+    per_texel_steps: u32,
+    after_filtering_steps: u32,
     // `TexelConversion::params`: what it composites over and reads with.
     texel: TexelParams,
 }
@@ -53,7 +54,7 @@ fn sample_linear(uv: vec2<f32>) -> vec4<f32> {
 fn sample_nearest(uv: vec2<f32>) -> vec4<f32> {
     let dims = vec2<i32>(textureDimensions(source_texture));
     let texel = clamp(vec2<i32>(floor(uv * vec2<f32>(dims))), vec2<i32>(0), dims - vec2<i32>(1));
-    return per_texel(textureLoad(source_texture, texel, 0), params.conversion, params.texel);
+    return per_texel(textureLoad(source_texture, texel, 0), params.per_texel_steps, params.texel);
 }
 
 fn blit_color(frag_coord: vec2<f32>) -> vec4<f32> {
@@ -69,7 +70,7 @@ fn blit_color(frag_coord: vec2<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    return after_filtering(blit_color(position.xy), params.conversion, params.texel);
+    return after_filtering(blit_color(position.xy), params.after_filtering_steps, params.texel);
 }
 
 // `sample_bilinear_at_level(uv, level)`, filtered by `bilinear_filter_wgsl`, then

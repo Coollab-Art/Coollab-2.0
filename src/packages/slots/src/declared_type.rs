@@ -2,7 +2,7 @@
 //! object of a [`LeafType`] for a wrapped one (`{value_type: "Color", with_alpha: true}`), or a
 //! function, `{parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}`, what it
 //! returns declared with the encoding its code computes it in when it has a choice
-//! (`returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}`). A ValueType may be
+//! (`returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`). A ValueType may be
 //! named without its dimension (`"Direction"`, a [`crate::ValueTypeFamily`]) - a single value's,
 //! a parameter's, what a function returns - which each dimension reads as its own. A named Table
 //! is written by its name and its parameter: `"KeyframeTable<Color>"` ([`NamedTable`]). A scene
@@ -178,7 +178,7 @@ impl DeclaredType {
                         "it declares {} beside a function's type",
                         DeclaredEncoding::keys_listed()
                     )
-                    .fix(r#"declare them with what the function returns: `returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}`"#));
+                    .fix(r#"declare them with what the function returns: `returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`"#));
                 }
                 let returns = &function.returns;
                 Ok(returns
@@ -488,7 +488,7 @@ struct DeclaredValueObject {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Transfer;
+    use crate::ColorSpaceId;
 
     fn read(json: &str) -> Result<LeafType> {
         let declared: DeclaredType = serde_json::from_str(json)?;
@@ -517,12 +517,12 @@ mod tests {
     #[test]
     fn a_function_returning_a_colour_declares_its_encoding_inside() {
         let declared: DeclaredType = serde_json::from_str(
-            r#"{"parameters": [{"id": "p", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Premultiplied"}}"#,
+            r#"{"parameters": [{"id": "p", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Premultiplied"}}"#,
         )
         .unwrap();
         let two = Dimension::Two;
         let encoding = declared.encoding(DeclaredEncoding::default(), two).unwrap();
-        assert_eq!(encoding.transfer, Some(Transfer::Linear));
+        assert_eq!(encoding.space, Some(ColorSpaceId::LinearSrgb));
         assert!(
             declared
                 .leaf_type(&encoding, two)

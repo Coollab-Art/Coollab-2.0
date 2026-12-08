@@ -136,6 +136,7 @@ pub(crate) fn warn_if_narrowing(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slots::ColorSpace;
     use wgpu::TextureFormat;
 
     /// Every texture format an image is stored in gives back the format it stores, and that format
@@ -155,7 +156,12 @@ mod tests {
             TextureFormat::R16Float,
             TextureFormat::R32Float,
         ];
-        let colour = Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, ColorRange::InRange);
+        let colour = Encoding::color(
+            ColorSpace::Srgb {
+                range: ColorRange::InRange,
+            },
+            AlphaEncoding::Straight,
+        );
         for texture_format in four_channels {
             let format = format_of_texture(texture_format).unwrap();
             let stored = Stored::new(colour, format).unwrap();

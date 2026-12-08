@@ -237,7 +237,7 @@ fn main(@location(0) position: vec2f) -> @builtin(position) vec4f {
     /// it; declared in a type the shader does not read, it errs.
     #[test]
     fn an_attribute_is_declared_only_as_an_encoding_of_its_type() {
-        use slots::{AlphaEncoding, ColorRange, Transfer};
+        use slots::{AlphaEncoding, ColorRange, ColorSpace};
         let mut attributes = attributes(
             r"
 @vertex
@@ -247,9 +247,10 @@ fn main(@location(0) position: vec2f, @location(1) color: vec4f) -> @builtin(pos
 ",
         );
         let color = Encoding::Color {
-            transfer: Transfer::Linear,
+            space: ColorSpace::LinearSrgb {
+                range: ColorRange::InRange,
+            },
             alpha: AlphaEncoding::Straight,
-            range: ColorRange::InRange,
         };
         attributes.declare("color", color).unwrap();
         assert!(attributes.declare("position", color).is_err());

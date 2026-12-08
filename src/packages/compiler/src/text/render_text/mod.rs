@@ -11,15 +11,16 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use slots::InheritedRole;
 use slots::prelude::ColorValue;
-use slots::{AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, Format, Stored, Transfer};
+use slots::{AcceptedEncodings, AlphaEncoding, ColorRange, ColorSpace, Encoding, Format, Stored};
 use utils::Result;
 
 /// Linear and premultiplied, so glyphs blend as light does, edges included.
 /// In range, as a glyph's colour is. In [`COLOR_STORED`].
 const COLOR_ENCODING: Encoding = Encoding::Color {
-    transfer: Transfer::Linear,
+    space: ColorSpace::LinearSrgb {
+        range: ColorRange::InRange,
+    },
     alpha: AlphaEncoding::Premultiplied,
-    range: ColorRange::InRange,
 };
 
 /// What the text is drawn into: [`COLOR_ENCODING`] in 16-bit floats, which keep
@@ -32,9 +33,10 @@ const COLOR_STORED: Stored = Stored::admitted(COLOR_ENCODING, Format::F16);
 // TODO(Color) keep it, in an image declared overshooting, without warning
 // every 8-bit reader of a text in range.
 const VERTEX_COLOR_ENCODING: Encoding = Encoding::Color {
-    transfer: Transfer::Linear,
+    space: ColorSpace::LinearSrgb {
+        range: ColorRange::InRange,
+    },
     alpha: AlphaEncoding::Straight,
-    range: ColorRange::InRange,
 };
 
 /// Draws a shaped text into a transparent image of `render_size`: one atlas-sampled

@@ -279,8 +279,8 @@ mod tests {
     };
     use slots::{
         AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts,
-        ColorParts, ColorRange, CoordinateFrame, DirectionRemap, Encoding, Format, Part,
-        RadianceToColor, Stored, Transfer,
+        ColorParts, ColorRange, ColorSpace, ColorSpaceId, CoordinateFrame, DirectionRemap,
+        Encoding, Format, Part, RadianceToColor, Stored,
     };
     use utils::Result;
 
@@ -580,9 +580,10 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     #[test]
     fn a_mip_chain_is_built_in_the_encoding_its_reader_accepts() {
         let linear = |alpha| Encoding::Color {
-            transfer: Transfer::Linear,
+            space: ColorSpace::LinearSrgb {
+                range: ColorRange::Overshoot,
+            },
             alpha,
-            range: ColorRange::Overshoot,
         };
         for accepted in [
             linear(AlphaEncoding::Premultiplied),
@@ -624,7 +625,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         let without_alpha = |alpha_removal| {
             AcceptedEncodings::Color(ColorAccepts {
                 color: Some(ColorParts {
-                    transfers: Part::List(vec![Transfer::Linear]),
+                    spaces: Part::List(vec![ColorSpaceId::LinearSrgb]),
                     alphas: Part::List(vec![AlphaEncoding::Opaque]),
                     range: AcceptedRange::Overshoot,
                 }),

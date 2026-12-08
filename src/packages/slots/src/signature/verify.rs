@@ -3,9 +3,9 @@ use super::{
     OutputContent, OutputSlotContract, SameAsInput, Signature,
 };
 use crate::{
-    AcceptedEncodings, AlphaEncoding, AlphaRemoval, ByDimension, ConvertedInto, Domain, Encoding,
-    Form, Format, Generic, GenericBound, Genericity, Held, InheritedRole, LeafType, OptionId,
-    ProducedEncoding, ResolutionSource, Role, Side, SlotId, SlotType, StorageRequirement,
+    AcceptedEncodings, AlphaEncoding, AlphaRemoval, ByDimension, ColorSpace, ConvertedInto, Domain,
+    Encoding, Form, Format, Generic, GenericBound, Genericity, Held, InheritedRole, LeafType,
+    OptionId, ProducedEncoding, ResolutionSource, Role, Side, SlotId, SlotType, StorageRequirement,
     ValueType,
 };
 use std::collections::HashSet;
@@ -214,7 +214,7 @@ impl Signature {
             Some(listed) if listed.is_empty() => Err(user_error!(
                 "none of the colour encodings it lists can hold a {value_type:?}"
             )
-            .fix("list a transfer and an alpha")),
+            .fix("list a space and an alpha")),
             Some(_) | None => Ok(()),
         }
     }
@@ -330,7 +330,7 @@ impl Signature {
         }
     }
 
-    /// Each of `joined` is a `Color` input accepting one transfer and one alpha,
+    /// Each of `joined` is a `Color` input accepting one space and one alpha,
     /// the same for all of them, as `Stored::join` requires.
     fn verify_joined_inputs(&self, joined: &[SlotId]) -> Result<()> {
         let mut agreed = None;
@@ -347,7 +347,7 @@ impl Signature {
             let pairs: HashSet<_> = (input.encodings.listed(&ValueType::Color))
                 .unwrap_or_default()
                 .iter()
-                .map(|encoding| (encoding.transfer(), encoding.alpha()))
+                .map(|encoding| (encoding.color_space().map(ColorSpace::id), encoding.alpha()))
                 .collect();
             let count = pairs.len();
             let (1, Some(pair)) = (count, pairs.into_iter().next()) else {
@@ -695,8 +695,8 @@ mod tests {
     use super::*;
     use crate::signature::tests::{id, image_output, number, signature};
     use crate::{
-        AcceptedRange, ArchetypePart, ClockRole, ColorAccepts, ColorParts, ColorRange, ElementRole,
-        Part, RadianceToColor, RadianceUnit, StorageFormats, Transfer,
+        AcceptedRange, ArchetypePart, ClockRole, ColorAccepts, ColorParts, ColorRange,
+        ColorSpaceId, ElementRole, Part, RadianceToColor, RadianceUnit, StorageFormats,
     };
 
     fn toggle(name: &str) -> InputSlotContract {
@@ -806,9 +806,10 @@ mod tests {
 
     fn srgb_premultiplied() -> Encoding {
         Encoding::Color {
-            transfer: Transfer::Srgb,
+            space: ColorSpace::Srgb {
+                range: ColorRange::InRange,
+            },
             alpha: AlphaEncoding::Premultiplied,
-            range: ColorRange::InRange,
         }
     }
 
@@ -849,9 +850,10 @@ mod tests {
             id("tint"),
             slot_type,
             AcceptedEncodings::only(Encoding::Color {
-                transfer: Transfer::Srgb,
+                space: ColorSpace::Srgb {
+                    range: ColorRange::InRange,
+                },
                 alpha,
-                range: ColorRange::InRange,
             }),
         )
     }
@@ -886,7 +888,7 @@ mod tests {
                 slot_type,
                 AcceptedEncodings::Color(ColorAccepts {
                     color: Some(ColorParts {
-                        transfers: Part::List(vec![Transfer::Linear]),
+                        spaces: Part::List(vec![ColorSpaceId::LinearSrgb]),
                         alphas: Part::List(vec![alpha]),
                         range: AcceptedRange::Overshoot,
                     }),

@@ -9,9 +9,9 @@ A checkerboard: squares of a colour alternating with transparent ones.
 {
     inputs: [
         {id: "size", type: "Length", default: 0.25},
-        {id: "color", type: "Color", default: {r: 1, g: 1, b: 1, a: 1}, transfer: "Linear", alpha: "Premultiplied"},
+        {id: "color", type: "Color", default: {r: 1, g: 1, b: 1, a: 1}, space: "LinearSrgb", alpha: "Premultiplied"},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}}, role: "generator.output"}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}, role: "generator.output"}],
     categories: ["Patterns"],
     keywords: ["checker", "chessboard"],
 }

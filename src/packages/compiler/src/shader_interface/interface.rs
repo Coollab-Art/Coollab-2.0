@@ -249,7 +249,7 @@ impl ShaderInterface {
     }
 
     /// Declares that the storage array `name` holds elements of `element`, which its type alone
-    /// cannot say (a colour in a `vec4<f32>`, in its transfer and alpha): a buffer in another
+    /// cannot say (a colour in a `vec4<f32>`, in its space and alpha): a buffer in another
     /// encoding of its ValueType is bound converted into it (`BufferData::to_gpu_buffer`), and its
     /// pin of `inputs`, not plugged yet, takes a column of type `column`, of its ValueType. Errs
     /// when the array's type does not hold `element`, or its format doesn't admit it.

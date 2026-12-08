@@ -310,7 +310,7 @@ fn default_literal(input: &InputSlot, dimension: Dimension) -> Result<(&'static 
 }
 
 /// `value` as a WGSL type and a literal of it, in `read_as` for a ValueType with an encoding
-/// choice: a colour in its transfer and alpha, an angle in its unit, a duration in seconds.
+/// choice: a colour in its space and alpha, an angle in its unit, a duration in seconds.
 fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static str, String)> {
     let float = |value: f64| -> Result<String> {
         let narrowed = value as f32;
@@ -449,10 +449,13 @@ mod tests {
     #[test]
     fn a_colour_input_reaches_its_code_in_its_declared_space() {
         let tint = declared(
-            r#"{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "default": {"r": 0.5, "g": 0.5, "b": 0.5, "a": 1}, "transfer": "Linear", "alpha": "Straight"}"#,
+            r#"{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "default": {"r": 0.5, "g": 0.5, "b": 0.5, "a": 1}, "space": "LinearSrgb", "alpha": "Straight"}"#,
         );
         let (_, stored) = parameter_stored_as(&tint, Dimension::Two).unwrap().unwrap();
-        assert_eq!(stored.transfer(), Some(slots::Transfer::Linear));
+        assert_eq!(
+            stored.color_space().map(slots::ColorSpace::id),
+            Some(slots::ColorSpaceId::LinearSrgb)
+        );
         let (_, literal) = default_literal(&tint, Dimension::Two).unwrap();
         assert!((first_float(&literal) - 0.214).abs() < 1e-3, "{literal}");
     }

@@ -312,7 +312,7 @@ fn code_encoding(
             Ok(encoding)
         } else {
             Err(user_error!(
-                "`{}` declares a `transfer`, an `alpha`, a `unit` or a `frame`, which it has no choice of",
+                "`{}` declares a `space`, an `alpha`, a `unit` or a `frame`, which it has no choice of",
                 field.name()
             )
             .fix("remove them"))

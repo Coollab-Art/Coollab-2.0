@@ -201,7 +201,7 @@ pub(crate) fn write_encoded_bytes(
         (Encoding::Integer, ValueRef::Integer(value)) => {
             return write_ints(buffer, [value.0], format, narrowing);
         }
-        // In another transfer, alpha, range or unit: converted as an image's
+        // In another space, alpha, range or unit: converted as an image's
         // texels are, so a value and an image read alike.
         (Encoding::Color { .. }, ValueRef::Color(color)) => {
             floats(buffer, &encoded.channels_in(color.channels())?)?;
@@ -383,6 +383,7 @@ fn is_seen(narrowing: Narrowing) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slots::ColorSpace;
 
     fn bytes_of(value: &Value, encoding: Encoding, format: Format) -> Result<Vec<u8>> {
         let mut buffer = Vec::new();
@@ -526,9 +527,10 @@ mod tests {
     fn a_colour_without_alpha_is_written_composited_over_black() {
         let color = Value::Color(ColorValue::new(1., 0., 1., 0.5));
         let opaque = Encoding::Color {
-            transfer: Transfer::Srgb,
+            space: ColorSpace::Srgb {
+                range: ColorRange::Overshoot,
+            },
             alpha: AlphaEncoding::Opaque,
-            range: ColorRange::Overshoot,
         };
         let floats = floats_of(bytes_of(&color, opaque, Format::F32).unwrap());
         let [red, green, blue, alpha] = floats[..] else {

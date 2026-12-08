@@ -1,9 +1,10 @@
 use crate::{
-    AlphaEncoding, AlphaRemoval, ColorRange, Encoding, Format, Held, RadianceToColor, SlotId,
-    StorageFormats, Stored, Transfer, ValueType,
+    AlphaEncoding, AlphaRemoval, ColorRange, ColorSpaceId, Encoding, Format, Held, RadianceToColor,
+    SlotId, StorageFormats, Stored, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use strum::IntoEnumIterator;
 use utils::{OptionExt, Result};
 
 /// The encodings an input reads, best first: the compiler converts what arrives in another
@@ -18,7 +19,7 @@ pub enum AcceptedEncodings {
     /// One of these: a short list of whole encodings, a colour's included.
     List(Vec<Encoding>),
     /// A colour, part by part: of each ValueType it reads, every combination of its parts, the
-    /// first transfer, then the first alpha preferred.
+    /// first space, then the first alpha preferred.
     Color(ColorAccepts),
 }
 
@@ -42,7 +43,7 @@ pub struct ColorAccepts {
 /// The `Color` encodings an input reads.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct ColorParts {
-    pub transfers: Part<Transfer>,
+    pub spaces: Part<ColorSpaceId>,
     pub alphas: Part<AlphaEncoding>,
     /// Which `Color`s it reads.
     pub range: AcceptedRange,
@@ -88,7 +89,7 @@ impl ColorAccepts {
         };
         ColorAccepts {
             color: Some(ColorParts {
-                transfers: Part::List(vec![Encoding::WORKING_COLOR_TRANSFER, Transfer::Srgb]),
+                spaces: Part::List(ColorSpaceId::iter().collect()),
                 alphas: Part::List(alphas),
                 range: AcceptedRange::Overshoot,
             }),
@@ -106,7 +107,7 @@ impl ColorAccepts {
         match value_type {
             ValueType::Radiance => ColorAccepts {
                 color: self.color.as_ref().map(|color| ColorParts {
-                    transfers: Part::List(vec![Transfer::Linear]),
+                    spaces: Part::List(vec![ColorSpaceId::LinearSrgb]),
                     ..color.clone()
                 }),
                 ..self.clone()
@@ -134,7 +135,7 @@ impl ColorAccepts {
         let color = self
             .color
             .iter()
-            .flat_map(|color| [part_slot(&color.transfers), part_slot(&color.alphas)]);
+            .flat_map(|color| [part_slot(&color.spaces), part_slot(&color.alphas)]);
         let radiance = self
             .radiance
             .iter()
@@ -160,7 +161,7 @@ impl ColorAccepts {
 impl ColorParts {
     /// Its encodings, best first; `None` when a part is another input's.
     fn listed(&self) -> Option<Vec<Encoding>> {
-        let (Part::List(transfers), Part::List(alphas)) = (&self.transfers, &self.alphas) else {
+        let (Part::List(spaces), Part::List(alphas)) = (&self.spaces, &self.alphas) else {
             return None;
         };
         let range = match self.range {
@@ -168,13 +169,12 @@ impl ColorParts {
             AcceptedRange::InRange(_) => ColorRange::InRange,
         };
         Some(
-            transfers
+            spaces
                 .iter()
-                .flat_map(|&transfer| {
+                .flat_map(|&space| {
                     alphas.iter().map(move |&alpha| Encoding::Color {
-                        transfer,
+                        space: space.with_range(range),
                         alpha,
-                        range,
                     })
                 })
                 .collect(),
@@ -226,7 +226,7 @@ pub enum ClampReason {
 }
 
 /// One part of what an input accepts: a list, best first, or what another
-/// input of the same interface holds, known only at runtime (a blend's working transfer).
+/// input of the same interface holds, known only at runtime (a blend's space).
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Part<T> {
     List(Vec<T>),
@@ -247,7 +247,7 @@ pub enum ProducedEncoding {
     AtRuntime,
     /// The join of what the `Color` inputs named received, after their
     /// conversions (`Stored::join`): an image rendered from all of them,
-    /// in the widest of their formats, the transfer and alpha they agree on.
+    /// in the widest of their formats, the space and alpha they agree on.
     /// Resolved at compile time when each is known, at runtime otherwise
     /// (`294-Declared Image Kinds and the Encoding Join.md`).
     Join(Vec<SlotId>),
@@ -424,16 +424,16 @@ impl AcceptedEncodings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Stored;
+    use crate::{ColorSpace, Stored};
 
     fn color_accepts(
-        transfers: Vec<Transfer>,
+        spaces: Vec<ColorSpaceId>,
         alphas: Vec<AlphaEncoding>,
         range: AcceptedRange,
     ) -> AcceptedEncodings {
         AcceptedEncodings::Color(ColorAccepts {
             color: Some(ColorParts {
-                transfers: Part::List(transfers),
+                spaces: Part::List(spaces),
                 alphas: Part::List(alphas),
                 range,
             }),
@@ -452,15 +452,16 @@ mod tests {
     #[test]
     fn an_input_converts_to_its_first_combination() {
         let accepts = color_accepts(
-            vec![Transfer::Linear, Transfer::Srgb],
+            vec![ColorSpaceId::LinearSrgb, ColorSpaceId::Srgb],
             vec![AlphaEncoding::Premultiplied],
             AcceptedRange::Overshoot,
         );
         let linear_f16 = stored(
             Encoding::color(
-                Transfer::Linear,
+                ColorSpace::LinearSrgb {
+                    range: ColorRange::Overshoot,
+                },
                 AlphaEncoding::Premultiplied,
-                ColorRange::Overshoot,
             ),
             Format::F16,
         );
@@ -473,9 +474,10 @@ mod tests {
         // Linear in 8 bits would band: the conversion goes to floats.
         let linear_in_range_f16 = stored(
             Encoding::color(
-                Transfer::Linear,
+                ColorSpace::LinearSrgb {
+                    range: ColorRange::InRange,
+                },
                 AlphaEncoding::Premultiplied,
-                ColorRange::InRange,
             ),
             Format::F16,
         );
@@ -492,7 +494,7 @@ mod tests {
     }
 
     /// The target encodings of today's contracts: every colour read as it arrives, in either
-    /// transfer and alpha; an image read by a foreign shader in sRGB straight, an overshoot kept.
+    /// space and alpha; an image read by a foreign shader in sRGB straight, an overshoot kept.
     #[test]
     fn the_targets_of_the_usual_contracts() {
         let working =
@@ -509,9 +511,10 @@ mod tests {
             };
         let srgb_overshoot = stored(
             Encoding::color(
-                Transfer::Srgb,
+                ColorSpace::Srgb {
+                    range: ColorRange::Overshoot,
+                },
                 AlphaEncoding::Straight,
-                ColorRange::Overshoot,
             ),
             Format::F16,
         );
@@ -521,7 +524,7 @@ mod tests {
             InputAdaptation::None
         );
         let foreign = color_accepts(
-            vec![Transfer::Srgb],
+            vec![ColorSpaceId::Srgb],
             vec![AlphaEncoding::Straight],
             AcceptedRange::Overshoot,
         );
@@ -532,9 +535,10 @@ mod tests {
         assert_eq!(
             target(&foreign, linear_overshoot),
             Encoding::color(
-                Transfer::Srgb,
-                AlphaEncoding::Straight,
-                ColorRange::Overshoot
+                ColorSpace::Srgb {
+                    range: ColorRange::Overshoot
+                },
+                AlphaEncoding::Straight
             )
         );
     }
@@ -567,9 +571,10 @@ mod tests {
             InputAdaptation::None
         );
         let srgb = Encoding::color(
-            Transfer::Srgb,
+            ColorSpace::Srgb {
+                range: ColorRange::Overshoot,
+            },
             AlphaEncoding::Straight,
-            ColorRange::Overshoot,
         );
         assert_eq!(
             accepts
@@ -596,7 +601,7 @@ mod tests {
     fn a_colour_in_range_is_accepted_as_its_wider_twins() {
         let linear = |range| {
             let AcceptedEncodings::Color(colors) = color_accepts(
-                vec![Transfer::Linear],
+                vec![ColorSpaceId::LinearSrgb],
                 vec![AlphaEncoding::Premultiplied],
                 range,
             ) else {
@@ -610,9 +615,10 @@ mod tests {
             })
         };
         let in_range = Encoding::color(
-            Transfer::Linear,
+            ColorSpace::LinearSrgb {
+                range: ColorRange::InRange,
+            },
             AlphaEncoding::Premultiplied,
-            ColorRange::InRange,
         );
         let arriving = stored(in_range, Format::F16);
         for value_type in [ValueType::Color, ValueType::Radiance] {
@@ -625,9 +631,10 @@ mod tests {
         }
         let srgb = stored(
             Encoding::color(
-                Transfer::Srgb,
+                ColorSpace::Srgb {
+                    range: ColorRange::InRange,
+                },
                 AlphaEncoding::Premultiplied,
-                ColorRange::InRange,
             ),
             Format::UNORM8,
         );
@@ -655,7 +662,7 @@ mod tests {
     #[test]
     fn a_kind_read_by_no_part_is_read_as_the_other() {
         let AcceptedEncodings::Color(srgb) = color_accepts(
-            vec![Transfer::Srgb],
+            vec![ColorSpaceId::Srgb],
             vec![AlphaEncoding::Straight],
             AcceptedRange::Overshoot,
         ) else {
@@ -686,8 +693,13 @@ mod tests {
     /// its storage; one keeping an overshoot is not.
     #[test]
     fn an_input_in_range_says_why() {
-        let srgb =
-            |range| color_accepts(vec![Transfer::Srgb], vec![AlphaEncoding::Straight], range);
+        let srgb = |range| {
+            color_accepts(
+                vec![ColorSpaceId::Srgb],
+                vec![AlphaEncoding::Straight],
+                range,
+            )
+        };
         assert_eq!(
             srgb(AcceptedRange::InRange(ClampReason::Display)).clamp_reason(&ValueType::Color),
             Some(ClampReason::Display)
@@ -727,7 +739,7 @@ mod tests {
         );
         let from_slot = AcceptedEncodings::Color(ColorAccepts {
             color: Some(ColorParts {
-                transfers: Part::NamedBy(SlotId::new("transfer").unwrap()),
+                spaces: Part::NamedBy(SlotId::new("space").unwrap()),
                 alphas: Part::List(vec![AlphaEncoding::Straight]),
                 range: AcceptedRange::Overshoot,
             }),
@@ -737,9 +749,10 @@ mod tests {
         });
         let incoming = stored(
             Encoding::color(
-                Transfer::Srgb,
+                ColorSpace::Srgb {
+                    range: ColorRange::Overshoot,
+                },
                 AlphaEncoding::Straight,
-                ColorRange::Overshoot,
             ),
             Format::F32,
         );

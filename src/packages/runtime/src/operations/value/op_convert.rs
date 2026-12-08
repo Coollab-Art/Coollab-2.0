@@ -155,11 +155,11 @@ fn single_value_type_of(data_type: &DataType) -> Result<ValueType> {
 fn without_alpha(value: &Value, removal: AlphaRemoval) -> Result<Value> {
     match value {
         Value::Color(color) => {
-            let [r, g, b, a] = removal.removed_from(color.channels(), Transfer::Srgb);
+            let [r, g, b, a] = removal.removed_from(color.channels(), ColorSpaceId::Srgb);
             Ok(Value::Color(ColorValue::new(r, g, b, a)))
         }
         Value::Radiance(light) => {
-            let [r, g, b, a] = removal.removed_from(light.channels(), Transfer::Linear);
+            let [r, g, b, a] = removal.removed_from(light.channels(), ColorSpaceId::LinearSrgb);
             Ok(Value::Radiance(RadianceValue::new(r, g, b, a)))
         }
         other => Err(internal_error!(
@@ -233,7 +233,7 @@ fn read_as(
                 RadianceToColor::Tonemap => aces_fitted(linear),
                 RadianceToColor::Clamp => linear.map(|channel| channel.clamped(0., 1.)),
             };
-            let [r, g, b] = shown.map(|channel| Transfer::Srgb.channel_from_linear(channel));
+            let [r, g, b] = shown.map(|channel| srgb_channel_from_linear(channel));
             Some(Value::Color(ColorValue::new(r, g, b, light.a)))
         }
         WireReading::ColorToNumber(reading) => {
@@ -327,7 +327,7 @@ fn subtype_step(value: &Value, (supertype, reading): (ValueType, SubtypeReading)
         // TODO(Color) a perceptual space (Oklab) would space the greys more evenly.
         (SubtypeReading::Grey, Value::Percentage(PercentageValue(level)), ValueType::Color)
         | (SubtypeReading::Grey, Value::Number(NumberValue(level)), ValueType::Color) => {
-            let encoded = Transfer::Srgb.channel_from_linear(*level as f32);
+            let encoded = srgb_channel_from_linear(*level as f32);
             Value::Color(ColorValue::new(encoded, encoded, encoded, 1.))
         }
         // Straight, as a colour value holds it: the encoding conversion premultiplies it for a
@@ -356,8 +356,8 @@ fn kept_as_supertype(value: &Value, supertype: ValueType) -> Option<Value> {
         }
         // The light it shows, 1 being the reference white.
         (Value::Color(color), ValueType::Radiance) => {
-            let [r, g, b] = [color.r, color.g, color.b]
-                .map(|channel| Transfer::Srgb.channel_to_linear(channel));
+            let [r, g, b] =
+                [color.r, color.g, color.b].map(|channel| srgb_channel_to_linear(channel));
             Value::Radiance(RadianceValue::new(r, g, b, color.a))
         }
         (Value::Text(TextValue(text)), ValueType::RichText) => Value::RichText(RichTextValue(

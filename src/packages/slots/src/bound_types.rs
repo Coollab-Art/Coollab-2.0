@@ -490,8 +490,8 @@ mod tests {
     use super::*;
     use crate::{
         AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorParts,
-        ElementRole, Encoding, InputSlot, LeafType, OutputSlot, Part, RadianceParts,
-        RadianceToColor, Role, Signature, Transfer, ValueType,
+        ColorSpaceId, ElementRole, Encoding, InputSlot, LeafType, OutputSlot, Part, RadianceParts,
+        RadianceToColor, Role, Signature, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -754,7 +754,7 @@ mod tests {
     fn srgb_or_radiance() -> AcceptedEncodings {
         AcceptedEncodings::Color(ColorAccepts {
             color: Some(ColorParts {
-                transfers: Part::List(vec![Transfer::Srgb]),
+                spaces: Part::List(vec![ColorSpaceId::Srgb]),
                 alphas: Part::List(vec![AlphaEncoding::Straight]),
                 range: AcceptedRange::Overshoot,
             }),

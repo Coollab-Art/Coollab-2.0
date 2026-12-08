@@ -4,7 +4,7 @@
 //! target, shared by every input needing it. A single value of a subtype of
 //! the input's type (an integer into a number), or a number into a length, which `connect` accepts, is
 //! converted to it (`convert_implicit_values`). An image arriving in an encoding
-//! the input does not accept - a colour in another transfer, a direction mapped
+//! the input does not accept - a colour in another space, a direction mapped
 //! into 8 bits where floats are read - is converted to the input's best
 //! accepted one; one a pass reads above level 0 gets a mip chain built in
 //! that encoding instead, which converts it too (`place_mip_chains`); a
@@ -353,10 +353,10 @@ mod tests {
     use slots::prelude::PathValue;
     use slots::{
         AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract,
-        ClampReason, ColorAccepts, ColorParts, ColorRange, Encoding, Format, InputSlot,
-        InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Part,
-        ProducedEncoding, RadianceToColor, ResolvedConversion, ResolvedValueConversion, SlotId,
-        SlotType, StorageFormats, StorageRequirement, Stored, Transfer, ValueType, WireReading,
+        ClampReason, ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorSpaceId, Encoding,
+        Format, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
+        Part, ProducedEncoding, RadianceToColor, ResolvedConversion, ResolvedValueConversion,
+        SlotId, SlotType, StorageFormats, StorageRequirement, Stored, ValueType, WireReading,
     };
 
     /// What an input reads: the encodings it accepts, and the storage it requires.
@@ -474,9 +474,10 @@ mod tests {
 
     fn linear_premultiplied() -> Encoding {
         Encoding::color(
-            Transfer::Linear,
+            ColorSpace::LinearSrgb {
+                range: ColorRange::InRange,
+            },
             AlphaEncoding::Premultiplied,
-            ColorRange::InRange,
         )
     }
 
@@ -587,7 +588,7 @@ mod tests {
     fn srgb_straight(format: Format, range: AcceptedRange) -> Reads {
         let accepts = AcceptedEncodings::Color(ColorAccepts {
             color: Some(ColorParts {
-                transfers: Part::List(vec![Transfer::Srgb]),
+                spaces: Part::List(vec![ColorSpaceId::Srgb]),
                 alphas: Part::List(vec![AlphaEncoding::Straight]),
                 range,
             }),
@@ -793,9 +794,10 @@ mod tests {
 
     fn srgb_f16_overshoot() -> Stored {
         let encoding = Encoding::color(
-            Transfer::Srgb,
+            ColorSpace::Srgb {
+                range: ColorRange::Overshoot,
+            },
             AlphaEncoding::Straight,
-            ColorRange::Overshoot,
         );
         Stored::new(encoding, Format::F16).unwrap()
     }
@@ -814,7 +816,7 @@ mod tests {
                 LeafType::COLOR_IMAGE,
                 AcceptedEncodings::Color(ColorAccepts {
                     color: Some(ColorParts {
-                        transfers: Part::List(vec![Transfer::Srgb]),
+                        spaces: Part::List(vec![ColorSpaceId::Srgb]),
                         alphas: Part::List(vec![AlphaEncoding::Straight]),
                         range: AcceptedRange::Overshoot,
                     }),

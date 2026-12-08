@@ -645,7 +645,7 @@ fn init(velocity: Vector) -> f32 { return length(velocity); }
         wgsl: r"
 fn init() -> vec4<f32> { return vec4<f32>(1.0); }
 ",
-        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "color", "transfer": "Linear", "alpha": "Straight"}}}]}"#,
+        declaration: r#"{"outputs": [{"role": "init", "type": {"returns": {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}}}]}"#,
     };
     let (spray, set_velocity, away, color) = (
         rule(SPAWN_ON_CLICK),

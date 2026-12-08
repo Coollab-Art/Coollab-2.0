@@ -4,8 +4,8 @@ use crate::pin::{InputPin, IntoOutputPin, image_type_of, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
-    Format, LeafType, Part, ProducedEncoding, RadianceParts, RadianceToColor, SlotType,
-    StorageFormats, Transfer,
+    ColorSpaceId, Format, LeafType, Part, ProducedEncoding, RadianceParts, RadianceToColor,
+    SlotType, StorageFormats,
 };
 use utils::Result;
 
@@ -47,7 +47,7 @@ impl HirResizeImage {
 fn linear_premultiplied_light() -> AcceptedEncodings {
     AcceptedEncodings::Color(ColorAccepts {
         color: Some(ColorParts {
-            transfers: Part::List(vec![Transfer::Linear]),
+            spaces: Part::List(vec![ColorSpaceId::LinearSrgb]),
             alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
             range: AcceptedRange::Overshoot,
         }),

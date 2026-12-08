@@ -1,7 +1,10 @@
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use egui::{Response, RichText, Ui};
 use slots::prelude::*;
-use slots::{Dimension, DragSpeed, InputSlot, SoftRange, Transfer, ValueRange, ValueType};
+use slots::{
+    Dimension, DragSpeed, InputSlot, SoftRange, ValueRange, ValueType, srgb_channel_from_linear,
+    srgb_channel_to_linear,
+};
 use utils::Clamped;
 
 /// A widget editing `value`, of `slot`, as its editing spec in `dimension` says, what it
@@ -123,11 +126,10 @@ fn component_widgets<T: egui::emath::Numeric>(
 // TODO(Color) the picker clamps to [0, 1]: a `Color` typed past 1 (by
 // a command, a script) comes back clamped once edited with it.
 pub(super) fn color_picker(ui: &mut Ui, color: &mut ColorValue) -> bool {
-    let space = Transfer::Srgb;
     let mut linear = [
-        space.channel_to_linear(color.r),
-        space.channel_to_linear(color.g),
-        space.channel_to_linear(color.b),
+        srgb_channel_to_linear(color.r),
+        srgb_channel_to_linear(color.g),
+        srgb_channel_to_linear(color.b),
         color.a,
     ];
     let (response, ended) =
@@ -135,9 +137,9 @@ pub(super) fn color_picker(ui: &mut Ui, color: &mut ColorValue) -> bool {
     if response.changed() {
         let [r, g, b, a] = linear;
         *color = ColorValue::new(
-            space.channel_from_linear(r),
-            space.channel_from_linear(g),
-            space.channel_from_linear(b),
+            srgb_channel_from_linear(r),
+            srgb_channel_from_linear(g),
+            srgb_channel_from_linear(b),
             a,
         );
     }

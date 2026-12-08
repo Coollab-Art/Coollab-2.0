@@ -1,4 +1,4 @@
-use super::{AlphaEncoding, Bits, ColorRange, Encoding, Format, Normalisation, Scalar, Transfer};
+use super::{AlphaEncoding, Bits, ColorRange, ColorSpace, Encoding, Format, Normalisation, Scalar};
 use crate::{StorageFormats, ValueType};
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
@@ -22,14 +22,14 @@ pub enum Held {
     Stored(Stored),
 }
 
+const SRGB_IN_RANGE: ColorSpace = ColorSpace::Srgb {
+    range: ColorRange::InRange,
+};
+
 impl Stored {
     /// An sRGB colour in [0, 1] in 8-bit unorm with premultiplied alpha: what egui blends.
     pub const SRGB_U8_PREMULTIPLIED: Stored = Stored::admitted(
-        Encoding::color(
-            Transfer::Srgb,
-            AlphaEncoding::Premultiplied,
-            ColorRange::InRange,
-        ),
+        Encoding::color(SRGB_IN_RANGE, AlphaEncoding::Premultiplied),
         Format::UNORM8,
     );
     /// An sRGB colour in [0, 1] in 8-bit unorm with straight alpha: what a PNG holds.
@@ -37,7 +37,7 @@ impl Stored {
         Stored::admitted(Encoding::SRGB_STRAIGHT_IN_RANGE, Format::UNORM8);
     /// sRGB in [0, 1] as `f64`s, without alpha: a Table's colour column.
     pub const SRGB_F64_OPAQUE: Stored = Stored::admitted(
-        Encoding::color(Transfer::Srgb, AlphaEncoding::Opaque, ColorRange::InRange),
+        Encoding::color(SRGB_IN_RANGE, AlphaEncoding::Opaque),
         Format::F64,
     );
     /// sRGB in [0, 1] as `f64`s, with straight alpha: a Table's colour column.
@@ -47,9 +47,10 @@ impl Stored {
     /// where it is.
     pub const COLOR_VALUE: Stored = Stored::admitted(
         Encoding::color(
-            Transfer::Srgb,
+            ColorSpace::Srgb {
+                range: ColorRange::Overshoot,
+            },
             AlphaEncoding::Straight,
-            ColorRange::Overshoot,
         ),
         Format::F32,
     );
@@ -234,46 +235,43 @@ impl Stored {
 
     /// The `Color` description a shader renders the images into: the widest format - a float one
     /// beating a unorm one, 16 bits beating 8 -, overshooting where any of them does. Errs
-    /// (internal) on none, a non-`Color`, or descriptions disagreeing on their transfer or alpha.
+    /// (internal) on none, a non-`Color`, or descriptions disagreeing on their space or alpha.
     /// See `294-Declared Image Kinds and the Encoding Join.md`.
     pub fn join(stored: impl IntoIterator<Item = Stored>) -> Result<Stored> {
-        let mut joined: Option<(Transfer, AlphaEncoding, ColorRange, Format)> = None;
+        let mut joined: Option<(ColorSpace, AlphaEncoding, Format)> = None;
         for each in stored {
-            let Encoding::Color {
-                transfer,
-                alpha,
-                range,
-            } = each.encoding
-            else {
+            let Encoding::Color { space, alpha } = each.encoding else {
                 return Err(internal_error!(
                     "joining {each:?}: only `Color` encodings join"
                 ));
             };
             joined = Some(match joined {
-                None => (transfer, alpha, range, each.format),
-                Some((joined_transfer, joined_alpha, joined_range, joined_format)) => {
-                    if (transfer, alpha) != (joined_transfer, joined_alpha) {
+                None => (space, alpha, each.format),
+                Some((joined_space, joined_alpha, joined_format)) => {
+                    if (space.id(), alpha) != (joined_space.id(), joined_alpha) {
                         return Err(internal_error!(
-                            "joining {each:?} with {joined_transfer:?} and {joined_alpha:?}: joined encodings agree on their transfer and alpha"
+                            "joining {each:?} with {joined_space:?} and {joined_alpha:?}: joined encodings agree on their space and alpha"
                         ));
                     }
-                    let range = match (range, joined_range) {
-                        (ColorRange::InRange, ColorRange::InRange) => ColorRange::InRange,
-                        (ColorRange::Overshoot, _) | (_, ColorRange::Overshoot) => {
-                            ColorRange::Overshoot
+                    let space = match (space.range(), joined_space.range()) {
+                        (Some(ColorRange::InRange), Some(ColorRange::InRange)) | (None, None) => {
+                            space
+                        }
+                        (Some(ColorRange::Overshoot), _) | (_, Some(ColorRange::Overshoot)) => {
+                            space.with_range(ColorRange::Overshoot)
+                        }
+                        (Some(ColorRange::InRange), None) | (None, Some(ColorRange::InRange)) => {
+                            return Err(internal_error!(
+                                "{space:?} and {joined_space:?}, one space, promise unlike ranges"
+                            ));
                         }
                     };
-                    (
-                        transfer,
-                        alpha,
-                        range,
-                        wider_format(joined_format, each.format),
-                    )
+                    (space, alpha, wider_format(joined_format, each.format))
                 }
             });
         }
-        let (transfer, alpha, range, format) = joined.internal_context("joining no encoding")?;
-        Stored::new(Encoding::color(transfer, alpha, range), format)
+        let (space, alpha, format) = joined.internal_context("joining no encoding")?;
+        Stored::new(Encoding::color(space, alpha), format)
             .internal_context("joining colour encodings")
     }
 }
@@ -379,7 +377,7 @@ mod tests {
 
     fn srgb(range: ColorRange, format: Format) -> Stored {
         Stored::new(
-            Encoding::color(Transfer::Srgb, AlphaEncoding::Straight, range),
+            Encoding::color(ColorSpace::Srgb { range }, AlphaEncoding::Straight),
             format,
         )
         .unwrap()
@@ -416,14 +414,15 @@ mod tests {
         );
     }
 
-    /// Inputs disagreeing on transfer or alpha do not join; only `Color`s join, and at least one.
+    /// Inputs disagreeing on space or alpha do not join; only `Color`s join, and at least one.
     #[test]
     fn a_join_refuses_disagreeing_encodings_and_other_kinds() {
         let linear_premultiplied = Stored::new(
             Encoding::color(
-                Transfer::Linear,
+                ColorSpace::LinearSrgb {
+                    range: ColorRange::InRange,
+                },
                 AlphaEncoding::Premultiplied,
-                ColorRange::InRange,
             ),
             Format::UNORM16,
         )
@@ -458,11 +457,7 @@ mod tests {
                 .format(),
             Format::F32
         );
-        let premultiplied_srgb = Encoding::color(
-            Transfer::Srgb,
-            AlphaEncoding::Premultiplied,
-            ColorRange::InRange,
-        );
+        let premultiplied_srgb = Encoding::color(SRGB_IN_RANGE, AlphaEncoding::Premultiplied);
         assert_eq!(
             Stored::SRGB_U8_STRAIGHT
                 .converted_to(premultiplied_srgb)

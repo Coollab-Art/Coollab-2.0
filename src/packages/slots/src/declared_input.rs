@@ -2,11 +2,11 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, ColorRange,
+    AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, ColorSpaceId,
     Condition, CoordinateFrame, DeclaredType, Dimension, DirectionRemap, Domain, EditingSpec,
     Encoding, Form, GenericName, InputFields, InputPart, InputSlot, InputSlotContract, Interface,
     LeafInput, LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncodingUnit,
-    Transfer, ValueType, ValueTypeFamily, read_by_dimension, read_optional_by_dimension,
+    ValueType, ValueTypeFamily, read_by_dimension, read_optional_by_dimension,
 };
 use crate::{DefaultFunction, DefaultInput, NamedTable, TableRows};
 use serde::{Deserialize, Serialize};
@@ -163,7 +163,7 @@ fn read_default_function(written: &serde_json::Value) -> Result<DefaultFunction>
 
 /// The parts of an encoding a file declares its code reads a value in: what a WGSL type cannot
 /// say, each a key of its own beside the value's type ([`DeclaredEncoding::KEYS`]) - a colour's
-/// `transfer` and `alpha`, the `unit` of a ValueType measured in one, a 3D direction's `frame`.
+/// `space` and `alpha`, the `unit` of a ValueType measured in one, a 3D direction's `frame`.
 /// Required for a ValueType whose encoding has that choice (`ValueType::has_encoding_choice`),
 /// refused for any other. Shared by every declaration of a value - an input, an output, a
 /// function's parameter or returned value, a simulation's attribute - which flattens it among its
@@ -171,7 +171,7 @@ fn read_default_function(written: &serde_json::Value) -> Result<DefaultFunction>
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredEncoding {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub transfer: Option<Transfer>,
+    pub space: Option<ColorSpaceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<AlphaEncoding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -202,9 +202,9 @@ impl fmt::Display for DeclaredUnit {
 
 impl DeclaredEncoding {
     /// The keys it reads, as a file writes them.
-    pub const KEYS: [&str; 4] = ["transfer", "alpha", "unit", "frame"];
+    pub const KEYS: [&str; 4] = ["space", "alpha", "unit", "frame"];
 
-    /// The keys it reads, joined for a message: "`transfer`, `alpha`, `unit` or `frame`".
+    /// The keys it reads, joined for a message: "`space`, `alpha`, `unit` or `frame`".
     pub fn keys_listed() -> String {
         let named: Vec<String> = Self::KEYS.iter().map(|key| format!("`{key}`")).collect();
         listed_with_or(&named)
@@ -218,7 +218,7 @@ impl DeclaredEncoding {
         let none = Self::default();
         match value_type {
             ValueType::Color => Self {
-                transfer: Some(Transfer::Linear),
+                space: Some(ColorSpaceId::LinearSrgb),
                 alpha: Some(AlphaEncoding::Premultiplied),
                 ..none
             },
@@ -240,15 +240,15 @@ impl DeclaredEncoding {
     }
 
     /// The encoding a shader reads a value of `slot_type` in, as declared: a colour with its
-    /// `transfer` (overshooting), with its `alpha` when it has one; an angle or a 2D rotation in
-    /// its `unit`; `Radiance` in its `unit`, relative to the reference white unless it says; a
-    /// 3D direction in its `frame`; a time or a duration in seconds, its one encoding in a
-    /// shader. `None` for a ValueType with no choice, which its WGSL type says. A user error
+    /// `space` (an RGB one overshooting), with its `alpha` when it has one; an angle or a 2D
+    /// rotation in its `unit`; `Radiance` in its `unit`, relative to the reference white unless
+    /// it says; a 3D direction in its `frame`; a time or a duration in seconds, its one encoding
+    /// in a shader. `None` for a ValueType with no choice, which its WGSL type says. A user error
     /// naming the key missing, one its ValueType has no use for, or a unit not of its ValueType.
     pub fn chosen_shader_encoding(&self, slot_type: &LeafType) -> Result<Option<Encoding>> {
         let value_type = *slot_type.value_type();
         let DeclaredEncoding {
-            transfer,
+            space,
             alpha,
             unit,
             frame,
@@ -265,18 +265,14 @@ impl DeclaredEncoding {
         };
         Ok(Some(match value_type {
             ValueType::Color => {
-                self.verify_reads_only(value_type, &["transfer", "alpha"])?;
-                let Some(transfer) = transfer else {
+                self.verify_reads_only(value_type, &["space", "alpha"])?;
+                let Some(space) = space else {
                     return Err(user_error!(
-                        "it declares no colour `transfer`, the one its code reads the colour with"
+                        "it declares no colour `space`, the one its code reads the colour in"
                     )
-                    .fix(r#"add `transfer: "Linear"` to read it in linear light, where colours blend and add up, or `transfer: "Srgb"` to read it as a picker shows it"#));
+                    .fix(r#"add `space: "LinearSrgb"` to read it in linear light, where colours blend and add up, `space: "Srgb"` to read it as a picker shows it, or `space: "Oklab"` or `space: "OkLCh"`"#));
                 };
-                Encoding::color(
-                    transfer,
-                    declared_alpha(slot_type, alpha)?,
-                    ColorRange::Overshoot,
-                )
+                Encoding::color(space.overshooting(), declared_alpha(slot_type, alpha)?)
             }
             ValueType::Angle | ValueType::Rotation2D => {
                 self.verify_reads_only(value_type, &["unit"])?;
@@ -344,7 +340,7 @@ impl DeclaredEncoding {
     /// naming the first.
     fn verify_reads_only(&self, value_type: ValueType, read: &[&str]) -> Result<()> {
         let declared = [
-            self.transfer.is_some(),
+            self.space.is_some(),
             self.alpha.is_some(),
             self.unit.is_some(),
             self.frame.is_some(),
@@ -910,6 +906,7 @@ fn is_default_editing(editing: &EditingSpec) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ColorSpace;
     use crate::InputKind;
     use crate::prelude::{IntegerValue, NumberValue, Vector2Value};
 
@@ -1004,8 +1001,8 @@ mod tests {
         let declared = read(
             r#"[
                 {"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}],
-                 "returns": {"type": "Color", "transfer": "Linear", "alpha": "Straight"}}},
-                {"id": "opaque", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear"}}}
+                 "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}},
+                {"id": "opaque", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb"}}}
             ]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
@@ -1116,7 +1113,7 @@ mod tests {
     #[test]
     fn an_image_with_a_default_is_refused() {
         let declared = read(
-            r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Srgb"}}, "default": 1}]"#,
+            r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "Srgb"}}, "default": 1}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
     }
@@ -1137,19 +1134,19 @@ mod tests {
         leaf.encodings.listed(value_type).unwrap()[0]
     }
 
-    /// Its code reads a colour with the transfer and alpha it declares, whatever a value holds.
+    /// Its code reads a colour in the space and with the alpha it declares, whatever a value
+    /// holds.
     #[test]
-    fn a_colour_is_read_with_its_declared_transfer_and_alpha() {
+    fn a_colour_is_read_with_its_declared_space_and_alpha() {
         let declared = read(
-            r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "transfer": "Linear", "alpha": "Premultiplied"}]"#,
+            r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "OkLCh", "alpha": "Premultiplied"}]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
         assert_eq!(
             accepted(&slots[0]),
             Encoding::Color {
-                transfer: Transfer::Linear,
+                space: ColorSpace::OkLCh,
                 alpha: AlphaEncoding::Premultiplied,
-                range: ColorRange::Overshoot,
             }
         );
     }
@@ -1158,7 +1155,7 @@ mod tests {
     fn a_colour_or_an_angle_declaring_no_encoding_is_refused() {
         for undeclared in [
             r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}}]"#,
-            r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "transfer": "Srgb"}]"#,
+            r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "Srgb"}]"#,
             r#"[{"id": "turn", "type": {"value_type": "Angle"}}]"#,
             r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": "Color"}}]"#,
         ] {
@@ -1173,8 +1170,8 @@ mod tests {
     fn a_part_its_kind_has_not_is_refused() {
         for misplaced in [
             r#"[{"id": "gain", "type": "Number", "unit": "Degrees"}]"#,
-            r#"[{"id": "turn", "type": {"value_type": "Angle"}, "unit": "Turns", "transfer": "Srgb"}]"#,
-            r#"[{"id": "picture", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "Color"}, "transfer": "Srgb"}]"#,
+            r#"[{"id": "turn", "type": {"value_type": "Angle"}, "unit": "Turns", "space": "Srgb"}]"#,
+            r#"[{"id": "picture", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "Color"}, "space": "Srgb"}]"#,
         ] {
             assert!(
                 declared_input_slots(&read(misplaced)).is_err(),
@@ -1187,7 +1184,7 @@ mod tests {
     #[test]
     fn a_colour_declaring_an_alpha_has_one() {
         let declared =
-            read(r#"[{"id": "tint", "type": "Color", "transfer": "Srgb", "alpha": "Straight"}]"#);
+            read(r#"[{"id": "tint", "type": "Color", "space": "Srgb", "alpha": "Straight"}]"#);
         let slots = declared_input_slots(&declared).unwrap();
         let leaf = slots[0].contract.leaf().unwrap();
         assert!(leaf.slot_type.wrappers().with_alpha);
@@ -1225,7 +1222,7 @@ mod tests {
         let declared = read(
             r#"[
                 {"id": "shape", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}, "default": "coollab::Disk"},
-                {"id": "tint", "type": "Color", "transfer": "Srgb", "role": "modifier.input", "default": "user::Gradient"},
+                {"id": "tint", "type": "Color", "space": "Srgb", "role": "modifier.input", "default": "user::Gradient"},
                 {"id": "x", "type": "Number", "role": "transition.progress", "default": 0.25}
             ]"#,
         );
@@ -1411,8 +1408,8 @@ mod tests {
             encoding,
             working_shader_encoding(&LeafType::single(ValueType::Color).with_alpha()).unwrap()
         );
-        let with_transfer = &read(r#"[{"id": "a", "type": "T", "transfer": "Srgb"}]"#)[0];
-        assert!(with_transfer.bound(|_| Ok(ValueType::Color)).is_err());
+        let with_space = &read(r#"[{"id": "a", "type": "T", "space": "Srgb"}]"#)[0];
+        assert!(with_space.bound(|_| Ok(ValueType::Color)).is_err());
     }
 
     /// A `unit` is read on the declared ValueType's own axis: `Radiance` in nits, an angle in
@@ -1454,8 +1451,8 @@ mod tests {
     fn a_misspelt_key_is_refused() {
         for misspelt in [
             r#"[{"id": "tint", "type": "Color", "tranfser": "Srgb"}]"#,
-            r#"[{"id": "tint", "type": "Color", "transfer": "Srgb", "labl": "Tint"}]"#,
-            r#"[{"id": "tint", "type": "Color", "space": "Srgb"}]"#,
+            r#"[{"id": "tint", "type": "Color", "space": "Srgb", "labl": "Tint"}]"#,
+            r#"[{"id": "tint", "type": "Color", "space": "Srgb", "aplha": "Straight"}]"#,
         ] {
             assert!(
                 serde_json::from_str::<Vec<DeclaredInput>>(misspelt).is_err(),

@@ -486,7 +486,12 @@ fn is_wired_from(editor: &TestEditor, from: NodeId, node: NodeId, slot: &str) ->
 
 /// The UiNode wired into the input `slot` of `node`.
 fn wired_into(editor: &TestEditor, node: NodeId, slot: &str) -> NodeId {
-    editor.document().wire_into(input(node, slot)).unwrap().from.node
+    editor
+        .document()
+        .wire_into(input(node, slot))
+        .unwrap()
+        .from
+        .node
 }
 
 /// A pick expanded into a UiNode of its own takes an id of its own: unwired, its input places its
@@ -700,8 +705,8 @@ fn the_keys_of_a_pick_are_edited_in_its_owner_s_inspector() {
 const PAINTED_BRICK: &str = r#"
 ```json5
 {
-    inputs: [{id: "paint", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}}, default: {function: "coollab::Keyed"}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}}}],
+    inputs: [{id: "paint", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}, default: {function: "coollab::Keyed"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}}],
 }
 ```
 

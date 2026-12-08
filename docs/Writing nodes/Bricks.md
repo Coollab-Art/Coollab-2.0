@@ -62,7 +62,7 @@ A type is written one of two ways:
 - **a single value**: its ValueType, `"Length"`, `"Color"`, `"Position2D"`.
 - **a function**: its parameters and what it returns, `{parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}`. An image is a function of a position returning a colour, a shape one returning a signed distance.
 
-A colour, an angle, a 2D rotation or a 3D direction also says how its code holds it - its encoding, declared with `transfer`, `alpha`, `unit` and `frame` (see *Inputs*). For a single value they sit beside its `type`; for a function, on what it returns: `returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}`. A colour declaring an `alpha` has one; a colour declaring none is opaque.
+A colour, an angle, a 2D rotation or a 3D direction also says how its code holds it - its encoding, declared with `space`, `alpha`, `unit` and `frame` (see *Inputs*). For a single value they sit beside its `type`; for a function, on what it returns: `returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}`. A colour declaring an `alpha` has one; a colour declaring none is opaque.
 
 ## Inputs
 
@@ -79,12 +79,12 @@ Each input is an object:
 | `domain`      | The range of values it takes.                                                                                                                          |
 | `bounds`      | For an image input (a function of a `Position2D`): how far from the point it is computed at the code reads it, `{dilate: "{your_input} + {footprint}"}`, `"same"` or `"unbounded"` (see *Reading an image elsewhere: bounds*). |
 | `editing`     | How its slider edits it.                                                                                                                               |
-| `transfer`    | For a colour: the transfer function the code reads it in, `"Linear"` or `"Srgb"`. Required for a colour.                                             |
+| `space`       | For a colour: the colour space the code reads it in, `"LinearSrgb"`, `"Srgb"`, `"Oklab"` or `"OkLCh"` (lightness, chroma, and hue in degrees). Required for a colour. |
 | `alpha`       | For a colour with alpha: `"Straight"` or `"Premultiplied"`. Absent, the colour is opaque.                                                              |
 | `unit`        | For an angle or a 2D rotation: `"Radians"`, `"Degrees"` or `"Turns"`. Required for one.                                                               |
 | `frame`       | For a 3D direction: the frame the code reads it in, `"World"` or `"Tangent"`. Required for one.                                                       |
 
-Whatever the transfer, alpha, unit or frame the code asks for, the value is converted to it before the code reads it: a Brick reading `alpha: "Straight"` gets a straight colour even when what is wired into it computes a premultiplied one.
+Whatever the space, alpha, unit or frame the code asks for, the value is converted to it before the code reads it: a Brick reading `alpha: "Straight"` gets a straight colour even when what is wired into it computes a premultiplied one.
 
 ### Reading an input
 
@@ -97,7 +97,7 @@ There is no global to declare: the call is all it takes.
 
 ### Function inputs
 
-An input whose type is a function (`{parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", transfer: "Linear", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, a single value (a colour plugged into an image input reads as that colour everywhere), or an image, read at each point between its pixels. Left unplugged, it takes the default function of its type (a Checkerboard for an image, a Disk for a shape). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
+An input whose type is a function (`{parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, a single value (a colour plugged into an image input reads as that colour everywhere), or an image, read at each point between its pixels. Left unplugged, it takes the default function of its type (a Checkerboard for an image, a Disk for a shape). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
 
 ### Reading an image elsewhere: bounds
 
@@ -121,7 +121,7 @@ Each output is declared, since WGSL cannot say what an `f32` stands for (a `Sign
 | `type`  | Its type (see *Types*): a function, `{parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}`, or a single value, `"Color"`. Required. |
 | `role`  | The archetype part it plays, an output's: `"generator.output"`, `"modifier.output"`, `"blend.output"`.                                          |
 | `label` | What the node shows.                                                                                                                             |
-| `transfer`, `alpha`, `unit`, `frame` | For a single value: the encoding its code returns it in, as an input declares it. A function's goes on what it `returns`.            |
+| `space`, `alpha`, `unit`, `frame`    | For a single value: the encoding its code returns it in, as an input declares it. A function's goes on what it `returns`.            |
 
 Its function's signature is its type: one argument per parameter, **named after it**, returning the value - `fn main(p: vec2f) -> f32` for the Disk above, `fn main() -> vec4f` for a single colour. It is checked against the declaration when the file is read: an argument named otherwise, a missing one, or another return type is an error on its line. Every other function in the wgsl block is the file's own helper, never an output.
 
@@ -205,7 +205,7 @@ Its `type` declares, by role, what its function reads and writes - the role impl
 - `parameters`: what it reads, each an argument of its function in order: a part of the particle (`{role: "position"}`, `velocity`, `color`, `opacity`, `rotation`, `age`, `lifetime`, `size`, `element_id`), a derived one (`normalized_age`, `base_size`, `scale`), its own attribute (`{attribute: "phase"}`), the random state it draws from (`{role: "rng"}`, a `ptr<function, u32>`), the neighbours' sum of an `interact` (`{id: "neighbors", role: "interact"}`, in a force or a constraint), or in an `interact`, the neighbour's (`{id: "other_position", role: "position", of: "other"}`). Two read the system rather than the particle: the duration of the step in seconds (`{id: "dt", role: "frame_delta"}`, an `f32`, a substep's when the system substeps, 0 while seeding a population from a Table), and the shape of its particles (`{id: "shape", role: "particle_shape"}`, a `u32` compared with `coollab::particle_shape::DISK` or `SQUARE`).
 - `returns`: what it writes - one member, the value its function returns (`returns: {role: "velocity"}`), or several, a struct whose fields are named after them (`returns: {members: [{role: "position"}, {role: "velocity"}]}`). A member sets its value by default; `compose: "multiply"` or `compose: "add"` combines it with the other rules' writes. A force, a count or a verdict declares no `returns`: its role says it.
 
-A colour or an angle declares its encoding beside its role (`{role: "color", transfer: "Linear", alpha: "Straight"}`), converted from and into how the particle stores it around each call. Each role's options sit in an object named after it: `force: {min_rate_hz: 60}`, `constraint: {hard: true, iterations: 4, min_rate_hz: 60}`, `interact: {needs: {neighbors: {reach: {radius: "reach"}}}}` (or `{reach: "touching"}`). A particle's vectors are named without their dimension (see *2D and 3D*), `Vector` in the code, so one rule works in a 2D and a 3D particle scene alike.
+A colour or an angle declares its encoding beside its role (`{role: "color", space: "LinearSrgb", alpha: "Straight"}`), converted from and into how the particle stores it around each call. Each role's options sit in an object named after it: `force: {min_rate_hz: 60}`, `constraint: {hard: true, iterations: 4, min_rate_hz: 60}`, `interact: {needs: {neighbors: {reach: {radius: "reach"}}}}` (or `{reach: "touching"}`). A particle's vectors are named without their dimension (see *2D and 3D*), `Vector` in the code, so one rule works in a 2D and a 3D particle scene alike.
 
 Random numbers come from the random state the output takes, passed on to each draw of `coollab::random`: `random(rng)`, `random_round(rng, x)` (`x` rounded up or down so that it averages to `x`: `random_round(rng, rate() * dt)` emits `rate` particles a second), `random_direction(rng)`, `random_in_ball(rng)`, `random_in_box(rng)`, `random_in_cone(rng, direction, spread)`, and without a state, `hash(a, b, c, d)`, `hashed_unit(a, b, draw)` and `hashed_direction(a, b)`. Each output of each placed Brick draws from a stream of its own, per particle and per step; a helper of the file drawing through the state it is passed continues the output's sequence.
 
@@ -306,7 +306,7 @@ Prefer a Brick that is self-contained: write a module only for code several Bric
 
 ## Errors
 
-A file that does not read says why, naming the block, and for the code the line: an output declaring no function of its id, a function whose arguments are not named after the parameters, or whose return type disagrees with the declaration, a colour declaring no `transfer`, an encoding beside a function's `type` instead of on what it `returns`, an output playing an input's part, a default function naming no package, an unknown key, an import that does not resolve (see [Modules](Modules.md#errors)). A WGSL error is naga's, on its line of the file. A Brick that does not load shows its error on the nodes placing it; fix the file and it reloads.
+A file that does not read says why, naming the block, and for the code the line: an output declaring no function of its id, a function whose arguments are not named after the parameters, or whose return type disagrees with the declaration, a colour declaring no `space`, an encoding beside a function's `type` instead of on what it `returns`, an output playing an input's part, a default function naming no package, an unknown key, an import that does not resolve (see [Modules](Modules.md#errors)). A WGSL error is naga's, on its line of the file. A Brick that does not load shows its error on the nodes placing it; fix the file and it reloads.
 
 ## Examples
 
@@ -357,11 +357,11 @@ fn main() -> f32 {
 ```json5
 {
     inputs: [
-        {id: "over", type: "Color", transfer: "Linear", alpha: "Premultiplied", role: "blend.over"},
-        {id: "under", type: "Color", transfer: "Linear", alpha: "Premultiplied", role: "blend.under"},
+        {id: "over", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "under", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.under"},
         {id: "opacity", type: "Percentage", default: 1},
     ],
-    outputs: [{id: "main", type: "Color", transfer: "Linear", alpha: "Premultiplied", role: "blend.output"}],
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.output"}],
     categories: ["Blend"],
     keywords: ["lighten"],
 }

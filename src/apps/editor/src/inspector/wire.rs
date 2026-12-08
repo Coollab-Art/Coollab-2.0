@@ -12,7 +12,7 @@ use egui_noodle::Wire;
 use slots::{
     AlphaRemoval, Backdrop, ColorToNumber, Domain, DragSpeed, Fit, FitTarget, FrequencyUnit,
     PercentageToNumber, PercentageToPercentage, RadianceToColor, ResolutionOffer, ResolutionSource,
-    Rounding, Tempo, TimeUnit, Transfer, TruthThreshold, ValueRange, WireReading,
+    Rounding, Tempo, TimeUnit, TruthThreshold, ValueRange, WireReading, srgb_channel_from_linear,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
@@ -291,9 +291,7 @@ fn alpha_editor(
             let (response, ended) =
                 color_button_gesture(ui, |ui| ui.color_edit_button_rgb(&mut linear));
             if response.changed() {
-                *backdrop = Backdrop::new(
-                    linear.map(|channel| Transfer::Srgb.channel_from_linear(channel)),
-                );
+                *backdrop = Backdrop::new(linear.map(srgb_channel_from_linear));
             }
             *released |= ended;
         }

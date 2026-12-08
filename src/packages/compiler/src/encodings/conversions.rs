@@ -10,8 +10,9 @@ use crate::pin::{
 use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::ImageStorageValue;
 use slots::{
-    AcceptedAsItIs, AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, Encoding, Form,
-    Held, InputAdaptation, LeafType, RadianceToColor, SlotType, StorageFormats, Stored, ValueType,
+    AcceptedAsItIs, AcceptedEncodings, AlphaRemoval, ClampReason, ColorLosses, ColorSpace,
+    Encoding, Form, Held, InputAdaptation, LeafType, RadianceToColor, SlotType, StorageFormats,
+    Stored, ValueType,
 };
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -251,7 +252,7 @@ pub(super) fn pending_conversion_to_leader(
 /// format it does not accept (`image_conversion`), what feeds it declaring
 /// images of `produced_value_type` (`None`: of the input's own) held as
 /// `produced`. A colour value carries no encoding at runtime, so one asked in
-/// another transfer, or premultiplied, is refused; one asked without alpha is
+/// another space, or premultiplied, is refused; one asked without alpha is
 /// composited over black where a uniform is written, the only way a value
 /// loses its alpha.
 pub(super) fn leaf_conversion(
@@ -307,7 +308,8 @@ pub(super) fn leaf_conversion(
         // A value narrows - into [0, 1], into nits - and its alpha is
         // composited over black, at a uniform's write, nowhere else.
         InputAdaptation::Convert(target)
-            if held.transfer() != target.encoding().transfer()
+            if held.color_space().map(ColorSpace::id)
+                != target.encoding().color_space().map(ColorSpace::id)
                 || (held.alpha() != target.encoding().alpha() && target.encoding().has_alpha()) =>
         {
             Err(unsupported_error!(

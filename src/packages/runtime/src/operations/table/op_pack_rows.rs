@@ -119,7 +119,7 @@ mod tests {
         )])
         .unwrap();
         assert_eq!(packed[0], 1);
-        let linear = slots::Transfer::Srgb.channel_to_linear(0.5);
+        let linear = srgb_channel_to_linear(0.5);
         let expected = [linear * 0.5, 0.5, 0.0, 0.5];
         for (packed, expected) in packed[1..].iter().zip(expected) {
             let packed = f32::from_bits(*packed);

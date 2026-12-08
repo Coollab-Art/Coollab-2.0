@@ -11,8 +11,8 @@ use crate::operations::{
     StorageSource, TargetFormat,
 };
 use slots::{
-    AlphaEncoding, ColorLosses, ColorRange, Encoding, Format, ResolvedValueConversion, SlotType,
-    Stored, Transfer, ValueType,
+    AlphaEncoding, ColorLosses, ColorRange, ColorSpace, Encoding, Format, ResolvedValueConversion,
+    SlotType, Stored, ValueType,
 };
 
 fn image_storage_type() -> DataType {
@@ -21,9 +21,8 @@ fn image_storage_type() -> DataType {
 
 fn srgb_f16(range: ColorRange) -> Stored {
     let encoding = Encoding::Color {
-        transfer: Transfer::Srgb,
+        space: ColorSpace::Srgb { range },
         alpha: AlphaEncoding::Straight,
-        range,
     };
     Stored::new(encoding, Format::F16).unwrap()
 }

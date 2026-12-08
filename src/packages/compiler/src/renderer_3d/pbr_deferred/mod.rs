@@ -30,8 +30,9 @@ use slots::prelude::{
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop,
-    ColorAccepts, ColorParts, ColorRange, CoordinateFrame, DirectionRemap, Encoding, Form, Format,
-    InheritedRole, LeafType, Part, RadianceParts, RadianceToColor, SlotType, Stored, Transfer,
+    ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorSpaceId, CoordinateFrame,
+    DirectionRemap, Encoding, Form, Format, InheritedRole, LeafType, Part, RadianceParts,
+    RadianceToColor, SlotType, Stored,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -40,9 +41,10 @@ use utils::Result;
 /// masked surface's alpha only decides whether it is drawn. A reflectance, in
 /// [0, 1].
 const ALBEDO_ENCODING: Encoding = Encoding::Color {
-    transfer: Transfer::Linear,
+    space: ColorSpace::LinearSrgb {
+        range: ColorRange::InRange,
+    },
     alpha: AlphaEncoding::Opaque,
-    range: ColorRange::InRange,
 };
 /// The surface normal, in the scene's frame, stored as it is, in 16-bit floats.
 const NORMAL_ENCODING: Encoding = Encoding::Direction3D {
@@ -1151,7 +1153,7 @@ fn linear_light_ignoring_alpha() -> AcceptedEncodings {
 fn linear_light_stored(alpha: AlphaEncoding, alpha_removal: AlphaRemoval) -> AcceptedEncodings {
     AcceptedEncodings::Color(ColorAccepts {
         color: Some(ColorParts {
-            transfers: Part::List(vec![Transfer::Linear]),
+            spaces: Part::List(vec![ColorSpaceId::LinearSrgb]),
             alphas: Part::List(vec![alpha]),
             range: AcceptedRange::Overshoot,
         }),
@@ -1265,9 +1267,10 @@ fn flat_fallback_image(
 /// straight (the base colour's blended, or cut out; the attenuation colour,
 /// which has none, at 1). Reflectances, in [0, 1].
 const MATERIAL_COLOR_ENCODING: Encoding = Encoding::Color {
-    transfer: Transfer::Linear,
+    space: ColorSpace::LinearSrgb {
+        range: ColorRange::InRange,
+    },
     alpha: AlphaEncoding::Straight,
-    range: ColorRange::InRange,
 };
 
 /// A direction in the scene's frame, as a direction value holds it: a light's,

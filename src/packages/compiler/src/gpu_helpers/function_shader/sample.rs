@@ -23,12 +23,10 @@ const OUTSIDE_PREFIX: &str = "outside";
 pub(crate) fn premultiplied(encoding: Encoding) -> Encoding {
     match encoding {
         Encoding::Color {
-            transfer,
-            range,
+            space,
             alpha: AlphaEncoding::Straight,
         } => Encoding::Color {
-            transfer,
-            range,
+            space,
             alpha: AlphaEncoding::Premultiplied,
         },
         Encoding::Radiance {

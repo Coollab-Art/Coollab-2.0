@@ -7,7 +7,7 @@ use crate::particles::{
     ParticleFilter, ParticleRuleSource, PlacedRule, Population, TableSpawner, TestRule,
     plan_particle_system, test_rule_source,
 };
-use slots::{Compose, Transfer};
+use slots::{ColorSpace, ColorSpaceId, Compose};
 use std::collections::HashSet;
 use std::num::NonZeroU32;
 
@@ -804,10 +804,9 @@ fn a_neighbor_constraint_cuts_the_update_into_valid_kernels() {
 /// decoded into the linear storage, and what it multiplies by combined in sRGB - the stored
 /// colour encoded first; one in the storage's encoding converts nothing.
 #[test]
-fn a_rule_reads_and_writes_a_colour_in_the_transfer_it_declares() {
-    let tint = |transfer: Transfer, compose: Compose| {
-        let color =
-            format!(r#"{{"role": "color", "transfer": "{transfer:?}", "alpha": "Straight"}}"#);
+fn a_rule_reads_and_writes_a_colour_in_the_space_it_declares() {
+    let tint = |space: ColorSpaceId, compose: Compose| {
+        let color = format!(r#"{{"role": "color", "space": "{space:?}", "alpha": "Straight"}}"#);
         let declaration = format!(
             r#"{{"outputs": [{{"role": "evolve", "type": {{"parameters": [{color}], "returns": {color}}}}}]}}"#
         );
@@ -829,18 +828,21 @@ fn a_rule_reads_and_writes_a_colour_in_the_transfer_it_declares() {
         };
         (has("texel_decoded_from_srgb"), has("texel_encoded_to_srgb"))
     };
-    assert_eq!(calls(&tint(Transfer::Srgb, Compose::Set)), (true, true));
+    assert_eq!(calls(&tint(ColorSpaceId::Srgb, Compose::Set)), (true, true));
     assert_eq!(
-        calls(&tint(Transfer::Srgb, Compose::Multiply)),
+        calls(&tint(ColorSpaceId::Srgb, Compose::Multiply)),
         (true, true)
     );
-    assert_eq!(calls(&tint(Transfer::Linear, Compose::Set)), (false, false));
+    assert_eq!(
+        calls(&tint(ColorSpaceId::LinearSrgb, Compose::Set)),
+        (false, false)
+    );
     let set_in_srgb = rule(
         TestRule {
             wgsl: r"
 fn evolve() -> vec4<f32> { return vec4<f32>(amount()); }
 ",
-            declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "color", "transfer": "Srgb", "alpha": "Straight"}}}]}"#,
+            declaration: r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "color", "space": "Srgb", "alpha": "Straight"}}}]}"#,
         },
         "amount",
     );
@@ -854,9 +856,10 @@ fn evolve() -> vec4<f32> { return vec4<f32>(amount()); }
 fn a_multiply_in_srgb_combines_in_srgb() {
     let stored = role_encoding(ElementRole::Color, Dimension::Two);
     let srgb = Encoding::Color {
-        transfer: Transfer::Srgb,
+        space: ColorSpace::Srgb {
+            range: slots::ColorRange::Overshoot,
+        },
         alpha: slots::AlphaEncoding::Straight,
-        range: slots::ColorRange::Overshoot,
     };
     let combined = format!(
         "{} * written",
@@ -1085,11 +1088,11 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
         return EvolveOut(phase2 + scale2(), texture2(position));
         }
         ",
-                declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "transfer": "Linear", "alpha": "Straight"}]}}}]}"#,
+                declaration: r#"{"outputs": [{"role": "evolve", "type": {"parameters": [{"role": "position"}, {"attribute": "phase2"}], "returns": {"members": [{"attribute": "phase2"}, {"role": "color", "space": "LinearSrgb", "alpha": "Straight"}]}}}]}"#,
             },
             &[
                 r#"{"id": "scale2", "type": {"value_type": "Number"}, "default": 1.0}"#,
-                r#"{"id": "texture2", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "transfer": "Linear", "alpha": "Straight"}}}"#,
+                r#"{"id": "texture2", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "LinearSrgb", "alpha": "Straight"}}}"#,
             ],
         ),
         Dimension::Two,

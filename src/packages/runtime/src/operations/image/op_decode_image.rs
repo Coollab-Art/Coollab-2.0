@@ -113,7 +113,7 @@ impl FilePixels {
                 let mut linear = image.into_rgba32f();
                 for pixel in linear.pixels_mut() {
                     for channel in &mut pixel.0[..3] {
-                        *channel = Transfer::Srgb.channel_to_linear(*channel);
+                        *channel = srgb_channel_to_linear(*channel);
                     }
                 }
                 image::DynamicImage::ImageRgba32F(linear)

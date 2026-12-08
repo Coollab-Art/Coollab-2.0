@@ -2,6 +2,7 @@ use super::*;
 use crate::Runtime;
 use crate::gpu::cache_store::texture_bytes;
 use crate::graph::in_frame;
+use slots::ColorSpace;
 use slots::{DirectionRemap, RadianceUnit};
 use std::future::Future;
 use std::pin::Pin;
@@ -420,9 +421,10 @@ fn rgba8_image(pixels: Vec<u8>, stored: Stored) -> ImageData {
 
 fn srgb_u8_opaque() -> Stored {
     let encoding = Encoding::Color {
-        transfer: Transfer::Srgb,
+        space: ColorSpace::Srgb {
+            range: ColorRange::InRange,
+        },
         alpha: AlphaEncoding::Opaque,
-        range: ColorRange::InRange,
     };
     Stored::new(encoding, Format::UNORM8).unwrap()
 }
@@ -615,7 +617,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
     let middle = Domain::inclusive(0.25, 0.75).unwrap();
     let reading = |reading| Some(ValueTypeStep::Reading(reading));
     let srgb = |linear: [f32; 3]| {
-        let [red, green, blue] = linear.map(|channel| Transfer::Srgb.channel_from_linear(channel));
+        let [red, green, blue] = linear.map(|channel| srgb_channel_from_linear(channel));
         ColorValue::new(red, green, blue, 1.)
     };
     // Each pixel, the value it stands for, the value's target and the value conversion.
@@ -822,7 +824,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             }
             Value::Integer(IntegerValue(integer)) => [integer as f32; 3],
             Value::Color(color) => {
-                [color.r, color.g, color.b].map(|channel| Transfer::Srgb.channel_to_linear(channel))
+                [color.r, color.g, color.b].map(|channel| srgb_channel_to_linear(channel))
             }
             Value::Radiance(light) => [light.r, light.g, light.b],
             other => panic!("case {index}: a {other:?} out"),
@@ -914,9 +916,8 @@ fn a_flat_colour_image_keeps_an_overshoot() {
 fn an_overshoot_is_clamped_into_an_encoding_in_range() {
     let linear = |range, alpha| {
         let encoding = Encoding::Color {
-            transfer: Transfer::Linear,
+            space: ColorSpace::LinearSrgb { range },
             alpha,
-            range,
         };
         Stored::new(encoding, Format::F32).unwrap()
     };
@@ -941,14 +942,15 @@ fn an_overshoot_is_clamped_into_an_encoding_in_range() {
 #[test]
 fn light_beyond_its_alpha_is_kept_into_straight_alpha() {
     let premultiplied = Encoding::Color {
-        transfer: Transfer::Linear,
+        space: ColorSpace::LinearSrgb {
+            range: ColorRange::InRange,
+        },
         alpha: AlphaEncoding::Premultiplied,
-        range: ColorRange::InRange,
     };
     let premultiplied = Stored::new(premultiplied, Format::F32).unwrap();
     let over_black_in_linear_light = |[red, green, blue, alpha]: [u8; 4]| {
         let shown = |channel: u8| {
-            Transfer::Srgb.channel_to_linear(f32::from(channel) / 255.) * f32::from(alpha) / 255.
+            srgb_channel_to_linear(f32::from(channel) / 255.) * f32::from(alpha) / 255.
         };
         [shown(red), shown(green), shown(blue)]
     };
@@ -1008,9 +1010,10 @@ fn a_mipmapped_image_is_in_its_target_encoding() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
     let linear = Encoding::Color {
-        transfer: Transfer::Linear,
+        space: ColorSpace::LinearSrgb {
+            range: ColorRange::InRange,
+        },
         alpha: AlphaEncoding::Premultiplied,
-        range: ColorRange::InRange,
     };
     let linear = Stored::new(linear, Format::F16).unwrap();
     in_frame(&runtime, &store, 1, |ctx| {

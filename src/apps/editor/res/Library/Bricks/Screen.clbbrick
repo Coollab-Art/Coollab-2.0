@@ -9,11 +9,11 @@ Blends a colour over another by screening them: as two slides projected on one w
 ```json5
 {
     inputs: [
-        {id: "over", type: "Color", transfer: "Linear", alpha: "Premultiplied", role: "blend.over"},
-        {id: "under", type: "Color", transfer: "Linear", alpha: "Premultiplied", role: "blend.under"},
+        {id: "over", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "under", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.under"},
         {id: "opacity", type: "Percentage", default: 1},
     ],
-    outputs: [{id: "main", type: "Color", transfer: "Linear", alpha: "Premultiplied", role: "blend.output"}],
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied", role: "blend.output"}],
     categories: ["Blend"],
     keywords: ["lighten"],
 }

@@ -2,13 +2,13 @@
 //! body goes through. A scene format hands out a graph and never compiles it
 //! (`258-Scenes Hand Out a Graph.md`).
 
+use crate::Callee;
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
     HirPlot, HirRamp, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
-use crate::Callee;
 use crate::ir::{
     HirAsImage, HirConvertImage, IrGraph, ValueFunctionType, codegen,
     verify_value_functions_stay_in_their_unit,
@@ -22,8 +22,8 @@ use runtime::operations::prelude::{
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts,
-    ColorLosses, ColorParts, Encoding, InheritedRole, LeafType, Part, RadianceToColor, SlotType,
-    Transfer, ValueType,
+    ColorLosses, ColorParts, ColorSpaceId, Encoding, InheritedRole, LeafType, Part,
+    RadianceToColor, SlotType, ValueType,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
@@ -76,7 +76,9 @@ pub(crate) async fn build_callees(mut callees: Vec<Callee>, task: &TaskContext) 
                 round.push(callee);
             }
         }
-        let started: Vec<_> = (round.iter()).map(|callee| callee.start_build(task)).collect();
+        let started: Vec<_> = (round.iter())
+            .map(|callee| callee.start_build(task))
+            .collect();
         for build in started {
             build.await?;
         }
@@ -376,7 +378,7 @@ fn fitted_and_encoded(
 fn display_sink() -> AcceptedEncodings {
     AcceptedEncodings::Color(ColorAccepts {
         color: Some(ColorParts {
-            transfers: Part::List(vec![Transfer::Srgb, Transfer::Linear]),
+            spaces: Part::List(vec![ColorSpaceId::Srgb, ColorSpaceId::LinearSrgb]),
             alphas: Part::List(vec![
                 AlphaEncoding::Premultiplied,
                 AlphaEncoding::Straight,

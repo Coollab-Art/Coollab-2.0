@@ -58,7 +58,7 @@ impl MipmapShader {
 
         let clamped = FilterOutside::Fixed(Outside::Clamp);
         let filtered_source = bilinear_filter_wgsl("source_texture", "uv", "0", clamped, |texel| {
-            format!("per_texel({texel}, CONVERSION, NO_TEXEL_PARAMS)")
+            format!("per_texel({texel}, PER_TEXEL_STEPS, NO_TEXEL_PARAMS)")
         });
         let source = format!(
             "{}fn filtered_source(uv: vec2<f32>) -> vec4<f32> {{\n{filtered_source}    return filtered;\n}}\n",
@@ -88,6 +88,7 @@ impl MipmapPipeline {
         format: TextureFormat,
         conversion: TexelConversion,
     ) -> Self {
+        let [per_texel_steps, after_filtering_steps] = conversion.flags();
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("MipmapPipeline::pipeline"),
             layout: Some(&shared.pipeline_layout),
@@ -109,7 +110,10 @@ impl MipmapPipeline {
                 module: &shared.shader,
                 entry_point: Some("fs_main"),
                 compilation_options: PipelineCompilationOptions {
-                    constants: &[("CONVERSION", f64::from(conversion.flags()))],
+                    constants: &[
+                        ("PER_TEXEL_STEPS", f64::from(per_texel_steps)),
+                        ("AFTER_FILTERING_STEPS", f64::from(after_filtering_steps)),
+                    ],
                     ..PipelineCompilationOptions::default()
                 },
                 targets: &[Some(ColorTargetState {

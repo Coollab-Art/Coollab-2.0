@@ -170,7 +170,7 @@ pub fn role_code_encoding(
         Ok(view) => Ok(view.unwrap_or(stored)),
         Err(_) if *declared == DeclaredEncoding::default() => {
             let example = match role {
-                ElementRole::Color => "a transfer and an alpha, Linear and Straight for instance",
+                ElementRole::Color => "a space and an alpha, LinearSrgb and Straight for instance",
                 _ => "a unit, Radians for instance",
             };
             Err(user_error!(

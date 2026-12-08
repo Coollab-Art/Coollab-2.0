@@ -5,7 +5,7 @@
 use slots::{Bits, Encoding, Format, Scalar, Stored};
 
 /// A shader's type for one value, the meaning of its numbers aside (a
-/// colour's transfer, an angle's unit).
+/// colour's space, an angle's unit).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, strum::EnumIter)]
 pub enum ShaderType {
     F32,

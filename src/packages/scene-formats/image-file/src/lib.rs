@@ -132,8 +132,8 @@ mod tests {
     use super::*;
     use slots::{
         AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
-        Generic, InputSlot, InputSlotContract, LeafType, OutputSlot, OutputSlotContract, Part,
-        RadianceParts, RadianceToColor, SlotId, Transfer, ValueType,
+        ColorSpaceId, Generic, InputSlot, InputSlotContract, LeafType, OutputSlot,
+        OutputSlotContract, Part, RadianceParts, RadianceToColor, SlotId, ValueType,
     };
 
     #[test]
@@ -160,7 +160,7 @@ mod tests {
             LeafType::RADIANCE_IMAGE,
             AcceptedEncodings::Color(ColorAccepts {
                 color: Some(ColorParts {
-                    transfers: Part::List(vec![Transfer::Srgb]),
+                    spaces: Part::List(vec![ColorSpaceId::Srgb]),
                     alphas: Part::List(vec![AlphaEncoding::Straight]),
                     range: AcceptedRange::Overshoot,
                 }),

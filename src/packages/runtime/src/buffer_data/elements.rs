@@ -6,7 +6,7 @@ use slots::{Format, Stored};
 
 /// A Rust type a buffer's elements are laid out as, and how a buffer of it made on the CPU is
 /// stored (`BufferData::from_cpu`). Descriptions differing only in what their numbers mean - a
-/// colour's transfer, an angle's unit - share a type (`with_element_type`), so reading by type
+/// colour's space, an angle's unit - share a type (`with_element_type`), so reading by type
 /// checks the layout, and the buffer says the encoding.
 pub trait BufferElement: bytemuck::Pod + Send + Sync {
     const STORED: Stored;

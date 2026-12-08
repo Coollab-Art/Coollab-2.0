@@ -274,7 +274,7 @@ impl ValueType {
         matches!(self, ValueType::Color | ValueType::Radiance)
     }
 
-    /// Whether its encoding has a choice (a colour's transfer, an angle's
+    /// Whether its encoding has a choice (a colour's space, an angle's
     /// unit, a direction's frame): what every reader of it declares it
     /// accepts and every producer of it what it produces. A shader's type
     /// says only its format.

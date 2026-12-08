@@ -19,6 +19,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 On macOS, a project or library folder reached through a symbolic link picks up your edits to its files again.
 - 🐛 The performance badges and the op profile no longer read zero for a preview with feedback or particles.
 - 🐛 An ISF reading its image at a level of detail of its choosing (`textureLod`, a bias) reads it at full resolution, as in other ISF apps, instead of blurred.
+- 💥 Bricks declare a colour's encoding with `space` - `"LinearSrgb"`, `"Srgb"`, `"Oklab"` or `"OkLCh"` - replacing `transfer`: a Brick can read and write its colours in Oklab or OkLCh, converted from and into what is wired into it.
 
 ## 2.0.0-alpha.1
 

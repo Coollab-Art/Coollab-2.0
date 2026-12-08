@@ -14,7 +14,7 @@ use utils::{Result, internal_error, unsupported_error};
 pub enum EncodingConversion {
     /// The same encoding: nothing to do to its numbers.
     Unchanged,
-    /// A colour or `Radiance`, as a texel of an image is: its transfer, alpha,
+    /// A colour or `Radiance`, as a texel of an image is: its space, alpha,
     /// unit and range. What it loses of its alpha is composited over black,
     /// the default removal.
     Texel(TexelConversion),

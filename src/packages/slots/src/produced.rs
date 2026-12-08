@@ -55,7 +55,7 @@ pub fn resolve_produced(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AlphaEncoding, ColorRange, Encoding, Format, Transfer};
+    use crate::{AlphaEncoding, ColorRange, ColorSpace, Encoding, Format};
 
     fn id(text: &str) -> SlotId {
         SlotId::new(text).unwrap()
@@ -88,9 +88,10 @@ mod tests {
     fn a_join_is_known_once_every_input_it_joins_is() {
         let overshoot = Stored::new(
             Encoding::color(
-                Transfer::Srgb,
+                ColorSpace::Srgb {
+                    range: ColorRange::Overshoot,
+                },
                 AlphaEncoding::Straight,
-                ColorRange::Overshoot,
             ),
             Format::F16,
         )

@@ -536,9 +536,9 @@ mod test_scenes {
     use compiler::table::HirCallOnEachRow;
     use runtime::operations::Comparison;
     use slots::{
-        AcceptedEncodings, AlphaEncoding, ColorRange, Encoding, FunctionSignature, InputSlot,
-        InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding,
-        QuickFix, SlotId, Stored, Transfer, ValueType,
+        AcceptedEncodings, AlphaEncoding, ColorRange, ColorSpace, Encoding, FunctionSignature,
+        InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
+        ProducedEncoding, QuickFix, SlotId, Stored, ValueType,
     };
     use utils::{Result, unsupported_error};
 
@@ -550,9 +550,10 @@ mod test_scenes {
                 SlotId::new("image")?,
                 LeafType::image(ValueType::Color),
                 AcceptedEncodings::only(Encoding::Color {
-                    transfer: Transfer::Linear,
+                    space: ColorSpace::LinearSrgb {
+                        range: ColorRange::Overshoot,
+                    },
                     alpha: AlphaEncoding::Opaque,
-                    range: ColorRange::Overshoot,
                 }),
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(

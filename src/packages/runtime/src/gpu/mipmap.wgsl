@@ -3,12 +3,13 @@
 // sampler, whose vendor-specific fraction quantization would make mip contents
 // differ across platforms. The render target is the destination mip level, the
 // bound texture is a single-mip view of the level above it.
-// Each level is filtered as `CONVERSION` says (`TexelConversion::flags`), as
+// Each level is filtered as its steps say (`TexelConversion::flags`), as
 // its type wants: a colour in linear premultiplied light, a direction
 // averaged then renormalised. See
 // `132-Texture Sampling and VVISF Parity.md`.
 
-override CONVERSION: u32 = 0u;
+override PER_TEXEL_STEPS: u32 = 0u;
+override AFTER_FILTERING_STEPS: u32 = 0u;
 
 @group(0) @binding(0)
 var source_texture: texture_2d<f32>;
@@ -29,7 +30,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // wgpu mip sizes halve rounding down, clamped to 1
     let dst_dims = max(src_dims / 2, vec2<i32>(1));
     let uv = position.xy / vec2<f32>(dst_dims);
-    return after_filtering(filtered_source(uv), CONVERSION, NO_TEXEL_PARAMS);
+    return after_filtering(filtered_source(uv), AFTER_FILTERING_STEPS, NO_TEXEL_PARAMS);
 }
 
 // `filtered_source(uv)`, the source level filtered by `bilinear_filter_wgsl`, then
