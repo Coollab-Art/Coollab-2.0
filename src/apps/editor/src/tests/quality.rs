@@ -110,3 +110,37 @@ fn a_scene_s_resolution_scale_is_set_compiled_and_undone() {
     let refused = editor.try_run_command(scene::SetResolutionScale { scene, scale: 0. });
     assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
 }
+
+/// A UiNode's render in the Inspector - a Keyframes' plot - is what the scene computes of it: at
+/// the scene's resolution scale, so setting it compiles the render again, beside the preview.
+#[test]
+fn an_inspector_render_takes_its_scene_s_resolution_scale() {
+    let mut editor = TestEditor::new();
+    let scene = editor.shown_scene();
+    let node = place(&mut editor, "Bricks/Keyframed.clbbrick", Pos2::ZERO);
+    editor
+        .run_command(canvas::Select {
+            nodes: [node].into(),
+            wires: Default::default(),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(editor.widget_renders_shown(), 1);
+    let alone = |editor: &TestEditor| {
+        let graph = editor.document().ui_graph_of_node_alone(scene, node);
+        graph.unwrap().resolution_scale
+    };
+    assert_eq!(alone(&editor), 1.);
+    let compiles = editor.compiles_ended();
+    editor
+        .run_command(scene::SetResolutionScale { scene, scale: 0.5 })
+        .unwrap();
+    editor.settle();
+    assert_eq!(alone(&editor), 0.5);
+    assert_eq!(
+        editor.compiles_ended(),
+        compiles + 2,
+        "the preview and the render"
+    );
+    assert!(editor.take_error().is_none());
+}

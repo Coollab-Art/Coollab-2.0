@@ -236,15 +236,21 @@ impl EditorState {
     }
 }
 
-/// What the UiNode `node` of `scene` placed alone compiles from: its kind, and the scenes it
-/// places, as they compile (`Document::compiled_scene_key`). An edit elsewhere in its scene, or
-/// that only its interface reads, recompiles nothing.
+/// What the UiNode `node` of `scene` placed alone compiles from: its kind, its trade of quality
+/// for speed and its scene's resolution scale, and the scenes it places, as they compile
+/// (`Document::compiled_scene_key`). An edit elsewhere in its scene, or that only its interface
+/// reads, recompiles nothing.
 fn widget_compile_key(document: &Document, scene: SceneId, node: NodeId) -> Result<u64> {
     let placed = (document.node(node))
         .with_internal_context(|| format!("node {node} is not in the document"))?;
     let kind = placed.payload.kind();
+    let quality = placed.payload.quality();
+    let scene_scale = (document.scene(scene).and_then(|scene| scene.graph_source()))
+        .with_internal_context(|| format!("scene {scene} is no graph"))?
+        .resolution_scale();
     let mut hasher = DefaultHasher::new();
-    (scene, kind.compile_hash()).hash(&mut hasher);
+    (scene, kind.compile_hash(), quality.bake).hash(&mut hasher);
+    (quality.resolution_scale.to_bits(), scene_scale.to_bits()).hash(&mut hasher);
     if let Some(placed_scene) = kind.scene() {
         document.compiled_scene_key(placed_scene)?.hash(&mut hasher);
     }
