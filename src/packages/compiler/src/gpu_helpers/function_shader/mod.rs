@@ -14,7 +14,9 @@ pub(crate) use sample::ImageReading;
 pub(crate) use sample::reads_images_of;
 use sample::{premultiplied, sample_body_wgsl};
 use value_read::{RuntimeSpaces, converted, read_as};
-pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
+pub(crate) use value_read::{
+    WHITE_AT_ALPHA_ENCODING, encoding_read_as, flags_table_wgsl, white_at_alpha_wgsl,
+};
 
 use super::foreign_reads::{ReadAdapters, SampledRegion, add_foreign_module_part};
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
@@ -376,7 +378,9 @@ enum Called {
         /// single value is called as a function, whose arguments it then ignores.
         read: ValueFunctionType,
         /// Each Table input, and the index of the leaf of its rows.
-        tables: Vec<(ValueFunctionTable, usize)>,
+        /// Each Table it reads, the leaf of its rows, and the leaf of the space it reads a colour
+        /// member in where known only at runtime.
+        tables: Vec<(ValueFunctionTable, usize, Option<usize>)>,
         spaces: SpaceLeaves,
     },
     /// The single value of the leaf at this index, called as a constant function of what its
@@ -421,8 +425,8 @@ impl Called {
                 0_u8.hash(hasher);
                 function.hash_code(hasher)?;
                 (bound_functions, read, spaces).hash(hasher);
-                for (table, leaf) in tables {
-                    (&table.id, &table.layout, leaf).hash(hasher);
+                for (table, leaf, space) in tables {
+                    (&table.id, &table.layout, leaf, space).hash(hasher);
                 }
             }
             Called::Constant { leaf, read, spaces } => (1_u8, leaf, read, spaces).hash(hasher),
@@ -487,8 +491,11 @@ impl Called {
                 for (_, index) in bound_functions {
                     *index += calls_offset;
                 }
-                for (_, leaf) in tables {
+                for (_, leaf, space) in tables {
                     moved_leaf(leaf)?;
+                    if let Some(space) = space {
+                        moved_leaf(space)?;
+                    }
                 }
             }
             Called::Constant { leaf, .. } | Called::Sample { leaf, .. } => moved_leaf(leaf)?,
@@ -1049,7 +1056,11 @@ impl Calls<'_> {
                     .map(|table| {
                         let producer = table.pin.require_producer()?;
                         let rows = LeafKind::Rows(table.layout.clone());
-                        Ok((table.clone(), self.leaf(producer, rows, "rows")))
+                        Ok((
+                            table.clone(),
+                            self.leaf(producer, rows, "rows"),
+                            space_leaf(table.space.as_ref())?,
+                        ))
                     })
                     .collect::<Result<_>>()?;
                 Called::Code {
@@ -1114,6 +1125,7 @@ impl Calls<'_> {
     /// is unsupported.
     fn space_leaves(&mut self, function: &HirValueFunction) -> Result<Vec<(SlotId, usize)>> {
         let named = (function.inputs.iter().filter_map(|input| input.space.as_ref()))
+            .chain(function.tables.iter().filter_map(|table| table.space.as_ref()))
             .chain(function.computed_space());
         let mut leaves: Vec<(SlotId, usize)> = Vec::new();
         for space in named {
@@ -1268,10 +1280,16 @@ fn add_part(
                 .map(|(id, index)| Ok((id.clone(), part_of(parts, *index)?)))
                 .collect::<Result<Vec<_>>>()?;
             let mut accessors = function.add_option_constants(composer)?;
-            for (table, leaf) in tables {
+            for (table, leaf, space) in tables {
                 let leaf = (shader.leaves.get(*leaf))
                     .with_internal_context(|| format!("no leaf {leaf}"))?;
-                accessors.extend(table.add_accessors(composer, &names.binding(&leaf.name), "")?);
+                let space = space_numbers(*space)?;
+                accessors.extend(table.add_accessors(
+                    composer,
+                    &names.binding(&leaf.name),
+                    "",
+                    space.as_deref(),
+                )?);
             }
             if let Some(foreign) = function.foreign_code() {
                 // Each read implemented over what is wired into its inputs.

@@ -1,8 +1,9 @@
 ```md
-A colour for each number: colours placed along `t`, and between two of them a blend from one to the next, mixed in Oklab, or the first held until the next. Wired a number, or an image of numbers - heights, distances - it colours it; with nothing wired into `t`, it is the ramp itself, for whatever reads one.
+A colour for each number: colours placed along `t`, and between two of them a blend from one to the next, mixed in the colour space `Space` picks - Oklab by default - or the first held until the next. The colour comes out in that space, converted only where something reads it in another. Wired a number, or an image of numbers - heights, distances - it colours it; with nothing wired into `t`, it is the ramp itself, for whatever reads one.
 
 - **T**: where along the colours.
 - **Colors**: each colour's position along `t`, the colour, and whether the stretch it starts blends to the next colour or holds until it.
+- **Space**: the colour space the colours are blended in: switching it recolours the gradient without recompiling.
 ```
 
 ```json5
@@ -13,16 +14,17 @@ A colour for each number: colours placed along `t`, and between two of them a bl
             id: "keys",
             label: "Colors",
             type: "KeyframeTable<Color>",
-            // Each key's colour packed in Oklab, premultiplied, where two of them mix.
-            space: "Oklab",
+            // Each key's colour read premultiplied in the space `space` picks, where two of them mix.
+            space: {input: "space"},
             alpha: "Premultiplied",
             default: [
                 {position: 0, value: {r: 0, g: 0, b: 0, a: 1}, interpolation: "Linear"},
                 {position: 1, value: {r: 1, g: 1, b: 1, a: 1}, interpolation: "Linear"},
             ],
         },
+        {id: "space", type: "ColorSpace", default: "oklab"},
     ],
-    outputs: [{id: "main", type: "Color", space: "Oklab", alpha: "Premultiplied", role: "modifier.output"}],
+    outputs: [{id: "main", type: "Color", space: {input: "space"}, alpha: "Premultiplied", role: "modifier.output"}],
     categories: ["Color"],
     keywords: ["gradient", "color ramp", "color map", "palette"],
 }

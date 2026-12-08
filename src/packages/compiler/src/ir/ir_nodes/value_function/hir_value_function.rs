@@ -1,7 +1,7 @@
 use super::RowLayout;
 use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
-    ReadAdapters, add_foreign_module_part, footprint_wgsl, foreign_read_size,
+    ReadAdapters, add_foreign_module_part, conversions_wgsl, footprint_wgsl, foreign_read_size,
     foreign_read_size_type, foreign_read_type, option_constants_wgsl,
 };
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
@@ -18,6 +18,7 @@ use crate::wgsl_composer::{
     WgslComposer,
 };
 use runtime::gpu::shader_type::ShaderType;
+use runtime::gpu::texel_conversion::converted_by_flags_wgsl;
 use runtime::operations::prelude::{DataType, SamplerFilter};
 use slots::prelude::EnumOption;
 use slots::{
@@ -181,25 +182,37 @@ pub(crate) struct ValueFunctionTable {
     pub(crate) id: SlotId,
     pub(crate) pin: InputPin<TypedAtConstruction>,
     pub(crate) layout: RowLayout,
+    /// The input naming the space it reads a colour member in, known only at runtime
+    /// (`RowLayout::reads_a_runtime_space`).
+    pub(crate) space: Option<SlotId>,
 }
 
 impl ValueFunctionTable {
     /// Its accessors over `rows`, the `array<u32>` its rows are packed into, which
     /// `rows_declaration` declares when the composer's prelude does not, added to `composer` as one
     /// part: each under the name its code calls it by (`keys_count`, `keys_position`,
-    /// `keys_LINEAR`).
+    /// `keys_LINEAR`). A colour member read in a space known only at runtime is converted into the
+    /// one `space`, a WGSL expression of a `ColorSpace` option's number, names.
     pub(crate) fn add_accessors(
         &self,
         composer: &mut WgslComposer,
         rows: &str,
         rows_declaration: &str,
+        space: Option<&str>,
     ) -> Result<Vec<(String, PartItem)>> {
-        let accessors = self.layout.accessors(self.id.as_str(), rows)?;
+        let accessors = self.layout.accessors(self.id.as_str(), rows, space)?;
+        let mut bound = Vec::new();
+        if self.layout.reads_a_runtime_space() {
+            let by_flags = composer
+                .add_part(converted_by_flags_wgsl(), &[], &CodeEnvironment::none())?
+                .function("converted_by_flags")?;
+            bound.push(("converted_by_flags".to_owned(), by_flags.into()));
+        }
         let wgsl = std::iter::once(rows_declaration)
             .chain(accessors.iter().map(|(_, wgsl)| wgsl.as_str()))
             .collect::<Vec<_>>()
             .join("\n");
-        let part = composer.add_part(&wgsl, &[], &CodeEnvironment::none())?;
+        let part = composer.add_part(&wgsl, &bound, &CodeEnvironment::none())?;
         (accessors.into_iter())
             .map(|(name, _)| {
                 let item = part.bindable_item(&name)?;
@@ -382,7 +395,7 @@ impl HirValueFunction {
             (id, reads, kind, application, options, declares_bounds, space).hash(hasher);
         }
         for table in &self.tables {
-            (&table.id, &table.layout).hash(hasher);
+            (&table.id, &table.layout, &table.space).hash(hasher);
         }
         for argument in &self.role_arguments {
             (&argument.id, &argument.reads).hash(hasher);
@@ -504,6 +517,7 @@ impl HirValueFunction {
                 .with_part_accepts(slots::AcceptedEncodings::Any),
             id,
             layout,
+            space: None,
         });
         Ok(())
     }
@@ -522,11 +536,20 @@ impl HirValueFunction {
         Ok(())
     }
 
-    /// Its input `input` reads a colour in the space its input `space` holds, known only at
-    /// runtime (`CodeEncoding::ColorSpaceAtRuntime`). An internal error where it reads no such
-    /// colour, or has no input `space`.
+    /// Its input `input` - or a member of its Table input `input` - reads a colour in the space its
+    /// input `space` holds, known only at runtime (`CodeEncoding::ColorSpaceAtRuntime`). An
+    /// internal error where it reads no such colour, or has no input `space`.
     pub fn read_in_space_of(&mut self, input: &str, space: &SlotId) -> Result<()> {
         self.input(space.as_str())?;
+        if let Some(table) = (self.tables.iter_mut()).find(|table| table.id.as_str() == input) {
+            if !table.layout.reads_a_runtime_space() {
+                return Err(internal_error!(
+                    "the Table `{input}` reads a colour in the space `{space}` holds, but no member in it"
+                ));
+            }
+            table.space = Some(space.clone());
+            return Ok(());
+        }
         let slot = self.input_mut(input)?;
         if slot.reads.encoding.fixed().is_some() {
             return Err(internal_error!(
@@ -744,7 +767,11 @@ impl HirValueFunction {
 
     /// Its code composed alone, each input bound to a stub of its type.
     fn composed_alone(&self) -> Result<ComposedAlone> {
-        let mut composer = WgslComposer::new(&format!("{}{FRAME_WGSL}", footprint_wgsl()))?;
+        let mut composer = WgslComposer::new(&format!(
+            "{}{}{FRAME_WGSL}",
+            footprint_wgsl(),
+            conversions_wgsl()
+        ))?;
         let reads = (self.inputs.iter())
             .map(|input| (input.id.as_str(), &input.reads))
             .chain(
@@ -789,6 +816,8 @@ impl HirValueFunction {
                 &mut composer,
                 "stub_rows",
                 "var<private> stub_rows: array<u32, 1>;",
+                // Converted into the first space: any would do to verify it.
+                table.space.as_ref().map(|_| "0"),
             )?);
         }
         stubs.extend(self.add_option_constants(&mut composer)?);

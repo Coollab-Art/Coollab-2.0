@@ -134,7 +134,7 @@ fn add_converting_part(
 /// The WGSL body returning `computed`, a colour of `from`, converted into `to`, one of either known
 /// only at runtime from the number of a `ColorSpace` Enum's option, `from_space` or `to_space`: by
 /// the flags of each pair of encodings they may be in, in a table indexed by those numbers.
-fn flags_table_wgsl(
+pub(crate) fn flags_table_wgsl(
     from: &CodeEncoding,
     to: &CodeEncoding,
     from_space: Option<&str>,

@@ -10,7 +10,10 @@ use crate::gpu_helpers::option_constants_wgsl;
 use crate::uniform_field::shader_type_of;
 use runtime::gpu::shader_type::ShaderType;
 use slots::prelude::EnumOption;
-use slots::{DeclaredEncoding, Encoding, KeyframeTable, NamedTable, SlotId, Table, ValueType};
+use crate::gpu_helpers::flags_table_wgsl;
+use slots::{
+    CodeEncoding, DeclaredEncoding, Encoding, KeyframeTable, NamedTable, SlotId, Table, ValueType,
+};
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// How the rows of a Table are packed: its row count, then each row's members one after the other,
@@ -31,7 +34,11 @@ pub struct RowLayout {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct RowMember {
     pub(crate) id: SlotId,
+    /// What it is packed in.
     pub(crate) encoding: Encoding,
+    /// What its code reads it in: `encoding`, or a colour in a space known only at runtime, packed
+    /// in transit (`CodeEncoding::in_transit`) and converted into it by its accessor.
+    pub(crate) read: CodeEncoding,
     /// An Enum's options, each a constant its code compares the member with; none for any other
     /// ValueType.
     pub(crate) options: Vec<EnumOption>,
@@ -53,11 +60,12 @@ impl RowLayout {
                 } else {
                     DeclaredEncoding::default()
                 };
-                let encoding = (read_as.shader_encoding(&leaf))
+                let read = (read_as.code_encoding(&leaf))
                     .with_context(|| format!("its column `{id}`"))?;
                 Ok(RowMember {
                     id,
-                    encoding,
+                    encoding: read.in_transit(),
+                    read,
                     options,
                 })
             })
@@ -94,11 +102,24 @@ impl RowLayout {
         self.members.get(index).map(|member| &member.id)
     }
 
+    /// Whether its code reads a member in a space known only at runtime, which its accessor
+    /// converts into by `converted_by_flags`.
+    pub(crate) fn reads_a_runtime_space(&self) -> bool {
+        (self.members.iter()).any(|member| member.read.fixed().is_none())
+    }
+
     /// Its accessors over `rows`, an `array<u32>` it is packed into, each named after the Table
     /// input `table` and its WGSL: `<table>_count()`, a function per member of a row's index,
     /// `<table>_segment(x)` for a Table packed sorted, and the options of each Enum member as
-    /// constants. An internal error on two of one name.
-    pub(crate) fn accessors(&self, table: &str, rows: &str) -> Result<Vec<(String, String)>> {
+    /// constants. A member read in a space known only at runtime is converted into the one
+    /// `space`, a WGSL expression of a `ColorSpace` option's number, names. An internal error on two
+    /// of one name.
+    pub(crate) fn accessors(
+        &self,
+        table: &str,
+        rows: &str,
+        space: Option<&str>,
+    ) -> Result<Vec<(String, String)>> {
         let name = |accessor: &str| format!("{table}_{accessor}");
         let count = name("count");
         let mut accessors = vec![(
@@ -118,10 +139,22 @@ impl RowLayout {
                 format!("{rows}[start + {component}u]")
             });
             let wgsl_type = shader_type.wgsl();
+            let returned = match member.read {
+                CodeEncoding::Fixed(_) => format!("return {read};"),
+                CodeEncoding::ColorSpaceAtRuntime { .. } => flags_table_wgsl(
+                    &CodeEncoding::Fixed(member.encoding),
+                    &member.read,
+                    None,
+                    Some(space.with_internal_context(|| {
+                        format!("the member `{}` is read in no space", member.id)
+                    })?),
+                    &read,
+                )?,
+            };
             accessors.push((
                 accessor.clone(),
                 format!(
-                    "fn {accessor}(row: u32) -> {wgsl_type} {{ let start = 1u + row * {stride}u + {offset}u; return {read}; }}"
+                    "fn {accessor}(row: u32) -> {wgsl_type} {{ let start = 1u + row * {stride}u + {offset}u; {returned} }}"
                 ),
             ));
             let options =
