@@ -756,9 +756,9 @@ impl TexelStep {
         match self {
             TexelStep::FromOklch => format!("texel_from_oklch({texel})"),
             TexelStep::FromOklab => format!("texel_from_oklab({texel})"),
-            TexelStep::RaiseAlphaIntoRange => format!(
-                "texel_unpremultiplied_raising_alpha(texel_premultiplied({texel}), 1.0)"
-            ),
+            TexelStep::RaiseAlphaIntoRange => {
+                format!("texel_unpremultiplied_raising_alpha(texel_premultiplied({texel}), 1.0)")
+            }
             TexelStep::ToOklab => format!("texel_to_oklab({texel})"),
             TexelStep::ToOklch => format!("texel_to_oklch({texel})"),
             TexelStep::Unpremultiply(Unpremultiply::Plainly) => {
@@ -1479,7 +1479,8 @@ mod tests {
             .unwrap();
         assert!(expected[3] > 0.3, "{expected:?}: its alpha raised");
         let close = |actual: &[f32; 4]| {
-            (actual.iter().zip(&expected)).all(|(actual, expected)| (actual - expected).abs() < 1e-3)
+            (actual.iter().zip(&expected))
+                .all(|(actual, expected)| (actual - expected).abs() < 1e-3)
         };
         let runtime = crate::Runtime::new_headless().unwrap();
         for space in [ColorSpaceId::Oklab, ColorSpaceId::OkLCh] {
@@ -1489,14 +1490,21 @@ mod tests {
                 .unwrap();
             let there = TexelConversion::between(&lab, &target, OVER_BLACK).unwrap();
             let on_the_cpu = there.applied_to(in_lab).unwrap();
-            assert!(close(&on_the_cpu), "{space:?}: {on_the_cpu:?}, not {expected:?}");
+            assert!(
+                close(&on_the_cpu),
+                "{space:?}: {on_the_cpu:?}, not {expected:?}"
+            );
             let on_the_gpu = crate::buffer_data::mapped_on_gpu(
                 &runtime,
                 &texel_conversion_wgsl(),
                 &there.wgsl_applied_to("source[index]").unwrap(),
                 &[in_lab],
             );
-            assert!(close(&on_the_gpu[0]), "{space:?}: {:?} on the GPU", on_the_gpu[0]);
+            assert!(
+                close(&on_the_gpu[0]),
+                "{space:?}: {:?} on the GPU",
+                on_the_gpu[0]
+            );
         }
     }
 

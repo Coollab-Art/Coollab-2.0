@@ -11,8 +11,7 @@ use crate::gpu_helpers::{
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
-    HirAsImage, HirConvertImage, IrGraph, codegen,
-    verify_value_functions_stay_in_their_unit,
+    HirAsImage, HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit,
 };
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
@@ -22,8 +21,8 @@ use runtime::operations::prelude::{
     DataType, DtyImageStorage, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::{
-    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts,
-    CodeEncoding, ColorLosses, ColorParts, ColorSpaceId, InheritedRole, LeafType, Part,
+    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, CodeEncoding,
+    ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, InheritedRole, LeafType, Part,
     RadianceToColor, SlotType, ValueType,
 };
 use tasks::TaskContext;

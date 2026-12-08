@@ -34,7 +34,12 @@ impl Execute for OpPackRows {
             .transpose()?
             .and_then(|space| space.as_int());
         let columns = (self.columns.iter())
-            .map(|packed| Ok((ctx.resolve(&packed.column)?, packed_in(&packed.packed, space)?)))
+            .map(|packed| {
+                Ok((
+                    ctx.resolve(&packed.column)?,
+                    packed_in(&packed.packed, space)?,
+                ))
+            })
             .collect::<Result<Vec<_>>>()?;
         let packed = pack_rows(&columns)?;
         Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
@@ -50,7 +55,9 @@ fn packed_in(packed: &CodeEncoding, space: Option<i64>) -> Result<EncodedField> 
         CodeEncoding::Fixed(encoding) => *encoding,
         CodeEncoding::ColorSpaceAtRuntime { .. } => space
             .and_then(|space| packed.in_option(space))
-            .with_internal_context(|| format!("a column packed in the space of option {space:?}"))?,
+            .with_internal_context(|| {
+                format!("a column packed in the space of option {space:?}")
+            })?,
     };
     EncodedField::new(Stored::of_shader_encoding(encoding)?)
 }
@@ -129,11 +136,7 @@ mod tests {
         );
         let colours =
             BufferData::from_cpu(Key::of(&0), vec![crate::buffer_data::StraightSrgbF64(cell)]);
-        let packed = pack_rows(&[(
-            colours,
-            packed_in(&read_as, space).unwrap(),
-        )])
-        .unwrap();
+        let packed = pack_rows(&[(colours, packed_in(&read_as, space).unwrap())]).unwrap();
         assert_eq!(packed[0], 1);
         packed[1..]
             .iter()
@@ -182,8 +185,11 @@ mod tests {
         let runtime = CodeEncoding::ColorSpaceAtRuntime {
             alpha: slots::AlphaEncoding::Premultiplied,
         };
-        let packed =
-            packed_colour_key([1.0, 1.0, 1.0, 0.5], runtime, Some(i64::try_from(oklab).unwrap()));
+        let packed = packed_colour_key(
+            [1.0, 1.0, 1.0, 0.5],
+            runtime,
+            Some(i64::try_from(oklab).unwrap()),
+        );
         assert_near(&packed, [0.5, 0.0, 0.0, 0.5]);
         assert!(packed_in(&runtime, None).is_err());
     }

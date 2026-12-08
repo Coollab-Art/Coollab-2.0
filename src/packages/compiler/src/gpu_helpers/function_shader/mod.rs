@@ -14,14 +14,12 @@ pub(crate) use sample::ImageReading;
 pub(crate) use sample::reads_images_of;
 use sample::{premultiplied, sample_body_wgsl};
 use value_read::{RuntimeSpaces, converted, read_as};
-pub(crate) use value_read::{
-    WHITE_AT_ALPHA_ENCODING, encoding_read_as,
-    white_at_alpha_wgsl,
-};
+pub(crate) use value_read::{WHITE_AT_ALPHA_ENCODING, encoding_read_as, white_at_alpha_wgsl};
 
 use super::texture_style_reads::{ReadAdapters, SampledRegion, add_texture_reading_part};
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
+use crate::encodings::{ProducedEncodings, produced_encoding};
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
     HirCapturedFunction, HirReadImageSpan, HirRegionCorners, HirValueFunction, IrGraph, IrNode,
@@ -30,7 +28,6 @@ use crate::ir::{
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
-use crate::encodings::{ProducedEncodings, produced_encoding};
 use crate::table::HirPackTable;
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{
@@ -1102,12 +1099,15 @@ impl Calls<'_> {
                 // it, then converted into that space.
                 let encoding = match read.encoding {
                     CodeEncoding::Fixed(encoding) => encoding,
-                    CodeEncoding::ColorSpaceAtRuntime { .. } => {
-                        Encoding::of_cpu_value(read.encoding.value_type())
-                            .with_internal_context(|| {
-                                format!("a {} has no CPU encoding", read.encoding.value_type().label())
-                            })?
-                    }
+                    CodeEncoding::ColorSpaceAtRuntime { .. } => Encoding::of_cpu_value(
+                        read.encoding.value_type(),
+                    )
+                    .with_internal_context(|| {
+                        format!(
+                            "a {} has no CPU encoding",
+                            read.encoding.value_type().label()
+                        )
+                    })?,
                 };
                 Called::Constant {
                     leaf: self.leaf(producer, LeafKind::Value { takes, encoding }, "value"),
@@ -1159,7 +1159,8 @@ impl Calls<'_> {
         image: &OutputPin<TypedAtConstruction>,
         alpha: AlphaEncoding,
     ) -> Result<Encoding> {
-        let produced = produced_encoding(self.graph, &mut ProducedEncodings::default(), image.address)?;
+        let produced =
+            produced_encoding(self.graph, &mut ProducedEncodings::default(), image.address)?;
         Ok(match produced {
             Some(held) if held.encoding().value_type() == ValueType::Color => held.encoding(),
             // TODO(Color) an image whose encoding is known only at runtime (a file loaded), or of
@@ -1349,11 +1350,7 @@ fn add_part(
             for (table, leaf) in tables {
                 let leaf = (shader.leaves.get(*leaf))
                     .with_internal_context(|| format!("no leaf {leaf}"))?;
-                accessors.extend(table.add_accessors(
-                    composer,
-                    &names.binding(&leaf.name),
-                    "",
-                )?);
+                accessors.extend(table.add_accessors(composer, &names.binding(&leaf.name), "")?);
             }
             if let Some(code) = function.texture_reading_code() {
                 // Each read implemented over what is wired into its inputs.

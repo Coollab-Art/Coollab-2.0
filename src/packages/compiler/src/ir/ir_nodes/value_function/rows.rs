@@ -10,9 +10,7 @@ use crate::gpu_helpers::option_constants_wgsl;
 use crate::uniform_field::shader_type_of_code;
 use runtime::gpu::shader_type::ShaderType;
 use slots::prelude::EnumOption;
-use slots::{
-    CodeEncoding, DeclaredEncoding, KeyframeTable, NamedTable, SlotId, Table, ValueType,
-};
+use slots::{CodeEncoding, DeclaredEncoding, KeyframeTable, NamedTable, SlotId, Table, ValueType};
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// How the rows of a Table are packed: its row count, then each row's members one after the other,

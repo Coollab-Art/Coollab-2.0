@@ -1,11 +1,11 @@
 use super::function_pass::{EntryNames, FunctionPass};
 use super::hir_plot::{ARGUMENTS_FIELD, is_of_one_number};
-use slots::{CodeEncoding, Encoding};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
 use crate::uniform_field::wgsl_type_of;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyVector2};
+use slots::{CodeEncoding, Encoding};
 use slots::{Form, InheritedRole, LeafType, SlotType, Stored};
 use utils::{Result, internal_error};
 
