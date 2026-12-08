@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    ArchetypePart, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract, PlugInto,
-    Refusal, SlotPath, UnplugSourceInput, ValueType, refusal_error,
+    ArchetypePart, ArgumentUse, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract,
+    PlugInto, Refusal, SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 
 fn id(text: &str) -> SlotId {
@@ -330,6 +330,34 @@ fn a_value_wired_into_another_input_keeps_the_scene_passable() {
         panic!("a wire into another input leaves the scene passable");
     };
     assert_eq!(read.arguments, vec![id("x")]);
+}
+
+/// A scene whose inputs can each only be its sole argument is refused as a function of two of
+/// them, and passed as a function of one.
+#[test]
+fn sole_arguments_are_refused_together() {
+    let sole_argument = |name: &str| InputSlot {
+        argument_use: ArgumentUse::SoleArgument,
+        ..code_input(name, LeafType::single(ValueType::Number), None)
+    };
+    let scene = brick(
+        vec![sole_argument("a"), sole_argument("b")],
+        LeafType::single(ValueType::Number),
+    );
+    let of_two = code_input(
+        "field",
+        function_of(&[ValueType::Number, ValueType::Number], ValueType::Number),
+        None,
+    );
+    let read = read_by(&scene, &of_two, &[]);
+    assert!(
+        matches!(read, ReadAs::Blocked(Blocked::NotSoleArgument { .. })),
+        "{read:?}"
+    );
+    let ReadAs::Function(read) = read_by(&scene, &curve_reader(), &[]) else {
+        panic!("one sole argument is passed");
+    };
+    assert_eq!(read.arguments, vec![id("a")]);
 }
 
 /// The editor's check and the compile agree: wiring a noise into a Disk's radius plugs, lifted.

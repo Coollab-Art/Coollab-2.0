@@ -243,9 +243,8 @@ mod tests {
                { "NAME": "inputImage", "TYPE": "image" }"#,
         );
         for input in &interface.inputs {
-            assert_ne!(
-                input.argument_use,
-                ArgumentUse::Argument,
+            assert!(
+                matches!(input.argument_use, ArgumentUse::Refused(_)),
                 "{}",
                 input.contract.id
             );

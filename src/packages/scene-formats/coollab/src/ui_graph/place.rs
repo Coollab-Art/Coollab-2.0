@@ -371,17 +371,8 @@ impl<'a> SceneLowering<'a> {
             }
             let returned_type = returned.pin_type();
             let wired_type = wire.producer.pin_type();
-            // Its graph passed as a function of its arguments, whose identities its UiNodes
-            // lifted: they merge the parameters of one ValueType into one.
-            if wired_type != returned_type && self.passed_as_function_of.is_some() {
-                // TODO(Functions) a graph passed as a function of several parameters of one
-                // ValueType, each read apart.
-                return Err(unsupported_error!(
-                    "returning a {wired_type} from the output '{}', passed as a {returned_type}",
-                    output.label
-                ));
-            }
-            // Its interface typed what is wired as the compile places it.
+            // Its interface typed what is wired as the compile places it, and passed it as a
+            // function of one argument at most (`slots::ArgumentUse::SoleArgument`).
             if wired_type != returned_type {
                 return Err(internal_error!(
                     "returning a {wired_type} from the output '{}', which returns a {returned_type}",

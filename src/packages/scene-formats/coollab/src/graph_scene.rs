@@ -165,7 +165,8 @@ fn decide_arguments(
         }
         let read = read_by_code(ui_graph, scenes, UiNodeIndex(index), &built, returning_code);
         slot.argument_use = match read {
-            Ok(()) => ArgumentUse::Argument,
+            // The UiNodes lifting the identities of two arguments merge them.
+            Ok(()) => ArgumentUse::SoleArgument,
             Err(why) => ArgumentUse::Refused(why),
         };
     }

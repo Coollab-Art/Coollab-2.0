@@ -6,7 +6,7 @@ use crate::{
     Arriving, Carrier, Form, InputSlot, InputSlotContract, Interface, Signature, SlotId, SlotType,
     UnplugSourceInput, reads_as_is,
 };
-use utils::{Error, user_error};
+use utils::{Error, unsupported_error, user_error};
 
 /// Whether a scene can be passed as the function a reader's signature calls
 /// ([`Interface::arguments_for`]).
@@ -42,6 +42,13 @@ pub enum Blocked {
         input: SlotId,
         why: NotAnArgument,
     },
+    /// `input`, which would take `parameter`, can only be its scene's sole argument
+    /// ([`ArgumentUse::SoleArgument`]), but `other` would take another.
+    NotSoleArgument {
+        parameter: SlotId,
+        input: SlotId,
+        other: SlotId,
+    },
 }
 
 /// Whether an input can take the argument of a function its scene is passed as
@@ -49,6 +56,11 @@ pub enum Blocked {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ArgumentUse {
     Argument,
+    /// An argument where no other input of its scene takes one: its scene's code merges the
+    /// functions of two arguments into one - a graph scene, whose UiNodes lift the identity of
+    /// each and merge their parameters by ValueType ([`crate::merged_form`]).
+    // TODO(Functions) a graph passed as a function of several arguments, each read apart.
+    SoleArgument,
     Refused(NotAnArgument),
 }
 
@@ -84,12 +96,24 @@ impl Interface {
                 return PassedAs::Blocked(Blocked::Wired { parameter, input });
             }
             let argument_use = (self.input(input.as_str())).map(|input| &input.argument_use);
-            if let Some(ArgumentUse::Refused(why)) = argument_use {
-                return PassedAs::Blocked(Blocked::NotAnArgument {
-                    parameter,
-                    input,
-                    why: why.clone(),
-                });
+            match argument_use {
+                Some(ArgumentUse::Refused(why)) => {
+                    return PassedAs::Blocked(Blocked::NotAnArgument {
+                        parameter,
+                        input,
+                        why: why.clone(),
+                    });
+                }
+                Some(ArgumentUse::SoleArgument) => {
+                    if let Some((other, _)) = arguments.iter().find(|(other, _)| *other != input) {
+                        return PassedAs::Blocked(Blocked::NotSoleArgument {
+                            parameter,
+                            input,
+                            other: other.clone(),
+                        });
+                    }
+                }
+                Some(ArgumentUse::Argument) | None => {}
             }
         }
         PassedAs::Passable { arguments }
@@ -269,6 +293,13 @@ impl Blocked {
                     NotAnArgument::Unused => refused("is used by nothing it gives"),
                 }
             }
+            Blocked::NotSoleArgument {
+                parameter,
+                input,
+                other,
+            } => unsupported_error!(
+                "passing it as a function of both '{other}' and '{input}', which would take '{parameter}': it merges them into one"
+            ),
         }
     }
 }

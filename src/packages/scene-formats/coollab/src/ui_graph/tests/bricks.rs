@@ -1261,7 +1261,10 @@ fn a_graph_scene_of_bricks_is_passed_as_the_function_of_its_input() {
             connection(2, "main", 3, GRAPH_UI_NODE_PIN),
         ],
     );
-    assert_eq!(child_input_as_argument(&scenes, "x"), ArgumentUse::Argument);
+    assert_eq!(
+        child_input_as_argument(&scenes, "x"),
+        ArgumentUse::SoleArgument
+    );
     let plotted = shown_last(
         vec![ui_node(CHILD_ID, "child"), ui_node(PLOT_ID, "plot")],
         vec![connection(0, "y", 1, "curve")],
