@@ -33,6 +33,13 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ✨ A graph scene can be wired where a function is read, its Input the argument, when what it computes from it is computed at each point (a Sine eased by a Smoothstep).
 - 🟦 New Plot and Color Ramp nodes, to see a curve or a gradient: wire a Sine, a Keyframes or a Color Gradient into them.
 - 💥 A node's preview shows its value, never its curve: a Sine alone shows a grey. Wire it into a Plot to see its curve.
+- 🤏 Which inputs of a scene take the arguments of a node reading it as a function no longer depends on their names: the input playing the argument's role, else the one whose type fits best, its main input first among equals. A graph scene can take several arguments.
+- ✨ A Table column's role is chosen in the Table tab among those its type can play, and guessed from its name only when its type can play it; a CSV header `pos` plays the position.
+- 🟦 Filter matches its predicate's inputs to the Table's columns by role, then by type, never by name. Two columns of one type with no role, read by fewer inputs than them, are refused until you give them roles.
+- 💥 A Table wired into an input taking one value is refused, with the fix to wire a single value into it, instead of computing the node once per row.
+- 🟦 Screen's `under` shows a colour picker while nothing is wired into it, transparent until set, instead of a checkerboard.
+- 🟦 A Plot placed alone plots a Sine, the default curve of a node reading a function of a number.
+- ✨ Bricks declare whether an unwired input shows a picker of the function it places or its value's widget, with `widget: "function"` or `"value"`; without it, an input an effect works on shows a picker when a function stands in for its type.
 - ✨ A node's Bake switch, under Advanced in the Inspector: whether the nodes reading it read it from an image computed once per pixel, or compute it at each read. Auto decides by an estimate of the cost, and says why beside the switch; Always and Never override it where the estimate is wrong.
 
 ## 2.0.0-alpha.1
