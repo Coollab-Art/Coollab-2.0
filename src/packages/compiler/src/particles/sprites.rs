@@ -3,7 +3,7 @@
 use super::roles::column_playing;
 use super::{Dimension, attribute_wgsl_type, role_default_wgsl};
 use crate::gpu_helpers::{
-    FunctionShader, HEIGHT_FIELD, HirInitialColorAttachment, HirMeshPass, ImageFilter, LeafNames,
+    BakeReader, FunctionShader, HEIGHT_FIELD, HirInitialColorAttachment, HirMeshPass, ImageFilter, LeafNames,
     UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformFields, WIDTH_FIELD, set_footprint_wgsl,
 };
 use crate::hir_graph::{HirNode, TypedHirNode};
@@ -122,6 +122,7 @@ impl TypedHirNode for HirParticleSprites {
             &self.sprite,
             &Self::SPRITE_TYPE,
             ImageFilter::default(),
+            &BakeReader::without_grid(),
         )?;
         let column_declarations = (read_columns.iter())
             .map(|(role, _, read_as)| {

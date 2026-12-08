@@ -28,6 +28,7 @@ pub(crate) use enum_position::{
 };
 pub use function_shader::ImageFilter;
 pub(crate) use function_shader::{
+    BakeReader,
     FunctionCode, FunctionLeaf, FunctionShader, HEIGHT_FIELD, ImageSpanNames, LeafBinding,
     LeafBindingKind, LeafKind, LeafName, LeafNames, REFERENCE_FRAME_HEIGHT_IN_PIXELS,
     UNIFORM_STRUCT, UNIFORM_VARIABLE, WHITE_AT_ALPHA_ENCODING, WIDTH_FIELD, bind_image_span,

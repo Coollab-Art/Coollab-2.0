@@ -9,6 +9,7 @@ mod bind_group_layouts;
 mod calls;
 mod calls_elsewhere;
 mod color_outputs;
+mod cost;
 mod fragment_stage;
 mod interface;
 mod length_reads;
@@ -22,6 +23,9 @@ pub use bind_group_layouts::BindGroupLayouts;
 pub(crate) use calls::called_functions;
 pub(crate) use calls_elsewhere::{calls_elsewhere, verify_calls_declared};
 pub(crate) use color_outputs::ColorOutputs;
+pub(crate) use cost::{
+    INSTRUCTION_COST, calls_per_evaluation, entry_calls_per_evaluation, function_cost,
+};
 pub(crate) use fragment_stage::{FragmentStageUse, fragment_stage_uses};
 pub(crate) use interface::{ShaderInterface, WrittenBindingKind, data_type_of_binding};
 pub use reflect::*;

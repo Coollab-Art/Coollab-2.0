@@ -6,7 +6,8 @@
 
 use super::kernels::rule_input_name;
 use crate::gpu_helpers::{
-    FunctionLeaf, FunctionShader, ImageFilter, LeafKind, LeafNames, needs_the_fragment_stage_error,
+    BakeReader, FunctionLeaf, FunctionShader, ImageFilter, LeafKind, LeafNames,
+    needs_the_fragment_stage_error,
     reference_footprint,
 };
 use crate::ir::*;
@@ -16,9 +17,10 @@ use runtime::operations::prelude::*;
 use slots::prelude::NumberValue;
 use slots::{
     AcceptedEncodings, Bounds, BundleContract, Dilation, FOOTPRINT_PLACEHOLDER, InputSlot,
-    InputSlotContract, ResolutionSource, SampleType, SlotId, SlotType, StorageFormats,
+    InputSlotContract, ResolutionSource, SlotId, SlotType,
     StorageRequirement, ValueType,
 };
+use crate::worth_baking::{BakeQuestion, worth_baking};
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
 /// How a rule reads one of its run-time inputs.
@@ -85,7 +87,7 @@ pub(super) fn leaf_slot(id: SlotId, leaf: &FunctionLeaf, filter: ImageFilter) ->
             InputSlotContract::new(id, produced, accepts)
         }
         LeafKind::Image(accepts) => {
-            let storage = StorageRequirement::native(sampled_by(filter));
+            let storage = StorageRequirement::native(filter.storage_formats());
             InputSlotContract::new(id, produced()?, accepts.clone()).with_storage(storage)
         }
         LeafKind::Rows { .. } => {
@@ -125,9 +127,14 @@ pub(super) fn resolve_function(
     input: &str,
     dilation: &FunctionDilation,
 ) -> Result<FunctionShader> {
-    let shader = FunctionShader::of(graph, pin, read, filter)?;
+    let reader = BakeReader::without_grid();
+    let shader = FunctionShader::of(graph, pin, read, filter, &reader)?;
     let uses = shader.fragment_stage_uses()?;
-    if uses.is_empty() {
+    let decision = worth_baking(&BakeQuestion {
+        needs_fragment_stage: !uses.is_empty(),
+        ..BakeQuestion::composed_once()
+    });
+    if !decision.baked {
         return Ok(shader);
     }
     let input = format!("the particle rule's input `{input}`");
@@ -136,7 +143,7 @@ pub(super) fn resolve_function(
     }
     let baked = {
         let mut storage =
-            StorageRequirement::new(sampled_by(filter), ResolutionSource::HostFootprint);
+            StorageRequirement::new(filter.storage_formats(), ResolutionSource::HostFootprint);
         storage.dilation = match dilation.bounds {
             None | Some(Bounds::AtThePoint) => Dilation::AtItsPoints,
             Some(Bounds::Dilate(_)) => Dilation::FromInput(SlotId::new("dilation")?),
@@ -159,7 +166,7 @@ pub(super) fn resolve_function(
     };
     let mut reading = InputPin::new_typed("baked", read.pin_type());
     reading.connect(baked)?;
-    FunctionShader::of(graph, &reading, read, filter)
+    FunctionShader::of(graph, &reading, read, filter, &reader)
 }
 
 /// Adds the distance `expression` gives, in the scene's units: a math expression of the rule's
@@ -195,11 +202,3 @@ fn add_dilation_expression(
     Ok(graph.add_node(dilation))
 }
 
-/// What a texture `filter` samples is stored in.
-fn sampled_by(filter: ImageFilter) -> StorageFormats {
-    let filterable = match filter {
-        ImageFilter::Hardware => true,
-        ImageFilter::ByHand => false,
-    };
-    StorageFormats::Sampled(SampleType::Float { filterable })
-}

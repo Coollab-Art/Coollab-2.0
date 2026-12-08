@@ -5,7 +5,8 @@
 //! of, so a shape wired into it is read as code, never baked, at any resolution the code asks for.
 
 use super::function_shader::{
-    FunctionShader, ImageFilter, ImageReading, LeafNames, UNIFORM_STRUCT, UNIFORM_VARIABLE,
+    BakeReader, FunctionShader, ImageFilter, ImageReading, LeafNames, UNIFORM_STRUCT,
+    UNIFORM_VARIABLE,
     prelude_wgsl_of,
 };
 use super::texture_reading::{ReadAdapters, SampledRegion, add_read_functions, texture_read_size};
@@ -14,11 +15,11 @@ use crate::glsl_uniform_block::GlslUniformBlock;
 use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
-use crate::shader_interface::ShaderInterface;
+use crate::shader_interface::{ShaderInterface, entry_calls_per_evaluation};
 use crate::wgsl_composer::{CodeEnvironment, ComposedShader, WgslComposer};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use shader_utils::naga_module_to_wgsl;
+use shader_utils::{ImageReadFunction, naga_module_to_wgsl};
 use slots::{Encoding, Role, ValueType};
 use utils::{Result, ResultExt};
 
@@ -210,13 +211,18 @@ impl TypedHirNode for HirTextureReadingPass {
 
 impl HirTextureReadingPass {
     /// Each read, its function resolved in `graph`, with the resolution it is read over
-    /// (`texture_read_size`), its leaves named apart from the other reads'.
-    // TODO(Compiler) a heavy function read at many taps (a blur reading code) is composed and run
-    // at each: baking it once may cost less, which step 7's cost model decides.
+    /// (`texture_read_size`), its leaves named apart from the other reads'. Read baked at that
+    /// resolution where `worth_baking` says so - a heavy function read at many taps - and the
+    /// pass's pixels are that grid, so a bake is never read finer than its texels.
     fn resolved_reads(&self, graph: &mut IrGraph) -> Result<Vec<ResolvedRead>> {
+        let pass_size = self.size.require_producer()?;
         let mut resolved = Vec::with_capacity(self.reads.len());
         for (index, PassRead { read, function }) in self.reads.iter().enumerate() {
             let size = texture_read_size(graph, function)?;
+            let reader = BakeReader {
+                resolution: (size.address == pass_size.address).then_some(size),
+                reads: self.reads_per_pixel(read),
+            };
             let function = FunctionShader::read_as(
                 graph,
                 function,
@@ -225,6 +231,7 @@ impl HirTextureReadingPass {
                 ImageReading::AsATexture {
                     edge: read.convention.edge,
                 },
+                &reader,
             )?;
             resolved.push(ResolvedRead {
                 function,
@@ -236,6 +243,24 @@ impl HirTextureReadingPass {
             });
         }
         Ok(resolved)
+    }
+
+    /// How many times its fragment shader calls the read functions of `read` per pixel, loops
+    /// counted (`entry_calls_per_evaluation`).
+    fn reads_per_pixel(&self, read: &TextureRead) -> f64 {
+        let module = &self.fragment;
+        let stubs: Vec<_> = [ImageReadFunction::Read, ImageReadFunction::ReadAt]
+            .iter()
+            .map(|function| function.name(&read.image))
+            .filter_map(|name| {
+                (module.functions.iter())
+                    .find(|(_, function)| function.name.as_deref() == Some(name.as_str()))
+                    .map(|(handle, _)| handle)
+            })
+            .collect();
+        (module.entry_points.iter())
+            .map(|entry| entry_calls_per_evaluation(module, &entry.function, &stubs))
+            .fold(0., f64::max)
     }
 
     /// The fragment shader composed with what it reads: each read's stubs implemented by

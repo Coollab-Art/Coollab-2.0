@@ -1,4 +1,5 @@
 use super::*;
+use crate::gpu_helpers::BakeReader;
 use crate::particles::ParticleShape;
 use crate::particles::step::binding_of;
 use crate::particles::system_plan::source_hash;
@@ -1168,7 +1169,14 @@ fn constant_function_into(rule: &RuleInstance, slot: &str) -> RuleFunction {
     RuleFunction {
         rule: rule.id.clone(),
         slot: input.contract.id.clone(),
-        shader: FunctionShader::of(&graph, &pin, &read, ImageFilter::default()).unwrap(),
+        shader: FunctionShader::of(
+            &mut graph,
+            &pin,
+            &read,
+            ImageFilter::default(),
+            &BakeReader::without_grid(),
+        )
+        .unwrap(),
         read,
         read_as: FunctionRead::Called,
     }

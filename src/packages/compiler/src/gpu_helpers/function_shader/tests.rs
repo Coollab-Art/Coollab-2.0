@@ -1,7 +1,9 @@
 use super::*;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
-use crate::test_utils::image_function_type;
+use crate::hir_graph::HirGraph;
+use crate::test_utils::{compile_blocking, image_function, image_function_type};
+use runtime::operations::prelude::Operation;
 use slots::prelude::NumberValue;
 use slots::{AlphaEncoding, Form, InputKind, NamedTable, SlotId, ValueType};
 
@@ -56,7 +58,14 @@ fn read_as(
 ) -> FunctionShader {
     let mut pin = InputPin::new_typed("function", read.pin_type());
     pin.connect(root).unwrap();
-    FunctionShader::of(graph, &pin, read, ImageFilter::ByHand).unwrap()
+    FunctionShader::of(
+        graph,
+        &pin,
+        read,
+        ImageFilter::ByHand,
+        &BakeReader::without_grid(),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -204,7 +213,7 @@ fn every_image_a_function_pin_takes_is_read() {
             let mut pin = InputPin::new_typed("function", read.pin_type());
             pin.connect(wired).unwrap();
             for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
-                let composed = FunctionShader::of(&graph, &pin, &read, filter)
+                let composed = FunctionShader::of(&mut graph, &pin, &read, filter, &BakeReader::without_grid())
                         .and_then(|shader| {
                             shader.compose(&[], |written, root| {
                                 Ok(format!(
@@ -245,7 +254,7 @@ fn an_image_wired_is_read_through_a_texture() {
     let mut pin = InputPin::new_typed("function", read.pin_type());
     pin.connect(image.into_output_pin()).unwrap();
     for filter in [ImageFilter::ByHand, ImageFilter::Hardware] {
-        let shader = FunctionShader::of(&graph, &pin, &read, filter).unwrap();
+        let shader = FunctionShader::of(&mut graph, &pin, &read, filter, &BakeReader::without_grid()).unwrap();
         assert!(matches!(
             shader.leaves(),
             [FunctionLeaf {
@@ -420,4 +429,132 @@ fn a_function_s_code_is_identified_by_what_it_composes_into() {
         half,
         key_of("fn main(position: vec2f) -> f32 { return 0.25; }")
     );
+}
+
+/// A function of a position costing many instructions per evaluation.
+const HEAVY: &str = "fn main(position: vec2f) -> vec4f { var sum = 0.0; for (var i = 0; i < 200; i++) { sum += sin(position.x * f32(i)); } return vec4f(sum); }";
+const CHEAP: &str = "fn main(position: vec2f) -> vec4f { return vec4f(position.x); }";
+/// Reading its input `image` nine times at its point, as a filter's taps would.
+const READ_NINE_TIMES: &str = "fn main(position: vec2f) -> vec4f { var sum = vec4f(0.0); for (var i = 0; i < 9; i++) { sum += image(position); } return sum / 9.0; }";
+const READ_ONCE: &str = "fn main(position: vec2f) -> vec4f { return image(position); }";
+
+
+/// A function of `wgsl` reading what `wired` is through its input `image`.
+fn reader_of(
+    graph: &mut HirGraph,
+    wgsl: &str,
+    wired: OutputPin<TypedAtConstruction>,
+) -> OutputPin<TypedAtConstruction> {
+    let mut reader = HirValueFunction::new(
+        wgsl,
+        "main",
+        image_function_type(COLOR),
+        vec![(
+            SlotId::new("image").unwrap(),
+            image_function_type(COLOR),
+            InputKind::Ordinary,
+        )],
+        CodeEnvironment::none(),
+    )
+    .unwrap();
+    reader.input_pin("image").unwrap().connect(wired).unwrap();
+    graph.add_node(reader).into_output_pin()
+}
+
+fn function(graph: &mut HirGraph, wgsl: &str) -> OutputPin<TypedAtConstruction> {
+    graph.add_node(image_function(wgsl, COLOR)).into_output_pin()
+}
+
+/// How many render passes the function `build` adds to a graph takes once baked at the render
+/// size: one, composed whole, plus one per function it reads baked.
+fn render_passes(build: impl FnOnce(&mut HirGraph) -> OutputPin<TypedAtConstruction>) -> usize {
+    let mut graph = HirGraph::new();
+    let function = build(&mut graph);
+    let mut image = HirStored::at_render_size(DataType::COLOR_IMAGE).unwrap();
+    image.image.connect(function).unwrap();
+    let image = graph.add_node(image);
+    graph.set_output(image);
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    (executable.entry_function().code.operations.iter())
+        .filter(|operation| matches!(operation, Operation::RenderPass(_)))
+        .count()
+}
+
+#[test]
+fn a_cheap_function_read_at_nine_taps_is_composed() {
+    let passes = render_passes(|graph| {
+        let cheap = function(graph, CHEAP);
+        reader_of(graph, READ_NINE_TIMES, cheap)
+    });
+    assert_eq!(passes, 1);
+}
+
+#[test]
+fn a_heavy_function_read_at_nine_taps_is_baked() {
+    let passes = render_passes(|graph| {
+        let heavy = function(graph, HEAVY);
+        reader_of(graph, READ_NINE_TIMES, heavy)
+    });
+    assert_eq!(passes, 2);
+}
+
+#[test]
+fn a_heavy_function_read_once_is_composed() {
+    let passes = render_passes(|graph| {
+        let heavy = function(graph, HEAVY);
+        reader_of(graph, READ_ONCE, heavy)
+    });
+    assert_eq!(passes, 1);
+}
+
+/// Its UiNode's switch at `Never`, a heavy function read at nine taps is composed.
+#[test]
+fn a_function_set_to_never_is_composed() {
+    let passes = render_passes(|graph| {
+        let mut heavy = image_function(HEAVY, COLOR);
+        heavy.bake = BakeSetting::Never;
+        let heavy = graph.add_node(heavy).into_output_pin();
+        reader_of(graph, READ_NINE_TIMES, heavy)
+    });
+    assert_eq!(passes, 1);
+}
+
+
+/// Read once by a reader read nine times, a heavy function is read nine times per point, so
+/// baked; its reader, reading that bake, then costs too little for a bake of its own - which it
+/// would get, had its cost ignored the decision inside it: decided from the inside out.
+#[test]
+fn a_nested_reader_s_cost_counts_the_decision_inside_it() {
+    let mut graph = IrGraph::new();
+    let reader_of = |graph: &mut IrGraph, wgsl: &str, wired| {
+        let mut reader = HirValueFunction::new(
+            wgsl,
+            "main",
+            image_function_type(COLOR),
+            vec![(
+                SlotId::new("image").unwrap(),
+                image_function_type(COLOR),
+                InputKind::Ordinary,
+            )],
+            CodeEnvironment::none(),
+        )
+        .unwrap();
+        reader.input_pin("image").unwrap().connect(wired).unwrap();
+        graph.add_node(reader).unwrap()
+    };
+    let heavy = function_of_a_position(&mut graph, HEAVY, COLOR);
+    let inner = reader_of(&mut graph, READ_ONCE, heavy);
+    let outer = reader_of(&mut graph, READ_NINE_TIMES, inner);
+    let read = image_function_type(COLOR);
+    let mut pin = InputPin::new_typed("function", read.pin_type());
+    pin.connect(outer).unwrap();
+    let reader = BakeReader::pixels_of(graph.render_size());
+    let shader = FunctionShader::of(&mut graph, &pin, &read, ImageFilter::ByHand, &reader).unwrap();
+    let code = (shader.calls.iter())
+        .filter(|called| matches!(called, Called::Code { .. }))
+        .count();
+    let samples = (shader.calls.iter())
+        .filter(|called| matches!(called, Called::Sample { .. }))
+        .count();
+    assert_eq!((code, samples), (2, 1));
 }

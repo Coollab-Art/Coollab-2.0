@@ -2,6 +2,7 @@
 //! expands into - `HirBake`, `HirPlot`, `HirColorRamp` - each writing only its entry point.
 
 use super::function_shader::{
+    BakeReader,
     FOOTPRINT_VARIABLE, FunctionShader, HEIGHT_FIELD, ImageFilter, LeafNames, UNIFORM_STRUCT,
     UNIFORM_VARIABLE, WIDTH_FIELD,
 };
@@ -88,6 +89,7 @@ impl FunctionPass<'_> {
             self.function,
             self.function_type,
             ImageFilter::default(),
+            &BakeReader::pixels_of(self.image_size),
         )?;
         // Its cost is that of the UiNode whose function it draws, the code it composes from other
         // UiNodes included.

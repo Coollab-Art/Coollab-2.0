@@ -7,7 +7,7 @@ use super::HirCall;
 use crate::Callee;
 use crate::compile::expand;
 use crate::encodings::{ProducedEncodings, produced_encoding_at};
-use crate::gpu_helpers::{FunctionCode, FunctionShader, ImageFilter};
+use crate::gpu_helpers::{BakeReader, FunctionCode, FunctionShader, ImageFilter};
 use crate::hir_graph::{ErasedHirNode, HirGraph};
 use crate::ir::{HirCapturedFunction, IrGraph, IrNode, output_spec};
 use crate::pin::{
@@ -110,7 +110,7 @@ impl HirCall {
 
     /// Each of its arguments as it crosses it into `callee`, its callee's built HirNode: as it is,
     /// or the code of the function wired into it and what feeds that code's captures.
-    fn crossings(&self, graph: &IrGraph, callee: &dyn ErasedHirNode) -> Result<Vec<Crossing>> {
+    fn crossings(&self, graph: &mut IrGraph, callee: &dyn ErasedHirNode) -> Result<Vec<Crossing>> {
         let parameters: Vec<PinType> = (callee.input_pins().iter())
             .map(|pin| pin.pin_type())
             .collect();
@@ -126,7 +126,13 @@ impl HirCall {
             .map(|(argument, parameter)| match parameter {
                 PinType::ValueFunction(read) => {
                     let (code, captures) =
-                        FunctionShader::of(graph, argument, read, ImageFilter::Hardware)
+                        FunctionShader::of(
+                            graph,
+                            argument,
+                            read,
+                            ImageFilter::Hardware,
+                            &BakeReader::without_grid(),
+                        )
                             .and_then(FunctionShader::into_code)
                             .map_err(|error| {
                                 error.context(format!(
@@ -311,7 +317,13 @@ fn specialize(
         let mut reading = InputPin::new_typed(output.name.clone(), output.pin_type.clone());
         reading.connect(OutputPin::new_typed(output.from, output.pin_type.clone()))?;
         let (code, producers) =
-            FunctionShader::of(&graph, &reading, read, ImageFilter::Hardware)?.into_code()?;
+            FunctionShader::of(
+            &mut graph,
+            &reading,
+            read,
+            ImageFilter::Hardware,
+            &BakeReader::without_grid(),
+        )?.into_code()?;
         let captures = (producers.into_iter().enumerate())
             .map(|(index, producer)| {
                 let node = (graph.nodes.get(producer.address.node.0))

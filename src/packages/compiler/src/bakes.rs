@@ -1,6 +1,7 @@
-//! Where a ValueFunction becomes data: [`insert_bakes`], the one place deciding to bake. A
-//! consumer composing a function into its own shader reads it through a pin of a ValueFunction,
-//! which this pass never meets. See `327-The Bake as One Mechanism.md`.
+//! Where a ValueFunction becomes data: [`insert_bakes`], the one place placing every bake. What a
+//! composition reads baked it decides where it composes (`worth_baking`), reading the function
+//! through a `HirStored`; what it composes it reads through a pin of a ValueFunction, which this
+//! pass never meets. See `327-The Bake as One Mechanism.md`.
 
 use crate::gpu_helpers::HirBake;
 use crate::hir_graph::HirNode;
@@ -25,13 +26,31 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 /// part of the scene only.
 /// Runs once per unit, after expansion and before `insert_conversions`, which converts each
 /// bake's image like any other.
+/// A bake composes its function as it expands, which may read functions it reads baked too
+/// (`worth_baking`): each round bakes what the previous one added, until nothing reads a function.
 pub(crate) fn insert_bakes(graph: &mut IrGraph) -> Result<Vec<Error>> {
     let mut bakes = Bakes::default();
+    let mut warnings = Vec::new();
+    loop {
+        let readings = readings_of_functions(graph)?;
+        if readings.is_empty() {
+            return Ok(warnings);
+        }
+        warnings.extend(insert_bakes_of(graph, &mut bakes, readings)?);
+    }
+}
+
+/// One round of [`insert_bakes`], baking what `readings` read.
+fn insert_bakes_of(
+    graph: &mut IrGraph,
+    bakes: &mut Bakes,
+    readings: Vec<Reading>,
+) -> Result<Vec<Error>> {
     let mut warnings = Vec::new();
     // Each bake once, with every reading of it, in the order its first reading is found.
     let mut grouped: Vec<(HirBake, BakeKey, Vec<Reading>)> = Vec::new();
     let mut group_of: HashMap<BakeKey, usize> = HashMap::new();
-    for reading in readings_of_functions(graph)? {
+    for reading in readings {
         if let ReadDilation::Anywhere = reading.dilation {
             warnings.push(read_anywhere_warning(graph, &reading));
         }

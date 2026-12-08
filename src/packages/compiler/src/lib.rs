@@ -100,6 +100,7 @@ mod roles;
 mod test_utils;
 mod uniform_field;
 mod wgsl_composer;
+mod worth_baking;
 
 pub mod gpu_helpers;
 pub mod hir_graph;
@@ -128,6 +129,7 @@ pub use plug_inputs::*;
 pub use roles::{RoleProducers, connect_role_inputs, role_input};
 #[cfg(any(test, feature = "test-support"))]
 pub use wgsl_composer::StaticModules;
+pub use worth_baking::{BakeDecision, BakeReason, BakeSetting};
 pub use wgsl_composer::{
     CodeEnvironment, GenericBindings, ModulePath, ModuleResolver, PartNames, ResolvedModule,
     SharedModuleResolver, WgslComposer, WrittenNames, family_aliases_wgsl, imported_modules,

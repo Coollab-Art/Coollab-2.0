@@ -1,5 +1,6 @@
 use super::RowLayout;
 use crate::FRAME_WGSL;
+use crate::BakeSetting;
 use crate::gpu_helpers::{
     ReadAdapters, add_texture_reading_part, conversions_wgsl, footprint_wgsl,
     option_constants_wgsl, texture_read_size, texture_read_size_type,
@@ -10,7 +11,8 @@ use crate::pin::{
     InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
 };
 use crate::shader_interface::{
-    FragmentStageUse, calls_elsewhere, fragment_stage_uses, verify_calls_declared,
+    FragmentStageUse, calls_elsewhere, calls_per_evaluation, fragment_stage_uses, function_cost,
+    verify_calls_declared,
 };
 use crate::uniform_field::wgsl_type_of_code;
 use crate::wgsl_composer::{
@@ -33,6 +35,24 @@ use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// The code of a [`HirValueFunction`] composed alone (`HirValueFunction::composed_alone`).
+/// What a ValueFunction's code costs ([`HirValueFunction::cost_profile`]).
+#[derive(Clone, Debug)]
+pub(crate) struct CostProfile {
+    /// One evaluation of its own code, calling what is wired into its inputs costing nothing.
+    pub(crate) own_cost: f64,
+    /// How many times one evaluation calls each input.
+    pub(crate) reads: Vec<(SlotId, f64)>,
+}
+
+impl CostProfile {
+    /// How many times one evaluation calls the input `id`.
+    pub(crate) fn reads_of(&self, id: &SlotId) -> f64 {
+        (self.reads.iter())
+            .find_map(|(input, reads)| (input == id).then_some(*reads))
+            .unwrap_or(0.)
+    }
+}
+
 struct ComposedAlone {
     composer: WgslComposer,
     /// Its part.
@@ -79,6 +99,8 @@ pub struct HirValueFunction {
     computed_space: Option<SlotId>,
     /// The code lowered by naga its WGSL calls, if any ([`Self::set_texture_reading_code`]).
     texture_reading_code: Option<TextureReadingCode>,
+    /// Whether a composition reading it reads it baked (`worth_baking`): its UiNode's switch.
+    pub bake: BakeSetting,
 }
 
 /// Code written in another language - an ISF's GLSL - lowered by naga, which the WGSL of a
@@ -372,6 +394,7 @@ impl HirValueFunction {
             &self.declared_type,
             &self.computed_type,
             &self.computed_space,
+            self.bake,
         )
             .hash(hasher);
         for input in &self.inputs {
@@ -431,6 +454,7 @@ impl HirValueFunction {
             tables: Vec::new(),
             role_arguments: Vec::new(),
             texture_reading_code: None,
+            bake: BakeSetting::default(),
             computed_space: None,
         };
         for (id, reads, kind) in inputs {
@@ -751,6 +775,24 @@ impl HirValueFunction {
             Some(code) => Ok(code.fragment_stage_uses.clone()),
             None => self.composed_fragment_stage_uses(),
         }
+    }
+
+    /// What one evaluation of its own code costs, what is wired into its inputs aside, and how many
+    /// times one evaluation calls each of its inputs, loops counted (`function_cost`).
+    pub(crate) fn cost_profile(&self) -> Result<CostProfile> {
+        let composed = self.composed_alone()?;
+        let function = self.verify_signature(&composed.composer, &composed.part)?;
+        let module = composed.composer.module();
+        let own_cost = function_cost(module, function.handle(), &|called| {
+            composed.stubs.contains_key(&called).then_some(0.)
+        });
+        let reads = (composed.stubs.iter())
+            .map(|(stub, id)| {
+                let reads = calls_per_evaluation(module, function.handle(), *stub);
+                Ok((SlotId::new(id)?, reads))
+            })
+            .collect::<Result<_>>()?;
+        Ok(CostProfile { own_cost, reads })
     }
 
     /// [`Self::fragment_stage_uses`], found by composing it alone.
