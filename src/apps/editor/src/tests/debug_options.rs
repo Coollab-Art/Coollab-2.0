@@ -1,6 +1,6 @@
 use super::{click_label, place};
 use crate::command::CommandCompletion;
-use crate::command::commands::debug_options::{OptionValue, ResetAll, Set};
+use crate::command::commands::debug_options::{ResetAll, Set};
 use crate::command::commands::graph;
 use crate::debug_options::{LOG_RECOMPILES, TASKS_MONITOR, VALUE_CHANGES, label};
 use crate::test_harness::TestEditor;
@@ -9,12 +9,13 @@ use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
+use utils::DebugOptionValue;
 
 fn switch_on(editor: &mut TestEditor, id: &str) {
     editor
         .run_command(Set {
             id: id.to_owned(),
-            value: OptionValue::On(true),
+            value: DebugOptionValue::Switch(true),
         })
         .unwrap();
 }
@@ -94,7 +95,7 @@ fn a_choice_is_set_by_name_and_refuses_on_or_off() {
     assert_eq!(BAKES_FORCE.choice(), Some("never"));
     let refused = editor.try_run_command(Set {
         id: BAKES_FORCE.id.to_owned(),
-        value: OptionValue::On(true),
+        value: DebugOptionValue::Switch(true),
     });
     assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
 

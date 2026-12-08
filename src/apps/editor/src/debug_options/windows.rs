@@ -14,7 +14,7 @@ use super::{
     VALUE_CHANGES, label,
 };
 use crate::command::CommandQueue;
-use crate::command::commands::debug_options::{OptionValue, Set};
+use crate::command::commands::debug_options::Set;
 use crate::document::Document;
 use crate::frame_times::EditorFrameTimes;
 use crate::preview_profile::PreviewProfile;
@@ -22,7 +22,7 @@ use crate::resource_monitor::ResourceMonitor;
 use crate::scope_recordings::ScopeRecordings;
 use compiler::BakeDecisions;
 use runtime::ValueStore;
-use utils::{DebugOption, DebugOptionKind};
+use utils::{DebugOption, DebugOptionKind, DebugOptionValue};
 
 /// Applies the options egui reads, and draws the debug windows that are on.
 #[expect(
@@ -102,7 +102,7 @@ fn show_window(
     if !open {
         commands.push(Set {
             id: option.id.to_owned(),
-            value: OptionValue::On(false),
+            value: DebugOptionValue::Switch(false),
         });
     }
 }

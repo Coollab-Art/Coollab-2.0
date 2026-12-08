@@ -8,7 +8,7 @@ use crate::errors::StatusKey;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
-use utils::ErrorKind;
+use utils::{DebugOptionValue, ErrorKind};
 
 /// A bug of ours asks to be reported; a user's mistake does not.
 #[test]
@@ -97,7 +97,7 @@ fn a_fault_option_shows_its_error_until_turned_off() {
     for (id, key, kind) in faults {
         let set = |value| commands::debug_options::Set {
             id: id.to_owned(),
-            value: commands::debug_options::OptionValue::On(value),
+            value: DebugOptionValue::Switch(value),
         };
         editor.run_command(set(true)).unwrap();
         editor.settle();

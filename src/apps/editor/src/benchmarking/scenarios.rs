@@ -16,7 +16,7 @@ use egui::{Event, Key, Modifiers, MouseWheelUnit, Pos2, Vec2};
 use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
 use std::collections::BTreeSet;
-use utils::{DebugOptionKind, Result};
+use utils::{DebugOptionKind, DebugOptionValue, Result};
 
 /// A scenario: its name, and how it measures.
 pub(super) type Scenario = (&'static str, fn(&Sampler) -> Result<ScenarioMeasurements>);
@@ -164,7 +164,7 @@ fn every_window_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
         editor
             .run_command(debug_options::Set {
                 id: option.id.to_owned(),
-                value: debug_options::OptionValue::On(true),
+                value: DebugOptionValue::Switch(true),
             })
             .expect("a debug window opens");
     }

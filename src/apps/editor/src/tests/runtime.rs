@@ -1,9 +1,10 @@
 use crate::command::CommandCompletion;
-use crate::command::commands::debug_options::{OptionValue, Set};
+use crate::command::commands::debug_options::Set;
 use crate::command::commands::gpu::CaptureFrames;
 use crate::command::commands::runtime::{ReadCounters, ReadResources};
 use crate::debug_options::RUNTIME_RESOURCES;
 use crate::test_harness::TestEditor;
+use utils::DebugOptionValue;
 
 /// A frame samples what the GPU and the cache hold, which the command answers
 /// with the window open.
@@ -13,7 +14,7 @@ fn a_frame_samples_the_resources_the_command_answers_with_the_window_open() {
     editor
         .run_command(Set {
             id: RUNTIME_RESOURCES.id.to_owned(),
-            value: OptionValue::On(true),
+            value: DebugOptionValue::Switch(true),
         })
         .unwrap();
     editor.step();

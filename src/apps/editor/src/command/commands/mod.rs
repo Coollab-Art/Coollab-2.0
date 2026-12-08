@@ -51,7 +51,7 @@ use slots::{Dimension, Interface};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
-use utils::{DebugOptionKind, Error, OptionExt, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 /// Every command the palette offers: the ones that take no arguments, since
 /// the palette has none to give. `graph::AddNode` is not here -
@@ -93,16 +93,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         palette_commands.push(Box::new(scene::Add { scene }));
     }
     for option in crate::debug_options::all_options() {
-        let values = match option.kind {
-            DebugOptionKind::Choice(choices) => (choices.iter())
-                .map(|choice| debug_options::OptionValue::Choice((*choice).to_owned()))
-                .collect(),
-            DebugOptionKind::Toggle | DebugOptionKind::Window => vec![
-                debug_options::OptionValue::On(true),
-                debug_options::OptionValue::On(false),
-            ],
-        };
-        for value in values {
+        for value in option.values() {
             palette_commands.push(Box::new(debug_options::Set {
                 id: option.id.to_owned(),
                 value,

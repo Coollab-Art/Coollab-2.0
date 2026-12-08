@@ -40,6 +40,7 @@ use slots::prelude::{FrequencyValue, Value};
 use slots::{EditingSpec, ElementRole, SlotId, SlotPath, SlotType, ValueType};
 use slots::{LibraryEntryId, Package};
 use std::collections::BTreeSet;
+use utils::DebugOptionValue;
 
 pub(super) const SPRAY: &str = "spray.clbbrick";
 
@@ -844,7 +845,7 @@ fn fail_every_call(editor: &mut TestEditor) {
     editor
         .run_command(debug_options::Set {
             id: "fault.call_error".to_owned(),
-            value: debug_options::OptionValue::On(true),
+            value: DebugOptionValue::Switch(true),
         })
         .unwrap();
 }

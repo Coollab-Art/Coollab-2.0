@@ -10,6 +10,7 @@ serde = {workspace = true, features = ["derive"]}
 num-traits = {workspace = true}
 rapidfuzz = {workspace = true}
 schemars = {workspace = true, features = ["derive"]}
+strum = {workspace = true}
 
 # Native only: `foldwatch`, `fs` and `file_uri` are.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -17,6 +18,9 @@ notify = {workspace = true}
 tempfile = {workspace = true}
 url = {workspace = true}
 walkdir = {workspace = true}
+
+[dev-dependencies]
+strum = {workspace = true, features = ["derive"]}
 
 [lints]
 workspace = true

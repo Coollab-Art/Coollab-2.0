@@ -125,7 +125,7 @@ pub fn label(option: &DebugOption) -> String {
 
 pub fn switch_all_off() {
     for option in all_options() {
-        option.set(false);
+        option.switch_off();
     }
 }
 

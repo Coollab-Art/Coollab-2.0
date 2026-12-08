@@ -4,6 +4,7 @@ use crate::debug_options::all_options;
 use crate::test_harness::TestEditor;
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
+use utils::DebugOptionValue;
 
 fn open_and_type(editor: &mut TestEditor, query: &str) {
     editor.run_command(commands::palette::Open).unwrap();
@@ -79,7 +80,7 @@ fn every_fault_surfaces_an_error() {
             editor
                 .run_command(commands::debug_options::Set {
                     id: (*id).to_owned(),
-                    value: commands::debug_options::OptionValue::On(value),
+                    value: DebugOptionValue::Switch(value),
                 })
                 .unwrap();
         }

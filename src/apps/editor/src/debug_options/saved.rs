@@ -1,12 +1,11 @@
 use super::all_options;
 use crate::settings::{SaveSettingsFile, settings_saver};
 use persistence::Migration;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tasks::{Tasks, Trigger};
-use utils::{DebugOption, Result};
+use utils::{DebugOption, DebugOptionValue, Result};
 
 const MIGRATIONS: &[Migration] = &[];
 
@@ -16,7 +15,7 @@ const MIGRATIONS: &[Migration] = &[];
 /// an option is a tool that comes and goes, so a stale one is dropped with a
 /// notice rather than refusing the file (`185-Debug Options.md`).
 pub fn load_options(user_directory: &Path) -> Result<Vec<String>> {
-    let saved: BTreeMap<String, SavedValue> =
+    let saved: BTreeMap<String, DebugOptionValue> =
         persistence::read_versioned(&options_file(user_directory), MIGRATIONS)?.unwrap_or_default();
     let options: Vec<&'static DebugOption> = all_options().collect();
     Ok(apply(saved, &options))
@@ -33,43 +32,23 @@ pub fn options_saver(tasks: &Tasks, user_directory: &Path) -> Trigger<SaveSettin
     )
 }
 
-/// What an option is saved as: on, or a choice's value by name.
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-#[serde(untagged)]
-enum SavedValue {
-    On(bool),
-    Choice(String),
-}
-
 /// Only the options that are on: every option starts off, so the file
 /// lists what differs from the defaults and nothing else.
 fn encode(options: &[&DebugOption]) -> Result<Vec<u8>> {
-    let on: BTreeMap<&str, SavedValue> = (options.iter())
+    let on: BTreeMap<&str, DebugOptionValue> = (options.iter())
         .filter(|option| option.is_on())
-        .map(|option| {
-            let value = match option.choice() {
-                Some(choice) => SavedValue::Choice(choice.to_owned()),
-                None => SavedValue::On(true),
-            };
-            (option.id, value)
-        })
+        .map(|option| (option.id, option.value()))
         .collect();
     persistence::encode_versioned(MIGRATIONS, &on)
 }
 
 /// A value an option no longer takes (a choice renamed, a toggle become a choice) is unknown
 /// too: the option stays off.
-fn apply(saved: BTreeMap<String, SavedValue>, options: &[&DebugOption]) -> Vec<String> {
+fn apply(saved: BTreeMap<String, DebugOptionValue>, options: &[&DebugOption]) -> Vec<String> {
     let mut unknown = Vec::new();
     for (id, value) in saved {
-        let applied = match (options.iter().find(|option| option.id == id), value) {
-            (Some(option), SavedValue::Choice(choice)) => option.set_choice(&choice).is_ok(),
-            (Some(option), SavedValue::On(on)) if option.choice().is_none() => {
-                option.set(on);
-                true
-            }
-            (Some(_), SavedValue::On(_)) | (None, _) => false,
-        };
+        let applied = (options.iter().find(|option| option.id == id))
+            .is_some_and(|option| option.set_value(&value).is_ok());
         if !applied {
             unknown.push(id);
         }
@@ -85,14 +64,23 @@ fn options_file(user_directory: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
+
     mod declared {
+        #[derive(strum::VariantNames, strum::EnumIter)]
+        #[strum(serialize_all = "snake_case")]
+        pub enum Choice {
+            Off,
+            A,
+            B,
+        }
+
         utils::debug_options! {
             /// On in the round trip.
             pub ON: Toggle = "test.on";
             /// Off in the round trip.
             pub OFF: Toggle = "test.off";
             /// Set to `b` in the round trip.
-            pub CHOICE: Choice("off", "a", "b") = "test.choice";
+            pub CHOICE: Choice<Choice> = "test.choice";
         }
     }
 
@@ -100,14 +88,14 @@ mod tests {
     fn a_round_trip_keeps_only_the_options_that_are_on() {
         let directory = tempfile::tempdir().unwrap();
         let path = options_file(directory.path());
-        declared::ON.set(true);
-        declared::CHOICE.set_choice("b").unwrap();
+        declared::ON.set_value(&DebugOptionValue::Switch(true)).unwrap();
+        (declared::CHOICE.set_value(&DebugOptionValue::Choice("b".to_owned()))).unwrap();
         persistence::write(&path, &encode(declared::ALL).unwrap()).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("test.on") && !text.contains("test.off"));
 
-        declared::ON.set(false);
-        declared::CHOICE.set(false);
+        declared::ON.switch_off();
+        declared::CHOICE.switch_off();
         let saved = persistence::read_versioned(&path, MIGRATIONS)
             .unwrap()
             .unwrap();
@@ -121,7 +109,7 @@ mod tests {
     #[test]
     fn an_unknown_id_is_reported_not_an_error() {
         let unknown = apply(
-            BTreeMap::from([("test.gone".to_owned(), SavedValue::On(true))]),
+            BTreeMap::from([("test.gone".to_owned(), DebugOptionValue::Switch(true))]),
             declared::ALL,
         );
         assert_eq!(unknown, ["test.gone"]);
@@ -130,12 +118,15 @@ mod tests {
     /// The format of the first version, which every later one must read.
     #[test]
     fn the_first_versions_file_still_loads() {
-        let saved: BTreeMap<String, SavedValue> = persistence::read_versioned(
+        let saved: BTreeMap<String, DebugOptionValue> = persistence::read_versioned(
             &Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/debug_options.v1.json5"),
             MIGRATIONS,
         )
         .unwrap()
         .unwrap();
-        assert_eq!(saved.get("log.verbose"), Some(&SavedValue::On(true)));
+        assert_eq!(
+            saved.get("log.verbose"),
+            Some(&DebugOptionValue::Switch(true))
+        );
     }
 }

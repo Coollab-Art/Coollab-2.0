@@ -7960,6 +7960,7 @@ dependencies = [
  "rapidfuzz",
  "schemars",
  "serde",
+ "strum",
  "tempfile",
  "url",
  "walkdir",

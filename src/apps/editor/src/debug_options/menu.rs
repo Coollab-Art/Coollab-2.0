@@ -1,12 +1,12 @@
 use super::{all_options, label};
-use crate::command::commands::debug_options::{OptionValue, ResetAll, Set};
+use crate::command::commands::debug_options::{ResetAll, Set};
 use crate::command::registry::{self, CommandCall, CommandInfo};
 use crate::command::{Command, CommandQueue};
 use crate::command_button::{command_button, with_chords};
 use crate::widgets;
 use egui::{Button, Key, PopupCloseBehavior, RichText};
 use utils::ranked_by_similarity;
-use utils::{DebugOption, DebugOptionKind};
+use utils::{DebugOption, DebugOptionKind, DebugOptionValue};
 
 /// View state of the Debug menu: opened and closed by its button, or closed
 /// by the popup itself (Escape, a click outside). Not by commands - a client
@@ -71,7 +71,7 @@ fn show_entries(ui: &mut egui::Ui, query: &mut String, commands: &mut CommandQue
                     if response.changed() || picked_with_enter {
                         commands.push(Set {
                             id: option.id.to_owned(),
-                            value: OptionValue::On(!option.is_on()),
+                            value: DebugOptionValue::Switch(!option.is_on()),
                         });
                     }
                 }
@@ -107,7 +107,7 @@ fn choice_row(
     let current = option.choice();
     let set = |choice: &str| Set {
         id: option.id.to_owned(),
-        value: OptionValue::Choice(choice.to_owned()),
+        value: DebugOptionValue::Choice(choice.to_owned()),
     };
     ui.horizontal(|ui| {
         ui.label(label(option)).on_hover_text(option.description());

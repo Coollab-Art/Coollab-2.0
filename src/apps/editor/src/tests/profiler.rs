@@ -1,6 +1,6 @@
 use super::place;
 use crate::command::CommandCompletion;
-use crate::command::commands::debug_options::{OptionValue, Set};
+use crate::command::commands::debug_options::Set;
 use crate::command::commands::graph;
 use crate::command::commands::profiler::{
     ReadFrameTimes, ReadPreviewCosts, ReadScopeTimings, StartRecording, StopRecording,
@@ -11,6 +11,7 @@ use crate::test_harness::TestEditor;
 use egui_kittest::kittest::Queryable;
 use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
+use utils::DebugOptionValue;
 
 fn is_unavailable(completion: CommandCompletion) -> bool {
     matches!(completion, CommandCompletion::Unavailable { .. })
@@ -86,7 +87,7 @@ fn closing_the_window_leaves_the_commands_recording_running() {
         editor
             .run_command(Set {
                 id: PROFILER_SCOPE_TIMINGS.id.to_owned(),
-                value: OptionValue::On(value),
+                value: DebugOptionValue::Switch(value),
             })
             .unwrap();
         editor.step();
@@ -164,7 +165,7 @@ fn the_op_profile_window_and_the_performance_badges_draw() {
     editor
         .run_command(Set {
             id: PROFILER_OP_PROFILE.id.to_owned(),
-            value: OptionValue::On(true),
+            value: DebugOptionValue::Switch(true),
         })
         .unwrap();
     editor.ui().get_by_label("Performance").click();
