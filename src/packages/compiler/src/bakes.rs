@@ -6,12 +6,17 @@
 use crate::gpu_helpers::HirBake;
 use crate::hir_graph::HirNode;
 use crate::image::HirReferenceFrameSize;
-use crate::ir::{HirBakeRegion, IrGraph, IrNode, ValueFunctionType, output_spec};
+use crate::ir::{
+    HirBakeRegion, HirConvertTo, HirMathExpression, IrGraph, IrNode, ValueFunctionType, output_spec,
+};
 use crate::pin::{
     InputPinGroup, NodeIndex, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyNumber};
-use slots::{Dilation, Format, ResolutionSource, SlotId, StorageRequirement};
+use slots::{
+    Dilation, FOOTPRINT_PLACEHOLDER, Format, ResolutionSource, SlotId, SlotType,
+    StorageRequirement, ValueType,
+};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -303,6 +308,40 @@ impl Bakes {
             }
         }
     }
+}
+
+/// Adds the distance `expression` gives, in the scene's units: a math expression of single values
+/// (`value_of` gives each, a Length read as its number of scene units) and of the reader's
+/// footprint, which `footprint` adds.
+pub(crate) fn add_dilation_expression(
+    graph: &mut IrGraph,
+    expression: &str,
+    value_of: &dyn Fn(&str) -> Result<OutputPin<TypedAtConstruction>>,
+    footprint: &dyn Fn(&mut IrGraph) -> Result<OutputPin<DtyNumber>>,
+) -> Result<OutputPin<DtyNumber>> {
+    let mut dilation = HirMathExpression::new(expression);
+    dilation.label = Some(format!("how far `{expression}` reaches"));
+    for pin in dilation.input_pins_mut() {
+        if pin.name() == FOOTPRINT_PLACEHOLDER {
+            pin.connect(footprint(graph)?)?;
+            continue;
+        }
+        let value = value_of(pin.name())?;
+        let PinType::Data(data_type) = value.pin_type() else {
+            return Err(internal_error!(
+                "a dilation reads `{}`, which is no single value",
+                pin.name()
+            ));
+        };
+        if data_type.as_slot().and_then(SlotType::single_value_type) == Some(&ValueType::Length) {
+            let mut as_number = HirConvertTo::<DtyNumber>::new_from(data_type);
+            as_number.input.connect(value)?;
+            pin.connect(graph.add_node(as_number))?;
+        } else {
+            pin.connect(value)?;
+        }
+    }
+    Ok(graph.add_node(dilation))
 }
 
 #[cfg(test)]

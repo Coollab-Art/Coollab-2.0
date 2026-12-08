@@ -24,8 +24,8 @@ use runtime::operations::prelude::{DataType, SamplerFilter};
 use shader_utils::TextureConvention;
 use slots::prelude::EnumOption;
 use slots::{
-    Application, AppliedInput, CodeEncoding, Encoding, Form, InputKind, LeafType, Parameter,
-    Parameters, SlotId, Stored, ValueType, application_of_types, applied_code_encoding,
+    Application, AppliedInput, Bounds, CodeEncoding, Encoding, Form, InputKind, LeafType,
+    Parameter, Parameters, SlotId, Stored, ValueType, application_of_types, applied_code_encoding,
     placed_output,
 };
 use std::collections::HashMap;
@@ -200,10 +200,10 @@ pub(crate) struct ValueFunctionInput {
     /// An Enum's options, each a constant its code compares it with (`extrapolation_REPEAT`);
     /// none for any other ValueType.
     pub(crate) options: Vec<EnumOption>,
-    /// Whether its Brick declares how far from the point it is evaluated at its code calls it
+    /// How far from the point it is evaluated at its code calls it, as its Brick declares
     /// (`slots::Bounds`), which [`HirValueFunction::verify`] requires of an input its code calls
     /// elsewhere.
-    pub(crate) declares_bounds: bool,
+    pub(crate) bounds: Option<Bounds>,
     /// The input naming the space it reads a colour in, known only at runtime
     /// (`CodeEncoding::ColorSpaceAtRuntime`).
     pub(crate) space: Option<SlotId>,
@@ -405,19 +405,10 @@ impl HirValueFunction {
                 kind,
                 application,
                 options,
-                declares_bounds,
+                bounds,
                 space,
             } = input;
-            (
-                id,
-                reads,
-                kind,
-                application,
-                options,
-                declares_bounds,
-                space,
-            )
-                .hash(hasher);
+            (id, reads, kind, application, options, bounds, space).hash(hasher);
         }
         for table in &self.tables {
             (&table.id, &table.layout, &table.space).hash(hasher);
@@ -473,7 +464,7 @@ impl HirValueFunction {
             kind,
             application: Application::Direct,
             options: Vec::new(),
-            declares_bounds: false,
+            bounds: None,
             space: None,
         });
         Ok(())
@@ -556,9 +547,9 @@ impl HirValueFunction {
     }
 
     /// Its Brick declares how far from the point it is evaluated at its code calls its function
-    /// input `input` (`slots::Bounds`).
-    pub fn declare_bounds(&mut self, input: &str) -> Result<()> {
-        self.input_mut(input)?.declares_bounds = true;
+    /// input `input`: `bounds`.
+    pub fn declare_bounds(&mut self, input: &str, bounds: Bounds) -> Result<()> {
+        self.input_mut(input)?.bounds = Some(bounds);
         Ok(())
     }
 
@@ -763,7 +754,7 @@ impl HirValueFunction {
             .collect::<Vec<_>>();
         let module = composed.composer.module();
         let found = calls_elsewhere(module, function.handle(), &point_arguments, &images);
-        let declares = |id: &str| input(id).is_some_and(|input| input.declares_bounds);
+        let declares = |id: &str| input(id).is_some_and(|input| input.bounds.is_some());
         verify_calls_declared(found, declares, &composed.part)
     }
 

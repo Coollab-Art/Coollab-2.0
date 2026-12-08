@@ -9,7 +9,7 @@ use compiler::pin::InputPinGroup;
 use compiler::{CodeEnvironment, OutputsAs, SharedModuleResolver};
 use slots::prelude::EnumOption;
 use slots::{
-    BoundTypes, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
+    BoundTypes, Bounds, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
     DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType,
     DefaultFunction, ElementRole, InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot,
     OutputSlotContract, Role, SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose,
@@ -143,8 +143,7 @@ pub(super) fn brick_outputs(
             .filter_map(|input| Some((input.id.clone(), input.encoding.space_input()?.clone())))
             .collect(),
         with_bounds: (declared.iter())
-            .filter(|input| input.bounds.is_some())
-            .map(|input| input.id.clone())
+            .filter_map(|input| Some((input.id.clone(), input.bounds.clone()?)))
             .collect(),
     };
     for input in declared {
@@ -208,8 +207,8 @@ struct InputDeclarations {
     tables: Vec<(SlotId, RowLayout)>,
     /// Each Enum input's options.
     options: Vec<(SlotId, Vec<EnumOption>)>,
-    /// The inputs declaring `bounds`.
-    with_bounds: Vec<SlotId>,
+    /// The inputs declaring `bounds`, and what they declare.
+    with_bounds: Vec<(SlotId, Bounds)>,
     /// Each input reading a colour in a space known only at runtime, and the input naming it.
     spaces: Vec<(SlotId, SlotId)>,
 }
@@ -244,8 +243,8 @@ fn output_function(
     for (id, options) in &inputs.options {
         function.set_options(id.as_str(), options.clone())?;
     }
-    for id in &inputs.with_bounds {
-        function.declare_bounds(id.as_str())?;
+    for (id, bounds) in &inputs.with_bounds {
+        function.declare_bounds(id.as_str(), bounds.clone())?;
     }
     for (id, space) in &inputs.spaces {
         function.read_in_space_of(id.as_str(), space)?;

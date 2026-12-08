@@ -105,7 +105,7 @@ An input whose type is a function (`{parameters: [{id: "position", type: "Positi
 
 ### Reading an image elsewhere: bounds
 
-What is wired into an image input is sometimes stored as an image first (see *Function inputs in a rule*), which covers only part of the scene. So a Brick reading an image input anywhere but at the point it is computed at says how far, with `bounds`, and the stored image covers that much more around the visible frame:
+What is wired into an image input is sometimes stored as an image first (see *Function inputs in a rule*), or because your code reads it so many times that computing it once per pixel is cheaper, which covers only part of the scene. So a Brick reading an image input anywhere but at the point it is computed at says how far, with `bounds`, and the stored image covers that much more around the visible frame:
 
 - `bounds: {dilate: "{your_input} + {footprint}"}`: at most that far, in the unit of every 2D length (1 = half the image's height). It is a math expression, as a node's expression is written, of the Brick's inputs holding one number - a Number, an Integer - by their ids in braces, and of `{footprint}` (see *The footprint*): `"{radius} * 2 + {footprint}"`. An animated input regrows what is covered each frame, without a recompile. An expression that does not parse, or names anything else, is an error when the Brick loads.
 - `bounds: "unbounded"`: anywhere - a copy turned around the middle, a point drawn at random. What is stored then may not cover what the code reads, and a warning says so whenever a stored image is read this way.

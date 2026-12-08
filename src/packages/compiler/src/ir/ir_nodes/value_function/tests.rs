@@ -11,10 +11,11 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::{EnumValue, NumberValue};
 use slots::{
-    Affine, AlphaEncoding, ArchetypePart, CodeEncoding, ColorToNumber, Domain, Encoding, Fit, Form,
-    InputKind, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
-    Parameter, Parameters, ResolvedConversion, ResolvedFit, ResolvedValueConversion, Role,
-    Rounding, SlotId, SlotType, TruthThreshold, ValueType, ValueTypeStep, WireReading,
+    Affine, AlphaEncoding, ArchetypePart, Bounds, CodeEncoding, ColorToNumber, Domain, Encoding,
+    Fit, Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
+    OutputSlotContract, Parameter, Parameters, ResolvedConversion, ResolvedFit,
+    ResolvedValueConversion, Role, Rounding, SlotId, SlotType, TruthThreshold, ValueType,
+    ValueTypeStep, WireReading,
 };
 
 fn typed(value_type: ValueType, form: Form) -> ValueFunctionType {
@@ -499,7 +500,7 @@ fn reading_an_image(body: &str, declares_bounds: bool) -> HirValueFunction {
         &[("image", image)],
     );
     if declares_bounds {
-        function.declare_bounds("image").unwrap();
+        function.declare_bounds("image", Bounds::Unbounded).unwrap();
     }
     function
 }

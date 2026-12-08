@@ -6,7 +6,7 @@ use crate::pin::{InputPinGroup, IntoOutputPin};
 use crate::test_utils::{compile_blocking, function_of_one, image_function, image_function_type};
 use runtime::operations::prelude::Operation;
 use slots::prelude::NumberValue;
-use slots::{AlphaEncoding, Form, InputKind, NamedTable, SlotId, ValueType};
+use slots::{AlphaEncoding, Bounds, Form, InputKind, NamedTable, SlotId, ValueType};
 
 const NUMBER: Encoding = Encoding::Number;
 
@@ -663,7 +663,10 @@ fn a_decision_is_recorded_under_its_ui_node() {
         panic!("one decision of the UiNode: {:?}", graph.bake_decisions);
     };
     assert!(recorded.decision.baked);
-    assert!(matches!(recorded.decision.reason, BakeReason::Cheaper { .. }));
+    assert!(matches!(
+        recorded.decision.reason,
+        BakeReason::Cheaper { .. }
+    ));
     assert_eq!(recorded.reads, 9.);
     assert!(recorded.cost > 0.);
 }
@@ -710,4 +713,45 @@ fn a_heavy_curve_read_many_times_is_baked() {
     };
     assert_eq!(passes_reading(READ_NINE_TIMES), 2);
     assert_eq!(passes_reading(READ_ONCE), 1);
+}
+
+/// A heavy function read at nine taps up to `radius` away, as its reader's `bounds` say, is baked
+/// over the frame grown by them; read anywhere, it would cover only the frame: composed.
+#[test]
+fn a_heavy_function_read_within_bounds_is_baked() {
+    const READ_AROUND: &str = "fn main(position: vec2f) -> vec4f { var sum = vec4f(0.0); for (var i = 0; i < 9; i++) { sum += image(position + vec2f(f32(i) * radius() / 9.0, 0.0)); } return sum / 9.0; }";
+    let passes_within = |bounds: Bounds| {
+        render_passes(|graph| {
+            let heavy = function(graph, HEAVY);
+            let radius = graph.add_node(HirConstant::new(NumberValue(0.2)));
+            let mut reader = HirValueFunction::new(
+                READ_AROUND,
+                "main",
+                image_function_type(COLOR),
+                vec![
+                    (
+                        SlotId::new("image").unwrap(),
+                        image_function_type(COLOR),
+                        InputKind::Ordinary,
+                    ),
+                    (
+                        SlotId::new("radius").unwrap(),
+                        single(),
+                        InputKind::Ordinary,
+                    ),
+                ],
+                CodeEnvironment::none(),
+            )
+            .unwrap();
+            reader.declare_bounds("image", bounds).unwrap();
+            reader.input_pin("image").unwrap().connect(heavy).unwrap();
+            reader.input_pin("radius").unwrap().connect(radius).unwrap();
+            graph.add_node(reader).into_output_pin()
+        })
+    };
+    assert_eq!(
+        passes_within(Bounds::Dilate("{radius} + {footprint}".to_owned())),
+        2
+    );
+    assert_eq!(passes_within(Bounds::Unbounded), 1);
 }

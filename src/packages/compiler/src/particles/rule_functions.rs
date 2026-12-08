@@ -5,19 +5,20 @@
 //! fragment stage no kernel has, sampled from the image it is baked into (`HirStored`).
 
 use super::kernels::rule_input_name;
+use crate::bakes::add_dilation_expression;
 use crate::gpu_helpers::{
     BakeReader, FunctionLeaf, FunctionShader, ImageFilter, LeafKind, LeafNames,
     needs_the_fragment_stage_error, reference_footprint,
 };
 use crate::ir::*;
-use crate::pin::{InputPin, InputPinGroup, OutputPin, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
 use crate::worth_baking::{BakeQuestion, worth_baking};
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::prelude::NumberValue;
 use slots::{
-    AcceptedEncodings, Bounds, BundleContract, Dilation, FOOTPRINT_PLACEHOLDER, InputSlot,
-    InputSlotContract, ResolutionSource, SlotId, SlotType, StorageRequirement, ValueType,
+    AcceptedEncodings, Bounds, BundleContract, Dilation, InputSlot, InputSlotContract,
+    ResolutionSource, SlotId, SlotType, StorageRequirement,
 };
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
@@ -146,7 +147,7 @@ pub(super) fn resolve_function(
             StorageRequirement::new(filter.storage_formats(), ResolutionSource::HostFootprint);
         storage.dilation = match dilation.bounds {
             None | Some(Bounds::AtThePoint) => Dilation::AtItsPoints,
-            Some(Bounds::Dilate(_)) => Dilation::FromInput(SlotId::new("dilation")?),
+            Some(Bounds::Dilate(_)) => Dilation::FromInput(SlotId::new(HirStored::DILATION)?),
             Some(Bounds::Unbounded) => Dilation::Unbounded,
         };
         let image_type = DataType::Slot(SlotType::Leaf(read.leaf_type()));
@@ -156,10 +157,15 @@ pub(super) fn resolve_function(
         if let (Some(Bounds::Dilate(expression)), Some(pin)) =
             (dilation.bounds, baked.dilation.as_mut())
         {
+            // The footprint of its kernels.
+            let footprint = |graph: &mut IrGraph| -> Result<OutputPin<DtyNumber>> {
+                Ok(graph.add_node(HirConstant::new(NumberValue(reference_footprint()))))
+            };
             pin.connect(add_dilation_expression(
                 graph,
                 expression,
                 dilation.value_of,
+                &footprint,
             )?);
         }
         graph.add_node(baked)
@@ -167,37 +173,4 @@ pub(super) fn resolve_function(
     let mut reading = InputPin::new_typed("baked", read.pin_type());
     reading.connect(baked)?;
     FunctionShader::of(graph, &reading, read, filter, &reader)
-}
-
-/// Adds the distance `expression` gives, in the scene's units: a math expression of the rule's
-/// single values (`value_of` gives each, a Length read as its number of scene units) and of the
-/// footprint of its kernels.
-fn add_dilation_expression(
-    graph: &mut IrGraph,
-    expression: &str,
-    value_of: &dyn Fn(&str) -> Result<OutputPin<TypedAtConstruction>>,
-) -> Result<OutputPin<DtyNumber>> {
-    let mut dilation = HirMathExpression::new(expression);
-    dilation.label = Some(format!("how far `{expression}` reaches"));
-    for pin in dilation.input_pins_mut() {
-        if pin.name() == FOOTPRINT_PLACEHOLDER {
-            pin.connect(graph.add_node(HirConstant::new(NumberValue(reference_footprint()))))?;
-            continue;
-        }
-        let value = value_of(pin.name())?;
-        let PinType::Data(data_type) = value.pin_type() else {
-            return Err(internal_error!(
-                "a dilation reads `{}`, which is no single value",
-                pin.name()
-            ));
-        };
-        if data_type.as_slot().and_then(SlotType::single_value_type) == Some(&ValueType::Length) {
-            let mut as_number = HirConvertTo::<DtyNumber>::new_from(data_type);
-            as_number.input.connect(value)?;
-            pin.connect(graph.add_node(as_number))?;
-        } else {
-            pin.connect(value)?;
-        }
-    }
-    Ok(graph.add_node(dilation))
 }

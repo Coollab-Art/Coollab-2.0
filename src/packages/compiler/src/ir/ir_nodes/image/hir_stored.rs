@@ -42,6 +42,8 @@ pub struct HirStored {
 impl HirStored {
     /// The input a function baked at a resolution from an input takes it from.
     pub(crate) const RESOLUTION: &str = RESOLUTION;
+    /// The input a function baked over a region its readers grow from another input takes it from.
+    pub(crate) const DILATION: &str = DILATION;
 
     /// An image of `image_type`, converted to what `accepts` - what its reader accepts - and
     /// stored as `storage` says. An internal error where `storage` takes its resolution or its

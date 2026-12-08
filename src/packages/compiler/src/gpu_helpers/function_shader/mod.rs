@@ -21,12 +21,13 @@ use super::texture_reading::{
 };
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
 use crate::FRAME_WGSL;
+use crate::bakes::add_dilation_expression;
 use crate::encodings::{ProducedEncodings, produced_encoding};
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
-    HirCapturedFunction, HirConversionFlags, HirReadImageSpan, HirRegionCorners, HirValueFunction,
-    IrGraph, IrNode, RowLayout, TextureReadingCode, ValueFunctionTable, ValueFunctionType,
-    output_spec,
+    HirCapturedFunction, HirConversionFlags, HirMathExpression, HirReadImageSpan, HirRegionCorners,
+    HirSplitImageSize, HirValueFunction, IrGraph, IrNode, RowLayout, TextureReadingCode,
+    ValueFunctionTable, ValueFunctionType, output_spec,
 };
 use crate::ir::{HirStored, ValueFunctionInput};
 use crate::pin::{
@@ -45,12 +46,13 @@ use runtime::NodeId;
 use runtime::gpu::texel_conversion::{
     converted_by_flags_wgsl, encoding_conversion_wgsl, value_conversion_wgsl,
 };
-use runtime::operations::prelude::{DataType, DtyImageSize, FlagsFiltering, Outside};
+use runtime::operations::prelude::{DataType, DtyImageSize, DtyNumber, FlagsFiltering, Outside};
 
 use slots::pixels_per_scene_unit;
 use slots::{
-    AcceptedEncodings, Application, CodeEncoding, Encoding, GridShape, RadianceToColor,
-    ResolutionSource, SampleType, SlotId, SlotType, StorageFormats, StorageRequirement, ValueType,
+    AcceptedEncodings, Application, Bounds, CodeEncoding, Dilation, Encoding,
+    FOOTPRINT_PLACEHOLDER, GridShape, RadianceToColor, ResolutionSource, SampleType, SlotId,
+    SlotType, StorageFormats, StorageRequirement, ValueType,
 };
 use std::collections::HashMap;
 use std::fmt;
@@ -1175,6 +1177,70 @@ struct InputDecision {
     decision: BakeDecision,
     /// The size its bake takes, where it loses no detail.
     resolution: Option<OutputPin<DtyImageSize>>,
+    reach: BakeReach,
+}
+
+/// Where an input may be read baked, as [`Calls::bake_candidate`] finds it.
+struct BakeCandidate {
+    /// The size its bake would take, where it loses no detail.
+    resolution: Option<OutputPin<DtyImageSize>>,
+    setting: BakeSetting,
+    reach: BakeReach,
+}
+
+/// How far from its reader's points code reads an input: what its bake covers.
+#[derive(Clone, Debug)]
+enum BakeReach {
+    AtItsPoints,
+    /// As far as the expression of its `bounds` gives (`Bounds::Dilate`), of the single values
+    /// wired into the inputs it names, each given with its name.
+    By {
+        expression: String,
+        values: Vec<(String, OutputPin<TypedAtConstruction>)>,
+    },
+    /// Anywhere: `Bounds::Unbounded`, or bounds naming an input a function is wired into.
+    Anywhere,
+}
+
+impl BakeReach {
+    /// How far from its point the code of `function`, in `graph`, reads `input`, as its `bounds`
+    /// say.
+    fn of_bounds(
+        graph: &IrGraph,
+        function: &HirValueFunction,
+        input: &ValueFunctionInput,
+    ) -> Result<Self> {
+        let expression = match &input.bounds {
+            None | Some(Bounds::AtThePoint) => return Ok(Self::AtItsPoints),
+            Some(Bounds::Unbounded) => return Ok(Self::Anywhere),
+            Some(Bounds::Dilate(expression)) => expression,
+        };
+        let mut values = Vec::new();
+        for pin in HirMathExpression::new(expression.as_str()).input_pins() {
+            let name = pin.name();
+            if name == FOOTPRINT_PLACEHOLDER {
+                continue;
+            }
+            let named = (function
+                .inputs
+                .iter()
+                .find(|named| named.id.as_str() == name))
+            .with_internal_context(|| {
+                format!("the bounds of `{}` read `{name}`, no input", input.id)
+            })?;
+            match wired_into(graph, &named.pin)? {
+                Wired::Value(value) => values.push((name.to_owned(), value)),
+                // Computed by code: how far it reaches is unknown before it runs.
+                Wired::Sample(_) | Wired::Captured(_) | Wired::Code(_) => {
+                    return Ok(Self::Anywhere);
+                }
+            }
+        }
+        Ok(Self::By {
+            expression: expression.clone(),
+            values,
+        })
+    }
 }
 
 /// What one evaluation of the call `index` of `calls` costs, each composed as it was where its
@@ -1451,13 +1517,12 @@ impl Calls<'_> {
                     Application::Direct => input.reads.clone(),
                     Application::Lifted | Application::ByDomainRule => input.wired_type()?,
                 };
-                let input_reading = if (texture_reading.iter())
-                    .any(|inputs| inputs.function_input == input.id)
-                {
-                    ImageReading::AsATexture
-                } else {
-                    ImageReading::OfTheScene
-                };
+                let input_reading =
+                    if (texture_reading.iter()).any(|inputs| inputs.function_input == input.id) {
+                        ImageReading::AsATexture
+                    } else {
+                        ImageReading::OfTheScene
+                    };
                 let read_space = spaces.leaf_of(input.space.as_ref())?;
                 let decided = decisions.iter().find(|decided| decided.input == input.id);
                 let baked = match decided {
@@ -1465,6 +1530,7 @@ impl Calls<'_> {
                         input.pin.require_producer()?,
                         &read,
                         decided.resolution,
+                        &decided.reach,
                         format!("the input `{}` read baked", input.id),
                     )?),
                     Some(_) | None => None,
@@ -1517,6 +1583,7 @@ impl Calls<'_> {
             pin.require_producer()?,
             read,
             resolution,
+            &BakeReach::AtItsPoints,
             label,
         )?))
     }
@@ -1561,7 +1628,12 @@ impl Calls<'_> {
                 continue;
             }
             let input_cost = self.appraise(&input.pin, evaluations * reads)?;
-            let Some((resolution, setting)) = self.bake_candidate(function, input)? else {
+            let Some(BakeCandidate {
+                resolution,
+                setting,
+                reach,
+            }) = self.bake_candidate(function, input)?
+            else {
                 cost += reads * input_cost;
                 continue;
             };
@@ -1585,6 +1657,7 @@ impl Calls<'_> {
                 reads,
                 decision,
                 resolution,
+                reach,
             });
         }
         Ok((cost, decisions))
@@ -1594,16 +1667,14 @@ impl Calls<'_> {
     /// switch says: code computing a function of a grid (`GridShape`), read as wired. With it, the
     /// size its bake would take where it loses no detail: for a function of one float, a row as
     /// wide as its reader's grid; the resolution code reading textures reads it over, where its
-    /// reader's points are that grid; else its reader's grid where the input is read at its point
-    /// only. `None` where a bake could magnify, or cover less than is read.
-    // TODO(Compiler) an input of a Brick declaring `bounds` is read away from its point: baked
-    // over the frame grown by them, as a particle rule's input is (`rule_functions.rs`), once its
-    // HirValueFunction holds them, not just that it declares some.
+    /// reader's points are that grid; else its reader's grid, over the frame grown by as far as
+    /// the input's `bounds` say it is read from its point. `None` where a bake could magnify, or
+    /// cover less than is read: read anywhere, or as far as a function wired into an input says.
     fn bake_candidate(
         &mut self,
         function: &HirValueFunction,
         input: &ValueFunctionInput,
-    ) -> Result<Option<(Option<OutputPin<DtyImageSize>>, BakeSetting)>> {
+    ) -> Result<Option<BakeCandidate>> {
         if input.application != Application::Direct {
             return Ok(None);
         }
@@ -1613,21 +1684,29 @@ impl Calls<'_> {
         let reads_as_a_texture = (function.texture_reading_code())
             .is_some_and(|code| (code.reads().iter()).any(|read| read.function_input == input.id));
         let row = GridShape::of_function(&input.reads.form)? == GridShape::Texture1D;
-        let resolution = if row {
+        let (resolution, reach) = if row {
             // TODO(Compiler) a row spans the arguments from 0 to 1, its edge texels past them: a
             // function of one float read outside them (a curve of a time in seconds) reads its
             // edge once baked. The range of the arguments it is read at would tell.
-            self.reader.resolution
+            (self.reader.resolution, BakeReach::AtItsPoints)
         } else if reads_as_a_texture {
             let size = texture_read_size(self.graph, &input.pin)?;
             let reader = self.reader.resolution.map(|resolution| resolution.address);
-            (reader == Some(size.address)).then_some(size)
-        } else if input.declares_bounds {
-            None
+            (
+                (reader == Some(size.address)).then_some(size),
+                BakeReach::AtItsPoints,
+            )
         } else {
-            self.reader.resolution
+            match BakeReach::of_bounds(self.graph, function, input)? {
+                BakeReach::Anywhere => (None, BakeReach::Anywhere),
+                reach => (self.reader.resolution, reach),
+            }
         };
-        Ok(Some((resolution, setting)))
+        Ok(Some(BakeCandidate {
+            resolution,
+            setting,
+            reach,
+        }))
     }
 
     /// Records `decision` of the function wired into `pin`, read `reads` times per point of the
@@ -1658,23 +1737,29 @@ impl Calls<'_> {
     }
 
     /// A pin reading `producer`, a function read as `read`, through a `HirStored` of it baked at
-    /// `resolution` - the render size where none is given - added to the graph, labelled
-    /// `label`.
+    /// `resolution` - the render size where none is given - over the frame grown by `reach`, added
+    /// to the graph, labelled `label`.
     fn read_baked(
         &mut self,
         producer: OutputPin<TypedAtConstruction>,
         read: &ValueFunctionType,
         resolution: Option<OutputPin<DtyImageSize>>,
+        reach: &BakeReach,
         label: String,
     ) -> Result<InputPin<TypedAtConstruction>> {
         let resolution = match resolution {
             Some(resolution) => resolution,
             None => self.graph.render_size(),
         };
-        let storage = StorageRequirement::new(
+        let mut storage = StorageRequirement::new(
             self.filter.storage_formats(),
             ResolutionSource::FromInput(SlotId::new(HirStored::RESOLUTION)?),
         );
+        storage.dilation = match reach {
+            BakeReach::AtItsPoints => Dilation::AtItsPoints,
+            BakeReach::By { .. } => Dilation::FromInput(SlotId::new(HirStored::DILATION)?),
+            BakeReach::Anywhere => Dilation::Unbounded,
+        };
         let image_type = DataType::Slot(SlotType::Leaf(read.leaf_type()));
         let mut stored = HirStored::new(image_type, AcceptedEncodings::Any, storage)?;
         stored.label = Some(label);
@@ -1682,6 +1767,26 @@ impl Calls<'_> {
         (stored.resolution.as_mut())
             .internal_context("a bake at a resolution from its input has none")?
             .connect(resolution);
+        if let (BakeReach::By { expression, values }, Some(pin)) = (reach, stored.dilation.as_mut())
+        {
+            let value_of = |name: &str| {
+                (values.iter().find(|(id, _)| id == name))
+                    .map(|(_, value)| value.clone())
+                    .with_internal_context(|| format!("a dilation reads `{name}`, never given"))
+            };
+            // One texel of the bake, in the scene's units.
+            let footprint = |graph: &mut IrGraph| -> Result<OutputPin<DtyNumber>> {
+                let mut split = HirSplitImageSize::new();
+                split.size.connect(resolution);
+                let split = graph.add_node(split);
+                let mut texel = HirMathExpression::new("2.0 / {height}");
+                texel.input_pin("height")?.connect(split.height)?;
+                Ok(graph.add_node(texel))
+            };
+            pin.connect(add_dilation_expression(
+                self.graph, expression, &value_of, &footprint,
+            )?);
+        }
         let baked = self.graph.add_node(stored);
         let mut reading = InputPin::new_typed("baked", read.pin_type());
         reading.connect(baked)?;
@@ -2079,8 +2184,9 @@ fn sampled_accepts(
 fn flags_filtering(filter: ImageFilter, reading: ImageReading) -> FlagsFiltering {
     match (filter, reading) {
         (ImageFilter::ByHand, ImageReading::OfTheScene) => FlagsFiltering::ByHand,
-        (ImageFilter::Hardware, ImageReading::OfTheScene)
-        | (_, ImageReading::AsATexture) => FlagsFiltering::AsStored,
+        (ImageFilter::Hardware, ImageReading::OfTheScene) | (_, ImageReading::AsATexture) => {
+            FlagsFiltering::AsStored
+        }
     }
 }
 
