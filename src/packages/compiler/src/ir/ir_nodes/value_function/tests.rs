@@ -9,10 +9,10 @@ use crate::ir::callee_output_spec;
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
 use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
-use slots::prelude::NumberValue;
+use slots::prelude::{EnumValue, NumberValue};
 use slots::{
-    AcceptedEncodings, Affine, AlphaEncoding, ArchetypePart, ColorToNumber, Domain, Encoding, Fit,
-    Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
+    AcceptedEncodings, Affine, AlphaEncoding, ArchetypePart, CodeEncoding, ColorToNumber, Domain,
+    Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
     OutputSlotContract, Parameter, Parameters, ResolvedConversion, ResolvedFit,
     ResolvedValueConversion, Role, Rounding, SlotId, SlotType, TruthThreshold, ValueType,
     ValueTypeStep, WireReading,
@@ -64,7 +64,7 @@ fn wired(
         panic!("data wired");
     };
     function
-        .apply_wired(input, &wired_type.leaf_type(), wired_type.encoding.fixed())
+        .apply_wired(input, &wired_type.leaf_type(), Some(wired_type.encoding))
         .unwrap();
     function.input_pin(input).unwrap().connect(wired).unwrap();
     graph.add_node(function)
@@ -153,6 +153,49 @@ fn a_disk_rotated_twice_is_a_shape() {
     compiles(graph, rotated);
 }
 
+/// Colours computed in the space the Enum input `space` names, known only at runtime, as a Mix
+/// Colors computes them.
+fn colors_in_a_runtime_space() -> HirValueFunction {
+    let mut colors = function(
+        "fn main(position: vec2f) -> vec4f { return vec4f(0.5, position, 1.0); }",
+        ValueFunctionType {
+            encoding: CodeEncoding::ColorSpaceAtRuntime {
+                alpha: AlphaEncoding::Premultiplied,
+            },
+            form: Form::IMAGE,
+        },
+        &[("space", typed(ValueType::Enum, Form::Value))],
+    );
+    colors
+        .compute_in_space_of(&SlotId::new("space").unwrap())
+        .unwrap();
+    colors
+}
+
+/// A Rotate called on colours in a space known only at runtime computes them in that space, the
+/// one their producer names: nothing invents an encoding to convert them into on the way.
+#[test]
+fn colours_in_a_runtime_space_rotated_twice_keep_their_space() {
+    let mut graph = HirGraph::new();
+    let mut rotated = {
+        let oklab = graph.add_node(HirConstant::new(EnumValue::from_int(2, &[])));
+        let mut colors = colors_in_a_runtime_space();
+        colors.input_pin("space").unwrap().connect(oklab).unwrap();
+        graph.add_node(colors)
+    };
+    for angle in [0.3, 0.5] {
+        let mut rotate = rotate();
+        let angle = constant(&mut graph, angle);
+        rotate.input_pin("angle").unwrap().connect(angle).unwrap();
+        rotated = wired(&mut graph, rotate, "point", rotated);
+    }
+    assert_eq!(
+        rotated.pin_type(),
+        colors_in_a_runtime_space().computed_type().pin_type()
+    );
+    compiles(graph, rotated);
+}
+
 /// Copies of a shape around the origin: a loop calling what is wired at several points, each the
 /// point the disk's own noise is read at.
 #[test]
@@ -237,7 +280,7 @@ fn two_inputs_called_by_the_domain_rule_are_refused() {
         ],
         &["a", "b"],
     );
-    let distance = Some(Encoding::SignedDistance);
+    let distance = Some(Encoding::SignedDistance.into());
     two_points.apply_wired("a", &shape, distance).unwrap();
     assert!(two_points.apply_wired("b", &shape, distance).is_err());
 }
@@ -499,7 +542,7 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
         unit: slots::AngleUnit::Degrees,
     };
     rotate
-        .apply_wired("point", &heading, Some(degrees))
+        .apply_wired("point", &heading, Some(degrees.into()))
         .unwrap();
 
     let code_input = |id: &str, reads: &ValueFunctionType| {
@@ -533,7 +576,7 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
         .unwrap();
     interface
         .solve_encodings(&mut placement.bound_types, |id| {
-            is_point(id).then_some(degrees)
+            is_point(id).then_some(degrees.into())
         })
         .unwrap();
     let output =

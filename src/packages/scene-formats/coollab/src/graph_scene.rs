@@ -14,7 +14,7 @@ use compiler::ir::{ValueFunctionType, callee_output_spec};
 use compiler::pin::PinType;
 use scene_format::{SceneFormat, Scenes};
 use slots::{
-    Carrier, Dimension, Encoding, Form, InheritedRole, InputSlot, InputSlotContract, Interface,
+    Carrier, CodeEncoding, Dimension, Form, InheritedRole, InputSlot, InputSlotContract, Interface,
     LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, SlotId, SlotPath, SlotType,
     ValueType,
 };
@@ -211,9 +211,13 @@ pub(crate) fn returned_function_type(
             to.label()
         ));
     }
-    let encoding = encoding.ok_or_else(|| {
-        unsupported_error!("{}, whose encoding is known only as it runs", returned())
-    })?;
+    // TODO(Color) a colour in a space known only at runtime (a Mix Colors) returned as it is, the
+    // captured function carrying the leaf of its space as the domain rule's does.
+    let encoding = encoding
+        .and_then(|encoding| encoding.fixed())
+        .ok_or_else(|| {
+            unsupported_error!("{}, whose encoding is known only as it runs", returned())
+        })?;
     ValueFunctionType::of_code(wired, encoding).map(Some)
 }
 
@@ -241,8 +245,8 @@ pub(crate) fn wired_type_and_encoding(
     scenes: &Scenes,
     index: UiNodeIndex,
     input_value_type: &dyn Fn(&SlotId) -> ValueType,
-) -> Option<(SlotType, Option<Encoding>)> {
-    type Outputs = HashMap<UiNodeIndex, Vec<(SlotId, SlotType, Option<Encoding>)>>;
+) -> Option<(SlotType, Option<CodeEncoding>)> {
+    type Outputs = HashMap<UiNodeIndex, Vec<(SlotId, SlotType, Option<CodeEncoding>)>>;
     let order = upstream_of(ui_graph, &[index]).ok()?;
     let mut outputs: Outputs = HashMap::new();
     let wired_into = |outputs: &Outputs, to: UiNodeIndex, input: &SlotId| {
@@ -282,7 +286,7 @@ pub(crate) fn wired_type_and_encoding(
                             .ok()?
                             .pin_type
                         {
-                            PinType::ValueFunction(function) => function.encoding.fixed(),
+                            PinType::ValueFunction(function) => Some(function.encoding),
                             PinType::Data(_) => declared_encoding(&output.contract),
                         };
                         Some((output.contract.id.clone(), slot_type?, encoding))
@@ -311,7 +315,7 @@ pub(crate) fn wired_type_and_encoding(
 
 /// The outputs of a UiNode of `kind` running no scene, each its type and the encoding it declares
 /// it produces ([`declared_encoding`]). `None` for one of no interface of its own.
-fn own_outputs(kind: &UiNodeKind) -> Option<Vec<(SlotId, SlotType, Option<Encoding>)>> {
+fn own_outputs(kind: &UiNodeKind) -> Option<Vec<(SlotId, SlotType, Option<CodeEncoding>)>> {
     let interface = kind.own_interface()?.ok()?;
     Some(
         (interface.outputs.iter())
@@ -328,9 +332,9 @@ fn own_outputs(kind: &UiNodeKind) -> Option<Vec<(SlotId, SlotType, Option<Encodi
 }
 
 /// The encoding `output` declares it produces whole, where it is fixed.
-fn declared_encoding(output: &OutputSlotContract) -> Option<Encoding> {
+fn declared_encoding(output: &OutputSlotContract) -> Option<CodeEncoding> {
     match &output.leaf()?.encoding {
-        ProducedEncoding::Fixed(held) => Some(held.encoding()),
+        ProducedEncoding::Fixed(held) => Some(held.encoding().into()),
         _ => None,
     }
 }

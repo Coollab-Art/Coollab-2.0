@@ -159,15 +159,41 @@ fn a_function_applied_by_the_domain_rule_keeps_the_encoding_it_arrives_in() {
     };
     assert_eq!(
         placement.bound_types.applied_encoding(&point),
-        Some(radians)
+        Some(radians.into())
     );
     let degrees = Encoding::Angle {
         unit: crate::AngleUnit::Degrees,
     };
-    let arriving = |input: &SlotId| (input.as_str() == "point").then_some(degrees);
+    let arriving = |input: &SlotId| (input.as_str() == "point").then_some(degrees.into());
     (interface.solve_encodings(&mut placement.bound_types, arriving)).unwrap();
     let applied = interface.applied_inputs(&placement.bound_types);
-    assert_eq!(applied[0].wired_encoding, Some(degrees));
+    assert_eq!(applied[0].wired_encoding, Some(degrees.into()));
+}
+
+/// A Rotate called on a function computing a colour in a space known only at runtime (a Mix
+/// Colors) computes it in that space, converting nothing; a wire claiming another ValueType than
+/// its type is refused, never read in an encoding of its own.
+#[test]
+fn a_colour_applied_by_the_domain_rule_keeps_its_runtime_space() {
+    let interface = rotate();
+    let colors = function_of(&[ValueType::Position2D], ValueType::Color).with_alpha();
+    let wired =
+        |input: &SlotId| (input.as_str() == "point").then(|| SlotType::Leaf(colors.clone()));
+    let mut placement = interface.placement(None, wired).unwrap();
+    let at_runtime = CodeEncoding::ColorSpaceAtRuntime {
+        alpha: crate::AlphaEncoding::Premultiplied,
+    };
+    let arriving = |input: &SlotId| (input.as_str() == "point").then_some(at_runtime);
+    (interface.solve_encodings(&mut placement.bound_types, arriving)).unwrap();
+    assert_eq!(
+        placement.bound_types.applied_encoding(&id("point")),
+        Some(at_runtime)
+    );
+    let number = |input: &SlotId| (input.as_str() == "point").then_some(Encoding::Number.into());
+    assert!(
+        (interface.solve_encodings(&mut placement.bound_types, number)).is_err(),
+        "a number arriving where a colour is wired"
+    );
 }
 
 /// A warp, a function of a point giving a point, fits both: it is lifted.

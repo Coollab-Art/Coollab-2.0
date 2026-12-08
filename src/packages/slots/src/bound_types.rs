@@ -37,7 +37,7 @@ pub struct BoundTypes {
     encodings: ParameterEncodings,
     /// The encoding of the function wired into each input applying it by the domain rule
     /// (`Application::ByDomainRule`), which its UiNode computes in ([`Interface::solve_encodings`]).
-    applied_encodings: BTreeMap<SlotId, Encoding>,
+    applied_encodings: BTreeMap<SlotId, CodeEncoding>,
 }
 
 impl BoundTypes {
@@ -74,7 +74,7 @@ impl BoundTypes {
 
     /// The encoding of the function wired into `input`, which applies it by the domain rule;
     /// `None` for an input applying nothing so.
-    pub fn applied_encoding(&self, input: &SlotId) -> Option<Encoding> {
+    pub fn applied_encoding(&self, input: &SlotId) -> Option<CodeEncoding> {
         self.applied_encodings.get(input).copied()
     }
 
@@ -238,13 +238,14 @@ impl Interface {
     /// encoding - the other slots converted into it, its outputs produced in it - else the one a
     /// value set on its first slot is stored in, each as near as code reads it
     /// (`code_encoding_nearest`). And each input applying the function wired into it by the
-    /// domain rule to the encoding `arriving` gives for it, which its UiNode computes in - for
-    /// one known only as it runs, the one a value set is stored in, as for a parameter.
-    /// [`Self::bind`] and [`Self::placement`] solve it with no wire known.
+    /// domain rule to the encoding `arriving` gives for it, which its UiNode computes in - a
+    /// colour in a space known only at runtime kept in it; for one known only as it runs, the
+    /// one a value set is stored in, as for a parameter. [`Self::bind`] and [`Self::placement`]
+    /// solve it with no wire known.
     pub fn solve_encodings(
         &self,
         bound_types: &mut BoundTypes,
-        arriving: impl Fn(&SlotId) -> Option<Encoding>,
+        arriving: impl Fn(&SlotId) -> Option<CodeEncoding>,
     ) -> Result<()> {
         bound_types.encodings = self.solved_encodings(&bound_types.parameters, &arriving)?;
         bound_types.applied_encodings = self.solved_applied_encodings(bound_types, &arriving)?;
@@ -256,18 +257,27 @@ impl Interface {
     fn solved_applied_encodings(
         &self,
         bound_types: &BoundTypes,
-        arriving: &impl Fn(&SlotId) -> Option<Encoding>,
-    ) -> Result<BTreeMap<SlotId, Encoding>> {
+        arriving: &impl Fn(&SlotId) -> Option<CodeEncoding>,
+    ) -> Result<BTreeMap<SlotId, CodeEncoding>> {
         (self.applied_inputs(bound_types).into_iter())
             .filter(|input| input.application == Application::ByDomainRule)
             .map(|input| {
                 let value_type = *input.wired.value_type();
                 let encoding = match arriving(&input.id) {
-                    Some(encoding) if encoding.value_type() == value_type => {
-                        code_encoding_nearest(&encoding)
+                    Some(encoding) if encoding.value_type() != value_type => {
+                        return Err(internal_error!(
+                            "a {value_type:?} function wired into '{}' arrives as a {:?}",
+                            input.id,
+                            encoding.value_type()
+                        ));
                     }
-                    Some(_) | None => code_encoding_of_set_value(value_type)
-                        .map(|encoding| with_alpha_of(&input.wired, encoding)),
+                    Some(CodeEncoding::Fixed(encoding)) => {
+                        code_encoding_nearest(&encoding).map(CodeEncoding::from)
+                    }
+                    // Kept in the space it is computed in, which its producer names.
+                    Some(encoding @ CodeEncoding::ColorSpaceAtRuntime { .. }) => Ok(encoding),
+                    None => code_encoding_of_set_value(value_type)
+                        .map(|encoding| with_alpha_of(&input.wired, encoding).into()),
                 };
                 let encoding = encoding.with_context(|| {
                     format!("the encoding of the function wired into '{}'", input.id)
@@ -281,7 +291,7 @@ impl Interface {
     fn solved_encodings(
         &self,
         parameters: &ParameterBindings,
-        arriving: &impl Fn(&SlotId) -> Option<Encoding>,
+        arriving: &impl Fn(&SlotId) -> Option<CodeEncoding>,
     ) -> Result<ParameterEncodings> {
         let mut encodings = ParameterEncodings::new();
         for (name, &value_type) in parameters {
@@ -303,8 +313,12 @@ impl Interface {
             // by declaration order: no Brick file changes for it, worth it once a Brick has three
             // slots of one `T` (a Select among N); for two it always agrees or ties, and saves a
             // unit multiply or a frame matrix per read.
+            // TODO(Color) a colour arriving in a space known only at runtime binds nothing here,
+            // so the parameter falls back to the encoding a value set is stored in, converted
+            // into on its wire: a parameter's encoding a `CodeEncoding`, its space carried from
+            // its producer as the domain rule's is, would keep it.
             let wired = (slots.iter())
-                .filter_map(|slot| arriving(&slot.id))
+                .filter_map(|slot| arriving(&slot.id)?.fixed())
                 .find(|encoding| encoding.value_type() == value_type);
             let encoding = match wired {
                 Some(encoding) => code_encoding_nearest(&encoding),
@@ -755,8 +769,8 @@ mod tests {
         let unit = |unit| Encoding::Angle { unit };
         interface
             .solve_encodings(&mut bound, |slot| match slot.as_str() {
-                "a" => Some(unit(crate::AngleUnit::Degrees)),
-                _ => Some(unit(crate::AngleUnit::Radians)),
+                "a" => Some(unit(crate::AngleUnit::Degrees).into()),
+                _ => Some(unit(crate::AngleUnit::Radians).into()),
             })
             .unwrap();
         let degrees = unit(crate::AngleUnit::Degrees);

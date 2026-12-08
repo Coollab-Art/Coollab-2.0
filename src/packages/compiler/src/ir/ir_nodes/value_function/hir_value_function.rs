@@ -244,7 +244,7 @@ pub fn placed_function_type(
     let placed = placed_output(&declared.leaf_type(), applied)?;
     let encoding =
         match (applied.iter()).find(|input| input.application == Application::ByDomainRule) {
-            Some(domain) => domain_encoding(domain)?.into(),
+            Some(domain) => domain_encoding(domain)?,
             None => declared.encoding,
         };
     Ok(ValueFunctionType {
@@ -255,7 +255,7 @@ pub fn placed_function_type(
 
 /// The encoding of the function wired into `domain`, which applies it by the domain rule: an
 /// internal error where no placement solved it (`slots::BoundTypes::applied_encoding`).
-fn domain_encoding(domain: &AppliedInput) -> Result<Encoding> {
+fn domain_encoding(domain: &AppliedInput) -> Result<CodeEncoding> {
     domain.wired_encoding.with_internal_context(|| {
         format!(
             "the encoding of the function wired into `{}`, applied by the domain rule, is unknown",
@@ -633,7 +633,7 @@ impl HirValueFunction {
         &mut self,
         input: &str,
         wired: &LeafType,
-        wired_encoding: Option<Encoding>,
+        wired_encoding: Option<CodeEncoding>,
     ) -> Result<()> {
         let slot = self.input_mut(input)?;
         let application = application_of_types(&slot.reads.leaf_type(), slot.kind, wired);
@@ -663,7 +663,7 @@ impl HirValueFunction {
                     id: input.id.clone(),
                     application: input.application,
                     wired: wired.leaf_type(),
-                    wired_encoding: wired.encoding.fixed(),
+                    wired_encoding: Some(wired.encoding),
                 })
             })
             .collect::<Result<_>>()?;

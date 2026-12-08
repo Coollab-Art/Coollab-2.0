@@ -646,29 +646,6 @@ impl FunctionShader {
         })
     }
 
-    /// [`Self::of`], a colour computed in a space known only at runtime read in that space, so
-    /// converted by nothing: what an image stored in it holds. Errs on a function computing in no
-    /// such space.
-    pub(crate) fn in_its_computed_space(
-        graph: &IrGraph,
-        pin: &InputPin<TypedAtConstruction>,
-        read: &ValueFunctionType,
-        filter: ImageFilter,
-    ) -> Result<Self> {
-        let mut shader = Self::of(graph, pin, read, filter)?;
-        let root = (shader.calls.get_mut(shader.root))
-            .with_internal_context(|| format!("no root call {}", shader.root))?;
-        let spaces = root.spaces_mut();
-        spaces.read = Some(spaces.computed.with_internal_context(|| {
-            format!(
-                "reading the {} wired into `{}` in the space it computes in, which it names none of",
-                PinType::ValueFunction(read.clone()),
-                pin.name
-            )
-        })?);
-        Ok(shader)
-    }
-
     /// What its root is read in, where it is a colour in a space known only at runtime: the
     /// `ColorSpace` option wired into the input naming it.
     pub(crate) fn read_space(&self) -> Option<&OutputPin<TypedAtConstruction>> {
@@ -1112,7 +1089,7 @@ struct Calls<'a> {
 impl Calls<'_> {
     /// What is wired into `pin`, read as `read`, an image it is or returns read as `reading`
     /// says, a colour read in a space known only at runtime in the one the leaf `read_space`
-    /// holds: its index in `calls`, those it calls before it.
+    /// holds - else in the one it is computed in: its index in `calls`, those it calls before it.
     fn call(
         &mut self,
         pin: &InputPin<TypedAtConstruction>,
@@ -1136,7 +1113,7 @@ impl Calls<'_> {
         if let Some(&index) = self.resolved.get(&key) {
             return Ok(index);
         }
-        let called = match wired {
+        let mut called = match wired {
             Wired::Captured(captured) => {
                 // Walked from the root down: the first is the outermost.
                 self.returned_by = self.returned_by.or(captured.returned_by);
@@ -1157,7 +1134,7 @@ impl Calls<'_> {
                         })
                         .transpose()
                 };
-                let bound_functions = (function.inputs.iter())
+                let bound_functions: Vec<(String, usize)> = (function.inputs.iter())
                     .map(|input| {
                         // A function lifted or called by the domain rule is called as it
                         // computes.
@@ -1193,13 +1170,30 @@ impl Calls<'_> {
                         Ok((table.clone(), self.leaf(producer, rows, "rows")))
                     })
                     .collect::<Result<_>>()?;
+                // Called by the domain rule, the function wired there computes what it computes,
+                // in the space that function is read in: the one it is computed in, its producer
+                // naming it.
+                let computed = match function.domain_input() {
+                    Some(domain) => {
+                        let index = (bound_functions.iter())
+                            .find_map(|(id, index)| (*id == domain.id.as_str()).then_some(*index))
+                            .with_internal_context(|| {
+                                format!("nothing is called for the input `{}`", domain.id)
+                            })?;
+                        (self.calls.get(index))
+                            .with_internal_context(|| format!("no call {index}"))?
+                            .spaces()
+                            .read
+                    }
+                    None => space_leaf(function.computed_space())?,
+                };
                 Called::Code {
                     function: Box::new(function.clone()),
                     bound_functions,
                     read: read.clone(),
                     tables,
                     spaces: SpaceLeaves {
-                        computed: space_leaf(function.computed_space())?,
+                        computed,
                         read: read_space,
                     },
                 }
@@ -1277,6 +1271,13 @@ impl Calls<'_> {
                 }
             }
         };
+        // A colour read in a space known only at runtime that its reader names none of - a
+        // function called by the domain rule, a bake - is read in the space it is computed in,
+        // so converted by nothing.
+        if read.encoding.fixed().is_none() {
+            let spaces = called.spaces_mut();
+            spaces.read = spaces.read.or(spaces.computed);
+        }
         self.calls.push(called);
         let index = self.calls.len() - 1;
         self.resolved.insert(key, index);

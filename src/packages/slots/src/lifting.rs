@@ -8,7 +8,7 @@
 //! `315-Lifting and the Domain Rule.md`.
 
 use crate::{
-    BoundTypes, Carrier, Dimension, Encoding, Form, InputSlot, InputSlotContract, Interface,
+    BoundTypes, Carrier, CodeEncoding, Dimension, Form, InputSlot, InputSlotContract, Interface,
     LeafOutput, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters, Plug, PlugEnd,
     PlugTo, Refusal, Role, Side, SlotId, SlotType, plug,
 };
@@ -48,7 +48,7 @@ pub struct AppliedInput {
     /// The encoding of the function wired into it, where it applies it by the domain rule: the
     /// one its UiNode computes in (`BoundTypes::applied_encoding`). `None` where it lifts it, and
     /// where no placement has solved it yet.
-    pub wired_encoding: Option<Encoding>,
+    pub wired_encoding: Option<CodeEncoding>,
 }
 
 impl InputSlotContract {

@@ -14,7 +14,7 @@ use runtime::{NodeId, TableCellsSource, TableId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
-    AcceptedEncodings, Bundle, Carrier, Conversion, ConvertedInto, Encoding, InputSlotContract,
+    AcceptedEncodings, Bundle, Carrier, CodeEncoding, Conversion, ConvertedInto, InputSlotContract,
     Interface, LeafType, Member, OutputSlotContract, Passability, PassedAsFunction, Plug, PlugEnd,
     PlugTo, ProducedEncoding, ResolutionSource, SlotId, SlotPath, SlotType, StorageRequirement,
     Stored, plug, refusal_error,
@@ -686,14 +686,17 @@ pub(super) fn wired_slot_type(
 /// The encoding of what is wired whole into the input `input`, where it is known before it runs: a
 /// function's, which its type says, else what the output it comes from declares it produces;
 /// `None` for one known only as it runs, or produced as an input of its UiNode received it.
-pub(super) fn wired_encoding(wired: &BTreeMap<SlotPath, Wire>, input: &SlotId) -> Option<Encoding> {
+pub(super) fn wired_encoding(
+    wired: &BTreeMap<SlotPath, Wire>,
+    input: &SlotId,
+) -> Option<CodeEncoding> {
     let wire = wired.get(&SlotPath::of_slot(input.clone()))?;
     if let PinType::ValueFunction(function) = wire.producer.pin_type() {
-        return function.encoding.fixed();
+        return Some(function.encoding);
     }
     let produced = wire.from_contract.as_ref()?.leaf()?;
     match &produced.encoding {
-        ProducedEncoding::Fixed(held) => Some(held.encoding()),
+        ProducedEncoding::Fixed(held) => Some(held.encoding().into()),
         _ => None,
     }
 }

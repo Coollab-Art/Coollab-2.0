@@ -83,20 +83,12 @@ impl FunctionPass<'_> {
         graph: &mut IrGraph,
         entry: impl FnOnce(&EntryNames) -> Result<String>,
     ) -> Result<OutputPin<TypedAtConstruction>> {
-        let function = match self.stored {
-            PassStored::Known(_) => FunctionShader::of(
-                graph,
-                self.function,
-                self.function_type,
-                ImageFilter::default(),
-            )?,
-            PassStored::InComputedSpace(_) => FunctionShader::in_its_computed_space(
-                graph,
-                self.function,
-                self.function_type,
-                ImageFilter::default(),
-            )?,
-        };
+        let function = FunctionShader::of(
+            graph,
+            self.function,
+            self.function_type,
+            ImageFilter::default(),
+        )?;
         // Its cost is that of the UiNode whose function it draws, the code it composes from other
         // UiNodes included.
         graph.placing_for(function.returned_by(), |graph| {
