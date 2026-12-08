@@ -179,8 +179,21 @@ pub struct Fits {
     /// The main inputs accepting the dragged output, in order: a
     /// transition's From and To both.
     pub inputs: Vec<SlotId>,
+    /// How it takes the dragged output.
+    pub taken: Taken,
     /// The main output plugging into the dragged input.
     pub output: Option<SlotId>,
+}
+
+/// How an entry takes a dragged output, which a search ranks the entries fitting it by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Taken {
+    /// Into its main inputs: its archetype's, else its first. Also for no dragged output.
+    #[default]
+    IntoItsMainInput,
+    /// Into a later input of an entry of no archetype, the earlier ones refusing it: a colour
+    /// into the generic Mix's `t`, read as its luminance, never what dragging a colour looks for.
+    IntoALaterInput,
 }
 
 impl Fits {
@@ -203,7 +216,7 @@ impl Fits {
 /// Which pins of a UiNode of `interface`, not placed yet, `wire` goes
 /// through: what plugs, or what is not known yet
 /// ([`WirePlug::verify_plugs_or_unknown`]) - a dragged output into its main inputs
-/// (each of an archetype's, the first one with none), one of its main outputs
+/// (each of an archetype's, the first accepting it with none), one of its main outputs
 /// into a dragged input, both when inserted into a wire. Why not otherwise. Its placement binds
 /// its pins following the dimension to `placed_in`, when given.
 pub fn fit(
@@ -213,20 +226,26 @@ pub fn fit(
     wire: WireToFit,
 ) -> Result<Fits> {
     match wire {
-        WireToFit::Dangling(DanglingWire::FromOutput(from)) => Ok(Fits {
-            inputs: inputs_accepting(document, interface, placed_in, from)?,
-            output: None,
-        }),
+        WireToFit::Dangling(DanglingWire::FromOutput(from)) => {
+            let (inputs, taken) = inputs_accepting(document, interface, placed_in, from)?;
+            Ok(Fits {
+                inputs,
+                taken,
+                output: None,
+            })
+        }
         WireToFit::Dangling(DanglingWire::ToInput(to)) => Ok(Fits {
             inputs: Vec::new(),
+            taken: Taken::IntoItsMainInput,
             output: Some(output_plugging(document, interface, placed_in, None, to)?),
         }),
         WireToFit::Between(wire) => {
-            let inputs = inputs_accepting(document, interface, placed_in, wire.from)?;
+            let (inputs, taken) = inputs_accepting(document, interface, placed_in, wire.from)?;
             let fed = inputs.first().map(|input| (input, wire.from));
             let output = output_plugging(document, interface, placed_in, fed, wire.to)?;
             Ok(Fits {
                 inputs,
+                taken,
                 output: Some(output),
             })
         }
@@ -234,22 +253,27 @@ pub fn fit(
 }
 
 /// The main inputs of `interface` accepting `from`: every one of an
-/// archetype's, the first one with none; why none does otherwise.
+/// archetype's, the first accepting it with none, and how that takes it; why none does
+/// otherwise.
 fn inputs_accepting(
     document: &Document,
     interface: &Interface,
     placed_in: Option<Dimension>,
     from: OutPin<NodeId>,
-) -> Result<Vec<SlotId>> {
+) -> Result<(Vec<SlotId>, Taken)> {
     let mut first_refusal = None;
     let mut accepting = Vec::new();
-    for input in interface.main_inputs() {
+    let mut taken = Taken::IntoItsMainInput;
+    for (position, input) in interface.main_inputs().into_iter().enumerate() {
         match (document.plug_output_into_entry(from, interface, placed_in, input))
             .verify_plugs_or_unknown()
         {
             Ok(()) => {
                 accepting.push(input.contract.id.clone());
                 if interface.archetype().is_none() {
+                    if position > 0 {
+                        taken = Taken::IntoALaterInput;
+                    }
                     break;
                 }
             }
@@ -262,7 +286,7 @@ fn inputs_accepting(
         Err(first_refusal
             .unwrap_or_else(|| user_error!("it takes no wire").fix("place it on its own")))
     } else {
-        Ok(accepting)
+        Ok((accepting, taken))
     }
 }
 
@@ -363,8 +387,8 @@ pub fn verify_placeable(
     let target = document.placement_target(into)?;
     match scene {
         SceneToRun::Library(id) => {
-            let entry = (library.find(id))
-                .with_context(|| format!("the library holds no entry '{id}'"))?;
+            let entry =
+                (library.find(id)).with_context(|| format!("the library holds no entry '{id}'"))?;
             library_entry_placeable(&entry.to_place()?, target)
         }
         SceneToRun::Scene(id) => {

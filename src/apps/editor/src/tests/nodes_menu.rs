@@ -1,16 +1,20 @@
 //! The nodes menu: its tabs, its search, and what fits what it was opened
 //! for.
 
-use super::{is_shown, nodes, open_nodes_menu as open, place, set_sidecar as describe};
+use super::{
+    add_intrinsic, is_shown, nodes, open_nodes_menu as open, place, set_sidecar as describe,
+};
 use crate::command::commands::scene;
+use crate::document::output_id;
 use crate::document::test_support::{image_output, input};
 use crate::nodes_menu::IMPORT_IMAGE_FILES;
 use crate::placeable::{DanglingWire, WireToFit};
 use crate::test_harness::TestEditor;
-use coollab_formats::{AuthoredSceneKind, UiNodeKind};
+use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, UiNodeKind};
 use coollab_scenes::{GroupBox, SpotPlace};
 use egui::{Key, Pos2};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
+use egui_noodle::OutPin;
 use scene_format::EntryMetadata;
 use std::collections::BTreeSet;
 
@@ -214,4 +218,36 @@ fn a_node_graph_s_particles_tab_creates_a_particle_scene() {
         editor.document().scene(shown).unwrap().authored_kind(),
         Some(AuthoredSceneKind::Particles)
     );
+}
+
+/// A wire of a colour, or of a radiance, is offered Mix Colors: listed under Color, and in a search
+/// for "mix" ahead of the generic Mix, whose `a` and `b` refuse it and only `t` takes it.
+#[test]
+fn a_colour_or_a_radiance_wire_is_offered_mix_colors() {
+    for value in ["value.color", "value.radiance"] {
+        let mut editor = TestEditor::new();
+        editor.add_blank_graph_scene();
+        let scene = editor.shown_scene();
+        let source = add_intrinsic(&mut editor, scene, value, Pos2::ZERO);
+        let dragged = Some(WireToFit::Dangling(DanglingWire::FromOutput(OutPin {
+            node: source,
+            output: output_id(GRAPH_UI_NODE_PIN),
+        })));
+        open(&mut editor, dragged);
+        // The secondary tab, before any group box of that name.
+        let other_tab = editor.ui().query_all_by_label("Other").next();
+        other_tab.expect("an Other tab").click();
+        editor.settle();
+        assert!(is_shown(&editor, "Color"), "{value}");
+        assert!(is_shown(&editor, "Mix Colors"), "{value}");
+        search(&mut editor, "mix");
+        let first = editor.ui().query_all_by_label_contains("Mix").next();
+        assert_eq!(
+            first
+                .and_then(|node| node.accesskit_node().label())
+                .as_deref(),
+            Some("Mix Colors"),
+            "{value}"
+        );
+    }
 }

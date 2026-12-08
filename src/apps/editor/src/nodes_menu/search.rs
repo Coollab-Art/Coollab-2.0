@@ -97,18 +97,24 @@ struct SearchResult {
     other_paths: Vec<String>,
 }
 
-/// The entries matching `query`, best first, those that fit before those
-/// that don't: worked out once per query, not per frame.
+/// The entries matching `query`, best first, those that fit before those that don't, and among
+/// those that fit, those taking the dragged output into their main input before those only a
+/// later input takes it into (`placeable::Taken`): worked out once per query, not per frame.
 fn ranked_results(query: &str, entries: &[MenuEntry]) -> Vec<SearchResult> {
-    let ranked = ranked_by_similarity(
+    let mut ranked = ranked_by_similarity(
         query,
         entries.iter().enumerate(),
         |(_, entry)| (entry.search_keys.iter()).map(|(key, weight)| (key.as_str(), *weight)),
         MIN_SIMILARITY,
     );
-    let (fitting, greyed): (Vec<_>, Vec<_>) =
-        ranked.into_iter().partition(|(_, entry)| entry.fit.is_ok());
-    (fitting.into_iter().chain(greyed))
+    // Stable, each tier staying best first: `Ok` before `Err`.
+    ranked.sort_by_key(|(_, entry)| {
+        (entry.fit.as_ref())
+            .map(|fits| fits.taken)
+            .map_err(|_refusal| ())
+    });
+    ranked
+        .into_iter()
         .map(|(index, entry)| {
             let (shown_path, other_paths) = shown_and_other_paths(query, entry);
             SearchResult {

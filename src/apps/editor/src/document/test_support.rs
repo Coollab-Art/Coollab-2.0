@@ -572,10 +572,15 @@ pub fn library() -> SceneLibrary {
             "Particles/Particle Shape.clbbrick",
             include_str!("../../res/Library/Particles/Particle Shape.clbbrick"),
         ),
-        // Their space picked by an input (`tests::ui_costs`).
+        // Their space picked by an input (`tests::ui_costs`); the generic Mix refusing a colour
+        // (`tests::nodes_menu`).
         (
             "Bricks/Mix Colors.clbbrick",
             include_str!("../../res/Library/Bricks/Mix Colors.clbbrick"),
+        ),
+        (
+            "Bricks/Mix.clbbrick",
+            include_str!("../../res/Library/Bricks/Mix.clbbrick"),
         ),
         (
             "Bricks/Color Gradient.clbbrick",
