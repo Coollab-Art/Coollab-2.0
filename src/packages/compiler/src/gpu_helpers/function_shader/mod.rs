@@ -14,10 +14,8 @@ use placed::add_placed_function;
 pub(crate) use sample::ImageReading;
 pub(crate) use sample::reads_images_of;
 use sample::{SampledTexels, premultiplied, sample_body_wgsl};
-pub(crate) use value_read::{
-    GREY_ENCODING, WHITE_AT_ALPHA_ENCODING, encoding_read_as, grey_wgsl, white_at_alpha_wgsl,
-};
 use value_read::{RuntimeSpaces, converted, read_as};
+pub(crate) use value_read::{encoding_read_as, subtype_read_as_colour};
 
 use super::texture_reading::{ReadAdapters, SampledRegion, add_texture_reading_part};
 use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
@@ -868,14 +866,9 @@ impl FunctionShader {
                         continue;
                     };
                     pass.declare_packed_rows(binding)?;
-                    let packed = {
-                        let mut rows = HirPackTable::new(layout.clone());
-                        rows.table.connect(leaf.producer.clone())?;
-                        if let Some(space) = space {
-                            rows.pack_in_space_of(space.producer.clone())?;
-                        }
-                        graph.add_node(rows)?
-                    };
+                    let space = space.as_ref().map(|space| space.producer.clone());
+                    let rows = HirPackTable::of(layout.clone(), leaf.producer.clone(), space)?;
+                    let packed = graph.add_node(rows)?;
                     pass.input_pin(binding)?.connect(packed)?;
                 }
                 LeafBindingKind::ConversionFlags {

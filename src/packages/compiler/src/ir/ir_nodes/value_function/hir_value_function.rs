@@ -687,34 +687,24 @@ impl HirValueFunction {
     /// where it is no single value, applies a function wired into an input, or an argument is
     /// none of its inputs, a function, or given twice.
     pub fn as_function_of(&self, arguments: &[SlotId]) -> Result<Self> {
-        let not_passable =
-            |why: &str| internal_error!("a ValueFunction passed as a function, {why}");
-        if self.declared_type.form != Form::Value {
-            return Err(not_passable("computing no single value"));
-        }
-        if let Some(applied) =
-            (self.inputs.iter()).find(|input| input.application != Application::Direct)
-        {
-            return Err(not_passable(&format!(
-                "applying the function wired into `{}`",
-                applied.id
-            )));
+        let not_passable = || {
+            internal_error!(
+                "a ValueFunction computing a {} passed as a function of {arguments:?}, which it is not",
+                self.computed_type.pin_type()
+            )
+        };
+        let applies_none =
+            (self.inputs.iter()).all(|input| input.application == Application::Direct);
+        if self.declared_type.form != Form::Value || !applies_none {
+            return Err(not_passable());
         }
         let mut passed = self.clone();
         let mut taken = Vec::with_capacity(arguments.len());
         for id in arguments {
-            let Some(at) = (passed.inputs.iter()).position(|input| input.id == *id) else {
-                let why = if (taken.iter()).any(|argument: &ArgumentInput| argument.id == *id) {
-                    "given twice"
-                } else {
-                    "none of its inputs"
-                };
-                return Err(not_passable(&format!("of `{id}`, {why}")));
-            };
+            let at = (passed.inputs.iter())
+                .position(|input| input.id == *id && input.reads.form == Form::Value)
+                .ok_or_else(not_passable)?;
             let input = passed.inputs.remove(at);
-            if input.reads.form != Form::Value {
-                return Err(not_passable(&format!("of `{id}`, a function")));
-            }
             taken.push(ArgumentInput {
                 id: input.id,
                 reads: input.reads,

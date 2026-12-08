@@ -23,24 +23,31 @@ pub struct HirPackTable {
 }
 
 impl HirPackTable {
-    pub fn new(layout: RowLayout) -> Self {
-        Self {
+    /// The rows of what `table` gives packed as `layout` lays them out, its colour members read in
+    /// a space known only at runtime packed in the `ColorSpace` option `space` gives, if any.
+    pub fn of(
+        layout: RowLayout,
+        table: OutputPin<TypedAtConstruction>,
+        space: Option<OutputPin<TypedAtConstruction>>,
+    ) -> Result<Self> {
+        // Each column packed in the encoding its layout says, whatever it holds.
+        let mut table_pin = InputPin::new_typed(TABLE, DataType::Slot(layout.table().slot_type()))
+            .with_part_accepts(slots::AcceptedEncodings::Any);
+        table_pin.connect(table)?;
+        let space = match space {
+            Some(space) => {
+                let mut pin = InputPin::new("space");
+                pin.connect(space)?;
+                Some(pin)
+            }
+            None => None,
+        };
+        Ok(Self {
             label: None,
-            // Each column packed in the encoding its layout says, whatever it holds.
-            table: InputPin::new_typed(TABLE, DataType::Slot(layout.table().slot_type()))
-                .with_part_accepts(slots::AcceptedEncodings::Any),
-            space: None,
+            table: table_pin,
+            space,
             layout,
-        }
-    }
-
-    /// Packs its colour members read in a space known only at runtime in the `ColorSpace` option
-    /// `space` gives.
-    pub(crate) fn pack_in_space_of(&mut self, space: OutputPin<TypedAtConstruction>) -> Result<()> {
-        let mut pin = InputPin::new("space");
-        pin.connect(space)?;
-        self.space = Some(pin);
-        Ok(())
+        })
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.

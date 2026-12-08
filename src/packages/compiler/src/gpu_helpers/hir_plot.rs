@@ -13,12 +13,17 @@ const VALUES_FIELD: &str = "viewed_values";
 /// The input pin of the function a plot or a colour ramp draws.
 pub const DRAWN_FUNCTION_INPUT: &str = "function";
 
-/// The graph of a function of one number computing one, drawn into an image of the render size:
-/// the arguments `viewed_arguments` gives from its left edge to its right, the values
+/// What a plot or a colour ramp draws in, which the preview shows without converting it: linear
+/// light, premultiplied. A caller free to choose reads a ramp's colours in it.
+pub const PREVIEW_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
+
+/// The graph of a function of one number computing one, drawn white into an image of the render
+/// size: the arguments `viewed_arguments` gives from its left edge to its right, the values
 /// `viewed_values` gives from its bottom to its top - inputs, so panning recompiles nothing. Per
 /// column of pixels, the function at the column's two edges, the span between them filled,
 /// antialiased: a jump (a constant key, a folded Bezier segment) is drawn whole, however steep.
-/// Over the axes, where they are in view. See `307-ValueFunctions in the Compiler.md`.
+/// Over grey axes, where they are in view, on a transparent background, in [`PREVIEW_ENCODING`].
+/// See `307-ValueFunctions in the Compiler.md`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirPlot {
@@ -35,9 +40,6 @@ pub struct HirPlot {
 }
 
 impl HirPlot {
-    /// What it draws in: a white curve over grey axes, on a transparent background.
-    pub const ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
-
     /// Errors unless `function_type` is a function of one number computing one
     /// ([`is_shown_as_a_plot`]).
     pub fn new(function_type: ValueFunctionType) -> Result<Self> {
@@ -61,14 +63,10 @@ impl HirPlot {
 }
 
 /// Whether a ValueFunction of `function` is plotted: a function of one number - a `Number`, a
-/// `Percentage`, a `Length`... - computing one.
+/// `Percentage`, a `Length`... - computing one of one component - interpolable, so no integer,
+/// bool nor event - with no alpha.
 pub(crate) fn is_shown_as_a_plot(function: &ValueFunctionType) -> bool {
-    is_a_plot(&function.encoding.leaf_type(function.form.clone()))
-}
-
-/// Whether a function of `leaf` is plotted ([`is_shown_as_a_plot`]): one number of one
-/// component - interpolable, so no integer, bool nor event - with no alpha.
-pub(crate) fn is_a_plot(leaf: &LeafType) -> bool {
+    let leaf = function.leaf_type();
     let value_type = *leaf.value_type();
     is_of_one_number(leaf.form())
         && !leaf.wrappers().with_alpha
@@ -85,7 +83,7 @@ pub(super) fn is_of_one_number(form: &Form) -> bool {
 impl DataOutputNode for HirPlot {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
-            &Self::ENCODING,
+            &PREVIEW_ENCODING,
             Form::IMAGE,
         )))
     }
@@ -97,7 +95,7 @@ impl TypedHirNode for HirPlot {
         let pass = FunctionPass {
             function: &self.function,
             function_type: &self.function_type,
-            stored: PassStored::Known(Stored::of_shader_encoding(Self::ENCODING)?),
+            stored: PassStored::Known(Stored::of_shader_encoding(PREVIEW_ENCODING)?),
             image_size: self.render_size.require_producer()?,
             vector_fields: vec![
                 (ARGUMENTS_FIELD, self.viewed_arguments.require_producer()?),
@@ -186,7 +184,7 @@ mod tests {
         )));
         assert!(!is_shown_as_a_plot(&function_of_one(
             ValueType::Number,
-            HirPlot::ENCODING
+            PREVIEW_ENCODING
         )));
         assert!(!is_shown_as_a_plot(&ValueFunctionType {
             encoding: number.into(),

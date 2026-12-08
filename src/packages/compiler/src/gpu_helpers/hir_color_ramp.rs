@@ -5,7 +5,7 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::uniform_field::wgsl_type_of;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyVector2};
-use slots::{AlphaEncoding, CodeEncoding, Encoding};
+use slots::{CodeEncoding, Encoding};
 use slots::{Form, InheritedRole, LeafType, SlotType, Stored};
 use utils::{Result, internal_error};
 
@@ -31,10 +31,6 @@ pub struct HirColorRamp {
 }
 
 impl HirColorRamp {
-    /// What a caller free to choose reads its function's colours in, which it then draws with no
-    /// conversion: linear light, premultiplied, as the preview shows it.
-    pub const ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
-
     /// Errors unless `function_type` is a function of one number computing a colour
     /// ([`is_shown_as_a_ramp`]).
     pub fn new(function_type: ValueFunctionType) -> Result<Self> {
@@ -71,12 +67,7 @@ impl HirColorRamp {
 /// Whether a ValueFunction of `function` is shown as a ramp: a function of one number computing a
 /// colour.
 pub(crate) fn is_shown_as_a_ramp(function: &ValueFunctionType) -> bool {
-    is_a_ramp(&function.encoding.leaf_type(function.form.clone()))
-}
-
-/// Whether a function of `leaf` is shown as a ramp ([`is_shown_as_a_ramp`]).
-pub(crate) fn is_a_ramp(leaf: &LeafType) -> bool {
-    is_of_one_number(leaf.form()) && leaf.value_type().is_color()
+    is_of_one_number(&function.form) && function.encoding.value_type().is_color()
 }
 
 impl DataOutputNode for HirColorRamp {

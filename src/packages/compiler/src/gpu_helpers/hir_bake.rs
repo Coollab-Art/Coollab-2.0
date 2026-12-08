@@ -236,6 +236,7 @@ mod tests {
     use super::*;
     use crate::gpu_helpers::encoding_read_as;
     use crate::hir_graph::HirGraph;
+    use crate::pin::image_leaf_type;
     use crate::rendered_output_type;
     use crate::test_utils::{
         compile_blocking, compile_root_blocking, function_of_one, image_function,
@@ -525,10 +526,10 @@ mod tests {
         compiles(graph);
     }
 
-    /// No image shows a number, so the root refuses one computed by a function, rather than
-    /// baking an image of numbers no display reads.
+    /// No image shows a number, so the root shows one computed by a function as the grey a colour
+    /// input reads it as, rather than baking an image of numbers no display reads.
     #[test]
-    fn a_number_function_at_the_root_is_refused() {
+    fn a_number_function_at_the_root_is_shown_as_a_grey() {
         let mut graph = HirGraph::new();
         let half = graph.add_node(
             HirValueFunction::new(
@@ -544,7 +545,9 @@ mod tests {
             .unwrap(),
         );
         graph.set_output(half);
-        assert!(rendered_output_type(&graph.output_pin_specs()[0]).is_err());
+        let rendered = rendered_output_type(&graph.output_pin_specs()[0]).unwrap();
+        let shown = image_leaf_type(&rendered).map(|image| *image.value_type());
+        assert_eq!(shown, Some(ValueType::Color), "{rendered}");
     }
 
     /// A function of `wgsl`, computing a number of a position, read by nothing.

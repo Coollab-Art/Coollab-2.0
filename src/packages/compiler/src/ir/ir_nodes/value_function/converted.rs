@@ -5,14 +5,14 @@
 //! which the shader composing it declares. See `315-Lifting and the Domain Rule.md`.
 
 use super::{HirValueFunction, ValueFunctionType, parameter_wgsl_type};
-use crate::gpu_helpers::{GREY_ENCODING, WHITE_AT_ALPHA_ENCODING, grey_wgsl, white_at_alpha_wgsl};
+use crate::gpu_helpers::subtype_read_as_colour;
 use crate::uniform_field::{shader_type_of, shader_type_of_code};
 use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::gpu::texel_conversion::{TexelConversion, affine_wgsl, fit_wgsl, wgsl_float_literal};
 use slots::{
     AlphaEncoding, ColorLosses, ColorToNumber, Encoding, InputKind, ResolvedConversion, Rounding,
-    SlotId, SubtypeReading, ValueTypeStep, WireReading,
+    SlotId, ValueTypeStep, WireReading,
 };
 use utils::{Result, internal_error, unsupported_error};
 
@@ -106,23 +106,18 @@ fn value_type_step_wgsl(
         Some(ValueTypeStep::Subtype) => {
             let (from_value_type, to_value_type) =
                 (from_encoding.value_type(), to_encoding.value_type());
-            return match from_value_type.subtype_reading(to_value_type) {
-                Some(SubtypeReading::Kept) => the_same_number(),
-                // A level of linear light, opaque, in the colour encoding it is read in.
-                Some(SubtypeReading::Grey) => {
-                    TexelConversion::between(&GREY_ENCODING, to_encoding, ColorLosses::default())?
-                        .wgsl_applied_to(&grey_wgsl(value))
-                }
-                // In the colour encoding it is read in.
-                Some(SubtypeReading::WhiteAtAlpha) => TexelConversion::between(
-                    &WHITE_AT_ALPHA_ENCODING,
-                    to_encoding,
-                    ColorLosses::default(),
-                )?
-                .wgsl_applied_to(&white_at_alpha_wgsl(&format!("f32({value})"))),
-                None => Err(internal_error!(
+            let Some(reading) = from_value_type.subtype_reading(to_value_type) else {
+                return Err(internal_error!(
                     "a function of {from_value_type:?} converted as a subtype into one of {to_value_type:?}"
-                )),
+                ));
+            };
+            // A colour, in the colour encoding it is read in.
+            return match subtype_read_as_colour(reading) {
+                Some((encoding, wgsl)) => {
+                    TexelConversion::between(&encoding, to_encoding, ColorLosses::default())?
+                        .wgsl_applied_to(&wgsl(value))
+                }
+                None => the_same_number(),
             };
         }
         Some(ValueTypeStep::Remap(affine)) => {

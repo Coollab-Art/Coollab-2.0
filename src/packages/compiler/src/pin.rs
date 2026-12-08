@@ -233,8 +233,9 @@ fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
 
 /// The ValueType of the image a pin of `data_type` reads a ValueFunction of `function` baked
 /// into ([`baked_function_type`]): the function's own, for a pin reading images of it; a colour for
-/// a shape, drawn, or an opacity, white at that alpha, into a pin reading colours or any image -
-/// a shape stored in an image could only be drawn per texel; else its own, into a pin reading
+/// a shape, drawn, an opacity, white at that alpha, or a level, an opaque grey, into a pin reading
+/// colours or any image - a shape stored in an image could only be drawn per texel, and a level
+/// is what a colour input reads a number as; else its own, into a pin reading
 /// any image. A constant function fills the image. A function of one float is stored keeping its
 /// form, in a row of texels (`GridShape::Texture1D`): its own ValueType, into a pin reading data
 /// of that form only. `None` where it is baked into nothing: a function of no grid, a pin of
@@ -260,8 +261,10 @@ pub(crate) fn baked_value_type(
         }
     }
     let shown_as_colour = is_drawn(&computed, &LeafType::of(ValueType::Color, Form::IMAGE))
-        || computed.value_type().subtype_reading(ValueType::Color)
-            == Some(SubtypeReading::WhiteAtAlpha);
+        || matches!(
+            computed.value_type().subtype_reading(ValueType::Color),
+            Some(SubtypeReading::WhiteAtAlpha | SubtypeReading::Grey)
+        );
     let shown = if shown_as_colour {
         ValueType::Color
     } else {
@@ -1351,8 +1354,12 @@ mod tests {
                 "{reader}"
             );
         }
+        // A level is baked as the grey a colour input reads it as.
         let numbers = function(Encoding::Number, Form::IMAGE);
-        assert_eq!(baked_value_type(&numbers, &DataType::COLOR_IMAGE), None);
+        assert_eq!(
+            baked_value_type(&numbers, &DataType::COLOR_IMAGE),
+            Some(ValueType::Color)
+        );
         assert_eq!(baked_value_type(&numbers, &DataType::NUMBER), None);
         let red = function(
             Encoding::linear_color(AlphaEncoding::Premultiplied),

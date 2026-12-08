@@ -171,11 +171,7 @@ impl BoundInput {
             }
             InputBinding::Rows { layout, .. } => {
                 pass.declare_packed_rows(&self.name)?;
-                let mut rows = HirPackTable::new(layout.clone());
-                rows.table.connect(value)?;
-                if let Some(space) = space {
-                    rows.pack_in_space_of(space)?;
-                }
+                let rows = HirPackTable::of(layout.clone(), value, space)?;
                 return pass.input_pin(&self.name)?.connect(graph.add_node(rows));
             }
             InputBinding::Image { span, .. } => {

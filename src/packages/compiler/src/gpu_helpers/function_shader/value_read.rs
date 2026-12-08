@@ -200,18 +200,31 @@ pub(crate) fn flags_table_wgsl(
 pub(crate) const WHITE_AT_ALPHA_ENCODING: Encoding =
     Encoding::linear_color(AlphaEncoding::Premultiplied);
 
-/// White at the alpha `alpha`, an `f32` expression, in [`WHITE_AT_ALPHA_ENCODING`].
-pub(crate) fn white_at_alpha_wgsl(alpha: &str) -> String {
-    format!("vec4f({alpha})")
+/// White at the alpha `alpha`, an expression of a number, in [`WHITE_AT_ALPHA_ENCODING`].
+fn white_at_alpha_wgsl(alpha: &str) -> String {
+    format!("vec4f(f32({alpha}))")
 }
 
 /// The encoding a level read as a colour is computed in: the opaque grey of that linear light
 /// ([`grey_wgsl`]).
-pub(crate) const GREY_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
+const GREY_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
 
 /// The opaque grey of the level `level`, an expression of a number, in [`GREY_ENCODING`].
-pub(crate) fn grey_wgsl(level: &str) -> String {
+fn grey_wgsl(level: &str) -> String {
     format!("vec4f(vec3f(f32({level})), 1.0)")
+}
+
+/// The colour a single value is read as where `reading` reads it as one: the encoding of that
+/// colour, and what writes its WGSL from an expression of the value - an opacity white at that
+/// alpha, a level the opaque grey of that linear light. `None` for a value kept as it is.
+pub(crate) fn subtype_read_as_colour(
+    reading: SubtypeReading,
+) -> Option<(Encoding, fn(&str) -> String)> {
+    match reading {
+        SubtypeReading::WhiteAtAlpha => Some((WHITE_AT_ALPHA_ENCODING, white_at_alpha_wgsl)),
+        SubtypeReading::Grey => Some((GREY_ENCODING, grey_wgsl)),
+        SubtypeReading::Kept => None,
+    }
 }
 
 /// How a ValueFunction's code computing one ValueType is read as another ([`ValueRead::of`]).
@@ -220,12 +233,9 @@ enum ValueRead {
     AsComputed(CodeEncoding),
     /// A shape drawn, in [`WHITE_AT_ALPHA_ENCODING`]: its coverage of each point.
     Drawn,
-    /// An opacity read as a colour (`SubtypeReading::WhiteAtAlpha`), in
-    /// [`WHITE_AT_ALPHA_ENCODING`].
-    WhiteAtAlpha,
-    /// A level read as a colour (`SubtypeReading::Grey`): the opaque grey of that linear light,
-    /// in [`GREY_ENCODING`].
-    Grey,
+    /// A subtype of the colour read as one ([`subtype_read_as_colour`]): in this encoding, its
+    /// WGSL written from the value's.
+    Subtype(Encoding, fn(&str) -> String),
 }
 
 impl ValueRead {
@@ -242,10 +252,9 @@ impl ValueRead {
         if from == value_type || (from.is_color() && value_type.is_color()) {
             return Ok(ValueRead::AsComputed(*computed));
         }
-        match from.subtype_reading(value_type) {
-            Some(SubtypeReading::WhiteAtAlpha) => return Ok(ValueRead::WhiteAtAlpha),
-            Some(SubtypeReading::Grey) => return Ok(ValueRead::Grey),
-            Some(SubtypeReading::Kept) | None => {}
+        let colour = (from.subtype_reading(value_type)).and_then(subtype_read_as_colour);
+        if let Some((encoding, wgsl)) = colour {
+            return Ok(ValueRead::Subtype(encoding, wgsl));
         }
         match ValueTypeStep::between(&from, &value_type) {
             Some(ValueTypeStep::Drawn) => Ok(ValueRead::Drawn),
@@ -260,8 +269,8 @@ impl ValueRead {
     fn encoding(&self) -> CodeEncoding {
         match self {
             ValueRead::AsComputed(encoding) => *encoding,
-            ValueRead::Drawn | ValueRead::WhiteAtAlpha => WHITE_AT_ALPHA_ENCODING.into(),
-            ValueRead::Grey => GREY_ENCODING.into(),
+            ValueRead::Drawn => WHITE_AT_ALPHA_ENCODING.into(),
+            ValueRead::Subtype(encoding, _) => (*encoding).into(),
         }
     }
 }
@@ -294,8 +303,7 @@ fn read_as_value_type(
             "",
             format!("vec4f(antialiased_step(0.0, -computed({arguments})))"),
         ),
-        ValueRead::WhiteAtAlpha => ("", white_at_alpha_wgsl(&format!("computed({arguments})"))),
-        ValueRead::Grey => ("", grey_wgsl(&format!("computed({arguments})"))),
+        ValueRead::Subtype(_, wgsl) => ("", wgsl(&format!("computed({arguments})"))),
     };
     let encoding = value_read.encoding();
     let wgsl = ValueFunctionType {

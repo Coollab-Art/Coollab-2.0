@@ -5,10 +5,9 @@
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
-    GREY_ENCODING, HirColorRamp, HirPlot, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
+    HirColorRamp, HirPlot, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
-use crate::ir::ValueFunctionType;
 use crate::ir::{
     HirConvertImage, HirStored, IrGraph, codegen, verify_value_functions_stay_in_their_unit,
 };
@@ -16,15 +15,15 @@ use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
     baked_data_type,
 };
-use crate::{Callee, CompileDebugOptions, Compiled, convert_function_with};
+use crate::{Callee, CompileDebugOptions, Compiled};
 use runtime::NodeId;
 use runtime::operations::prelude::{
     DataType, DtyImageStorage, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, CodeEncoding,
-    ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, Form, InheritedRole, LeafType, Part,
-    RadianceToColor, ResolvedConversion, SlotType, SubtypeReading, ValueType, ValueTypeStep,
+    ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, InheritedRole, LeafType, Part,
+    RadianceToColor, SlotType, ValueType,
 };
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -299,31 +298,6 @@ impl Rendered {
                 let ramp = HirColorRamp::new(function_type.clone())?;
                 Ok(Rendered::Drawn(Drawing::of(ramp, |ramp| &mut ramp.function)))
             }
-            // A single value no image shows - a number - is shown as an image input reads it: a
-            // constant colour, a number as a grey, a level of linear light.
-            // TODO(Editor) a value readout: the previews by type of the functions plan.
-            PinType::ValueFunction(function_type)
-                if function_type.form == Form::Value
-                    && !is_read_as_a_color_image(&function_type.encoding)
-                    && let Some(step) = color_step_of(function_type) =>
-            {
-                let color = ValueFunctionType {
-                    encoding: GREY_ENCODING.into(),
-                    form: Form::Value,
-                };
-                let image_type = baked_data_type(&color, &DataType::ANY_IMAGE)
-                    .with_context(|| format!("rendering the output `{name}`"))?;
-                Ok(Rendered::Drawn(Drawing {
-                    data_type: image_type.clone(),
-                    draw: Box::new(move |graph, value| {
-                        let conversion = ResolvedConversion::of_value_type_step(step);
-                        let color = convert_function_with(graph, value, color, &conversion)?;
-                        let mut baked = HirStored::at_render_size(image_type)?;
-                        baked.image.connect(color)?;
-                        Ok(graph.add_node(baked))
-                    }),
-                }))
-            }
             PinType::ValueFunction(function_type)
                 if !is_read_as_a_color_image(&function_type.encoding) =>
             {
@@ -333,7 +307,8 @@ impl Rendered {
                 )
                 .attach(NotShownAsAnImage))
             }
-            // A shape is shown drawn, as a colour; a constant function fills the image.
+            // A shape is shown drawn, as a colour, a number as a grey; a constant function fills
+            // the image.
             PinType::ValueFunction(function_type) => {
                 let image_type = baked_data_type(function_type, &DataType::ANY_IMAGE)
                     .with_context(|| format!("rendering the output `{name}`"))?;
@@ -355,22 +330,10 @@ impl Rendered {
     }
 }
 
-/// The step reading a single value of `function` as a colour, as a wire into a colour input reads
-/// it: a number as a grey. `None` where none does.
-fn color_step_of(function: &ValueFunctionType) -> Option<ValueTypeStep> {
-    ValueTypeStep::implicit_between(
-        &SlotType::single(function.encoding.value_type()),
-        &SlotType::single(ValueType::Color),
-    )
-}
-
 /// Whether a function computing `computed` is baked as the image of the colours it reads as: a
-/// colour, or a shape drawn ([`encoding_read_as`]). Never a level: its image would store the
-/// level, where a colour input reads it as a grey.
+/// colour, a shape drawn, an opacity or a level ([`encoding_read_as`]).
 fn is_read_as_a_color_image(computed: &CodeEncoding) -> bool {
-    let is_a_level =
-        computed.value_type().subtype_reading(ValueType::Color) == Some(SubtypeReading::Grey);
-    !is_a_level && encoding_read_as(computed, ValueType::Color).is_ok()
+    encoding_read_as(computed, ValueType::Color).is_ok()
 }
 
 /// A Bundle with an image among its leaves.

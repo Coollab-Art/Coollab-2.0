@@ -19,7 +19,7 @@
 mod events;
 
 use compiler::BoundSlots;
-use compiler::gpu_helpers::{DRAWN_FUNCTION_INPUT, HirColorRamp, HirPlot};
+use compiler::gpu_helpers::{DRAWN_FUNCTION_INPUT, HirColorRamp, HirPlot, PREVIEW_ENCODING};
 use compiler::hir_graph::{ErasedHirNode, HirGraph, HirNode};
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::ValueFunctionType;
@@ -172,7 +172,7 @@ const PLOT: BuiltInScene = BuiltInScene {
     audience: Audience::Users,
     hir_node: |_| {
         Ok(Box::new(HirPlot::new(function_of_a_number(
-            Encoding::Number,
+            PLOTTED_ENCODING,
         ))?))
     },
 };
@@ -187,10 +187,17 @@ const COLOR_RAMP: BuiltInScene = BuiltInScene {
     audience: Audience::Users,
     hir_node: |_| {
         Ok(Box::new(HirColorRamp::new(function_of_a_number(
-            HirColorRamp::ENCODING,
+            RAMP_ENCODING,
         ))?))
     },
 };
+
+/// What the function a Plot draws computes, its interface and its HirNode alike.
+const PLOTTED_ENCODING: Encoding = Encoding::Number;
+
+/// What the function a Color Ramp draws computes, its interface and its HirNode alike: what it
+/// draws in, converting nothing.
+const RAMP_ENCODING: Encoding = PREVIEW_ENCODING;
 
 /// The input of a renderer's particles, playing `ArchetypePart::RendererInput`.
 const PARTICLES_INPUT: &str = "particles";
@@ -534,13 +541,13 @@ fn drawing_interface(
 /// A curve, `(x: Number) -> Number`; its graph out.
 fn plot_interface() -> Result<Interface> {
     let viewed = [InheritedRole::ViewedArguments, InheritedRole::ViewedValues];
-    drawing_interface(Encoding::Number, HirPlot::ENCODING, &viewed)
+    drawing_interface(PLOTTED_ENCODING, PREVIEW_ENCODING, &viewed)
 }
 
 /// Colours along a number, `(x: Number) -> Color`; a ramp of them out.
 fn color_ramp_interface() -> Result<Interface> {
     let viewed = [InheritedRole::ViewedArguments];
-    drawing_interface(HirColorRamp::ENCODING, HirColorRamp::ENCODING, &viewed)
+    drawing_interface(RAMP_ENCODING, PREVIEW_ENCODING, &viewed)
 }
 
 /// What Sprites draw each particle as by default: the shipped Soft Shape, `align: inside` so it
