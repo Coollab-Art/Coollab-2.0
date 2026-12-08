@@ -432,7 +432,9 @@ fn declared_table(name: &str) -> Option<Result<DeclaredTable>> {
             "a KeyframeTable of a `{family}`, named without its dimension"
         )
         .fix("name its ValueType with its dimension")),
-        Ok(DeclaredValueType::ColorSpace) => Err(unsupported_error!("a KeyframeTable of colour spaces")),
+        Ok(DeclaredValueType::ColorSpace) => {
+            Err(unsupported_error!("a KeyframeTable of colour spaces"))
+        }
         Err(error) => match generic_name(parameter) {
             Some(generic) => Ok(TypeArgument::Generic(generic)),
             None => Err(error.context(format!("in `{name}`"))),
@@ -539,7 +541,10 @@ mod tests {
         .unwrap();
         let two = Dimension::Two;
         let encoding = declared.encoding(DeclaredEncoding::default(), two).unwrap();
-        assert_eq!(encoding.space, Some(DeclaredSpace::Literal(ColorSpaceId::LinearSrgb)));
+        assert_eq!(
+            encoding.space,
+            Some(DeclaredSpace::Literal(ColorSpaceId::LinearSrgb))
+        );
         assert!(
             declared
                 .leaf_type(&encoding, two)

@@ -229,10 +229,8 @@ fn output_function(
         .with_context(|| format!("in the output `{}`", declared.id))
         .context("in the json5 block")?;
     let computed_space = declared.encoding.space_input();
-    let environment = environment.computing(
-        computed_type.encoding,
-        computed_space.map(SlotId::as_str),
-    );
+    let environment =
+        environment.computing(computed_type.encoding, computed_space.map(SlotId::as_str));
     let mut function = HirValueFunction::new(
         wgsl.clone(),
         declared.id.as_str(),

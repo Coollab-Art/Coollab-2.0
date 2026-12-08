@@ -73,7 +73,10 @@ pub(super) fn converted(
                 composer,
                 called,
                 read,
-                &format!("return {};", EncodingConversion::between(&from, &to)?.wgsl(&computed)?),
+                &format!(
+                    "return {};",
+                    EncodingConversion::between(&from, &to)?.wgsl(&computed)?
+                ),
                 &[],
             );
         }
@@ -120,7 +123,11 @@ fn add_converting_part(
     bound: &[(String, PartFunction)],
 ) -> Result<PartFunction> {
     let bound: Vec<_> = std::iter::once(("computed".to_owned(), called.into()))
-        .chain(bound.iter().map(|(name, part)| (name.clone(), (*part).into())))
+        .chain(
+            bound
+                .iter()
+                .map(|(name, part)| (name.clone(), (*part).into())),
+        )
         .collect();
     composer
         .add_part(

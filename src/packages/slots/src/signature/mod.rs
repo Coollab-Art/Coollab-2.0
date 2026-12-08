@@ -2,9 +2,9 @@ use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
     AcceptedEncodings, AlphaEncoding, Archetype, ArchetypePart, Bundle, ByDimension, CodeEncoding,
-    Dimension, Domain, ValueType,
-    FunctionSignature, Generic, Genericity, Held, LeafType, Member, MemberPath, NamedTable,
-    OptionId, ProducedEncoding, Role, SlotId, SlotType, StorageRequirement, Stored,
+    Dimension, Domain, FunctionSignature, Generic, Genericity, Held, LeafType, Member, MemberPath,
+    NamedTable, OptionId, ProducedEncoding, Role, SlotId, SlotType, StorageRequirement, Stored,
+    ValueType,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;

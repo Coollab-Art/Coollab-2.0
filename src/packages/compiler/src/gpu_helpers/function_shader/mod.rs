@@ -1020,7 +1020,9 @@ impl Calls<'_> {
                         .map(|space| {
                             (space_leaves.iter())
                                 .find_map(|(named, leaf)| (named == space).then_some(*leaf))
-                                .with_internal_context(|| format!("no leaf holds the space `{space}`"))
+                                .with_internal_context(|| {
+                                    format!("no leaf holds the space `{space}`")
+                                })
                         })
                         .transpose()
                 };
@@ -1124,9 +1126,17 @@ impl Calls<'_> {
     /// only at runtime: a value, read as the number of its option. A space computed by a function
     /// is unsupported.
     fn space_leaves(&mut self, function: &HirValueFunction) -> Result<Vec<(SlotId, usize)>> {
-        let named = (function.inputs.iter().filter_map(|input| input.space.as_ref()))
-            .chain(function.tables.iter().filter_map(|table| table.space.as_ref()))
-            .chain(function.computed_space());
+        let named = (function
+            .inputs
+            .iter()
+            .filter_map(|input| input.space.as_ref()))
+        .chain(
+            function
+                .tables
+                .iter()
+                .filter_map(|table| table.space.as_ref()),
+        )
+        .chain(function.computed_space());
         let mut leaves: Vec<(SlotId, usize)> = Vec::new();
         for space in named {
             if leaves.iter().any(|(id, _)| id == space) {
@@ -1253,21 +1263,23 @@ fn add_part(
         .transpose()
     };
     let spaces = called.spaces();
-    let (computed_space, read_space) = (space_numbers(spaces.computed)?, space_numbers(spaces.read)?);
+    let (computed_space, read_space) =
+        (space_numbers(spaces.computed)?, space_numbers(spaces.read)?);
     let runtime_spaces = RuntimeSpaces {
         from: computed_space.as_deref(),
         to: read_space.as_deref(),
     };
     // A leaf holds a colour read in a space known only at runtime in transit.
-    let leaf_read_in_transit = |composer: &mut WgslComposer, part: PartFunction, read: &ValueFunctionType| {
-        converted(
-            composer,
-            part,
-            CodeEncoding::Fixed(read.encoding.in_transit()),
-            read,
-            runtime_spaces,
-        )
-    };
+    let leaf_read_in_transit =
+        |composer: &mut WgslComposer, part: PartFunction, read: &ValueFunctionType| {
+            converted(
+                composer,
+                part,
+                CodeEncoding::Fixed(read.encoding.in_transit()),
+                read,
+                runtime_spaces,
+            )
+        };
     match called {
         Called::Code {
             function,

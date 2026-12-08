@@ -18,7 +18,8 @@ use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use slots::prelude::IntegerValue;
 use slots::{
-    AlphaEncoding, Bundle, CodeEncoding, ElementRole, Encoding, Form, InheritedRole, Role, SlotId, Stored, Table,
+    AlphaEncoding, Bundle, CodeEncoding, ElementRole, Encoding, Form, InheritedRole, Role, SlotId,
+    Stored, Table,
 };
 use utils::{Result, user_error};
 

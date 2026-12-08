@@ -6,11 +6,11 @@
 //! for a Table packed sorted, `keys_segment(x)`; and each option of an Enum member as a constant
 //! (`keys_LINEAR`).
 
+use crate::gpu_helpers::flags_table_wgsl;
 use crate::gpu_helpers::option_constants_wgsl;
 use crate::uniform_field::shader_type_of;
 use runtime::gpu::shader_type::ShaderType;
 use slots::prelude::EnumOption;
-use crate::gpu_helpers::flags_table_wgsl;
 use slots::{
     CodeEncoding, DeclaredEncoding, Encoding, KeyframeTable, NamedTable, SlotId, Table, ValueType,
 };
@@ -60,8 +60,8 @@ impl RowLayout {
                 } else {
                     DeclaredEncoding::default()
                 };
-                let read = (read_as.code_encoding(&leaf))
-                    .with_context(|| format!("its column `{id}`"))?;
+                let read =
+                    (read_as.code_encoding(&leaf)).with_context(|| format!("its column `{id}`"))?;
                 Ok(RowMember {
                     id,
                     encoding: read.in_transit(),

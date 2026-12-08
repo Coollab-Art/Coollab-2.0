@@ -40,7 +40,7 @@ pub(super) fn mix_module_wgsl(encoding: Option<&CodeEncoding>) -> Result<String>
     let wgsl_type = wgsl_type_of_code(encoding)?;
     let (body, in_each_space) = match encoding {
         CodeEncoding::Fixed(encoding) => (fixed_body(encoding)?, String::new()),
-        CodeEncoding::ColorSpaceAtRuntime { .. } => runtime_space_body(encoding, &wgsl_type)?,
+        CodeEncoding::ColorSpaceAtRuntime { .. } => runtime_space_body(encoding, wgsl_type)?,
     };
     Ok(format!(
         "/// The value a fraction `t` of the way from `a` to `b`.
@@ -73,7 +73,9 @@ fn runtime_space_body(encoding: &CodeEncoding, wgsl_type: &str) -> Result<(Strin
         body += &if index + 1 == possible.len() {
             format!("    return mix_in_space_{index}(a, b, t);\n")
         } else {
-            format!("    if space == {index}u {{\n        return mix_in_space_{index}(a, b, t);\n    }}\n")
+            format!(
+                "    if space == {index}u {{\n        return mix_in_space_{index}(a, b, t);\n    }}\n"
+            )
         };
     }
     Ok((body, functions))
@@ -289,8 +291,16 @@ mod tests {
             alpha: AlphaEncoding::Premultiplied,
         };
         let mixes = [
-            ("vec4f(0.2, 0.1, 350.0, 1.0)", "vec4f(0.8, 0.3, 10.0, 0.5)", 0.25),
-            ("vec4f(1.0, 0.0, 0.0, 1.0)", "vec4f(0.45, 0.31, 264.0, 1.0)", 0.5),
+            (
+                "vec4f(0.2, 0.1, 350.0, 1.0)",
+                "vec4f(0.8, 0.3, 10.0, 0.5)",
+                0.25,
+            ),
+            (
+                "vec4f(1.0, 0.0, 0.0, 1.0)",
+                "vec4f(0.45, 0.31, 264.0, 1.0)",
+                0.5,
+            ),
         ];
         let module = mix_module_wgsl(Some(&read)).unwrap();
         let declarations = format!(

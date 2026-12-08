@@ -12,11 +12,10 @@
 use crate::prelude::Value;
 use crate::{
     AcceptedEncodings, AlphaEncoding, Application, Carrier, CodeEncoding, Dimension, Encoding,
-    Generic,
-    GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface, KeyframeTable,
-    LeafAcceptance, LeafProduction, LeafType, MemberPath, OutputContent, OutputSlotContract,
-    ParameterBindings, ParameterEncodings, ProducedEncoding, SlotId, SlotType, ValueType,
-    code_encoding_nearest, columns_added_produces, same_as_produces,
+    Generic, GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface,
+    KeyframeTable, LeafAcceptance, LeafProduction, LeafType, MemberPath, OutputContent,
+    OutputSlotContract, ParameterBindings, ParameterEncodings, ProducedEncoding, SlotId, SlotType,
+    ValueType, code_encoding_nearest, columns_added_produces, same_as_produces,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -645,7 +644,9 @@ impl OutputSlotContract {
             OutputContent::Leaf(leaves) => {
                 let leaf = leaves.get(bound_types.dimension());
                 let encoding = match self.bound_code_encoding(bound_types)? {
-                    Some(CodeEncoding::Fixed(encoding)) => ProducedEncoding::Fixed(Held::Value(encoding)),
+                    Some(CodeEncoding::Fixed(encoding)) => {
+                        ProducedEncoding::Fixed(Held::Value(encoding))
+                    }
                     Some(CodeEncoding::ColorSpaceAtRuntime { .. }) | None => leaf.encoding.clone(),
                 };
                 Ok(vec![(MemberPath::root(), encoding)])

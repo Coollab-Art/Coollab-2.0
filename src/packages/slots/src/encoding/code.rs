@@ -10,7 +10,9 @@ use strum::IntoEnumIterator;
 pub enum CodeEncoding {
     Fixed(Encoding),
     /// A `Color` with `alpha` - premultiplied, or none - in the space its input names.
-    ColorSpaceAtRuntime { alpha: AlphaEncoding },
+    ColorSpaceAtRuntime {
+        alpha: AlphaEncoding,
+    },
 }
 
 impl CodeEncoding {

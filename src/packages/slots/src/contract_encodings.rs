@@ -1,7 +1,6 @@
 use crate::{
     AlphaEncoding, AlphaRemoval, CodeEncoding, ColorRange, ColorSpaceId, Encoding, Format, Held,
-    RadianceToColor,
-    SlotId, StorageFormats, Stored, ValueType,
+    RadianceToColor, SlotId, StorageFormats, Stored, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;

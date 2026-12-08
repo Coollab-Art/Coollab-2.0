@@ -98,11 +98,13 @@ fn a_colour_member_is_read_in_the_space_named_at_runtime() {
     for (component, number) in packed.iter().enumerate() {
         rows[1 + offset + component] = number.to_bits();
     }
-    let accessors = (layout.accessors("keys", "rows", Some("chosen_space")).unwrap())
-        .into_iter()
-        .map(|(_, wgsl)| wgsl)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let accessors = (layout
+        .accessors("keys", "rows", Some("chosen_space"))
+        .unwrap())
+    .into_iter()
+    .map(|(_, wgsl)| wgsl)
+    .collect::<Vec<_>>()
+    .join("\n");
     let possible = value.read.possible();
     let mut declarations = format!(
         "var<private> chosen_space: u32;\n{}\n{}\n{}\n{accessors}\n",
@@ -112,8 +114,13 @@ fn a_colour_member_is_read_in_the_space_named_at_runtime() {
     );
     let mut body = String::new();
     for (space, to) in possible.iter().enumerate() {
-        let packed_wgsl = format!("vec4f({:?}, {:?}, {:?}, {:?})", packed[0], packed[1], packed[2], packed[3]);
-        let expected = (runtime::gpu::encoding_conversion::EncodingConversion::between(&value.encoding, to).unwrap())
+        let packed_wgsl = format!(
+            "vec4f({:?}, {:?}, {:?}, {:?})",
+            packed[0], packed[1], packed[2], packed[3]
+        );
+        let expected =
+            (runtime::gpu::encoding_conversion::EncodingConversion::between(&value.encoding, to)
+                .unwrap())
             .wgsl(&packed_wgsl)
             .unwrap();
         declarations += &format!("fn expected_{space}() -> vec4f {{ return {expected}; }}\n");
@@ -121,7 +128,9 @@ fn a_colour_member_is_read_in_the_space_named_at_runtime() {
         for component in 0..4 {
             let (read, written) = (space * 8 + component, space * 8 + 4 + component);
             body += &format!("    results[{read}] = bitcast<u32>(keys_value(0u)[{component}]);\n");
-            body += &format!("    results[{written}] = bitcast<u32>(expected_{space}()[{component}]);\n");
+            body += &format!(
+                "    results[{written}] = bitcast<u32>(expected_{space}()[{component}]);\n"
+            );
         }
     }
     let words = run_on_the_gpu(&declarations, &[("rows", &rows)], &body, possible.len() * 8);
@@ -129,7 +138,10 @@ fn a_colour_member_is_read_in_the_space_named_at_runtime() {
     for (to, both) in possible.iter().zip(floats.chunks(8)) {
         let (read, expected) = both.split_at(4);
         for (read, expected) in read.iter().zip(expected) {
-            assert!((read - expected).abs() < 1e-4, "{to:?}: {read:?}, expected {expected:?}");
+            assert!(
+                (read - expected).abs() < 1e-4,
+                "{to:?}: {read:?}, expected {expected:?}"
+            );
         }
     }
 }

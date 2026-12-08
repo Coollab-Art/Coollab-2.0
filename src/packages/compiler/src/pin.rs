@@ -29,8 +29,8 @@ use runtime::operations::prelude::{
 };
 use slots::prelude::Value;
 use slots::{
-    AcceptedEncodings, CodeEncoding, EditingSpec, Encoding, Form, Held, InheritedRole, LeafAcceptance,
-    LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding,
+    AcceptedEncodings, CodeEncoding, EditingSpec, Encoding, Form, Held, InheritedRole,
+    LeafAcceptance, LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding,
     ResolutionSource, Role, SlotId, SlotType, StorageFormats, StorageRequirement, Stored,
     SubtypeReading, ValueType, ValueTypeStep, plug,
 };
@@ -186,7 +186,8 @@ fn is_value_held_as(produced: &DataType, expected: &ValueFunctionType) -> bool {
         return false;
     };
     *leaf.form() == Form::Value
-        && Encoding::of_shader_value(*leaf.value_type()).map(CodeEncoding::Fixed) == Some(expected.encoding)
+        && Encoding::of_shader_value(*leaf.value_type()).map(CodeEncoding::Fixed)
+            == Some(expected.encoding)
 }
 
 /// Whether `produced` is an image a function of `expected` reads at a position, through a texture
@@ -1165,8 +1166,7 @@ mod tests {
         use slots::{AlphaEncoding, Encoding};
         let number = Encoding::Number;
         let color = |alpha| Encoding::linear_color(alpha);
-        let function =
-            |encoding: Encoding, form| {
+        let function = |encoding: Encoding, form| {
             PinType::ValueFunction(ValueFunctionType {
                 encoding: encoding.into(),
                 form,
@@ -1244,8 +1244,7 @@ mod tests {
     #[test]
     fn a_shape_is_converted_into_a_colour_drawn() {
         use slots::{AlphaEncoding, Encoding};
-        let function =
-            |encoding: Encoding, form| {
+        let function = |encoding: Encoding, form| {
             PinType::ValueFunction(ValueFunctionType {
                 encoding: encoding.into(),
                 form,
@@ -1284,8 +1283,7 @@ mod tests {
     #[test]
     fn a_number_reaches_a_length_only_converted_explicitly() {
         use slots::Encoding;
-        let function =
-            |encoding: Encoding, form| {
+        let function = |encoding: Encoding, form| {
             PinType::ValueFunction(ValueFunctionType {
                 encoding: encoding.into(),
                 form,

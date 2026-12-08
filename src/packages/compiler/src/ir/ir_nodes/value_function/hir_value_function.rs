@@ -23,8 +23,7 @@ use runtime::operations::prelude::{DataType, SamplerFilter};
 use slots::prelude::EnumOption;
 use slots::{
     Application, AppliedInput, CodeEncoding, Encoding, Form, InputKind, LeafType, Parameter,
-    Parameters, SlotId,
-    Stored, ValueType, application_of_types, placed_output,
+    Parameters, SlotId, Stored, ValueType, application_of_types, placed_output,
 };
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
@@ -392,7 +391,16 @@ impl HirValueFunction {
                 declares_bounds,
                 space,
             } = input;
-            (id, reads, kind, application, options, declares_bounds, space).hash(hasher);
+            (
+                id,
+                reads,
+                kind,
+                application,
+                options,
+                declares_bounds,
+                space,
+            )
+                .hash(hasher);
         }
         for table in &self.tables {
             (&table.id, &table.layout, &table.space).hash(hasher);

@@ -3,12 +3,11 @@
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, CodeEncoding,
-    ColorAccepts,
-    ColorSpaceId,
-    Condition, CoordinateFrame, DeclaredType, Dimension, DirectionRemap, Domain, EditingSpec,
-    Encoding, Form, GenericName, InputFields, InputPart, InputSlot, InputSlotContract, Interface,
-    LeafInput, LeafType, OptionId, RadianceUnit, Role, SlotId, SlotType, TimeEncodingUnit,
-    ValueType, ValueTypeFamily, read_by_dimension, read_optional_by_dimension,
+    ColorAccepts, ColorSpaceId, Condition, CoordinateFrame, DeclaredType, Dimension,
+    DirectionRemap, Domain, EditingSpec, Encoding, Form, GenericName, InputFields, InputPart,
+    InputSlot, InputSlotContract, Interface, LeafInput, LeafType, OptionId, RadianceUnit, Role,
+    SlotId, SlotType, TimeEncodingUnit, ValueType, ValueTypeFamily, read_by_dimension,
+    read_optional_by_dimension,
 };
 use crate::{
     DeclaredLeaf, DeclaredValueType, DefaultFunction, DefaultInput, NamedTable, TableRows,
@@ -781,9 +780,10 @@ impl DeclaredInput {
             Some(encodings) => encodings,
             None => {
                 let value_type = *slot_type.value_type();
-                AcceptedEncodings::only(Encoding::of_cpu_value(value_type).ok_or_else(|| {
-                    unsupported_error!("a declared input of {value_type:?}")
-                })?)
+                AcceptedEncodings::only(
+                    Encoding::of_cpu_value(value_type)
+                        .ok_or_else(|| unsupported_error!("a declared input of {value_type:?}"))?,
+                )
             }
         };
         // An Enum's are its dropdown's (`InputSlot::with_default`); any other ValueType's are
@@ -974,11 +974,7 @@ impl DeclaredInput {
     pub fn enum_options(&self) -> Result<Vec<EnumOption>> {
         let options = self.declared_options()?;
         for (index, option) in options.iter().enumerate() {
-            if options
-                .iter()
-                .take(index)
-                .any(|earlier| earlier == option)
-            {
+            if options.iter().take(index).any(|earlier| earlier == option) {
                 return Err(user_error!("the option `{option}` is listed twice")
                     .fix("remove one, or rename it"));
             }
@@ -1582,7 +1578,10 @@ mod tests {
             ))
         );
         let code = Carrier::Code;
-        let read_by_code = LeafInput { carrier: code, ..leaf };
+        let read_by_code = LeafInput {
+            carrier: code,
+            ..leaf
+        };
         assert_eq!(
             read_by_code.code_encoding(),
             Some(CodeEncoding::ColorSpaceAtRuntime {
