@@ -2,13 +2,13 @@
 //! `shader_interface/cost.rs` and `worth_baking.rs`): a function of growing cost - a loop,
 //! `iterations` long, of two transcendentals or of arithmetic only - read by a Brick averaging it
 //! at growing taps on a square grid, read procedurally (its UiNode's bake switch at Never) or
-//! baked (at Always), at 4K (`config.json5`) so the GPU time is the shaders', at its full clock.
-//! Its sources only differ by what the bench times them at (`cargo bench -p tests -- --group
-//! bake_cost`): the warm first frame's GPU time, every op computing again. A procedural source's
-//! time over its taps gives what one evaluation of its function costs: the long loop's less the
-//! short one's what an iteration costs, the transcendental loop's less the arithmetic one's what
-//! a transcendental costs over an instruction. A baked source's time over its taps gives what a
-//! baked read costs.
+//! baked (at Always), at 4K (`config.json5`) so the GPU time is the shaders', at its full clock -
+//! heavy on a software GPU, so an `_extras` group. Its sources only differ by what the bench
+//! times them at (`cargo bench -p tests -- --group _extras_bake_cost`): the warm first frame's
+//! GPU time, every op computing again. A procedural source's time over its taps gives what one
+//! evaluation of its function costs: the long loop's less the short one's what an iteration
+//! costs, the transcendental loop's less the arithmetic one's what a transcendental costs over an
+//! instruction. A baked source's time over its taps gives what a baked read costs.
 //!
 //! What it checks is only that each source renders: what it is for is its time, which no
 //! reference would say anything about.

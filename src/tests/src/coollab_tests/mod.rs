@@ -1,7 +1,7 @@
 //! Coollab's own scene formats, each test building a [`Project`] as the
 //! editor holds it (`268-Coollab-Format Snapshot Tests.md`).
 
-mod bake_cost;
+mod _extras_bake_cost;
 mod bricks;
 mod built_in;
 mod graph;
@@ -30,7 +30,7 @@ use utils::ResultExt;
 
 pub fn tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
-    all.extend(bake_cost::tests());
+    all.extend(_extras_bake_cost::tests());
     all.extend(bricks::tests());
     all.extend(built_in::tests());
     all.extend(graph::tests());

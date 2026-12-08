@@ -1,5 +1,5 @@
 //! The scenarios the benchmark calibrates the compiler's cost model by (`guidelines/profiling.md`):
-//! checked tests, timed by `cargo bench -p tests -- --group bake_cost`.
+//! checked tests, timed by `cargo bench -p tests -- --group _extras_bake_cost`.
 
 use crate::coollab_tests;
 

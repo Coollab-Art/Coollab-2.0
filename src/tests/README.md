@@ -465,7 +465,7 @@ A green line there is a strong hint, not the whole rule - a test can pass while 
 Tests that are correct but **too slow to run every time** - today the model
 kind's `_extras_with_refs` / `_extras_with_no_refs`, which add about 4 minutes to a
 run, the graph kind's `_extras_soak` (see *Benchmark* for where that time actually goes - it isn't the
-assets), and its `_extras_sort_at_scale` and `_extras_grid_at_scale`, work at the scale the benchmark times, heavy on a software GPU. This is a **naming convention only**: they run like any other group, and
+assets), and its `_extras_sort_at_scale` and `_extras_grid_at_scale`, work at the scale the benchmark times, heavy on a software GPU, as does the coollab kind's `_extras_bake_cost`, at 4K. This is a **naming convention only**: they run like any other group, and
 you keep them out of the everyday loop yourself:
 
 ```bash

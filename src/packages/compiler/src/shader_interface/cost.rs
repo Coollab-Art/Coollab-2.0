@@ -1,10 +1,10 @@
 //! The static cost of a function of a `naga::Module`: what `worth_baking` weighs a function by, and
 //! how many times one evaluation of a function calls another. Each loop counts its body by its
 //! trip count where a constant bound gives it, else by [`UNKNOWN_LOOP_TRIPS`]. The weights are
-//! calibrated by the tests bench's group `bake_cost` (`guidelines/profiling.md`).
+//! calibrated by the tests bench's group `_extras_bake_cost` (`guidelines/profiling.md`).
 //!
 //! Measured on an NVIDIA GeForce RTX 2060 (laptop, on mains power, Vulkan), 2026-12-08, by
-//! `bake_cost/heavy_function_at_taps` at 3840x2160, the medians of the warm first frame's GPU time
+//! `_extras_bake_cost/heavy_function_at_taps` at 3840x2160, the medians of the warm first frame's GPU time
 //! over four runs: what one more tap of the reader adds, from 1 to 25 taps, is 1.764 ms for the
 //! loop of 64 rounds of transcendentals (777 instructions and 128 transcendentals as counted
 //! here, plus 16 instructions of the reader's own per tap) and 1.418 ms for the loop of 64 rounds

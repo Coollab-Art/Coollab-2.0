@@ -15,7 +15,7 @@ use std::fmt;
 /// rounds of transcendentals read baked, from 1 to 25 taps, adds 0.216 ms a tap, and from 1 to 81
 /// taps 0.235 ms; less the reader's own 16 instructions a tap, 115 to 126 instructions.
 // TODO(Compiler) the read filtered by hand is not measured yet: three hardware reads, as the
-// provisional weights had it, until a `bake_cost` source reads a bake by hand.
+// provisional weights had it, until an `_extras_bake_cost` source reads a bake by hand.
 pub(crate) fn baked_read_cost(filter: ImageFilter) -> f64 {
     const HARDWARE: f64 = 120.;
     match filter {
