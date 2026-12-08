@@ -176,11 +176,11 @@ fn matched_inputs<'a>(
         (matched.iter().flatten()).any(|taken| taken.contract.id == input.contract.id)
     };
     // By role, then by name: an input standing for a parameter claims it, or blocks.
-    let stands_for: [&dyn Fn(&InputSlotContract, &InputSlot) -> bool; 2] = [
-        &|parameter, input| {
+    let stands_for: [fn(&InputSlotContract, &InputSlot) -> bool; 2] = [
+        |parameter, input| {
             (parameter.role.as_ref()).is_some_and(|role| input.contract.role.as_ref() == Some(role))
         },
-        &|parameter, input| input.contract.id == parameter.id,
+        |parameter, input| input.contract.id == parameter.id,
     ];
     for stands_for in stands_for {
         for (index, parameter) in parameters.iter().enumerate() {

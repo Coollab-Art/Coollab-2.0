@@ -259,7 +259,7 @@ fn parameters_label(form: &Form) -> String {
     }
 }
 
-//// A scene read as a function by a wire into a reader of one ([`Interface::read_as_function_by`]).
+/// A scene read as a function by a wire into a reader of one ([`Interface::read_as_function_by`]).
 #[derive(Clone, PartialEq, Debug)]
 pub struct ReadAsFunction {
     /// Its inputs taking the reader's parameters, in the reader's order.
