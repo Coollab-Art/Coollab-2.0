@@ -865,9 +865,10 @@ fn is_image_of_any_colour(leaf: &LeafType) -> bool {
 pub(crate) fn image_accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
     let value_type = *leaf.value_type();
     if value_type.is_color() {
-        let alpha = match leaf.wrappers().with_alpha {
-            true => AlphaEncoding::Premultiplied,
-            false => AlphaEncoding::Opaque,
+        let alpha = if leaf.wrappers().with_alpha {
+            AlphaEncoding::Premultiplied
+        } else {
+            AlphaEncoding::Opaque
         };
         let mut accepts = ColorAccepts::every_color(alpha);
         if value_type == ValueType::Radiance {
