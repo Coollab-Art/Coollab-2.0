@@ -324,7 +324,8 @@ fn the_inspector_shows_the_value_inputs_of_the_selected_node() {
     editor.settle();
     let value_widgets =
         |editor: &TestEditor| editor.ui().query_all_by_role(Role::SpinButton).count();
-    assert_eq!(value_widgets(&editor), 1, "`amount`, selected once placed");
+    // `amount`, and the UiNode's resolution scale.
+    assert_eq!(value_widgets(&editor), 2, "selected once placed");
 
     editor
         .run_command(Select {
@@ -333,7 +334,7 @@ fn the_inspector_shows_the_value_inputs_of_the_selected_node() {
         })
         .unwrap();
     editor.settle();
-    assert_eq!(value_widgets(&editor), 0);
+    assert_eq!(value_widgets(&editor), 1, "the scene's resolution scale");
 
     editor
         .run_command(Select {
@@ -342,5 +343,5 @@ fn the_inspector_shows_the_value_inputs_of_the_selected_node() {
         })
         .unwrap();
     editor.settle();
-    assert_eq!(value_widgets(&editor), 1);
+    assert_eq!(value_widgets(&editor), 2);
 }

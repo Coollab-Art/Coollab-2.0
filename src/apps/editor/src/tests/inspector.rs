@@ -320,7 +320,11 @@ fn the_cursor_comes_back_when_the_dragged_number_goes_away() {
         })
         .unwrap();
     editor.step();
-    assert_eq!(spin_buttons(&editor), 0, "the number is no longer drawn");
+    assert_eq!(
+        spin_buttons(&editor),
+        1,
+        "the number is no longer drawn, only the scene's resolution scale"
+    );
     let end = start + egui::vec2(40.0, 0.0);
     let released = frames(
         &mut editor,
