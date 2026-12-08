@@ -2,9 +2,10 @@
 //! wires address one by one. Splitting and recomposing are commands, so they
 //! undo, and an agent sends them as the user's right-click does.
 
+use super::built_in;
 use super::{click_at, click_label, on_screen, place, redo, undo, wires};
-use crate::command::commands::graph::{Connect, RecomposePin, SplitPin};
-use crate::command::commands::{preview, table};
+use crate::command::commands::graph::{AddNode, Connect, RecomposePin, SplitPin};
+use crate::command::commands::table;
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::input;
 use crate::document::{NodeId, SceneId, output_id};
@@ -73,36 +74,52 @@ fn a_split_output_draws_its_members_under_it_and_undo_folds_it_back() {
     assert_eq!(output_paths(&editor, node), ["table", "table.x", "table.y"]);
 }
 
-/// Recomposing takes the members' wires with it, in the same undo entry.
+/// Recomposing takes the members' wires with it, in the same undo entry: of a
+/// table wired whole into Keep the first rows, and its column `x` into that
+/// member of the rows kept, only the whole wire is left.
 #[test]
 fn recomposing_removes_the_wires_of_its_members() {
     let mut editor = TestEditor::new();
     let node = table_node(&mut editor);
-    let post = place(&mut editor, "float_then_image.fs", Pos2::new(300.0, 0.0));
-    // The table back in the preview: the node applied to every row of a
-    // column gives images, which no column holds.
-    editor
-        .run_command(preview::ShowNode { node: Some(node) })
-        .unwrap();
-    editor
-        .run_command(SplitPin {
-            node,
-            side: Side::Output,
-            pin: path("table"),
-        })
-        .unwrap();
-    let column = OutPin {
-        node,
-        output: output_id("table.x"),
-    };
+    let first_rows = editor.node(AddNode {
+        placing: built_in("table.keep_first_rows").into(),
+        place_at: PlaceAt::Free {
+            scene: editor.shown_scene(),
+            top_left: Pos2::new(300.0, 0.0),
+        },
+        input: None,
+    });
     editor
         .run_command(Connect {
-            from: column,
-            to: input(post, "amount"),
+            from: OutPin {
+                node,
+                output: output_id("table"),
+            },
+            to: input(first_rows, "table"),
             quick_fix: None,
         })
         .unwrap();
-    assert_eq!(wires(&editor).len(), 1);
+    editor.settle();
+    for (node, side) in [(node, Side::Output), (first_rows, Side::Input)] {
+        editor
+            .run_command(SplitPin {
+                node,
+                side,
+                pin: path("table"),
+            })
+            .unwrap();
+    }
+    editor
+        .run_command(Connect {
+            from: OutPin {
+                node,
+                output: output_id("table.x"),
+            },
+            to: input(first_rows, "table.x"),
+            quick_fix: None,
+        })
+        .unwrap();
+    assert_eq!(wires(&editor).len(), 2);
 
     editor
         .run_command(RecomposePin {
@@ -111,11 +128,11 @@ fn recomposing_removes_the_wires_of_its_members() {
             pin: path("table"),
         })
         .unwrap();
-    assert!(wires(&editor).is_empty());
+    assert_eq!(wires(&editor).len(), 1);
     assert_eq!(output_paths(&editor, node), ["table"]);
 
     undo(&mut editor);
-    assert_eq!(wires(&editor).len(), 1);
+    assert_eq!(wires(&editor).len(), 2);
     assert_eq!(output_paths(&editor, node), ["table", "table.x", "table.y"]);
 }
 
