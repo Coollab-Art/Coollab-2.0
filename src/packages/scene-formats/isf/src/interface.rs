@@ -154,6 +154,9 @@ fn input_slot(
         // for display-referred values): `Radiance` wired in is shown as a
         // `Color` first, tonemapped by default.
         isf::InputType::Image {} => InputSlot::new(gl_texture_input(id)),
+        // TODO(ISF) a single-pass ISF's value input as the argument of a function it is passed as,
+        // its shader called per point as a Brick's code is (`slots::InputSlot::can_be_argument`):
+        // read as data, it can be none, and no reader needs it yet.
         input_type => {
             let encoding = value_encoding(input_type)?;
             let (default, identity, editing_spec) = value_input_of_type(input_type)?;
@@ -229,6 +232,19 @@ mod tests {
             interface.signature().archetype(),
             Some(Archetype::Transition)
         );
+    }
+
+    /// An ISF's inputs are read as data, each a uniform of its passes: none can take the argument of
+    /// a function it is passed as.
+    #[test]
+    fn no_input_of_an_isf_can_be_an_argument() {
+        let (interface, _) = interface(
+            r#"{ "NAME": "amount", "TYPE": "float" },
+               { "NAME": "inputImage", "TYPE": "image" }"#,
+        );
+        for input in &interface.inputs {
+            assert!(input.can_be_argument().is_err(), "{}", input.contract.id);
+        }
     }
 
     /// A shader that merely has a `progress` input is no transition.
