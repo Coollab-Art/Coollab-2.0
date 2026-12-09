@@ -15,6 +15,20 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+## 2.0.0-alpha.2 Colors
+
+### Highlights
+
+- **Colours that mix well**: Mix Colors and Color Ramp mix in Oklab - no dull, darker middle - or in the colour space you pick.
+- **New patterns**: Noise, Fractalize, Linear, Radial and Angular Gradient, Edges and a black and white Checkerboard, all greyscale, to colour with a Color Ramp or Combine Color.
+- **See your curves**: Plot and Color Plot draw a Sine, Keyframes or a Color Ramp.
+- **Scenes as functions**: wire a whole scene where a node reads a function.
+- **Faster heavy graphs**: a Resolution setting per node and per scene, and a Bake switch.
+- **A tidier nodes menu**: a Shapes tab, a few families, shorter descriptions, and sizes dragging on a logarithmic scale.
+- **Breaking**: the third-party ISF shaders no longer ship, their licences being unclear: import the ones you used from https://editor.isf.video/shaders.
+
+### All changes
+
 - 🐛 On Linux, an image or shader linked from outside the project folder updates its nodes again when you edit it in another app.
 - 🐛 On macOS, a project or library folder reached through a symbolic link picks up your edits to its files again.
 - 🐛 The performance badges and the op profile no longer read zero for a preview with feedback or particles.

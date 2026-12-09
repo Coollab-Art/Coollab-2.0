@@ -14,7 +14,7 @@ In this order:
 
 1. `about`: the error the report was sent from. A report with an `about` and an empty `message` was sent from an error's toast in one click: the error is all the user said.
 2. `message`.
-3. The log's header: the version, `2.0.0-alpha.1 (<commit>)`, and the system (OS, GPU, driver).
+3. The log's header: the version, `2.0.0-alpha.2 (<commit>)`, and the system (OS, GPU, driver).
 4. The log's end, and around the error `about` names: what the user did just before (the commands run), what else failed.
 
 ## 3. Find the code it ran
