@@ -83,6 +83,29 @@ fn attach_project_by_default() -> bool {
     true
 }
 
+impl Draft {
+    /// The email to send, trimmed; `None` when the user left it empty.
+    pub fn email(&self) -> Option<&str> {
+        Some(self.email.trim()).filter(|email| !email.is_empty())
+    }
+
+    /// Whether the email, if any, is one the endpoint takes.
+    pub fn has_valid_email(&self) -> bool {
+        self.email().is_none_or(is_email_address)
+    }
+}
+
+/// The endpoint's own test of an email address (`validate` in
+/// `website/functions/api/feedback.js`), which refuses the whole report when
+/// it fails: something on each side of a single `@`, and no whitespace.
+fn is_email_address(text: &str) -> bool {
+    let Some((local, domain)) = text.split_once('@') else {
+        return false;
+    };
+    let is_part = |part: &str| !part.is_empty() && !part.contains(char::is_whitespace);
+    is_part(local) && is_part(domain) && !domain.contains('@')
+}
+
 impl Default for Draft {
     fn default() -> Self {
         Self {
@@ -146,10 +169,11 @@ impl ReportParts {
             (FeedbackKind::Bug, Some(first_part)) => Some(read_log(&first_part)?),
             (FeedbackKind::Bug, None) | (FeedbackKind::Feedback, _) => None,
         };
+        let email = draft.email().map(ToOwned::to_owned);
         Ok(Report {
             kind: draft.kind,
             message: draft.message,
-            email: Some(draft.email.trim().to_owned()).filter(|email| !email.is_empty()),
+            email,
             version: version(),
             about: draft.about,
             log,
@@ -227,6 +251,16 @@ mod tests {
         }
         .assemble()
         .unwrap()
+    }
+
+    #[test]
+    fn an_email_is_checked_as_the_endpoint_checks_it() {
+        for valid in ["a@b", "jane.doe@example.org"] {
+            assert!(is_email_address(valid), "{valid}");
+        }
+        for invalid in ["Jane", "a @b", "a@", "@b", "a@b@c", "a@b c"] {
+            assert!(!is_email_address(invalid), "{invalid}");
+        }
     }
 
     #[test]

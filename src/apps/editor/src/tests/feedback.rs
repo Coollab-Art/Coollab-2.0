@@ -94,6 +94,20 @@ fn an_empty_report_is_not_sent() {
     assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
 }
 
+/// An email the endpoint would refuse, the whole report with it, is refused
+/// before sending (report `2026-12-09-fd9eaadb`).
+#[test]
+fn a_report_with_a_wrong_email_is_not_sent() {
+    let mut editor = TestEditor::new();
+    let completion = editor
+        .try_run_command_from_json(
+            "feedback.send",
+            json!({ "message": "it broke", "email": "Jane Doe" }),
+        )
+        .unwrap();
+    assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
+}
+
 /// The one-click report of a bug of ours: Send goes through
 /// `feedback.send`, and a report that could not be sent can be saved.
 #[test]

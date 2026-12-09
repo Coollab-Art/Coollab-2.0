@@ -167,32 +167,47 @@ fn post(endpoint: &str, report: &Report) -> Result<(String, Option<u64>)> {
         )
         // Up to 25 MB on a slow connection.
         .timeout_global(Some(Duration::from_secs(300)))
+        // A refusal's body says why (`problem` in `feedback.js`), which
+        // ureq's error for the status would drop.
+        .http_status_as_error(false)
         .build()
         .into();
     let mut response = agent
         .post(endpoint)
         .header("Content-Type", "application/json")
         .send(&serialized[..])
-        .map_err(|error| match error {
-            // The day's cap, which stops a flood of reports from costing us:
-            // a real report past it is kept, to send by hand.
-            ureq::Error::StatusCode(429) => {
-                user_error!("too many reports were sent today to take this one")
-                    .fix("save it as a .zip and send it by hand, or send it again tomorrow")
-            }
-            // The endpoint was reached, and refused: ours to fix, not the user's
-            // connection.
-            ureq::Error::StatusCode(status) => {
-                internal_error!("the feedback endpoint answered HTTP {status}")
-            }
-            error => Error::from(error)
+        .map_err(|error| {
+            Error::from(error)
                 .context("could not send the report")
-                .fix("check your internet connection, then send it again"),
+                .fix("check your internet connection, then send it again")
         })?;
-    let answer: serde_json::Value = response
+    let status = response.status().as_u16();
+    let answer: Result<serde_json::Value> = response
         .body_mut()
         .read_json()
-        .internal_context("the feedback endpoint answered something that is not JSON")?;
+        .internal_context("the feedback endpoint answered something that is not JSON");
+    match status {
+        200..=299 => {}
+        // The day's cap, which stops a flood of reports from costing us: a
+        // real report past it is kept, to send by hand.
+        429 => {
+            return Err(
+                user_error!("too many reports were sent today to take this one")
+                    .fix("save it as a .zip and send it by hand, or send it again tomorrow"),
+            );
+        }
+        // The endpoint was reached, and refused: ours to fix, not the user's
+        // connection - what the user can get wrong, the dialog refuses first.
+        _ => {
+            let why = (answer.ok())
+                .and_then(|answer| answer["error"].as_str().map(ToOwned::to_owned))
+                .unwrap_or_else(|| "it gave no reason".to_owned());
+            return Err(internal_error!(
+                "the feedback endpoint answered HTTP {status}: {why}"
+            ));
+        }
+    }
+    let answer = answer?;
     let id = answer["id"]
         .as_str()
         .map(ToOwned::to_owned)
