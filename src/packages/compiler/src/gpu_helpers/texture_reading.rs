@@ -12,7 +12,7 @@ use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, WgslComposer
 use runtime::operations::prelude::*;
 use shader_utils::ImageReadFunction;
 use slots::{Encoding, Form};
-use utils::Result;
+use utils::{Result, internal_error};
 
 /// The resolution code reads an image over as a texture, in pixels ([`texture_read_size`]).
 pub fn texture_read_size_type() -> ValueFunctionType {
@@ -56,11 +56,20 @@ impl SampledRegion {
 
 /// What the read functions of one image call: what is wired into it, a function of a 2D position,
 /// a function returning the resolution it is read over, and the region the image it samples
-/// spans, where it is one.
+/// spans, where it is one; and what the code's own texture and sampler of it are bound to, where
+/// its code reads it as a texture too (`TextureAccess::ReadFunctionsAndTexture`).
 pub(crate) struct ReadAdapters {
     pub(crate) root: PartFunction,
     pub(crate) size: PartFunction,
     pub(crate) sampled_region: Option<SampledRegion>,
+    pub(crate) texture: Option<CapturedTexture>,
+}
+
+/// The globals of the prelude the texture and the sampler code declares for an image are bound
+/// to: the image's texture, and a sampler clamping to its edge.
+pub(crate) struct CapturedTexture {
+    pub(crate) texture: PartItem,
+    pub(crate) sampler: PartItem,
 }
 
 /// `code`'s module added to `composer` as a part, each of its reads' functions implemented
@@ -73,12 +82,28 @@ pub(crate) fn add_texture_reading_part(
 ) -> Result<PartItem> {
     let mut bound = Vec::new();
     for inputs in code.reads() {
-        let adapters = adapters_of(composer, inputs)?;
-        bound.extend(add_read_functions(
-            composer,
-            &inputs.texture_read,
-            adapters,
-        )?);
+        let mut adapters = adapters_of(composer, inputs)?;
+        let read = &inputs.texture_read;
+        match (&read.access, adapters.texture.take()) {
+            (TextureAccess::ReadFunctions, None) => {}
+            (TextureAccess::ReadFunctionsAndTexture { texture, sampler }, Some(captured)) => {
+                bound.push((texture.clone(), captured.texture));
+                bound.push((sampler.clone(), captured.sampler));
+            }
+            (TextureAccess::ReadFunctions, Some(_)) => {
+                return Err(internal_error!(
+                    "the image `{}` is bound as a texture its code never reads",
+                    read.image
+                ));
+            }
+            (TextureAccess::ReadFunctionsAndTexture { .. }, None) => {
+                return Err(internal_error!(
+                    "the image `{}`, read as a texture, is bound to none",
+                    read.image
+                ));
+            }
+        }
+        bound.extend(add_read_functions(composer, read, adapters)?);
     }
     composer
         .add_module_part(code.module(), &bound)?
@@ -224,6 +249,31 @@ void main() {{ color = shade(vec2(0.5)); }}"
     fn texture_reading_function(
         reads: Vec<(&str, ImageReadFunction, OutputPin<TypedAtConstruction>)>,
     ) -> HirValueFunction {
+        let calls: Vec<(&str, ImageReadFunction)> = (reads.iter())
+            .map(|(image, function, _)| (*image, *function))
+            .collect();
+        let texture_reading = (reads.into_iter())
+            .map(|(image, _, wired)| (linear_read(image, TextureAccess::ReadFunctions), wired))
+            .collect();
+        function_calling_shade(reading(&calls), texture_reading)
+    }
+
+    /// The read of `image`, filtered linearly, by GL's convention, as `access` says.
+    fn linear_read(image: &str, access: TextureAccess) -> TextureRead {
+        TextureRead {
+            image: image.to_owned(),
+            filter: SamplerFilter::Linear,
+            convention: GL_TEXTURE_CONVENTION,
+            access,
+        }
+    }
+
+    /// The ValueFunction calling `shade` of `module`, reading each of `reads` from what is given
+    /// with it.
+    fn function_calling_shade(
+        module: naga::Module,
+        reads: Vec<(TextureRead, OutputPin<TypedAtConstruction>)>,
+    ) -> HirValueFunction {
         let mut function = HirValueFunction::new(
             "fn main(position: vec2f) -> vec4f { return shade(position); }",
             "main",
@@ -235,21 +285,79 @@ void main() {{ color = shade(vec2(0.5)); }}"
             crate::wgsl_composer::CodeEnvironment::none(),
         )
         .unwrap();
-        let calls: Vec<(&str, ImageReadFunction)> = (reads.iter())
-            .map(|(image, function, _)| (*image, *function))
-            .collect();
-        let texture_reading = (reads.into_iter())
-            .map(|(image, _, wired)| {
-                let read = TextureRead {
-                    image: image.to_owned(),
-                    filter: SamplerFilter::Linear,
-                    convention: GL_TEXTURE_CONVENTION,
-                };
-                (read, wired)
-            })
-            .collect();
-        (function.set_texture_reading_code(reading(&calls), "shade", texture_reading)).unwrap();
+        (function.set_texture_reading_code(module, "shade", reads)).unwrap();
         function
+    }
+
+    /// Code lowered by naga from GLSL: `shade`, a function of a GL uv reading `img` there through
+    /// its read function, and gathering its texels through the texture `imgTexture` and the
+    /// sampler `imgSampler` it declares.
+    fn gathering() -> naga::Module {
+        let stubs = shader_utils::image_read_stubs_glsl("img");
+        let glsl = format!(
+            r"#version 450
+layout(location = 0) out vec4 color;
+layout(set = 0, binding = 0) uniform texture2D imgTexture;
+layout(set = 0, binding = 1) uniform sampler imgSampler;
+{stubs}
+vec4 shade(vec2 uv) {{
+    return _coollab_read_img(uv) + textureGather(sampler2D(imgTexture, imgSampler), uv);
+}}
+void main() {{ color = shade(vec2(0.5)); }}"
+        );
+        let mut module = shader_utils::glsl_to_naga_module(
+            &glsl,
+            naga::ShaderStage::Fragment,
+            naga::FastHashMap::default(),
+        )
+        .expect("test fixture should compile");
+        module.entry_points.clear();
+        module
+    }
+
+    /// Code reading an image as a texture of its own as well as through its read functions binds
+    /// its texture and sampler to what is wired in: a function baked first, an image as it is.
+    #[test]
+    fn code_reading_a_texture_of_its_own_binds_it_to_what_is_wired_in() {
+        let access = TextureAccess::ReadFunctionsAndTexture {
+            texture: "imgTexture".to_owned(),
+            sampler: "imgSampler".to_owned(),
+        };
+        let mut graph = HirGraph::new();
+        let wired = disk(&mut graph, SHARP_DISK);
+        let function =
+            function_calling_shade(gathering(), vec![(linear_read("img", access.clone()), wired)]);
+        assert_eq!(passes_and_mip_chains(graph, function), (2, 0));
+        let mut graph = HirGraph::new();
+        let wired = loaded_image(&mut graph);
+        let function =
+            function_calling_shade(gathering(), vec![(linear_read("img", access), wired)]);
+        assert_eq!(passes_and_mip_chains(graph, function), (1, 0));
+    }
+
+    /// Code declaring a texture it says it reads through its read functions only declares a binding
+    /// of its own, which no shader composing it can bind.
+    #[test]
+    fn code_reading_a_texture_it_does_not_declare_as_read_fails() {
+        let mut graph = HirGraph::new();
+        let wired = disk(&mut graph, SHARP_DISK);
+        let mut function = HirValueFunction::new(
+            "fn main(position: vec2f) -> vec4f { return shade(position); }",
+            "main",
+            ValueFunctionType {
+                encoding: GL_SHADER_COLOR.into(),
+                form: Form::FUNCTION_OF_A_POSITION_2D,
+            },
+            Vec::new(),
+            crate::wgsl_composer::CodeEnvironment::none(),
+        )
+        .unwrap();
+        let read = linear_read("img", TextureAccess::ReadFunctions);
+        assert!(
+            function
+                .set_texture_reading_code(gathering(), "shade", vec![(read, wired)])
+                .is_err()
+        );
     }
 
     /// `function`, baked at the render size, codegened: its render passes and its mip chains.

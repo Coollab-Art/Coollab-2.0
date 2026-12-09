@@ -17,8 +17,10 @@ use sample::{SampledTexels, premultiplied, sample_body_wgsl};
 use value_read::{RuntimeSpaces, converted, read_as};
 pub(crate) use value_read::{encoding_read_as, subtype_read_as_colour};
 
-use super::texture_reading::{ReadAdapters, SampledRegion, add_texture_reading_part};
-use super::{HirConstantSampler, TextureReads, UniformFields, enum_position_pin};
+use super::texture_reading::{
+    CapturedTexture, ReadAdapters, SampledRegion, add_texture_reading_part, texture_read_size,
+};
+use super::{HirConstantSampler, NO_ANISOTROPY, TextureReads, UniformFields, enum_position_pin};
 use crate::BakeSetting;
 use crate::FRAME_WGSL;
 use crate::bakes::add_dilation_expression;
@@ -28,7 +30,7 @@ use crate::ir::HirStored;
 use crate::ir::{
     HirCapturedFunction, HirConstant, HirConversionFlags, HirMathExpression, HirReadImageSpan,
     HirRegionCorners, HirSplitImageSize, HirValueFunction, IrGraph, IrNode, RowLayout,
-    TextureReadingCode, ValueFunctionTable, ValueFunctionType, output_spec,
+    TextureAccess, TextureReadingCode, ValueFunctionTable, ValueFunctionType, output_spec,
 };
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
@@ -44,7 +46,10 @@ use runtime::NodeId;
 use runtime::gpu::texel_conversion::{
     converted_by_flags_wgsl, encoding_conversion_wgsl, value_conversion_wgsl,
 };
-use runtime::operations::prelude::{DataType, DtyImageSize, DtyNumber, FlagsFiltering, Outside};
+use runtime::operations::prelude::{
+    DataType, DtyImageSize, DtyNumber, FlagsFiltering, MipmapMode, Outside, SamplerAddressModes,
+    SamplerFilter,
+};
 
 use slots::pixels_per_scene_unit;
 use slots::prelude::NumberValue;
@@ -313,17 +318,21 @@ pub(crate) enum LeafBindingKind<'a> {
 /// The names a shader reading an ImageData as a function gives what it reads of how the ImageData
 /// spans the frame (`HirReadImageSpan`): the uniform fields of its region's corners, `vec2f`s, and
 /// of what it is outside it, the `i32` position of its [`Outside`] option, and, where the hardware
-/// filters it, its sampler, wrapping as that says.
+/// filters it, its sampler, wrapping as that says; and the samplers clamping to its edge which
+/// code reading it as a texture of its own samples it through
+/// (`TextureAccess::ReadFunctionsAndTexture`), each filtering as it says.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ImageSpanNames {
     pub(crate) region_min: String,
     pub(crate) region_max: String,
     pub(crate) outside: String,
     pub(crate) sampler: Option<String>,
+    pub(crate) edge_samplers: Vec<(SamplerFilter, String)>,
 }
 
 impl ImageSpanNames {
-    /// As a shader declares them for an ImageData bound as `texture`, filtered as `filter` says.
+    /// As a shader declares them for an ImageData bound as `texture`, filtered as `filter` says,
+    /// with no sampler clamping to its edge.
     pub(crate) fn of(texture: &str, filter: ImageFilter) -> Self {
         Self {
             region_min: format!("{texture}_region_min"),
@@ -333,7 +342,18 @@ impl ImageSpanNames {
                 ImageFilter::Hardware => Some(format!("{texture}_sampler")),
                 ImageFilter::ByHand => None,
             },
+            edge_samplers: Vec::new(),
         }
+    }
+
+    /// The sampler of an ImageData bound as `texture` clamping to its edge, filtering as `filter`
+    /// says.
+    pub(crate) fn edge_sampler(texture: &str, filter: SamplerFilter) -> String {
+        let filter = match filter {
+            SamplerFilter::Nearest => "nearest",
+            SamplerFilter::Linear => "linear",
+        };
+        format!("{texture}_edge_{filter}")
     }
 
     /// Its uniform fields, each with its WGSL type.
@@ -345,7 +365,12 @@ impl ImageSpanNames {
         ]
     }
 
-    /// Each renamed as a composed shader writes it: a field by `field`, the sampler by `binding`.
+    /// Its samplers.
+    pub(crate) fn samplers(&self) -> impl Iterator<Item = &String> {
+        (self.sampler.iter()).chain(self.edge_samplers.iter().map(|(_, sampler)| sampler))
+    }
+
+    /// Each renamed as a composed shader writes it: a field by `field`, a sampler by `binding`.
     pub(crate) fn written(
         &self,
         field: impl Fn(&str) -> Result<String>,
@@ -355,15 +380,18 @@ impl ImageSpanNames {
             region_min: field(&self.region_min)?,
             region_max: field(&self.region_max)?,
             outside: field(&self.outside)?,
-            sampler: self.sampler.as_deref().map(binding).transpose()?,
+            sampler: self.sampler.as_deref().map(&binding).transpose()?,
+            edge_samplers: (self.edge_samplers.iter())
+                .map(|(filter, sampler)| Ok((*filter, binding(sampler)?)))
+                .collect::<Result<_>>()?,
         })
     }
 }
 
 /// Plugs what a shader reads of how `image` spans the frame into `pass`'s pins named as `names`
 /// says - each as the shader writes it - read from the ImageData (`HirReadImageSpan`) where the
-/// pass binds it, so it never crosses a call: its region's corners, what it is outside it, and a
-/// linear sampler wrapping as that says.
+/// pass binds it, so it never crosses a call: its region's corners, what it is outside it, a
+/// linear sampler wrapping as that says, and its samplers clamping to its edge.
 pub(crate) fn bind_image_span(
     graph: &mut impl GraphBuilder,
     pass: &mut impl InputPinGroup,
@@ -387,6 +415,15 @@ pub(crate) fn bind_image_span(
     if let Some(sampler) = &names.sampler {
         let linear = graph.add_node(HirConstantSampler::linear(span.address_mode));
         pass.input_pin(sampler)?.connect(linear)?;
+    }
+    for (filter, sampler) in &names.edge_samplers {
+        let clamped = HirConstantSampler::new(
+            *filter,
+            MipmapMode::Off,
+            NO_ANISOTROPY,
+            SamplerAddressModes::default(),
+        );
+        pass.input_pin(sampler)?.connect(graph.add_node(clamped))?;
     }
     Ok(())
 }
@@ -748,7 +785,7 @@ impl FunctionShader {
     /// value, a texture for an ImageData, with how it spans the frame.
     pub(crate) fn bindings(&self, names: &LeafNames) -> Vec<LeafBinding<'_>> {
         let mut bindings = Vec::new();
-        for leaf in &self.leaves {
+        for (index, leaf) in self.leaves.iter().enumerate() {
             let name = names.binding(&leaf.name);
             match &leaf.kind {
                 LeafKind::Value { takes, encoding } => bindings.push(LeafBinding {
@@ -780,17 +817,56 @@ impl FunctionShader {
                         filtering: *filtering,
                     },
                 }),
-                LeafKind::ImageData(accepts) => bindings.push(LeafBinding {
-                    kind: LeafBindingKind::Texture {
-                        accepts,
-                        span: ImageSpanNames::of(&name, self.filter),
-                    },
-                    name,
-                    leaf,
-                }),
+                LeafKind::ImageData(accepts) => {
+                    let mut span = ImageSpanNames::of(&name, self.filter);
+                    span.edge_samplers = (self.edge_sampler_filters(index).into_iter())
+                        .map(|filter| (filter, ImageSpanNames::edge_sampler(&name, filter)))
+                        .collect();
+                    bindings.push(LeafBinding {
+                        kind: LeafBindingKind::Texture { accepts, span },
+                        name,
+                        leaf,
+                    });
+                }
             }
         }
         bindings
+    }
+
+    /// The filters of the samplers clamping to its edge which code reading the ImageData of the
+    /// leaf `leaf` as a texture of its own samples it through
+    /// (`TextureAccess::ReadFunctionsAndTexture`).
+    fn edge_sampler_filters(&self, leaf: usize) -> Vec<SamplerFilter> {
+        let mut filters = Vec::new();
+        for called in &self.calls {
+            let Called::Code {
+                function,
+                bound_functions,
+                ..
+            } = called
+            else {
+                continue;
+            };
+            let Some(code) = function.texture_reading_code() else {
+                continue;
+            };
+            for inputs in code.reads() {
+                let read = &inputs.texture_read;
+                if read.access == TextureAccess::ReadFunctions || filters.contains(&read.filter) {
+                    continue;
+                }
+                let samples_the_leaf = (bound_functions.iter())
+                    .find(|(id, _)| id == inputs.function_input.as_str())
+                    .and_then(|(_, index)| self.calls.get(*index))
+                    .is_some_and(|wired| {
+                        matches!(wired, Called::Sample { leaf: sampled, .. } if *sampled == leaf)
+                    });
+                if samples_the_leaf {
+                    filters.push(read.filter);
+                }
+            }
+        }
+        filters
     }
 
     /// The textures among its bindings, named as `leaf_names` says, as `shader` names them, and
@@ -847,6 +923,11 @@ impl FunctionShader {
                         }
                         None => span.sampler = None,
                     }
+                    // Compacted away where the code's own reads sampling through it are never
+                    // called.
+                    (span.edge_samplers).retain(|(_, sampler)| {
+                        binding_names.binding_if_kept(sampler).is_some()
+                    });
                     let span = span.written(
                         |field| Ok(field_names.member(UNIFORM_STRUCT, field)?.to_owned()),
                         |binding| Ok(binding_names.binding(binding)?.to_owned()),
@@ -970,7 +1051,7 @@ pub(crate) fn prelude_wgsl_of(
                 }
                 LeafBindingKind::Texture { span, .. } => {
                     bindings.push(format!("var {name}: texture_2d<f32>;"));
-                    if let Some(sampler) = &span.sampler {
+                    for sampler in span.samplers() {
                         bindings.push(format!("var {sampler}: sampler;"));
                     }
                     members
@@ -1432,16 +1513,31 @@ impl Calls<'_> {
                     Application::Direct => input.reads.clone(),
                     Application::Lifted | Application::ByDomainRule => input.wired_type()?,
                 };
-                let input_reading =
-                    if (texture_reading.iter()).any(|inputs| inputs.function_input == input.id) {
-                        ImageReading::AsATexture
-                    } else {
-                        ImageReading::OfTheScene
-                    };
+                let texture_read = (texture_reading.iter())
+                    .find(|inputs| inputs.function_input == input.id)
+                    .map(|inputs| &inputs.texture_read);
+                let input_reading = match texture_read {
+                    Some(_) => ImageReading::AsATexture,
+                    None => ImageReading::OfTheScene,
+                };
                 let read_space = spaces.leaf_of(input.space.as_ref())?;
                 let reading = Reading::Input(producer, input.id.clone());
                 let label = format!("the input `{}` read baked", input.id);
-                let baked = self.read_baked_where_decided(&reading, &input.pin, &read, &label)?;
+                let read_as_its_texture = texture_read.is_some_and(|texture_read| {
+                    texture_read.access != TextureAccess::ReadFunctions
+                });
+                let baked = if read_as_its_texture
+                    && sampled_image_data_wired_into(self.graph, &input.pin)?.is_none()
+                {
+                    // Its code's own reads sample a texture: what is wired in is one, baked at
+                    // the resolution its code reads it over, whatever the plan says.
+                    let size = texture_read_size(self.graph, &input.pin)?;
+                    let producer = input.pin.require_producer()?;
+                    let reach = BakeReach::AtItsPoints;
+                    Some(self.read_baked(producer, &read, Some(size), &reach, &label)?)
+                } else {
+                    self.read_baked_where_decided(&reading, &input.pin, &read, &label)?
+                };
                 let pin = baked.as_ref().unwrap_or(&input.pin);
                 Ok((
                     input.id.to_string(),
@@ -1827,16 +1923,35 @@ fn add_part(
                         .with_internal_context(|| format!("nothing is bound to the input `{id}`"))
                         .and_then(|(_, index)| Ok((*index, part_of(parts, *index)?)))
                 };
-                let item = add_texture_reading_part(composer, code, |_, read| {
-                    let (wired, root) = part_bound_to(&read.function_input)?;
-                    let (_, size) = part_bound_to(&read.size_input)?;
-                    let sampled_region = (shader.sampled_binding_of(wired, names)).map(|texture| {
+                let item = add_texture_reading_part(composer, code, |composer, inputs| {
+                    let (wired, root) = part_bound_to(&inputs.function_input)?;
+                    let (_, size) = part_bound_to(&inputs.size_input)?;
+                    let sampled = shader.sampled_binding_of(wired, names);
+                    let read = &inputs.texture_read;
+                    let texture = match (&read.access, &sampled) {
+                        (TextureAccess::ReadFunctions, _) => None,
+                        (TextureAccess::ReadFunctionsAndTexture { .. }, Some(texture)) => {
+                            let sampler = ImageSpanNames::edge_sampler(texture, read.filter);
+                            Some(CapturedTexture {
+                                texture: composer.prelude_binding(texture)?,
+                                sampler: composer.prelude_binding(&sampler)?,
+                            })
+                        }
+                        (TextureAccess::ReadFunctionsAndTexture { .. }, None) => {
+                            return Err(internal_error!(
+                                "the image `{}`, read as a texture, is wired no ImageData",
+                                read.image
+                            ));
+                        }
+                    };
+                    let sampled_region = sampled.map(|texture| {
                         SampledRegion::of(&texture, names.uniform_variable, shader.filter)
                     });
                     Ok(ReadAdapters {
                         root,
                         size,
                         sampled_region,
+                        texture,
                     })
                 })?;
                 accessors.push((code.function().to_owned(), item));

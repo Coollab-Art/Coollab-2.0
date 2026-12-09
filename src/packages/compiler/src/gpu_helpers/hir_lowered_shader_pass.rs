@@ -1,8 +1,9 @@
 //! A pass of a shader lowered by naga that no function can be - an ISF with a vertex shader of
-//! its own, or one reading an image as a texture or audio - which reads each image input it can as
-//! a function read as a texture is: what is wired into the input is composed where the code calls
-//! the input's read functions (`texture_reading.rs`), in the one shader the code is the entry
-//! of, so a shape wired into it is read as code, never baked, at any resolution the code asks for.
+//! its own, or one using a sampler in a way no rewrite can follow (in an array, passed to an
+//! overloaded function) - which reads each image input it can as a function read as a texture is:
+//! what is wired into the input is composed where the code calls the input's read functions
+//! (`texture_reading.rs`), in the one shader the code is the entry of, so a shape wired into it is
+//! read as code, never baked, at any resolution the code asks for.
 
 use super::function_shader::{
     BakeReader, FunctionShader, ImageFilter, ImageReading, LeafNames, ReaderPoints, UNIFORM_STRUCT,
@@ -20,7 +21,7 @@ use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use shader_utils::{ImageReadFunction, naga_module_to_wgsl};
 use slots::{Encoding, Role, ValueType};
-use utils::{Result, ResultExt};
+use utils::{Result, ResultExt, internal_error};
 
 /// A [`TextureRead`] of the pass, and its pin, named after the image.
 #[derive(Debug, Clone)]
@@ -46,7 +47,7 @@ struct DeclaredField {
 /// (`IrGraph::render_size`).
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
-pub struct HirTextureReadingPass {
+pub struct HirLoweredShaderPass {
     pub label: Option<String>,
     /// The size of the image it renders, in pixels.
     pub size: InputPin<DtyImageSize>,
@@ -74,7 +75,7 @@ struct ResolvedRead {
     size: OutputPin<DtyImageSize>,
 }
 
-impl HirTextureReadingPass {
+impl HirLoweredShaderPass {
     /// `fragment` is a shader lowered by naga, declaring the read functions of the images it reads
     /// as functions as stubs; it renders into `target`. Errs where the shaders' interface cannot be
     /// reflected.
@@ -108,7 +109,7 @@ impl HirTextureReadingPass {
             .filter_map(|(_, global)| global.binding.as_ref().map(|binding| binding.group + 1))
             .max()
             .unwrap_or(0);
-        Ok(hir_texture_reading_pass_with_pins!({
+        Ok(hir_lowered_shader_pass_with_pins!({
             label: None,
             vertex_wgsl: vertex_wgsl.to_owned(),
             fragment,
@@ -123,12 +124,19 @@ impl HirTextureReadingPass {
     }
 
     /// Reads the image `read` names through its read functions from `producer`, a function of a
-    /// position or an image: adds its pin, named after it.
+    /// position or an image: adds its pin, named after it. An image its code also reads as a
+    /// texture is one of the pass's own bindings instead, never read through its read functions.
     pub fn add_read(
         &mut self,
         read: TextureRead,
         producer: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
+        if read.access != TextureAccess::ReadFunctions {
+            return Err(internal_error!(
+                "a pass reads the image `{}` both as a texture of its own and through its read functions",
+                read.image
+            ));
+        }
         let mut function = InputPin::new_typed(read.image.clone(), read.function_type().pin_type());
         function.connect(producer)?;
         self.reads.push(PassRead { read, function });
@@ -157,13 +165,13 @@ impl HirTextureReadingPass {
     }
 }
 
-impl DataOutputNode for HirTextureReadingPass {
+impl DataOutputNode for HirLoweredShaderPass {
     fn data_type(&self) -> DataType {
         DataType::Slot(slots::SlotType::Leaf(self.target.image_type().clone()))
     }
 }
 
-impl UniformFields for HirTextureReadingPass {
+impl UniformFields for HirLoweredShaderPass {
     fn interface_and_inputs(
         &mut self,
     ) -> (&mut ShaderInterface, &mut [InputPin<TypedAtConstruction>]) {
@@ -189,7 +197,7 @@ impl UniformFields for HirTextureReadingPass {
     }
 }
 
-impl TypedHirNode for HirTextureReadingPass {
+impl TypedHirNode for HirLoweredShaderPass {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let pass_size = self.size.require_producer()?;
@@ -208,7 +216,7 @@ impl TypedHirNode for HirTextureReadingPass {
     }
 }
 
-impl HirTextureReadingPass {
+impl HirLoweredShaderPass {
     /// Each read, its function resolved in `graph`, with the resolution it is read over
     /// (`texture_read_size`), its leaves named apart from the other reads'. Read baked at that
     /// resolution where `worth_baking` says so - a heavy function read at many taps - and the
@@ -300,6 +308,8 @@ impl HirTextureReadingPass {
                 .map(|texture| {
                     SampledRegion::of(&texture, UNIFORM_VARIABLE, ImageFilter::Hardware)
                 }),
+                // The pass binds a texture its code reads of its own ([`Self::add_read`]).
+                texture: None,
             };
             implementations.extend(add_read_functions(&mut composer, read, adapters)?);
         }
@@ -401,6 +411,7 @@ void main() {{
             image: image.to_owned(),
             filter: SamplerFilter::Linear,
             convention: shader_utils::GL_TEXTURE_CONVENTION,
+            access: TextureAccess::ReadFunctions,
         }
     }
 
@@ -410,7 +421,7 @@ void main() {{
     ) -> (usize, usize) {
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
-        let mut pass = HirTextureReadingPass::new(
+        let mut pass = HirLoweredShaderPass::new(
             VERTEX,
             reading_img(),
             TextureReads::NONE,
@@ -441,7 +452,7 @@ void main() {{
     /// Code is composed where the shader reads, never baked, and nothing it reads gets levels,
     /// even read at a footprint of its own: a texture is read at its base level.
     #[test]
-    fn a_texture_reading_pass_reads_what_is_wired_in_without_levels() {
+    fn a_lowered_shader_pass_reads_what_is_wired_in_without_levels() {
         for wgsl in [SHARP_DISK, FILTERED_DISK] {
             assert_eq!(
                 passes_and_mip_chains_reading(|graph| disk(graph, wgsl)),
@@ -454,7 +465,7 @@ void main() {{
     /// Each read composes a shader of its own, uniforms of the same names included: linked into
     /// one pass, they stay apart.
     #[test]
-    fn a_texture_reading_pass_reads_two_functions() {
+    fn a_lowered_shader_pass_reads_two_functions() {
         let glsl = format!(
             r"#version 450
 layout(location = 0) out vec4 color;
@@ -475,7 +486,7 @@ void main() {{
         .unwrap();
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
-        let mut pass = HirTextureReadingPass::new(
+        let mut pass = HirLoweredShaderPass::new(
             VERTEX,
             fragment,
             TextureReads::NONE,
