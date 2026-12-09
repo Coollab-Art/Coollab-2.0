@@ -4,8 +4,8 @@
 //!
 //! A module may be written once per dimension, as a folder of files (`compiler::module_file_dimension`):
 //! `Modules/dimension/2d.wgsl` and `3d.wgsl` are the one module
-//! `coollab::dimension`, whose importer reads the file of its own dimension. `coollab::mix` is
-//! no file: the composer writes it (`compiler`'s `wgsl_composer/mix.rs`).
+//! `coollab::dimension`, whose importer reads the file of its own dimension.
+//! The compiler's own modules, `builtin::mix` among them, are no library's (`compiler`'s `builtin_modules`).
 
 use compiler::{ModulePath, imported_modules, module_file_dimension};
 use scene_format::{EntryDeclaration, FileFormat, ReadBy};
@@ -68,8 +68,7 @@ impl FileFormat for ModuleText {
 }
 
 /// What the modules of the shipped library a test's Bricks import resolve through, read from the
-/// editor's resources as its library reads them: `coollab::dimension` a file per dimension -
-/// `coollab::mix` is none of them, the composer writing it.
+/// editor's resources as its library reads them: `coollab::dimension` a file per dimension.
 #[cfg(any(test, feature = "test-support"))]
 pub fn shipped_modules() -> compiler::SharedModuleResolver {
     compiler::SharedModuleResolver::new(compiler::StaticModules(&[

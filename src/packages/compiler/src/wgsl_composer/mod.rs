@@ -12,7 +12,6 @@
 
 mod copy;
 mod imports;
-mod mix;
 mod modules;
 mod stubs;
 #[cfg(test)]
@@ -70,7 +69,7 @@ impl WgslComposer {
     /// `prelude_wgsl` declares what the parts share (structs, helpers, bindings), and no directive
     /// (`enable`, `diagnostic`): it is parsed after each part, where WGSL refuses one. At its top,
     /// it may import what the composer resolves before any resolver - the package `builtin`
-    /// (`crate::builtin_modules`), `coollab::mix` - since it is given none: its imports are then
+    /// (`crate::builtin_modules`) - since it is given none: its imports are then
     /// its items as much as those it declares.
     pub fn new(prelude_wgsl: &str) -> Result<Self> {
         let (body, imports) =

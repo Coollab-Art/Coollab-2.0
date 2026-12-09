@@ -16,7 +16,7 @@ In Oklab, the default space, a colour halfway between two looks halfway, with no
 ```
 
 ```wgsl
-import coollab::mix::mix_values;
+import builtin::mix::mix_values;
 
 fn main() -> vec4f {
     return mix_values(a(), b(), t());

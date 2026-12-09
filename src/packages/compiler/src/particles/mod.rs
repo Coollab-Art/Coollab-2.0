@@ -120,7 +120,7 @@ impl ParticleRuleSource {
         Ok(inputs)
     }
 
-    /// What its code is composed in, in `dimension`: its modules, `coollab::mix` mixing in the
+    /// What its code is composed in, in `dimension`: its modules, `builtin::mix` mixing in the
     /// one encoding its outputs write their value in, where they write one
     /// ([`Self::computed_encoding`]).
     pub(crate) fn environment(&self, dimension: Dimension) -> Result<CodeEnvironment> {

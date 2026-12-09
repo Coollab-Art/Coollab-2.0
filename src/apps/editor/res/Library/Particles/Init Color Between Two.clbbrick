@@ -14,7 +14,7 @@ A colour picked at random between the two, every blend of them included.
 ```
 
 ```wgsl
-import coollab::mix::mix_values;
+import builtin::mix::mix_values;
 import coollab::random::random;
 
 fn init(rng: ptr<function, u32>) -> vec4<f32> {

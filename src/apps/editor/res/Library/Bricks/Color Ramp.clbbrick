@@ -28,7 +28,7 @@ With nothing wired into `t`, it is the ramp itself, for whatever reads one: Colo
 
 ```wgsl
 import coollab::keyframe_table::keyframe_fraction;
-import coollab::mix::mix_values;
+import builtin::mix::mix_values;
 
 fn main() -> vec4<f32> {
     let count = keys_count();

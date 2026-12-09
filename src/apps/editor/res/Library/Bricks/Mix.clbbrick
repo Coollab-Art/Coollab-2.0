@@ -16,7 +16,7 @@ Each type is mixed its own way: two angles go around the circle the shortest way
 ```
 
 ```wgsl
-import coollab::mix::mix_values;
+import builtin::mix::mix_values;
 
 fn main() -> T {
     return mix_values(a(), b(), t());

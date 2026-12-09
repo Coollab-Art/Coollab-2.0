@@ -51,7 +51,7 @@ impl KeyframeTable {
 pub enum Interpolation {
     /// The key's value, up to the next key: a jump there.
     Constant,
-    /// A mix of the two keys' values (`coollab::mix`): a straight line, the short way round for a
+    /// A mix of the two keys' values (`builtin::mix`): a straight line, the short way round for a
     /// periodic axis.
     Linear,
     /// A cubic Bezier curve through the two keys, shaped by their handles: a scalar `T`'s only.

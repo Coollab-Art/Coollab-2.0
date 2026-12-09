@@ -3,10 +3,12 @@
 
 use super::copy::{Item, copy_items};
 use super::imports::{Import, ModulePath, imported_modules, read_imports};
-use super::mix::{MIX_SPACE_FUNCTION, is_mix_module, mix_module_wgsl};
 use super::stubs::stubs_of;
 use super::{WgslComposer, aliases_wgsl, verify_declares_no_interface};
-use crate::builtin_modules::{BUILTIN_PACKAGE, builtin_module, builtin_module_names, is_builtin};
+use crate::builtin_modules::{
+    BUILTIN_PACKAGE, MIX_SPACE_FUNCTION, builtin_module, builtin_module_names, is_builtin,
+    is_mix_module, is_the_same_for_every_importer,
+};
 use crate::parse_wgsl::parse_validated_wgsl;
 use naga::front::wgsl::parse_str;
 use slots::{CodeEncoding, Dimension, ParameterEncodings, SlotId};
@@ -33,8 +35,8 @@ pub trait ModuleResolver {
 /// the encoding each of its generic parameters is bound to, and the encoding it computes its value
 /// in. Code names the ValueType families and its parameters as WGSL types (`aliases_wgsl`), a
 /// module written per dimension is read in the file of its dimension
-/// ([`module_file_dimension`]), and `coollab::mix` is written for the encoding it computes
-/// (`mix.rs`).
+/// ([`module_file_dimension`]), and `builtin::mix` is written for the encoding it computes
+/// (`builtin_modules/mix.rs`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GenericBindings {
     pub dimension: Option<Dimension>,
@@ -43,7 +45,7 @@ pub struct GenericBindings {
     /// write several (`ParticleRuleSource::environment`).
     pub computes: Option<CodeEncoding>,
     /// The id of the input - a `ColorSpace` Enum - naming the space `computes` is in, which
-    /// `coollab::mix` calls as `mix_space`: `Some` exactly when `computes` is a colour in a space
+    /// `builtin::mix` calls as `mix_space`: `Some` exactly when `computes` is a colour in a space
     /// known only at runtime.
     pub computes_in_space_of: Option<SlotId>,
 }
@@ -97,22 +99,16 @@ impl<T: ModuleResolver + ?Sized> ModuleResolver for Arc<T> {
 }
 
 /// The module `path` names for code bound as `bindings`: the compiler's own for a path of the
-/// package `builtin` (`crate::builtin_modules`), which no resolver can shadow, the one the
-/// composer writes for `coollab::mix` ([`mix_module_wgsl`]), else the one `resolver` resolves.
+/// package `builtin` (`crate::builtin_modules`), which no resolver can shadow, else the one
+/// `resolver` resolves.
 fn resolve_module<'a>(
     resolver: &'a dyn ModuleResolver,
     path: &ModulePath,
     bindings: &GenericBindings,
 ) -> Result<Option<ResolvedModule<'a>>> {
     if is_builtin(path) {
-        return Ok(builtin_module(path).map(|wgsl| ResolvedModule {
-            wgsl: Arc::from(wgsl),
-            imports: Box::new(NoModules),
-        }));
-    }
-    if is_mix_module(path) {
-        return Ok(Some(ResolvedModule {
-            wgsl: Arc::from(mix_module_wgsl(bindings.computes.as_ref())?),
+        return Ok(builtin_module(path, bindings)?.map(|wgsl| ResolvedModule {
+            wgsl,
             imports: Box::new(NoModules),
         }));
     }
@@ -152,13 +148,14 @@ pub fn module_file_read_by<T>(
 }
 
 /// The bindings the module `path` is added with, imported by code bound as `importer`: none for a
-/// builtin module, written for no dimension and no encoding, so a shader holds it once whatever
-/// imports it: `builtin::footprint`'s variable is the one an entry point sets.
+/// builtin module the same for every importer, written for no dimension and no encoding, so a
+/// shader holds it once whatever imports it: `builtin::footprint`'s variable is the one an entry
+/// point sets. `builtin::mix`, written for its importer, takes the importer's.
 fn module_bindings<'a>(
     path: &ModulePath,
     importer: &'a GenericBindings,
 ) -> Cow<'a, GenericBindings> {
-    if is_builtin(path) {
+    if is_the_same_for_every_importer(path) {
         Cow::Owned(GenericBindings::default())
     } else {
         Cow::Borrowed(importer)
@@ -201,7 +198,7 @@ impl CodeEnvironment {
         }
     }
 
-    /// It, its code computing its value in `encoding`, which `coollab::mix` mixes in: in the space
+    /// It, its code computing its value in `encoding`, which `builtin::mix` mixes in: in the space
     /// the input `space_of` names where known only at runtime.
     pub fn computing(self, encoding: impl Into<CodeEncoding>, space_of: Option<&SlotId>) -> Self {
         Self {
@@ -483,7 +480,7 @@ impl WgslComposer {
             .resolve_imports(&imports, &*module.imports, bindings, mix_space, importers)
             .with_context(|| format!("importing into `{path}`"))
             .map(|mut imported| {
-                // `coollab::mix` calls the space it mixes in, known only at runtime.
+                // `builtin::mix` calls the space it mixes in, known only at runtime.
                 if let Some(space) = mix_space.filter(|_| is_mix_module(path)) {
                     imported.push((MIX_SPACE_FUNCTION.to_owned(), space));
                 }

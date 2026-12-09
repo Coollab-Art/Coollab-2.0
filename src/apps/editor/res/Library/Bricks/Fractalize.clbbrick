@@ -18,7 +18,7 @@ Adds finer and finer copies of the greyscale wired into it, turned and shifted f
 
 ```wgsl
 // TODO(Bricks) Generic over `T: Interpolable` (a vector, a direction, an angle), averaged by
-// `coollab::mix`, once a function input or output can return a generic parameter: `returns: "T"`
+// `builtin::mix`, once a function input or output can return a generic parameter: `returns: "T"`
 // is read as no ValueType.
 fn main(p: vec2f) -> f32 {
     // Each copy turned by 2.4 radians from the last and shifted, so their grids never line up.

@@ -89,7 +89,7 @@ Whatever the space, alpha, unit or frame the code asks for, the value is convert
 
 ### A colour space picked by an input
 
-An input of type `ColorSpace` (`{id: "space", type: "ColorSpace", default: "oklab"}`) is an Enum whose options are the colour spaces - `linear_srgb`, `srgb`, `oklab`, `oklch`, in that order, shown to the user as "Linear sRGB", "sRGB", "Oklab" and "OkLCh" - and lists no `options` of its own. A colour slot naming it, `space: {input: "space"}`, is read in the space it picks, and an output naming it is computed in it - so is the colour a function returns (`returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}`, as in Fractalize Colors): the code reads and returns its colours in whatever space the user picks, converted as the space changes, without recompiling. The output stays in that space, converted only where something reads it in another. Such a colour is held premultiplied or opaque, never `"Straight"`. A KeyframeTable of colours names it too (`type: "KeyframeTable<Color>", space: {input: "space"}`), each key read in the space picked. `coollab::mix` mixes in the space the output is computed in. Mix Colors and Color Ramp mix in the space their `Color Space` input picks.
+An input of type `ColorSpace` (`{id: "space", type: "ColorSpace", default: "oklab"}`) is an Enum whose options are the colour spaces - `linear_srgb`, `srgb`, `oklab`, `oklch`, in that order, shown to the user as "Linear sRGB", "sRGB", "Oklab" and "OkLCh" - and lists no `options` of its own. A colour slot naming it, `space: {input: "space"}`, is read in the space it picks, and an output naming it is computed in it - so is the colour a function returns (`returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}`, as in Fractalize Colors): the code reads and returns its colours in whatever space the user picks, converted as the space changes, without recompiling. The output stays in that space, converted only where something reads it in another. Such a colour is held premultiplied or opaque, never `"Straight"`. A KeyframeTable of colours names it too (`type: "KeyframeTable<Color>", space: {input: "space"}`), each key read in the space picked. `builtin::mix` mixes in the space the output is computed in. Mix Colors and Color Ramp mix in the space their `Color Space` input picks.
 
 ### Reading an input
 
@@ -314,7 +314,7 @@ A Brick may take a value of any of several types: `generics: {T: "Interpolable"}
 Where the Brick is placed, every slot of `T` holds one type, in one encoding: that of what is wired into its first wired slot of `T`, in the order they are declared - an angle in degrees wired into `a` makes `T` an angle in degrees for `b` and the output too, `b` converting what is wired into it - else that of the value set on it. A slot of `T` therefore declares no encoding of its own (`unit`, `space`, ...).
 
 ```wgsl
-import coollab::mix::mix_values;
+import builtin::mix::mix_values;
 ```
 
 `mix_values(a, b, t)` mixes two values of what the Brick's output computes, a fraction `t` of the way from `a` to `b`, each the way it mixes: a number or a position along a straight line, an angle or a hue the short way round, a direction or a rotation along its arc, a colour premultiplied, so that it keeps its colour fading toward transparent. Mix, Mix Colors and Color Ramp all mix with it. A particle rule imports it when its outputs write one encoding (Init Color Between Two mixes its colours so), the one it mixes in.

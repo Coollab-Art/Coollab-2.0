@@ -856,13 +856,13 @@ fn evolve() -> vec4<f32> { return vec4<f32>(amount()); }
     assert_eq!(calls(&set_in_srgb), (true, false));
 }
 
-/// A rule writing one colour imports `coollab::mix`, written for the encoding it writes it in.
+/// A rule writing one colour imports `builtin::mix`, written for the encoding it writes it in.
 #[test]
 fn a_rule_writing_one_encoding_mixes_in_it() {
     let tint = rule(
         TestRule {
             wgsl: r"
-import coollab::mix::mix_values;
+import builtin::mix::mix_values;
 
 fn evolve(color: vec4<f32>) -> vec4<f32> { return mix_values(color, vec4<f32>(1.0), amount()); }
 ",

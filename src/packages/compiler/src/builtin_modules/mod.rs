@@ -1,16 +1,42 @@
 //! The package `builtin`: the compiler's own WGSL modules, which its code and a Brick import as
-//! any other, and which no library holds. See `273-WGSL Composer.md`.
+//! any other, and which no library holds - a file, or written for the code importing it
+//! (`builtin::mix`). See `273-WGSL Composer.md`.
 
-use crate::ModulePath;
+mod mix;
+
+pub(crate) use mix::MIX_SPACE_FUNCTION;
+
+use crate::{GenericBindings, ModulePath};
+use mix::{MIX_MODULE, mix_module_wgsl};
+use std::sync::Arc;
+use utils::Result;
 
 /// The package of the compiler's own modules.
 pub(crate) const BUILTIN_PACKAGE: &str = "builtin";
 
+/// A module of `builtin`.
+enum BuiltinModule {
+    /// The same text for every importer.
+    File(&'static str),
+    /// Written for the bindings of the code importing it.
+    Written(fn(&GenericBindings) -> Result<String>),
+}
+
 /// Each module, by its path in the package.
-const MODULES: &[(&str, &str)] = &[
-    ("antialias", include_str!("antialias.wgsl")),
-    ("footprint", include_str!("footprint.wgsl")),
-    ("random", include_str!("random.wgsl")),
+const MODULES: &[(&str, BuiltinModule)] = &[
+    (
+        "antialias",
+        BuiltinModule::File(include_str!("antialias.wgsl")),
+    ),
+    (
+        "footprint",
+        BuiltinModule::File(include_str!("footprint.wgsl")),
+    ),
+    ("random", BuiltinModule::File(include_str!("random.wgsl"))),
+    (
+        MIX_MODULE,
+        BuiltinModule::Written(|bindings| mix_module_wgsl(bindings.computes.as_ref())),
+    ),
 ];
 
 /// The name of each module of `builtin`, its path in the package.
@@ -23,15 +49,40 @@ pub(crate) fn is_builtin(path: &ModulePath) -> bool {
     path.package() == BUILTIN_PACKAGE
 }
 
-/// The WGSL of the module at `path`, a path of `builtin` ([`is_builtin`]); `None` for a path
-/// naming none.
-pub(crate) fn builtin_module(path: &ModulePath) -> Option<&'static str> {
-    let [_, module] = path.segments() else {
+/// Whether `path` names `builtin::mix`, which calls its importer's [`MIX_SPACE_FUNCTION`].
+pub(crate) fn is_mix_module(path: &ModulePath) -> bool {
+    matches!(path.segments(), [package, module] if package == BUILTIN_PACKAGE && module == MIX_MODULE)
+}
+
+/// Whether `path` names a module of `builtin` written the same for every importer, which a
+/// shader then holds once whatever imports it.
+pub(crate) fn is_the_same_for_every_importer(path: &ModulePath) -> bool {
+    matches!(find(path), Some(BuiltinModule::File(_)))
+}
+
+/// The WGSL of the module at `path`, a path of `builtin` ([`is_builtin`]), for code bound as
+/// `bindings`; `None` for a path naming none. An error where the code it is written for cannot
+/// import it.
+pub(crate) fn builtin_module(
+    path: &ModulePath,
+    bindings: &GenericBindings,
+) -> Result<Option<Arc<str>>> {
+    Ok(match find(path) {
+        Some(BuiltinModule::File(wgsl)) => Some(Arc::from(*wgsl)),
+        Some(BuiltinModule::Written(write)) => Some(Arc::from(write(bindings)?)),
+        None => None,
+    })
+}
+
+/// The module of `builtin` at `path`.
+fn find(path: &ModulePath) -> Option<&'static BuiltinModule> {
+    let [package, module] = path.segments() else {
         return None;
     };
-    (MODULES.iter())
-        .find(|(name, _)| name == module)
-        .map(|(_, wgsl)| *wgsl)
+    (package == BUILTIN_PACKAGE)
+        .then(|| MODULES.iter().find(|(name, _)| name == module))
+        .flatten()
+        .map(|(_, builtin)| builtin)
 }
 
 #[cfg(test)]

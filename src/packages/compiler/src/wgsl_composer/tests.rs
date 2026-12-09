@@ -727,11 +727,12 @@ fn a_module_s_file_is_the_one_of_its_importer_s_dimension() {
     assert!(module_file_read_by(&path, both, &in_2d).is_err());
 }
 
-/// `coollab::mix` is written for the encoding the importing code computes: composed for an angle
-/// and for a colour, each part calls its own; code computing nothing imports none.
+/// `builtin::mix` is written for the encoding the importing code computes: composed for an angle
+/// and for a colour, each part calls its own; code computing nothing imports none. Its old path,
+/// `coollab::mix`, which 2.0.0-alpha.2's copies import, names the same module.
 #[test]
-fn coollab_mix_is_written_per_encoding_computed() {
-    let part = "import coollab::mix::mix_values;\nfn halfway(a: T, b: T) -> T { return mix_values(a, b, 0.5); }";
+fn builtin_mix_is_written_per_encoding_computed() {
+    let part = "import builtin::mix::mix_values;\nfn halfway(a: T, b: T) -> T { return mix_values(a, b, 0.5); }";
     let mut composer = WgslComposer::new("").unwrap();
     let environment = |encoding: Encoding| {
         CodeEnvironment::none()
@@ -747,6 +748,10 @@ fn coollab_mix_is_written_per_encoding_computed() {
     );
     let angle = composer.add_part(part, &[], &environment(degrees)).unwrap();
     let colour = composer.add_part(part, &[], &environment(oklch)).unwrap();
+    let old_path = part.replace("builtin::mix", "coollab::mix");
+    composer
+        .add_part(&old_path, &[], &environment(degrees))
+        .unwrap();
     let wgsl = composer
         .finish(|written| {
             let halfway = |part: &PartNames| written.part_item(part, "halfway").map(str::to_owned);
@@ -765,7 +770,7 @@ fn main() {{
         .wgsl;
     parse_validated_wgsl(&wgsl, "the composed shader").unwrap();
     assert_eq!(functions_named(&wgsl, "mix_values"), 2, "{wgsl}");
-    let computing_nothing = "import coollab::mix::mix_values;\nfn halfway() -> f32 { return mix_values(0.0, 1.0, 0.5); }";
+    let computing_nothing = "import builtin::mix::mix_values;\nfn halfway() -> f32 { return mix_values(0.0, 1.0, 0.5); }";
     let mut composer = WgslComposer::new("").unwrap();
     assert!(
         composer

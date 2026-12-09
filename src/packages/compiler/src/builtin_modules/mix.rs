@@ -1,34 +1,31 @@
-//! `coollab::mix`, the module the composer writes for the encoding the importing code computes its
-//! value in (`GenericBindings::computes`): its `mix_values(a, b, t)` mixes two values of that
-//! encoding, a fraction `t` of the way from `a` to `b`. See `335-Colour Spaces.md`.
+//! `builtin::mix`, written for the encoding the importing code computes its value in
+//! (`GenericBindings::computes`): its `mix_values(a, b, t)` mixes two values of that encoding, a
+//! fraction `t` of the way from `a` to `b`. See `335-Colour Spaces.md`.
 
-use super::imports::ModulePath;
 use crate::uniform_field::wgsl_type_of_code;
 use slots::{AlphaEncoding, AxisKind, CodeEncoding, Encoding};
 use utils::{Result, user_error};
 
-/// The path code imports `mix_values` from.
-const MIX_MODULE: &str = "coollab::mix";
+/// Its path in the package `builtin`.
+pub(super) const MIX_MODULE: &str = "mix";
 
-/// The function `coollab::mix` calls for the space it mixes colours in where known only at runtime,
-/// bound to the importer's input naming it (`GenericBindings::computes_in_space_of`).
-pub(super) const MIX_SPACE_FUNCTION: &str = "mix_space";
-
-/// Whether `path` names the module the composer writes ([`mix_module_wgsl`]).
-pub(super) fn is_mix_module(path: &ModulePath) -> bool {
-    path.to_string() == MIX_MODULE
-}
+/// The function `builtin::mix` calls for the space it mixes colours in where known only at
+/// runtime, bound to the importer's input naming it (`GenericBindings::computes_in_space_of`).
+pub(crate) const MIX_SPACE_FUNCTION: &str = "mix_space";
 
 /// Below it, an axis that makes another undefined is about 0 (`slots::Axis::undefined_when`): a
 /// chroma this small has no hue a mix should turn through.
 const UNDEFINED_BELOW: f32 = 1e-4;
 
-/// The WGSL of `coollab::mix` for code computing values of `encoding`; `None` for code computing
+/// The functions `mix_values` calls whatever it mixes.
+const HELPERS: &str = include_str!("mix_helpers.wgsl");
+
+/// The WGSL of `builtin::mix` for code computing values of `encoding`; `None` for code computing
 /// none, which a user error refuses to import it.
 pub(super) fn mix_module_wgsl(encoding: Option<&CodeEncoding>) -> Result<String> {
     let Some(encoding) = encoding else {
         return Err(
-            user_error!("`{MIX_MODULE}` is imported by code computing no value")
+            user_error!("`builtin::mix` is imported by code computing no value")
                 .fix("import it from code computing the values it mixes"),
         );
     };
@@ -109,7 +106,7 @@ fn axis_by_axis_body(encoding: &Encoding) -> Result<String> {
     // domain promises: the mix is composed per encoding, never per slot, so its call would name
     // the slot whose domain makes its one axis periodic.
     let axes = encoding.axes().ok_or_else(|| {
-        user_error!("`{MIX_MODULE}` mixes no {}", encoding.value_type().label())
+        user_error!("`builtin::mix` mixes no {}", encoding.value_type().label())
             .fix("import it from code computing values two of which mix")
     })?;
     let alpha = encoding.alpha().filter(|alpha| alpha.has_alpha());
@@ -214,21 +211,6 @@ const ROTATION_3D_BODY: &str = r"    // `b` and `-b` are one rotation: the one n
     let angle = acos(cosine);
     let weights = slerp_weights(angle, t);
     return weights.x * a + weights.y * to;
-";
-
-const HELPERS: &str = r"
-/// A fraction `t` of the way from `a` to `b` around a circle of `period`, the short way: 350 and 10
-/// degrees mix through 0 rather than through 180.
-fn mix_around(a: f32, b: f32, t: f32, period: f32) -> f32 {
-    let difference = b - a;
-    return a + (difference - period * round(difference / period)) * t;
-}
-
-/// The weights of the two ends of an arc spanning `angle`, at a fraction `t` along it at a
-/// constant speed (a slerp): `weights.x * a + weights.y * b`. Blows up as `sin(angle)` nears 0.
-fn slerp_weights(angle: f32, t: f32) -> vec2f {
-    return vec2f(sin((1.0 - t) * angle), sin(t * angle)) / sin(angle);
-}
 ";
 
 #[cfg(test)]

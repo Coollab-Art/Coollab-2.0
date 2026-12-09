@@ -38,6 +38,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🤏 A Brick, ISF or other library file that does not load now says why in a notification, and searching the nodes menu for it lists it greyed out, with the error on hover, instead of finding nothing. A file that loaded before still places its last working version, as its hover says.
 - 🐛 A shape or an image wires into Translate's point, as into Rotate's, instead of being refused.
 - 🟦 Screen's `under` shows the image picker while nothing is wired into it, a Checkerboard by default, like its `over`.
+- 💥 For Brick authors: the mix written for what a Brick computes is imported from `builtin::mix`, beside Coollab's other own modules, instead of `coollab::mix`. Bricks importing the old path keep working.
 
 ## 2.0.0-alpha.2 Colors
 

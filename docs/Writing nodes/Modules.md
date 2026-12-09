@@ -30,6 +30,7 @@ One package is no library: `builtin`, the modules Coollab's own code is written 
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `builtin::antialias` | `antialiased_step(edge, x)`: `step(edge, x)` softened over one footprint ([Bricks](Bricks.md#the-footprint))                     |
 | `builtin::footprint` | `footprint()` and `footprint_per_axis()`, the size of the area one evaluation stands for, which a Brick calls without importing |
+| `builtin::mix`       | `mix_values(a, b, t)`, written for what the importing Brick computes ([Bricks](Bricks.md#generic-types))                         |
 | `builtin::random`    | `random_mix(a, b, c, d)`: a `u32` every bit of which each argument moves (pcg4d), what seeds a particle rule's random state    |
 
 ## Writing a module

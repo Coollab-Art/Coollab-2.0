@@ -18,7 +18,7 @@ Adds finer and finer copies of the colours wired into it, turned and shifted fro
 ```
 
 ```wgsl
-import coollab::mix::mix_values;
+import builtin::mix::mix_values;
 
 fn main(p: vec2f) -> vec4f {
     // Each copy turned by 2.4 radians from the last and shifted, so their grids never line up.
@@ -35,7 +35,7 @@ fn main(p: vec2f) -> vec4f {
         total_weight += weight;
         let copy = image(turned * frequency + f32(octave) * vec2f(17.31, -9.13));
         // A running weighted mean: each copy takes its share of the weight seen so far.
-        // TODO(Library) an exact mean of the hue in OkLCh, an accumulator in `coollab::mix`,
+        // TODO(Library) an exact mean of the hue in OkLCh, an accumulator in `builtin::mix`,
         // where the running one only approximates a circular mean.
         mean = mix_values(mean, copy, weight / total_weight);
     }

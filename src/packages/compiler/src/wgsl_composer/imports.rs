@@ -5,6 +5,7 @@
 //! numbers stay the file's. See `310-Module Imports.md`.
 
 use super::modules::module_only_import;
+use crate::builtin_modules::BUILTIN_PACKAGE;
 use naga::keywords::wgsl::RESERVED_SET;
 use std::fmt;
 use std::ops::Range;
@@ -256,6 +257,10 @@ fn import_of(mut path: Vec<String>, name: Option<String>, line: usize) -> Result
         return Err(module_only_import(&path.join("::"), line));
     }
     let item = path.pop().unwrap_or_default();
+    // The copies of Bricks 2.0.0-alpha.2 saved import `builtin::mix` under its old path.
+    if path == ["coollab", "mix"] {
+        path[0] = BUILTIN_PACKAGE.to_owned();
+    }
     let name = name.unwrap_or_else(|| item.clone());
     if RESERVED_SET.contains(&name) || name.starts_with("__") {
         return Err(
