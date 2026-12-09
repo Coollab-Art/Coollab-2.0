@@ -246,6 +246,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
                 window: Some(window.clone()),
                 watch_for_freezes: true,
+                build_blitters_ahead: true,
                 clock: None,
             };
             EditorWindow::new(window.clone(), self.window_mode, environment)

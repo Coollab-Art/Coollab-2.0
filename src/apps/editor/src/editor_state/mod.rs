@@ -137,6 +137,10 @@ pub struct EditorEnvironment {
     /// Watch for a frame that never ends, from a thread of its own. Off where
     /// frames are stepped by hand, which a watchdog would read as stuck.
     pub watch_for_freezes: bool,
+    /// Build the runtime's blitters in the background from the start
+    /// (`BuildBlitters`). Off in tests: seconds of GPU work each, for frames
+    /// none of them times.
+    pub build_blitters_ahead: bool,
     /// Where the task system's "now" comes from: a test drives it by hand.
     /// `None` is the system's clock.
     pub clock: Option<tasks::Clock>,
@@ -320,6 +324,7 @@ impl EditorState {
             server_port,
             window,
             watch_for_freezes,
+            build_blitters_ahead,
             clock,
         } = environment;
         let scene_library = scene_library.with_user_root(&directories.library);
@@ -366,6 +371,12 @@ impl EditorState {
         tasks.set_slice_scope(Lane::Gpu, |lane: &mut GpuLane, slice| {
             lane.catch_errors("run a background job's step", slice)
         });
+        if build_blitters_ahead {
+            // `WhenUnwanted::Continue`: dropping the handle leaves it running.
+            tasks.spawn(graph::BuildBlitters {
+                runtime: runtime.handle(),
+            })?;
+        }
 
         errors.set_repaint(egui_ctx);
         let mut toasts = Toasts::new(egui_ctx);

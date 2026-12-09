@@ -42,6 +42,18 @@ pub fn texture_format_of(stored: &Stored) -> Result<wgpu::TextureFormat> {
     Ok(texture_format)
 }
 
+/// Every colour format [`texture_format_of`] gives, the most common first: what a blit may write.
+pub(crate) const COLOR_TEXTURE_FORMATS: [wgpu::TextureFormat; 8] = [
+    wgpu::TextureFormat::Rgba8Unorm,
+    wgpu::TextureFormat::Rgba16Float,
+    wgpu::TextureFormat::Rgba32Float,
+    wgpu::TextureFormat::Rgba16Unorm,
+    wgpu::TextureFormat::R8Unorm,
+    wgpu::TextureFormat::R16Float,
+    wgpu::TextureFormat::R32Float,
+    wgpu::TextureFormat::R16Unorm,
+];
+
 /// The format of the channels of a texture of `texture_format`: what [`texture_format_of`]
 /// stores a format as, read back. Errs for a texture format no image is stored in.
 pub fn format_of_texture(texture_format: wgpu::TextureFormat) -> Result<Format> {
@@ -79,7 +91,7 @@ fn is_renderable(format: wgpu::TextureFormat, features: wgpu::Features) -> bool 
 
 /// Whether a fragment shader writing `vec4f` can render into `format`: what
 /// a blit into it and its mipmap generation need.
-pub(super) fn renders_as_float(format: wgpu::TextureFormat, features: wgpu::Features) -> bool {
+pub(crate) fn renders_as_float(format: wgpu::TextureFormat, features: wgpu::Features) -> bool {
     samples_as_float(format) && is_renderable(format, features)
 }
 

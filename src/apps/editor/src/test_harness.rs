@@ -125,6 +125,7 @@ impl TestEditor {
             server_port: None,
             window: None,
             watch_for_freezes: false,
+            build_blitters_ahead: false,
             clock: Some({
                 let clock_offset = clock_offset.clone();
                 Arc::new(move || Instant::now() + *lock(&clock_offset))
