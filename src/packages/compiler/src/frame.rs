@@ -4,6 +4,8 @@
 //! arithmetic.
 
 /// Each function of `slots`'s `frame.rs`, named and computed as its namesake.
+// TODO(Compiler) Bricks call these without an import, as they once called `antialiased_step`:
+// make them `builtin::frame` once every prelude imports it.
 pub const FRAME_WGSL: &str = include_str!("frame.wgsl");
 
 #[cfg(test)]

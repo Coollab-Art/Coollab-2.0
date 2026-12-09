@@ -1,3 +1,4 @@
+// `uv_from_clip` is one of the frame's functions (`FRAME_WGSL`), which `hir_fullscreen_pass.rs` prepends.
 struct VertexOutput {
     @builtin(position) clip_position: vec4f,
     @location(0) uv: vec2f,

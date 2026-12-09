@@ -69,8 +69,9 @@ struct PartKey {
 impl WgslComposer {
     /// `prelude_wgsl` declares what the parts share (structs, helpers, bindings), and no directive
     /// (`enable`, `diagnostic`): it is parsed after each part, where WGSL refuses one. At its top,
-    /// it may import items of the package `builtin` (`crate::builtin_modules`), the only one it
-    /// resolves, which are then its items as much as those it declares.
+    /// it may import what the composer resolves before any resolver - the package `builtin`
+    /// (`crate::builtin_modules`), `coollab::mix` - since it is given none: its imports are then
+    /// its items as much as those it declares.
     pub fn new(prelude_wgsl: &str) -> Result<Self> {
         let (body, imports) =
             read_imports(prelude_wgsl).internal_context("reading the prelude's imports")?;
