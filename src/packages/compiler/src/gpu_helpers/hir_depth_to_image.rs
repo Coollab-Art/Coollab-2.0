@@ -32,15 +32,7 @@ impl HirDepthToImage {
 
 /// Reads the depth with `textureLoad` at the pixel's own position - no sampler
 /// (a depth texture is not filterable), and the fullscreen `uv` goes unused.
-const DEPTH_VIS_FRAGMENT: &str = r"
-@group(0) @binding(0) var depth_texture: texture_depth_2d;
-
-@fragment
-fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    let depth = textureLoad(depth_texture, vec2<i32>(position.xy), 0);
-    return vec4f(vec3f(depth), 1.0);
-}
-";
+const DEPTH_VIS_FRAGMENT: &str = include_str!("depth_to_image.wgsl");
 
 impl TypedHirNode for HirDepthToImage {
     type Outputs = Result<OutputPin<DtyColorImage>>;
