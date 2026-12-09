@@ -82,6 +82,7 @@ use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
 use crate::resource_monitor::ResourceMonitor;
+use runtime::FramesInFlight;
 use crate::runtime_jobs::TaskSpawn;
 use crate::scene_library::{StartWatchingLibraryFiles, keep_watching_library_files};
 use crate::scope_recordings::ScopeRecordings;
@@ -272,6 +273,9 @@ pub struct EditorState {
     scope_recordings: ScopeRecordings,
     /// What the GPU, the cache and the process hold, sampled all session.
     resource_monitor: ResourceMonitor,
+    /// The frames whose GPU work the GPU has not finished: past
+    /// `MAX_FRAMES_IN_FLIGHT`, a frame submits none.
+    frames_in_flight: FramesInFlight,
     /// `gpu.capture_frames` under way or waiting.
     preview_captures: PreviewCaptures,
     /// What the preview's ops and UiNodes cost, every frame.
@@ -518,6 +522,7 @@ impl EditorState {
             log,
             scope_recordings: ScopeRecordings::new(scope_recorder),
             resource_monitor: ResourceMonitor::new(),
+            frames_in_flight: FramesInFlight::default(),
             preview_captures: PreviewCaptures::default(),
             preview_profile: PreviewProfile::default(),
             frame_times,

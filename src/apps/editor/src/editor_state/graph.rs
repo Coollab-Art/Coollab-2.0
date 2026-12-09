@@ -598,7 +598,7 @@ impl EditorState {
     ///
     /// A value that no longer fits its pin - its shader changed the pin's type
     /// since - is reported on the UiNode, and the pin keeps its default.
-    fn project_authored_document(&mut self) {
+    pub(super) fn project_authored_document(&mut self) {
         let Some(projected) = self.gpu_lane.preview.project(&self.document) else {
             return;
         };

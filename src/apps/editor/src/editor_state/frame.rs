@@ -46,6 +46,10 @@ use web_time::Instant;
 /// few results, too little to be felt.
 const MAIN_LANE_BUDGET: Duration = Duration::from_millis(2);
 
+/// How many frames' GPU work may wait for the GPU before a frame submits
+/// none, as a window's swap chain allows.
+const MAX_FRAMES_IN_FLIGHT: usize = 2;
+
 /// A compile or a load shorter than this shows no spinner, so a quick edit
 /// doesn't flicker one.
 const SPINNER_DELAY: Duration = Duration::from_millis(200);
@@ -218,17 +222,26 @@ impl EditorState {
             self.start_compile(previewed, compile_key.debug_options);
         }
         self.apply_finished_compile();
-        let rendered = debug_options::or_pretend(&FAULT_RENDER, self.render_preview(), || {
-            internal_error!("a pretend render error, from the Debug menu")
-        });
-        // Located on the UiNode whose call failed, as a compile error is.
-        match rendered {
-            Ok(()) => self.errors.clear_status(&StatusKey::Render),
-            Err(error) => {
-                let location = node_of(&error, &self.simulated_node_ids)
-                    .map(|node| Location::Nodes(vec![node]));
-                self.errors.set_status(StatusKey::Render, error, location);
+        // A frame the GPU is behind on submits nothing: no present paces a
+        // hidden or minimized window, and the frames' work would pile up
+        // until the GPU runs out of memory (report 2026-12-09-edeca033).
+        let gpu_has_room = self.frames_in_flight.count(self.gpu_lane.runtime.gpu())
+            < MAX_FRAMES_IN_FLIGHT;
+        if gpu_has_room {
+            let rendered = debug_options::or_pretend(&FAULT_RENDER, self.render_preview(), || {
+                internal_error!("a pretend render error, from the Debug menu")
+            });
+            // Located on the UiNode whose call failed, as a compile error is.
+            match rendered {
+                Ok(()) => self.errors.clear_status(&StatusKey::Render),
+                Err(error) => {
+                    let location = node_of(&error, &self.simulated_node_ids)
+                        .map(|node| Location::Nodes(vec![node]));
+                    self.errors.set_status(StatusKey::Render, error, location);
+                }
             }
+        } else {
+            self.project_authored_document();
         }
         self.update_widget_renders();
         self.update_slow_preview_status();
@@ -255,12 +268,15 @@ impl EditorState {
         }
         // After the live frame, so background GPU work queues behind it, one
         // slice per frame.
-        self.frame_times.enter(Phase::TaskSlices);
-        let gpu_lane = self
-            .tasks
-            .poll(Lane::Gpu, &mut self.gpu_lane, Budget::Count(1));
-        self.frame_times.enter(Phase::BeforeFrame);
-        in_task_slices += self.frame_times.add_task_slices(gpu_lane.ran);
+        if gpu_has_room {
+            self.frame_times.enter(Phase::TaskSlices);
+            let gpu_lane = self
+                .tasks
+                .poll(Lane::Gpu, &mut self.gpu_lane, Budget::Count(1));
+            self.frame_times.enter(Phase::BeforeFrame);
+            in_task_slices += self.frame_times.add_task_slices(gpu_lane.ran);
+            self.frames_in_flight.end_frame(self.gpu_lane.runtime.gpu());
+        }
         // What the GPU finished, to whoever awaits it: a readback's callback
         // fires from here when the frame submitted nothing.
         let polled = debug_options::or_pretend(

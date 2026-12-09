@@ -10,6 +10,7 @@ pub mod capture;
 pub(crate) mod dispatch;
 pub mod encoding_conversion;
 pub mod frame_encoder;
+pub(crate) mod frames_in_flight;
 pub(crate) mod memory_budget;
 pub mod mipmap_pipeline;
 pub(crate) mod readback;
