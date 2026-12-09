@@ -534,20 +534,33 @@ mod tests {
         assert!(compiled.is_ok(), "{:?}", compiled.err());
     }
 
-    /// A function of a number is no image of colours: refused where it is wired, as a stored
-    /// image of numbers would be.
+    /// A function of a number wired where an image of colours is read is baked as a grey, the
+    /// colour a number reads as; a function of a ValueType no colour reads, a length, is refused
+    /// where it is wired, as a stored image of lengths would be.
     #[test]
-    fn a_function_into_an_image_of_another_value_type_is_refused() {
+    fn a_function_into_an_image_of_colours_is_baked_only_if_it_reads_as_one() {
         use crate::ir::ValueFunctionType;
-        use slots::{Encoding, Form};
-        let numbers = ValueFunctionType {
-            encoding: Encoding::Number.into(),
+        use crate::pin::baked_value_type;
+        use slots::{Encoding, Form, ValueType};
+        let function_of = |encoding: Encoding| ValueFunctionType {
+            encoding: encoding.into(),
             form: Form::FUNCTION_OF_A_POSITION_2D,
         };
-        let mut colors = InputPin::new_typed("colors", DataType::COLOR_IMAGE);
-        let producer =
-            OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), numbers.pin_type());
-        assert!(colors.connect(producer).is_err());
+        let connect = |function: &ValueFunctionType| {
+            let mut colors = InputPin::new_typed("colors", DataType::COLOR_IMAGE);
+            let producer =
+                OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), function.pin_type());
+            colors.connect(producer)
+        };
+
+        let numbers = function_of(Encoding::Number);
+        assert!(connect(&numbers).is_ok());
+        assert_eq!(
+            baked_value_type(&numbers, &DataType::COLOR_IMAGE),
+            Some(ValueType::Color)
+        );
+
+        assert!(connect(&function_of(Encoding::Length)).is_err());
     }
 
     /// A role parameter follows the positional ones even when declared

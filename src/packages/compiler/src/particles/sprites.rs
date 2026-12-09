@@ -373,9 +373,12 @@ mod tests {
         compile_sprites(graph, positions_and_sizes(), sprite).unwrap();
     }
 
+    /// A column given a role its type cannot hold - a single number for a 2D size - is refused,
+    /// not read as the role's default. Explicitly: a name alone guesses no role a type cannot play.
     #[test]
     fn a_column_not_holding_the_role_it_plays_is_refused() {
-        let table = Table::new(vec![column("size", ValueType::Number)], vec![]).unwrap();
+        let size = Member::playing(ElementRole::Size, SlotType::column_of(ValueType::Number));
+        let table = Table::new(vec![size], vec![]).unwrap();
         assert!(HirParticleSprites::new(table).is_err());
     }
 
