@@ -6,6 +6,7 @@ use super::imports::{Import, ModulePath, imported_modules, read_imports};
 use super::mix::{MIX_SPACE_FUNCTION, is_mix_module, mix_module_wgsl};
 use super::stubs::stubs_of;
 use super::{WgslComposer, aliases_wgsl, verify_declares_no_interface};
+use crate::builtin_modules::{builtin_module, is_builtin};
 use crate::parse_wgsl::parse_validated_wgsl;
 use naga::front::wgsl::parse_str;
 use slots::{CodeEncoding, Dimension, ParameterEncodings, SlotId};
@@ -93,13 +94,20 @@ impl<T: ModuleResolver + ?Sized> ModuleResolver for Arc<T> {
     }
 }
 
-/// The module `path` names for code bound as `bindings`: the one the composer writes for
-/// `coollab::mix` ([`mix_module_wgsl`]), else the one `resolver` resolves.
+/// The module `path` names for code bound as `bindings`: the compiler's own for a path of the
+/// package `builtin` (`crate::builtin_modules`), which no resolver can shadow, the one the
+/// composer writes for `coollab::mix` ([`mix_module_wgsl`]), else the one `resolver` resolves.
 fn resolve_module<'a>(
     resolver: &'a dyn ModuleResolver,
     path: &ModulePath,
     bindings: &GenericBindings,
 ) -> Result<Option<ResolvedModule<'a>>> {
+    if is_builtin(path) {
+        return Ok(builtin_module(path).map(|wgsl| ResolvedModule {
+            wgsl: Arc::from(wgsl),
+            imports: Box::new(NoModules),
+        }));
+    }
     if is_mix_module(path) {
         return Ok(Some(ResolvedModule {
             wgsl: Arc::from(mix_module_wgsl(bindings.computes.as_ref())?),
@@ -142,7 +150,7 @@ pub fn module_file_read_by<T>(
 }
 
 /// Resolves no path: for a part that imports nothing.
-struct NoModules;
+pub(super) struct NoModules;
 
 impl ModuleResolver for NoModules {
     fn resolve(&self, _: &ModulePath, _: &GenericBindings) -> Result<Option<ResolvedModule<'_>>> {
@@ -353,7 +361,16 @@ impl WgslComposer {
             }
         }
         let mut bound = Vec::with_capacity(imports.len());
+        let importer_bindings = bindings;
         for path in paths {
+            // Written for no dimension and no encoding, a builtin module is added once per
+            // shader: `builtin::footprint`'s variable is the one an entry point sets.
+            let no_bindings = GenericBindings::default();
+            let bindings = if is_builtin(path) {
+                &no_bindings
+            } else {
+                importer_bindings
+            };
             let imported: Vec<&Import> = (imports.iter())
                 .filter(|import| import.module == *path)
                 .collect();

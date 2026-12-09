@@ -87,6 +87,7 @@ extern crate self as compiler;
 
 mod bakes;
 mod bound_slots;
+mod builtin_modules;
 mod callee;
 mod compile;
 mod convert;
@@ -116,6 +117,7 @@ pub mod table;
 pub mod text;
 
 pub use bound_slots::{BoundFunction, BoundSlots, OutputsAs};
+pub use builtin_modules::BUILTIN_PACKAGE;
 pub use callee::{BuildFuture, Built, Callee, Compiled, WeakCallees};
 pub use compile::{NotShownAsAnImage, compile_root, compile_unit, rendered_output_type};
 pub use convert::{

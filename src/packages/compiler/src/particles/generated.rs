@@ -5,10 +5,10 @@
 //! (`coollab::random`, `coollab::dimension`), or the kernel declares (`rule_prelude_wgsl`).
 
 use crate::FRAME_WGSL;
-use crate::gpu_helpers::{conversions_wgsl, footprint_wgsl};
+use crate::gpu_helpers::{FOOTPRINT_IMPORTS, conversions_wgsl};
 use crate::ir::ValueFunctionType;
-use crate::parse_wgsl::parse_wgsl_we_wrote;
 use crate::uniform_field::wgsl_type_of_code;
+use crate::wgsl_composer::WgslComposer;
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
@@ -49,28 +49,21 @@ pub(super) fn random_mix_wgsl() -> &'static str {
 /// where it wrote it.
 pub(super) fn rule_prelude_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {
+        // Its imports first, above every declaration.
         format!(
-            "{}{}{}{}",
+            "{FOOTPRINT_IMPORTS}{}{}{FRAME_WGSL}",
             random_mix_wgsl(),
-            footprint_wgsl(),
             conversions_wgsl(),
-            FRAME_WGSL
         )
     });
     &WGSL
 }
 
-/// The names [`rule_prelude_wgsl`] declares - its functions, their helpers', its globals and its
-/// constants - read off it once: what no input of a rule may be named.
+/// The names [`rule_prelude_wgsl`] declares or imports - its functions, their helpers', its
+/// globals and its constants - read off it once: what no input of a rule may be named.
 pub(super) fn built_in_names() -> Result<&'static [String]> {
-    static NAMES: LazyLock<Result<Vec<String>>> = LazyLock::new(|| {
-        let module = parse_wgsl_we_wrote(rule_prelude_wgsl(), "the rule prelude")?;
-        let functions = (module.functions.iter()).filter_map(|(_, function)| function.name.clone());
-        let globals =
-            (module.global_variables.iter()).filter_map(|(_, global)| global.name.clone());
-        let constants = (module.constants.iter()).filter_map(|(_, constant)| constant.name.clone());
-        Ok(functions.chain(globals).chain(constants).collect())
-    });
+    static NAMES: LazyLock<Result<Vec<String>>> =
+        LazyLock::new(|| Ok(WgslComposer::new(rule_prelude_wgsl())?.prelude_value_names()));
     NAMES.as_deref().map_err(Clone::clone)
 }
 

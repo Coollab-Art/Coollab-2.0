@@ -67,7 +67,7 @@ pub(crate) const UNIFORM_VARIABLE: &str = "inputs";
 /// The uniform fields a pass drawing a ValueFunction holds its ImageData's size in, in pixels.
 pub(crate) const WIDTH_FIELD: &str = "width_in_pixels";
 pub(crate) const HEIGHT_FIELD: &str = "height_in_pixels";
-/// The private variable holding the footprint ([`footprint_wgsl`]).
+/// The private variable holding the footprint ([`FOOTPRINT_IMPORTS`], `builtin::footprint`).
 pub(crate) const FOOTPRINT_VARIABLE: &str = "footprint_of_the_entry";
 
 /// The height, in pixels, of the frame a simulation evaluates its functions in, whatever the
@@ -83,25 +83,12 @@ pub(crate) fn reference_footprint() -> f64 {
     1. / pixels_per_scene_unit(reference_frame)
 }
 
-/// The WGSL declaring the footprint: the size, in the scene frame (`slots`'s `frame.rs`), of the
-/// area one evaluation stands for, always greater than 0, which any ValueFunction reads through
-/// `footprint()`, its widest side - to antialias an edge, pick a level of detail, size a filter -
-/// or `footprint_per_axis()`, its extent along each axis. It starts as one pixel of the reference
-/// frame ([`REFERENCE_FRAME_HEIGHT_IN_PIXELS`]), which an entry point replaces before it calls a
-/// ValueFunction ([`set_footprint_wgsl`]). Beside them `antialiased_step(edge, x)`: `step(edge,
-/// x)` softened over one footprint, which drawing a shape calls too. Set by the entry point
-/// rather than measured by a derivative, the footprint composes anywhere - in non-uniform control
-/// flow, in a compute kernel. See `321-Function Inputs in Particle Kernels.md`.
-pub(crate) fn footprint_wgsl() -> &'static str {
-    static WGSL: LazyLock<String> = LazyLock::new(|| {
-        let pixel = reference_footprint();
-        // The floor guards against a degenerate footprint.
-        format!(
-            "var<private> {FOOTPRINT_VARIABLE}: vec2f = vec2f({pixel:?});\nfn footprint() -> f32 {{ return max({FOOTPRINT_VARIABLE}.x, {FOOTPRINT_VARIABLE}.y); }}\nfn footprint_per_axis() -> vec2f {{ return {FOOTPRINT_VARIABLE}; }}\nfn antialiased_step(edge: f32, x: f32) -> f32 {{ return clamp((x - edge) / max(footprint(), 1e-6) + 0.5, 0.0, 1.0); }}\n"
-        )
-    });
-    &WGSL
-}
+/// The imports making the footprint (`builtin::footprint`) items of a prelude, which therefore
+/// begins with them: any ValueFunction reads it without an import, through `footprint()` or
+/// `footprint_per_axis()`, and an entry point sets it, as [`FOOTPRINT_VARIABLE`], before it calls
+/// one ([`set_footprint_wgsl`]). See `321-Function Inputs in Particle Kernels.md`.
+pub(crate) const FOOTPRINT_IMPORTS: &str =
+    "import builtin::footprint::{footprint, footprint_per_axis, footprint_of_the_entry};\n";
 
 /// The statement an entry point sets the footprint with, `per_axis` a `vec2f` expression of its
 /// extent along each axis, before anything reads it.
@@ -119,7 +106,7 @@ pub(crate) fn fragment_footprint_wgsl(written: &WrittenNames, point: &str) -> Re
 }
 
 /// What converting a value between encodings, or on a function's wire, calls, which the prelude
-/// of a shader composing a [`FunctionShader`] declares beside [`footprint_wgsl`]; compacted away
+/// of a shader composing a [`FunctionShader`] declares beside the footprint ([`FOOTPRINT_IMPORTS`]); compacted away
 /// when nothing calls it.
 pub(crate) fn conversions_wgsl() -> &'static str {
     static WGSL: LazyLock<String> =
@@ -702,7 +689,7 @@ impl FunctionShader {
     }
 
     /// Its root's function, its parts added to `composer`, whose prelude declares its leaves as
-    /// `names` says, [`footprint_wgsl`], [`conversions_wgsl`] and the frame's functions
+    /// `names` says, the footprint ([`FOOTPRINT_IMPORTS`]), [`conversions_wgsl`] and the frame's functions
     /// ([`FRAME_WGSL`]), which an ImageData read calls.
     pub(crate) fn add_to(
         &self,
@@ -994,7 +981,8 @@ pub(crate) fn prelude_wgsl_of(
             }
         }
     }
-    let mut prelude = String::new();
+    // Its imports first, above every declaration.
+    let mut prelude = FOOTPRINT_IMPORTS.to_owned();
     let mut binding = 0;
     if !members.is_empty() {
         prelude += &format!(
@@ -1007,7 +995,7 @@ pub(crate) fn prelude_wgsl_of(
         prelude += &format!("@group({group}) @binding({binding}) {declaration}\n");
         binding += 1;
     }
-    Ok(prelude + footprint_wgsl() + conversions_wgsl() + FRAME_WGSL)
+    Ok(prelude + conversions_wgsl() + FRAME_WGSL)
 }
 
 /// Why a [`FunctionShader`] needs the fragment stage: one use, located by the function it is

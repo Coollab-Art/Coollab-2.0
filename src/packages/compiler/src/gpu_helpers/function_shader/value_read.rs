@@ -296,12 +296,12 @@ fn read_as_value_type(
 ) -> Result<(PartFunction, CodeEncoding)> {
     let value_read = ValueRead::of(&computed, read.encoding.value_type())?;
     let arguments = read.wgsl_argument_list()?;
-    let (helpers, expression) = match value_read {
+    let (imports, expression) = match value_read {
         ValueRead::AsComputed(encoding) => return Ok((called, encoding)),
         // Inside where the distance is negative, its edge softened over the footprint: a true
-        // distance moves by as much over it (`antialiased_step`, composing anywhere).
+        // distance moves by as much over it (`builtin::antialias`, composing anywhere).
         ValueRead::Drawn => (
-            "",
+            "import builtin::antialias::antialiased_step;",
             format!("vec4f(antialiased_step(0.0, -computed({arguments})))"),
         ),
         ValueRead::Subtype(_, wgsl) => ("", wgsl(&format!("computed({arguments})"))),
@@ -314,7 +314,7 @@ fn read_as_value_type(
     .wgsl_function_returning("as_colour", &expression)?;
     let as_colour = composer
         .add_part(
-            &format!("{helpers}\n{wgsl}"),
+            &format!("{imports}\n{wgsl}"),
             &[("computed".to_owned(), called.into())],
             &CodeEnvironment::none(),
         )?

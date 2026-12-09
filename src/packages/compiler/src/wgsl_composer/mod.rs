@@ -21,15 +21,15 @@ mod tests;
 use crate::parse_wgsl::parse_validated_wgsl;
 use crate::uniform_field::wgsl_type_of;
 use copy::{Item, PreludeItems, copy_items, copy_shader};
-use imports::read_imports;
+use imports::{Import, read_imports};
 pub use imports::{ModulePath, imported_modules};
-use modules::Modules;
 #[cfg(any(test, feature = "test-support"))]
 pub use modules::StaticModules;
 pub use modules::{
     CodeEnvironment, GenericBindings, ModuleResolver, ResolvedModule, SharedModuleResolver,
     module_file_dimension, module_file_read_by,
 };
+use modules::{Modules, NoModules};
 use naga::common::wgsl::TypeContext;
 use naga::compact::{KeepUnused, compact};
 use naga::front::wgsl::parse_str;
@@ -45,7 +45,11 @@ use utils::{OptionExt, Result, ResultExt, first_duplicate, internal_error, user_
 
 pub struct WgslComposer {
     prelude_wgsl: String,
+    /// What it declares and what it imports, by the name it gives each.
     prelude_items: PreludeItems,
+    /// What it imports: a part importing one of them, under its name, imports what it already
+    /// has.
+    prelude_imports: Vec<Import>,
     composed: Module,
     part_count: usize,
     /// The parts added: the same part with the same bindings is added once.
@@ -64,28 +68,58 @@ struct PartKey {
 
 impl WgslComposer {
     /// `prelude_wgsl` declares what the parts share (structs, helpers, bindings), and no directive
-    /// (`enable`, `diagnostic`): it is parsed after each part, where WGSL refuses one.
+    /// (`enable`, `diagnostic`): it is parsed after each part, where WGSL refuses one. At its top,
+    /// it may import items of the package `builtin` (`crate::builtin_modules`), the only one it
+    /// resolves, which are then its items as much as those it declares.
     pub fn new(prelude_wgsl: &str) -> Result<Self> {
-        let composed = parse_str(prelude_wgsl).map_err(|error| {
+        let (body, imports) =
+            read_imports(prelude_wgsl).internal_context("reading the prelude's imports")?;
+        let mut composer = Self {
+            prelude_wgsl: body,
+            prelude_items: PreludeItems::default(),
+            prelude_imports: Vec::new(),
+            composed: Module::default(),
+            part_count: 0,
+            added: HashMap::new(),
+            modules: Modules::default(),
+        };
+        let imported = composer
+            .resolve_imports(
+                &imports,
+                &NoModules,
+                &GenericBindings::default(),
+                None,
+                &mut Vec::new(),
+            )
+            .internal_context("importing into the prelude")?;
+        let (stubs, bound_by_stubs) = stubs_of(&composer.composed, &imported, HashMap::new())?;
+        let source = format!("{}\n{stubs}", composer.prelude_wgsl);
+        let prelude = parse_str(&source).map_err(|error| {
             internal_error!(
                 "the prelude does not parse: {}",
-                error.emit_to_string(prelude_wgsl)
+                error.emit_to_string(&source)
             )
         })?;
         // naga's module keeps no `enable` directive to look for.
-        if parse_str(&format!("fn before_the_prelude() {{}}\n{prelude_wgsl}")).is_err() {
+        if parse_str(&format!("fn before_the_prelude() {{}}\n{source}")).is_err() {
             return Err(internal_error!(
                 "the prelude declares a directive, which no part could come before"
             ));
         }
-        Ok(Self {
-            prelude_wgsl: prelude_wgsl.to_owned(),
-            prelude_items: PreludeItems::of(&composed),
-            composed,
-            part_count: 0,
-            added: HashMap::new(),
-            modules: Modules::default(),
-        })
+        let bound: HashMap<String, Item> =
+            (imported.iter().cloned()).chain(bound_by_stubs).collect();
+        let declared = copy_items(&prelude, &mut composer.composed, &bound, "")?;
+        composer.prelude_items = declared.into_iter().chain(imported).collect();
+        composer.prelude_imports = imports;
+        Ok(composer)
+    }
+
+    /// The names of the prelude's functions, variables and constants, its imports' included.
+    pub(crate) fn prelude_value_names(&self) -> Vec<String> {
+        (self.prelude_items.iter())
+            .filter(|(_, item)| !matches!(item, Item::Type(_)))
+            .map(|(name, _)| name.clone())
+            .collect()
     }
 
     /// A part may use the prelude's items, name each item of `bound_items` - a function, a
@@ -107,7 +141,11 @@ impl WgslComposer {
     ) -> Result<PartNames> {
         let (modules, bindings) = (&environment.modules, &environment.bindings);
         let bound_by_name = bound_map(bound_items)?;
-        let (body, imports) = read_imports(part_wgsl)?;
+        let (body, mut imports) = read_imports(part_wgsl)?;
+        // A builtin module is added once per shader, so the item is the prelude's.
+        imports.retain(|import| {
+            !(self.prelude_imports.iter()).any(|imported| imported.is_same_import_as(import))
+        });
         let taken = |name: &str| {
             self.prelude_items.item(name).is_some() || bound_by_name.contains_key(name)
         };
@@ -150,13 +188,22 @@ impl WgslComposer {
             return Ok(names.clone());
         }
 
+        let is_imported =
+            |name: &str| (self.prelude_imports.iter()).any(|import| import.name == name);
         let prelude_structs = (self.prelude_items.iter())
+            .filter(|(name, _)| !is_imported(name))
             .filter_map(|(name, item)| match item {
                 Item::Type(ty) => Some((ty, name.clone())),
                 Item::Constant(_) | Item::Override(_) | Item::Global(_) | Item::Function(_) => None,
             })
             .collect();
-        let (stubs, bound_by_stubs) = stubs_of(&self.composed, &key.bound, prelude_structs)?;
+        // What the prelude imports is declared to the part as what it binds.
+        let stubbed: Vec<(String, Item)> = (self.prelude_items.iter())
+            .filter(|(name, _)| is_imported(name))
+            .map(|(name, item)| (name.clone(), item))
+            .chain(key.bound.iter().cloned())
+            .collect();
+        let (stubs, bound_by_stubs) = stubs_of(&self.composed, &stubbed, prelude_structs)?;
         // The aliases, the prelude and the stubs come after the part, so it keeps its own line
         // numbers.
         let aliases = aliases_wgsl(bindings)?;

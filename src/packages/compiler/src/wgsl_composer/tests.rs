@@ -871,3 +871,93 @@ fn a_module_entry_keeps_its_bindings_beside_the_preludes() {
     assert_eq!(bindings, 2);
     assert!(!shader.wgsl.contains("fn read"), "{}", shader.wgsl);
 }
+
+/// A part imports a module of `builtin` whatever its resolver, which cannot shadow it: a resolver
+/// offering its own `builtin::antialias` is not asked.
+#[test]
+fn a_builtin_module_resolves_through_any_resolver_and_is_never_shadowed() {
+    const SHADOW: &[(&str, Option<Dimension>, &str)] = &[(
+        "builtin::antialias",
+        None,
+        "fn antialiased_step(edge: f32, x: f32) -> f32 { return 7.0; }",
+    )];
+    let part = "import builtin::antialias::antialiased_step;\nfn edge(x: f32) -> f32 { return antialiased_step(0.0, x); }";
+    for modules in [
+        SharedModuleResolver::none(),
+        SharedModuleResolver::new(StaticModules(SHADOW)),
+    ] {
+        let mut composer = WgslComposer::new("").unwrap();
+        let edge = composer
+            .add_part(part, &[], &CodeEnvironment::new(modules, None))
+            .unwrap();
+        let wgsl = composer
+            .finish(|written| {
+                Ok(format!(
+                    "@group(0) @binding(0) var<storage, read_write> out: f32;\n@compute @workgroup_size(1)\nfn main() {{ out = {}(0.5); }}\n",
+                    written.part_item(&edge, "edge")?
+                ))
+            })
+            .unwrap()
+            .wgsl;
+        assert!(wgsl.contains("clamp("), "{wgsl}");
+        assert!(!wgsl.contains("7f"), "{wgsl}");
+    }
+    let missing = "import builtin::nothing_here::item;\nfn edge() -> f32 { return item(); }";
+    assert!(
+        WgslComposer::new("")
+            .unwrap()
+            .add_part(missing, &[], &CodeEnvironment::none())
+            .is_err()
+    );
+}
+
+/// A prelude imports builtin items, which a part calls without an import or imports again, and
+/// which a module of `builtin` imported by code of a dimension shares: the shader holds one
+/// footprint, the variable the entry point sets.
+#[test]
+fn a_prelude_s_builtin_imports_are_shared_with_what_imports_them() {
+    let prelude = "import builtin::footprint::{footprint, footprint_of_the_entry};\n@group(0) @binding(0) var<storage, read_write> out: vec4f;";
+    let mut composer = WgslComposer::new(prelude).unwrap();
+    let without_import = composer
+        .add_part(
+            "fn wide() -> f32 { return footprint(); }",
+            &[],
+            &CodeEnvironment::none(),
+        )
+        .unwrap();
+    let imported_again = composer
+        .add_part(
+            "import builtin::footprint::footprint;\nfn wide() -> f32 { return 2.0 * footprint(); }",
+            &[],
+            &CodeEnvironment::none(),
+        )
+        .unwrap();
+    let in_2d = composer
+        .add_part(
+            "import builtin::antialias::antialiased_step;\nfn edge(p: Position) -> f32 { return antialiased_step(0.0, p.x); }",
+            &[],
+            &CodeEnvironment::of_dimension(Dimension::Two),
+        )
+        .unwrap();
+    let wgsl = composer
+        .finish(|written| {
+            Ok(format!(
+                "@compute @workgroup_size(1)\nfn main() {{\n    {} = vec2f(0.5);\n    out = vec4f({}(), {}(), {}(vec2f(1.0)), 0.0);\n}}\n",
+                written.prelude_item("footprint_of_the_entry")?,
+                written.part_item(&without_import, "wide")?,
+                written.part_item(&imported_again, "wide")?,
+                written.part_item(&in_2d, "edge")?,
+            ))
+        })
+        .unwrap()
+        .wgsl;
+    parse_validated_wgsl(&wgsl, "the composed shader").unwrap();
+    assert_eq!(wgsl.matches("var<private>").count(), 1, "{wgsl}");
+    assert_eq!(functions_named(&wgsl, "footprint"), 1, "{wgsl}");
+}
+
+/// A prelude imports only from `builtin`: the compiler knows no library.
+#[test]
+fn a_prelude_importing_from_a_library_is_refused() {
+    assert!(WgslComposer::new("import coollab::random::random_float;").is_err());
+}

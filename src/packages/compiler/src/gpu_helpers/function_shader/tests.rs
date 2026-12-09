@@ -164,8 +164,8 @@ fn a_function_composes_into_a_compute_kernel_of_its_caller() {
     );
     let shader = read_as(&mut graph, disk, &image_function_type(COLOR));
     let prelude = format!(
-        "struct Parameters {{ x: f32 }}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n@group(0) @binding(1) var<storage, read_write> out: array<vec4<f32>>;\n{}{}",
-        footprint_wgsl(),
+        "{}struct Parameters {{ x: f32 }}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n@group(0) @binding(1) var<storage, read_write> out: array<vec4<f32>>;\n{}",
+        FOOTPRINT_IMPORTS,
         conversions_wgsl()
     );
     let mut composer = WgslComposer::new(&prelude).unwrap();
@@ -184,20 +184,20 @@ fn a_function_composes_into_a_compute_kernel_of_its_caller() {
     assert!(composed.is_ok(), "{:?}", composed.err());
 }
 
-/// `antialiased_step`, which code calls without importing it, takes no derivative: a function
+/// `antialiased_step`, imported from `builtin::antialias`, takes no derivative: a function
 /// calling it composes into a compute kernel.
 #[test]
 fn antialiased_step_composes_into_a_compute_kernel() {
     let mut graph = IrGraph::new();
     let ring = function_of_a_position(
         &mut graph,
-        "fn main(position: vec2f) -> f32 { return antialiased_step(0.5, length(position)); }",
+        "import builtin::antialias::antialiased_step;\nfn main(position: vec2f) -> f32 { return antialiased_step(0.5, length(position)); }",
         NUMBER,
     );
     let shader = read_as(&mut graph, ring, &image_function_type(NUMBER));
     let prelude = format!(
-        "struct Parameters {{ x: f32 }}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n@group(0) @binding(1) var<storage, read_write> out: array<f32>;\n{}{}",
-        footprint_wgsl(),
+        "{}struct Parameters {{ x: f32 }}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n@group(0) @binding(1) var<storage, read_write> out: array<f32>;\n{}",
+        FOOTPRINT_IMPORTS,
         conversions_wgsl()
     );
     let mut composer = WgslComposer::new(&prelude).unwrap();

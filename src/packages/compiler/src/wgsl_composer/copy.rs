@@ -39,34 +39,19 @@ impl Item {
     }
 }
 
-/// The prelude's named items, by name, with their handles in the composed module: the prelude is
-/// the composed module's start, and copying only appends to it. One map holds every kind, since
-/// WGSL declares no two module-scope items of one name.
+/// The prelude's named items, by name, with their handles in the composed module: those it
+/// declares, and those it imports. One map holds every kind, since WGSL declares no two
+/// module-scope items of one name.
+#[derive(Default)]
 pub(super) struct PreludeItems(HashMap<String, Item>);
 
-impl PreludeItems {
-    pub(super) fn of(prelude: &Module) -> Self {
-        let named = |name: &Option<String>, item: Item| Some((name.clone()?, item));
-        let types =
-            (prelude.types.iter()).filter_map(|(handle, ty)| named(&ty.name, Item::Type(handle)));
-        let constants = (prelude.constants.iter())
-            .filter_map(|(handle, constant)| named(&constant.name, Item::Constant(handle)));
-        let overrides = (prelude.overrides.iter())
-            .filter_map(|(handle, item)| named(&item.name, Item::Override(handle)));
-        let globals = (prelude.global_variables.iter())
-            .filter_map(|(handle, global)| named(&global.name, Item::Global(handle)));
-        let functions = (prelude.functions.iter())
-            .filter_map(|(handle, function)| named(&function.name, Item::Function(handle)));
-        Self(
-            types
-                .chain(constants)
-                .chain(overrides)
-                .chain(globals)
-                .chain(functions)
-                .collect(),
-        )
+impl FromIterator<(String, Item)> for PreludeItems {
+    fn from_iter<T: IntoIterator<Item = (String, Item)>>(items: T) -> Self {
+        Self(items.into_iter().collect())
     }
+}
 
+impl PreludeItems {
     pub(super) fn iter(&self) -> impl Iterator<Item = (&String, Item)> {
         self.0.iter().map(|(name, item)| (name, *item))
     }

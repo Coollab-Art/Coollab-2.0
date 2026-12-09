@@ -43,7 +43,7 @@ pub(super) fn kernel_interface(
         Purpose::Seed { .. } => (String::new(), "0.0"),
     };
     // Its conversions also convert an attribute between its storage and a rule's view of it
-    // (`converted_wgsl`).
+    // (`converted_wgsl`). First: it begins with its imports.
     wgsl += rule_prelude_wgsl();
     let part = purpose.update_part();
     let traversed = part.and_then(|part| part.grid(plan));

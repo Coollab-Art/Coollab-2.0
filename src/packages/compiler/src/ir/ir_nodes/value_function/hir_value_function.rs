@@ -1,7 +1,7 @@
 use super::RowLayout;
 use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
-    ReadAdapters, add_texture_reading_part, conversions_wgsl, footprint_wgsl,
+    FOOTPRINT_IMPORTS, ReadAdapters, add_texture_reading_part, conversions_wgsl,
     option_constants_wgsl, texture_read_size, texture_read_size_type,
 };
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
@@ -851,7 +851,7 @@ impl HirValueFunction {
     fn composed_alone(&self) -> Result<ComposedAlone> {
         let mut composer = WgslComposer::new(&format!(
             "{}{}{FRAME_WGSL}",
-            footprint_wgsl(),
+            FOOTPRINT_IMPORTS,
             conversions_wgsl()
         ))?;
         let reads = (self.inputs.iter())
