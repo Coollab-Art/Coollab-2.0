@@ -20,6 +20,11 @@ const MODULES: &[(&str, &str)] = &[
     ("random", include_str!("random.wgsl")),
 ];
 
+/// The name of each module of `builtin`, its path in the package.
+pub(crate) fn builtin_module_names() -> impl Iterator<Item = &'static str> {
+    MODULES.iter().map(|(name, _)| *name)
+}
+
 /// Whether `path` is of the package `builtin`, which resolves only to [`builtin_module`].
 pub(crate) fn is_builtin(path: &ModulePath) -> bool {
     path.package() == BUILTIN_PACKAGE

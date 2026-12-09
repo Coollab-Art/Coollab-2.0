@@ -6,7 +6,7 @@ use super::imports::{Import, ModulePath, imported_modules, read_imports};
 use super::mix::{MIX_SPACE_FUNCTION, is_mix_module, mix_module_wgsl};
 use super::stubs::stubs_of;
 use super::{WgslComposer, aliases_wgsl, verify_declares_no_interface};
-use crate::builtin_modules::{BUILTIN_PACKAGE, builtin_module, is_builtin};
+use crate::builtin_modules::{BUILTIN_PACKAGE, builtin_module, builtin_module_names, is_builtin};
 use crate::parse_wgsl::parse_validated_wgsl;
 use naga::front::wgsl::parse_str;
 use slots::{CodeEncoding, Dimension, ParameterEncodings, SlotId};
@@ -412,9 +412,18 @@ impl WgslComposer {
                 for import in &imported {
                     verify_imports_no_module(import, resolver, bindings)?;
                 }
-                return Err(user_error!("line {line}: no module `{path}`").fix(
-                    "name a module by its package, then its folders and its file: `package::folder::file`",
-                ));
+                let fix = if is_builtin(path) {
+                    let modules: Vec<String> = (builtin_module_names())
+                        .map(|module| format!("`{BUILTIN_PACKAGE}::{module}`"))
+                        .collect();
+                    format!(
+                        "import from one of the modules `{BUILTIN_PACKAGE}` holds: {}",
+                        modules.join(", ")
+                    )
+                } else {
+                    "name a module by its package, then its folders and its file: `package::folder::file`".to_owned()
+                };
+                return Err(user_error!("line {line}: no module `{path}`").fix(fix));
             };
             let index = self.add_module(path, &module, bindings, mix_space, importers)?;
             for import in imported {
