@@ -323,10 +323,20 @@ impl CacheStore {
         })
     }
 
+    /// Whether [`Self::blitter`] would find `format`'s built.
+    #[cfg(test)]
+    pub(crate) fn has_blitter(&self, format: wgpu::TextureFormat) -> bool {
+        let key = (TypeId::of::<TextureBlitter>(), Key::of(&format));
+        lock(&self.keyed).memos.contains_key(&key)
+    }
+
     /// The pipeline generating `format`'s mipmaps, each level filtered as
     /// `conversion` says, built once per format and conversion over one
     /// shared `MipmapShader`. Errs on a format it cannot render, which is
     /// then not kept.
+    // TODO(Runtime) built on first use, on the UI thread when a frame first mips a format, as the
+    // blitters were until `RuntimeHandle::build_blitter` built them ahead: measure whether it
+    // hitches too.
     pub fn mipmap_pipeline(
         &self,
         gpu: &GpuDevice,

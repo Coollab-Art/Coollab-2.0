@@ -19,6 +19,7 @@
 //! what no command can); Gpu right after the live render, handing its slices
 //! the [`GpuLane`]: the `Runtime` and the preview's simulation.
 
+mod build_blitters;
 mod dispatch;
 mod driven_simulation;
 mod frame;
@@ -139,8 +140,9 @@ pub struct EditorEnvironment {
     /// frames are stepped by hand, which a watchdog would read as stuck.
     pub watch_for_freezes: bool,
     /// Build the runtime's blitters in the background from the start
-    /// (`BuildBlitters`). Off in tests: seconds of GPU work each, for frames
-    /// none of them times.
+    /// (`BuildBlitters`). Off in tests, which it would cost seconds of GPU
+    /// work each, and in the editor bench, whose first frame converting into
+    /// a format then builds its blitter, as it would without the task.
     pub build_blitters_ahead: bool,
     /// Where the task system's "now" comes from: a test drives it by hand.
     /// `None` is the system's clock.
@@ -273,8 +275,8 @@ pub struct EditorState {
     scope_recordings: ScopeRecordings,
     /// What the GPU, the cache and the process hold, sampled all session.
     resource_monitor: ResourceMonitor,
-    /// The frames whose GPU work the GPU has not finished: past
-    /// `MAX_FRAMES_IN_FLIGHT`, a frame submits none.
+    /// The frames whose GPU work the GPU has not finished: once
+    /// `FramesInFlight::MAX` are, a frame submits none.
     frames_in_flight: FramesInFlight,
     /// `gpu.capture_frames` under way or waiting.
     preview_captures: PreviewCaptures,
@@ -377,7 +379,7 @@ impl EditorState {
         });
         if build_blitters_ahead {
             // `WhenUnwanted::Continue`: dropping the handle leaves it running.
-            tasks.spawn(graph::BuildBlitters {
+            tasks.spawn(build_blitters::BuildBlitters {
                 runtime: runtime.handle(),
             })?;
         }

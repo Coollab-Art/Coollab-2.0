@@ -46,10 +46,6 @@ use web_time::Instant;
 /// few results, too little to be felt.
 const MAIN_LANE_BUDGET: Duration = Duration::from_millis(2);
 
-/// How many frames' GPU work may wait for the GPU before a frame submits
-/// none, as a window's swap chain allows.
-const MAX_FRAMES_IN_FLIGHT: usize = 2;
-
 /// A compile or a load shorter than this shows no spinner, so a quick edit
 /// doesn't flicker one.
 const SPINNER_DELAY: Duration = Duration::from_millis(200);
@@ -222,11 +218,14 @@ impl EditorState {
             self.start_compile(previewed, compile_key.debug_options);
         }
         self.apply_finished_compile();
-        // A frame the GPU is behind on submits nothing: no present paces a
-        // hidden or minimized window, and the frames' work would pile up
-        // until the GPU runs out of memory (report 2026-12-09-edeca033).
-        let gpu_has_room =
-            self.frames_in_flight.count(self.gpu_lane.runtime.gpu()) < MAX_FRAMES_IN_FLIGHT;
+        // The document's values reach the simulation even in a frame that
+        // renders nothing: its next step applies them.
+        self.project_authored_document();
+        // A frame the GPU is behind on submits nothing (`FramesInFlight`,
+        // report `2026-12-09-edeca033`). Polled first, to see the last
+        // frame's end: the poll below reports a failure.
+        let _ = self.gpu_lane.runtime.poll_device();
+        let gpu_has_room = self.frames_in_flight.has_room(self.gpu_lane.runtime.gpu());
         if gpu_has_room {
             let rendered = debug_options::or_pretend(&FAULT_RENDER, self.render_preview(), || {
                 internal_error!("a pretend render error, from the Debug menu")
@@ -240,10 +239,8 @@ impl EditorState {
                     self.errors.set_status(StatusKey::Render, error, location);
                 }
             }
-        } else {
-            self.project_authored_document();
+            self.update_widget_renders();
         }
-        self.update_widget_renders();
         self.update_slow_preview_status();
         let warnings = (self.gpu_lane.preview.simulation.as_ref())
             .map(Simulation::warnings)

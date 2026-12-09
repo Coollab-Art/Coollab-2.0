@@ -6,6 +6,7 @@ use crate::image_data::{COLOR_TEXTURE_FORMATS, renders_as_float};
 use crate::prelude::*;
 use crate::simulation::Simulation;
 use crate::value_store::ValueStore;
+use utils::debug_assert_off_ui_thread;
 
 /// What instantiating a simulation needs, clonable to any thread: the
 /// `Runtime` stays on the thread that renders, and hands this to the task
@@ -56,19 +57,24 @@ impl RuntimeHandle {
         ))
     }
 
-    /// Builds the blitter of every colour format an image is stored in that
-    /// a blit can write, so a conversion finds its own ready: each is a
-    /// pipeline compile - 400 ms through a Vulkan driver, which the first
-    /// frame converting into its format, on the UI thread, would wait for
-    /// (report `2026-12-07-83fa591e`). Slow: for a worker, once per device.
-    #[instrument(skip_all)]
-    pub fn build_blitters(&self) -> Result<()> {
+    /// The colour formats an image is stored in that a blit can write on
+    /// this device, the most common first: the blitters
+    /// [`Self::build_blitter`] builds ahead.
+    pub fn blitter_formats(&self) -> Vec<wgpu::TextureFormat> {
         let features = self.gpu.device.features();
-        for format in COLOR_TEXTURE_FORMATS {
-            if renders_as_float(format, features) {
-                self.store.blitter(&self.gpu, format)?;
-            }
-        }
+        (COLOR_TEXTURE_FORMATS.into_iter())
+            .filter(|format| renders_as_float(*format, features))
+            .collect()
+    }
+
+    /// Builds `format`'s blitter, which a frame converting into it then
+    /// finds ready. Slow, a pipeline compile: off the UI thread.
+    // 400 ms through a Vulkan driver, which the first frame converting into the format waited
+    // for (report `2026-12-07-83fa591e`).
+    #[instrument(skip_all)]
+    pub fn build_blitter(&self, format: wgpu::TextureFormat) -> Result<()> {
+        debug_assert_off_ui_thread("building a blitter");
+        self.store.blitter(&self.gpu, format)?;
         Ok(())
     }
 
@@ -90,26 +96,21 @@ impl RuntimeHandle {
 #[cfg(test)]
 mod tests {
     use crate::Runtime;
-    use crate::gpu::texture_blitter::TextureBlitter;
-    use crate::prelude::*;
 
     /// A frame's blit into any common format finds its blitter built ahead.
     #[test]
     fn a_blit_finds_its_blitter_built_ahead() {
         let runtime = Runtime::new_headless().unwrap();
         let handle = runtime.handle();
-        handle.build_blitters().unwrap();
+        for format in handle.blitter_formats() {
+            handle.build_blitter(format).unwrap();
+        }
         for format in [
             wgpu::TextureFormat::Rgba8Unorm,
             wgpu::TextureFormat::Rgba16Float,
             wgpu::TextureFormat::R32Float,
         ] {
-            // `blitter`'s own key.
-            (handle.store)
-                .memo::<TextureBlitter>(Key::of(&format), || {
-                    panic!("the blitter of {format:?} was not built ahead")
-                })
-                .unwrap();
+            assert!(handle.store.has_blitter(format), "{format:?}");
         }
     }
 }

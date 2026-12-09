@@ -94,64 +94,6 @@ pub(super) struct GraphCompile {
     pub(super) debug_options: CompileDebugOptions,
 }
 
-/// Builds the runtime's blitters (`RuntimeHandle::build_blitters`) at
-/// startup, so a frame converting an image into a format first never
-/// compiles its pipeline on the UI thread.
-#[derive(Debug)]
-pub(super) struct BuildBlitters {
-    pub(super) runtime: RuntimeHandle,
-}
-
-impl Task for BuildBlitters {
-    type Output = ();
-
-    fn name(&self) -> String {
-        "Prepare the image conversions".to_owned()
-    }
-
-    /// A frame needing one before it is done builds its own.
-    fn family(&self) -> Family {
-        Family::Background
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Cpu
-    }
-
-    fn deadline(&self) -> Option<Duration> {
-        None
-    }
-
-    fn when_unwanted(&self) -> WhenUnwanted {
-        WhenUnwanted::Continue
-    }
-
-    fn visibility(&self) -> Visibility {
-        Visibility::Invisible
-    }
-
-    fn in_perform(&self) -> InPerform {
-        InPerform::Continue
-    }
-
-    fn on_app_quit(&self) -> OnQuit {
-        OnQuit::Cancel
-    }
-
-    fn user_cancel(&self) -> UserCancel {
-        UserCancel::Allowed
-    }
-
-    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
-        None
-    }
-
-    /// One sync chunk on the Cpu lane, as the compile's instantiation is.
-    async fn run(self, _task: TaskContext) -> Result<()> {
-        self.runtime.build_blitters()
-    }
-}
-
 /// What a compile is for: each supersedes a compile still running for the same, and no other.
 pub(super) enum CompiledFor {
     Preview,
@@ -617,11 +559,10 @@ impl EditorState {
         }
     }
 
-    /// Render one frame of the graph and bind it into egui. The document's
-    /// values are written into the simulation first, even with no frame to
-    /// render, which its next step applies.
+    /// Render one frame of the graph and bind it into egui, the document's
+    /// values projected into the simulation first
+    /// ([`Self::project_authored_document`]).
     pub(super) fn render_preview(&mut self) -> Result<()> {
-        self.project_authored_document();
         let Some(render_size) = self.preview_size else {
             return Ok(()); // The Preview tab hasn't been laid out yet.
         };

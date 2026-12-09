@@ -43,6 +43,7 @@ pub fn texture_format_of(stored: &Stored) -> Result<wgpu::TextureFormat> {
 }
 
 /// Every colour format [`texture_format_of`] gives, the most common first: what a blit may write.
+/// A test checks none is missing.
 pub(crate) const COLOR_TEXTURE_FORMATS: [wgpu::TextureFormat; 8] = [
     wgpu::TextureFormat::Rgba8Unorm,
     wgpu::TextureFormat::Rgba16Float,
@@ -192,6 +193,30 @@ mod tests {
         for format in Format::IMAGE_FORMATS {
             let stored = Stored::new(colour, format).unwrap();
             assert!(texture_format_of(&stored).is_ok(), "{format}");
+        }
+    }
+
+    /// Every colour texture an image is stored in has its blitter built ahead.
+    #[test]
+    fn every_colour_texture_format_is_listed() {
+        let colour = Encoding::color(
+            ColorSpace::Srgb {
+                range: ColorRange::InRange,
+            },
+            AlphaEncoding::Straight,
+        );
+        for format in Format::IMAGE_FORMATS {
+            for encoding in [colour, Encoding::Percentage] {
+                let Ok(stored) = Stored::new(encoding, format) else {
+                    continue;
+                };
+                if let Ok(texture_format) = texture_format_of(&stored) {
+                    assert!(
+                        COLOR_TEXTURE_FORMATS.contains(&texture_format),
+                        "{texture_format:?}"
+                    );
+                }
+            }
         }
     }
 
