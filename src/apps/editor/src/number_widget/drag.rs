@@ -34,7 +34,7 @@ impl<T: Numeric> Field<'_, '_, T> {
             },
             None => DragPosition::Linear(value),
         };
-        let (low, high) = self.drag_bounds_in_values();
+        let (low, high) = self.drag_bounds_in_values(value);
         let in_position =
             |value: f64| (self.log_mapping).map_or(value, |mapping| mapping.position_of(value));
         let drag = Drag {
@@ -56,9 +56,8 @@ impl<T: Numeric> Field<'_, '_, T> {
         let multiplier = speed_multiplier(drag.up_in_points);
         let moved = travel_in_position(f64::from(travel.x), self.widget.speed, multiplier);
         let (low, high) = drag.position_bounds;
-        // The position itself is held at the bounds, so a drag far past one -
-        // or starting past one, a value typed there - turns back at once; a
-        // cycle's, unbounded, wraps instead.
+        // The position itself is held at the bounds, so a drag far past one
+        // turns back at once; a cycle's, unbounded, wraps instead.
         let held = |position: f64| position.clamped(low, high);
         let value = match &mut drag.position {
             DragPosition::Linear(value) => {
@@ -75,16 +74,23 @@ impl<T: Numeric> Field<'_, '_, T> {
         self.written_within(value, drag.value_bounds)
     }
 
-    /// The lowest and highest values a drag reaches: the range it shows;
-    /// unbounded for a cycle.
-    fn drag_bounds_in_values(&self) -> (f64, f64) {
+    /// The lowest and highest values a drag from `start` reaches: the range
+    /// it shows; unbounded for a cycle, and from a value past the range - one
+    /// typed there, which a drag moves on from rather than snapping back.
+    fn drag_bounds_in_values(&self, start: f64) -> (f64, f64) {
+        const UNBOUNDED: (f64, f64) = (f64::NEG_INFINITY, f64::INFINITY);
         if (self.widget.domain).is_some_and(|domain| domain.is_periodic()) {
-            return (f64::NEG_INFINITY, f64::INFINITY);
+            return UNBOUNDED;
         }
-        (
+        let range = (
             self.shown_range.min().unwrap_or(f64::NEG_INFINITY),
             self.shown_range.max().unwrap_or(f64::INFINITY),
-        )
+        );
+        if (range.0..=range.1).contains(&start) {
+            range
+        } else {
+            UNBOUNDED
+        }
     }
 
     /// `value` as a drag writes it, on the step nearest it inside `(low,
