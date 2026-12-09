@@ -231,7 +231,7 @@ pub enum Carrier {
     Data,
     /// As code - a ValueFunction - which the reader's code calls: never data, so a single value
     /// of it reaches only an input of code (`plug`'s `Refusal::SingleValueOfCode`), a function
-    /// of a position an image once baked.
+    /// of a position an ImageData once baked.
     Code,
 }
 

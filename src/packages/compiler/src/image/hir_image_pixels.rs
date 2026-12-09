@@ -17,7 +17,7 @@ use slots::{
 };
 use utils::{OptionExt, Result};
 
-/// The input of [`HirImagePixels`] a function wired into its image is baked at the size of.
+/// The input of [`HirImagePixels`] a function wired into its `image` is baked at the size of.
 const RESOLUTION: &str = "resolution";
 
 /// Which pixels of an image [`HirImagePixels`] keeps, each above its threshold.
@@ -32,11 +32,12 @@ pub enum KeepPixelsBy {
     All,
 }
 
-/// The Table of an image's pixels: a row per pixel it keeps (`keep_by`, above `threshold`),
-/// every `stride`th of each row and of each column, in reading order - left to right, top to
-/// bottom. Its `position` is the pixel's centre in the scene frame (`slots::scene_from_pixel`),
-/// the image spanning it as the image being rendered does; its `color` the pixel's, linear, its
-/// alpha straight - the components a particle's colour holds. A Table of particles, a point cloud.
+/// The Table of an ImageData's pixels, or of the one an ImageFunction is baked into: a row per
+/// pixel it keeps (`keep_by`, above `threshold`), every `stride`th of each row and of each column,
+/// in reading order - left to right, top to bottom. Its `position` is the pixel's centre in the
+/// scene frame (`slots::scene_from_pixel`), the ImageData spanning it as the one being rendered
+/// does; its `color` the pixel's, linear, its alpha straight - the components a particle's colour
+/// holds. A Table of particles, a point cloud.
 ///
 /// Made on the GPU, its rows counted there: a kernel counts each row's kept pixels, another
 /// writes each row's from where the rows above end. The order is fixed, so a particle born of a
@@ -52,8 +53,8 @@ pub struct HirImagePixels {
     pub stride: InputPin<DtyInteger>,
     /// The size a function wired into `image` is baked at (`Self::image_storage`). It plays the
     /// render size, which its graph plugs into it while nothing else is (`HirGraph::add_node`), as
-    /// every image is baked at by default, so the same picture made as a file or as a function
-    /// gives the same Table. An image keeps its own.
+    /// every ImageFunction is baked at by default, so the same picture made as a file or as a
+    /// function gives the same Table. An ImageData keeps its own.
     pub resolution: InputPin<DtyImageSize>,
     /// What it gives (`Self::table`).
     table: Table,
@@ -97,8 +98,9 @@ impl HirImagePixels {
         AcceptedEncodings::only(Encoding::linear_color(AlphaEncoding::Straight))
     }
 
-    /// How its image is stored: a texture its kernels load, a function baked for it straight at
-    /// its `resolution`, never resampled; an image file keeps its own size.
+    /// How what is wired into its `image` is stored: a texture its kernels load, an ImageFunction
+    /// baked for it straight at its `resolution`, never resampled; an image file's ImageData keeps
+    /// its own size.
     pub fn image_storage() -> Result<StorageRequirement> {
         Ok(StorageRequirement::new(
             StorageFormats::Sampled(SampleType::Float { filterable: true }),

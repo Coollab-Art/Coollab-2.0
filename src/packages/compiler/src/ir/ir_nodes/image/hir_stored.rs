@@ -8,10 +8,10 @@ use slots::{
 };
 use utils::{OptionExt, Result, internal_error};
 
-/// What is wired into `image`, its values stored data: an image passed on as it is, a
+/// What is wired into `image`, its values stored data: an ImageData passed on as it is, a
 /// ValueFunction baked into one as the pin's storage requirement says (`insert_bakes`). Where data
-/// is read through no input of a HirNode of its own - a graph's image output, the root's, a
-/// function a composition reads through a bake (`worth_baking`), an input of a composite whose
+/// is read through no input of a HirNode of its own - a graph's ImageFunction output, the root's,
+/// a function a composition reads through a bake (`worth_baking`), an input of a composite whose
 /// bake takes its resolution or its dilation from another of its inputs, gone once it expands
 /// (Image Pixels' resolution) - it says that the function is stored there, and how. Lowers to
 /// nothing.
@@ -21,7 +21,7 @@ pub struct HirStored {
     pub label: Option<String>,
     pub image: InputPin<TypedAtConstruction>,
     /// The size a function is baked at, where the storage requirement takes it from this input
-    /// (`ResolutionSource::FromInput`); an image keeps its own.
+    /// (`ResolutionSource::FromInput`); an ImageData keeps its own.
     #[hir_node(no_setter)]
     pub resolution: Option<InputPin<DtyImageSize>>,
     /// How far from the points it is evaluated at what reads it calls a function wired into
@@ -41,7 +41,7 @@ impl HirStored {
     pub const DILATION: &str = "dilation";
 
     /// What a function of `image_type` wired into it is baked into at `size`, as `formats` allow,
-    /// converted to what `accepts`; an image passes as it is.
+    /// converted to what `accepts`; an ImageData passes as it is.
     pub fn at_size(
         image_type: DataType,
         accepts: AcceptedEncodings,
@@ -58,7 +58,7 @@ impl HirStored {
         Ok(stored)
     }
 
-    /// An image of `image_type`, converted to what `accepts` - what its reader accepts - and
+    /// An ImageData of `image_type`, converted to what `accepts` - what its reader accepts - and
     /// stored as `storage` says. An internal error where `storage` takes its resolution or its
     /// dilation from another input than its `resolution` or its `dilation`.
     pub fn new(
@@ -95,8 +95,8 @@ impl HirStored {
         })
     }
 
-    /// A colour image holding `stored`: a function baked into it at `size`, an image converted to
-    /// it.
+    /// A colour ImageData holding `stored`: a function baked into it at `size`, an ImageData
+    /// converted to it.
     pub fn stored_as(stored: Stored, size: OutputPin<DtyImageSize>) -> Result<Self> {
         let formats = StorageFormats::One(stored.format());
         let accepts = AcceptedEncodings::only(stored.encoding());

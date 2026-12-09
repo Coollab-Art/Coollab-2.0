@@ -53,7 +53,7 @@ pub enum Connection {
     /// Read as it is, nothing converted on the wire.
     AsIs,
     /// Converted on the way: by an op `insert_conversions` inserts, in the shader composing a
-    /// ValueFunction, or baked into the image the pin reads.
+    /// ValueFunction, or baked into the ImageData the pin reads.
     Converted,
 }
 
@@ -61,12 +61,12 @@ impl PinType {
     /// The connection rule: how a producer of `self` may be wired into a pin of `expected`, if
     /// it may. Data into data as it is (`DataType::connects_as_is`), or as the compiler converts
     /// it on the wire, the compiler's half of `slots::plug` (an `Offer::is_implicit` choice): a
-    /// single value of a subtype (`is_implicit_value_conversion`), an image of `Radiance` into
+    /// single value of a subtype (`is_implicit_value_conversion`), an ImageData of `Radiance` into
     /// one reading a `Color` (`is_radiance_image_into_color_image`), an integer into a count
     /// (`is_integer_into_count`). A single value into a ValueFunction likewise, as a single value
     /// of its ValueType, which its consumer calls as a constant function. A ValueFunction into
     /// one of a supertype as it is, into one it reaches drawn (`is_drawn`: a shape as a colour)
-    /// converted in the shader composing them; and into an image, which the graph holding the
+    /// converted in the shader composing them; and into an ImageData, which the graph holding the
     /// reader bakes it into (`insert_bakes`, [`baked_value_type`]), never into other data.
     /// A number into a length is no connection: it takes a conversion its wire chooses
     /// (`convert_with`, `convert_function_with`).
@@ -188,7 +188,7 @@ fn is_value_held_as(produced: &DataType, expected: &ValueFunctionType) -> bool {
 }
 
 /// Whether `produced` is stored data a function of `expected` reads at its argument, through a
-/// texture its consumer binds (`Called::Sample`): data of its form - an image for a function of
+/// texture its consumer binds (`Called::Sample`): data of its form - an ImageData for a function of
 /// one 2D position, a row of texels for one of one float (`GridShape`) - and of its ValueType,
 /// or of any colour for one of a colour, of what a texture of floats gives.
 fn is_stored_read_as_function(produced: &DataType, expected: &ValueFunctionType) -> bool {
@@ -231,15 +231,15 @@ fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
     )
 }
 
-/// The ValueType of the image a pin of `data_type` reads a ValueFunction of `function` baked
-/// into ([`baked_function_type`]): the function's own, for a pin reading images of it; a colour for
-/// a shape, drawn, an opacity, white at that alpha, or a level, an opaque grey, into a pin reading
-/// colours or any image - a shape stored in an image could only be drawn per texel, and a level
-/// is what a colour input reads a number as; else its own, into a pin reading
-/// any image. A constant function fills the image. A function of one float is stored keeping its
-/// form, in a row of texels (`GridShape::Texture1D`): its own ValueType, into a pin reading data
-/// of that form only. `None` where it is baked into nothing: a function of no grid, a pin of
-/// images of another ValueType or of other data. See `329-Functions Across Calls.md`.
+/// The ValueType of the ImageData a pin of `data_type` reads a ValueFunction of `function` baked
+/// into ([`baked_function_type`]): the function's own, for a pin reading ImageData of it; a colour
+/// for a shape, drawn, an opacity, white at that alpha, or a level, an opaque grey, into a pin
+/// reading colours or any ImageData - a shape stored in an ImageData could only be drawn per texel,
+/// and a level is what a colour input reads a number as; else its own, into a pin reading any
+/// ImageData. A constant function fills the ImageData. A function of one float is stored keeping
+/// its form, in a row of texels (`GridShape::Texture1D`): its own ValueType, into a pin reading
+/// data of that form only. `None` where it is baked into nothing: a function of no grid, a pin of
+/// ImageData of another ValueType or of other data. See `329-Functions Across Calls.md`.
 pub(crate) fn baked_value_type(
     function: &ValueFunctionType,
     data_type: &DataType,
@@ -310,8 +310,8 @@ pub(crate) fn baked_function_type(
 }
 
 /// The data a ValueFunction of `function` is baked into for a pin of `reader`
-/// ([`baked_function_type`]), keeping its form: an image, or a row of texels for a function of
-/// one float. A constant function fills an image.
+/// ([`baked_function_type`]), keeping its form: an ImageData, or a row of texels for a function of
+/// one float. A constant function fills an ImageData.
 pub fn baked_data_type(function: &ValueFunctionType, reader: &DataType) -> Result<DataType> {
     let baked = baked_function_type(function, reader)?;
     let form = match baked.form {

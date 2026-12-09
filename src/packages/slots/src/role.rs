@@ -163,10 +163,10 @@ pub enum ArchetypePart {
     ModifierInput,
     #[strum(serialize = "modifier.output")]
     ModifierOutput,
-    /// What a renderer makes visible: something that isn't an image.
+    /// What a renderer makes visible: something that isn't an ImageFunction.
     #[strum(serialize = "renderer.input")]
     RendererInput,
-    /// The image a renderer draws its input as.
+    /// The ImageFunction a renderer draws its input as.
     #[strum(serialize = "renderer.output")]
     RendererOutput,
     #[strum(serialize = "analyzer.input")]

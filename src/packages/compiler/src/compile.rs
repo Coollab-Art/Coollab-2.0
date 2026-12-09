@@ -286,8 +286,8 @@ impl Drawing {
 impl Rendered {
     /// How the root renders an output of `pin_type`: a function of one number plotted, or shown
     /// as a ramp where it computes a colour; a single value a colour input reads - a number -
-    /// shown as the colour it reads, a grey. Errors on any other ValueFunction of a value no image
-    /// shows, and on a Bundle holding an image.
+    /// shown as the colour it reads, a grey. Errors on any other ValueFunction, of a value no
+    /// ImageFunction shows, and on a Bundle holding an ImageData.
     fn of(name: &str, pin_type: &PinType) -> Result<Self> {
         match pin_type {
             PinType::ValueFunction(function_type) if is_shown_as_a_plot(function_type) => {
@@ -308,7 +308,7 @@ impl Rendered {
                 .attach(NotShownAsAnImage))
             }
             // A shape is shown drawn, as a colour, a number as a grey; a constant function fills
-            // the image.
+            // the ImageData.
             PinType::ValueFunction(function_type) => {
                 let image_type = baked_data_type(function_type, &DataType::ANY_IMAGE)
                     .with_context(|| format!("rendering the output `{name}`"))?;

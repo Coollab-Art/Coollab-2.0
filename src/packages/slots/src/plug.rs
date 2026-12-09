@@ -962,8 +962,8 @@ mod tests {
         assert!((offer.resolved(&offer.default_choice()).unwrap().value.fit).is_some());
     }
 
-    /// A shape into an image input is drawn, without asking; a single distance, which no pixel
-    /// spreads, is not.
+    /// A shape into an ImageFunction input is drawn, without asking; a single distance, which no
+    /// pixel spreads, is not.
     #[test]
     fn a_shape_plugs_into_an_image_drawn() {
         let shape = SlotType::Leaf(LeafType::of(
