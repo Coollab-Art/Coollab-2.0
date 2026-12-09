@@ -996,33 +996,40 @@ fn a_rule_s_icons_toggle_what_it_drives_and_whether_it_takes_part() {
     while editor.take_error().is_some() {}
 }
 
-/// A particle scene placed in a graph scene runs as a whole system: its
-/// UiNode shows the attributes its system drives, read-only, since they are
-/// set inside the scene.
+/// A particle scene placed in another as a whole system: its UiNode shows
+/// the attributes its system drives, read-only, since they are set inside
+/// the scene. In a graph scene, which knows nothing of attributes, it shows
+/// none.
 #[test]
-fn a_particle_scene_in_a_graph_scene_shows_what_its_system_drives_read_only() {
+fn a_particle_scene_placed_as_a_system_shows_what_it_drives_read_only() {
     let mut editor = TestEditor::new();
     let graph = editor.shown_scene();
     let particles = add_particle_scene(&mut editor);
     let click = place(&mut editor, particles, "click.clbbrick");
-    editor.run_command(scene::Show { scene: graph }).unwrap();
-    let system = editor.node(AddNode {
-        placing: Placing::Scene(SceneToRun::Scene(particles)),
-        place_at: PlaceAt::Free {
-            scene: graph,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
+    let host = add_particle_scene(&mut editor);
+    let place_system = |editor: &mut TestEditor, scene| {
+        editor.node(AddNode {
+            placing: Placing::Scene(SceneToRun::Scene(particles)),
+            place_at: PlaceAt::Free {
+                scene,
+                top_left: Pos2::ZERO,
+            },
+            input: None,
+        })
+    };
+    let in_graph = place_system(&mut editor, graph);
+    let system = place_system(&mut editor, host);
     editor.settle();
-    let driven = |editor: &TestEditor| {
-        let payload = &editor.document().node(system).unwrap().payload;
+    let driven = |editor: &TestEditor, node| {
+        let payload = &editor.document().node(node).unwrap().payload;
         assert!(payload.drive_toggles().is_empty(), "nothing to edit here");
         payload
             .roles_driven_inside(editor.document().entries())
             .to_vec()
     };
-    assert_eq!(driven(&editor), [ElementRole::Position]);
+    assert_eq!(driven(&editor, in_graph), []);
+    assert_eq!(driven(&editor, system), [ElementRole::Position]);
+    let driven = |editor: &TestEditor| driven(editor, system);
 
     let icon = editor
         .ui()

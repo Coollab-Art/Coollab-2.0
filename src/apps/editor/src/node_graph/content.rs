@@ -327,8 +327,9 @@ const ARGUMENT_NOTE: &str = "<- argument";
 
 /// A UiNode's icon toggles: an eye for whether it takes part, where it can
 /// be left out, and a rule's or a pack's attributes, each turning on or off
-/// what it drives. A particle scene running as a whole system shows the
-/// attributes its system drives, read-only: they are set inside it. In
+/// what it drives. A particle scene running as a whole system in a particle
+/// scene shows the attributes its system drives, read-only: they are set
+/// inside it. In
 /// `ink`, the title's.
 pub fn node_toggles(
     ui: &mut Ui,

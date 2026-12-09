@@ -89,6 +89,8 @@ pub struct UiNode {
     /// particle scene's. `None` for any other, bound to what is wired into it. Set with
     /// `interface`.
     pub(super) placed_in_dimension: Option<Dimension>,
+    /// The kind of the scene it is placed in. Set with `interface`.
+    pub(super) placed_in_kind: AuthoredSceneKind,
     /// What its scene's interface is where it is placed, from the types
     /// wired into it (`Interface::placement`, which the compile places it
     /// by): its generic inputs bound, and the type of each of its outputs.
@@ -260,6 +262,7 @@ impl UiNode {
             // Read just below.
             interface: InterfaceState::Pending,
             placed_in_dimension: None,
+            placed_in_kind: AuthoredSceneKind::Graph,
             placement: Placement::default(),
             picker_defaults: BTreeMap::new(),
             instance_label: String::new(),
@@ -308,6 +311,7 @@ impl UiNode {
             (_, PinsFrom::Own(own)) => own.map(Arc::new).into(),
         };
         self.placed_in_dimension = placed_in_dimension;
+        self.placed_in_kind = placed_in.kind();
         self.particle_role = role.without_scene();
         self.refresh_picker_defaults(entries);
         let placement = match self.interface.ready() {
@@ -483,11 +487,14 @@ impl UiNode {
     }
 
     /// The roles the system of the particle scene it places drives, for a
-    /// UiNode placing one as a system of its own, not a pack: set inside that
-    /// scene, not here. None for any other UiNode, or a particle scene that
-    /// does not load.
+    /// UiNode placing one as a system of its own, not a pack, in a particle
+    /// scene: set inside that scene, not here. None for any other UiNode -
+    /// a graph scene's never shows what particles drive -, or a particle
+    /// scene that does not load.
     pub fn roles_driven_inside<'a>(&self, entries: &'a DerivedEntries) -> &'a [ElementRole] {
-        let ParticleRole::Ordinary = self.particle_role else {
+        let (ParticleRole::Ordinary, AuthoredSceneKind::Particles) =
+            (&self.particle_role, self.placed_in_kind)
+        else {
             return &[];
         };
         (self.scene())
