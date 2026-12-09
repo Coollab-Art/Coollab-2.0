@@ -33,6 +33,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ⚡ Converting an image into a new format no longer freezes the window for half a second the first time.
 - 🐛 A heavy preview no longer fills the GPU's memory until Coollab crashes while its window is minimized or hidden.
 - 🐛 Picking a scene in an input that a hidden wire fed no longer fails with an internal error.
+- 🐛 The Mix node is back in the nodes menu: an image-mixing effect of the same name hid it, and is removed.
 - 🤏 A Brick, ISF or other library file that does not load now says why in a notification, and searching the nodes menu for it lists it greyed out, with the error on hover, instead of finding nothing. A file that loaded before still places its last working version, as its hover says.
 
 ## 2.0.0-alpha.2 Colors

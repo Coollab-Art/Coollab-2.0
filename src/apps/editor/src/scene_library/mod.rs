@@ -102,6 +102,8 @@ fn load_scene_library() -> SceneLibrary {
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     apply_library_file_changes(&mut scene_library, changes);
+    // Nor two entries sharing an id, which the library refuses both of.
+    scene_library.verify_ids().unwrap();
     scene_library
 }
 
