@@ -110,6 +110,9 @@ impl ValueTypeStep {
             ValueType::Number if reaches(ValueType::Duration) => {
                 WireReading::DurationToNumber(TimeUnit::default())
             }
+            ValueType::Duration if reaches(ValueType::Number) => {
+                WireReading::NumberToDuration(TimeUnit::default())
+            }
             ValueType::Number if reaches(ValueType::TimePoint) => {
                 WireReading::TimePointToNumber(TimeUnit::default())
             }

@@ -739,6 +739,10 @@ mod tests {
             reading(WireReading::DurationToNumber(TimeUnit::Seconds))
         );
         assert_eq!(
+            kind_of(plugged(ValueType::Number, ValueType::Duration)),
+            reading(WireReading::NumberToDuration(TimeUnit::Seconds))
+        );
+        assert_eq!(
             kind_of(plugged(ValueType::TimePoint, ValueType::Number)),
             reading(WireReading::TimePointToNumber(TimeUnit::Seconds))
         );

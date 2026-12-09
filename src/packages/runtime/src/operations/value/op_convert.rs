@@ -253,6 +253,8 @@ fn read_as(
             }
             _ => None,
         },
+        WireReading::NumberToDuration(unit) => number_of(&widened_to(value, ValueType::Number)?)
+            .map(|number| Value::Duration(DurationValue::from_seconds_f64(seconds_of(number, *unit)))),
         WireReading::TimePointToNumber(unit) => match value {
             Value::TimePoint(time) => {
                 value_of_type(to_value_type, in_unit(time.in_seconds_f64(), *unit))
@@ -490,6 +492,16 @@ fn in_unit(seconds: f64, unit: TimeUnit) -> f64 {
         TimeUnit::Milliseconds => seconds * 1000.,
         TimeUnit::Minutes => seconds / 60.,
         TimeUnit::Beats(tempo) => seconds * tempo.in_bpm() / 60.,
+    }
+}
+
+/// The seconds `number` of `unit` last: [`in_unit`]'s inverse.
+fn seconds_of(number: f64, unit: TimeUnit) -> f64 {
+    match unit {
+        TimeUnit::Seconds => number,
+        TimeUnit::Milliseconds => number / 1000.,
+        TimeUnit::Minutes => number * 60.,
+        TimeUnit::Beats(tempo) => number * 60. / tempo.in_bpm(),
     }
 }
 
@@ -946,6 +958,23 @@ mod tests {
         assert_eq!(in_unit(TimeUnit::Minutes), 1.5);
         assert_eq!(in_unit(TimeUnit::Beats(Tempo::DEFAULT)), 180.);
         assert_eq!(in_unit(TimeUnit::Milliseconds), 90_000.);
+    }
+
+    #[test]
+    fn a_number_reads_as_a_duration_of_its_unit() {
+        let seconds = |unit, number| {
+            let converted = reading_op(DataType::DURATION, WireReading::NumberToDuration(unit))
+                .converted(&Value::Number(NumberValue(number)))
+                .unwrap();
+            let Value::Duration(duration) = converted else {
+                panic!("a Duration")
+            };
+            duration.in_seconds_f64()
+        };
+        assert_eq!(seconds(TimeUnit::Seconds, 2.5), 2.5);
+        assert_eq!(seconds(TimeUnit::Minutes, 1.5), 90.);
+        assert_eq!(seconds(TimeUnit::Beats(Tempo::DEFAULT), 180.), 90.);
+        assert_eq!(seconds(TimeUnit::Milliseconds, 250.), 0.25);
     }
 
     /// An image size is never 0, even rounded down from a collapsed layout.

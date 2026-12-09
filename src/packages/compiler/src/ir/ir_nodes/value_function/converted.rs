@@ -175,6 +175,7 @@ fn value_type_step_wgsl(
         }
         WireReading::RadianceToColor(_)
         | WireReading::DurationToNumber(_)
+        | WireReading::NumberToDuration(_)
         | WireReading::TimePointToNumber(_)
         | WireReading::FrequencyToNumber(_)
         | WireReading::Size2DToImageSize(_) => Err(unsupported_error!(

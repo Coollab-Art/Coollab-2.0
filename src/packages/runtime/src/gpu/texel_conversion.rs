@@ -348,6 +348,7 @@ fn pixel_value_type_step(
             WireReading::ColorToNumber(ColorToNumber::Lightness) => Some(PixelValueTypeStep::Lightness),
             WireReading::ColorToNumber(ColorToNumber::Average) => Some(PixelValueTypeStep::Average),
             WireReading::DurationToNumber(_)
+            | WireReading::NumberToDuration(_)
             | WireReading::TimePointToNumber(_)
             | WireReading::FrequencyToNumber(_)
             | WireReading::Size2DToImageSize(_)

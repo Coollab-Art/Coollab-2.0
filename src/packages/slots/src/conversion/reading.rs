@@ -21,6 +21,8 @@ pub enum WireReading {
     /// `Radiance` first.
     ColorToNumber(ColorToNumber),
     DurationToNumber(TimeUnit),
+    /// A number read as a `Duration` of that many of the unit.
+    NumberToDuration(TimeUnit),
     TimePointToNumber(TimeUnit),
     FrequencyToNumber(FrequencyUnit),
     /// Each axis rounded, then at least 1.
@@ -194,6 +196,7 @@ impl WireReading {
             | WireReading::RadianceToColor(_)
             | WireReading::ColorToNumber(_)
             | WireReading::DurationToNumber(_)
+            | WireReading::NumberToDuration(_)
             | WireReading::TimePointToNumber(_)
             | WireReading::FrequencyToNumber(_)
             | WireReading::Size2DToImageSize(_)

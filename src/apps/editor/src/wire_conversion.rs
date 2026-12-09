@@ -122,12 +122,13 @@ fn reading_label(reading: &WireReading, from: Option<ValueType>, to: Option<Valu
         WireReading::RadianceToColor(reading) => reading.label().to_owned(),
         WireReading::ColorToNumber(reading) => reading.label().to_owned(),
         WireReading::DurationToNumber(TimeUnit::Beats(tempo))
+        | WireReading::NumberToDuration(TimeUnit::Beats(tempo))
         | WireReading::TimePointToNumber(TimeUnit::Beats(tempo)) => {
             format!("beats at {} BPM", tempo.in_bpm())
         }
-        WireReading::DurationToNumber(unit) | WireReading::TimePointToNumber(unit) => {
-            unit.label().to_owned()
-        }
+        WireReading::DurationToNumber(unit)
+        | WireReading::NumberToDuration(unit)
+        | WireReading::TimePointToNumber(unit) => unit.label().to_owned(),
         WireReading::FrequencyToNumber(unit) => unit.label().to_owned(),
         WireReading::BoolToNumber => "0 or 1".to_owned(),
         WireReading::NumberToBool(TruthThreshold(threshold)) => format!("above {}", threshold.0),

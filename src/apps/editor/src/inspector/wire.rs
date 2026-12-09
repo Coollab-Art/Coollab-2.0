@@ -166,7 +166,9 @@ fn reading_editor(
             reading,
             &ColorToNumber::iter().collect::<Vec<_>>(),
         ),
-        WireReading::DurationToNumber(unit) | WireReading::TimePointToNumber(unit) => {
+        WireReading::DurationToNumber(unit)
+        | WireReading::NumberToDuration(unit)
+        | WireReading::TimePointToNumber(unit) => {
             let tempo = match unit {
                 TimeUnit::Beats(tempo) => *tempo,
                 TimeUnit::Seconds | TimeUnit::Milliseconds | TimeUnit::Minutes => Tempo::DEFAULT,
