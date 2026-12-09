@@ -22,6 +22,15 @@ Each segment - every folder, the file's name - is snake_case and starts with a l
 
 Packages are namespaces shared by every library: a Brick of your library imports `coollab::...` as a shipped one does, and refers to its own modules as `user::...`.
 
+### The package `builtin`
+
+One package is no library: `builtin`, the modules Coollab's own code is written with, which come with its version. They are read-only: in no library folder, never copied into a project, and no file of yours can replace one. A Brick or a module imports them as any other:
+
+| Module               | What it declares                                                                                                                 |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `builtin::antialias` | `antialiased_step(edge, x)`: `step(edge, x)` softened over one footprint ([Bricks](Bricks.md#the-footprint))                     |
+| `builtin::footprint` | `footprint()` and `footprint_per_axis()`, the size of the area one evaluation stands for, which a Brick calls without importing |
+
 ## Writing a module
 
 A module is WGSL, with its imports at the top (see below). A `///` comment above an item documents it.

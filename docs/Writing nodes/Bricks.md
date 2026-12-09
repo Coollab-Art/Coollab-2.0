@@ -250,9 +250,9 @@ In a node graph, the same Brick is placed as a scene: an output computing one va
 
 ## The footprint
 
-`footprint()` is the size of the area one evaluation stands for, in the unit of every 2D length (1 = half the image's height) - always greater than 0. A function reads it to antialias an edge, pick a level of detail, or size a step: drawing a shape fades its edge over one footprint, and Attractor to an SDF measures the slope of its shape over one. In an image it is one pixel (`fwidth` of the position); in a particle system, `2 / 1024`: one pixel of an image 1024 pixels high, whatever the resolution the scene is rendered at, so a simulation behaves the same in the preview and in a 4K export.
+`footprint()` is the size of the area one evaluation stands for, in the unit of every 2D length (1 = half the image's height) - always greater than 0. A function reads it to antialias an edge, pick a level of detail, or size a step: drawing a shape fades its edge over one footprint, and Attractor to an SDF measures the slope of its shape over one. In an image it is one pixel (`fwidth` of the position); in a particle system, `2 / 1024`: one pixel of an image 1024 pixels high, whatever the resolution the scene is rendered at, so a simulation behaves the same in the preview and in a 4K export. A Brick calls `footprint()` and `footprint_per_axis()` without importing them; a [module](Modules.md#the-package-builtin) imports them from `builtin::footprint`.
 
-`antialiased_step(edge, x)` is `step(edge, x)` softened over one footprint: 0 below `edge`, 1 above it, a ramp one footprint wide between. It is what drawing a shape calls (`antialiased_step(0.0, -distance)`), and a Brick calls it without importing anything. Unlike `smoothstep` over `fwidth`, it takes no derivative, so it works everywhere, a particle rule included.
+`antialiased_step(edge, x)` is `step(edge, x)` softened over one footprint: 0 below `edge`, 1 above it, a ramp one footprint wide between. It is what drawing a shape calls (`antialiased_step(0.0, -distance)`), and a Brick imports it from Coollab's own modules: `import builtin::antialias::antialiased_step;` ([Modules](Modules.md#the-package-builtin)). Unlike `smoothstep` over `fwidth`, it takes no derivative, so it works everywhere, a particle rule included.
 
 ## Lengths and positions: the scene frame
 
