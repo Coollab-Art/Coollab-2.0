@@ -7,6 +7,7 @@ mod automation;
 mod canvas;
 mod clipboard;
 mod commands;
+mod compatibility;
 mod debug_options;
 mod errors;
 mod export_dialog;
@@ -51,14 +52,17 @@ use crate::document::test_support::{
 use crate::document::{NodeId, SceneId};
 use crate::placeable::{PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
-use coollab_formats::built_in_scenes;
+use coollab_formats::{built_in_scenes, shipped_modules};
+use coollab_scenes::CopySource;
 use coollab_scenes::LibraryFileChange;
 use coollab_scenes::{EntryLocation, LibraryChange, LibraryEntry};
 use egui::{Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{Wire, testing};
 use scene_format::{EntryDeclaration, EntryMetadata};
+use scene_format::{FileFormat, FileOnDisk};
 use slots::LibraryEntryId;
+use slots::Package;
 use std::collections::BTreeSet;
 use utils::Error;
 
@@ -168,6 +172,39 @@ fn reload_entries(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
 fn load_entries_after_opening(editor: &mut TestEditor, entries: Vec<LibraryEntry>) {
     forget_library_files(editor, entries.iter().map(|entry| entry.location().clone()));
     reload_entries(editor, entries);
+}
+
+/// The shipped entries `keep` keeps, of every format, read into the editor's library with every
+/// module we ship: their names and their ids.
+fn load_shipped_entries(
+    editor: &mut TestEditor,
+    keep: impl Fn(&LibraryEntry) -> bool,
+) -> Vec<(String, LibraryEntryId)> {
+    let root = crate::scene_library::shipped_library_folder().unwrap();
+    let extensions = CopySource::<FileOnDisk>::extensions();
+    let mut ids = Vec::new();
+    let mut changes = Vec::new();
+    for file in walkdir::WalkDir::new(&root) {
+        let file = file.unwrap();
+        let read = (file.path().extension()).and_then(|extension| extension.to_str());
+        if !read.is_some_and(|extension| extensions.contains(&extension)) {
+            continue;
+        }
+        let location = EntryLocation::from_path(file.path(), Package::Coollab, &root).unwrap();
+        let (entry, warnings) = LibraryEntry::read(&root, &location, &shipped_modules()).unwrap();
+        if !location.is_module() {
+            if !keep(&entry) {
+                continue;
+            }
+            ids.push((entry.display_name().to_owned(), entry.id().clone()));
+        }
+        changes.push(LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        });
+    }
+    editor.apply_library_reload(changes, None);
+    ids
 }
 
 /// Removes the library files at `locations` from the library, unbeknownst to the project, as

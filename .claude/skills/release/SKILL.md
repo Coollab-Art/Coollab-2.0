@@ -31,6 +31,7 @@ In `CHANGELOG.md`, the `Unreleased` section becomes the version's section:
 ## 4. Bump the version
 
 - `version` in `src/apps/editor/Cargo.toml` becomes the number, then `cargo metadata --format-version 1 > /dev/null` from `src/` updates `Cargo.lock`.
+- Keep the version's project, which every later build must open: `cargo test -p editor --features test-support --lib write_this_release_s_project -- --ignored` from `src/` writes `src/apps/editor/fixtures/projects/<number>/`, which goes in the release commit.
 - Grep the repo for the previous version number (`AGENTS.md`, `post-mortems/`, `obsidian-vault/`, `communication/`, the website) and update what should follow the current version, leaving history alone.
 
 ## 5. Benchmark it

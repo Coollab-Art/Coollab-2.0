@@ -6,7 +6,8 @@
 
 use super::preview::export;
 use super::{
-    built_in, forget_library_files, is_shown, open_nodes_menu, reload_entry, reload_rule_file,
+    built_in, forget_library_files, is_shown, load_shipped_entries, open_nodes_menu, reload_entry,
+    reload_rule_file,
 };
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
@@ -26,19 +27,17 @@ use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
-use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs};
-use coollab_scenes::LibraryFileChange;
-use coollab_scenes::{EntryLocation, LibraryEntry};
+use coollab_scenes::LibraryEntry;
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
 use slots::Archetype;
+use slots::LibraryEntryId;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{EditingSpec, ElementRole, SlotId, SlotPath, SlotType, ValueType};
-use slots::{LibraryEntryId, Package};
 use std::collections::BTreeSet;
 use utils::DebugOptionValue;
 
@@ -290,33 +289,9 @@ fn load_shipped_bricks(
     editor: &mut TestEditor,
     keep: impl Fn(&LibraryEntry) -> bool,
 ) -> Vec<(String, LibraryEntryId)> {
-    let root = crate::scene_library::shipped_library_folder().unwrap();
-    let mut ids = Vec::new();
-    let mut changes = Vec::new();
-    for file in walkdir::WalkDir::new(&root) {
-        let file = file.unwrap();
-        let Some(extension) = file.path().extension() else {
-            continue;
-        };
-        let is_module = extension == "wgsl";
-        if extension != "clbbrick" && !is_module {
-            continue;
-        }
-        let location = EntryLocation::from_path(file.path(), Package::Coollab, &root).unwrap();
-        let (entry, warnings) = LibraryEntry::read(&root, &location, &shipped_modules()).unwrap();
-        if !is_module {
-            if !keep(&entry) {
-                continue;
-            }
-            ids.push((entry.display_name().to_owned(), entry.id().clone()));
-        }
-        changes.push(LibraryFileChange::Upsert {
-            entry: Box::new(entry),
-            warnings,
-        });
-    }
-    editor.apply_library_reload(changes, None);
-    ids
+    load_shipped_entries(editor, |entry| {
+        entry.location().to_string().ends_with(".clbbrick") && keep(entry)
+    })
 }
 
 /// A node graph places no rule none of whose outputs it wires, a spawner: it would compute
