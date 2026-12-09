@@ -20,7 +20,7 @@ use coollab_formats::{
 };
 use runtime::{AuthoredTables, NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
-use slots::prelude::{NumberValue, Value};
+use slots::prelude::{LengthValue, Value};
 use slots::{SlotId, SlotPath, SlotType};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -42,7 +42,7 @@ pub fn test() -> Result<Project> {
             node: born_large.id,
             slot: SlotPath::of_slot(SlotId::new("size")?),
         },
-        Value::Number(NumberValue(0.12)),
+        Value::Length(LengthValue(0.12)),
     );
     let particles = UiGraph::new(
         PARTICLES,

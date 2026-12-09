@@ -56,7 +56,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             [
                 (1, "keep_inside", Value::Bool(BoolValue(true))),
                 (3, "color", Value::Color(ColorValue::WHITE)),
-                (4, "size", Value::Number(NumberValue(0.04))),
+                (4, "size", Value::Length(LengthValue(0.04))),
                 (4, "variation", percentage(0.0)),
             ],
         )?;

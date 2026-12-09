@@ -9,7 +9,7 @@
 
 use crate::Result;
 use crate::graph_tests::particles::{
-    BOX_SIZE, drawn, number, percentage, rule_instance, set_rule_inputs, vector,
+    BOX_SIZE, drawn, length, number, percentage, rule_instance, set_rule_inputs, vector,
 };
 use compiler::hir_graph::*;
 use compiler::particles::{
@@ -53,7 +53,7 @@ pub(crate) fn particles(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstr
         [
             (1, "rate", number(90.0)),
             (1, "speed", number(2.5)),
-            (2, "size", number(0.04)),
+            (2, "size", length(0.04)),
             (4, "strength", number(3.0)),
             (5, "size", vector(BOX_SIZE.0, BOX_SIZE.1)),
             (5, "bounciness", percentage(0.0)),

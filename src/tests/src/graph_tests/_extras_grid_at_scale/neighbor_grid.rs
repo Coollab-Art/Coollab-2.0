@@ -5,7 +5,7 @@
 //! own.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, number, rule_instance, set_rule_inputs, ui_node_path};
+use crate::graph_tests::particles::{draw, length, rule_instance, set_rule_inputs, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::ParticleShape;
@@ -62,7 +62,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         set_rule_inputs(
             &mut graph,
             &mut system,
-            [(2, "radius", number(NEIGHBOR_RADIUS))],
+            [(2, "radius", length(NEIGHBOR_RADIUS))],
         )?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
         system

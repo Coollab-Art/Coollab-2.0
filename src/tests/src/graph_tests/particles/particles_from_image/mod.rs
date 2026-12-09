@@ -63,7 +63,7 @@ fn particles_from_image() -> Result<Box<dyn ErasedHirNode>> {
                     "direction",
                     Value::Direction2D(Direction2DValue(glam::DVec2::new(0.0, -1.0))),
                 ),
-                (3, "size", Value::Number(NumberValue(0.08))),
+                (3, "size", Value::Length(LengthValue(0.08))),
                 (3, "variation", percentage(0.0)),
             ],
         )?;

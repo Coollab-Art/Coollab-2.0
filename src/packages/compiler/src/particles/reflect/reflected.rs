@@ -145,7 +145,7 @@ pub struct Neighbors {
 /// How far a neighbour rule's neighbours are at most.
 #[derive(Clone, PartialEq, Debug)]
 pub enum NeighborReach {
-    /// The radius its input of this id gives: a run-time Number.
+    /// The radius its input of this id gives: a run-time Length.
     Radius(SlotId),
     /// As far as two particles may be while their shapes touch: the largest extent alive, which
     /// the system computes each step from every particle's `size` and its shape.

@@ -198,7 +198,7 @@ fn stage_reads(
 }
 
 /// The index among `inputs` of the radius an `interact` reaching `reach` reads its neighbours
-/// within, a run-time Number; `None` for one reading those it touches.
+/// within, a run-time Length; `None` for one reading those it touches.
 fn radius_input(reach: &NeighborReach, inputs: &[InputSlot]) -> Result<Option<usize>> {
     let NeighborReach::Radius(radius) = reach else {
         return Ok(None);
@@ -209,14 +209,14 @@ fn radius_input(reach: &NeighborReach, inputs: &[InputSlot]) -> Result<Option<us
             user_error!(
                 "its neighbours' radius is the input `{radius}`, which the Brick does not declare"
             )
-            .fix("name one of its inputs, a Number")
+            .fix("name one of its inputs, a Length")
         })?;
     if input.contract.compile_time
-        || input.contract.slot_type().single_value_type() != Some(&ValueType::Number)
+        || input.contract.slot_type().single_value_type() != Some(&ValueType::Length)
     {
         return Err(
-            user_error!("its neighbours' radius, the input `{radius}`, is no Number")
-                .fix("name a Number input"),
+            user_error!("its neighbours' radius, the input `{radius}`, is no Length")
+                .fix("name a Length input"),
         );
     }
     Ok(Some(index))

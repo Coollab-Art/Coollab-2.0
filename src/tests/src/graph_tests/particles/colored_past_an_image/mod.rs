@@ -72,7 +72,7 @@ fn colored(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
             &mut system,
             [
                 (1, "rate", Value::Number(NumberValue(6000.0))),
-                (3, "size", Value::Number(NumberValue(0.04))),
+                (3, "size", Value::Length(LengthValue(0.04))),
                 (3, "variation", percentage(0.0)),
                 (4, "center", Value::Vector2(Vector2Value(DVec2::ZERO))),
                 // The render's whole extent: 16:9, 2 units tall.

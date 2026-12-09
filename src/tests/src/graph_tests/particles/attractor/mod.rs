@@ -9,7 +9,7 @@
 //! it, they would drift apart.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, number, rule_instance, set_rule_inputs, vector};
+use crate::graph_tests::particles::{draw, length, number, rule_instance, set_rule_inputs, vector};
 use compiler::hir_graph::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, HirParticleSystem, MinRateFrom, ParticleSources};
@@ -59,7 +59,7 @@ fn attractor() -> Result<Box<dyn ErasedHirNode>> {
                 (4, "center", vector(0.4, 0.0)),
                 (4, "strength", number(1.5)),
                 (6, "lifetime", number(2.5)),
-                (7, "size", number(0.06)),
+                (7, "size", length(0.06)),
                 (9, "start", number(1.0)),
                 (9, "end", number(0.5)),
                 (10, "amount", number(1.0)),

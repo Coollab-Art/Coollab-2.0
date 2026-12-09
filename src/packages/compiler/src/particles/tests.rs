@@ -887,11 +887,18 @@ fn interact_s_sum_is_read_by_a_force() {
 }
 
 /// Every way `interact`'s options, its code and the outputs taking its sum can disagree is the
-/// author's error: `interact` reading no neighbours, a radius naming no input, a sum no output
-/// takes, two outputs taking it, one taking something else, a sum whose field does not add up.
+/// author's error: `interact` reading no neighbours, a radius naming no input or one that is no
+/// `Length`, a sum no output takes, two outputs taking it, one taking something else, a sum whose
+/// field does not add up.
 #[test]
 fn neighbor_rules_that_disagree_with_themselves_are_refused() {
     assert!(neighbor_rule(NEIGHBORLY).is_ok());
+    let mut a_number = test_rule_source(
+        NEIGHBORLY,
+        &[r#"{"id": "radius", "type": "Number", "default": 0.1}"#],
+    );
+    a_number.read_neighbors_within_radius();
+    assert!(reflect_rule(&a_number, Dimension::Two).is_err());
     let mut elsewhere = test_rule_source(NEIGHBORLY, &[RADIUS_INPUT]);
     elsewhere.output_mut(SimulationRole::Interact).options =
         RoleOptions::Interact(NeighborReach::Radius(id("speed")));

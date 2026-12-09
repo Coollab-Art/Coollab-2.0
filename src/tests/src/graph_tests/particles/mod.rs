@@ -58,6 +58,10 @@ pub(crate) fn number(value: f64) -> Value {
     Value::Number(NumberValue(value))
 }
 
+pub(crate) fn length(value: f64) -> Value {
+    Value::Length(LengthValue(value))
+}
+
 pub(crate) fn vector(x: f64, y: f64) -> Value {
     Value::Vector2(Vector2Value(DVec2::new(x, y)))
 }

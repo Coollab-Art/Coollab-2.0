@@ -5,11 +5,11 @@ use crate::particles::shape::{is_shape_member, shape_member};
 use crate::particles::sprites::test_sprite;
 use crate::particles::ui_node_path;
 use crate::particles::{HirParticleSprites, RADIUS_INPUT, TestRule, test_rule, test_rule_source};
-use crate::pin::OutputPin;
+use crate::pin::{IntoOutputPin, OutputPin};
 use crate::test_utils::compile_blocking;
 use runtime::{NodeId, UiNodePath};
 use slots::SimulationRole;
-use slots::prelude::{EnumValue, NumberValue};
+use slots::prelude::{EnumValue, LengthValue, NumberValue};
 use slots::{
     AlphaEncoding, CodeEncoding, ColorSpaceId, DeclaredEncoding, DeclaredSpace, ElementRole, Form,
     InputKind, Member, NamedTable, Parameter, Parameters, SlotType,
@@ -1023,15 +1023,36 @@ fn neighbor_rules_share_one_grid_sorted_by_one_key_word_or_two() {
             let table = graph.add_parameter_dyn("population", DataType::Slot(words().slot_type()));
             system.population().unwrap().connect(table).unwrap();
         }
-        let mut inputs = vec![(1, "radius"), (2, "radius")];
+        let mut inputs = vec![
+            (
+                1,
+                "radius",
+                graph
+                    .add_node(HirConstant::new(LengthValue(0.2)))
+                    .into_output_pin(),
+            ),
+            (
+                2,
+                "radius",
+                graph
+                    .add_node(HirConstant::new(LengthValue(0.2)))
+                    .into_output_pin(),
+            ),
+        ];
         if pool {
-            inputs.push((3, "speed"));
+            inputs.push((
+                3,
+                "speed",
+                graph
+                    .add_node(HirConstant::new(NumberValue(0.2)))
+                    .into_output_pin(),
+            ));
         }
-        for (rule, slot) in inputs {
+        for (rule, slot, value) in inputs {
             system
                 .rule_input(&ui_node_path(0, rule), &SlotId::new(slot).unwrap())
                 .unwrap()
-                .connect(graph.add_node(HirConstant::new(NumberValue(0.2))))
+                .connect(value)
                 .unwrap();
         }
         let particles = graph
@@ -1088,7 +1109,13 @@ fn a_step_builds_a_grid_for_its_forces_and_one_for_its_constraints() {
             let mut inputs = Vec::new();
             if forces {
                 rules.push(neighbor_rule(1));
-                inputs.push((1, "radius"));
+                inputs.push((
+                    1,
+                    "radius",
+                    graph
+                        .add_node(HirConstant::new(LengthValue(0.2)))
+                        .into_output_pin(),
+                ));
             }
             if constraints {
                 rules.push(collision_rule(2));
@@ -1096,7 +1123,13 @@ fn a_step_builds_a_grid_for_its_forces_and_one_for_its_constraints() {
             let mut populations = Vec::new();
             if pool {
                 rules.push(instance(3, SPRAY, "speed", None));
-                inputs.push((3, "speed"));
+                inputs.push((
+                    3,
+                    "speed",
+                    graph
+                        .add_node(HirConstant::new(NumberValue(0.2)))
+                        .into_output_pin(),
+                ));
             } else {
                 populations.push(ParticlePopulation {
                     id: ui_node_path(0, 3),
@@ -1118,11 +1151,11 @@ fn a_step_builds_a_grid_for_its_forces_and_one_for_its_constraints() {
                     graph.add_parameter_dyn("population", DataType::Slot(words().slot_type()));
                 system.population().unwrap().connect(table).unwrap();
             }
-            for (rule, slot) in inputs {
+            for (rule, slot, value) in inputs {
                 system
                     .rule_input(&ui_node_path(0, rule), &SlotId::new(slot).unwrap())
                     .unwrap()
-                    .connect(graph.add_node(HirConstant::new(NumberValue(0.2))))
+                    .connect(value)
                     .unwrap();
             }
             let particles = graph

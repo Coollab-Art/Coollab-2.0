@@ -85,7 +85,7 @@ fn pushed(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
             &mut system,
             [
                 (2, "color", Value::Color(ColorValue::WHITE)),
-                (3, "size", Value::Number(NumberValue(0.001))),
+                (3, "size", Value::Length(LengthValue(0.001))),
                 (3, "variation", percentage(0.0)),
             ],
         )?;

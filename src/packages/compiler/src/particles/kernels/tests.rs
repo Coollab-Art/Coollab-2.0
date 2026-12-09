@@ -5,8 +5,8 @@ use crate::particles::step::binding_of;
 use crate::particles::system_plan::source_hash;
 use crate::particles::{Derived, ui_node_path};
 use crate::particles::{
-    ParticleFilter, ParticleRuleSource, PlacedRule, Population, TableSpawner, TestRule,
-    plan_particle_system, test_rule_source,
+    ParticleFilter, ParticleRuleSource, PlacedRule, Population, RADIUS_INPUT, TableSpawner,
+    TestRule, plan_particle_system, test_rule_source,
 };
 use slots::{ColorSpace, ColorSpaceId, Compose};
 use std::collections::HashSet;
@@ -694,9 +694,11 @@ fn force(velocity: Vector, neighbors: Jostle) -> Vector { return neighbors.push 
 #[test]
 fn the_update_traverses_the_grid_in_both_dimensions() {
     for dimension in [Dimension::Two, Dimension::Three] {
-        let jostle = rule_in(JOSTLE, "radius", dimension, |source| {
+        let jostle = {
+            let mut source = test_rule_source(JOSTLE, &[RADIUS_INPUT]);
             source.read_neighbors_within_radius();
-        });
+            PlacedRule::new(source, dimension)
+        };
         let source = SystemSource {
             dimension,
             shape: ParticleShape::Disk,

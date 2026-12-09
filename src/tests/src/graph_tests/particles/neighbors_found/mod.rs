@@ -10,7 +10,7 @@
 
 use super::columns_of;
 use crate::Result;
-use crate::graph_tests::particles::{number, rule_instance, set_rule_inputs, ui_node_path};
+use crate::graph_tests::particles::{length, rule_instance, set_rule_inputs, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -75,7 +75,7 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedHirNode>> {
         set_rule_inputs(
             &mut graph,
             &mut system,
-            [(1, "reach", number(f64::from(REACH)))],
+            [(1, "reach", length(f64::from(REACH)))],
         )?;
         system
     };
@@ -104,7 +104,7 @@ Writes 1 into `opacity` where a particle has as many neighbours within Reach as 
 
 ```json5
 {
-    inputs: [{id: "reach", type: {value_type: "Number"}, default: 0.0625}],
+    inputs: [{id: "reach", type: {value_type: "Length"}, default: 0.0625}],
     outputs: [
         {role: "interact", type: {parameters: [{role: "position"}, {id: "other_position", role: "position", of: "other"}]}, interact: {needs: {neighbors: {reach: {radius: "reach"}}}}},
         {role: "force", type: {parameters: [{role: "rotation", unit: "Radians"}, {id: "neighbors", role: "interact"}], returns: {members: [{role: "force"}, {role: "opacity"}]}}},
