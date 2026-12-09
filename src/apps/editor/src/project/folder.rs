@@ -33,12 +33,12 @@ pub const MANIFEST: &str = "project.coollab";
 const MANIFEST_MIGRATIONS: &[Migration] = &[];
 
 /// The layout of the document this build reads and writes: bumped by a
-/// change older builds would misread. A project records the one it was
-/// written with; one newer than this is refused rather than misread
-/// (`207-Project Document and Sync.md`).
-// TODO(Multi-User) the first bump brings the upgrade epoch: every session
-// read-only while one migrates the snapshot and starts a fresh log (207).
-pub const DOCUMENT_FORMAT: u32 = 1;
+/// change older builds would misread or refuse, a new variant included. A
+/// project records the newest that opened it, which older builds refuse
+/// rather than misread; this build reads every older one's shapes as they
+/// are, never rewriting them (`guidelines/GENERAL.md`).
+/// - 2: `WireReading::NumberToDuration`.
+pub const DOCUMENT_FORMAT: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -383,6 +383,19 @@ pub fn open(folder: &Path) -> Result<Opened> {
             manifest.format
         )
         .fix("open it with the newer Coollab it was made with"));
+    }
+    if manifest.format < DOCUMENT_FORMAT {
+        // From now on it may hold what an older build would misread: they
+        // refuse it.
+        write_manifest(
+            folder,
+            &Manifest {
+                id: manifest.id.clone(),
+                format: DOCUMENT_FORMAT,
+            },
+        )
+        .with_context(|| format!("could not upgrade '{}'", folder.display()))
+        .fix("check the project's folder is writable")?;
     }
 
     let listing = Listing::of(folder)?;

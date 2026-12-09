@@ -5,7 +5,7 @@
 use super::{connect, generator_into_post, place, wires};
 use crate::command::commands::project;
 use crate::document::ASSETS_FOLDER;
-use crate::project::MANIFEST;
+use crate::project::{DOCUMENT_FORMAT, MANIFEST};
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use std::path::{Path, PathBuf};
@@ -113,6 +113,27 @@ fn a_project_of_a_newer_format_is_refused() {
     let error = editor.take_error().expect("the project is refused");
     assert_eq!(error.kind(), utils::ErrorKind::User);
     assert_ne!(folder(&editor), newer);
+}
+
+/// A project of an older format is opened, and from then on records this
+/// build's: what it now holds may be misread by the older builds.
+#[test]
+fn a_project_of_an_older_format_opens_and_takes_this_one() {
+    let mut editor = TestEditor::new();
+    let kept = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let older = folder(&editor);
+    let manifest = older.join(MANIFEST);
+    let current = format!("format: {DOCUMENT_FORMAT},");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    assert!(text.contains(&current), "{text}");
+    std::fs::write(&manifest, text.replace(&current, "format: 1,")).unwrap();
+
+    let editor = editor.restart();
+    assert_eq!(folder(&editor), older);
+    assert!(editor.shown_graph().contains(kept));
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    assert!(text.contains(&current), "{text}");
 }
 
 #[test]

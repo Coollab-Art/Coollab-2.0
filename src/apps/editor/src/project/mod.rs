@@ -35,7 +35,7 @@ pub use shared_files::copy_in;
 pub use switch::{SavingAs, Switch, SwitchProject};
 
 #[cfg(test)]
-pub(crate) use folder::{ProjectFile, read_document};
+pub(crate) use folder::{DOCUMENT_FORMAT, ProjectFile, read_document};
 #[cfg(test)]
 pub(crate) use sessions::{Heartbeat, write_heartbeat};
 

@@ -15,6 +15,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- 💥 Projects made with 2.0.0-alpha.2 open in this version, but once opened here, 2.0.0-alpha.2 can't open them any more: everyone sharing a project needs to update.
 - ✨ A Number wires into a Duration, in seconds by default, or in milliseconds, minutes or beats, chosen on the wire.
 - 🤏 In a scene picker's dropdown, the arrow keys and Enter pick a scene, as in the nodes menu's search, and the list keeps its height while you search.
 - 🤏 When nothing is plugged into the Output node, the preview says so, with a "Show me where" button that brings you to it.
