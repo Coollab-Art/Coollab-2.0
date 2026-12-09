@@ -133,53 +133,59 @@ pub(super) fn node_outline<I: NodeIdentifier>(
         })
 }
 
-/// How a wire is marked out from the others.
-pub(super) enum WireHighlight {
+/// How a wire is marked out from the others: a selected wire is outlined
+/// whatever else marks it.
+#[derive(Clone, Copy, Default)]
+pub(super) struct WireHighlight {
     /// A wider stroke *behind* the wire, so its own colour still reads down
     /// the middle. What a selected wire gets, to match a selected node's halo.
-    Outline(Color32),
-    /// A wider stroke *over* the wire, replacing its colour.
-    Restroke(Color32),
+    pub outline: Option<Color32>,
+    /// A wider stroke *over* the wire, replacing its colour, narrower than
+    /// the outline so the outline still shows either side.
+    pub restroke: Option<Color32>,
 }
 
-/// How to mark a wire out, if at all: the cut colour over a wire about to be
-/// cut or one a dragged node cannot go into, a lighter shade of its own over
-/// the hovered wire or the one a dragged node would be inserted into, and the
-/// selection colour as an outline behind a selected wire.
+/// How to mark a wire out: the cut colour over a wire about to be cut or one
+/// a dragged node cannot go into, a lighter shade of its own over the hovered
+/// wire or the one a dragged node would be inserted into, and the selection
+/// colour as an outline behind a selected wire.
 pub(super) fn wire_highlight<I: NodeIdentifier>(
     drawn: &super::WireLayout<I>,
     selection: &Selection<I>,
     gesture: &Gesture<I>,
     hovered: Hovered<I>,
     style: &CanvasStyle,
-) -> Option<WireHighlight> {
+) -> WireHighlight {
     let wire = drawn.wire;
-    match gesture {
+    let outline = selection
+        .contains_wire(wire)
+        .then_some(match style.selection_color {
+            SelectionColor::Fixed(color) => color,
+            SelectionColor::Own => highlight(drawn.color),
+        });
+    let restroke = match gesture {
         Gesture::Cutting { wires, .. } if wires.contains(&wire) => {
-            return Some(WireHighlight::Restroke(style.wire_cut_stroke.color));
+            Some(style.wire_cut_stroke.color)
         }
         Gesture::DraggingNodes {
             insert_target: Some(InsertTarget { wire: target, pins }),
             ..
-        } if *target == wire => {
-            return Some(WireHighlight::Restroke(if pins.is_some() {
-                highlight(drawn.color)
-            } else {
-                style.wire_cut_stroke.color
-            }));
-        }
-        _ => {}
-    }
-    if hovered.wire == Some(wire) {
-        return Some(WireHighlight::Restroke(highlight(drawn.color)));
-    }
-    let color = match style.selection_color {
-        SelectionColor::Fixed(color) => color,
-        SelectionColor::Own => highlight(drawn.color),
+        } if *target == wire => Some(if pins.is_some() {
+            highlight(drawn.color)
+        } else {
+            style.wire_cut_stroke.color
+        }),
+        _ => (hovered.wire == Some(wire)).then(|| highlight(drawn.color)),
     };
-    selection
-        .contains_wire(wire)
-        .then_some(WireHighlight::Outline(color))
+    // Lighter still where it would merge into the outline.
+    let restroke = restroke.map(|color| {
+        if Some(color) == outline {
+            highlight(color)
+        } else {
+            color
+        }
+    });
+    WireHighlight { outline, restroke }
 }
 
 /// The wire being dragged from `origin`, ready to route: between two drawn

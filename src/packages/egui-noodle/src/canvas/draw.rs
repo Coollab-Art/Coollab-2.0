@@ -167,10 +167,10 @@ impl<I: NodeIdentifier> Canvas<I> {
 
     /// Every wire in its own colour, with the highlighted ones (selected,
     /// hovered, about to be cut, about to receive a dropped node) outlined
-    /// behind it or restroked over it. The outline stands out either side by
+    /// behind it, restroked over it, or both. The outline stands out either side by
     /// as much as a selected node's halo, so the two read as the same mark.
     pub(super) fn wire_shapes(&self, wires: &[WireLayout<I>], style: &CanvasStyle) -> Shape {
-        let highlights: Vec<Option<overlay::WireHighlight>> = wires
+        let highlights: Vec<overlay::WireHighlight> = wires
             .iter()
             .map(|wire| {
                 overlay::wire_highlight(
@@ -184,10 +184,10 @@ impl<I: NodeIdentifier> Canvas<I> {
             .collect();
         let mut shapes = Vec::with_capacity(wires.len());
         for (wire, highlight) in wires.iter().zip(&highlights) {
-            if let Some(overlay::WireHighlight::Outline(color)) = highlight {
+            if let Some(color) = highlight.outline {
                 shapes.push(Shape::line(
                     wire.polyline.clone(),
-                    Stroke::new(width_of(wire.line, style) + style.selection_width, *color),
+                    Stroke::new(width_of(wire.line, style) + style.selection_width, color),
                 ));
             }
         }
@@ -205,17 +205,23 @@ impl<I: NodeIdentifier> Canvas<I> {
             }
         }
         for (wire, highlight) in wires.iter().zip(&highlights) {
-            if let Some(overlay::WireHighlight::Restroke(color)) = highlight {
+            if let Some(color) = highlight.restroke {
+                let wire_width = width_of(wire.line, style);
+                // Narrower than an outline under it, which must still show.
+                let width = match highlight.outline {
+                    Some(_) => (wire_width * 1.5).min(wire_width + style.selection_width / 2.0),
+                    None => wire_width * 1.5,
+                };
                 shapes.push(Shape::line(
                     wire.polyline.clone(),
-                    Stroke::new(width_of(wire.line, style) * 1.5, *color),
+                    Stroke::new(width, color),
                 ));
             }
         }
         // Over every wire, so one crossing it does not hide what it says.
         for (wire, highlight) in wires.iter().zip(&highlights) {
             if let Some(badge) = &wire.badge {
-                shapes.extend(badge_shapes(badge, wire, highlight.as_ref(), style));
+                shapes.extend(badge_shapes(badge, wire, *highlight, style));
             }
         }
         Shape::Vec(shapes)
@@ -248,16 +254,14 @@ fn laid_out_badge<I>(
 fn badge_shapes<I>(
     badge: &WireBadge,
     wire: &WireLayout<I>,
-    highlight: Option<&overlay::WireHighlight>,
+    highlight: overlay::WireHighlight,
     style: &CanvasStyle,
 ) -> [Shape; 3] {
     let rounding = badge.rect.height() / 2.0;
-    let outline = match highlight {
-        Some(overlay::WireHighlight::Outline(color) | overlay::WireHighlight::Restroke(color)) => {
-            *color
-        }
-        None => wire.color,
-    };
+    let outline = highlight
+        .restroke
+        .or(highlight.outline)
+        .unwrap_or(wire.color);
     [
         Shape::rect_filled(badge.rect, rounding, style.wire_badge_fill),
         Shape::rect_stroke(
