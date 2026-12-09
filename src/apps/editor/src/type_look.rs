@@ -2,8 +2,11 @@
 //! colour of each family of types, which a pin and a UiNode's header take:
 //! one hue per family, told apart under colour blindness, each fitted to the
 //! theme's background. Chosen by search, with the check the test below runs.
-//! Images are blue as in Coollab 1, Math the neutral grey of what drives
-//! them, Particles and Tables kin as amber and yellow.
+//! Images are blue as in Coollab 1, Shapes green as in Coollab 1, Math the
+//! neutral grey of what drives them - a greyscale image's included -
+//! Particles and Tables kin as amber and yellow. A new family's colour that
+//! cannot pass the tests makes room by shifting the others slightly, or
+//! changing one completely as a last resort: no family's colour is fixed.
 
 use crate::document::UiNode;
 use crate::theme::Theme;
@@ -12,14 +15,18 @@ use egui::Color32;
 use egui_noodle::{PinLook, PinShape};
 use slots::{Form, OutputContent, Side, SlotId, SlotPath, SlotType};
 
-/// What a type is for the user, matching the nodes menu's main tabs.
+/// What a type is for the user: what it carries, which a nodes menu's main
+/// tab mostly lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumIter)]
 pub enum Family {
-    /// Any image, and a single colour.
+    /// A colour, single or an image of it.
     Images,
+    /// A shape's distances, single or a function of a position.
+    Shapes,
     /// Text, rich text, a path, an option of a list.
     Text,
-    /// Every other single value: numbers, vectors, time, Bool.
+    /// Every other single value: numbers, vectors, time, Bool; and a
+    /// greyscale image, a function of a position to a number.
     Math,
     Events,
     Tables,
@@ -33,13 +40,19 @@ pub enum Family {
 
 impl Family {
     pub fn of(slot_type: &SlotType) -> Family {
-        Family::of_tab(MainTab::of(slot_type))
+        let is_scalar =
+            (slot_type.as_leaf()).is_some_and(|leaf| leaf.value_type().is_scalar_number());
+        match MainTab::of(slot_type) {
+            MainTab::Images if is_scalar => Family::Math,
+            tab => Family::of_tab(tab),
+        }
     }
 
     /// The family of what a main tab of the nodes menu lists.
     pub fn of_tab(tab: MainTab) -> Family {
         match tab {
             MainTab::Images => Family::Images,
+            MainTab::Shapes => Family::Shapes,
             MainTab::Text => Family::Text,
             MainTab::Math => Family::Math,
             MainTab::Events => Family::Events,
@@ -53,7 +66,9 @@ impl Family {
     pub fn color(self, theme: Theme) -> Color32 {
         match (self, theme) {
             (Family::Images, Theme::Dark) => Color32::from_rgb(0x41, 0x73, 0xd3),
-            (Family::Images, Theme::Light) => Color32::from_rgb(0x26, 0x5c, 0xc6),
+            (Family::Images, Theme::Light) => Color32::from_rgb(0x2a, 0x4e, 0xba),
+            (Family::Shapes, Theme::Dark) => Color32::from_rgb(0x88, 0xd0, 0x9c),
+            (Family::Shapes, Theme::Light) => Color32::from_rgb(0x48, 0x80, 0x68),
             (Family::Text, Theme::Dark) => Color32::from_rgb(0xd3, 0xa4, 0xe8),
             (Family::Text, Theme::Light) => Color32::from_rgb(0x43, 0x15, 0x55),
             (Family::Math, Theme::Dark) => Color32::from_rgb(0x94, 0x94, 0x94),
@@ -61,7 +76,7 @@ impl Family {
             (Family::Events, Theme::Dark) => Color32::from_rgb(0xe0, 0x4c, 0x3b),
             (Family::Events, Theme::Light) => Color32::from_rgb(0x6e, 0x1f, 0x16),
             (Family::Tables, Theme::Dark) => Color32::from_rgb(0xf0, 0xda, 0x4f),
-            (Family::Tables, Theme::Light) => Color32::from_rgb(0x81, 0x77, 0x39),
+            (Family::Tables, Theme::Light) => Color32::from_rgb(0x8a, 0x72, 0x1e),
             (Family::Particles, Theme::Dark) => Color32::from_rgb(0xe7, 0x98, 0x25),
             (Family::Particles, Theme::Light) => Color32::from_rgb(0x7b, 0x52, 0x1d),
             (Family::Unbound, Theme::Dark | Theme::Light) => Color32::WHITE,
@@ -296,7 +311,21 @@ mod tests {
     fn a_type_s_family_is_what_it_is_for() {
         let single = |value_type| SlotType::Leaf(LeafType::single(value_type));
         let image = SlotType::Leaf(LeafType::function_of_a_position_2d(ValueType::Number));
-        assert_eq!(Family::of(&image), Family::Images);
+        assert_eq!(Family::of(&image), Family::Math);
+        assert_eq!(
+            Family::of(&SlotType::function_of_a_position_2d(ValueType::Color)),
+            Family::Images
+        );
+        assert_eq!(
+            Family::of(&SlotType::function_of_a_position_2d(
+                ValueType::SignedDistance
+            )),
+            Family::Shapes
+        );
+        assert_eq!(
+            Family::of(&single(ValueType::SignedDistance)),
+            Family::Shapes
+        );
         assert_eq!(Family::of(&single(ValueType::Color)), Family::Images);
         assert_eq!(Family::of(&single(ValueType::Duration)), Family::Math);
         assert_eq!(Family::of(&single(ValueType::Bool)), Family::Math);

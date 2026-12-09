@@ -8,6 +8,7 @@ use crate::command::commands::graph::{
     AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetEditingSpec, SetPinValue,
 };
 use crate::command::commands::{Placing, SceneToRun, preview, scene};
+use crate::document::test_support::image_output;
 use crate::document::{
     NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
     own_value_input,
@@ -753,4 +754,43 @@ fn a_ui_node_takes_the_family_of_what_it_gives() {
     assert_eq!(family(&editor, double), Family::Math);
     assert_eq!(family(&editor, number), Family::Math);
     assert_eq!(family(&editor, output), Family::Images);
+}
+
+/// A modifier of a position takes the colour of what it deforms: a shape's green, an image's
+/// blue - its point's default function, the Checkerboard, while nothing is wired into it.
+#[test]
+fn a_position_modifier_takes_the_family_of_what_it_deforms() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let family = |editor: &TestEditor, node: NodeId| {
+        Family::of_node(&editor.document().node(node).unwrap().payload)
+    };
+    let rotate_point = |node| InPin {
+        node,
+        input: input_id("point"),
+    };
+    let shape_rotate = place(&mut editor, "Bricks/Rotate.clbbrick", Pos2::ZERO);
+    assert_eq!(family(&editor, shape_rotate), Family::Images);
+    let disk = place(&mut editor, "Bricks/Disk.clbbrick", Pos2::new(0.0, 200.0));
+    editor
+        .run_command(Connect {
+            from: OutPin {
+                node: disk,
+                output: output_id("main"),
+            },
+            to: rotate_point(shape_rotate),
+            quick_fix: None,
+        })
+        .unwrap();
+    assert_eq!(family(&editor, shape_rotate), Family::Shapes);
+    let image_rotate = place(&mut editor, "Bricks/Rotate.clbbrick", Pos2::new(200.0, 0.0));
+    let generator = place(&mut editor, "generator.fs", Pos2::new(200.0, 200.0));
+    editor
+        .run_command(Connect {
+            from: image_output(generator),
+            to: rotate_point(image_rotate),
+            quick_fix: None,
+        })
+        .unwrap();
+    assert_eq!(family(&editor, image_rotate), Family::Images);
 }

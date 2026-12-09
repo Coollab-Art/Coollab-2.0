@@ -586,6 +586,16 @@ pub fn library() -> SceneLibrary {
             "Bricks/Color Gradient.clbbrick",
             include_str!("../../res/Library/Bricks/Color Gradient.clbbrick"),
         ),
+        // A modifier of a position, coloured by what is wired into it (`tests::graph_scenes`),
+        // and the default function of its point.
+        (
+            "Bricks/Rotate.clbbrick",
+            include_str!("../../res/Library/Bricks/Rotate.clbbrick"),
+        ),
+        (
+            "Bricks/Checkerboard.clbbrick",
+            include_str!("../../res/Library/Bricks/Checkerboard.clbbrick"),
+        ),
     ] {
         let entry = LibraryEntry::of_brick(&location(path), text, &shipped_modules()).unwrap();
         library.add_or_replace_entry(entry.0);
