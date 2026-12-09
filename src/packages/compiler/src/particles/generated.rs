@@ -42,9 +42,9 @@ pub(super) fn rule_prelude_wgsl() -> &'static str {
 
 /// The names [`rule_prelude_wgsl`] declares or imports - its functions, their helpers', its
 /// globals and its constants - read off it once: what no input of a rule may be named.
-pub(super) fn built_in_names() -> Result<&'static [String]> {
+pub(super) fn rule_prelude_names() -> Result<&'static [String]> {
     static NAMES: LazyLock<Result<Vec<String>>> =
-        LazyLock::new(|| Ok(WgslComposer::new(rule_prelude_wgsl())?.prelude_value_names()));
+        LazyLock::new(|| Ok(WgslComposer::new(rule_prelude_wgsl())?.prelude_non_type_names()));
     NAMES.as_deref().map_err(Clone::clone)
 }
 

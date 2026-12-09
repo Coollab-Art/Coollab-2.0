@@ -30,9 +30,7 @@ impl HirDepthToImage {
     }
 }
 
-/// Reads the depth with `textureLoad` at the pixel's own position - no sampler
-/// (a depth texture is not filterable), and the fullscreen `uv` goes unused.
-const DEPTH_VIS_FRAGMENT: &str = include_str!("depth_to_image.wgsl");
+const DEPTH_TO_IMAGE_FRAGMENT: &str = include_str!("depth_to_image.wgsl");
 
 impl TypedHirNode for HirDepthToImage {
     type Outputs = Result<OutputPin<DtyColorImage>>;
@@ -56,7 +54,7 @@ impl TypedHirNode for HirDepthToImage {
         };
 
         let mut pass = HirFullscreenPass::new(
-            DEPTH_VIS_FRAGMENT,
+            DEPTH_TO_IMAGE_FRAGMENT,
             Stored::SRGB_U8_STRAIGHT,
             TextureReads::NONE,
         )?;

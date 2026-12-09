@@ -1,3 +1,6 @@
+// Reads the depth with `textureLoad` at the pixel's own position - no sampler (a depth texture
+// is not filterable), and the fullscreen `uv` goes unused.
+
 @group(0) @binding(0) var depth_texture: texture_depth_2d;
 
 @fragment

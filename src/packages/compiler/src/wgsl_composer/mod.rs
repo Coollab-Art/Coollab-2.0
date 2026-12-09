@@ -116,7 +116,7 @@ impl WgslComposer {
     }
 
     /// The names of the prelude's functions, variables and constants, its imports' included.
-    pub(crate) fn prelude_value_names(&self) -> Vec<String> {
+    pub(crate) fn prelude_non_type_names(&self) -> Vec<String> {
         (self.prelude_items.iter())
             .filter(|(_, item)| !matches!(item, Item::Type(_)))
             .map(|(name, _)| name.clone())

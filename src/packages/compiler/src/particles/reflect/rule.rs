@@ -1,6 +1,6 @@
 use super::code::{CodeReflection, SlotUse, reflect_code};
 use super::reflected::{Field, ReflectedRule, Stage, StageMember};
-use crate::particles::generated::built_in_names;
+use crate::particles::generated::rule_prelude_names;
 use crate::particles::{
     ConstraintOptions, Dimension, MAX_ITERATIONS, ParticleRuleSource, RoleOptions, RuleOutput,
     highest_min_rate,
@@ -365,14 +365,14 @@ fn named_attributes(output: &RuleOutput) -> Vec<SlotId> {
 /// rule's outputs and the words that function would clash with. Two inputs of one name are
 /// refused by `declared_input_slots`.
 fn verify_input_names(inputs: &[InputSlot], outputs: &[RuleOutput]) -> Result<()> {
-    let built_in_names = built_in_names()?;
+    let rule_prelude_names = rule_prelude_names()?;
     for input in inputs {
         let id = input.contract.id.as_str();
         if outputs.iter().any(|output| output.id.as_str() == id) {
             return Err(user_error!("the input `{id}` is named like an output")
                 .fix("rename it: its code reads it through a function of its name"));
         }
-        if built_in_names.iter().any(|built_in| built_in == id) {
+        if rule_prelude_names.iter().any(|built_in| built_in == id) {
             return Err(
                 user_error!("the input `{id}` is named like a built-in function")
                     .fix("rename it: the rule's code calls the built-in through that name"),
