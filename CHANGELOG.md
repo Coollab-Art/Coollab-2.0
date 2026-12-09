@@ -39,6 +39,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 A shape or an image wires into Translate's point, as into Rotate's, instead of being refused.
 - 🟦 Screen's `under` shows the image picker while nothing is wired into it, a Checkerboard by default, like its `over`.
 - 💥 For Brick authors: the mix written for what a Brick computes is imported from `builtin::mix`, beside Coollab's other own modules, instead of `coollab::mix`. Bricks importing the old path keep working.
+- 🤏 An input taking colours along a number, such as Color Plot's, holds a Color Ramp until something is wired into it, as one taking a curve holds a Sine.
 
 ## 2.0.0-alpha.2 Colors
 

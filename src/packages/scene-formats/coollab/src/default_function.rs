@@ -16,11 +16,12 @@ use utils::{Result, ResultExt};
 /// the function, an entry of the package `coollab`.
 // TODO(Functions) the designed test card in place of the Checkerboard, once the shipped library
 // has it.
-const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 4] = [
+const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 5] = [
     (ValueType::Position2D, ValueType::SignedDistance, "Disk"),
     (ValueType::Position2D, ValueType::Color, "Checkerboard"),
     (ValueType::Position2D, ValueType::Percentage, "Checkerboard"),
     (ValueType::Number, ValueType::Number, "Sine"),
+    (ValueType::Number, ValueType::Color, "Color Ramp"),
 ];
 
 /// What an unwired picker of a single value declaring no default places, by its ValueType: the
@@ -84,7 +85,7 @@ fn is_value_picker(slot: &InputSlot) -> bool {
 
 /// Whether the input `slot`, nothing wired into it, has no function to read: a function read by
 /// code declaring no default function, unless an image of colours, which reads transparent. Its
-/// scene does not compile until one is wired (a Color Plot's).
+/// scene does not compile until one is wired (a function of a number computing a shape).
 pub fn has_no_function_unwired(slot: &InputSlot) -> bool {
     slot.default_function.is_none()
         && matches!(form_read_by_code(slot), Some(Form::Function { .. }))
@@ -243,8 +244,7 @@ mod tests {
     use utils::OptionExt;
 
     #[test]
-    fn a_shape_defaults_to_a_disk_an_image_to_a_checkerboard_a_curve_to_a_sine_and_a_single_value_to_nothing()
-     {
+    fn each_type_defaults_to_its_function_and_a_single_value_to_nothing() {
         let shape = LeafType::of(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D);
         let default = type_default_function(&shape)
             .unwrap()
@@ -266,6 +266,11 @@ mod tests {
             .unwrap()
             .map(|id| id.to_string());
         assert_eq!(default.as_deref(), Some("coollab::Sine"));
+        let colours = LeafType::of(ValueType::Color, Form::FUNCTION_OF_A_NUMBER);
+        let default = type_default_function(&colours)
+            .unwrap()
+            .map(|id| id.to_string());
+        assert_eq!(default.as_deref(), Some("coollab::Color Ramp"));
     }
 
     /// A shape outlined while nothing is wired is a disk's outline; a number keeps its widget.
