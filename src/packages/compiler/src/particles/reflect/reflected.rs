@@ -217,14 +217,15 @@ pub struct CustomAttribute {
     pub encoding: Encoding,
 }
 
-/// What a rule's code holds in one dimension ([`ParticleRule::reflected_in`]): read from its code
+/// What a rule's code holds in one dimension
+/// ([`ParticleRule::reflected_in`](super::ParticleRule::reflected_in)): read from its code
 /// composed in that dimension.
 #[derive(Clone, Debug)]
 pub struct ReflectedRule {
     pub dimension: Dimension,
     pub stages: Vec<Stage>,
-    /// Its interface's inputs ([`ParticleRule::interface`]), as `dimension` reads them
-    /// (`InputSlot::in_dimension`), its toggles included.
+    /// Its interface's inputs ([`ParticleRule::interface`](super::ParticleRule::interface)), as
+    /// `dimension` reads them (`InputSlot::in_dimension`), its toggles included.
     pub inputs: Vec<InputSlot>,
     pub attributes: Vec<CustomAttribute>,
     /// What it reads of its neighbours, for a rule that needs them.

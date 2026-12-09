@@ -607,8 +607,8 @@ impl<'a> ParticleSystemUiNodes<'a> {
         }
     }
 
-    /// The renderers drawing its particles. None draws with the sprite renderer at its defaults
-    /// ([`place_implicit_renderer`]).
+    /// The renderers drawing its particles. With none, the renderer the scene owns draws them
+    /// (`Owner::Scene`, placed by its document).
     // TODO(Particles) alpha blending composed in any order, once step 11's forward pass brings
     // order-independent transparency: the images' light is added, which only additive renderers
     // draw, and their alphas combine as coverage (`HirAddedImages`).

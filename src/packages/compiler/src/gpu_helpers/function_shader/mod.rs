@@ -1129,7 +1129,8 @@ struct Calls<'a> {
     returned_by: Option<NodeId>,
 }
 
-/// What reads a [`FunctionShader`], as [`worth_baking`] weighs it.
+/// What reads a [`FunctionShader`], as
+/// [`worth_baking`](crate::worth_baking::worth_baking) weighs it.
 #[derive(Clone, Copy)]
 pub(crate) struct BakeReader<'a> {
     pub(crate) points: ReaderPoints<'a>,

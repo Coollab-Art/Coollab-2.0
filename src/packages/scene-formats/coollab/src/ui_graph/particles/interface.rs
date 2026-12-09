@@ -26,8 +26,9 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// The pins of a pack placing the particle scene of `system_nodes`: those of a rule - the
 /// scene's inputs, one `drive_<role>` toggle per role of `driven_roles` (its [`driven_roles`]; off
-/// turns that role off on every rule driving it), and [`INCLUDE_RENDERERS`]. No output: its particles are
-/// its host's. Its minimum rate is not one: the host's applies.
+/// turns that role off on every rule driving it), and
+/// [`INCLUDE_RENDERERS`](super::INCLUDE_RENDERERS). No output: its particles are its host's.
+/// Its minimum rate is not one: the host's applies.
 pub(crate) fn pack_pins(
     system_nodes: &ParticleSystemUiNodes,
     driven_roles: &[ElementRole],
