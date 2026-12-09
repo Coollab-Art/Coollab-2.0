@@ -86,10 +86,11 @@ fn the_import_of_image_files_is_offered_for_a_wire_an_image_can_feed() {
     assert!(!is_shown(&editor, IMPORT_IMAGE_FILES));
 }
 
-/// Sprites is listed in three places, but once in a search.
+/// Sprites is listed in three places of a particle scene's menu, but once in a search.
 #[test]
 fn an_entry_in_several_places_is_listed_once_in_a_search() {
     let mut editor = TestEditor::new();
+    super::particles::add_particle_scene(&mut editor);
     open(&mut editor, None);
     search(&mut editor, "sprites");
     assert_eq!(editor.ui().query_all_by_label("Sprites").count(), 1);
