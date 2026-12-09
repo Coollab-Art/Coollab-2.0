@@ -84,7 +84,7 @@ pub(super) fn kernel_interface(
                             }
                             LeafBindingKind::Texture { accepts, span } => {
                                 textures.push(name.clone());
-                                hardware_samplers.extend(span.samplers().cloned());
+                                hardware_samplers.extend(span.sampler.clone());
                                 for (field, ty) in span.fields() {
                                     fields += &format!("    {field}: {ty},\n");
                                 }

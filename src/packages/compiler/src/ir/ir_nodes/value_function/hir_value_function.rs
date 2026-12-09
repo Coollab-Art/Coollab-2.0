@@ -1,7 +1,7 @@
 use super::RowLayout;
 use crate::FRAME_WGSL;
 use crate::gpu_helpers::{
-    CapturedTexture, FOOTPRINT_IMPORTS, ReadAdapters, add_texture_reading_part, conversions_wgsl,
+    FOOTPRINT_IMPORTS, ReadAdapters, add_texture_reading_part, conversions_wgsl,
     option_constants_wgsl, texture_read_size, texture_read_size_type,
 };
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
@@ -171,19 +171,6 @@ pub struct TextureRead {
     /// texels a linear filter would blend where rounding moves a read off their centre.
     pub filter: SamplerFilter,
     pub convention: TextureConvention,
-    pub access: TextureAccess,
-}
-
-/// How code reads an image of a [`TextureRead`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum TextureAccess {
-    /// Through its read functions only, what is wired in composed where they are called.
-    ReadFunctions,
-    /// Also through the texture and the sampler the code declares as these globals, by the reads
-    /// no read function expresses (`textureGather`, an offset): what is wired in is baked into
-    /// an image at the resolution it is read over, which the globals bind, sampled through
-    /// `filter`, clamped to its edge. Its read functions then read that image too.
-    ReadFunctionsAndTexture { texture: String, sampler: String },
 }
 
 impl TextureRead {
@@ -862,22 +849,8 @@ impl HirValueFunction {
 
     /// Its code composed alone, each input bound to a stub of its type.
     fn composed_alone(&self) -> Result<ComposedAlone> {
-        // A texture and a sampler stub each read the code samples as a texture of its own.
-        let captured_reads = (self.texture_reading_code.iter())
-            .flat_map(|code| &code.reads)
-            .filter(|read| read.texture_read.access != TextureAccess::ReadFunctions)
-            .count();
-        let stub_bindings: String = (0..captured_reads)
-            .map(|index| {
-                format!(
-                    "@group(0) @binding({}) var stub_texture_{index}: texture_2d<f32>;\n@group(0) @binding({}) var stub_sampler_{index}: sampler;\n",
-                    2 * index,
-                    2 * index + 1
-                )
-            })
-            .collect();
         let mut composer = WgslComposer::new(&format!(
-            "{}{}{FRAME_WGSL}{stub_bindings}",
+            "{}{}{FRAME_WGSL}",
             FOOTPRINT_IMPORTS,
             conversions_wgsl()
         ))?;
@@ -909,24 +882,11 @@ impl HirValueFunction {
                     .map(|(_, stub)| *stub)
                     .with_internal_context(|| format!("no stub of the input `{id}`"))
             };
-            let mut captured_index = 0;
-            let function = add_texture_reading_part(&mut composer, code, |composer, read| {
-                let texture = match read.texture_read.access {
-                    TextureAccess::ReadFunctions => None,
-                    TextureAccess::ReadFunctionsAndTexture { .. } => {
-                        let index = captured_index;
-                        captured_index += 1;
-                        Some(CapturedTexture {
-                            texture: composer.prelude_binding(&format!("stub_texture_{index}"))?,
-                            sampler: composer.prelude_binding(&format!("stub_sampler_{index}"))?,
-                        })
-                    }
-                };
+            let function = add_texture_reading_part(&mut composer, code, |_, read| {
                 Ok(ReadAdapters {
                     root: stub(&read.function_input)?,
                     size: stub(&read.size_input)?,
                     sampled_region: None,
-                    texture,
                 })
             })
             .context("checking the lowered code")?;

@@ -19,7 +19,7 @@ pub fn apply_imported_glsl_fixes(
     opengl_to_vulkan(translation_unit, stage);
     rewrite_varyings(translation_unit, stage, first_varying_location)?;
     strip_unknown_uniforms(translation_unit);
-    // Must run after the texture2D->texture rename (flip_y only matches `texture`).
+    // Must run after the texture2D->texture rename (flip_y only targets `texture`).
     flip_y(translation_unit)?;
     Ok(())
 }
@@ -208,18 +208,14 @@ fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
     translation_unit.visit_mut(&mut StripUniform);
 }
 
-//// Flips every builtin read of a texture by a source using OpenGL's bottom-left Y origin into the
-/// texture's top-left one: a normalized coordinate's `y` becomes `1 - y` (a projective one's
-/// `w - y`), a texel's `height - 1 - y`, an offset's and a gradient's `y` its opposite, and the
-/// four texels a gather returns, counter-clockwise from the lower left in GL, reordered from the
-/// flipped rows. Run after `opengl_to_vulkan` (which renames `texture2D` -> `texture`, the only
-/// spelling this matches) and after `rewrite_image_reads`, whose read functions flip by the
-/// convention of each read: only the reads left reading a texture remain. Extra arguments (a bias,
-/// a level, a gather's component) are kept.
+/// Wrap the coord (2nd argument) of every normalized `texture(...)` call with a Y-flip
+/// helper, for sources using OpenGL's bottom-left Y origin. Run after `opengl_to_vulkan`
+/// (which renames `texture2D` -> `texture`, the only spelling this matches). Extra arguments
+/// (e.g. an LOD bias) are kept.
 ///
-/// IMPORTANT: this does NOT flip `texture2DRect`. Its coords are in pixels of a size it cannot
-/// query, so pixel-coordinate sampling must be Y-flipped by the caller (in ISF, by the per-image
-/// pixel helper).
+/// IMPORTANT: this does NOT flip `texture2DRect`. Its coords are in pixels, so the flip is
+/// `size.y - y` (needs the per-image texture size), not `1.0 - y` - so pixel-coordinate
+/// sampling must be Y-flipped by the caller (in ISF, by the per-image pixel helper).
 ///
 /// See `41-Sampler Alias and Inline Y-Flip.md` and `18-ISF Y-Flip Fix for Ping-Pong Textures.md`.
 fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
@@ -228,52 +224,14 @@ fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
     }
     impl VisitorMut for FlipY {
         fn visit_expr(&mut self, expr: &mut glsl_ast::Expr) -> Visit {
-            let glsl_ast::ExprData::FunCall(fun_identifier, arguments) = &mut expr.content else {
-                return Visit::Children;
-            };
             // Exact match: `texture2DRect` and friends are intentionally excluded (see doc).
-            let Some(read) = ast::function_name(fun_identifier).and_then(FlippedRead::of) else {
-                return Visit::Children;
-            };
-            if arguments.len() < 2 {
-                return Visit::Children;
-            }
-            let wrap = |argument: &mut glsl_ast::Expr, helper: &str| {
-                *argument = ast::function_call(helper, vec![argument.clone()]);
-            };
-            match read.coordinate {
-                Coordinate::Normalized => wrap(&mut arguments[1], FLIP_Y),
-                Coordinate::Projective => wrap(&mut arguments[1], FLIP_Y_PROJECTIVE),
-                Coordinate::Texel { level } => {
-                    let Some(level) = arguments.get(level).cloned() else {
-                        return Visit::Children;
-                    };
-                    let size = ast::function_call("textureSize", vec![arguments[0].clone(), level]);
-                    arguments[1] =
-                        ast::function_call(FLIP_TEXEL_Y, vec![arguments[1].clone(), size]);
-                }
-            }
-            for index in read.negated_y {
-                if let Some(argument) = arguments.get_mut(*index) {
-                    wrap(argument, NEGATE_Y);
-                }
-            }
-            self.wrapped_any = true;
-            if read.gathers {
-                *expr = glsl_ast::ExprData::Dot(
-                    Box::new(expr.clone()),
-                    glsl_ast::IdentifierData("wzyx".into()).into(),
-                )
-                .into();
-                // Into the call, whose arguments may hold reads too, without wrapping it again.
-                if let glsl_ast::ExprData::Dot(call, _) = &mut expr.content
-                    && let glsl_ast::ExprData::FunCall(_, arguments) = &mut call.content
-                {
-                    for argument in arguments {
-                        argument.visit_mut(self);
-                    }
-                }
-                return Visit::Parent;
+            if let glsl_ast::ExprData::FunCall(fun_identifier, arguments) = &mut expr.content
+                && ast::function_name(fun_identifier) == Some("texture")
+                && arguments.len() >= 2
+            {
+                let coord = arguments[1].clone();
+                arguments[1] = ast::function_call("_coollab_flip_y", vec![coord]);
+                self.wrapped_any = true;
             }
             // Keep descending so nested calls (and the other arguments) are still visited.
             Visit::Children
@@ -284,72 +242,13 @@ fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
     translation_unit.visit_mut(&mut visitor);
 
     if visitor.wrapped_any {
-        let helpers =
-            ast::parse(FLIP_HELPERS_GLSL).internal_context("parsing the built-in flip-Y helpers")?;
-        translation_unit.0.splice(0..0, helpers.0);
+        // Prepend the helper definition
+        let helper =
+            ast::parse("vec2 _coollab_flip_y(vec2 coord) { return vec2(coord.x, 1.0 - coord.y); }")
+                .internal_context("parsing the built-in flip-Y helper")?;
+        translation_unit.0.splice(0..0, helper.0);
     }
     Ok(())
-}
-
-const FLIP_Y: &str = "_coollab_flip_y";
-const FLIP_Y_PROJECTIVE: &str = "_coollab_flip_y_projective";
-const FLIP_TEXEL_Y: &str = "_coollab_flip_texel_y";
-const NEGATE_Y: &str = "_coollab_negate_y";
-const FLIP_HELPERS_GLSL: &str = r"
-vec2 _coollab_flip_y(vec2 coord) { return vec2(coord.x, 1.0 - coord.y); }
-vec3 _coollab_flip_y_projective(vec3 coord) { return vec3(coord.x, coord.z - coord.y, coord.z); }
-vec4 _coollab_flip_y_projective(vec4 coord) { return vec4(coord.x, coord.w - coord.y, coord.zw); }
-ivec2 _coollab_flip_texel_y(ivec2 texel, ivec2 size) { return ivec2(texel.x, size.y - 1 - texel.y); }
-vec2 _coollab_negate_y(vec2 vector) { return vec2(vector.x, -vector.y); }
-ivec2 _coollab_negate_y(ivec2 vector) { return ivec2(vector.x, -vector.y); }
-";
-
-/// What [`flip_y`] flips of a builtin read's arguments.
-struct FlippedRead {
-    coordinate: Coordinate,
-    /// The arguments whose `y` it negates: an offset, gradients.
-    negated_y: &'static [usize],
-    /// Whether it returns four texels, which the flip reorders.
-    gathers: bool,
-}
-
-/// What a builtin read's coordinate, its second argument, is.
-enum Coordinate {
-    Normalized,
-    /// Divided by its last component.
-    Projective,
-    /// A texel of the level of the argument at this index.
-    Texel { level: usize },
-}
-
-impl FlippedRead {
-    /// The builtin read `function`'s; `None` for no builtin read of a 2D texture by a coordinate
-    /// (`textureSize`).
-    fn of(function: &str) -> Option<Self> {
-        let read = |coordinate, negated_y, gathers| Self {
-            coordinate,
-            negated_y,
-            gathers,
-        };
-        use Coordinate::{Normalized, Projective, Texel};
-        Some(match function {
-            "texture" | "textureLod" => read(Normalized, &[], false),
-            "textureOffset" => read(Normalized, &[2], false),
-            "textureLodOffset" => read(Normalized, &[3], false),
-            "textureGrad" => read(Normalized, &[2, 3], false),
-            "textureGradOffset" => read(Normalized, &[2, 3, 4], false),
-            "textureProj" | "textureProjLod" => read(Projective, &[], false),
-            "textureProjOffset" => read(Projective, &[2], false),
-            "textureProjLodOffset" => read(Projective, &[3], false),
-            "textureProjGrad" => read(Projective, &[2, 3], false),
-            "textureProjGradOffset" => read(Projective, &[2, 3, 4], false),
-            "textureGather" => read(Normalized, &[], true),
-            "textureGatherOffset" => read(Normalized, &[2], true),
-            "texelFetch" => read(Texel { level: 2 }, &[], false),
-            "texelFetchOffset" => read(Texel { level: 2 }, &[3], false),
-            _ => return None,
-        })
-    }
 }
 
 #[cfg(test)]
@@ -404,31 +303,6 @@ mod tests {
         // The sampler argument must stay untouched and the result must still parse.
         assert!(result.contains("texture("), "{result}");
         assert!(ast::parse(&result).is_ok(), "{result}");
-    }
-
-    /// A gather reads the flipped rows, its texels reordered into GL's order; its offset's `y`
-    /// negated.
-    #[test]
-    fn flip_y_flips_a_gather_and_reorders_its_texels() {
-        let result = flip("void main() { vec4 c = textureGatherOffset(s, uv, ivec2(1, 2), 3); }");
-        let compact: String = result.split_whitespace().collect();
-        assert!(
-            compact.contains(
-                "textureGatherOffset(s,_coollab_flip_y(uv),_coollab_negate_y(ivec2(1,2)),3).wzyx"
-            ),
-            "{result}"
-        );
-        assert!(ast::parse(&result).is_ok(), "{result}");
-    }
-
-    #[test]
-    fn flip_y_flips_a_fetched_texel_by_the_height_of_its_level() {
-        let result = flip("void main() { vec4 c = texelFetch(s, p, 1); }");
-        let compact: String = result.split_whitespace().collect();
-        assert!(
-            compact.contains("texelFetch(s,_coollab_flip_texel_y(p,textureSize(s,1)),1)"),
-            "{result}"
-        );
     }
 
     #[test]
