@@ -2,9 +2,9 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    ColorToNumber, FrequencyUnit, REC_709_LUMINANCE_WEIGHTS, RadianceToColor, ResolvedConversion,
-    ResolvedFit, Rounding, SlotType, SubtypeReading, TimeUnit, ValueType, ValueTypeStep,
-    WireReading, bool_as_number, number_as_bool, size_in_pixels,
+    ColorToNumber, FrequencyUnit, RadianceToColor, ResolvedConversion, ResolvedFit, Rounding,
+    SlotType, SubtypeReading, TimeUnit, ValueType, ValueTypeStep, WireReading, bool_as_number,
+    linear_srgb_from_oklab, number_as_bool, oklab_from_linear_srgb, size_in_pixels,
 };
 use utils::Clamped;
 use utils::ImageSize;
@@ -242,10 +242,7 @@ fn read_as(
                 _ => return Err(internal_error!("only a colour is read as a number")),
             };
             let number = match reading {
-                ColorToNumber::Luminance => {
-                    let [red, green, blue] = REC_709_LUMINANCE_WEIGHTS;
-                    red * r + green * g + blue * b
-                }
+                ColorToNumber::Lightness => oklab_from_linear_srgb([r, g, b])[0],
                 ColorToNumber::Average => (r + g + b) / 3.,
             };
             value_of_type(to_value_type, f64::from(number))
@@ -322,13 +319,13 @@ fn widened(value: Value, value_type: ValueType) -> Option<Value> {
 /// (`ValueType::supertypes`, which a test keeps in step with it): `None` for any other.
 fn subtype_step(value: &Value, (supertype, reading): (ValueType, SubtypeReading)) -> Option<Value> {
     let converted = match (reading, value, supertype) {
-        // A level of linear light, as a pixel read as a grey is (`PixelValueTypeStep::Grey`),
+        // A level of Oklab lightness, as a pixel read as a grey is (`PixelValueTypeStep::Grey`),
         // encoded as a colour value holds it.
-        // TODO(Color) a perceptual space (Oklab) would space the greys more evenly.
         (SubtypeReading::Grey, Value::Percentage(PercentageValue(level)), ValueType::Color)
         | (SubtypeReading::Grey, Value::Number(NumberValue(level)), ValueType::Color) => {
-            let encoded = srgb_channel_from_linear(*level as f32);
-            Value::Color(ColorValue::new(encoded, encoded, encoded, 1.))
+            let [r, g, b] =
+                linear_srgb_from_oklab([*level as f32, 0., 0.]).map(srgb_channel_from_linear);
+            Value::Color(ColorValue::new(r, g, b, 1.))
         }
         // Straight, as a colour value holds it: the encoding conversion premultiplies it for a
         // consumer that wants it so.
@@ -972,28 +969,52 @@ mod tests {
         );
     }
 
+    /// A grey is an Oklab lightness both ways: a level read as a grey and back is unchanged, and
+    /// 0.5 is the grey that looks halfway, Oklab's lightness 0.5 - not linear light's 0.5, which
+    /// looks far lighter.
+    #[test]
+    fn a_grey_is_its_oklab_lightness_both_ways() {
+        let grey = op(DataType::COLOR, Some(ValueTypeStep::Subtype));
+        let lightness = reading_op(
+            DataType::NUMBER,
+            WireReading::ColorToNumber(ColorToNumber::Lightness),
+        );
+        for level in [0., 0.2, 0.5, 0.9, 1.] {
+            let colour = grey.converted(&Value::Number(NumberValue(level))).unwrap();
+            let Value::Color(encoded) = colour else {
+                panic!("a {colour:?} out");
+            };
+            let linear = [encoded.r, encoded.g, encoded.b].map(srgb_channel_to_linear);
+            let [l, a, b] = oklab_from_linear_srgb(linear);
+            assert!((f64::from(l) - level).abs() < 1e-4, "{level}: L {l}");
+            assert!(a.abs() < 1e-4 && b.abs() < 1e-4, "{level}: a grey");
+            let back = number(&lightness.converted(&colour).unwrap());
+            assert!((back - level).abs() < 1e-4, "{level} came back as {back}");
+        }
+    }
+
     /// The parts apply in order: the alpha removed before the colour is
     /// read, the domain fitted after.
     #[test]
     fn a_colour_with_alpha_is_composited_read_and_clamped() {
-        let mut luminance = reading_op(
+        let mut lightness = reading_op(
             DataType::PERCENTAGE,
-            WireReading::ColorToNumber(ColorToNumber::Luminance),
+            WireReading::ColorToNumber(ColorToNumber::Lightness),
         );
-        luminance.conversion.alpha = Some(AlphaRemoval::CompositeOver(Backdrop::BLACK));
-        luminance.conversion.value.fit = Some(ResolvedFit::Clamp {
+        lightness.conversion.alpha = Some(AlphaRemoval::CompositeOver(Backdrop::BLACK));
+        lightness.conversion.value.fit = Some(ResolvedFit::Clamp {
             min: 0.0.into(),
             max: 1.0.into(),
         });
         let transparent_white = Value::Color(ColorValue::new(5., 5., 5., 0.));
         assert_eq!(
-            luminance.converted(&transparent_white).unwrap(),
+            lightness.converted(&transparent_white).unwrap(),
             Value::Percentage(PercentageValue(0.)),
             "over black"
         );
         let opaque_bright = Value::Color(ColorValue::new(5., 5., 5., 1.));
         assert_eq!(
-            luminance.converted(&opaque_bright).unwrap(),
+            lightness.converted(&opaque_bright).unwrap(),
             Value::Percentage(PercentageValue(1.)),
             "clamped"
         );

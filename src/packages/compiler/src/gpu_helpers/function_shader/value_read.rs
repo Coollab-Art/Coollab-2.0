@@ -3,8 +3,8 @@ use crate::wgsl_composer::{CodeEnvironment, PartFunction, WgslComposer};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::{TexelConversion, converted_by_flags_wgsl};
 use slots::{
-    AlphaEncoding, CodeEncoding, ColorLosses, Encoding, Form, SubtypeReading, ValueType,
-    ValueTypeStep,
+    AlphaEncoding, CodeEncoding, ColorLosses, ColorSpace, Encoding, Form, SubtypeReading,
+    ValueType, ValueTypeStep,
 };
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
@@ -205,18 +205,18 @@ fn white_at_alpha_wgsl(alpha: &str) -> String {
     format!("vec4f(f32({alpha}))")
 }
 
-/// The encoding a level read as a colour is computed in: the opaque grey of that linear light
+/// The encoding a level read as a colour is computed in: the opaque grey of that Oklab lightness
 /// ([`grey_wgsl`]).
-const GREY_ENCODING: Encoding = Encoding::linear_color(AlphaEncoding::Straight);
+const GREY_ENCODING: Encoding = Encoding::color(ColorSpace::Oklab, AlphaEncoding::Straight);
 
 /// The opaque grey of the level `level`, an expression of a number, in [`GREY_ENCODING`].
 fn grey_wgsl(level: &str) -> String {
-    format!("vec4f(vec3f(f32({level})), 1.0)")
+    format!("vec4f(f32({level}), 0.0, 0.0, 1.0)")
 }
 
 /// The colour a single value is read as where `reading` reads it as one: the encoding of that
 /// colour, and what writes its WGSL from an expression of the value - an opacity white at that
-/// alpha, a level the opaque grey of that linear light. `None` for a value kept as it is.
+/// alpha, a level the opaque grey of that Oklab lightness. `None` for a value kept as it is.
 pub(crate) fn subtype_read_as_colour(reading: SubtypeReading) -> Option<(Encoding, WgslOf)> {
     match reading {
         SubtypeReading::WhiteAtAlpha => Some((WHITE_AT_ALPHA_ENCODING, white_at_alpha_wgsl)),

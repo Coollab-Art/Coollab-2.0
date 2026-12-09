@@ -448,7 +448,10 @@ pub enum SubtypeReading {
     /// The same value, or the same thing said in the supertype: an `Integer` as a `Number`, a
     /// `Color` as the light it shows, `Radiance` (1 is the reference white).
     Kept,
-    /// A level shown as the opaque grey of that linear light.
+    /// A level shown as the opaque grey of that Oklab lightness: 0 black, 1 white, 0.5 a grey that
+    /// looks halfway ([`ColorToNumber::Lightness`] reads it back).
+    ///
+    /// [`ColorToNumber::Lightness`]: crate::ColorToNumber::Lightness
     Grey,
     /// An `Opacity` shown as white at that alpha, never a grey.
     /// See `324-Sprites Draw Any Image.md`.

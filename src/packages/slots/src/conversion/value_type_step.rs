@@ -272,7 +272,7 @@ mod tests {
         assert_eq!(
             ValueTypeStep::between(&ValueType::Radiance, &ValueType::Number),
             Some(ValueTypeStep::Reading(WireReading::ColorToNumber(
-                ColorToNumber::Luminance
+                ColorToNumber::Lightness
             )))
         );
     }

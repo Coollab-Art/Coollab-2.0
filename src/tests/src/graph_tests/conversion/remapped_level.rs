@@ -1,7 +1,7 @@
 //! A Percentage wired into a number, its wire remapping [0, 1] onto [0.2, 1],
-//! drives a grey: 0.25 lands on 0.4, a mid grey (sRGB 170), where read as is
-//! it would be 0.25 (sRGB 137). The number is read as a grey of that much
-//! linear light, a subtype the compiler converts on its own.
+//! drives a grey: 0.25 lands on 0.4, a dark grey (sRGB 72), where read as is
+//! it would be 0.25 (sRGB 33). The number is read as the grey of that Oklab
+//! lightness, a subtype the compiler converts on its own.
 
 use crate::Result;
 use compiler::hir_graph::*;

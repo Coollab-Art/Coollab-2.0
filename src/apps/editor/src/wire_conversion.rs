@@ -201,7 +201,7 @@ impl ChoiceLabel for RadianceToColor {
 impl ChoiceLabel for ColorToNumber {
     fn label(&self) -> &'static str {
         match self {
-            ColorToNumber::Luminance => "luminance",
+            ColorToNumber::Lightness => "lightness",
             ColorToNumber::Average => "average",
         }
     }

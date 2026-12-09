@@ -405,7 +405,7 @@ fn fit_into(
 
 /// The values a source can send: the domain it declares, or its ValueType's. A
 /// ValueType with no domain sends anything once read as a number (`Radiance`'s
-/// luminance, a `Color`'s past 1).
+/// lightness, a `Color`'s past 1).
 fn source_range(slot_type: &LeafType, declared: Option<&Domain>) -> Domain {
     declared
         .copied()
@@ -619,20 +619,20 @@ mod tests {
             kind_of(plugged(ValueType::Radiance, ValueType::Color)),
             reading(WireReading::RadianceToColor(RadianceToColor::Tonemap))
         );
-        let luminance = plugged(ValueType::Color, ValueType::Percentage);
+        let lightness = plugged(ValueType::Color, ValueType::Percentage);
         assert_eq!(
-            kind_of(luminance.clone()),
-            reading(WireReading::ColorToNumber(ColorToNumber::Luminance))
+            kind_of(lightness.clone()),
+            reading(WireReading::ColorToNumber(ColorToNumber::Lightness))
         );
         assert_eq!(
-            fit_of(luminance),
+            fit_of(lightness),
             into_percentage_range(),
             "a Color can overshoot"
         );
         assert_eq!(
             fit_of(plugged(ValueType::Radiance, ValueType::Percentage)),
             into_percentage_range(),
-            "Radiance's luminance can exceed 1"
+            "Radiance's lightness can exceed 1"
         );
         let integer = plugged(ValueType::Integer, ValueType::Percentage);
         assert_eq!(kind_of(integer.clone()), Some(ValueTypeStep::Relabel));

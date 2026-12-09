@@ -318,7 +318,7 @@ impl ImageData {
 
     /// The image stored as `target`, what it can't hold lost as `losses`
     /// says, each pixel's value converted as `value_conversion` says (a
-    /// wire's remap, a luminance), at `fitted`'s size, placed and filtered as
+    /// wire's remap, a lightness), at `fitted`'s size, placed and filtered as
     /// it says, or at its own, under `key`. Never itself: even in `target`,
     /// its pixels change.
     pub fn read_as(

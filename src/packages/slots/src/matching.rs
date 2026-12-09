@@ -17,7 +17,7 @@ pub(crate) enum TypeRank {
     /// Converted: a `Number` into a `Percentage`, or the reverse, read as is
     /// ([`relabels_as_is`]). Also a function applied by the domain rule giving values of no type
     /// its input relates to: a shape called at a Rotate's point.
-    // TODO(Functions) any conversion a wire offers (a colour's luminance into a Number), once a
+    // TODO(Functions) any conversion a wire offers (a colour's lightness into a Number), once a
     // function's parameters are converted where it is called.
     Conversion,
     /// A subtype changing what the value means: a `Number` read as a grey `Color`, an `Opacity` as

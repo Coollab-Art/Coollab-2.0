@@ -101,7 +101,7 @@ pub enum RadianceToColor {
     // once HDR effect chains exist: a Radiance into Mix Colors is tonemapped before it mixes.
 }
 
-/// Read in linear light.
+/// How a colour reads as a number.
 #[derive(
     Clone,
     Copy,
@@ -116,14 +116,20 @@ pub enum RadianceToColor {
     strum::EnumIter,
 )]
 pub enum ColorToNumber {
-    /// Rec. 709's ([`REC_709_LUMINANCE_WEIGHTS`]).
+    /// Its Oklab lightness, the inverse of a number read as a grey ([`SubtypeReading::Grey`]): a
+    /// grey goes round trip unchanged, and greys evenly spaced in number look evenly spaced.
+    ///
+    /// [`SubtypeReading::Grey`]: crate::SubtypeReading::Grey
     #[default]
-    Luminance,
+    Lightness,
+    /// The mean of its linear red, green and blue.
     Average,
 }
 
 /// The weights of linear red, green and blue summing into a colour's luminance, Rec. 709's: the
-/// one source of every luminance computed, on the CPU and in a shader.
+/// one source of every luminance computed, on the CPU and in a shader. What a brightness keeps
+/// or pushes by (`HirImagePixels`' `KeepPixelsBy::Brightness`, Push by Image), never a wire's
+/// reading.
 pub const REC_709_LUMINANCE_WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
 #[derive(

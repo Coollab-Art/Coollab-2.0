@@ -192,7 +192,7 @@ pub enum Taken {
     #[default]
     IntoItsMainInput,
     /// Into a later input of an entry of no archetype, the earlier ones refusing it: a colour
-    /// into the generic Mix's `t`, read as its luminance, never what dragging a colour looks for.
+    /// into the generic Mix's `t`, read as its lightness, never what dragging a colour looks for.
     IntoALaterInput,
 }
 

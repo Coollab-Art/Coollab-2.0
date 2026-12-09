@@ -40,10 +40,10 @@ fn apply_value_conversion(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
     var rgb = rgb_in;
     let steps = params.value_conversion_flags;
     if ((steps & VALUE_TYPE_GREY) != 0u) {
-        rgb = vec3<f32>(rgb.r);
+        rgb = texel_from_oklab(vec4<f32>(rgb.r, 0.0, 0.0, 1.0)).rgb;
     }
-    if ((steps & VALUE_TYPE_LUMINANCE) != 0u) {
-        rgb = vec3<f32>(luminance(rgb));
+    if ((steps & VALUE_TYPE_LIGHTNESS) != 0u) {
+        rgb = vec3<f32>(texel_to_oklab(vec4<f32>(rgb, 1.0)).x);
     }
     if ((steps & VALUE_TYPE_AVERAGE) != 0u) {
         rgb = vec3<f32>(average_of(rgb));

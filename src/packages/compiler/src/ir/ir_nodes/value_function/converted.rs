@@ -11,8 +11,8 @@ use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::gpu::texel_conversion::{TexelConversion, affine_wgsl, fit_wgsl, wgsl_float_literal};
 use slots::{
-    AlphaEncoding, ColorLosses, ColorToNumber, Encoding, InputKind, ResolvedConversion, Rounding,
-    SlotId, ValueTypeStep, WireReading,
+    AlphaEncoding, ColorLosses, ColorSpace, ColorToNumber, Encoding, InputKind, ResolvedConversion,
+    Rounding, SlotId, ValueTypeStep, WireReading,
 };
 use utils::{Result, internal_error, unsupported_error};
 
@@ -155,18 +155,23 @@ fn value_type_step_wgsl(
             wgsl_float_literal(threshold.0.0)?
         )),
         WireReading::ColorToNumber(reading) => {
-            // In linear straight light, as an image's conversion reads a pixel.
-            let straight = TexelConversion::between(
-                from_encoding,
-                &Encoding::linear_color(AlphaEncoding::Straight),
-                ColorLosses::default(),
-            )?
-            .wgsl_applied_to(value)?;
-            let number = match reading {
-                ColorToNumber::Luminance => "luminance",
-                ColorToNumber::Average => "average_of",
+            // Straight, as an image's conversion reads a pixel: in Oklab for its lightness, in
+            // linear light for its average.
+            let straight = |encoding: Encoding| {
+                TexelConversion::between(from_encoding, &encoding, ColorLosses::default())?
+                    .wgsl_applied_to(value)
             };
-            Ok(format!("{to}({number}(({straight}).rgb))"))
+            let number = match reading {
+                ColorToNumber::Lightness => format!(
+                    "({}).x",
+                    straight(Encoding::color(ColorSpace::Oklab, AlphaEncoding::Straight))?
+                ),
+                ColorToNumber::Average => format!(
+                    "average_of(({}).rgb)",
+                    straight(Encoding::linear_color(AlphaEncoding::Straight))?
+                ),
+            };
+            Ok(format!("{to}({number})"))
         }
         WireReading::RadianceToColor(_)
         | WireReading::DurationToNumber(_)

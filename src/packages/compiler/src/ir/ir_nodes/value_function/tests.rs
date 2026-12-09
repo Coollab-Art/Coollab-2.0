@@ -544,11 +544,11 @@ fn a_function_computing_an_opacity_is_converted_into_colours() {
     }
 }
 
-/// A colour read as a number on its wire, by its luminance or its average, as an image's pixels
+/// A colour read as a number on its wire, by its lightness or its average, as an image's pixels
 /// are.
 #[test]
 fn a_function_computing_a_colour_is_read_as_a_number() {
-    for reading in [ColorToNumber::Luminance, ColorToNumber::Average] {
+    for reading in [ColorToNumber::Lightness, ColorToNumber::Average] {
         let mut graph = HirGraph::new();
         let computed = graph.add_node(function(
             "fn main(position: vec2f) -> vec4f { return vec4f(position, 0.5, 1.0); }",

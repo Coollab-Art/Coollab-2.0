@@ -28,7 +28,7 @@ pub struct HirConvertImage {
     /// wire chose.
     pub losses: ColorLosses,
     /// A wire's ValueType conversion and fit, per pixel (a remap, a
-    /// luminance): only where the user graph asks one, read with the image's
+    /// lightness): only where the user graph asks one, read with the image's
     /// own encoding at runtime. Never `Radiance` shown as a `Color`, which
     /// is one of its `losses`.
     pub value_conversion: ResolvedValueConversion,

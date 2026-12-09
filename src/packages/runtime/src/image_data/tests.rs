@@ -718,7 +718,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             Value::Color(srgb([0.2, 0.5, 0.9])),
             DataType::NUMBER,
             ResolvedValueConversion {
-                value_type_step: reading(WireReading::ColorToNumber(ColorToNumber::Luminance)),
+                value_type_step: reading(WireReading::ColorToNumber(ColorToNumber::Lightness)),
                 fit: None,
             },
         ),
@@ -754,7 +754,7 @@ fn a_value_conversion_gives_on_a_pixel_what_it_gives_on_a_value() {
             Value::Radiance(RadianceValue::new(0.6, 0.2, 0.05, 1.)),
             DataType::NUMBER,
             ResolvedValueConversion {
-                value_type_step: reading(WireReading::ColorToNumber(ColorToNumber::Luminance)),
+                value_type_step: reading(WireReading::ColorToNumber(ColorToNumber::Lightness)),
                 fit: None,
             },
         ),

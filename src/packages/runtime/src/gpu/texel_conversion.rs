@@ -77,7 +77,7 @@ impl TexelConversion {
     }
 
     /// [`Self::through_filtering`], each filtered texel then converted as
-    /// `value_conversion` says (a remap, a luminance), in linear straight
+    /// `value_conversion` says (a remap, a lightness), in linear straight
     /// light: a premultiplied one is unpremultiplied around it.
     pub fn with_value_conversion(
         from: &Encoding,
@@ -85,13 +85,13 @@ impl TexelConversion {
         losses: ColorLosses,
         value_conversion: TexelValueConversion,
     ) -> Result<Self> {
-        // A number read as a grey is a level of linear light, which the
-        // value conversion copies from its first channel into the others.
+        // A number read as a grey is a level of Oklab lightness, which the
+        // value conversion turns into the linear light of its grey.
         let grey_source = Encoding::linear_color(AlphaEncoding::Opaque);
         let from = match value_conversion.value_type_step {
             Some(PixelValueTypeStep::Grey) => &grey_source,
             Some(
-                PixelValueTypeStep::Luminance
+                PixelValueTypeStep::Lightness
                 | PixelValueTypeStep::Average
                 | PixelValueTypeStep::Remap(_)
                 | PixelValueTypeStep::Round(_),
@@ -194,9 +194,10 @@ pub struct TexelValueConversion {
 /// What a ValueType step does to a pixel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PixelValueTypeStep {
-    /// A number read as a grey: its first channel in all three.
+    /// A number read as a grey: its first channel the Oklab lightness of an opaque grey.
     Grey,
-    Luminance,
+    /// A colour read as its Oklab lightness.
+    Lightness,
     Average,
     Remap(Affine),
     Round(Rounding),
@@ -208,7 +209,7 @@ pub enum PixelValueTypeStep {
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 enum ValueConversionFlag {
     ValueTypeGrey,
-    ValueTypeLuminance,
+    ValueTypeLightness,
     ValueTypeAverage,
     ValueTypeAffine,
     ValueTypeRound,
@@ -240,7 +241,7 @@ impl TexelValueConversion {
     fn flags(self) -> u32 {
         let value_type_step = self.value_type_step.map(|step| match step {
             PixelValueTypeStep::Grey => ValueConversionFlag::ValueTypeGrey,
-            PixelValueTypeStep::Luminance => ValueConversionFlag::ValueTypeLuminance,
+            PixelValueTypeStep::Lightness => ValueConversionFlag::ValueTypeLightness,
             PixelValueTypeStep::Average => ValueConversionFlag::ValueTypeAverage,
             PixelValueTypeStep::Remap(_) => ValueConversionFlag::ValueTypeAffine,
             PixelValueTypeStep::Round(Rounding::Round) => ValueConversionFlag::ValueTypeRound,
@@ -264,7 +265,7 @@ impl TexelValueConversion {
             Some(PixelValueTypeStep::Remap(affine)) => affine_params(affine),
             Some(
                 PixelValueTypeStep::Grey
-                | PixelValueTypeStep::Luminance
+                | PixelValueTypeStep::Lightness
                 | PixelValueTypeStep::Average
                 | PixelValueTypeStep::Round(_),
             )
@@ -344,7 +345,7 @@ fn pixel_value_type_step(
                     "`Radiance` shown as a `Color` by an image's value conversion, not its `ColorLosses`"
                 ));
             }
-            WireReading::ColorToNumber(ColorToNumber::Luminance) => Some(PixelValueTypeStep::Luminance),
+            WireReading::ColorToNumber(ColorToNumber::Lightness) => Some(PixelValueTypeStep::Lightness),
             WireReading::ColorToNumber(ColorToNumber::Average) => Some(PixelValueTypeStep::Average),
             WireReading::DurationToNumber(_)
             | WireReading::TimePointToNumber(_)

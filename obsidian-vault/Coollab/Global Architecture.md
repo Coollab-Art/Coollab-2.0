@@ -155,7 +155,7 @@ Modules should declare if they depend on UV (or camera 3D) or not (e.g. a solid 
 
 Maybe make a 2D Scene Graph that has only 2D Camera, and a 3D Scene Graph that has only 3D camera? This would make it a lot less confusing than having to manually switch between camera modes. Also allows 3D Scene to have default setup (lights config, etc)
 
-For conversions that need explicit params (Curve to Shape, Image to Shape (needs to choose how to grab a Mask from the Image)), insert an explicit node in the visual graph, to let users know that a tricky conversion is happening and they can customize it. Also nice for Image to Greyscale, we will use Luminance by default, but it makes it obvious to users that they can use something else (hue, saturation, etc.)
+For conversions that need explicit params (Curve to Shape, Image to Shape (needs to choose how to grab a Mask from the Image)), insert an explicit node in the visual graph, to let users know that a tricky conversion is happening and they can customize it. Also nice for Image to Greyscale, which uses Oklab lightness by default, but it makes it obvious to users that they can use something else (hue, saturation, etc.)
 
 Bake SDF of curves in a texture, because it's expensive.
 Maybe the cheapest way to compute the SDF of a curve is to generate a mesh for the curve, rasterize it, then run JFA. 
