@@ -494,7 +494,7 @@ fn image_pixels_interface() -> Result<Interface> {
     let image = InputSlot::new(
         InputSlotContract::new(
             SlotId::new("image")?,
-            LeafType::COLOR_OF_A_POSITION_2D,
+            LeafType::IMAGE,
             HirImagePixels::image_accepts(),
         )
         .with_storage(HirImagePixels::image_storage()?),

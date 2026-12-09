@@ -1070,12 +1070,9 @@ mod tests {
 
     /// A blur's interface: an image of any colour, and the same out.
     fn blurs() -> Interface {
-        let image = InputSlotContract::new(
-            id("image"),
-            LeafType::RADIANCE_OF_A_POSITION_2D,
-            srgb_or_radiance(),
-        )
-        .generic_over(any_colour());
+        let image =
+            InputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, srgb_or_radiance())
+                .generic_over(any_colour());
         let blurred = OutputSlotContract::same_as(id("blurred"), &image);
         Interface {
             inputs: vec![InputSlot::new(image)],
@@ -1233,7 +1230,7 @@ mod tests {
             AcceptedEncodings::only(Encoding::Number),
         ));
         assert!(
-            !verifies(LeafType::COLOR_OF_A_POSITION_2D, srgb_or_radiance()),
+            !verifies(LeafType::IMAGE, srgb_or_radiance()),
             "a Color binds only itself"
         );
         assert!(!verifies(
@@ -1242,7 +1239,7 @@ mod tests {
         ));
         assert!(
             !verifies(
-                LeafType::RADIANCE_OF_A_POSITION_2D,
+                LeafType::RADIANCE_IMAGE,
                 AcceptedEncodings::only(Encoding::Radiance {
                     unit: RadianceUnit::Relative,
                     alpha: AlphaEncoding::Straight,
@@ -1258,7 +1255,7 @@ mod tests {
             }
         });
         assert!(
-            !verifies(LeafType::RADIANCE_OF_A_POSITION_2D, no_radiance),
+            !verifies(LeafType::RADIANCE_IMAGE, no_radiance),
             "it may be bound to `Radiance`"
         );
     }

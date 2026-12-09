@@ -73,14 +73,12 @@ pub(crate) fn interface_of(
             OutputSlotContract::computed_by_code(output_id, function.leaf_type(), function.encoding)
         } else {
             match target {
-                PassTarget::Format(format) => OutputSlotContract::stored(
-                    output_id,
-                    LeafType::COLOR_OF_A_POSITION_2D,
-                    gl_target_color(format)?,
-                ),
+                PassTarget::Format(format) => {
+                    OutputSlotContract::stored(output_id, LeafType::IMAGE, gl_target_color(format)?)
+                }
                 PassTarget::JoinOfImageInputs => OutputSlotContract::new(
                     output_id,
-                    LeafType::COLOR_OF_A_POSITION_2D,
+                    LeafType::IMAGE,
                     ProducedEncoding::Join(image_inputs),
                 ),
             }
@@ -330,7 +328,7 @@ mod tests {
         let source = format!(r#"/*{{ "INPUTS": [{inputs}], "PASSES": [{passes}] }}*/ {code}"#);
         let (interface, _) = interface_of_source(&source);
         let output = interface.outputs[0].contract.leaf().unwrap().clone();
-        assert_eq!(output.slot_type, LeafType::COLOR_OF_A_POSITION_2D);
+        assert_eq!(output.slot_type, LeafType::IMAGE);
         output
     }
 

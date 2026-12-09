@@ -50,7 +50,7 @@ fn add_render_pass(
         render_pass.add_color_attachment(
             format!("attachment_{index}"),
             graph.add_node(color_attachment),
-            LeafType::COLOR_OF_A_POSITION_2D,
+            LeafType::IMAGE,
         );
     }
     graph.add_node(render_pass)
@@ -68,11 +68,7 @@ fn attach_color_attachment(graph: &mut IrGraph, render_pass: &mut HirRenderPass)
     let image = add_uninitialized_image(graph);
     let mut color_attachment = HirColorAttachment::new();
     color_attachment.image.connect(image).unwrap();
-    render_pass.add_color_attachment(
-        "color",
-        graph.add_node(color_attachment),
-        LeafType::COLOR_OF_A_POSITION_2D,
-    );
+    render_pass.add_color_attachment("color", graph.add_node(color_attachment), LeafType::IMAGE);
 }
 
 /// An *absent* `vertex_end` is legal - the pass counts its buffers at
@@ -123,14 +119,14 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
     };
     let color_attachment = {
         let size = graph.test_render_size_parameter();
-        let target = ColorTarget::from_pin(LeafType::COLOR_OF_A_POSITION_2D, join).unwrap();
+        let target = ColorTarget::from_pin(LeafType::IMAGE, join).unwrap();
         let attachment = HirInitialColorAttachment::transparent(&mut graph, target, size);
         graph.add_node(attachment).unwrap()
     };
     let mut render_pass = HirRenderPass::new();
     render_pass.pipeline.connect(pipeline);
     render_pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(3))));
-    render_pass.add_color_attachment("color", color_attachment, LeafType::COLOR_OF_A_POSITION_2D);
+    render_pass.add_color_attachment("color", color_attachment, LeafType::IMAGE);
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
 
@@ -656,11 +652,7 @@ fn transition_body() -> HirGraph {
     let mut render_pass = HirRenderPass::new();
     render_pass.pipeline.connect(pipeline);
     render_pass.set_vertex_end(transition.add_node(HirConstant::new(IntegerValue(3))));
-    render_pass.add_color_attachment(
-        "attachment_0",
-        color_attachment,
-        LeafType::COLOR_OF_A_POSITION_2D,
-    );
+    render_pass.add_color_attachment("attachment_0", color_attachment, LeafType::IMAGE);
     let drawn = transition.add_node(render_pass);
     transition.set_output(drawn.output_pin().unwrap());
     transition

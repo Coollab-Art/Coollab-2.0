@@ -580,7 +580,7 @@ mod tests {
         let red = flat_color_image(&mut graph, size, ColorValue::new(1., 0., 0., 1.));
         let image = Member {
             id: SlotId::new("image").unwrap(),
-            slot_type: SlotType::RADIANCE_OF_A_POSITION_2D,
+            slot_type: SlotType::RADIANCE_IMAGE,
             role: None,
         };
         let bundle = {

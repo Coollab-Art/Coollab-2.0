@@ -109,9 +109,8 @@ pub(crate) enum MemberMatch<'a> {
 }
 
 impl SlotType {
-    /// `Radiance` with alpha (`LeafType::RADIANCE_OF_A_POSITION_2D`).
-    pub const RADIANCE_OF_A_POSITION_2D: SlotType =
-        SlotType::Leaf(LeafType::RADIANCE_OF_A_POSITION_2D);
+    /// `Radiance` with alpha (`LeafType::RADIANCE_IMAGE`).
+    pub const RADIANCE_IMAGE: SlotType = SlotType::Leaf(LeafType::RADIANCE_IMAGE);
 
     /// One value of `value_type`, with no wrapper.
     pub const fn single(value_type: ValueType) -> Self {
@@ -485,12 +484,13 @@ impl fmt::Display for SlotType {
 }
 
 impl LeafType {
-    /// `Radiance` with alpha, the widest colour ValueType, which every function of a `Position2D` to
-    /// a colour is a subtype of: what one of any colour is declared until a placement binds it.
-    pub const RADIANCE_OF_A_POSITION_2D: LeafType =
+    /// An image of `Radiance` with alpha, the widest colour ValueType, which every image is a
+    /// subtype of: what one of any colour is declared until a placement binds it.
+    pub const RADIANCE_IMAGE: LeafType =
         LeafType::of_with_alpha(ValueType::Radiance, Form::FUNCTION_OF_A_POSITION_2D);
-    /// `Color`s with alpha: what an ISF reads and shows.
-    pub const COLOR_OF_A_POSITION_2D: LeafType =
+    /// An image, `Color`s with alpha: an ImageFunction or ImageData alike, which its `Carrier`
+    /// tells apart. What an ISF reads and shows.
+    pub const IMAGE: LeafType =
         LeafType::of_with_alpha(ValueType::Color, Form::FUNCTION_OF_A_POSITION_2D);
 
     /// Errors on an infinite ValueType that is not numeric.

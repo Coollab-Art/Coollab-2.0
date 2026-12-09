@@ -34,7 +34,7 @@ pub fn gl_texture_accepts() -> AcceptedEncodings {
 /// ([`gl_texture_accepts`]), sampled as the `sampler2D` its code declares: a function wired
 /// into it is baked, at the render size.
 pub fn gl_texture_input(id: SlotId) -> InputSlotContract {
-    InputSlotContract::new(id, LeafType::COLOR_OF_A_POSITION_2D, gl_texture_accepts()).with_storage(
+    InputSlotContract::new(id, LeafType::IMAGE, gl_texture_accepts()).with_storage(
         StorageRequirement::native(StorageFormats::Sampled(SampleType::Float {
             filterable: true,
         })),

@@ -30,7 +30,7 @@ pub fn test() -> Result<Project> {
     let disc = ui_node("disc", UiNodeKind::Scene(PlacedScene::new(DISC)));
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::RADIANCE_OF_A_POSITION_2D)?),
+        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
     );
     let authored = Authored {
         values: vec![

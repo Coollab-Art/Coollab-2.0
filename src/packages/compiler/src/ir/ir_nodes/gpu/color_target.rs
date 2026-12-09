@@ -67,7 +67,7 @@ impl ColorTarget {
         for image in images {
             join.add_image(image.clone())?;
         }
-        Self::from_pin(LeafType::COLOR_OF_A_POSITION_2D, graph.add_node(join))
+        Self::from_pin(LeafType::IMAGE, graph.add_node(join))
     }
 
     /// The type of the image a pass renders into it.

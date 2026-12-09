@@ -941,7 +941,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         // "Date Input" is the inherited one: the date the scene is shown at.
         .filter(|(value_type, _)| *value_type != ValueType::Date)
         .map(|(value_type, slot_type)| (Some(*value_type), slot_type.clone()))
-        .chain(std::iter::once((None, SlotType::RADIANCE_OF_A_POSITION_2D)));
+        .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
     for (value_type, slot_type) in value_inputs {
         let (id, label) = type_id_and_label(value_type);
         entries.push(IntrinsicUiNodeEntry {
@@ -970,7 +970,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     let outputs = values
         .iter()
         .map(|(value_type, slot_type)| (Some(*value_type), slot_type.clone()))
-        .chain(std::iter::once((None, SlotType::RADIANCE_OF_A_POSITION_2D)));
+        .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
     for (value_type, slot_type) in outputs {
         let (id, label) = type_id_and_label(value_type);
         entries.push(IntrinsicUiNodeEntry {

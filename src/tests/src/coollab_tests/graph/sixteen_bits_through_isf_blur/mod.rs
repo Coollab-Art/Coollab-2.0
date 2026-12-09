@@ -31,7 +31,7 @@ pub fn test() -> Result<Project> {
     let stretch = ui_node("stretch", UiNodeKind::Scene(PlacedScene::new(STRETCH)));
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::RADIANCE_OF_A_POSITION_2D)?),
+        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
     );
     let graph = UiGraph::new(
         ROOT,

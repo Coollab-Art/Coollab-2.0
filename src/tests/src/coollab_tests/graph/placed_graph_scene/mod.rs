@@ -32,7 +32,7 @@ pub fn test() -> Result<Project> {
             ui_node("disc", UiNodeKind::Scene(PlacedScene::new(DISC))),
             ui_node(
                 "child image",
-                UiNodeKind::Output(image_output(SlotType::RADIANCE_OF_A_POSITION_2D)?),
+                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
         vec![
@@ -53,7 +53,7 @@ pub fn test() -> Result<Project> {
             ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
             ui_node(
                 "image",
-                UiNodeKind::Output(image_output(SlotType::RADIANCE_OF_A_POSITION_2D)?),
+                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
         vec![

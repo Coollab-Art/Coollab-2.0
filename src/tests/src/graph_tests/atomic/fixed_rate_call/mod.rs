@@ -42,7 +42,7 @@ fn interface() -> Result<Interface> {
         ],
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("image")?,
-            slots::LeafType::COLOR_OF_A_POSITION_2D,
+            slots::LeafType::IMAGE,
             ProducedEncoding::AtRuntime,
         ))],
     })

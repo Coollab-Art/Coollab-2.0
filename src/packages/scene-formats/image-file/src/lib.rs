@@ -157,7 +157,7 @@ mod tests {
     fn a_generic_colour_input_wired_to_an_image_file_is_bound_to_its_kind() {
         let image = InputSlotContract::new(
             SlotId::new("image").unwrap(),
-            LeafType::RADIANCE_OF_A_POSITION_2D,
+            LeafType::RADIANCE_IMAGE,
             AcceptedEncodings::Color(ColorAccepts {
                 color: Some(ColorParts {
                     spaces: Part::List(vec![ColorSpaceId::Srgb]),

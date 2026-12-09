@@ -33,9 +33,7 @@ pub fn test() -> Result<Project> {
             gradient,
             ui_node(
                 "image",
-                UiNodeKind::Output(image_output(SlotType::Leaf(
-                    LeafType::COLOR_OF_A_POSITION_2D,
-                ))?),
+                UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::IMAGE))?),
             ),
         ],
         vec![

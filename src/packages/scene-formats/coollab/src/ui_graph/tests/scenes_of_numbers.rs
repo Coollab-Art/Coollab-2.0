@@ -1085,7 +1085,7 @@ mod graph_scenes {
         let output = OutputDeclaration {
             id: super::id("image"),
             label: "image".to_owned(),
-            slot_type: SlotType::RADIANCE_OF_A_POSITION_2D,
+            slot_type: SlotType::RADIANCE_IMAGE,
             archetype_part: None,
         };
         ui_node_of(UiNodeKind::Output(output), "image output")
@@ -1095,7 +1095,7 @@ mod graph_scenes {
         let input = InputDeclaration {
             id: super::id("source"),
             label: "source".to_owned(),
-            slot_type: SlotType::RADIANCE_OF_A_POSITION_2D,
+            slot_type: SlotType::RADIANCE_IMAGE,
             editing_spec: EditingSpec::default(),
             archetype_part: None,
         };
@@ -1376,7 +1376,7 @@ mod graph_scenes {
             let output = OutputDeclaration {
                 id: super::id("image"),
                 label: "image".to_owned(),
-                slot_type: SlotType::RADIANCE_OF_A_POSITION_2D,
+                slot_type: SlotType::RADIANCE_IMAGE,
                 archetype_part: None,
             };
             ui_node_of(UiNodeKind::Output(output), "image output")
