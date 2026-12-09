@@ -21,7 +21,7 @@ mod tests;
 use crate::parse_wgsl::parse_validated_wgsl;
 use crate::uniform_field::wgsl_type_of;
 use copy::{Item, PreludeItems, copy_items, copy_shader};
-use imports::{Import, read_imports};
+use imports::read_imports;
 pub use imports::{ModulePath, imported_modules};
 #[cfg(any(test, feature = "test-support"))]
 pub use modules::StaticModules;
@@ -47,9 +47,9 @@ pub struct WgslComposer {
     prelude_wgsl: String,
     /// What it declares and what it imports, by the name it gives each.
     prelude_items: PreludeItems,
-    /// What it imports: a part importing one of them, under its name, imports what it already
-    /// has.
-    prelude_imports: Vec<Import>,
+    /// What it imports, by the name it imports each under: a part importing one of them under its
+    /// name imports what the prelude already has.
+    prelude_imports: HashMap<String, Item>,
     composed: Module,
     part_count: usize,
     /// The parts added: the same part with the same bindings is added once.
@@ -77,7 +77,7 @@ impl WgslComposer {
         let mut composer = Self {
             prelude_wgsl: body,
             prelude_items: PreludeItems::default(),
-            prelude_imports: Vec::new(),
+            prelude_imports: HashMap::new(),
             composed: Module::default(),
             part_count: 0,
             added: HashMap::new(),
@@ -109,8 +109,8 @@ impl WgslComposer {
         let bound: HashMap<String, Item> =
             (imported.iter().cloned()).chain(bound_by_stubs).collect();
         let declared = copy_items(&prelude, &mut composer.composed, &bound, "")?;
+        composer.prelude_imports = imported.iter().cloned().collect();
         composer.prelude_items = declared.into_iter().chain(imported).collect();
-        composer.prelude_imports = imports;
         Ok(composer)
     }
 
@@ -141,25 +141,7 @@ impl WgslComposer {
     ) -> Result<PartNames> {
         let (modules, bindings) = (&environment.modules, &environment.bindings);
         let bound_by_name = bound_map(bound_items)?;
-        let (body, mut imports) = read_imports(part_wgsl)?;
-        // A builtin module is added once per shader, so the item is the prelude's.
-        imports.retain(|import| {
-            !(self.prelude_imports.iter()).any(|imported| imported.is_same_import_as(import))
-        });
-        let taken = |name: &str| {
-            self.prelude_items.item(name).is_some() || bound_by_name.contains_key(name)
-        };
-        if let Some(import) = imports.iter().find(|import| taken(&import.name)) {
-            return Err(user_error!(
-                "line {}: an import named `{}`, which the shader already declares",
-                import.line,
-                import.name
-            )
-            .fix(format!(
-                "import it under another name: `{} as other_name`",
-                import.item
-            )));
-        }
+        let (body, imports) = read_imports(part_wgsl)?;
         let mut bound: Vec<(String, Item)> = (bound_items.iter())
             .map(|(name, PartItem(item))| (name.clone(), *item))
             .collect();
@@ -172,13 +154,28 @@ impl WgslComposer {
                 })
             })
             .transpose()?;
-        bound.extend(self.resolve_imports(
-            &imports,
-            modules,
-            bindings,
-            mix_space,
-            &mut Vec::new(),
-        )?);
+        let imported =
+            self.resolve_imports(&imports, modules, bindings, mix_space, &mut Vec::new())?;
+        for (name, item) in imported {
+            // A builtin module is added once per shader: importing what the prelude imports, under
+            // its name, is naming the prelude's.
+            if self.prelude_imports.get(&name) == Some(&item) {
+                continue;
+            }
+            if self.prelude_items.item(&name).is_some() || bound_by_name.contains_key(&name) {
+                let import = (imports.iter().find(|import| import.name == name))
+                    .internal_context("an item imported by no import")?;
+                return Err(user_error!(
+                    "line {}: an import named `{name}`, which the shader already declares",
+                    import.line,
+                )
+                .fix(format!(
+                    "import it under another name: `{} as other_name`",
+                    import.item
+                )));
+            }
+            bound.push((name, item));
+        }
         let key = PartKey {
             wgsl: part_wgsl.to_owned(),
             bindings: bindings.clone(),
@@ -188,8 +185,7 @@ impl WgslComposer {
             return Ok(names.clone());
         }
 
-        let is_imported =
-            |name: &str| (self.prelude_imports.iter()).any(|import| import.name == name);
+        let is_imported = |name: &str| self.prelude_imports.contains_key(name);
         let prelude_structs = (self.prelude_items.iter())
             .filter(|(name, _)| !is_imported(name))
             .filter_map(|(name, item)| match item {

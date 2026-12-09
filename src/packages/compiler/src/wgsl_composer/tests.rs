@@ -913,7 +913,8 @@ fn a_builtin_module_resolves_through_any_resolver_and_is_never_shadowed() {
 
 /// A prelude imports builtin items, which a part calls without an import or imports again, and
 /// which a module of `builtin` imported by code of a dimension shares: the shader holds one
-/// footprint, the variable the entry point sets.
+/// footprint, the variable the entry point sets. Another item imported under one of their names
+/// is refused.
 #[test]
 fn a_prelude_s_builtin_imports_are_shared_with_what_imports_them() {
     let prelude = "import builtin::footprint::footprint;\n@group(0) @binding(0) var<storage, read_write> out: vec4f;";
@@ -954,6 +955,13 @@ fn a_prelude_s_builtin_imports_are_shared_with_what_imports_them() {
     parse_validated_wgsl(&wgsl, "the composed shader").unwrap();
     assert_eq!(wgsl.matches("var<private>").count(), 1, "{wgsl}");
     assert_eq!(functions_named(&wgsl, "footprint"), 1, "{wgsl}");
+    let another_item = "import builtin::footprint::footprint_per_axis as footprint;\nfn wide() -> f32 { return 1.0; }";
+    assert!(
+        WgslComposer::new(prelude)
+            .unwrap()
+            .add_part(another_item, &[], &CodeEnvironment::none())
+            .is_err()
+    );
 }
 
 /// A prelude imports only from `builtin`: the compiler knows no library.

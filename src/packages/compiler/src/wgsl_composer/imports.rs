@@ -114,13 +114,6 @@ pub(super) struct Import {
     pub line: usize,
 }
 
-impl Import {
-    /// Whether `other` imports the same item under the same name, wherever it is written.
-    pub fn is_same_import_as(&self, other: &Import) -> bool {
-        self.module == other.module && self.item == other.item && self.name == other.name
-    }
-}
-
 /// `wgsl` without its imports, which are returned: every character of them but the line breaks
 /// replaced by a space. An `import` anywhere else in the file is refused, as is a malformed one,
 /// each on its line.
