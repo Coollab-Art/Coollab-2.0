@@ -749,3 +749,41 @@ fn typing_in_a_pick_s_dropdown_filters_its_list() {
         .unwrap();
     assert_eq!(editor.document().scene(scene).unwrap().name(), "Square");
 }
+
+/// In a pick's dropdown, Enter picks the first scene its search keeps, and the arrows move what
+/// Enter picks.
+#[test]
+fn enter_in_a_pick_s_dropdown_picks_the_highlighted_scene() {
+    let mut editor = TestEditor::new();
+    let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
+    select(&mut editor, outline);
+    let open = |editor: &mut TestEditor| {
+        editor
+            .ui()
+            .get_by_role(egui::accesskit::Role::ComboBox)
+            .click_accesskit();
+        editor.settle();
+    };
+    let picked_name = |editor: &TestEditor| {
+        let shape = owned(editor, outline, "shape");
+        let scene = editor.document().node(shape).unwrap().payload.scene().unwrap();
+        editor.document().scene(scene).unwrap().name().to_owned()
+    };
+    open(&mut editor);
+    editor.type_into("Search", "squ");
+    editor.ui().key_press(egui::Key::Enter);
+    editor.settle();
+    assert_eq!(picked_name(&editor), "Square");
+
+    open(&mut editor);
+    editor.type_into("Search", "r");
+    editor.ui().key_press(egui::Key::Enter);
+    editor.settle();
+    let first = picked_name(&editor);
+    open(&mut editor);
+    editor.type_into("Search", "r");
+    editor.ui().key_press(egui::Key::ArrowDown);
+    editor.ui().key_press(egui::Key::Enter);
+    editor.settle();
+    assert_ne!(picked_name(&editor), first);
+}
