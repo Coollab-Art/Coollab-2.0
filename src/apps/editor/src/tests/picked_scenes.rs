@@ -208,6 +208,33 @@ fn a_picked_scene_is_called_on_each_row() {
     );
 }
 
+/// A wire the graph hides into the function input - from an output its
+/// source no longer has - leaves its dropdown offered, and a pick there
+/// replaces it rather than failing as a wire into a wired input.
+#[test]
+fn a_pick_replaces_a_hidden_wire_into_its_input() {
+    let mut editor = TestEditor::new();
+    let (on_each_row, _) = on_each_row(&mut editor, false);
+    let source = place(&mut editor, "generator.fs", Pos2::new(-300.0, 0.0));
+    let slot = pick_scene(&editor, on_each_row, built_in("test.double_x").into()).slot;
+    editor
+        .run_command(Connect {
+            from: egui_noodle::OutPin {
+                node: source,
+                output: output_id("an output it does not have"),
+            },
+            to: egui_noodle::InPin {
+                node: on_each_row,
+                input: input_id(&slot),
+            },
+            quick_fix: None,
+        })
+        .unwrap();
+    editor.settle();
+    pick(&mut editor, on_each_row, built_in("test.double_x").into());
+    picked(&editor, on_each_row);
+}
+
 /// A picked scene deleted leaves an error on the UiNode, which the user
 /// fixes by picking another.
 #[test]

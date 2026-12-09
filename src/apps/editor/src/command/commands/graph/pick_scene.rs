@@ -3,7 +3,8 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NodeId};
+use crate::document::{Edit, NodeId, input_id};
+use egui_noodle::InPin;
 use crate::placeable::verify_placeable;
 use coollab_formats::ui_graph::{OwnedNode, Owner, output_feeding, owned_id};
 use schemars::JsonSchema;
@@ -63,6 +64,17 @@ impl Command for PickScene {
         // removes once they are orphans; the scene picked comes with its own defaults.
         if let Some(replaced) = replaced {
             ctx.apply(Edit::RemoveNode(replaced))?;
+        }
+        // A wire the graph hides - from an output its source no longer has -
+        // leaves the input free to the user, who picks in its place.
+        let into = InPin {
+            node: self.node,
+            input: input_id(slot.as_str()),
+        };
+        if let Some(hidden) = ctx.document.wire_into(into).filter(|wire| {
+            !(ctx.document.graph_of(self.node)).is_some_and(|graph| graph.wires().contains(wire))
+        }) {
+            ctx.apply(Edit::RemoveWire(hidden))?;
         }
         let edits = ctx.document.edits_placing_owned(OwnedNode {
             id: picked,
