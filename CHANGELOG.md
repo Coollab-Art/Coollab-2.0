@@ -41,6 +41,10 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🟦 Screen's `under` shows a colour picker while nothing is wired into it, transparent until set, instead of a checkerboard.
 - 🟦 A Plot placed alone plots a Sine, the default curve of a node reading a function of a number.
 - ✨ Bricks declare whether an unwired input shows a picker of the function it places or its value's widget, with `widget: "function"` or `"value"`; without it, an input an effect works on shows a picker when a function stands in for its type.
+- 💥 The third-party ISF shaders (Cloud Vortex, Truchet, Game of Life, the audio ones, ...) and Date no longer ship with Coollab, their licences being unclear: import the ones you used from https://editor.isf.video/shaders into your own library. Coollab will ship its own versions of the best of them.
+- ✨ A Shapes tab in the nodes menu, for Disk, Square, Outline and Soft Shape. Rotate and Translate are listed there and with the images alike.
+- 🤏 Shapes are green, as in Coollab 1, and a greyscale image is grey like the numbers driving it, blue staying for colours. Rotate and Translate take the colour of what they deform.
+- 🤏 The nodes menu groups its images into a few families - Patterns, Noise, Gradients, Color, Transform, Blur, Stylize, Feedback - in that order, instead of one per author's whim. Color Gradient is listed with the image modifiers.
 - ✨ A node's Bake switch, under Advanced in the Inspector: whether the nodes reading it read it from an image computed once per pixel, or compute it at each read. Auto decides by an estimate of the cost, and says why beside the switch; Always and Never override it where the estimate is wrong.
 
 ## 2.0.0-alpha.1

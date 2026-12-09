@@ -1,0 +1,19 @@
+# Shipped Library
+
+*2026 December 9*
+
+The library Coollab ships (`src/apps/editor/res/Library`) mixed Coollab's own entries with third-party ISFs copied from the test suite, still carrying their test descriptions, and standalone scenes such as Cloud Vortex. Its categories were random: every one of Javelfraise's filters was filed under "Generator", and "Color Adjustment" sat next to "Color". Step 1 of the library review changed what ships and how it is filed, decided with the user while planning.
+
+## Alternatives considered
+
+**Every third-party ISF out of the shipped library, vs keeping the good ones.** Their licences are unclear, and most are standalone scenes rather than building blocks. Coollab will get its own, better-designed equivalents of the good ones, mostly written by Javelfraise. The user keeps them in their own libraries (`ISF third-party/` under `user-data/library` and `Documents/Coollab/Library`); their test copies under `src/tests/src/isf_tests` stay. `date.fs` is ours, but it left too: a hardcoded display, whose real form is a date-to-text entry drawn by the text renderer. The four audio ISFs waiting in `src/apps/editor/unshipped/` were third-party as well, so that folder is gone: Coollab will write its own audio entries once an audio input can be chosen (`Audio Input.md`).
+
+**Javelfraise's ISFs keep everything but their categories, vs converting them to Bricks now.** Their conversion is Javelfraise's work, and the blurs are revisited in the Functions plan. So they keep their untyped floats and pixel radii. `Edge Detection.fs` stays beside the Edges Brick of step 3 for now.
+
+**A few families, vs a category per kind of effect.** An early list had a dozen (Sharpen its own, Blur and Sharpen together, "Over Time"...). The user found it too long: a family exists only where a tab holds too many entries to scan. Every other tab, and Images' blends and transitions, has none of its own, and its entries declare none: the Table built-ins dropped their Rows, Columns and Sources, and Shapes only shows the Transform family Rotate and Translate carry across (below). Two families that look alike stay apart when what they make differs, as their node colours do: Patterns (greyscale, once step 3 makes Checkerboard so) and Color among the generators, Noise among both generators and modifiers. Feedback names the effects that read their own past frame ("Over Time" was rejected). Sharpen joined Stylize rather than getting a family of its own.
+
+**The families as one ordered list, `MENU_CATEGORIES`, vs alphabetical boxes.** The order is designed for the menu: patterns before noise before gradients before colour. One list works for both Images › Generators and Images › Modifiers, since each one's families appear in it in the order they should show. A category outside the list (a user's, an imported ISF's) is never refused, only placed after the list's, alphabetically (`GroupBox`'s `Ord`, `coollab-scenes/src/spots.rs`).
+
+**A test that every shipped category is in the list, vs a check on every library.** A user's categories and an imported ISF's are theirs: refusing them, or warning, would be noise. The test (`every_shipped_category_is_one_of_the_menu_s`, `apps/editor/src/scene_library/mod.rs`) reads the categories the menu actually shows for the shipped entries, built-ins for users included, so a misspelt family can't slip in and sit apart from its kin. How an imported ISF's categories map onto our families is still open (`Nodes Menu, Categories.md`).
+
+**Rotate and Translate keep their Transform family in the Shapes tab too.** A position modifier is listed in both Images and Shapes (`339-Shapes Tab and Type Colours.md`), and an entry's categories apply in every tab it is listed in. So Shapes › Modifiers shows a Transform box beside Outline's Other. Dropping the family in Shapes would need categories per tab, which nothing else wants.

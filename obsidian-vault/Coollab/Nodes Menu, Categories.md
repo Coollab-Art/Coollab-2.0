@@ -146,3 +146,10 @@ Mix Colors first when browsing from a dragged colour or radiance wire (8a, `335-
 - A "suggested" strip above the tabs for any dragged wire - recommended: serves every type, not only colours.
 
 A scene with no archetype "fits" a dragged wire through whichever input first accepts it, a side input included (the generic Mix took a colour into `t` as luminance); `Taken { IntoItsMainInput, IntoALaterInput }` only ranks around it. A main input every scene declares?
+
+## Imported ISFs' categories
+
+- An imported ISF brings whatever categories its author wrote (VDMX's "Blur", "Stylize", "Color Adjustment", "Geometry Adjustment", ...), each its own box after the menu's families (`MENU_CATEGORIES`, `338-Shipped Library.md`). Open design:
+	- A synonym table mapping the common ISF categories onto our families, dropping those the tabs already say ("Generator", "Transition"), unknown ones kept as their own boxes?
+	- A user override on top: a sidecar's categories *replace* the declared ones (today they join them), set from the UI?
+- A group box's header takes its tab's colour (`group_box_family`), while a greyscale entry in Images is grey once placed (`339-Shapes Tab and Type Colours.md`): a box mixing greyscale and colour entries has no one colour. Should each tile show its entry's own family?

@@ -66,7 +66,6 @@ So a "Launchpad Scene" would be just a regular graph scene, with a Launchpad Nod
 
 ## Open after [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md)
 
-- Only a plain `mix` crossfade ships in `res/Library`. The ten gl-transitions ISFs (cell flip, doom screen, page curl, ...) sit in `src/tests/src/isf_tests/transition/` and are MIT with a `CREDIT` field - do we ship them as nodes too? A curation and licensing call, not a technical one. Without them the transition menu has exactly one entry. See [[Transitions]]
 - A transition can only be picked from the node library. It should be able to be a [[Sketch Node]] / a user-authored graph, once a graph is exposed as a node - which is the same mechanism the scenes want
 - Only one transition per switcher, applied to every switch. Per-scene incoming transitions (Resolume-style) were deliberately deferred until the single-transition case proves out
 - The transition's duration is a pin defaulting to 0.5 s. No easing - progress is linear in time. An easing curve belongs on the transition node itself or as a curve on the pin?
