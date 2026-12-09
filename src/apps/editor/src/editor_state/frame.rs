@@ -19,7 +19,7 @@ use crate::errors::{Location, StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
 use crate::frame_times::{Freeze, FreezeCause, Phase, UiFroze, WindowPresence};
 use crate::import_prompt::show_large_import_prompt;
-use crate::node_graph::{NodeGraphState, PerformanceBadges};
+use crate::node_graph::PerformanceBadges;
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::performance_report::{LONGEST_RECORDING, PerformanceBundle, PerformanceRecording};
 use crate::preview::Busy;
@@ -31,10 +31,8 @@ use crate::tabs::TabViewerImpl;
 use crate::theme;
 use crate::toasts::show_toasts;
 use crate::whos_here::show_whos_here;
-use crate::widgets::{self, Enabled};
 use egui::{
-    Align, Button, Context, Key, Layout, MenuBar, Modifiers, Panel, RichText, Ui, UiBuilder,
-    ViewportCommand,
+    Align, Button, Context, Layout, MenuBar, Panel, RichText, Ui, UiBuilder,
 };
 use machine_info::Bottleneck;
 use runtime::Simulation;
@@ -383,12 +381,6 @@ impl EditorState {
             MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
                     show_file_menu(ui, commands, projects, settings)
-                });
-                ui.menu_button("Edit", |ui| {
-                    command_button::<commands::history::Undo>(ui, commands, Button::new("Undo"));
-                    command_button::<commands::history::Redo>(ui, commands, Button::new("Redo"));
-                    ui.separator();
-                    show_clipboard_menu(ui, node_graph, commands);
                 });
                 ui.menu_button("Help", |ui| {
                     show_help_menu(
@@ -837,35 +829,6 @@ fn show_file_menu(
         commands,
         Button::new("Export image..."),
     );
-}
-
-/// Cut, copy and paste go through egui, as Ctrl+X/C/V do, so the canvas
-/// handles them in one place - a paste needs the clipboard's text, which only
-/// egui can read.
-fn show_clipboard_menu(ui: &mut Ui, node_graph: &NodeGraphState, commands: &mut CommandQueue) {
-    let selection = &node_graph.canvas.selection().nodes;
-    let has_selection = || Enabled::when(!selection.is_empty(), "Select a node first.");
-    let ctx = ui.ctx().clone();
-    let shortcut = |key| keymap::Chord::logical(Modifiers::COMMAND, key).label(&ctx);
-    // Requested as the keys would, so the focused text field, if any, is the
-    // one that cuts, copies or pastes - and Paste is how the text arrives.
-    let requests = [
-        ("Cut", Key::X, has_selection(), ViewportCommand::RequestCut),
-        (
-            "Copy",
-            Key::C,
-            has_selection(),
-            ViewportCommand::RequestCopy,
-        ),
-        ("Paste", Key::V, Enabled::Yes, ViewportCommand::RequestPaste),
-    ];
-    for (label, key, enabled, request) in requests {
-        let button = Button::new(label).shortcut_text(shortcut(key));
-        if widgets::add_enabled(ui, enabled, button).clicked() {
-            ui.ctx().send_viewport_cmd(request);
-        }
-    }
-    command_button::<commands::graph::Duplicate>(ui, commands, Button::new("Duplicate"));
 }
 
 impl EditorState {

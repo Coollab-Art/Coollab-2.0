@@ -207,7 +207,7 @@ impl EditorWindow {
 
     /// Applies what the frame asked of the window: the cursor's commands
     /// ourselves, so a refusal reaches `PointerCapabilities`; the others as
-    /// egui-winit does, a cut, copy or paste the Edit menu asked for arriving
+    /// egui-winit does, a cut, copy or paste a widget asked for arriving
     /// as the keys' would, in the next frame's input.
     fn apply_viewport_commands(&mut self, commands: Vec<egui::ViewportCommand>) {
         let others: Vec<_> = (commands.into_iter())

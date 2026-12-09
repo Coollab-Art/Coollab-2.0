@@ -59,33 +59,28 @@ fn the_palette_opens_while_typing() {
 #[test]
 fn a_menu_button_shows_its_shortcut() {
     let mut editor = TestEditor::new();
-    click_label(&mut editor, "Edit");
+    click_label(&mut editor, "File");
+    // Ctrl+E: its own E, then the chord's.
     let shows_its_chord = editor.ui().query_by(|node| {
-        node.label()
-            .is_some_and(|label| label.contains("Undo") && label.contains('Z'))
+        node.label().is_some_and(|label| {
+            label.contains("Export image") && label.matches('E').count() >= 2
+        })
     });
     assert!(shows_its_chord.is_some());
 }
 
-/// A menu item whose command can't run is greyed, as its palette row is,
-/// and comes back once it can.
+/// A menu item whose command can't run is greyed, as its palette row is.
 #[test]
 fn a_menu_item_that_cannot_run_is_greyed() {
     let mut editor = TestEditor::new();
-    let undo_is_disabled = |editor: &TestEditor| {
-        editor
-            .ui()
-            .query_by(|node| node.label().is_some_and(|label| label.starts_with("Undo")))
-            .expect("the Undo item")
-            .accesskit_node()
-            .is_disabled()
-    };
-    click_label(&mut editor, "Edit");
-    assert!(undo_is_disabled(&editor), "nothing to undo yet");
-
-    editor.ui().key_press(Key::Escape);
-    editor.settle();
-    super::place(&mut editor, "generator.fs", egui::Pos2::ZERO);
-    click_label(&mut editor, "Edit");
-    assert!(!undo_is_disabled(&editor));
+    click_label(&mut editor, "File");
+    // A test's editor has no window to show the file picker in.
+    let save_as = editor
+        .ui()
+        .query_by(|node| {
+            node.label()
+                .is_some_and(|label| label.starts_with("Save project as"))
+        })
+        .expect("the Save project as item");
+    assert!(save_as.accesskit_node().is_disabled());
 }
