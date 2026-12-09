@@ -534,6 +534,25 @@ fn a_disk_rotated_twice_is_a_shape() {
     compile_against(&previewed, &lifting_scenes()).unwrap();
 }
 
+const TRANSLATE_ID: SceneId = SceneId::from_raw(49);
+
+/// A disk, a function of a `Position2D`, wired into the shipped Translate's point, of a
+/// `Position`: the dimension bound from the disk's parameter, the disk read at the moved point.
+#[test]
+fn a_disk_into_a_point_following_the_dimension_is_read_by_the_domain_rule() {
+    let previewed = shown_last(
+        vec![ui_node(DISK_ID, "disk"), ui_node(TRANSLATE_ID, "translate")],
+        vec![connection(0, "main", 1, "point")],
+    );
+    let mut scenes = lifting_scenes();
+    scenes.insert_keeping_compiles(brick_scene(
+        TRANSLATE_ID,
+        "Translate",
+        include_str!("../../../../../../apps/editor/res/Library/Bricks/Translate.clbbrick"),
+    ));
+    compile_against(&previewed, &scenes).unwrap();
+}
+
 /// A Rotate whose point nothing is wired into turns its default, an image.
 #[test]
 fn an_unwired_point_places_its_default_read_by_the_domain_rule() {

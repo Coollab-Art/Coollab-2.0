@@ -36,6 +36,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 Picking a scene in an input that a hidden wire fed no longer fails with an internal error.
 - 🐛 The Mix node is back in the nodes menu: an image-mixing effect of the same name hid it, and is removed.
 - 🤏 A Brick, ISF or other library file that does not load now says why in a notification, and searching the nodes menu for it lists it greyed out, with the error on hover, instead of finding nothing. A file that loaded before still places its last working version, as its hover says.
+- 🐛 A shape or an image wires into Translate's point, as into Rotate's, instead of being refused.
 
 ## 2.0.0-alpha.2 Colors
 

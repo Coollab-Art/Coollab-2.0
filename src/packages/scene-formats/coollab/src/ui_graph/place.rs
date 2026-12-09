@@ -392,6 +392,8 @@ impl<'a> SceneLowering<'a> {
         let target = Target {
             pin_type: DataType::Slot(output.slot_type.clone()).into(),
             contract: interface.input_contract_at(&path),
+            // An Output's pin is of the type it declares, following no dimension.
+            dimension: Dimension::default(),
             accepts,
             // An Output UiNode requires no storage: it bakes at the render size.
             size_inputs: &[],
@@ -493,7 +495,8 @@ impl<'a> SceneLowering<'a> {
         let (mut call, scene_warnings) =
             scene.place(&ui_node.instance_label, &bound, update_rate)?;
         warnings.extend(scene_warnings);
-        let wiring = NodeWires::new(self, ui_node, interface, &wired);
+        let dimension = placement.bound_types.dimension();
+        let wiring = NodeWires::new(self, ui_node, interface, dimension, &wired);
         // Its own scale times its scene's: what it places renders at that fraction of the render
         // size, but only its own scale stores its outputs - what the scene's alone shrinks, the
         // scene's image Outputs store (`place_output`), so a scene at 50% does not bake between
@@ -606,7 +609,8 @@ impl<'a> SceneLowering<'a> {
             .filter(|(path, _)| !arguments.contains(&path.slot))
             .map(|(path, wire)| (path.clone(), wire.clone()))
             .collect();
-        let wiring = NodeWires::new(self, ui_node, interface, &parameters);
+        let dimension = bound.types.dimension();
+        let wiring = NodeWires::new(self, ui_node, interface, dimension, &parameters);
         connect_and_plug(graph, &mut function, &wiring)?;
         graph.add_node(function).output_pin()
     }

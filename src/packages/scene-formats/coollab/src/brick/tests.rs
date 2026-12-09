@@ -1212,3 +1212,33 @@ fn mix_colors_gives_its_mix_in_the_space_it_picks() {
         .collect();
     assert_eq!(options, ["linear_srgb", "srgb", "oklab", "oklch"]);
 }
+
+/// A shape, a function of a `Position2D`, wired into the shipped Translate's `point`, of a
+/// `Position`, is called at it by the domain rule as into Rotate's, of a `Position2D`: the
+/// shape's parameter binds the dimension.
+#[test]
+fn a_shape_wired_into_a_brick_following_the_dimension_binds_it_by_its_parameter() {
+    let interface = read(TRANSLATE).unwrap().interface();
+    let square = SlotType::Leaf(slots::LeafType::of(
+        ValueType::SignedDistance,
+        Form::Function {
+            parameters: slots::Parameters::new(vec![slots::Parameter {
+                id: "p".into(),
+                value_type: ValueType::Position2D,
+            }])
+            .unwrap(),
+        },
+    ));
+    let point = slots::SlotPath::of_slot(SlotId::new("point").unwrap());
+    let plugged = interface.plug_into(
+        &point,
+        "Translate",
+        slots::PlugEnd::new(&square),
+        None,
+        |_| None,
+    );
+    let slots::PlugInto::Allowed(offer) = plugged else {
+        panic!("refused: {plugged:?}");
+    };
+    assert_eq!(offer.application(), slots::Application::ByDomainRule);
+}

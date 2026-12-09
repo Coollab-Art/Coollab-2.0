@@ -14,9 +14,9 @@ use runtime::{NodeId, TableCellsSource, TableId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
-    AcceptedEncodings, Bundle, Carrier, CodeEncoding, Conversion, ConvertedInto, InputSlotContract,
-    Interface, LeafType, Member, OutputSlotContract, Plug, PlugEnd, PlugTo, ResolutionSource,
-    SlotId, SlotPath, SlotType, StorageRequirement, Stored, plug, refusal_error,
+    AcceptedEncodings, Bundle, Carrier, CodeEncoding, Conversion, ConvertedInto, Dimension,
+    InputSlotContract, Interface, LeafType, Member, OutputSlotContract, Plug, PlugEnd, PlugTo,
+    ResolutionSource, SlotId, SlotPath, SlotType, StorageRequirement, Stored, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use table::named_table_read;
@@ -277,6 +277,7 @@ pub(super) fn connect_inputs(
                     let target = Target {
                         pin_type: pin_type.clone().internal_context("an input with no pin")?,
                         contract: wiring.interface.input_contract_at(&input),
+                        dimension: wiring.dimension,
                         accepts: (node.input_pin_view(input.slot.as_str()).ok())
                             .and_then(|pin| pin.root_accepts().cloned()),
                         size_inputs: &size_inputs,
@@ -317,17 +318,21 @@ pub(super) struct NodeWires<'a> {
     /// Its scene's: what each input and member declares of the values it
     /// takes.
     interface: &'a Interface,
+    /// The one its placement binds its slots following the dimension to.
+    dimension: Dimension,
     wired: &'a BTreeMap<SlotPath, Wire>,
     composed: BTreeSet<SlotPath>,
 }
 
 impl<'a> NodeWires<'a> {
     /// What `wired` wires into `ui_node`, of the scene `lowering` lowers, placing a scene of
-    /// `interface`: a wire into a member composes every Bundle above it, split or not.
+    /// `interface` in `dimension`: a wire into a member composes every Bundle above it, split or
+    /// not.
     pub(super) fn new(
         lowering: &SceneLowering,
         ui_node: &'a UiNode,
         interface: &'a Interface,
+        dimension: Dimension,
         wired: &'a BTreeMap<SlotPath, Wire>,
     ) -> Self {
         let composed = (ui_node.split_inputs.iter().cloned())
@@ -338,6 +343,7 @@ impl<'a> NodeWires<'a> {
             node: ui_node.id,
             values_set_by_owner: &ui_node.values_set_by_owner,
             interface,
+            dimension,
             wired,
             composed,
         }
@@ -351,6 +357,9 @@ pub(super) struct Target<'a> {
     /// What its scene declares of it, when found: its domain, its options,
     /// how it loses alpha.
     pub(super) contract: Option<&'a InputSlotContract>,
+    /// The one its scene is placed in, which picks the leaf of a `contract` following the
+    /// dimension.
+    pub(super) dimension: Dimension,
     /// What it accepts, for an image: the encoding a conversion makes.
     pub(super) accepts: Option<AcceptedEncodings>,
     /// The inputs of an image's size of its scene, which a function baked for it may take its
@@ -382,7 +391,12 @@ pub(super) fn converted_producer(
         return unchanged;
     };
     let from = PlugEnd::of_output(&plugged.from, wire.from_contract.as_ref());
-    let to = PlugTo::of_input(&plugged.into, target.contract, target.size_inputs);
+    let to = PlugTo::of_input(
+        &plugged.into,
+        target.contract,
+        target.dimension,
+        target.size_inputs,
+    );
     let offer = match plug(from, to) {
         Plug::Allowed(offer) => offer,
         Plug::Refused(refusal) => {
@@ -436,7 +450,7 @@ fn plugged_types(wire: &Wire, target: &Target) -> Option<PluggedTypes> {
     let pin_leaf = pin_type.as_leaf()?;
     let declared_by_code = (target.contract).and_then(|contract| {
         let leaf = contract
-            .leaf()
+            .leaf_in(target.dimension)
             .filter(|leaf| leaf.carrier() == Carrier::Code)?;
         // A generic input declares its parameter's unbound ValueType, its pin the bound one (a
         // Mix's `T` a colour).
@@ -462,7 +476,7 @@ fn plugged_types(wire: &Wire, target: &Target) -> Option<PluggedTypes> {
 /// in a format it requires (`Stored::conversion_target`), so the encoding pass has nothing left
 /// to convert. An internal error for a target accepting no image of `leaf`.
 fn image_target_storage(leaf: &LeafType, target: &Target) -> Result<Stored> {
-    let contract_leaf = (target.contract).and_then(InputSlotContract::leaf);
+    let contract_leaf = (target.contract).and_then(|contract| contract.leaf_in(target.dimension));
     let accepts = (target.accepts.as_ref()).or(contract_leaf.map(|leaf| &leaf.encodings));
     let encoding = accepts
         .and_then(|accepts| accepts.listed(leaf.value_type()))
@@ -531,6 +545,7 @@ fn compose(
                     let target = Target {
                         pin_type: DataType::Slot(member.slot_type.clone()).into(),
                         contract: wiring.interface.input_contract_at(&member_path),
+                        dimension: wiring.dimension,
                         accepts: None,
                         // Only a pin's root takes a chosen resolution (`InputPinView::bake_at`).
                         size_inputs: &[],

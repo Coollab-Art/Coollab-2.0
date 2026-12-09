@@ -1,9 +1,10 @@
 use crate::conversion::WireValueTypes;
 use crate::{
-    AlphaRemoval, Application, Blocked, Carrier, ConvertedInto, Domain, Feeding, FitTarget, Form,
-    InputKind, InputSlotContract, LeafType, Offer, OptionId, OutputSlotContract, RadianceToColor,
-    ResolutionOffer, ResolutionSource, SlotId, SlotType, StorageRequirement, ValueType,
-    ValueTypeStep, WireReading, fits_the_domain_of, lifted_type, refused_wire_into_value_only,
+    AlphaRemoval, Application, Blocked, Carrier, ConvertedInto, Dimension, Domain, Feeding,
+    FitTarget, Form, InputKind, InputSlotContract, LeafType, Offer, OptionId, OutputSlotContract,
+    RadianceToColor, ResolutionOffer, ResolutionSource, SlotId, SlotType, StorageRequirement,
+    ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
+    refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -154,11 +155,12 @@ impl<'a> PlugTo<'a> {
     }
 
     /// An input of `slot_type` (its type where it is placed), with what
-    /// `contract` declares of its values when known, of a scene whose inputs of an image's size
-    /// are `size_inputs`.
+    /// `contract` declares of its values when known - its leaf in `dimension`, the one its scene
+    /// is placed in -, of a scene whose inputs of an image's size are `size_inputs`.
     pub fn of_input(
         slot_type: &'a SlotType,
         contract: Option<&'a InputSlotContract>,
+        dimension: Dimension,
         size_inputs: &'a [SlotId],
     ) -> Self {
         let feeding = if contract.is_none_or(InputSlotContract::takes_a_wire) {
@@ -166,7 +168,7 @@ impl<'a> PlugTo<'a> {
         } else {
             Feeding::ValueOnly
         };
-        let Some(leaf) = contract.and_then(InputSlotContract::leaf) else {
+        let Some(leaf) = contract.and_then(|contract| contract.leaf_in(dimension)) else {
             return Self {
                 feeding,
                 size_inputs,
@@ -496,7 +498,7 @@ mod tests {
         .value_only();
         let plugged = plug(
             PlugEnd::new(&number),
-            PlugTo::of_input(&number, Some(&contract), &[]),
+            PlugTo::of_input(&number, Some(&contract), Dimension::Two, &[]),
         );
         assert_eq!(plugged, Plug::Refused(Refusal::NoWire));
     }
@@ -513,7 +515,7 @@ mod tests {
         contract.compile_time = true;
         let plugged = plug(
             PlugEnd::new(&number),
-            PlugTo::of_input(&number, Some(&contract), &[]),
+            PlugTo::of_input(&number, Some(&contract), Dimension::Two, &[]),
         );
         assert_eq!(plugged, Plug::Refused(Refusal::NoWire));
     }
