@@ -80,13 +80,6 @@ pub trait NodeContent {
         ui.add(egui::Label::new(&output.label).selectable(false));
     }
 
-    /// How `wire` is drawn - two lines for one carrying many values, say.
-    /// Defaults to one line.
-    fn wire_line(&mut self, wire: &Wire<Self::Id>) -> WireLine {
-        let _ = wire;
-        WireLine::Single
-    }
-
     /// Whether a wire from `from` may land on `to`: what a dragged wire's
     /// drop targets are highlighted by, and what releasing it on a pin asks
     /// before reporting [`ConnectRequested`](super::CanvasEvent::ConnectRequested).
@@ -137,15 +130,6 @@ pub trait NodeContent {
         let _ = (id, wire);
         self.chain_pins(node)
     }
-}
-
-/// How a wire is drawn: what it means is the application's.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WireLine {
-    #[default]
-    Single,
-    /// Two lines side by side, in its colour.
-    Double,
 }
 
 /// How a pin is drawn.

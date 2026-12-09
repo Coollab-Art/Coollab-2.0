@@ -3,8 +3,8 @@
 //! the `GraphLayout` the next frame reads.
 
 use super::{
-    Canvas, CanvasStyle, NodeContent, NodeLayout, WireBadge, WireEndpoints, WireLayout, WireLine,
-    node_ui, overlay, round_corners, route_wire,
+    Canvas, CanvasStyle, NodeContent, NodeLayout, WireBadge, WireEndpoints, WireLayout, node_ui,
+    overlay, round_corners, route_wire,
 };
 use crate::{Graph, NodeIdentifier};
 use egui::{FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui};
@@ -154,7 +154,6 @@ impl<I: NodeIdentifier> Canvas<I> {
                     // The source pin's colour: a wire carries what the output
                     // produces, whatever the input it feeds is drawn as.
                     color: from_pin.look.color,
-                    line: content.wire_line(wire),
                     badge: None,
                 };
                 layout.badge = content
@@ -187,26 +186,19 @@ impl<I: NodeIdentifier> Canvas<I> {
             if let Some(color) = highlight.outline {
                 shapes.push(Shape::line(
                     wire.polyline.clone(),
-                    Stroke::new(width_of(wire.line, style) + style.selection_width, color),
+                    Stroke::new(style.wire_width + style.selection_width, color),
                 ));
             }
         }
         for wire in wires {
             shapes.push(Shape::line(
                 wire.polyline.clone(),
-                Stroke::new(width_of(wire.line, style), wire.color),
+                Stroke::new(style.wire_width, wire.color),
             ));
-            // The gap between its two lines.
-            if wire.line == WireLine::Double {
-                shapes.push(Shape::line(
-                    wire.polyline.clone(),
-                    Stroke::new(style.wire_width, style.background),
-                ));
-            }
         }
+        let wire_width = style.wire_width;
         for (wire, highlight) in wires.iter().zip(&highlights) {
             if let Some(color) = highlight.restroke {
-                let wire_width = width_of(wire.line, style);
                 // Narrower than an outline under it, which must still show.
                 let width = match highlight.outline {
                     Some(_) => (wire_width * 1.5).min(wire_width + style.selection_width / 2.0),
@@ -276,15 +268,6 @@ fn badge_shapes<I>(
             style.wire_badge_text_color,
         ),
     ]
-}
-
-/// How wide a wire drawn as `line` is, from one outer edge to the other: a
-/// double one, two lines and the gap between them, each a single wire wide.
-fn width_of(line: WireLine, style: &CanvasStyle) -> f32 {
-    match line {
-        WireLine::Single => style.wire_width,
-        WireLine::Double => style.wire_width * 3.0,
-    }
 }
 
 /// Multi-frame layout: what one node measures, fed back as the size it is
