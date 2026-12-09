@@ -1,0 +1,24 @@
+```md
+The image on top covers the one below where it is opaque, and lets it show through where it is transparent.
+```
+
+```json5
+{
+    inputs: [
+        {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 1}, role: "blend.under", widget: "value"},
+        {id: "opacity", type: "Percentage", default: 1},
+    ],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
+    keywords: ["normal", "alpha over", "layer", "stack", "on top", "composite"],
+}
+```
+
+```wgsl
+fn main() -> vec4f {
+    let below = under();
+    let above = over();
+    let stacked = above + below * (1.0 - above.a);
+    return mix(below, stacked, opacity());
+}
+```
