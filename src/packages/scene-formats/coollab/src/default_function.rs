@@ -16,9 +16,10 @@ use utils::{Result, ResultExt};
 /// the function, an entry of the package `coollab`.
 // TODO(Functions) the designed test card in place of the Checkerboard, once the shipped library
 // has it.
-const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 3] = [
+const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 4] = [
     (ValueType::Position2D, ValueType::SignedDistance, "Disk"),
     (ValueType::Position2D, ValueType::Color, "Checkerboard"),
+    (ValueType::Position2D, ValueType::Percentage, "Checkerboard"),
     (ValueType::Number, ValueType::Number, "Sine"),
 ];
 
@@ -32,9 +33,10 @@ const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 3] = [
 // has it.
 // TODO(3D) stand-ins for the 3D subjects (a Position3D, a 3D signed distance), which keep a value
 // widget until the 3D plan picks them.
-const STAND_IN_FUNCTIONS: [(ValueType, &str); 3] = [
+const STAND_IN_FUNCTIONS: [(ValueType, &str); 4] = [
     (ValueType::SignedDistance, "Disk"),
     (ValueType::Color, "Checkerboard"),
+    (ValueType::Percentage, "Checkerboard"),
     (ValueType::Position2D, "Checkerboard"),
 ];
 
@@ -241,12 +243,20 @@ mod tests {
     use utils::OptionExt;
 
     #[test]
-    fn a_shape_defaults_to_a_disk_a_curve_to_a_sine_and_a_single_value_to_nothing() {
+    fn a_shape_defaults_to_a_disk_an_image_to_a_checkerboard_a_curve_to_a_sine_and_a_single_value_to_nothing()
+     {
         let shape = LeafType::of(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D);
         let default = type_default_function(&shape)
             .unwrap()
             .map(|id| id.to_string());
         assert_eq!(default.as_deref(), Some("coollab::Disk"));
+        for image in [ValueType::Color, ValueType::Percentage] {
+            let image = LeafType::of(image, Form::FUNCTION_OF_A_POSITION_2D);
+            let default = type_default_function(&image)
+                .unwrap()
+                .map(|id| id.to_string());
+            assert_eq!(default.as_deref(), Some("coollab::Checkerboard"));
+        }
         let distance = LeafType::single(ValueType::SignedDistance);
         assert_eq!(type_default_function(&distance).unwrap(), None);
         let curve = LeafType::of(ValueType::SignedDistance, Form::FUNCTION_OF_A_NUMBER);

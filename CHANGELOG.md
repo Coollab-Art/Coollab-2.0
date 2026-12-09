@@ -81,6 +81,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🟦 New Fractalize and Fractalize Colors nodes: finer and finer copies of a noise or any pattern averaged together, for clouds, rock and detail.
 - 🟦 New Combine Color node: a colour from a lightness, a chroma and a hue, each a number or an image - a noise for the lightness and another for the hue gives what one Color Ramp can't.
 - 🟦 New Edges node: opaque where an image changes fast, along its edges.
+- 🤏 A greyscale image input left unwired (Edges, Fractalize) shows a Checkerboard, as a colour one does, instead of nothing.
 - 🟦 New Mask node: keeps a colour image where a greyscale mask is opaque. Edges of an image as its mask colour its edges.
 - 🐛 A colour image with transparency wired into a greyscale input (Edges, Fractalize) is read as its lightness over black, instead of being refused.
 - 💥 A particle rule's neighbour radius is declared a `Length`, no longer a `Number`. The shipped rules' radii, softnesses, sizes and reach are lengths too, in the same unit as before.
