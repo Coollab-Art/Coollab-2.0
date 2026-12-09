@@ -148,14 +148,15 @@ pub enum TabsDirection {
 }
 
 /// A row or a column of tabs, the one `selected` marked by an accent bar
-/// rather than a button's frame. Clicking one selects it, a `greyed` one
-/// too, drawn dimmed: the caller shows why it holds nothing usable. Returns
-/// the tab clicked this frame.
+/// rather than a button's frame, each in its `color` if it has one. Clicking
+/// one selects it, a `greyed` one too, drawn dimmed: the caller shows why it
+/// holds nothing usable. Returns the tab clicked this frame.
 pub fn tabs<T: PartialEq + Copy>(
     ui: &mut Ui,
     selected: &mut T,
     labelled_tabs: &[(T, &str)],
     greyed: &[T],
+    color: impl Fn(T) -> Option<Color32>,
     direction: TabsDirection,
 ) -> Option<T> {
     const BAR_WIDTH: f32 = 2.0;
@@ -167,8 +168,11 @@ pub fn tabs<T: PartialEq + Copy>(
             if is_selected {
                 text = text.strong();
             }
+            let color = color(*tab);
             if greyed.contains(tab) {
                 text = text.weak();
+            } else if let Some(color) = color {
+                text = text.color(color);
             }
             let response = ui.add(egui::Button::selectable(is_selected, text).frame(false));
             if response.clicked() {
@@ -187,7 +191,7 @@ pub fn tabs<T: PartialEq + Copy>(
                         egui::pos2(rect.left() + BAR_WIDTH, rect.bottom()),
                     ),
                 };
-                let accent = ui.visuals().selection.stroke.color;
+                let accent = color.unwrap_or(ui.visuals().selection.stroke.color);
                 ui.painter().rect_filled(bar, 0.0, accent);
             }
         }

@@ -181,15 +181,16 @@ fn the_inputs_and_outputs_tab_places_the_ui_node_it_draws() {
     assert_eq!(nodes(&editor).len(), 1);
 }
 
-/// The menu opens on the tab of the wire dragged, else on the one last
-/// clicked - never on one it only fell back to.
+/// The menu opens on the tab of the wire dragged, else on its first tab:
+/// never on the one clicked when it was last open.
 #[test]
-fn the_menu_opens_on_the_wire_s_tab_else_on_the_one_last_clicked() {
+fn the_menu_opens_on_the_wire_s_tab_never_on_the_one_last_clicked() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     open(&mut editor, None);
     super::click_label(&mut editor, "Inputs & Outputs");
+    assert!(is_shown(&editor, "Number Input"));
     editor.ui().key_press(Key::Escape);
     editor.settle();
     let dragged = Some(WireToFit::Dangling(DanglingWire::FromOutput(image_output(
@@ -200,10 +201,24 @@ fn the_menu_opens_on_the_wire_s_tab_else_on_the_one_last_clicked() {
     editor.ui().key_press(Key::Escape);
     editor.settle();
     open(&mut editor, None);
-    assert!(
-        is_shown(&editor, "Number Input"),
-        "back on the tab last clicked"
-    );
+    assert!(!is_shown(&editor, "Number Input"));
+}
+
+/// A particle renderer is offered in a particle scene only: a graph scene
+/// makes no particles for it to draw.
+#[test]
+fn a_particle_renderer_is_offered_in_a_particle_scene_only() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    open(&mut editor, None);
+    search(&mut editor, "sprites");
+    assert!(!is_shown(&editor, "Sprites"));
+    editor.ui().key_press(Key::Escape);
+    editor.settle();
+    super::particles::add_particle_scene(&mut editor);
+    open(&mut editor, None);
+    search(&mut editor, "sprites");
+    assert!(is_shown(&editor, "Sprites"));
 }
 
 /// In a node graph the Particles tab stays, greyed: it says rules go in a

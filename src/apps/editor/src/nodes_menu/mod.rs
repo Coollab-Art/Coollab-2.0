@@ -153,15 +153,12 @@ struct MenuMemory {
     /// query changes.
     selected: usize,
     /// The main tab shown, worked out when the menu opens, then the one
-    /// clicked - a greyed one included.
+    /// clicked - a greyed one included. Never remembered across openings,
+    /// nor are the secondary tabs: a menu opening where it was left last
+    /// time surprises more than it helps.
     main_tab: Option<MainTab>,
-    /// The main tab the user last clicked, per kind of scene (`None` for a
-    /// scene no user authors), across openings - never one the menu opened
-    /// on by itself, which may have been the only one there was, nor a
-    /// greyed one.
-    last_clicked_main_tab_by_scene_kind: HashMap<Option<AuthoredSceneKind>, MainTab>,
-    /// The secondary tab the user last clicked in each main tab.
-    last_clicked_secondary_tab_by_main_tab: BTreeMap<MainTab, SecondaryTab>,
+    /// The secondary tab clicked in each main tab since the menu opened.
+    secondary_tab_by_main_tab: BTreeMap<MainTab, SecondaryTab>,
     expanded: BTreeSet<(MainTab, Option<SecondaryTab>, GroupBox)>,
 }
 
@@ -217,6 +214,7 @@ pub fn show_nodes_menu_modal(
         memory.query.clear();
         memory.selected = 0;
         memory.main_tab = None;
+        memory.secondary_tab_by_main_tab.clear();
     }
     let scene_kind = document
         .scene(scene)
@@ -294,7 +292,17 @@ fn menu_entries(
     wire: Option<WireToFit>,
 ) -> Vec<MenuEntry> {
     let placed_in = document.scene(into).and_then(EntryInProject::authored_spec);
-    let placeable = placeable::entries(document, library, into);
+    let mut placeable = placeable::entries(document, library, into);
+    // A particle renderer draws particles, which only a particle scene makes:
+    // not offered elsewhere, though it may be placed there.
+    if placed_in.map(AuthoredSceneSpec::kind) != Some(AuthoredSceneKind::Particles) {
+        let particle_renderers = EntrySpot {
+            main_tab: MainTab::Particles,
+            secondary_tab: None,
+            place: SpotPlace::GroupBox(GroupBox::Particles(ParticleBox::Renderers)),
+        };
+        placeable.retain(|entry| !entry.spots.contains(&particle_renderers));
+    }
     // Nothing shadows anything: an entry of the user's library is told from another of its name.
     let users_namesakes: BTreeSet<usize> = {
         let mut counts: HashMap<&str, usize> = HashMap::new();
@@ -431,8 +439,7 @@ impl MenuView<'_> {
     ) -> Option<MenuAction> {
         let is_particles = scene_kind == Some(AuthoredSceneKind::Particles);
         // The Particles tab is a particle scene's: elsewhere it stays, greyed,
-        // to say where its entries go - the particle renderers are listed in
-        // Images too.
+        // to say where its entries go.
         let greyed: Option<MainTab> = (!is_particles
             && (entries.iter()).any(|entry| {
                 entry
@@ -453,33 +460,32 @@ impl MenuView<'_> {
         let main_tabs: Vec<MainTab> = (MainTab::iter())
             .filter(|tab| fitting_tabs.contains(tab) || greyed == Some(*tab))
             .collect();
-        // On opening: the dragged wire's type's tab, else the one last
-        // clicked, else the particles in a particle scene.
+        // On opening: the dragged wire's type's tab, else the particles in a
+        // particle scene.
         let mut main_tab = match memory.main_tab.filter(|tab| main_tabs.contains(tab)) {
             Some(tab) => tab,
             None => (self.wire_main_tab().into_iter())
-                .chain(
-                    memory
-                        .last_clicked_main_tab_by_scene_kind
-                        .get(&scene_kind)
-                        .copied(),
-                )
                 .chain(is_particles.then_some(MainTab::Particles))
                 .find(|tab| fitting_tabs.contains(tab))
                 .unwrap_or(first),
         };
-        let mut clicked = None;
         let mut action = None;
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(MAIN_TABS_WIDTH);
                 let labelled: Vec<(MainTab, &str)> =
                     main_tabs.iter().map(|tab| (*tab, tab.label())).collect();
-                clicked = tabs(
+                // Each in its family's colour, as its group boxes are.
+                let color = |tab| match Family::of_tab(tab) {
+                    Family::Unbound => None,
+                    family => Some(family.color(self.theme)),
+                };
+                tabs(
                     ui,
                     &mut main_tab,
                     &labelled,
                     greyed.as_slice(),
+                    color,
                     TabsDirection::Vertical,
                 );
             });
@@ -493,12 +499,6 @@ impl MenuView<'_> {
             });
         });
         memory.main_tab = Some(main_tab);
-        // A greyed tab is a pointer elsewhere, never one to open on again.
-        if let Some(clicked) = clicked
-            && greyed != Some(clicked)
-        {
-            (memory.last_clicked_main_tab_by_scene_kind).insert(scene_kind, clicked);
-        }
         action
     }
 
@@ -531,7 +531,7 @@ impl MenuView<'_> {
                         .any(|(_, spot)| spot.secondary_tab == Some(*secondary))
                 })
                 .collect();
-            let mut secondary = (memory.last_clicked_secondary_tab_by_main_tab.get(&main_tab))
+            let mut secondary = (memory.secondary_tab_by_main_tab.get(&main_tab))
                 .copied()
                 .filter(|secondary| secondary_tabs.contains(secondary))
                 .or_else(|| secondary_tabs.first().copied());
@@ -539,9 +539,16 @@ impl MenuView<'_> {
                 let labelled: Vec<(SecondaryTab, &str)> = (secondary_tabs.iter())
                     .map(|tab| (*tab, tab.label()))
                     .collect();
-                if let Some(clicked) = tabs(ui, selected, &labelled, &[], TabsDirection::Horizontal)
-                {
-                    (memory.last_clicked_secondary_tab_by_main_tab).insert(main_tab, clicked);
+                let clicked = tabs(
+                    ui,
+                    selected,
+                    &labelled,
+                    &[],
+                    |_| None,
+                    TabsDirection::Horizontal,
+                );
+                if let Some(clicked) = clicked {
+                    (memory.secondary_tab_by_main_tab).insert(main_tab, clicked);
                 }
             }
             secondary
