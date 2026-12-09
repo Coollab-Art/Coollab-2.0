@@ -99,7 +99,7 @@ impl InputSlotContract {
     }
 }
 
-/// How the code of an input declared `declared`, of `kind`, reads `wired`: [`plug`]'s answer
+/// How the code of an input declared `declared`, of `kind`, reads `wired`: [`plug()`]'s answer
 /// between the two.
 pub fn application_of_types(declared: &LeafType, kind: InputKind, wired: &LeafType) -> Application {
     let (from, to) = (

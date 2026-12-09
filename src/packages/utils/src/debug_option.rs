@@ -1,5 +1,5 @@
 //! Debug options: named switches that turn on extra logging, a debug window or
-//! a changed behaviour. Any crate declares its own with [`debug_options!`] and
+//! a changed behaviour. Any crate declares its own with [`debug_options!`](crate::debug_options!) and
 //! any code reads them without having them passed in - they are statics. The
 //! app lists, shows and persists them. See `185-Debug Options.md`.
 
@@ -56,7 +56,7 @@ pub struct DebugOption {
 }
 
 impl DebugOption {
-    /// Prefer [`debug_options!`], which also lists the option in the block's
+    /// Prefer [`debug_options!`](crate::debug_options!), which also lists the option in the block's
     /// `ALL`.
     pub const fn new(
         id: &'static str,

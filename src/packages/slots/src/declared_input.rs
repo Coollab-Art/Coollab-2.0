@@ -584,7 +584,7 @@ impl DeclaredInput {
 
     /// The widget it shows while nothing is wired into it: the one it writes; else a function
     /// input's picker; else a picker for an input playing a subject part
-    /// ([`ArchetypePart::is_subject`]) whose type a function stands in for (`stand_in`, the
+    /// ([`crate::ArchetypePart::is_subject`]) whose type a function stands in for (`stand_in`, the
     /// format's table); else its type's value widget, a Sine's `x` and a transition's progress
     /// included. With the stand-in it asked `stand_in` for, where it did: the function a subject's
     /// picker places. A user error on a function input writing a value widget.

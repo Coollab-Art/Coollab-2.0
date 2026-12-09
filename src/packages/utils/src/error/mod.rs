@@ -1,5 +1,5 @@
 //! The project-wide error: one concrete value every crate returns, built
-//! with [`user_error!`], [`internal_error!`] or [`unsupported_error!`] and
+//! with [`user_error!`](crate::user_error!), [`internal_error!`](crate::internal_error!) or [`unsupported_error!`](crate::unsupported_error!) and
 //! grown on the way up with [`ResultExt`] / [`OptionExt`]. It carries what a
 //! UI needs to show it (a headline, fixes to try, where it happened) and what
 //! code needs to branch on it (its [`ErrorKind`], typed attachments found
@@ -80,17 +80,17 @@ impl Error {
     }
 
     /// A problem with the user's input or environment. Prefer the
-    /// [`user_error!`] macro, which formats.
+    /// [`user_error!`](crate::user_error!) macro, which formats.
     pub fn user(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::User, message.into())
     }
 
-    /// A bug in our own code. Prefer the [`internal_error!`] macro.
+    /// A bug in our own code. Prefer the [`internal_error!`](crate::internal_error!) macro.
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Internal, message.into())
     }
 
-    /// A feature we don't have yet. Prefer the [`unsupported_error!`] macro.
+    /// A feature we don't have yet. Prefer the [`unsupported_error!`](crate::unsupported_error!) macro.
     pub fn unsupported(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Unsupported, message.into())
     }
@@ -357,8 +357,8 @@ pub fn panic_message(panic: &(dyn Any + Send)) -> String {
 /// A feature this build can't provide because it runs in a browser.
 /// Carried as an attachment so the app can propose its own fix (a desktop
 /// version to download, or none - only the app knows); the kind says whether
-/// we could port it ([`unsupported_in_browser!`]) or it is impossible in a
-/// browser sandbox ([`desktop_only!`]). See `189-Browser Build Check.md`.
+/// we could port it ([`unsupported_in_browser!`](crate::unsupported_in_browser!)) or it is impossible in a
+/// browser sandbox ([`desktop_only!`](crate::desktop_only!)). See `189-Browser Build Check.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsupportedInBrowser {
     pub feature: String,

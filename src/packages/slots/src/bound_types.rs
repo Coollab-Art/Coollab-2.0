@@ -642,8 +642,8 @@ impl InputSlotContract {
 
 impl OutputSlotContract {
     /// Its type at a placement binding its scene's inputs `bound_types`: what a
-    /// generic input received is that input's bound type, an image of its
-    /// colour ValueType is of that ValueType ([`crate::ValueTypeOf`]).
+    /// generic input received is that input's bound type, and a leaf declared
+    /// of a generic parameter is of what that parameter is bound to.
     pub fn bound_type(&self, bound_types: &BoundTypes) -> Result<SlotType> {
         match &self.content {
             OutputContent::SameAs(same_as) => bound_types.require(&same_as.input).cloned(),

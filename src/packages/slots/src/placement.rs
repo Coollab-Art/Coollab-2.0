@@ -46,7 +46,7 @@ impl Interface {
     /// `input` has once the scene is placed with the wire, in the dimension `placed_in` where the
     /// scene placing it has one ([`Self::placement`]) - its other inputs
     /// as `arriving` says, a generic one nothing is wired into at the type it
-    /// declares - then [`plug`] between the two ends.
+    /// declares - then [`plug()`] between the two ends.
     pub fn plug_into(
         &self,
         input: &SlotPath,
