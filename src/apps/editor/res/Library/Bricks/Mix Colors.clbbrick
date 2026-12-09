@@ -15,7 +15,6 @@ Between two colours: `a` at 0, `b` at 1, and a blend of the two in between, mixe
         {id: "space", label: "Color Space", type: "ColorSpace", default: "oklab"},
     ],
     outputs: [{id: "main", type: "Color", space: {input: "space"}, alpha: "Premultiplied", role: "transition.output"}],
-    categories: ["Transition"],
     keywords: ["blend", "lerp", "interpolate", "fade", "crossfade", "dissolve"],
 }
 ```

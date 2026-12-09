@@ -12,7 +12,6 @@ Tip: wire it into a Soft Shape, then into a Sprites' sprite, to draw each partic
         {id: "shape", type: "Enum", options: ["disk", "square"], role: "particle_shape"},
     ],
     outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
-    categories: ["Shapes"],
     keywords: ["sprite", "disk", "square", "circle", "box"],
 }
 ```

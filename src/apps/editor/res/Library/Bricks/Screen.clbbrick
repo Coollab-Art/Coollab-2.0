@@ -14,7 +14,6 @@ Blends a colour over another by screening them: as two slides projected on one w
         {id: "opacity", type: "Percentage", default: 1},
     ],
     outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
-    categories: ["Blend"],
     keywords: ["lighten"],
 }
 ```

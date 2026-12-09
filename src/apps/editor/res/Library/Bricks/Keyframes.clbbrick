@@ -21,7 +21,6 @@ A number shaped by keys: as `t` goes along, the value of each key it reaches, an
         {id: "extrapolation", type: "Enum", options: ["clamp", "repeat", "ping_pong"]},
     ],
     outputs: [{id: "main", type: "Number", role: "modifier.output"}],
-    categories: ["Math"],
     keywords: ["curve", "animation", "envelope", "easing", "ramp", "remap"],
 }
 ```

@@ -1,9 +1,7 @@
 /*{
     "DESCRIPTION": "",
     "CREDIT": "javelfraise",
-    "CATEGORIES": [
-        "Generator"
-    ],
+    "CATEGORIES": [],
     "ISFVSN": "2.0",
     "INPUTS": [
         { 

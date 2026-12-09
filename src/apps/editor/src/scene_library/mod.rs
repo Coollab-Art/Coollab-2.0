@@ -16,7 +16,7 @@ use utils::{Error, OptionExt, Result, foldwatch};
 use utils::{ResultExt, internal_error};
 
 /// Where the library we ship lives (`214-Scene Formats.md`: a folder of entries of every format,
-/// filed by format: `Bricks/`, `ISF/`, `Particles/`, `Images/`, `Modules/`). A debug build reads
+/// filed by format: `Bricks/`, `ISF/`, `Particles/`, `Modules/`). A debug build reads
 /// them from the sources, so editing one shows up live. A release build looks where the packages
 /// put them first, then in the sources, for a release build run from its `target/` folder. See
 /// `201-Cross-Platform Release Builds.md`.
@@ -394,6 +394,33 @@ void main() { gl_FragColor = vec4(1.0); }
             failures.len(),
             failures.join("\n")
         );
+    }
+
+    /// Every family a shipped entry is shown under is one of the menu's, which orders their boxes:
+    /// a misspelt or forgotten one would sit apart, after them.
+    #[test]
+    fn every_shipped_category_is_one_of_the_menu_s() {
+        use coollab_scenes::{GroupBox, MENU_CATEGORIES, SpotPlace};
+        let scene_library = load_scene_library();
+        let unknown: Vec<String> = (scene_library.listed_entries())
+            .filter(|entry| match entry.source() {
+                CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
+                    source.scene().unwrap().audience == Audience::Users
+                }
+                _ => true,
+            })
+            .flat_map(|entry| {
+                (entry.spots().iter()).filter_map(move |spot| match &spot.place {
+                    SpotPlace::GroupBox(GroupBox::Category(category))
+                        if !MENU_CATEGORIES.contains(&category.as_str()) =>
+                    {
+                        Some(format!("{}: {category}", entry.display_name()))
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
+        assert!(unknown.is_empty(), "{}", unknown.join("\n"));
     }
 
     /// Every rule of the `Particles` tab is filed under the kind of its first stage, works in

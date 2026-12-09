@@ -14,7 +14,6 @@ A sine wave: a number swinging smoothly between minus and plus its amplitude as 
         {id: "amplitude", type: "Number", default: 1},
     ],
     outputs: [{id: "main", type: "Number", role: "modifier.output"}],
-    categories: ["Math"],
     keywords: ["wave", "oscillate"],
 }
 ```

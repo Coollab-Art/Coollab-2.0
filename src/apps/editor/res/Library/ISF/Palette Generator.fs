@@ -3,7 +3,7 @@
     "CREDIT": "javelfraise",
     "ISFVSN": "2",
     "CATEGORIES": [
-        "Generator"
+        "Color"
     ],
     "INPUTS": [
       {

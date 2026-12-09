@@ -14,7 +14,6 @@ Eases a number from 0 to 1 between two edges: 0 below the start, 1 above the end
         {id: "end", type: "Number", default: 1},
     ],
     outputs: [{id: "main", type: "Number", role: "modifier.output"}],
-    categories: ["Math"],
     keywords: ["ease"],
 }
 ```

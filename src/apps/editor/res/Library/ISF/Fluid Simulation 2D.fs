@@ -2,7 +2,7 @@
     "DESCRIPTION": "",
     "CREDIT": "javelfraise",
     "CATEGORIES": [
-        "Generator"
+        "Feedback"
     ],
     "ISFVSN":"2.0",
     "INPUTS": [

@@ -14,7 +14,6 @@ Between two values: `a` at 0, `b` at 1, and a blend of the two in between - of n
         {id: "t", type: "Percentage", default: 0.5},
     ],
     outputs: [{id: "main", type: "T"}],
-    categories: ["Math"],
     keywords: ["lerp", "blend", "interpolate"],
 }
 ```

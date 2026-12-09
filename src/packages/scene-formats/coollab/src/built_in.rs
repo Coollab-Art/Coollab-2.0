@@ -197,7 +197,7 @@ const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
 const PLOT: BuiltInScene = BuiltInScene {
     id: "view.plot",
     label: "Plot",
-    categories: &["Math"],
+    categories: &[],
     keywords: &["graph", "curve"],
     interface: plot_interface,
     quick_fixes: &[],

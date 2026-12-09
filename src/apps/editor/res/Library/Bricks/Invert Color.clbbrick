@@ -10,7 +10,7 @@ Turns a colour into its opposite, as a photographic negative: black becomes whit
         {id: "color", type: "Color", space: "srgb", alpha: "Straight", role: "modifier.input"},
     ],
     outputs: [{id: "main", type: "Color", space: "srgb", alpha: "Straight", role: "modifier.output"}],
-    categories: ["Color Adjustment"],
+    categories: ["Color"],
     keywords: ["negative"],
 }
 ```

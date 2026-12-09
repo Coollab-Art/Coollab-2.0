@@ -2,7 +2,7 @@
     "DESCRIPTION": "",
     "CREDIT": "javelfraise",
     "CATEGORIES": [
-        "Generator"
+        "Feedback"
     ],
     "INPUTS": [
         { 

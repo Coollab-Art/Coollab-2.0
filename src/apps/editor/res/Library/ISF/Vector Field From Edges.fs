@@ -2,9 +2,7 @@
     "DESCRIPTION": "",
     "CREDIT": "javelfraise",
     "ISFVSN": "2",
-    "CATEGORIES": [
-        "Generator"
-    ],
+    "CATEGORIES": [],
     "INPUTS": [
         { 
           "NAME": "inputImage",

@@ -235,7 +235,7 @@ fn a_colour_or_a_radiance_wire_is_offered_mix_colors() {
         })));
         open(&mut editor, dragged);
         super::click_label(&mut editor, "Transitions");
-        assert!(is_shown(&editor, "Transition"), "{value}");
+        assert!(is_shown(&editor, "Other"), "{value}");
         assert!(is_shown(&editor, "Mix Colors"), "{value}");
         search(&mut editor, "mix");
         let first = editor.ui().query_all_by_label_contains("Mix").next();
