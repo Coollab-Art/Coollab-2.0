@@ -4,7 +4,7 @@ use crate::command::commands::preview::ShowOutput;
 use crate::command::{CommandQueue, commands};
 use crate::command_button::command_button;
 use crate::document::{Document, EntryInProject, NodeId, UiNode};
-use crate::errors::{Errors, StatusKey, show_error_body, show_location_link};
+use crate::errors::{Errors, StatusKey, highlight_nodes, show_error_body, show_location_link};
 use crate::node_graph::{NodeGraphState, output_ui_nodes};
 use coollab_formats::ui_graph::makes_no_particles;
 use coollab_formats::{AuthoredSceneKind, TableUse};
@@ -87,10 +87,15 @@ pub fn show_preview(
                 "Some files the graph uses are still loading: the preview shows what they held before, or nothing, until they are here."
             }
         };
-        let corner = ui.max_rect().left_top() + egui::vec2(8.0, 8.0);
+        // On a dark backdrop, to stand out over whatever the image is.
+        let backdrop = egui::Rect::from_center_size(ui.max_rect().center(), egui::vec2(56.0, 56.0));
+        ui.painter()
+            .rect_filled(backdrop, 12.0, egui::Color32::from_black_alpha(150));
         ui.put(
-            egui::Rect::from_min_size(corner, egui::vec2(18.0, 18.0)),
-            egui::Spinner::new(),
+            backdrop,
+            egui::Spinner::new()
+                .size(28.0)
+                .color(egui::Color32::from_white_alpha(220)),
         )
         .on_hover_text(why);
     }
@@ -161,7 +166,7 @@ pub fn show_preview_overlay(
     let Some(graph) = node_graph.shown_graph(document) else {
         return;
     };
-    show_empty_preview_hint(ui, document, node_graph);
+    show_empty_preview_hint(ui, document, node_graph, commands);
     // A child that takes no room in `ui`: the errors are laid out after.
     let rect = ui.max_rect();
     let bar = egui::Rect::from_min_max(
@@ -174,8 +179,14 @@ pub fn show_preview_overlay(
 
 /// A hint over an empty preview, for a node graph with no Output node, or
 /// nothing wired into it, and a particle scene that makes no particles yet:
-/// the preview shows nothing of its own choosing.
-fn show_empty_preview_hint(ui: &mut egui::Ui, document: &Document, node_graph: &NodeGraphState) {
+/// the preview shows nothing of its own choosing. An unwired Output node gets
+/// a link to it instead.
+fn show_empty_preview_hint(
+    ui: &mut egui::Ui,
+    document: &Document,
+    node_graph: &NodeGraphState,
+    commands: &mut CommandQueue,
+) {
     let shown = node_graph
         .shown_scene(document)
         .and_then(|scene| document.scene(scene));
@@ -199,7 +210,8 @@ fn show_empty_preview_hint(ui: &mut egui::Ui, document: &Document, node_graph: &
                     .to_owned()
             }
             Some(previewed) if document.is_unwired_output(previewed) => {
-                "Wire what the scene makes into its Output node to see it here.".to_owned()
+                show_unwired_output_hint(ui, previewed, commands);
+                return;
             }
             Some(_) => return,
         },
@@ -212,6 +224,35 @@ fn show_empty_preview_hint(ui: &mut egui::Ui, document: &Document, node_graph: &
             .layout(layout),
     )
     .label(egui::RichText::new(hint).weak());
+}
+
+/// Over the preview's centre: nothing reaches the Output node `output`, and a
+/// button selecting it and bringing it into view.
+fn show_unwired_output_hint(ui: &mut egui::Ui, output: NodeId, commands: &mut CommandQueue) {
+    let rect = egui::Rect::from_center_size(
+        ui.max_rect().center(),
+        egui::vec2(ui.max_rect().width(), 48.0),
+    );
+    // A child that takes no room in `ui`: the errors are laid out after.
+    let mut hint = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Center)),
+    );
+    hint.label(egui::RichText::new("Nothing is plugged into the Output node").weak());
+    let go = hint.button("Show me where");
+    if go.contains_pointer() {
+        highlight_nodes(hint.ctx(), &[output]);
+    }
+    if go.clicked() {
+        commands.push(commands::canvas::Select {
+            nodes: [output].into_iter().collect(),
+            wires: Default::default(),
+        });
+        commands.push(commands::canvas::Focus {
+            target: commands::canvas::FocusTarget::Nodes(vec![output]),
+        });
+    }
 }
 
 /// What the preview shows: the node "Preview this node" picked, and the
