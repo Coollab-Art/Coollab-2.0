@@ -75,22 +75,20 @@ impl<T: Numeric> Field<'_, '_, T> {
     }
 
     /// The lowest and highest values a drag from `start` reaches: the range
-    /// it shows; unbounded for a cycle, and from a value past the range - one
-    /// typed there, which a drag moves on from rather than snapping back.
+    /// it shows; unbounded for a cycle; and from a value past one end of the
+    /// range - one typed there - unbounded on that side only, so the drag
+    /// moves on from it rather than snapping back, and still stops at the
+    /// other end.
     fn drag_bounds_in_values(&self, start: f64) -> (f64, f64) {
-        const UNBOUNDED: (f64, f64) = (f64::NEG_INFINITY, f64::INFINITY);
         if (self.widget.domain).is_some_and(|domain| domain.is_periodic()) {
-            return UNBOUNDED;
+            return (f64::NEG_INFINITY, f64::INFINITY);
         }
-        let range = (
-            self.shown_range.min().unwrap_or(f64::NEG_INFINITY),
-            self.shown_range.max().unwrap_or(f64::INFINITY),
-        );
-        if (range.0..=range.1).contains(&start) {
-            range
-        } else {
-            UNBOUNDED
-        }
+        let low = self.shown_range.min().unwrap_or(f64::NEG_INFINITY);
+        let high = self.shown_range.max().unwrap_or(f64::INFINITY);
+        (
+            if start < low { f64::NEG_INFINITY } else { low },
+            if start > high { f64::INFINITY } else { high },
+        )
     }
 
     /// `value` as a drag writes it, on the step nearest it inside `(low,

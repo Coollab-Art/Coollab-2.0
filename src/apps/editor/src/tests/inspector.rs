@@ -189,8 +189,9 @@ fn a_drag_counts_each_move_from_the_press_whether_or_not_the_move_back_is_report
 }
 
 /// A drag stops at the soft range's ends; one starting past them - a value
-/// typed there - moves freely from where it is, never snapped back into the
-/// range (report `2026-12-09-24f2251d`).
+/// typed there - moves freely from where it is on that side, never snapped
+/// back into the range, and still stops at the other end (report
+/// `2026-12-09-24f2251d`).
 #[test]
 fn a_drag_stays_inside_the_soft_range_unless_it_starts_past_it() {
     let mut editor = TestEditor::new();
@@ -220,6 +221,12 @@ fn a_drag_stays_inside_the_soft_range_unless_it_starts_past_it() {
     drag_by(&mut editor, start, &[vec2(-CM, 0.0); 10]);
     let dragged = number_on(&editor, value);
     assert!((dragged - 4.75).abs() < 1e-6, "dragged back to {dragged}");
+    drag_by(&mut editor, start, &[vec2(-10.0 * CM, 0.0); 12]);
+    assert_eq!(
+        number_on(&editor, value),
+        0.0,
+        "stopped at the range's other end"
+    );
 }
 
 /// Opening the typing and leaving it untouched writes nothing, though the

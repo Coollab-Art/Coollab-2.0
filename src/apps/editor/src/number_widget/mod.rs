@@ -25,7 +25,7 @@ use utils::Error;
 
 /// A number dragged or typed. Edits stay inside `domain` (clamped, or
 /// wrapped round a cycle), and a drag inside `range` too, where a typed value
-/// may go past it - a drag starting there then moves freely from it; a value
+/// may go past it - a drag starting there then moves freely on that side; a value
 /// already outside the domain is shown as it is, outlined, and never
 /// rewritten until edited.
 pub struct NumberWidget<'a, T: Numeric> {
