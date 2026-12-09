@@ -11,7 +11,7 @@
 use crate::ModulePath;
 
 /// The package of the compiler's own modules.
-pub const BUILTIN_PACKAGE: &str = "builtin";
+pub(crate) const BUILTIN_PACKAGE: &str = "builtin";
 
 /// Each module, by its path in the package.
 const MODULES: &[(&str, &str)] = &[
@@ -30,14 +30,14 @@ pub(crate) fn is_builtin(path: &ModulePath) -> bool {
     path.package() == BUILTIN_PACKAGE
 }
 
-/// The WGSL of the module of `builtin` at `path`; `None` for a path naming none.
+/// The WGSL of the module at `path`, a path of `builtin` ([`is_builtin`]); `None` for a path
+/// naming none.
 pub(crate) fn builtin_module(path: &ModulePath) -> Option<&'static str> {
-    let [package, module] = path.segments() else {
+    let [_, module] = path.segments() else {
         return None;
     };
-    (package == BUILTIN_PACKAGE)
-        .then(|| (MODULES.iter()).find(|(name, _)| name == module))
-        .flatten()
+    (MODULES.iter())
+        .find(|(name, _)| name == module)
         .map(|(_, wgsl)| *wgsl)
 }
 

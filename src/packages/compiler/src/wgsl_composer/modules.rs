@@ -10,6 +10,7 @@ use crate::builtin_modules::{BUILTIN_PACKAGE, builtin_module, builtin_module_nam
 use crate::parse_wgsl::parse_validated_wgsl;
 use naga::front::wgsl::parse_str;
 use slots::{CodeEncoding, Dimension, ParameterEncodings, SlotId};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -147,6 +148,20 @@ pub fn module_file_read_by<T>(
     Ok((files.into_iter())
         .find(|(written_for, _)| *written_for == read)
         .map(|(_, file)| file))
+}
+
+/// The bindings the module `path` is added with, imported by code bound as `importer`: none for a
+/// builtin module, written for no dimension and no encoding, so a shader holds it once whatever
+/// imports it: `builtin::footprint`'s variable is the one an entry point sets.
+fn module_bindings<'a>(
+    path: &ModulePath,
+    importer: &'a GenericBindings,
+) -> Cow<'a, GenericBindings> {
+    if is_builtin(path) {
+        Cow::Owned(GenericBindings::default())
+    } else {
+        Cow::Borrowed(importer)
+    }
 }
 
 /// Resolves no path: for a part that imports nothing.
@@ -392,25 +407,17 @@ impl WgslComposer {
             }
         }
         let mut bound = Vec::with_capacity(imports.len());
-        let importer_bindings = bindings;
         for path in paths {
-            // Written for no dimension and no encoding, a builtin module is added once per
-            // shader: `builtin::footprint`'s variable is the one an entry point sets.
-            let no_bindings = GenericBindings::default();
-            let bindings = if is_builtin(path) {
-                &no_bindings
-            } else {
-                importer_bindings
-            };
+            let module_bindings = module_bindings(path, bindings);
             let imported: Vec<&Import> = (imports.iter())
                 .filter(|import| import.module == *path)
                 .collect();
             let line = imported.first().map_or(0, |import| import.line);
-            let module = resolve_module(resolver, path, bindings)
+            let module = resolve_module(resolver, path, &module_bindings)
                 .with_context(|| format!("line {line}: importing `{path}`"))?;
             let Some(module) = module else {
                 for import in &imported {
-                    verify_imports_no_module(import, resolver, bindings)?;
+                    verify_imports_no_module(import, resolver, &module_bindings)?;
                 }
                 let fix = if is_builtin(path) {
                     let modules: Vec<String> = (builtin_module_names())
@@ -425,11 +432,11 @@ impl WgslComposer {
                 };
                 return Err(user_error!("line {line}: no module `{path}`").fix(fix));
             };
-            let index = self.add_module(path, &module, bindings, mix_space, importers)?;
+            let index = self.add_module(path, &module, &module_bindings, mix_space, importers)?;
             for import in imported {
                 let module = &self.modules.added_modules[index];
                 let Some(item) = module.items.get(&import.item).copied() else {
-                    verify_imports_no_module(import, resolver, bindings)?;
+                    verify_imports_no_module(import, resolver, &module_bindings)?;
                     return Err(module.no_item_error(import));
                 };
                 if bound.iter().any(|(name, _)| *name == import.name) {
