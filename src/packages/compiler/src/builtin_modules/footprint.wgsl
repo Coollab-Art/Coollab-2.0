@@ -3,7 +3,7 @@
 /// high (`REFERENCE_FRAME_HEIGHT_IN_PIXELS`, which a unit test holds this value to); an entry point
 /// replaces it before it calls a ValueFunction. Set by the entry point rather than measured by a
 /// derivative, it composes anywhere: in non-uniform control flow, in a compute kernel.
-var<private> footprint_of_the_entry: vec2f = vec2f(0.001953125);
+var<private> footprint_of_the_entry: vec2f = vec2f(2.0 / 1024.0);
 
 /// The footprint's widest side: to antialias an edge, pick a level of detail, size a filter.
 fn footprint() -> f32 {

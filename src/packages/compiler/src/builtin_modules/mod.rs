@@ -44,15 +44,33 @@ pub(crate) fn builtin_module(path: &ModulePath) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use crate::gpu_helpers::reference_footprint;
+    use naga::{Expression, Handle, Literal, Module};
 
     /// `builtin::footprint` starts as one pixel of the reference frame, the value the CPU
     /// computes.
     #[test]
     fn the_footprint_starts_as_one_pixel_of_the_reference_frame() {
-        let declared = format!("vec2f({:?})", reference_footprint());
-        assert!(
-            include_str!("footprint.wgsl").contains(&declared),
-            "{declared}"
-        );
+        let module = naga::front::wgsl::parse_str(include_str!("footprint.wgsl")).unwrap();
+        let (_, footprint) = (module.global_variables.iter())
+            .find(|(_, global)| global.name.as_deref() == Some("footprint_of_the_entry"))
+            .unwrap();
+        let components = constant_f32s(&module, footprint.init.unwrap());
+        #[expect(clippy::cast_possible_truncation, reason = "the shader holds an f32")]
+        let pixel = reference_footprint() as f32;
+        assert_eq!(components, [pixel, pixel]);
+    }
+
+    /// The f32s of `expression`, a constant naga evaluated, component by component.
+    fn constant_f32s(module: &Module, expression: Handle<Expression>) -> Vec<f32> {
+        match &module.global_expressions[expression] {
+            Expression::Literal(Literal::F32(value)) => vec![*value],
+            Expression::Splat { size, value } => {
+                vec![constant_f32s(module, *value)[0]; *size as usize]
+            }
+            Expression::Compose { components, .. } => (components.iter())
+                .flat_map(|component| constant_f32s(module, *component))
+                .collect(),
+            other => panic!("not a constant of f32s: {other:?}"),
+        }
     }
 }
