@@ -293,14 +293,6 @@ pub(super) fn draw_marks<I: NodeIdentifier>(
         // inner half covers the node's anti-aliased edge pixels, the outer
         // half is the visible halo, and there is no second shape to leave a
         // gap at the rounded corners.
-        // A pill is filled whole with its header's colour, which an outline of
-        // that colour would only widen: lightened, it reads as an outline.
-        let color = match layout.shape {
-            NodeShape::Pill | NodeShape::PointedPill { .. } if color == layout.header_color => {
-                highlight(color)
-            }
-            NodeShape::HeaderBox | NodeShape::Pill | NodeShape::PointedPill { .. } => color,
-        };
         let stroke = Stroke::new(style.selection_width * scale, color);
         match layout.shape.outline(to_scaled * layout.rect) {
             Some(outline) => {
