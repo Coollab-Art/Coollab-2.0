@@ -11,8 +11,8 @@ use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::gpu::texel_conversion::{TexelConversion, affine_wgsl, fit_wgsl, wgsl_float_literal};
 use slots::{
-    AlphaEncoding, ColorLosses, ColorSpace, ColorToNumber, Encoding, InputKind, ResolvedConversion,
-    Rounding, SlotId, ValueTypeStep, WireReading,
+    AlphaEncoding, AlphaRemoval, ColorLosses, ColorSpace, ColorToNumber, Encoding, InputKind,
+    ResolvedConversion, Rounding, SlotId, ValueTypeStep, WireReading,
 };
 use utils::{Result, internal_error, unsupported_error};
 
@@ -37,11 +37,6 @@ impl HirValueFunction {
                 to.form
             ));
         }
-        if conversion.alpha.is_some() {
-            return Err(unsupported_error!(
-                "removing the alpha of what a function computes on its wire"
-            ));
-        }
         let to_type = shader_type_of_code(&to.encoding)?;
         let parameters = to.parameters();
         let arguments = (parameters.iter())
@@ -55,6 +50,7 @@ impl HirValueFunction {
         };
         let stepped = value_type_step_wgsl(
             conversion.value.value_type_step,
+            conversion.alpha,
             &fixed(&from)?,
             &fixed(&to)?,
             "computed",
@@ -79,9 +75,12 @@ impl HirValueFunction {
     }
 }
 
-/// `value`, a value of `from_encoding`, as `step` reads it, in `to_encoding`'s shader type.
+/// `value`, a value of `from_encoding`, as `step` reads it, in `to_encoding`'s shader type, a
+/// colour's alpha removed as `alpha` says where it is read as a number. An unsupported error on
+/// an alpha removed anywhere else.
 fn value_type_step_wgsl(
     step: Option<ValueTypeStep>,
+    alpha: Option<AlphaRemoval>,
     from_encoding: &Encoding,
     to_encoding: &Encoding,
     value: &str,
@@ -99,6 +98,16 @@ fn value_type_step_wgsl(
             ))
         }
     };
+    if alpha.is_some()
+        && !matches!(
+            step,
+            Some(ValueTypeStep::Reading(WireReading::ColorToNumber(_)))
+        )
+    {
+        return Err(unsupported_error!(
+            "removing the alpha of what a function computes on its wire, but to read it as a number"
+        ));
+    }
     let reading = match step {
         None | Some(ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength) => {
             return the_same_number();
@@ -155,20 +164,28 @@ fn value_type_step_wgsl(
             wgsl_float_literal(threshold.0.0)?
         )),
         WireReading::ColorToNumber(reading) => {
-            // Straight, as an image's conversion reads a pixel: in Oklab for its lightness, in
-            // linear light for its average.
-            let straight = |encoding: Encoding| {
-                TexelConversion::between(from_encoding, &encoding, ColorLosses::default())?
-                    .wgsl_applied_to(value)
+            // As an image's conversion reads a pixel: straight, or made opaque as the wire chose
+            // where it removes the alpha; in Oklab for its lightness, in linear light for its
+            // average.
+            let read_alpha = match alpha {
+                Some(_) => AlphaEncoding::Opaque,
+                None => AlphaEncoding::Straight,
+            };
+            let losses = ColorLosses {
+                alpha: alpha.unwrap_or_default(),
+                ..ColorLosses::default()
+            };
+            let read = |encoding: Encoding| {
+                TexelConversion::between(from_encoding, &encoding, losses)?.wgsl_applied_to(value)
             };
             let number = match reading {
                 ColorToNumber::Lightness => format!(
                     "({}).x",
-                    straight(Encoding::color(ColorSpace::Oklab, AlphaEncoding::Straight))?
+                    read(Encoding::color(ColorSpace::Oklab, read_alpha))?
                 ),
                 ColorToNumber::Average => format!(
                     "average_of(({}).rgb)",
-                    straight(Encoding::linear_color(AlphaEncoding::Straight))?
+                    read(Encoding::linear_color(read_alpha))?
                 ),
             };
             Ok(format!("{to}({number})"))

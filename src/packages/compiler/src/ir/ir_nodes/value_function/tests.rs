@@ -11,9 +11,9 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::{EnumValue, NumberValue};
 use slots::{
-    Affine, AlphaEncoding, ArchetypePart, Bounds, CodeEncoding, ColorToNumber, Domain, Encoding,
-    Fit, Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot,
-    OutputSlotContract, Parameter, Parameters, ResolvedConversion, ResolvedFit,
+    Affine, AlphaEncoding, AlphaRemoval, ArchetypePart, Bounds, CodeEncoding, ColorToNumber,
+    Domain, Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType,
+    OutputSlot, OutputSlotContract, Parameter, Parameters, ResolvedConversion, ResolvedFit,
     ResolvedValueConversion, Role, Rounding, SlotId, SlotType, TruthThreshold, ValueType,
     ValueTypeStep, WireReading,
 };
@@ -544,11 +544,19 @@ fn a_function_computing_an_opacity_is_converted_into_colours() {
     }
 }
 
-/// A colour read as a number on its wire, by its lightness or its average, as an image's pixels
-/// are.
+/// A colour read as a number on its wire, by its lightness or its average, its alpha kept or
+/// removed as the wire chose, as an image's pixels are.
 #[test]
 fn a_function_computing_a_colour_is_read_as_a_number() {
-    for reading in [ColorToNumber::Lightness, ColorToNumber::Average] {
+    let alphas = [
+        None,
+        Some(AlphaRemoval::default()),
+        Some(AlphaRemoval::Drop),
+    ];
+    for (reading, alpha) in [ColorToNumber::Lightness, ColorToNumber::Average]
+        .into_iter()
+        .flat_map(|reading| alphas.map(|alpha| (reading, alpha)))
+    {
         let mut graph = HirGraph::new();
         let computed = graph.add_node(function(
             "fn main(position: vec2f) -> vec4f { return vec4f(position, 0.5, 1.0); }",
@@ -558,7 +566,10 @@ fn a_function_computing_a_colour_is_read_as_a_number() {
             },
             &[],
         ));
-        let conversion = ResolvedConversion::of_reading(WireReading::ColorToNumber(reading));
+        let conversion = ResolvedConversion {
+            alpha,
+            ..ResolvedConversion::of_reading(WireReading::ColorToNumber(reading))
+        };
         let converted = convert_function_with(
             &mut graph,
             computed,
