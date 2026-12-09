@@ -1,14 +1,17 @@
 //! The error sink as the user meets it: toasts, the preview's status, the
 //! UiNode a compile error points at, and the view that goes there.
 
-use super::{connect, load_library_file_after_opening, place, reload_library_file};
+use super::{
+    connect, load_library_file_after_opening, open_nodes_menu, place, reload_library_file,
+};
 use crate::command::commands;
 use crate::document::test_support::location;
 use crate::errors::StatusKey;
 use crate::test_harness::TestEditor;
-use egui::Pos2;
-use egui_kittest::kittest::Queryable;
-use utils::{DebugOptionValue, ErrorKind};
+use coollab_scenes::LibraryFileChange;
+use egui::{Key, Pos2};
+use egui_kittest::kittest::{NodeT, Queryable};
+use utils::{DebugOptionValue, ErrorKind, user_error};
 
 /// A bug of ours asks to be reported; a user's mistake does not.
 #[test]
@@ -266,4 +269,40 @@ void main() { gl_FragColor = vec4(1.0); }"#;
 
     reload_library_file(&mut editor, "future.fs", &future.replace("\"3\"", "\"2\""));
     assert!(editor.errors.status(&StatusKey::LibraryFile(at)).is_none());
+}
+
+/// A library file that does not load says so as a toast, and a search for it lists it, greyed
+/// out, rather than nothing - until it is removed.
+#[test]
+fn a_library_file_that_does_not_load_is_toasted_and_found_greyed_out() {
+    let mut editor = TestEditor::new();
+    let broken = location("Broken.clbbrick");
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Invalid {
+            location: broken.clone(),
+            error: user_error!("the brick does not parse"),
+            imports: None,
+        }],
+        None,
+    );
+    editor.settle();
+    assert!(editor.take_error().is_some());
+    let toast = editor
+        .ui()
+        .query_by_label_contains("the brick does not parse");
+    assert!(toast.is_some(), "toasted");
+
+    let search_broken = |editor: &mut TestEditor| {
+        open_nodes_menu(editor, None);
+        editor.type_into("Search", "Broken");
+        let found = editor.ui().query_by_label("Broken");
+        let is_disabled = found.map(|row| row.accesskit_node().is_disabled());
+        editor.ui().key_press(Key::Escape);
+        editor.settle();
+        is_disabled
+    };
+    assert_eq!(search_broken(&mut editor), Some(true));
+
+    editor.apply_library_reload(vec![LibraryFileChange::Remove(broken)], None);
+    assert_eq!(search_broken(&mut editor), None);
 }

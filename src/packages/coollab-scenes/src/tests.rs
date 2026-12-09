@@ -529,14 +529,17 @@ fn main(p: vec2f) -> vec4f { return base() * extra(); }",
     lib.apply([
         LibraryChange::Invalid {
             location: lacking.clone(),
+            error: invalid.error,
             imports: invalid.imports,
         },
         LibraryChange::Invalid {
             location: broken.clone(),
+            error: user_error!("broken"),
             imports: Some(vec![module_path("coollab::base")]),
         },
         LibraryChange::Invalid {
             location: through_broken.clone(),
+            error: user_error!("broken"),
             imports: Some(vec![module_path("coollab::broken")]),
         },
     ]);

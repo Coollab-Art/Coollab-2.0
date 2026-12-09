@@ -36,9 +36,14 @@ impl EditorState {
     }
 
     /// The status each of `changes` leaves its file: a file that loads with warnings keeps them,
-    /// as one that does not load keeps its error; a sidecar has a status of its own.
+    /// as one that does not load keeps its error, also shown as a toast - the user is writing it
+    /// in another window; a sidecar has a status of its own.
     fn set_library_file_statuses(&mut self, changes: &[LibraryFileChange]) {
         for change in changes {
+            let is_toasted = matches!(
+                change,
+                LibraryFileChange::Invalid { .. } | LibraryFileChange::Misnamed { .. }
+            );
             let (key, problem) = match change {
                 LibraryFileChange::Upsert { entry, warnings } => (
                     StatusKey::LibraryFile(entry.location().clone()),
@@ -63,8 +68,14 @@ impl EditorState {
                     StatusKey::LibrarySidecar(location.clone()),
                     sidecar.as_ref().err().cloned(),
                 ),
+                LibraryFileChange::Misnamed { path, error } => {
+                    (StatusKey::LibraryFileName(path.clone()), error.clone())
+                }
             };
             match problem {
+                Some(problem) if is_toasted => {
+                    self.errors.set_status_with_toast(key, problem, None);
+                }
                 Some(problem) => self.errors.set_status(key, problem, None),
                 None => self.errors.clear_status(&key),
             }

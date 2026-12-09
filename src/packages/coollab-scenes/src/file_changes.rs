@@ -23,14 +23,19 @@ pub enum LibraryFileChange {
         warnings: Vec<Error>,
     },
     Remove(EntryLocation),
-    /// The file could not be read or parsed: the library keeps its last
-    /// good version, and the editor shows the error on the UiNode. With the
-    /// modules its code imports, `None` when it failed before they were known
-    /// ([`LibraryChange::Invalid`]).
+    /// The file could not be read or parsed: the library keeps its last good version, beside the
+    /// error ([`crate::SceneLibrary::invalid_file`]). With the modules its code imports, `None`
+    /// when it failed before they were known ([`LibraryChange::Invalid`]).
     Invalid {
         location: EntryLocation,
         error: Error,
         imports: Option<Vec<ModulePath>>,
+    },
+    /// A file of a format whose path names no entry - not valid UTF-8 - which the library never
+    /// sees: `None` once it is removed.
+    Misnamed {
+        path: PathBuf,
+        error: Option<Error>,
     },
     /// The sidecar beside the entry's file, read again whenever it or the
     /// entry changes: `None` once removed. The entry is not read again. A
@@ -55,8 +60,15 @@ impl LibraryFileChange {
             }
             // Read again once a module it imports changes.
             LibraryFileChange::Invalid {
-                location, imports, ..
-            } => Some(LibraryChange::Invalid { location, imports }),
+                location,
+                error,
+                imports,
+            } => Some(LibraryChange::Invalid {
+                location,
+                error,
+                imports,
+            }),
+            LibraryFileChange::Misnamed { .. } => None,
         }
     }
 }
@@ -94,8 +106,16 @@ pub fn read_file_changes(
     let mut with_sidecar_to_read: BTreeMap<PathBuf, EntryLocation> = BTreeMap::new();
     // Each file's entry, its sidecar read again when the watcher reported it, unless it is
     // removed.
+    let mut misnamed = Vec::new();
     let mut located = |(path, event): (PathBuf, foldwatch::Event)| {
-        let (location, root) = location_of(&path, roots)?;
+        let (location, root) = match location_of(&path, roots)? {
+            Ok(located) => located,
+            Err(error) => {
+                let error = (event != foldwatch::Event::Removed).then_some(error);
+                misnamed.push(LibraryFileChange::Misnamed { path, error });
+                return None;
+            }
+        };
         if event != foldwatch::Event::Removed && reported.contains(&path) {
             with_sidecar_to_read.insert(path.clone(), location.clone());
         }
@@ -133,7 +153,9 @@ pub fn read_file_changes(
                     Arc::make_mut(&mut modules).remove(&module, location.module_dimension());
                 }
             }
-            LibraryFileChange::Invalid { .. } | LibraryFileChange::Sidecar { .. } => {}
+            LibraryFileChange::Invalid { .. }
+            | LibraryFileChange::Sidecar { .. }
+            | LibraryFileChange::Misnamed { .. } => {}
         }
         changes.push(change);
     }
@@ -141,9 +163,10 @@ pub fn read_file_changes(
     for (path, event, location, root) in other_events.into_iter().filter_map(&mut located) {
         changes.push(read_change(&path, event, location, root, &modules));
     }
+    changes.extend(misnamed);
     for entry in sidecars_of {
         if CopySource::<FileOnDisk>::format_of(&entry).is_some()
-            && let Some((location, _)) = location_of(&entry, roots)
+            && let Some(Ok((location, _))) = location_of(&entry, roots)
         {
             with_sidecar_to_read.insert(entry, location);
         }
@@ -193,18 +216,18 @@ fn read_change(
     }
 }
 
-/// Where the library file at `path` is, and its library's folder: in
-/// whichever folder holds it, as the user's may sit inside ours.
+/// Where the library file at `path` is, and its library's folder: in whichever folder holds it,
+/// as the user's may sit inside ours. `None` outside them, an error when its path names no entry.
 fn location_of<'a>(
     path: &Path,
     roots: &'a BTreeMap<Package, PathBuf>,
-) -> Option<(EntryLocation, &'a PathBuf)> {
+) -> Option<Result<(EntryLocation, &'a PathBuf)>> {
     roots
         .iter()
         .filter(|(_, root)| path.starts_with(root))
         .max_by_key(|(_, root)| root.components().count())
-        .and_then(|(library, root)| {
-            Some((EntryLocation::from_path(path, *library, root).ok()?, root))
+        .map(|(library, root)| {
+            EntryLocation::from_path(path, *library, root).map(|location| (location, root))
         })
 }
 
@@ -403,7 +426,9 @@ fn main(p: vec2f) -> vec4f { return vec4f(p.x); }
                     LibraryFileChange::Invalid {
                         location, error, ..
                     } => Some((location.clone(), Some(error.clone()))),
-                    LibraryFileChange::Remove(_) | LibraryFileChange::Sidecar { .. } => None,
+                    LibraryFileChange::Remove(_)
+                    | LibraryFileChange::Sidecar { .. }
+                    | LibraryFileChange::Misnamed { .. } => None,
                 })
                 .collect();
             (self.scene_library).apply(
@@ -511,6 +536,37 @@ fn shade(x: f32) -> vec4f { return base() * x; }";
         let read = libraries.read_and_apply(vec![added]);
         assert!(matches!(read.get(&tinted), Some(None)), "{read:?}");
         assert!(libraries.scene_library.entry_at(&tinted).is_some());
+    }
+
+    /// A Brick that does not load is known to the library with its error, beside its last good
+    /// version, until it is fixed or removed.
+    #[test]
+    fn the_library_keeps_why_a_file_does_not_load_until_it_is_fixed_or_removed() {
+        let (mut libraries, _) = Libraries::new(&[], &[("Plain.clbbrick", PLAIN)]);
+        let plain = user_brick("Plain.clbbrick");
+        let path = libraries.user.path().join("Plain.clbbrick");
+        let revision = libraries.scene_library.revision();
+
+        std::fs::write(&path, "not a brick").unwrap();
+        libraries.read_and_apply(vec![(path.clone(), foldwatch::Event::Changed)]);
+        let library = &libraries.scene_library;
+        assert!(library.invalid_file(&plain).is_some());
+        assert!(library.entry_at(&plain).is_some(), "its last good version");
+        assert_ne!(
+            library.revision(),
+            revision,
+            "the menus list it differently"
+        );
+
+        std::fs::write(&path, PLAIN).unwrap();
+        libraries.read_and_apply(vec![(path.clone(), foldwatch::Event::Changed)]);
+        assert!(libraries.scene_library.invalid_file(&plain).is_none());
+
+        std::fs::write(&path, "not a brick").unwrap();
+        libraries.read_and_apply(vec![(path.clone(), foldwatch::Event::Changed)]);
+        std::fs::remove_file(&path).unwrap();
+        libraries.read_and_apply(vec![(path, foldwatch::Event::Removed)]);
+        assert_eq!(libraries.scene_library.invalid_files().count(), 0);
     }
 
     /// A changed vertex shader reloads the scene beside it; a changed image

@@ -44,7 +44,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
 use tile::{TILE_HEIGHT, TILE_WIDTH};
-use utils::Result;
+use utils::{Error, Result};
 
 /// How much of the screen the menu covers.
 const SCREEN_FRACTION: f32 = 0.85;
@@ -73,6 +73,8 @@ enum Pick {
     Place(Placing),
     /// Opens the file picker on images, and places a UiNode of each imported.
     ImportImageFiles,
+    /// Nothing: a library file that never loaded, listed for why it does not.
+    Unloadable,
 }
 
 /// An entry as the menu shows it, owned so the menu keeps it between
@@ -87,6 +89,8 @@ struct MenuEntry {
     /// The pins a wire goes through, or why it doesn't fit what the menu was
     /// opened for.
     fit: Result<Fits>,
+    /// Its library file no longer loads: it places the last version that did.
+    file_error: Option<Error>,
     /// The project holds it as its own: its tile carries a badge.
     belongs_to_project: bool,
     has_file: bool,
@@ -122,14 +126,15 @@ impl MenuEntry {
     }
 
     /// What picking it does, through `input` when one was chosen among
-    /// [`Self::pin_choices`].
-    fn action(&self, input: Option<SlotId>) -> MenuAction {
+    /// [`Self::pin_choices`]; `None` for an entry that does nothing.
+    fn action(&self, input: Option<SlotId>) -> Option<MenuAction> {
         match &self.pick {
-            Pick::Place(placing) => MenuAction::Place {
+            Pick::Place(placing) => Some(MenuAction::Place {
                 placing: placing.clone(),
                 input,
-            },
-            Pick::ImportImageFiles => MenuAction::ImportImageFiles,
+            }),
+            Pick::ImportImageFiles => Some(MenuAction::ImportImageFiles),
+            Pick::Unloadable => None,
         }
     }
 }
@@ -322,6 +327,12 @@ fn menu_entries(
         .map(|(index, entry)| MenuEntry {
             as_placed: intrinsic_as_placed(document, &entry.placing, placed_in),
             fit: entry.fit(document, wire),
+            file_error: match &entry.placing {
+                Placing::Scene(SceneToRun::Library(id)) => (library.find(id))
+                    .and_then(|loaded| library.invalid_file(loaded.location()))
+                    .cloned(),
+                _ => None,
+            },
             belongs_to_project: entry.belongs_to_project(),
             has_file: placeable::file_of(document, library, &entry.placing).is_some(),
             search_keys: search::search_keys(entry.name, entry.metadata, &entry.spots),
@@ -344,6 +355,7 @@ fn menu_entries(
         })
         .collect();
     entries.push(import_image_files_entry(document, into, wire));
+    entries.extend(unloadable_entries(library));
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
 }
@@ -390,9 +402,33 @@ fn import_image_files_entry(
         fit,
         belongs_to_project: false,
         has_file: false,
+        file_error: None,
         input_labels: BTreeMap::new(),
         as_placed: None,
     }
+}
+
+/// The library files that never loaded, each named after its file and refused with why: what
+/// a search for one finds, rather than nothing. Not the modules, which the menu never lists.
+fn unloadable_entries(library: &SceneLibrary) -> impl Iterator<Item = MenuEntry> + '_ {
+    (library.invalid_files())
+        .filter(|(location, _)| !location.is_module() && library.entry_at(location).is_none())
+        .map(|(location, error)| {
+            let name = (location.file_stem()).map_or_else(|| location.to_string(), str::to_owned);
+            MenuEntry {
+                pick: Pick::Unloadable,
+                search_keys: search::search_keys(&name, &EntryMetadata::default(), &[]),
+                name,
+                description: None,
+                spots: Vec::new(),
+                fit: Err(error.clone()),
+                file_error: None,
+                belongs_to_project: false,
+                has_file: false,
+                input_labels: BTreeMap::new(),
+                as_placed: None,
+            }
+        })
 }
 
 /// The UiNode intrinsic to a scene `placing` places, as placed in a scene
@@ -801,7 +837,7 @@ impl MenuView<'_> {
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name));
         self.show_hover(&response, entry, &[]);
-        response.clicked().then(|| entry.action(None))
+        response.clicked().then(|| entry.action(None)).flatten()
     }
 
     /// `entry`'s tile with its hover; what was done on it.
@@ -820,12 +856,13 @@ impl MenuView<'_> {
         }
         let rule = match &entry.pick {
             Pick::Place(placing) => rule_of(self.library, self.document, placing),
-            Pick::ImportImageFiles => None,
+            Pick::ImportImageFiles | Pick::Unloadable => None,
         };
         let has_something = entry.description.is_some()
             || !other_paths.is_empty()
             || rule.is_some()
-            || entry.fit.is_err();
+            || entry.fit.is_err()
+            || entry.file_error.is_some();
         if !has_something {
             return;
         }
@@ -833,6 +870,14 @@ impl MenuView<'_> {
             ui.set_max_width(420.0);
             if let Err(error) = &entry.fit {
                 ui.colored_label(ui.visuals().warn_fg_color, error.to_string());
+            }
+            if let Some(error) = &entry.file_error {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!(
+                        "Its file no longer loads, so this is its last version that did: {error}"
+                    ),
+                );
             }
             if let Some(description) = &entry.description {
                 let cache_id = egui::Id::new("nodes_menu_description");

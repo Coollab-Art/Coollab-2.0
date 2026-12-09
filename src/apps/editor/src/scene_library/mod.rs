@@ -114,6 +114,10 @@ fn load_scene_library() -> SceneLibrary {
                 location,
                 sidecar: Err(error),
             } => Some(format!("{location:?}: {error}")),
+            LibraryFileChange::Misnamed {
+                path,
+                error: Some(error),
+            } => Some(format!("{}: {error}", path.display())),
             _ => None,
         })
         .collect();

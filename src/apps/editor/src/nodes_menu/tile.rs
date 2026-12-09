@@ -61,9 +61,9 @@ pub fn show(ui: &mut egui::Ui, entry: &MenuEntry) -> (egui::Response, Option<Men
     let action = if reveal && let Pick::Place(placing) = &entry.pick {
         Some(MenuAction::Reveal(placing.clone()))
     } else if picked_input.is_some() {
-        Some(entry.action(picked_input))
+        entry.action(picked_input)
     } else {
-        response.clicked().then(|| entry.action(None))
+        response.clicked().then(|| entry.action(None)).flatten()
     };
     (response, action)
 }

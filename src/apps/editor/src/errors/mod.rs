@@ -60,6 +60,8 @@ pub enum StatusKey {
     AudioDevice,
     /// A library file on disk does not parse, or loaded with warnings.
     LibraryFile(EntryLocation),
+    /// A library file's path names no entry.
+    LibraryFileName(PathBuf),
     /// The sidecar beside a library file does not parse.
     LibrarySidecar(EntryLocation),
     /// Some of the library folders cannot be watched.
@@ -209,6 +211,27 @@ impl Errors {
     /// Logged when it starts and when it changes, not every frame it is
     /// re-set with the same error, nor when only the UiNodes it is on change.
     pub fn set_status(&mut self, key: StatusKey, error: Error, location: Option<Location>) {
+        self.set_status_shown(key, error, location, false);
+    }
+
+    /// [`Self::set_status`], also shown as a toast when it starts or changes: for a condition the
+    /// user caused outside the editor, which they are looking at another window for.
+    pub fn set_status_with_toast(
+        &mut self,
+        key: StatusKey,
+        error: Error,
+        location: Option<Location>,
+    ) {
+        self.set_status_shown(key, error, location, true);
+    }
+
+    fn set_status_shown(
+        &mut self,
+        key: StatusKey,
+        error: Error,
+        location: Option<Location>,
+        toast: bool,
+    ) {
         if let Some((_, current)) = self
             .statuses
             .iter_mut()
@@ -223,6 +246,9 @@ impl Errors {
         }
         self.clear_status(&key);
         let report = self.record(error, location, Some(&key));
+        if toast {
+            self.new_reports.push(report.clone());
+        }
         self.statuses.push((key, report));
         self.request_repaint();
     }

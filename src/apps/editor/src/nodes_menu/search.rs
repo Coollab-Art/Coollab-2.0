@@ -48,7 +48,7 @@ pub(super) fn show_search_results(
     }
     memory.selected = memory.selected.min(last);
     if enter && let Some(result) = fitting.get(memory.selected) {
-        return Some(entries[result.entry].action(None));
+        return entries[result.entry].action(None);
     }
     let mut action = None;
     egui::ScrollArea::vertical()
@@ -81,7 +81,7 @@ pub(super) fn show_search_results(
                 if result.fits {
                     view.show_hover(&row, entry, &result.other_paths);
                     if row.clicked() {
-                        action = Some(entry.action(None));
+                        action = entry.action(None);
                     }
                 }
             }
