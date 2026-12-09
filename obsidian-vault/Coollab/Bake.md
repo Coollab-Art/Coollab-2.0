@@ -1,0 +1,6 @@
+Where [[Compiler]]'s `worth_baking` reads a function baked instead of composing it. The implemented rule and its alternatives: `336-Bakes Worth Their Cost.md`. Tagged [[Performance]].
+
+- Auto never bakes a function read at offsets of unknown reach, so a blur with a uniform radius composes its heavy input at every tap. Report 2026-12-09-edeca033: Bilateral Filter (radius up to 30, a uniform) reading the ISF `cloud_eleven` took 210 ms a frame on an RTX 2060; with Bake: Always on `cloud_eleven`, 5 ms.
+	- Why: `BakeReach::of_bounds` gives `Anywhere` when no constant bounds the offsets, so the candidate has no resolution and its loss is `BakeLoss::Detail` ("read finer than a bake's pixels"), though every read lands on the reader's own grid.
+	- What a bake over the reader's grid would actually change: only the reads past the frame's edge, clamped instead of computed. That is the frame's border, a few pixels wide, not the detail everywhere `Detail` says.
+	- Should Auto bake there? Options: a loss of its own (`BakeLoss::Edges`) that Auto accepts; a bake grown by the input's declared MAX (a soft range, so the user can go past it); or keep composing and show the user the Bake switch when a preview is slow.

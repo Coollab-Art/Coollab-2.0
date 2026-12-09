@@ -29,6 +29,7 @@ Reach for the project's helper instead of the raw/std one.
 ## Gotchas
 
 - **`create_buffer_init` panics on an invalid buffer, after device loss** - it maps the buffer at creation, and `get_mapped_range_mut()` panics synchronously instead of reporting a validation error. One more reason buffers come from `FrameContext::upload_buffer()`. See `32-Device Loss Check in render().md`
+- **Only a window's present keeps an app from submitting faster than the GPU renders** - a hidden, minimized or headless app has nothing waiting for the GPU, and a heavy graph's frames pile up, with the staging memory, uniforms and bind groups they hold, until the GPU runs out of memory. An app loop that may run without presenting skips its GPU work while `FramesInFlight` counts too many frames, never waiting for them on the UI thread (the editor's `before_frame`).
 - **The wgpu we build is the crates.io one, not `src-external/wgpu`** - `src/Cargo.toml` takes only `naga` from that vendored checkout. When investigating wgpu behavior, read the registry source (`~/.cargo/registry/src/*/wgpu-core-<version>/`); a fork citation reads as authoritative when it isn't.
 
 - **On DX12, wgpu compiles shaders with FXC unless DXC is available**, and FXC fails on the 3D renderer's shaders (`error X3511: unable to unroll loop`). Releases and Windows CI link DXC through `runtime`'s `static-dxc` feature; see `201-Cross-Platform Release Builds.md`.
