@@ -6,14 +6,14 @@ use super::imports::{Import, ModulePath, imported_modules, read_imports};
 use super::mix::{MIX_SPACE_FUNCTION, is_mix_module, mix_module_wgsl};
 use super::stubs::stubs_of;
 use super::{WgslComposer, aliases_wgsl, verify_declares_no_interface};
-use crate::builtin_modules::{builtin_module, is_builtin};
+use crate::builtin_modules::{BUILTIN_PACKAGE, builtin_module, is_builtin};
 use crate::parse_wgsl::parse_validated_wgsl;
 use naga::front::wgsl::parse_str;
 use slots::{CodeEncoding, Dimension, ParameterEncodings, SlotId};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
-use utils::{Error, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 /// Says what module a path names, as whoever holds a part or a module sees it: a library its
 /// packages, a project its copies.
@@ -342,7 +342,38 @@ struct AddedModule {
     parsed_source: String,
 }
 
+impl Modules {
+    /// The item `item` of `builtin::<module>`, once added to the shader.
+    pub(super) fn builtin_item(&self, module: &str, item: &str) -> Result<Item> {
+        let path = builtin_module_path(module)?;
+        let added = (self.added.iter())
+            .find(|(identity, _)| identity.path == path)
+            .map(|(_, &index)| &self.added_modules[index])
+            .with_internal_context(|| {
+                format!("`{path}` is not in the shader: nothing imports it, nor added it")
+            })?;
+        (added.items.get(item).copied())
+            .with_internal_context(|| format!("`{path}` declares no `{item}`"))
+    }
+}
+
+/// The path of `builtin::<module>`.
+fn builtin_module_path(module: &str) -> Result<ModulePath> {
+    ModulePath::new(vec![BUILTIN_PACKAGE.to_owned(), module.to_owned()])
+}
+
 impl WgslComposer {
+    /// Adds `builtin::<module>` to the shader, once per shader, so its entry point names its items
+    /// ([`super::WrittenNames::builtin_item`]) where no code imports them.
+    pub(crate) fn add_builtin_module(&mut self, module: &str) -> Result<()> {
+        let path = builtin_module_path(module)?;
+        let bindings = GenericBindings::default();
+        let resolved = (resolve_module(&NoModules, &path, &bindings)?)
+            .with_internal_context(|| format!("no module `{path}`"))?;
+        self.add_module(&path, &resolved, &bindings, None, &mut Vec::new())?;
+        Ok(())
+    }
+
     /// The item each of `imports` names, under the name it is imported as, each module added once
     /// per `bindings`, the importing code's. `importers` holds the modules whose imports are
     /// being resolved, the last one importing these.

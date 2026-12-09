@@ -67,7 +67,9 @@ pub(crate) const UNIFORM_VARIABLE: &str = "inputs";
 /// The uniform fields a pass drawing a ValueFunction holds its ImageData's size in, in pixels.
 pub(crate) const WIDTH_FIELD: &str = "width_in_pixels";
 pub(crate) const HEIGHT_FIELD: &str = "height_in_pixels";
-/// The private variable holding the footprint ([`FOOTPRINT_IMPORTS`], `builtin::footprint`).
+/// The module declaring the footprint, `builtin::footprint` ([`FOOTPRINT_IMPORTS`]).
+pub(crate) const FOOTPRINT_MODULE: &str = "footprint";
+/// The private variable of [`FOOTPRINT_MODULE`] holding the footprint, which an entry point sets.
 pub(crate) const FOOTPRINT_VARIABLE: &str = "footprint_of_the_entry";
 
 /// The height, in pixels, of the frame a simulation evaluates its functions in, whatever the
@@ -83,20 +85,22 @@ pub(crate) fn reference_footprint() -> f64 {
     1. / pixels_per_scene_unit(reference_frame)
 }
 
-/// The imports making the footprint (`builtin::footprint`) items of a prelude, which therefore
-/// begins with them: any ValueFunction reads it without an import, through `footprint()` or
-/// `footprint_per_axis()`, and an entry point sets it, as [`FOOTPRINT_VARIABLE`], before it calls
-/// one ([`set_footprint_wgsl`]). See `321-Function Inputs in Particle Kernels.md`.
+/// The imports making the footprint's functions (`builtin::footprint`) items of a prelude, which
+/// therefore begins with them: any ValueFunction reads it without an import, through
+/// `footprint()` or `footprint_per_axis()`, and an entry point sets it ([`set_footprint_wgsl`])
+/// before it calls one. See `321-Function Inputs in Particle Kernels.md`.
 pub(crate) const FOOTPRINT_IMPORTS: &str =
-    "import builtin::footprint::{footprint, footprint_per_axis, footprint_of_the_entry};\n";
+    "import builtin::footprint::{footprint, footprint_per_axis};\n";
 
 /// The statement an entry point sets the footprint with, `per_axis` a `vec2f` expression of its
 /// extent along each axis, before anything reads it.
 pub(crate) fn set_footprint_wgsl(written: &WrittenNames, per_axis: &str) -> Result<String> {
-    Ok(format!(
-        "{} = {per_axis};",
-        written.prelude_item(FOOTPRINT_VARIABLE)?
-    ))
+    Ok(format!("{} = {per_axis};", footprint_variable(written)?))
+}
+
+/// The variable an entry point sets the footprint in, as `written` names it.
+pub(crate) fn footprint_variable<'a>(written: &'a WrittenNames) -> Result<&'a str> {
+    written.builtin_item(FOOTPRINT_MODULE, FOOTPRINT_VARIABLE)
 }
 
 /// [`set_footprint_wgsl`] in a fragment entry point, `point` the 2D point it evaluates: the
@@ -891,7 +895,7 @@ impl FunctionShader {
     /// The shader of its own: each function a part of it, the uniform block holding
     /// `consumer_fields` (each a name and a WGSL type) and the single values, its ImageData bound
     /// after it, and the entry point `entry` writes, given the written name of the root
-    /// function - which sets the footprint ([`FOOTPRINT_VARIABLE`]). Its leaves are bound as
+    /// function - which sets the footprint ([`set_footprint_wgsl`]). Its leaves are bound as
     /// [`Self::bindings`] says of [`LeafNames::own`].
     pub(crate) fn compose(
         &self,

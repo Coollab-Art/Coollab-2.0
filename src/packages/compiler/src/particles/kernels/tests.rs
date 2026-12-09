@@ -916,11 +916,7 @@ fn force(rng: ptr<function, u32>) -> Vector { return random_direction(rng); }
         "amount",
     );
     let kernel = update_kernel_of(vec![jitter.instance(1)]);
-    // `random_mix` is imported from `builtin::random`, named as the composer named it.
-    let seeds = (kernel.wgsl.lines())
-        .filter(|line| line.contains("random_mix(") && !line.starts_with("fn "))
-        .count();
-    assert_eq!(seeds, 2, "{}", kernel.wgsl);
+    // Each state its call's: one seeded per output, the helper drawing from the one passed.
     assert_eq!(
         kernel.wgsl.matches("var rng0_").count(),
         2,

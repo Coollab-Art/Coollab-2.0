@@ -384,7 +384,7 @@ fn a_rule_naming_something_like_a_built_in_helper_is_refused() {
     let evolve = "fn evolve() -> f32 { return 0.5; }\n";
     let outputs = r#"{"outputs": [{"role": "evolve", "type": {"returns": {"role": "opacity"}}}]}"#;
     for own in [
-        "fn random_mix(value: u32) -> u32 { return value; }",
+        "fn footprint() -> f32 { return 1.0; }",
         "fn luminance(rgb: vec3<f32>) -> f32 { return rgb.x; }",
     ] {
         let wgsl = format!("{evolve}{own}");
@@ -400,7 +400,7 @@ fn a_rule_naming_something_like_a_built_in_helper_is_refused() {
             "{own}"
         );
     }
-    let named_helper = r#"{"id": "random_mix", "type": {"value_type": "Number"}, "default": 0.5}"#;
+    let named_helper = r#"{"id": "footprint", "type": {"value_type": "Number"}, "default": 0.5}"#;
     assert!(
         reflect(
             TestRule {

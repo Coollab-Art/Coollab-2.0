@@ -5,7 +5,7 @@
 
 use super::bindings::{Bindings, declare_and_connect_array, declare_elements};
 use super::generated::{
-    RandomSeed, SlotBinding, parameter_stored_as, slot_bound_functions_wgsl,
+    RANDOM_MODULE, RandomSeed, SlotBinding, parameter_stored_as, slot_bound_functions_wgsl,
     uniform_parameter_wgsl_type,
 };
 use super::is_filtered;
@@ -594,6 +594,8 @@ fn compose_kernel(
     let rules = sorted(&source.rules);
     let interface = kernel_interface(source, plan, &rules, called, purpose)?;
     let mut composer = WgslComposer::new(&interface.prelude)?;
+    // What the entry point seeds a random state with; compacted away when no stage draws one.
+    composer.add_builtin_module(RANDOM_MODULE)?;
     let mut parts = HashMap::new();
     let mut conditions = HashMap::new();
     let mut lifts = HashMap::new();

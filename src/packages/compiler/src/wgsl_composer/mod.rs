@@ -291,7 +291,7 @@ impl WgslComposer {
     ) -> Result<ComposedShader> {
         let parts_wgsl =
             naga_module_to_wgsl(&self.composed).internal_context("writing the composed parts")?;
-        let written = WrittenNames::of(&self.composed, &self.prelude_items);
+        let written = WrittenNames::of(&self.composed, &self.prelude_items, &self.modules);
         let entry_wgsl = entry(&written)?;
         // The prelude's bindings and structs' members, by their prelude names, as the parts were
         // written: what the final module is searched by.
@@ -610,14 +610,16 @@ impl PartNames {
 pub struct WrittenNames<'a> {
     module: &'a Module,
     prelude_items: &'a PreludeItems,
+    modules: &'a Modules,
     names: FastHashMap<NameKey, String>,
 }
 
 impl<'a> WrittenNames<'a> {
-    fn of(module: &'a Module, prelude_items: &'a PreludeItems) -> Self {
+    fn of(module: &'a Module, prelude_items: &'a PreludeItems, modules: &'a Modules) -> Self {
         Self {
             module,
             prelude_items,
+            modules,
             names: names_written(module),
         }
     }
@@ -632,6 +634,13 @@ impl<'a> WrittenNames<'a> {
 
     pub fn prelude_item(&self, name: &str) -> Result<&str> {
         self.written(self.prelude_item_named(name)?.name_key())
+    }
+
+    /// The item `item` of `builtin::<module>`, which the entry point names without importing it:
+    /// in the shader once code imports from the module, or
+    /// [`WgslComposer::add_builtin_module`] added it.
+    pub fn builtin_item(&self, module: &str, item: &str) -> Result<&str> {
+        self.written(self.modules.builtin_item(module, item)?.name_key())
     }
 
     /// The written name of the member `member` of the struct `struct_name` the part declares.

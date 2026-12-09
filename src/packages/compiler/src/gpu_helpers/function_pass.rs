@@ -2,8 +2,8 @@
 //! expands into - `HirBake`, `HirPlot`, `HirColorRamp` - each writing only its entry point.
 
 use super::function_shader::{
-    BakeReader, FOOTPRINT_VARIABLE, FunctionShader, HEIGHT_FIELD, ImageFilter, LeafNames,
-    UNIFORM_STRUCT, UNIFORM_VARIABLE, WIDTH_FIELD,
+    BakeReader, FunctionShader, HEIGHT_FIELD, ImageFilter, LeafNames, UNIFORM_STRUCT,
+    UNIFORM_VARIABLE, WIDTH_FIELD, footprint_variable,
 };
 use super::{HirFullscreenPass, HirInitialColorAttachment};
 use crate::ir::*;
@@ -71,7 +71,7 @@ impl EntryNames<'_> {
 
     /// The variable the entry point sets the footprint of its evaluation in.
     pub(super) fn footprint(&self) -> Result<&str> {
-        self.written.prelude_item(FOOTPRINT_VARIABLE)
+        footprint_variable(self.written)
     }
 }
 

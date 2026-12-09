@@ -3,7 +3,8 @@
 //! `331-Foreign Code Composed as Functions.md`.
 
 use super::function_shader::{
-    FOOTPRINT_VARIABLE, ImageFilter, ImageSpanNames, sampled_image_data_wired_into,
+    FOOTPRINT_MODULE, FOOTPRINT_VARIABLE, ImageFilter, ImageSpanNames,
+    sampled_image_data_wired_into,
 };
 use crate::ir::*;
 use crate::pin::*;
@@ -95,8 +96,9 @@ const SIZE: &str = "size";
 /// coordinate of `read`'s convention reads, over the frame of the resolution its size returns: an
 /// image's own, the render size for code. An image sampled is read over the region it spans, past
 /// its edge as the convention says; code is read over the frame, past its edge. Read through
-/// `read`'s filter: `Nearest` reads each texel of its size whole. The prelude declares
-/// [`FOOTPRINT_VARIABLE`] and the frame's functions. Returns the items binding the stubs.
+/// `read`'s filter: `Nearest` reads each texel of its size whole. The functions import
+/// [`FOOTPRINT_VARIABLE`], and the prelude declares the frame's functions. Returns the items
+/// binding the stubs.
 pub(crate) fn add_read_functions(
     composer: &mut WgslComposer,
     read: &TextureRead,
@@ -156,7 +158,8 @@ fn read_functions_wgsl(sampled_region: Option<&SampledRegion>, read: &TextureRea
         ),
     };
     format!(
-        r"
+        r"import builtin::{FOOTPRINT_MODULE}::{FOOTPRINT_VARIABLE};
+
 fn texture_read_at(uv: vec2f, footprint_uv: vec2f) -> vec4f {{
     let size = {SIZE}();
     {FOOTPRINT_VARIABLE} = footprint_uv * {extent};

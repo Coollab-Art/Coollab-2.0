@@ -3,7 +3,7 @@ use super::{
     local_name, population_birth,
 };
 use crate::particles::filter::{CONDITION, source_test};
-use crate::particles::generated::{RANDOM_MIX, RandomSeed, random_seed_wgsl};
+use crate::particles::generated::{RandomSeed, random_seed_wgsl};
 use crate::particles::grid::{
     GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_HASH, GRID_RANGES, GRID_SLOTS,
     GRID_SORTED_POSITIONS, cell_count_around,
@@ -837,8 +837,7 @@ impl Entry<'_> {
         let function = &stage.function_name;
         let rng = format!("rng{index}_{function}");
         let seed = if stage.takes_rng() {
-            let random_mix = self.written.prelude_item(RANDOM_MIX)?;
-            random_seed_wgsl(random_mix, id, function, &rng, self.random_seed)
+            random_seed_wgsl(self.written, id, function, &rng, self.random_seed)?
         } else {
             String::new()
         };

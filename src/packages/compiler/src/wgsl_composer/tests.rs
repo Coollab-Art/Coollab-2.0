@@ -916,7 +916,7 @@ fn a_builtin_module_resolves_through_any_resolver_and_is_never_shadowed() {
 /// footprint, the variable the entry point sets.
 #[test]
 fn a_prelude_s_builtin_imports_are_shared_with_what_imports_them() {
-    let prelude = "import builtin::footprint::{footprint, footprint_of_the_entry};\n@group(0) @binding(0) var<storage, read_write> out: vec4f;";
+    let prelude = "import builtin::footprint::footprint;\n@group(0) @binding(0) var<storage, read_write> out: vec4f;";
     let mut composer = WgslComposer::new(prelude).unwrap();
     let without_import = composer
         .add_part(
@@ -943,7 +943,7 @@ fn a_prelude_s_builtin_imports_are_shared_with_what_imports_them() {
         .finish(|written| {
             Ok(format!(
                 "@compute @workgroup_size(1)\nfn main() {{\n    {} = vec2f(0.5);\n    out = vec4f({}(), {}(), {}(vec2f(1.0)), 0.0);\n}}\n",
-                written.prelude_item("footprint_of_the_entry")?,
+                written.builtin_item("footprint", "footprint_of_the_entry")?,
                 written.part_item(&without_import, "wide")?,
                 written.part_item(&imported_again, "wide")?,
                 written.part_item(&in_2d, "edge")?,

@@ -8,7 +8,7 @@ use crate::FRAME_WGSL;
 use crate::gpu_helpers::{FOOTPRINT_IMPORTS, conversions_wgsl};
 use crate::ir::ValueFunctionType;
 use crate::uniform_field::wgsl_type_of_code;
-use crate::wgsl_composer::WgslComposer;
+use crate::wgsl_composer::{WgslComposer, WrittenNames};
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
@@ -18,19 +18,16 @@ use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
 };
 
-/// The import of what a kernel seeds each stage's random state with (`random_seed_wgsl`):
-/// `builtin::random`'s `random_mix`, its arguments the particle's `element_id`, the stream, the
-/// step and the placement, so every input moves every bit of the stream's first state. A rule
-/// draws from the state through the modules it imports (`coollab::random`), which only need a
-/// state to start from. See `280-Particle Random Draws.md`.
-const RANDOM_MIX_IMPORT: &str = "import builtin::random::random_mix;\n";
-
-/// The name [`RANDOM_MIX_IMPORT`] imports `random_mix` under: an item of a kernel's prelude.
-pub(super) const RANDOM_MIX: &str = "random_mix";
+/// The module of `builtin` whose `random_mix` a kernel's entry point seeds each stage's random
+/// state with ([`random_seed_wgsl`]), which the kernel adds to its shader: its arguments the
+/// particle's `element_id`, the stream, the step and the placement, so every input moves every bit
+/// of the stream's first state. A rule draws from the state through the modules it imports
+/// (`coollab::random`), which only need a state to start from. See `280-Particle Random Draws.md`.
+pub(super) const RANDOM_MODULE: &str = "random";
 
 /// What a rule's text is reflected with, after its inputs' functions: what a kernel declares
-/// besides its bindings - `random_mix` ([`RANDOM_MIX_IMPORT`]), the footprint (`footprint()`, one pixel of the reference
-/// frame: no kernel sets it, so every invocation evaluates at the same scale), and what a
+/// besides its bindings - the footprint (`footprint()`, one pixel of the reference frame: no
+/// kernel sets it, so every invocation evaluates at the same scale), and what a
 /// ValueFunction composed into it calls, the conversions between encodings, `luminance(rgb)`,
 /// the luminance of a linear colour, Rec. 709's, as the runtime reads it, and the frame's
 /// functions (`FRAME_WGSL`) - so a rule naming something of its own like one of them is refused
@@ -38,10 +35,7 @@ pub(super) const RANDOM_MIX: &str = "random_mix";
 pub(super) fn rule_prelude_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {
         // Its imports first, above every declaration.
-        format!(
-            "{FOOTPRINT_IMPORTS}{RANDOM_MIX_IMPORT}{}{FRAME_WGSL}",
-            conversions_wgsl()
-        )
+        format!("{FOOTPRINT_IMPORTS}{}{FRAME_WGSL}", conversions_wgsl())
     });
     &WGSL
 }
@@ -56,22 +50,23 @@ pub(super) fn built_in_names() -> Result<&'static [String]> {
 
 /// The statement an entry point runs before it calls the output `output` of the rule placed by
 /// `rule`, when it takes a random state: `variable` declared, the state seeded from `seed`'s
-/// expressions by `random_mix`, [`RANDOM_MIX`] as the entry point writes it, which the call is
-/// given a pointer to. See `316-Simulation Roles.md`.
+/// expressions by [`RANDOM_MODULE`]'s `random_mix`, as `written` names it, which the call is given
+/// a pointer to. See `316-Simulation Roles.md`.
 pub(super) fn random_seed_wgsl(
-    random_mix: &str,
+    written: &WrittenNames,
     rule: &UiNodePath,
     output: &str,
     variable: &str,
     seed: &RandomSeed,
-) -> String {
-    format!(
-        "    var {variable} = {random_mix}({}, {}u, {}, {});\n",
+) -> Result<String> {
+    Ok(format!(
+        "    var {variable} = {}({}, {}u, {}, {});\n",
+        written.builtin_item(RANDOM_MODULE, "random_mix")?,
         seed.element_id,
         random_stream(rule, output),
         seed.step,
         seed.placement
-    )
+    ))
 }
 
 /// What seeds a stage's random stream besides its rule and the stage, each a WGSL expression: its
