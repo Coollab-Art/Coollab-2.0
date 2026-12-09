@@ -545,7 +545,7 @@ fn verify_any_colour(input: &LeafInput) -> Result<()> {
     if *input.slot_type.value_type() != ValueType::Radiance
         || !matches!(
             ConvertedInto::of(input.slot_type.form()),
-            Some(ConvertedInto::Value | ConvertedInto::Image)
+            Some(ConvertedInto::Value | ConvertedInto::FunctionOfAPosition2D)
         )
     {
         return Err(user_error!(

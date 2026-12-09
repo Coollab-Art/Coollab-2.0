@@ -1,7 +1,7 @@
 use super::produced::{ProducedEncodings, produced_encoding};
 use crate::convert::target_showing;
 use crate::hir_graph::HirNode;
-use crate::image::image_data_type_of;
+use crate::image::image_data_type_storing;
 use crate::ir::{GraphOutput, HirConstant, HirConvertImage, IrGraph, IrNode, output_spec};
 use crate::pin::{
     InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
@@ -73,7 +73,7 @@ pub(super) fn add_conversion(
     conversion.runtime_clamp_warning = pending.runtime_clamp_warning.clone();
     // What it reads is of its target's ValueType, which the others its reader
     // accepts are too.
-    conversion.output_type = image_data_type_of(&pending.conversion.target.encoding());
+    conversion.output_type = image_data_type_storing(&pending.conversion.target.encoding());
     Ok(graph.add_atomic(conversion).into_output_pin())
 }
 

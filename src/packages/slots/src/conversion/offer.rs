@@ -64,12 +64,13 @@ pub(crate) struct WireValueTypes {
     pub(crate) into: ConvertedInto,
 }
 
-/// What a wire converts into, which decides who removes alpha: an image's
-/// input removes it itself.
+/// What a wire converts into, which decides who removes alpha: an input taking a function of a
+/// `Position2D` removes it itself.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ConvertedInto {
     Value,
-    Image,
+    /// An ImageFunction or an ImageData, or a function of a `Position2D` to any other ValueType.
+    FunctionOfAPosition2D,
     /// The values of a function of anything else than one position, each converted where its
     /// reader's code calls it (a curve of a number read as a function of the age computing an
     /// opacity).
@@ -82,7 +83,9 @@ impl ConvertedInto {
     pub fn of(form: &Form) -> Option<Self> {
         match form {
             Form::Value => Some(ConvertedInto::Value),
-            form if form.is_function_of_a_position_2d() => Some(ConvertedInto::Image),
+            form if form.is_function_of_a_position_2d() => {
+                Some(ConvertedInto::FunctionOfAPosition2D)
+            }
             Form::Function { .. } => Some(ConvertedInto::Function),
             Form::List => None,
         }
@@ -315,7 +318,7 @@ impl Offer {
         let into_image = matches!(
             self.value_types,
             Some(WireValueTypes {
-                into: ConvertedInto::Image,
+                into: ConvertedInto::FunctionOfAPosition2D,
                 ..
             })
         );
@@ -492,12 +495,12 @@ mod tests {
             Some(AlphaRemoval::Drop)
         );
         assert!(!offer(ConvertedInto::Value).is_implicit(&default));
-        assert!(offer(ConvertedInto::Image).is_implicit(&default));
+        assert!(offer(ConvertedInto::FunctionOfAPosition2D).is_implicit(&default));
         let over_black = Conversion {
             alpha: Some(AlphaRemoval::default()),
             ..default
         };
-        assert!(!offer(ConvertedInto::Image).is_implicit(&over_black));
+        assert!(!offer(ConvertedInto::FunctionOfAPosition2D).is_implicit(&over_black));
     }
 
     /// A wire from `Radiance` into a `Color` shows it as its reader

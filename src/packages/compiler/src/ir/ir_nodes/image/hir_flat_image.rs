@@ -1,5 +1,5 @@
 use crate::hir_graph::{DataOutputNode, HirNode};
-use crate::image::image_data_type_of;
+use crate::image::image_data_type_storing;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
@@ -46,7 +46,9 @@ impl HirFlatImage {
 /// An image of what its encoding stores.
 impl DataOutputNode for HirFlatImage {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Leaf(image_data_type_of(&self.stored.encoding())))
+        DataType::Slot(SlotType::Leaf(image_data_type_storing(
+            &self.stored.encoding(),
+        )))
     }
 }
 
