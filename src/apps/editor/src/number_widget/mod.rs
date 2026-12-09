@@ -364,9 +364,17 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             let logarithmic = self.log_mapping.is_some();
             let anchor = fill_anchor(self.widget.identity, range, logarithmic, periodic);
             if let Some(fill) = fill(value, anchor, range, logarithmic) {
-                let (from, to) = (fill.from.min(fill.to), fill.from.max(fill.to));
                 let x = |fraction: f64| rect.left() + rect.width() * fraction as f32;
-                let fill_rect = Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range());
+                let (anchor, end) = (x(fill.from), x(fill.to));
+                let fill_rect = Rect::from_x_y_ranges(anchor.min(end)..=anchor.max(end), rect.y_range());
+                // A fill too narrow for its rounded corners would get them
+                // squeezed: it is a slice of one wide enough instead, cut at
+                // the value's end, so at the frame's edge it follows the
+                // frame's rounding.
+                let radius = f32::from(visuals.corner_radius.nw);
+                let shape_end = anchor + (end - anchor).signum() * (end - anchor).abs().max(2.0 * radius);
+                let shape_rect =
+                    Rect::from_x_y_ranges(anchor.min(shape_end)..=anchor.max(shape_end), rect.y_range());
                 // Opaque, so the field's background - darker while hovered
                 // or dragged - does not change its colour.
                 let color = if fill.past_the_range {
@@ -375,7 +383,11 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
                 } else {
                     ui.visuals().selection.bg_fill
                 };
-                painter.rect_filled(fill_rect, visuals.corner_radius, color);
+                (painter.with_clip_rect(fill_rect)).rect_filled(
+                    shape_rect,
+                    visuals.corner_radius,
+                    color,
+                );
             }
         }
         let stroke = if self.unfit.is_some() {
