@@ -286,7 +286,7 @@ An input nothing is wired into shows a **picker** of the function it places, or 
 - an input playing what an effect works on - a `modifier.input`, a `renderer.input` or an `analyzer.input`, a blend's `over` and `under`, a transition's `from` and `to` - is a picker when a function stands in for its type: a `SignedDistance` (a Disk), a `Color` and a `Position2D` (a Checkerboard). So Outline, Invert Color and Rotate write nothing: a lone Rotate shows a turned checkerboard;
 - every other input is a value widget: a subject no function stands in for (Sine's `Number` `x`), a parameter (a transition's `progress`), an input playing no role.
 
-Write `widget: "value"` where an effect's subject reads better as a value to set: Mix Colors' two colours and Screen's `under` are colours to pick while nothing is wired into them. Write `widget: "function"` for a picker on an input that would be a widget, an easing on a `Number`; it then names the function it places, since none stands in for a `Number`.
+Write `widget: "value"` where an effect's subject reads better as a value to set: Mix Colors' two colours are colours to pick while nothing is wired into them. Write `widget: "function"` for a picker on an input that would be a widget, an easing on a `Number`; it then names the function it places, since none stands in for a `Number`.
 
 A picker places:
 

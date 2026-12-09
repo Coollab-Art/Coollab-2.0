@@ -6,7 +6,7 @@ As two slides projected on one wall, the result is never darker than either: bla
 {
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
-        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 0}, role: "blend.under", widget: "value"},
+        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
         {id: "opacity", type: "Percentage", default: 1},
     ],
     outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
