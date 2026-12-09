@@ -14,7 +14,7 @@ use crate::theme::Theme;
 use coollab_scenes::MainTab;
 use egui::Color32;
 use egui_noodle::{PinLook, PinShape};
-use slots::{Form, OutputContent, Side, SlotId, SlotPath, SlotType};
+use slots::{OutputContent, Side, SlotId, SlotPath, SlotType};
 
 /// What a type carries for the user, whatever its form: a colour, a shape's distance, a number...
 /// The nodes menu's main tabs are close to it, but file an entry by where a user looks for it.
@@ -141,33 +141,13 @@ pub fn header_color(node: &UiNode, theme: Theme) -> Color32 {
     }
 }
 
-/// How a pin of `slot_type` is drawn: its family's colour, its dots and its
-/// shape.
+/// How a pin of `slot_type` is drawn: its family's colour and its dots, on a
+/// circle whatever its form.
 pub fn pin_look(slot_type: &SlotType, theme: Theme) -> PinLook {
     PinLook {
         color: Family::of(slot_type).color(theme),
         dots: pin_dots(slot_type),
-        shape: pin_shape(slot_type),
-    }
-}
-
-/// How a pin of `slot_type` is drawn, by its form: a single value a circle,
-/// a function of a position (an image, a volume) a square, any other
-/// function (a curve, a blend) a diamond, a List or a Table - N rows - a
-/// stack.
-fn pin_shape(slot_type: &SlotType) -> PinShape {
-    let leaf = match slot_type {
-        SlotType::Bundle { .. } if slot_type.is_table() => return PinShape::Stack,
-        SlotType::Bundle { .. } => return PinShape::Circle,
-        SlotType::Leaf(leaf) => leaf,
-    };
-    match leaf.form() {
-        Form::Value => PinShape::Circle,
-        Form::List => PinShape::Stack,
-        form if form.is_function_of_a_position_2d() || form.is_function_of_a_position_3d() => {
-            PinShape::Square
-        }
-        Form::Function { .. } => PinShape::Diamond,
+        shape: PinShape::Circle,
     }
 }
 
@@ -189,7 +169,7 @@ mod tests {
     use coollab_formats::PlacedScene;
     use egui::ecolor;
     use runtime::SceneId;
-    use slots::{Form, LeafType, Member, Parameter, Parameters, SlotId, Table, ValueType};
+    use slots::{LeafType, ValueType};
     use strum::IntoEnumIterator;
     use utils::Clamped;
 
@@ -332,42 +312,5 @@ mod tests {
         assert_eq!(Family::of(&single(ValueType::Event)), Family::Events);
         assert_eq!(pin_dots(&single(ValueType::Position2D)), 2);
         assert_eq!(pin_dots(&image), 0);
-    }
-
-    #[test]
-    fn a_pin_is_drawn_for_its_form() {
-        assert_eq!(
-            pin_shape(&SlotType::Leaf(LeafType::single(ValueType::Number))),
-            PinShape::Circle
-        );
-        assert_eq!(
-            pin_shape(&SlotType::Leaf(LeafType::function_of_a_position_2d(
-                ValueType::Color
-            ))),
-            PinShape::Square
-        );
-        assert_eq!(
-            pin_shape(&SlotType::column_of(ValueType::Number)),
-            PinShape::Stack
-        );
-        let curve = Form::Function {
-            parameters: Parameters::new(vec![Parameter {
-                id: "t".into(),
-                value_type: ValueType::Number,
-            }])
-            .unwrap(),
-        };
-        let curve = LeafType::single(ValueType::Position2D).in_form(curve);
-        assert_eq!(pin_shape(&SlotType::Leaf(curve)), PinShape::Diamond);
-        let table = Table::new(
-            vec![Member {
-                id: SlotId::new("x").unwrap(),
-                slot_type: SlotType::column_of(ValueType::Number),
-                role: None,
-            }],
-            vec![],
-        )
-        .unwrap();
-        assert_eq!(pin_shape(&table.slot_type()), PinShape::Stack);
     }
 }
