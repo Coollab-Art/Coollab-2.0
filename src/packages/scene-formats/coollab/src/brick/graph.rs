@@ -135,7 +135,10 @@ pub(super) fn brick_outputs(
         tables: Vec::new(),
         options: Vec::new(),
         spaces: (declared.iter())
-            .filter_map(|input| Some((input.id.clone(), input.encoding.space_input()?.clone())))
+            .filter_map(|input| {
+                let encoding = (input.declared_type).declared_encoding(&input.encoding);
+                Some((input.id.clone(), encoding.space_input()?.clone()))
+            })
             .collect(),
         with_bounds: (declared.iter())
             .filter_map(|input| Some((input.id.clone(), input.bounds.clone()?)))
@@ -222,7 +225,9 @@ fn output_function(
     let computed_type = (declared.computed_type(dimension))
         .with_context(|| format!("in the output `{}`", declared.id))
         .context("in the json5 block")?;
-    let computed_space = declared.encoding.space_input();
+    let computed_space = (declared.declared_type)
+        .declared_encoding(&declared.encoding)
+        .space_input();
     let environment = environment.computing(computed_type.encoding, computed_space);
     let mut function = HirValueFunction::new(
         wgsl.clone(),

@@ -176,6 +176,15 @@ impl DeclaredType {
         }
     }
 
+    /// What its value is declared in, as written: `beside`, what the slot declares beside its
+    /// type, for a single value or a Table; what a function declares it returns.
+    pub fn declared_encoding<'a>(&'a self, beside: &'a DeclaredEncoding) -> &'a DeclaredEncoding {
+        match self {
+            DeclaredType::Function(function) => &function.returns.encoding,
+            DeclaredType::Value(_) | DeclaredType::Table(_) | DeclaredType::Generic(_) => beside,
+        }
+    }
+
     /// The encoding its code reads or computes a value of it in, in `dimension`: `beside`, what
     /// the slot declares beside its type, for a single value; what a function declares it returns.
     /// A user error on a function's slot declaring one beside its type.
