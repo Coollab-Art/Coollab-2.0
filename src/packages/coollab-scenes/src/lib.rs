@@ -41,8 +41,8 @@ pub use import_index::ImportIndex;
 pub use modules::{LibraryModules, MODULES_FOLDER};
 pub use source::{CopySource, Format, LoadableScene, ParsedSource, SceneCopySource};
 pub use spots::{
-    EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SecondaryTab, SpotPlace, TypeColumn,
-    entry_spots, intrinsic_ui_node_spot, pack_spot, rule_spots, scene_spots,
+    EntrySpot, GroupBox, IntrinsicRow, MENU_CATEGORIES, MainTab, ParticleBox, SecondaryTab,
+    SpotPlace, TypeColumn, entry_spots, intrinsic_ui_node_spot, pack_spot, rule_spots, scene_spots,
 };
 pub use versions::VersionsBefore;
 

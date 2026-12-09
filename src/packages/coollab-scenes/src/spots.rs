@@ -14,6 +14,7 @@ use slots::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::EnumIter)]
 pub enum MainTab {
     Images,
+    Shapes,
     Text,
     Math,
     Events,
@@ -52,8 +53,23 @@ pub enum ParticleBox {
     PartialSystems,
 }
 
-/// A group of entries inside a tab.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// The families the shipped entries are filed under, in the order the menu shows their boxes:
+/// only where a tab holds too many entries to scan. A family outside it, a user's or an imported
+/// ISF's, comes after them, alphabetically.
+pub const MENU_CATEGORIES: [&str; 8] = [
+    "Patterns",
+    "Noise",
+    "Gradients",
+    "Color",
+    "Transform",
+    "Blur",
+    "Stylize",
+    "Feedback",
+];
+
+/// A group of entries inside a tab, in the menu's order: the categories, as
+/// [`MENU_CATEGORIES`] orders them, then `Other`, then the particles' boxes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum GroupBox {
     /// One of the categories its metadata names.
     Category(String),
@@ -105,17 +121,19 @@ pub struct TypeColumn {
 }
 
 impl MainTab {
-    /// The main tab a value of `slot_type` belongs in: an image, or a single
-    /// colour beside the images; a Table; a value by its ValueType.
+    /// The main tab a value of `slot_type` belongs in: a shape's distances, single or a function,
+    /// with the shapes; an image - any function of a 2D position, or of a 3D one to a scalar - or
+    /// a single colour beside the images; a Table; a value by its ValueType.
     pub fn of(slot_type: &SlotType) -> MainTab {
         let leaf = match slot_type {
             SlotType::Bundle { .. } => return MainTab::Tables,
             SlotType::Leaf(leaf) => leaf,
         };
-        if leaf.is_function_of_a_position_2d() {
-            return MainTab::Images;
-        }
+        let is_image = leaf.is_function_of_a_position_2d()
+            || (leaf.form().is_function_of_a_position_3d() && leaf.value_type().is_scalar_number());
         match leaf.value_type() {
+            ValueType::SignedDistance => MainTab::Shapes,
+            _ if is_image => MainTab::Images,
             ValueType::Color | ValueType::Radiance => MainTab::Images,
             ValueType::Text | ValueType::RichText | ValueType::Path | ValueType::Enum => {
                 MainTab::Text
@@ -130,7 +148,6 @@ impl MainTab {
             | ValueType::Opacity
             | ValueType::Angle
             | ValueType::Length
-            | ValueType::SignedDistance
             | ValueType::Position2D
             | ValueType::Position3D
             | ValueType::Displacement2D
@@ -162,6 +179,7 @@ impl MainTab {
     pub fn label(self) -> &'static str {
         match self {
             MainTab::Images => "Images",
+            MainTab::Shapes => "Shapes",
             MainTab::Text => "Text",
             MainTab::Math => "Math",
             MainTab::Events => "Events",
@@ -222,6 +240,31 @@ impl GroupBox {
             GroupBox::Other => "Other",
             GroupBox::Particles(particle_box) => particle_box.label(),
         }
+    }
+
+    fn menu_order(&self) -> (u8, usize, &str, Option<&ParticleBox>) {
+        match self {
+            GroupBox::Category(name) => {
+                let rank = (MENU_CATEGORIES.iter())
+                    .position(|category| category == name)
+                    .unwrap_or(MENU_CATEGORIES.len());
+                (0, rank, name, None)
+            }
+            GroupBox::Other => (1, 0, "", None),
+            GroupBox::Particles(particle_box) => (2, 0, "", Some(particle_box)),
+        }
+    }
+}
+
+impl Ord for GroupBox {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.menu_order().cmp(&other.menu_order())
+    }
+}
+
+impl PartialOrd for GroupBox {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }
 
@@ -298,23 +341,28 @@ pub fn rule_spots(rule: &RuleDeclaration) -> Vec<EntrySpot> {
 }
 
 /// Every place the menu lists a scene at: by its main pin and its archetype,
-/// a renderer also with the renderers of what it draws to and draws.
+/// a renderer also with the renderers of the images it draws and of what it draws.
 pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<EntrySpot> {
     let archetype = interface.archetype();
     let Some(main_type) = main_pin_type(interface, archetype) else {
         return Vec::new();
     };
-    let main_tab = MainTab::of(&main_type);
-    let mut spots = scene_spots_in_tab(main_tab, archetype, metadata);
+    let main_tabs = main_tabs_of(&main_type, archetype);
+    let mut spots: Vec<EntrySpot> = (main_tabs.iter())
+        .flat_map(|main_tab| scene_spots_in_tab(*main_tab, archetype, metadata))
+        .collect();
     if archetype == Some(Archetype::Renderer) {
-        if let Some(output) = output_type_playing(interface, ArchetypePart::RendererOutput) {
+        // A renderer to a single value - Soft Shape's opacity - draws no image of its own.
+        if let Some(output) = output_type_playing(interface, ArchetypePart::RendererOutput)
+            && output.single_value_type().is_none()
+        {
             spots.extend(scene_spots_in_tab(
                 MainTab::of(&output),
                 archetype,
                 metadata,
             ));
         }
-        if main_tab == MainTab::Tables {
+        if main_tabs.contains(&MainTab::Tables) {
             spots.push(EntrySpot {
                 main_tab: MainTab::Particles,
                 secondary_tab: None,
@@ -364,6 +412,35 @@ pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
     })
 }
 
+/// The main tabs listing a scene whose main pin is of `main_type`: its type's. An effect on a
+/// single scalar or colour is one on the images of it it is lifted onto, and one on a position
+/// deforms what is drawn at it, an image or a shape alike.
+fn main_tabs_of(main_type: &SlotType, archetype: Option<Archetype>) -> Vec<MainTab> {
+    let is_effect = match archetype {
+        Some(
+            Archetype::Modifier
+            | Archetype::Renderer
+            | Archetype::Analyzer
+            | Archetype::Transition
+            | Archetype::Blend,
+        ) => true,
+        Some(Archetype::Generator | Archetype::Sink) | None => false,
+    };
+    match main_type.single_value_type() {
+        Some(ValueType::Position2D | ValueType::Position3D) if is_effect => {
+            vec![MainTab::Images, MainTab::Shapes]
+        }
+        Some(value_type)
+            if is_effect && (value_type.is_scalar_number() || value_type.is_color()) =>
+        {
+            vec![MainTab::of(&SlotType::function_of_a_position_2d(
+                *value_type,
+            ))]
+        }
+        _ => vec![MainTab::of(main_type)],
+    }
+}
+
 /// The spots of a scene in `main_tab`, each tab laid out its own way.
 fn scene_spots_in_tab(
     main_tab: MainTab,
@@ -371,7 +448,7 @@ fn scene_spots_in_tab(
     metadata: &EntryMetadata,
 ) -> Vec<EntrySpot> {
     match main_tab {
-        MainTab::Images => {
+        MainTab::Images | MainTab::Shapes => {
             let secondary_tab = Some(SecondaryTab::of(archetype));
             let group_boxes: Vec<GroupBox> = if metadata.categories.is_empty() {
                 vec![GroupBox::Other]
@@ -653,6 +730,127 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
                 secondary_tab: None,
                 place: SpotPlace::Flat,
             }]
+        );
+    }
+
+    /// The spots of the Brick declaring `declaration`, computed by `wgsl`.
+    fn brick_spots(declaration: &str, wgsl: &str) -> Vec<EntrySpot> {
+        let text = format!("```json5\n{declaration}\n```\n\n```wgsl\n{wgsl}\n```\n");
+        let location = EntryLocation::File {
+            package: Package::Coollab,
+            path: "Bricks/b.clbbrick".to_owned(),
+        };
+        let (entry, _) =
+            LibraryEntry::of_brick(&location, &text, &SharedModuleResolver::none()).unwrap();
+        entry.spots().to_vec()
+    }
+
+    fn other_box_of(main_tab: MainTab, secondary_tab: SecondaryTab) -> EntrySpot {
+        EntrySpot {
+            main_tab,
+            secondary_tab: Some(secondary_tab),
+            place: SpotPlace::GroupBox(GroupBox::Other),
+        }
+    }
+
+    /// A greyscale pattern is an image, a shape's distances a shape.
+    #[test]
+    fn a_greyscale_pattern_is_an_image_a_shape_a_shape() {
+        let generator = |returns: &str| {
+            brick_spots(
+                &format!(
+                    r#"{{outputs: [{{id: "main", type: {{parameters: [{{id: "p", type: "Position2D"}}], returns: "{returns}"}}, role: "generator.output"}}]}}"#
+                ),
+                "fn main(p: vec2f) -> f32 { return p.x; }",
+            )
+        };
+        assert_eq!(
+            generator("Percentage"),
+            [other_box_of(MainTab::Images, SecondaryTab::Generators)]
+        );
+        assert_eq!(
+            generator("SignedDistance"),
+            [other_box_of(MainTab::Shapes, SecondaryTab::Generators)]
+        );
+    }
+
+    /// An effect on a single value works on the images of it it is lifted onto: a ramp of a
+    /// number is an image modifier, and one of a position deforms images and shapes alike.
+    #[test]
+    fn a_modifier_of_a_single_value_is_listed_where_it_is_lifted_onto() {
+        let modifier = |value_type: &str, wgsl_type: &str| {
+            brick_spots(
+                &format!(
+                    r#"{{inputs: [{{id: "x", type: "{value_type}", role: "modifier.input"}}], outputs: [{{id: "main", type: "{value_type}", role: "modifier.output"}}]}}"#
+                ),
+                &format!("fn main() -> {wgsl_type} {{ return x(); }}"),
+            )
+        };
+        assert_eq!(
+            modifier("Number", "f32"),
+            [other_box_of(MainTab::Images, SecondaryTab::Modifiers)]
+        );
+        assert_eq!(
+            modifier("Position2D", "vec2f"),
+            [
+                other_box_of(MainTab::Images, SecondaryTab::Modifiers),
+                other_box_of(MainTab::Shapes, SecondaryTab::Modifiers),
+            ]
+        );
+        assert_eq!(
+            modifier("Position", "Position"),
+            modifier("Position2D", "vec2f")
+        );
+        assert_eq!(
+            modifier("SignedDistance", "f32"),
+            [other_box_of(MainTab::Shapes, SecondaryTab::Modifiers)]
+        );
+        assert_eq!(
+            modifier("Integer", "i32"),
+            [EntrySpot {
+                main_tab: MainTab::Math,
+                secondary_tab: None,
+                place: SpotPlace::Flat,
+            }]
+        );
+    }
+
+    /// Rendering a shape to its coverage draws no image of its own: listed with the shapes'
+    /// renderers only.
+    #[test]
+    fn a_renderer_of_a_shape_to_a_single_value_is_with_the_shapes_only() {
+        let soft_shape = brick_spots(
+            r#"{inputs: [{id: "shape", type: "SignedDistance", role: "renderer.input"}], outputs: [{id: "main", type: "Opacity", role: "renderer.output"}]}"#,
+            "fn main() -> f32 { return step(shape(), 0.0); }",
+        );
+        assert_eq!(
+            soft_shape,
+            [other_box_of(MainTab::Shapes, SecondaryTab::Renderers)]
+        );
+    }
+
+    #[test]
+    fn the_categories_come_in_the_menu_s_order_then_the_others_alphabetically() {
+        let category = |name: &str| GroupBox::Category(name.to_owned());
+        let mut boxes = vec![
+            GroupBox::Other,
+            category("Zebra"),
+            category("Feedback"),
+            category("Apples"),
+            category("Patterns"),
+            category("Color"),
+        ];
+        boxes.sort();
+        assert_eq!(
+            boxes,
+            [
+                category("Patterns"),
+                category("Color"),
+                category("Feedback"),
+                category("Apples"),
+                category("Zebra"),
+                GroupBox::Other,
+            ]
         );
     }
 

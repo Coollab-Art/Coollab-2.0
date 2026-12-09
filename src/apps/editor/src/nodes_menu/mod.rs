@@ -512,7 +512,7 @@ impl MenuView<'_> {
         Some(MainTab::of(&wire_type))
     }
 
-    /// The main tab `main_tab`: Images by secondary tab, then each tab its
+    /// The main tab `main_tab`: Images and Shapes by secondary tab, then each tab its
     /// group boxes, or one flat grid.
     fn show_main_tab(
         &self,
@@ -525,7 +525,7 @@ impl MenuView<'_> {
             return self.intrinsic_grid(ui, fitting);
         }
         let secondary_tab = match main_tab {
-            MainTab::Images => {
+            MainTab::Images | MainTab::Shapes => {
                 let secondary_tabs: Vec<SecondaryTab> = (SecondaryTab::iter())
                     .filter(|secondary| {
                         (in_tab(fitting, main_tab))
@@ -919,10 +919,9 @@ fn in_tab<'a>(
     })
 }
 
-/// The family the entries of `group_box` in `main_tab` take the colour of,
-/// as their UiNodes will (`Family::of_node`): a particle
-/// renderer gives an image, every other particle box holds what contributes
-/// to the system.
+/// The family whose colour the header of `group_box` in `main_tab` takes: its tab's, though a
+/// greyscale image in Images is grey once placed (`Family::of_node`); a particle renderer gives
+/// an image, every other particle box holds what contributes to the system.
 fn group_box_family(main_tab: MainTab, group_box: Option<&GroupBox>) -> Family {
     match (main_tab, group_box) {
         (MainTab::Particles, Some(GroupBox::Particles(ParticleBox::Renderers))) => Family::Images,

@@ -9,12 +9,11 @@ A shape made into a mask: opaque inside it, fading to transparent across its edg
 ```json5
 {
     inputs: [
-        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "shape", type: "SignedDistance", role: "renderer.input"},
         {id: "hardness", type: "Percentage", default: 0.9},
         {id: "align", type: "Enum", options: ["centered", "inside", "outside"]},
     ],
-    outputs: [{id: "main", type: "Opacity", role: "modifier.output"}],
-    categories: ["Shapes"],
+    outputs: [{id: "main", type: "Opacity", role: "renderer.output"}],
     keywords: ["feather", "soften", "mask"],
 }
 ```
