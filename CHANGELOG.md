@@ -30,6 +30,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🤏 A number already outside its slider's range drags from where it is, instead of jumping back into the range, and still stops at the range's other end.
 - 🤏 A scene is deleted from its tab's right-click menu, which also renames it, instead of a close button that read as "close the tab"; the notice that follows undoes the deletion.
 - 🤏 The feedback dialog refuses an email address that isn't one, instead of failing to send, and a refused report says why.
+- ⚡ An effect reading a heavy generator many times per pixel, such as Bilateral Filter reading a noise, renders it once and reads the result instead of recomputing it at each read: up to 40 times faster. Its image may differ slightly at the frame's edges.
 - ⚡ Converting an image into a new format no longer freezes the window for half a second the first time.
 - 🐛 A heavy preview no longer fills the GPU's memory until Coollab crashes while its window is minimized or hidden.
 - 🐛 Picking a scene in an input that a hidden wire fed no longer fails with an internal error.

@@ -386,11 +386,20 @@ fn bake_candidate(
     let (resolution, reach) = if row {
         (grid, BakeReach::AtItsPoints)
     } else if reads_as_a_texture {
-        // Read over the render size where nothing sampled gives it one (`texture_read_size`).
-        let render_size = graph.existing_role_parameter(&InheritedRole::render_size());
-        let read_over_the_grid = sampled_image_data_wired_into(graph, &input.pin)?.is_none()
-            && grid.map(|grid| grid.address) == render_size.map(|size| size.address);
-        (grid.filter(|_| read_over_the_grid), BakeReach::AtItsPoints)
+        // Read over the render size where nothing sampled gives it one (`texture_read_size`): a
+        // bake at it is the texture the code reads.
+        let render_size = (graph.existing_role_parameter(&InheritedRole::render_size()))
+            .map(|size| OutputPin::<DtyImageSize>::new(size.address));
+        let resolution = match grid {
+            // Its reader's pixels are the texels: never read finer than them.
+            Some(grid) => render_size.filter(|size| size.address == grid.address),
+            // Drawn where its caller says - code crossing a call - which reads it at the render
+            // size but where a UiNode's resolution scale draws it finer: there, and past the
+            // frame's edges, read baked it trades detail for speed (`336-Bakes Worth Their Cost.md`).
+            None => render_size,
+        };
+        let sampled = sampled_image_data_wired_into(graph, &input.pin)?.is_some();
+        (resolution.filter(|_| !sampled), BakeReach::AtItsPoints)
     } else {
         match BakeReach::of_bounds(graph, function, input)? {
             BakeReach::Anywhere => (None, BakeReach::Anywhere),

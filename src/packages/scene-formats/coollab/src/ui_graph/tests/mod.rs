@@ -591,6 +591,9 @@ mod scenes_of_numbers;
 /// Bricks, each called with the code of the functions wired into it spliced into its own.
 mod bricks;
 
+/// What `Auto` reads baked where ISFs read each other.
+mod bakes;
+
 /// A UiNode at a resolution scale renders what it places at that fraction of the render size, a
 /// UiNode reading it at its own: the graph compiles, at half the resolution and at twice.
 #[test]

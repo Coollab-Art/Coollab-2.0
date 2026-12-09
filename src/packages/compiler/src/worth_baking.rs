@@ -1,7 +1,7 @@
 //! Whether a function read where composition happens is read through a bake ([`worth_baking`]):
 //! the one rule every composition site asks, which reads the function through a `HirStored` that
-//! `insert_bakes` then places like any bake. Why a static cost, and why Auto never trades detail:
-//! `336-Bakes Worth Their Cost.md`.
+//! `insert_bakes` then places like any bake. Why a static cost, and why Auto trades detail only
+//! where code reads a texture: `336-Bakes Worth Their Cost.md`.
 
 use crate::gpu_helpers::ImageFilter;
 use runtime::NodeId;
@@ -31,7 +31,8 @@ pub(crate) fn sampled_read_cost(filter: ImageFilter) -> f64 {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BakeSetting {
-    /// Baked where reading it baked is estimated cheaper and loses no detail.
+    /// Baked where reading it baked is estimated cheaper and loses no detail - but where code reads
+    /// it as a texture, baked at the render size whatever draws it.
     #[default]
     Auto,
     /// Always read baked: may trade its detail for speed.
