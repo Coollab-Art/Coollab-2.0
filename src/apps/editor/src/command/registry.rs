@@ -148,6 +148,7 @@ registry! {
     entry!(canvas::show_performance::ShowPerformance),
     entry!(canvas::focus::Focus),
     entry!(history::undo::Undo),
+    entry!(history::undo_last::UndoLast),
     entry!(history::redo::Redo),
     entry!(history::end_entry::EndEntry),
     entry!(history::batch::Batch),

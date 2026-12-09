@@ -7,7 +7,7 @@
 //! (`errors/`) already recorded and logged, handed over each frame. Why
 //! apart from the sink: `204-Error Reporting.md`.
 
-use crate::command::{CommandQueue, commands};
+use crate::command::{Command, CommandQueue, commands};
 use crate::errors::{Report, highlight_nodes, show_error_body, show_location_link};
 use crate::feedback::{Draft, FeedbackKind, UnsentReport, spawn_save_unsent};
 use crate::widgets;
@@ -107,7 +107,14 @@ impl Default for Lifetime {
 /// A link under a notice's text.
 pub struct Link {
     pub label: &'static str,
-    pub url: String,
+    pub target: LinkTarget,
+}
+
+pub enum LinkTarget {
+    Url(String),
+    /// Run when clicked, which closes the notice. Made anew for each click,
+    /// since running a command consumes it.
+    Command(Box<dyn Fn() -> Box<dyn Command> + Send>),
 }
 
 enum Toast {
@@ -229,11 +236,23 @@ fn show_toast(
             Toast::Notice { text, links, .. } => {
                 ui.label(text.as_str());
                 ui.horizontal_wrapped(|ui| {
+                    let mut ran = false;
                     for link in links.iter() {
-                        ui.hyperlink_to(link.label, &link.url);
+                        match &link.target {
+                            LinkTarget::Url(url) => {
+                                ui.hyperlink_to(link.label, url);
+                            }
+                            LinkTarget::Command(command) => {
+                                if ui.button(link.label).clicked() {
+                                    commands.push_boxed(command());
+                                    ran = true;
+                                }
+                            }
+                        }
                     }
-                });
-                false
+                    ran
+                })
+                .inner
             }
             Toast::Error {
                 report,
@@ -263,13 +282,13 @@ fn show_toast(
             lifetime, shown_at, ..
         } => {
             let Lifetime::Fades(duration) = *lifetime else {
-                return closed;
+                return closed || sent;
             };
             if response.contains_pointer() || shown_at.is_none() {
                 *shown_at = Some(now);
             }
             ui.ctx().request_repaint_after(Duration::from_millis(250));
-            closed || now - shown_at.unwrap_or(now) > duration.as_secs_f64()
+            closed || sent || now - shown_at.unwrap_or(now) > duration.as_secs_f64()
         }
     }
 }

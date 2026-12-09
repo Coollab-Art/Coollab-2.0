@@ -2,12 +2,16 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
+use crate::command::commands::history;
 use crate::document::{Edit, SceneId};
+use crate::toasts::{Lifetime, Link, LinkTarget};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use std::time::Duration;
 use utils::Result;
 
-/// Delete a scene and everything in it. Undo brings it back whole. The last
+/// Delete a scene and everything in it. Undo brings it back whole, which the
+/// notice it shows offers. The last
 /// node graph or particle scene can't be deleted: there would be nowhere to
 /// place a node.
 #[derive(Deserialize, JsonSchema)]
@@ -18,7 +22,21 @@ pub struct Delete {
 
 impl Command for Delete {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        let name = (ctx.document.scene(self.scene)).map(|scene| scene.name().to_owned());
         ctx.apply(Edit::RemoveScene(self.scene))?;
+        // A scene's work is lost by a misclick: the way back is offered
+        // where the user looks (report `2026-12-09-94486b81`).
+        let undo_count = ctx.undo_count();
+        ctx.toasts.notice_with(
+            format!("Deleted {}", name.as_deref().unwrap_or("the scene")),
+            vec![Link {
+                label: "Undo",
+                target: LinkTarget::Command(Box::new(move || {
+                    Box::new(history::UndoLast { undo_count })
+                })),
+            }],
+            Lifetime::Fades(Duration::from_secs(10)),
+        );
         Ok(CommandOutput::Nothing.into())
     }
 

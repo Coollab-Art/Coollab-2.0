@@ -739,6 +739,10 @@ impl<'a> CommandContext<'a> {
         self.history.can_redo()
     }
 
+    pub fn undo_count(&self) -> usize {
+        self.history.undo_count()
+    }
+
     /// Steps the document back one entry, and returns the UiNodes it touched.
     /// Not an entry of its own: the entry moves to the redo stack.
     pub fn undo(&mut self) -> Result<Changes> {

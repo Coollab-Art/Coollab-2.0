@@ -81,6 +81,12 @@ impl History {
         lock(&self.manager).can_redo()
     }
 
+    /// How many entries undo can step back: the same number while the last
+    /// entry stays the same one, since the history keeps every entry.
+    pub fn undo_count(&self) -> usize {
+        lock(&self.manager).undo_count()
+    }
+
     /// The gesture the last command joined, while one is open: the same
     /// number for every command merged into one undo entry, a new one for
     /// the next entry. What the log groups a gesture's commands by, so its

@@ -7,7 +7,7 @@ use super::Report;
 use super::compress::add_to_zip;
 use super::links::{DISCORD, EMAIL};
 use crate::editor_state::EditorState;
-use crate::toasts::{Lifetime, Link};
+use crate::toasts::{Lifetime, Link, LinkTarget};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -103,11 +103,11 @@ impl Task for SaveUnsentReport {
                 vec![
                     Link {
                         label: "Email us",
-                        url: format!("mailto:{EMAIL}?subject=Coollab%20bug%20report"),
+                        target: LinkTarget::Url(format!("mailto:{EMAIL}?subject=Coollab%20bug%20report")),
                     },
                     Link {
                         label: "Discord",
-                        url: DISCORD.to_owned(),
+                        target: LinkTarget::Url(DISCORD.to_owned()),
                     },
                 ],
                 Lifetime::UntilClosed,

@@ -8,6 +8,7 @@ use crate::document::SceneId;
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
+use egui_kittest::kittest::Queryable;
 use scene_format::EntryMetadata;
 use std::collections::BTreeSet;
 
@@ -67,6 +68,31 @@ fn undoing_the_deletion_of_a_scene_brings_back_its_nodes_and_wires() {
     undo(&mut editor);
     assert_eq!(node_count(&editor, scene), 2);
     assert_eq!(wires(&editor), wired);
+}
+
+/// Deleting a scene says so, with an Undo that brings it back - and only it:
+/// once something else was done, that Undo undoes nothing (report
+/// `2026-12-09-94486b81`).
+#[test]
+fn the_notice_of_a_deleted_scene_undoes_its_deletion_only() {
+    let mut editor = TestEditor::new();
+    let scene = editor.add_blank_graph_scene();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.run_command(scene::Delete { scene }).unwrap();
+    editor.settle();
+    editor.ui().get_by_label("Undo").click();
+    editor.settle();
+    assert_eq!(node_count(&editor, scene), 1);
+
+    editor.run_command(scene::Delete { scene }).unwrap();
+    editor.settle();
+    let other = editor.shown_scene();
+    let placed_before = node_count(&editor, other);
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.ui().get_by_label("Undo").click();
+    editor.settle();
+    assert!(editor.document().scene(scene).is_none());
+    assert_eq!(node_count(&editor, other), placed_before + 1);
 }
 
 #[test]
