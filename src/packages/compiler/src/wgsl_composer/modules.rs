@@ -32,8 +32,9 @@ pub trait ModuleResolver {
 /// What code is composed for: the dimension it is placed in, `None` for code of no dimension,
 /// the encoding each of its generic parameters is bound to, and the encoding it computes its value
 /// in. Code names the ValueType families and its parameters as WGSL types (`aliases_wgsl`), a
-/// module written per dimension is read in the file of its dimension ([`module_file_dimension`]), and
-/// `coollab::mix` is written for the encoding it computes (`mix.rs`).
+/// module written per dimension is read in the file of its dimension
+/// ([`module_file_dimension`]), and `coollab::mix` is written for the encoding it computes
+/// (`mix.rs`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GenericBindings {
     pub dimension: Option<Dimension>,
@@ -119,9 +120,9 @@ fn resolve_module<'a>(
 }
 
 /// The file of the module `path` that code bound as `bindings` reads, among its `files`, each
-/// with the dimension it is written for - `None` for a module of one file. A user error for a module
-/// of one file beside the files of one written per dimension, two modules of one path, and for
-/// one written per dimension imported by code of no dimension. `None` when it has no file.
+/// with the dimension it is written for - `None` for a module of one file. A user error for a
+/// module of one file beside the files of one written per dimension, two modules of one path, and
+/// for one written per dimension imported by code of no dimension. `None` when it has no file.
 pub fn module_file_read_by<T>(
     path: &ModulePath,
     files: impl IntoIterator<Item = (Option<Dimension>, T)>,
@@ -340,8 +341,9 @@ pub(super) struct Modules {
 /// A module is the same when its path, its WGSL, its bindings and what its imports resolve to
 /// are: two versions of one module are two identities, two copies of one version (`user::a`
 /// imported by two parts) one, and one imported by code of two dimensions, or two bindings of its
-/// generic parameter, two, each naming the families and the parameters as they bind them. What its imports resolve to tells apart two copies of one text
-/// importing two versions of another module, as a project may hold (`310-Module Imports.md`).
+/// generic parameter, two, each naming the families and the parameters as they bind them. What
+/// its imports resolve to tells apart two copies of one text importing two versions of another
+/// module, as a project may hold (`310-Module Imports.md`).
 #[derive(PartialEq, Eq, Hash)]
 struct ModuleIdentity {
     path: ModulePath,

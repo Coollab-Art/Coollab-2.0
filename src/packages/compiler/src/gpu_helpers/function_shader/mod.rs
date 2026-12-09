@@ -110,8 +110,8 @@ pub(crate) fn fragment_footprint_wgsl(written: &WrittenNames, point: &str) -> Re
 }
 
 /// What converting a value between encodings, or on a function's wire, calls, which the prelude
-/// of a shader composing a [`FunctionShader`] declares beside the footprint ([`FOOTPRINT_IMPORTS`]); compacted away
-/// when nothing calls it.
+/// of a shader composing a [`FunctionShader`] declares beside the footprint
+/// ([`FOOTPRINT_IMPORTS`]); compacted away when nothing calls it.
 pub(crate) fn conversions_wgsl() -> &'static str {
     static WGSL: LazyLock<String> =
         LazyLock::new(|| encoding_conversion_wgsl().to_owned() + value_conversion_wgsl());
@@ -693,8 +693,8 @@ impl FunctionShader {
     }
 
     /// Its root's function, its parts added to `composer`, whose prelude declares its leaves as
-    /// `names` says, the footprint ([`FOOTPRINT_IMPORTS`]), [`conversions_wgsl`] and the frame's functions
-    /// ([`FRAME_WGSL`]), which an ImageData read calls.
+    /// `names` says, the footprint ([`FOOTPRINT_IMPORTS`]), [`conversions_wgsl`] and the frame's
+    /// functions ([`FRAME_WGSL`]), which an ImageData read calls.
     pub(crate) fn add_to(
         &self,
         composer: &mut WgslComposer,

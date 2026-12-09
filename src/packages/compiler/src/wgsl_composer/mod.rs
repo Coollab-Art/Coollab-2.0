@@ -125,12 +125,13 @@ impl WgslComposer {
 
     /// A part may use the prelude's items, name each item of `bound_items` - a function, a
     /// constant - under its name there, which it does not declare, and import items of the
-    /// modules `environment` resolves, at its top. It declares no binding, override or entry point: the shader's interface is the
-    /// prelude's and the entry point's. Its errors name its own lines: its imports are blanked and
-    /// the prelude is parsed after it. In `environment`'s dimension, it may name the ValueType
-    /// families (`family_aliases_wgsl`), and its imports resolve in it.
+    /// modules `environment` resolves, at its top. It declares no binding, override or entry
+    /// point: the shader's interface is the prelude's and the entry point's. Its errors name its
+    /// own lines: its imports are blanked and the prelude is parsed after it. In `environment`'s
+    /// dimension, it may name the ValueType families (`family_aliases_wgsl`), and its imports
+    /// resolve in it.
     ///
-    /// The same WGSL with the same `bound_functions` and imports resolving to the same modules is
+    /// The same WGSL with the same `bound_items` and imports resolving to the same modules is
     /// the part added before, unless it declares a global variable of its own, which each copy
     /// holds apart. A part calls only parts added before it, so no call cycle can be built. Its
     /// generic parameters are named as WGSL types, as `environment` binds them (`aliases_wgsl`).
