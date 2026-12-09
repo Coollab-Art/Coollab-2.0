@@ -223,7 +223,7 @@ Import scene file either as copy or reference
 
 Color Ramp: make the pos and color of each mark controlled via the graph (need to implement variable number of pins)
 
-Allow nodes to define custom UI? On top of their wgsl and lua code, add some html+css code? For example the Color Gradient needs a very specific UI, and it would be neat if we don't have to hardcode it inside Coollab.
+Allow nodes to define custom UI? On top of their wgsl and lua code, add some html+css code? For example the Color Ramp needs a very specific UI, and it would be neat if we don't have to hardcode it inside Coollab.
 
 Have a clearly dedicated place to define all Default Functions, Implicit Conversions and Renderers, Color Spaces etc. And make them all customisable by users
 

@@ -117,7 +117,8 @@ pub enum RadianceToColor {
 )]
 pub enum ColorToNumber {
     /// Its Oklab lightness, the inverse of a number read as a grey ([`SubtypeReading::Grey`]): a
-    /// grey goes round trip unchanged, and greys evenly spaced in number look evenly spaced.
+    /// grey goes round trip unchanged, and greys evenly spaced in number look evenly spaced. See
+    /// `340-Grey as Lightness.md`.
     ///
     /// [`SubtypeReading::Grey`]: crate::SubtypeReading::Grey
     #[default]
