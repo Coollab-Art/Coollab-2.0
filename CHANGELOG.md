@@ -15,6 +15,18 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- ✨ A Number wires into a Duration, in seconds by default, or in milliseconds, minutes or beats, chosen on the wire.
+- 🤏 In a scene picker's dropdown, the arrow keys and Enter pick a scene, as in the nodes menu's search, and the list keeps its height while you search.
+- 🤏 When nothing is plugged into the Output node, the preview says so, with a "Show me where" button that brings you to it.
+- 🤏 The spinner shown while the preview compiles sits in its centre, on a dark backdrop.
+- 🤏 The nodes menu leaves more of the window visible, colours its tabs by kind, and always opens on the same tab instead of the one last used. Particle renderers are only offered in a particle scene.
+- 🤏 Every pin is round again.
+- 🤏 The Edit menu is gone: undo, redo, copy and paste stay on their keys.
+- 🤏 A particle scene placed in a node graph no longer shows the particle attributes it drives.
+- 🐛 The Nodes, Preview, Inspector, Project and Table windows can no longer be closed.
+- 🐛 A selected Input, Output or Value node's outline no longer leaves a gap around it, and a selected wire keeps its outline while hovered.
+- 🐛 A number field's fill no longer spills past its rounded corners near its minimum.
+
 ## 2.0.0-alpha.2 Colors
 
 ### Highlights
