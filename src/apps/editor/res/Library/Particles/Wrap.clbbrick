@@ -1,7 +1,5 @@
 ```md
-Keeps every particle in a box: one leaving it by a side comes back in by the opposite side, moving on as it was.
-
-- **Center** and **Size**: the box, by default as big as a 16:9 image.
+A particle leaving the box by a side comes back in by the opposite side, moving on as it was.
 
 Tip: at its default size, a field of particles that never runs out.
 ```
@@ -12,7 +10,7 @@ Tip: at its default size, a field of particles that never runs out.
         {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
         // TODO(Particles) as big as the image whatever its aspect, once a default can read the
         // render size.
-        {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2]},
+        {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2], description: "As big as a 16:9 image by default."},
     ],
     outputs: [{role: "constraint", type: {parameters: [{role: "position"}], returns: {role: "position"}}, constraint: {hard: true}}],
 }

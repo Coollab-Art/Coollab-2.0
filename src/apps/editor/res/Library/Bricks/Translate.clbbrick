@@ -1,8 +1,5 @@
 ```md
-Moves a shape or an image, in 2D or in 3D: it is read at the point moved the other way.
-
-- **Point**: where it is read, moved; a checkerboard is moved while nothing is wired into it.
-- **Offset**: how far it moves.
+Wired a shape or an image, moves it, in 2D or in 3D.
 ```
 
 ```json5

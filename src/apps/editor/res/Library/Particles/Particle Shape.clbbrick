@@ -1,7 +1,5 @@
 ```md
-The shape a particle collides as, filling its sprite: a disk, or a square. What Sprites draw each particle as by default, softened by a Soft Shape, so a particle looks like what it bumps into.
-
-- **Shape**: a disk or a square. While nothing is wired into it, the shape of the particles drawn: their particle scene's.
+The shape a particle collides as: what Sprites draw each particle as by default, softened by a Soft Shape, so a particle looks like what it bumps into.
 
 Tip: wire it into a Soft Shape, then into a Sprites' sprite, to draw each particle as its own shape with an edge of your choice.
 ```
@@ -9,7 +7,7 @@ Tip: wire it into a Soft Shape, then into a Sprites' sprite, to draw each partic
 ```json5
 {
     inputs: [
-        {id: "shape", type: "Enum", options: ["disk", "square"], role: "particle_shape"},
+        {id: "shape", type: "Enum", options: ["disk", "square"], role: "particle_shape", description: "While nothing is wired into it, the shape of the particles drawn: their particle scene's."},
     ],
     outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
     keywords: ["sprite", "disk", "square", "circle", "box"],

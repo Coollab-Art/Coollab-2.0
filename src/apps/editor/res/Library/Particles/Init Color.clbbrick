@@ -1,9 +1,3 @@
-```md
-Colours every newborn particle.
-
-- **Color**: their colour.
-```
-
 ```json5
 {
     inputs: [

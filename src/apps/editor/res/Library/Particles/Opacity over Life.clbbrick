@@ -1,7 +1,5 @@
 ```md
-Fades every particle over its life: its opacity at each moment, which its age picks from a curve - 0 at its birth, 1 once its lifetime is over.
-
-- **Opacity**: its opacity at each moment of its life, from 0 (invisible) to 1. A Keyframes going from 1 to 0 until something else is wired into it.
+A particle's age picks its opacity from a curve: 0 at its birth, 1 once its lifetime is over.
 
 Tip: Init Lifetime says how long that life is; a particle living forever (Never Die) keeps the opacity of its birth.
 ```

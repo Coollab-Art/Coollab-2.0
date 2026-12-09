@@ -45,6 +45,9 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ✨ A Shapes tab in the nodes menu, for Disk, Square, Outline and Soft Shape. Rotate and Translate are listed there and with the images alike.
 - 🤏 Shapes are green, as in Coollab 1, and a greyscale image is grey like the numbers driving it, blue staying for colours. Rotate and Translate take the colour of what they deform.
 - 🤏 The nodes menu groups its images into a few families - Patterns, Noise, Gradients, Color, Transform, Blur, Stylize, Feedback - in that order, instead of one per author's whim. Color Gradient is listed with the image modifiers.
+- 🤏 The shipped nodes' descriptions are shorter, saying only what their name and inputs don't, and an input whose meaning isn't obvious explains itself in its tooltip.
+- 🤏 Sizes, radii and frequencies (Disk, Square, Outline, Checkerboard, Sine, Drag, Init Size, Boids, ...) drag on a logarithmic scale: as fine near 0 as far from it.
+- 💥 A particle rule's neighbour radius is declared a `Length`, no longer a `Number`. The shipped rules' radii, softnesses, sizes and reach are lengths too, in the same unit as before.
 - ✨ A node's Bake switch, under Advanced in the Inspector: whether the nodes reading it read it from an image computed once per pixel, or compute it at each read. Auto decides by an estimate of the cost, and says why beside the switch; Always and Never override it where the estimate is wrong.
 
 ## 2.0.0-alpha.1

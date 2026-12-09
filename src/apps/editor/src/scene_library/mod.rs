@@ -95,6 +95,29 @@ fn load_scene_library() -> SceneLibrary {
         scene_library.import_index(),
     );
     assert!(watch_failure.is_none(), "{watch_failure:?}");
+    // A shipped file that does not read would otherwise drop out of every test going through
+    // the listed entries.
+    let failures: Vec<String> = (changes.iter())
+        .filter_map(|change| match change {
+            LibraryFileChange::Invalid {
+                location, error, ..
+            } => Some(format!("{location:?}: {error}")),
+            LibraryFileChange::Upsert { entry, warnings } if !warnings.is_empty() => Some(format!(
+                "{}: {}",
+                entry.display_name(),
+                (warnings.iter())
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            )),
+            LibraryFileChange::Sidecar {
+                location,
+                sidecar: Err(error),
+            } => Some(format!("{location:?}: {error}")),
+            _ => None,
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
     apply_library_file_changes(&mut scene_library, changes);
     scene_library
 }
@@ -418,6 +441,23 @@ void main() { gl_FragColor = vec4(1.0); }
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// No shipped entry has a keyword its name already contains, which the search finds through
+    /// the name alone (`guidelines/library.md`).
+    #[test]
+    fn no_shipped_keyword_is_in_its_name() {
+        let scene_library = load_scene_library();
+        let mut repeated = Vec::new();
+        for entry in scene_library.listed_entries() {
+            for keyword in &entry.metadata().keywords {
+                // The search's own question: a keyword scoring as the name does adds nothing.
+                if utils::similarity(keyword, entry.display_name()) >= 1.0 {
+                    repeated.push(format!("{}: {keyword}", entry.display_name()));
+                }
+            }
+        }
+        assert!(repeated.is_empty(), "{}", repeated.join("\n"));
     }
 
     fn is_for_tests_only(entry: &LibraryEntry) -> bool {

@@ -1,7 +1,5 @@
 ```md
-Grows or shrinks every particle over its life: the size it was born with, times a multiplier its age picks from a curve - 0 at its birth, 1 once its lifetime is over.
-
-- **Size**: the multiplier at each moment of its life: 1 keeps the size it was born with, 0 shrinks it to nothing. A Keyframes going from 1 to 0 until something else is wired into it.
+The size a particle was born with, times a multiplier its age picks from a curve: 0 at its birth, 1 once its lifetime is over. A multiplier of 1 keeps that size, 0 shrinks it to nothing.
 
 Tip: Init Size gives the size it is born with, and Init Lifetime how long its life is; a particle living forever (Never Die) keeps the multiplier of its birth.
 ```

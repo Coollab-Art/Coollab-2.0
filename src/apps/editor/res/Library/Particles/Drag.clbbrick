@@ -1,7 +1,5 @@
 ```md
-Slows every particle down, the faster it goes the harder, as the air does.
-
-- **Amount**: how hard: a particle loses about 63% of its speed in 1/Amount seconds - with an Amount of 2, in half a second - whatever the frame rate.
+The faster a particle goes, the harder it is slowed down, as air does.
 
 Tip: drag keeps a fountain's particles from flying too far, and a swirl from spinning ever faster.
 ```
@@ -9,7 +7,7 @@ Tip: drag keeps a fountain's particles from flying too far, and a swirl from spi
 ```json5
 {
     inputs: [
-        {id: "amount", label: "Amount", type: {value_type: "Number"}, default: 0.5, editing: {soft_range: {min: 0}}},
+        {id: "amount", label: "Amount", type: {value_type: "Number"}, default: 0.5, editing: {soft_range: {min: 0}, scale: "log"}, description: "A particle loses about 63% of its speed in 1/Amount seconds - with an Amount of 2, in half a second - whatever the frame rate."},
     ],
     outputs: [{role: "force", type: {parameters: [{role: "velocity"}, {id: "dt", role: "frame_delta"}]}}],
 }

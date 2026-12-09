@@ -1,14 +1,11 @@
 ```md
-Pulls every particle in one direction, by the same force whatever its size: down, unless told otherwise.
-
-- **Strength**: how hard, in units per second per second: in 2D the image is 2 units tall, in 3D a unit is a meter.
-- **Direction**: where it pulls.
+The same pull on every particle, whatever its size.
 ```
 
 ```json5
 {
     inputs: [
-        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 1},
+        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 1, description: "In units per second per second."},
         {id: "direction", label: "Direction", type: {value_type: "Direction"}, default: {"2d": [0, -1], "3d": [0, 0, -1]}, frame: "World"},
     ],
     outputs: [{role: "force"}],

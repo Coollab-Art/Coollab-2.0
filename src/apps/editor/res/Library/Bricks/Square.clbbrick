@@ -1,15 +1,8 @@
-```md
-A square: a shape, drawn white on transparent wherever an image is read.
-
-- **Center**: where it is, `(0, 0)` the middle of the image.
-- **Radius**: how big: half its side, as a disk's radius, 1 being half the image's height.
-```
-
 ```json5
 {
     inputs: [
         {id: "center", type: "Position2D", default: [0, 0]},
-        {id: "radius", type: "Length", default: 0.5},
+        {id: "radius", type: "Length", default: 0.5, editing: {scale: "log"}, description: "Half its side, as a disk's radius."},
     ],
     outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
     keywords: ["box", "rectangle"],

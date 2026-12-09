@@ -1,8 +1,5 @@
 ```md
-Keeps every particle inside a shape: one crossing its edge is put back on it, and loses the speed carrying it out. Turned the other way, keeps them out of it, as an obstacle.
-
-- **Shape**: the shape, a Disk for instance, in the particles' space.
-- **Keep Inside**: on, particles stay in the shape; off, they stay out of it.
+A particle crossing the shape's edge is put back on it, and loses the speed carrying it out.
 
 Tip: with Gravity, particles pile up at the bottom of the shape.
 ```
@@ -11,7 +8,7 @@ Tip: with Gravity, particles pile up at the bottom of the shape.
 {
     inputs: [
         {id: "shape", label: "Shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, bounds: {dilate: "{footprint}"}},
-        {id: "keep_inside", label: "Keep Inside", type: {value_type: "Bool"}, default: true},
+        {id: "keep_inside", label: "Keep Inside", type: {value_type: "Bool"}, default: true, description: "Off, particles are kept out of the shape, as an obstacle."},
     ],
     outputs: [{role: "constraint", type: {parameters: [{role: "position"}, {role: "velocity"}], returns: {members: [{role: "position"}, {role: "velocity"}]}}, constraint: {hard: true}}],
     keywords: ["contain", "stay inside", "obstacle", "collide"],

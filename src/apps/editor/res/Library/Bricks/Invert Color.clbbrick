@@ -1,7 +1,5 @@
 ```md
-Turns a colour into its opposite, as a photographic negative: black becomes white, red becomes cyan. Its transparency is kept. Wired an image, it inverts each of its colours.
-
-- **Color**: the colour to invert, a checkerboard while nothing is wired into it.
+A photographic negative: black becomes white, red becomes cyan, and the transparency is kept.
 ```
 
 ```json5

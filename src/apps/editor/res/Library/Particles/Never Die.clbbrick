@@ -1,6 +1,4 @@
 ```md
-Makes every newborn particle live forever: it never dies of age.
-
 Tip: in a scene creating particles without end, nothing but a kill rule then removes any, so the scene slows down as they pile up - give them a lifetime instead (Init Lifetime) unless they leave in another way.
 ```
 

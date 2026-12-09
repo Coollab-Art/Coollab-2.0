@@ -1,16 +1,12 @@
 ```md
-A sine wave: a number swinging smoothly between minus and plus its amplitude as `x` grows. Wired the time, it oscillates; with nothing wired into `x`, it is the wave itself, for whatever reads a curve.
-
-- **X**: where along the wave.
-- **Frequency**: how many waves per unit of `x`.
-- **Amplitude**: how far it swings from 0.
+Wired the time, it oscillates; with nothing wired into `x`, it is the wave itself, for whatever reads a curve.
 ```
 
 ```json5
 {
     inputs: [
         {id: "x", type: "Number", default: 0, role: "modifier.input"},
-        {id: "frequency", type: "Number", default: 1},
+        {id: "frequency", type: "Number", default: 1, editing: {scale: "log"}, description: "Waves per unit of `x`."},
         {id: "amplitude", type: "Number", default: 1},
     ],
     outputs: [{id: "main", type: "Number", role: "modifier.output"}],

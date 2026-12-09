@@ -1,19 +1,16 @@
 ```md
-A checkerboard: squares of a colour alternating with transparent ones.
-
-- **Size**: how wide a square is, 1 being half the image's height.
-- **Color**: the colour of the filled squares.
+Squares of a colour alternating with transparent ones.
 ```
 
 ```json5
 {
     inputs: [
-        {id: "size", type: "Length", default: 0.25},
+        {id: "size", type: "Length", default: 0.25, editing: {scale: "log"}},
         {id: "color", type: "Color", default: {r: 1, g: 1, b: 1, a: 1}, space: "linear_srgb", alpha: "Premultiplied"},
     ],
     outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "generator.output"}],
     categories: ["Patterns"],
-    keywords: ["checker", "chessboard"],
+    keywords: ["chessboard"],
 }
 ```
 

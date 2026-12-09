@@ -1,12 +1,6 @@
 ```md
 Flocks the particles, as birds or fish move together: each steers toward its neighbours, flies the way they fly, and keeps its distance from the closest.
 
-- **Radius**: how far a particle sees its neighbours.
-- **Cohesion**: how hard it steers toward their center.
-- **Alignment**: how hard it matches their velocity.
-- **Separation**: how hard the closest push it away.
-- **Speed**: the speed it settles to, alone or in the flock.
-
 Tip: throw the particles first (Init Velocity at Random), and keep the flock in view with Wrap.
 ```
 
@@ -14,11 +8,11 @@ Tip: throw the particles first (Init Velocity at Random), and keep the flock in 
 {
     keywords: ["flock", "swarm", "school"],
     inputs: [
-        {id: "radius", label: "Radius", type: {value_type: "Number"}, default: 0.2, editing: {soft_range: {min: 0}}},
-        {id: "cohesion", label: "Cohesion", type: {value_type: "Number"}, default: 1},
-        {id: "alignment", label: "Alignment", type: {value_type: "Number"}, default: 2},
-        {id: "separation", label: "Separation", type: {value_type: "Number"}, default: 0.02},
-        {id: "speed", label: "Speed", type: {value_type: "Number"}, default: 0.5, editing: {soft_range: {min: 0}}},
+        {id: "radius", label: "Radius", type: {value_type: "Length"}, default: 0.2, editing: {scale: "log"}, description: "How far a particle sees its neighbours."},
+        {id: "cohesion", label: "Cohesion", type: {value_type: "Number"}, default: 1, description: "How hard a particle steers toward its neighbours' center."},
+        {id: "alignment", label: "Alignment", type: {value_type: "Number"}, default: 2, description: "How hard a particle matches its neighbours' velocity."},
+        {id: "separation", label: "Separation", type: {value_type: "Number"}, default: 0.02, description: "How hard its closest neighbours push a particle away."},
+        {id: "speed", label: "Speed", type: {value_type: "Number"}, default: 0.5, editing: {soft_range: {min: 0}}, description: "The speed a particle settles to, alone or in the flock."},
     ],
     outputs: [
         {role: "interact", type: {parameters: [{role: "position"}, {role: "velocity"}, {id: "other_position", role: "position", of: "other"}, {id: "other_velocity", role: "velocity", of: "other"}]}, interact: {needs: {neighbors: {reach: {radius: "radius"}}}}},

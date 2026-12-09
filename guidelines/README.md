@@ -10,6 +10,7 @@
 - `build-ci.md` - build tooling / CI
 - `tasks.md` - the `tasks` package and everything that completes later
 - `profiling.md` - timing scopes, recording them, sampling
+- `library.md` - writing the entries Coollab ships
 
 `comments.md` is a different flavor: cross-cutting detailed comment-quality rules, applied strictly by `/code-review` and `/dev-doc` rather than read before coding.
 

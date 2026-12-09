@@ -1,7 +1,5 @@
 ```md
-Gives every newborn particle how long it lives, in seconds: a particle a spawner created dies once that old, while one of a Table never dies - its lifetime only tells the over-life rules how far into its life it is. Without it, a lifetime is 5 seconds.
-
-- **Lifetime**: how long they live, and **Variation** how much shorter some live, from 0 (all alike) to 1 (some not at all).
+A particle a spawner created dies at that age, while one of a Table never dies - its lifetime only tells the over-life rules how far into its life it is. Without this rule, a lifetime is 5 seconds.
 
 Tip: the over-life rules fade, shrink or recolour a particle along the life it gives.
 ```
@@ -9,8 +7,9 @@ Tip: the over-life rules fade, shrink or recolour a particle along the life it g
 ```json5
 {
     inputs: [
+        // TODO(Library) a `Duration`, once its widget and the tests setting it are checked.
         {id: "lifetime", label: "Lifetime", type: {value_type: "Number"}, default: 2, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
-        {id: "variation", label: "Variation", type: {value_type: "Percentage"}, default: 0.25},
+        {id: "variation", label: "Variation", type: {value_type: "Percentage"}, default: 0.25, description: "How much shorter some live: at 100%, some not at all."},
     ],
     outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "lifetime"}}}],
 }

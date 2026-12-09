@@ -1,16 +1,8 @@
-```md
-The outline of a shape: a band along its edge.
-
-- **Shape**: the shape to outline, a disk while nothing is wired into it.
-- **Thickness**: how wide the band is, 1 being half the image's height.
-- **Align**: where the band sits: centred on the edge, inside the shape, or outside it.
-```
-
 ```json5
 {
     inputs: [
         {id: "shape", type: "SignedDistance", role: "modifier.input"},
-        {id: "thickness", type: "Length", default: 0.05},
+        {id: "thickness", type: "Length", default: 0.05, editing: {scale: "log"}},
         {id: "align", type: "Enum", options: ["centered", "inside", "outside"]},
     ],
     outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],

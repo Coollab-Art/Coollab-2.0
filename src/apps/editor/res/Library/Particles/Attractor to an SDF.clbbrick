@@ -1,8 +1,5 @@
 ```md
-Pulls every particle toward the edge of a shape, from outside and from inside, the harder the farther it is - or pushes it away from the edge, with a negative strength.
-
-- **Shape**: the shape, a Disk for instance, in the particles' space.
-- **Strength**: how hard; negative, it repels.
+Pulls every particle toward the edge of a shape, from outside and from inside, the harder the farther it is.
 
 Tip: with Drag, particles settle on the outline instead of oscillating across it.
 ```
@@ -11,7 +8,7 @@ Tip: with Drag, particles settle on the outline instead of oscillating across it
 {
     inputs: [
         {id: "shape", label: "Shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, bounds: {dilate: "{footprint}"}},
-        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 1},
+        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 1, description: "Negative, it pushes particles away from the edge."},
     ],
     // `min_rate_hz`: the pull grows with the distance, as a spring's; longer steps would overshoot the edge.
     outputs: [{role: "force", type: {parameters: [{role: "position"}]}, force: {min_rate_hz: 60}}],

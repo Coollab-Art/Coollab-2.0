@@ -1,9 +1,5 @@
 ```md
-A number shaped by keys: as `t` goes along, the value of each key it reaches, and between two keys a curve from one to the next - held until the next key, a straight line, or a Bezier curve its handles draw. Wired the time, it animates; wired any number, it reshapes it; with nothing wired into `t`, it is the curve itself, for whatever reads one.
-
-- **T**: where along the keys.
-- **Keys**: each key's position along `t`, its value, and how the segment it starts goes to the next key.
-- **Extrapolation**: before the first key and after the last: held at the nearest key, repeated, or repeated back and forth.
+Wired the time, it animates; wired any number, it reshapes it; with nothing wired into `t`, it is the curve itself, for whatever reads one.
 ```
 
 ```json5
@@ -18,7 +14,7 @@ A number shaped by keys: as `t` goes along, the value of each key it reaches, an
                 {position: 1, value: 1, interpolation: "Linear"},
             ],
         },
-        {id: "extrapolation", type: "Enum", options: ["clamp", "repeat", "ping_pong"]},
+        {id: "extrapolation", type: "Enum", options: ["clamp", "repeat", "ping_pong"], description: "Before the first key and after the last: held at the nearest key, repeated, or repeated back and forth."},
     ],
     outputs: [{id: "main", type: "Number", role: "modifier.output"}],
     keywords: ["curve", "animation", "envelope", "easing", "ramp", "remap"],

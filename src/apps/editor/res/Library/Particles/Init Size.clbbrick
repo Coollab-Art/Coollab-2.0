@@ -1,8 +1,4 @@
 ```md
-Gives every newborn particle its size: the sides of the box it fits in, a disk's diameter.
-
-- **Size**: their size (in 2D the image is 2 units tall, in 3D a unit is a meter), and **Variation** how much smaller some are, from 0 (all alike) to 1 (some not drawn at all).
-
 Tip: Size over Life grows or shrinks them from that size over their life.
 ```
 
@@ -10,8 +6,8 @@ Tip: Size over Life grows or shrinks them from that size over their life.
 {
     keywords: ["radius", "diameter", "scale"],
     inputs: [
-        {id: "size", label: "Size", type: {value_type: "Number"}, default: 0.04, editing: {soft_range: {min: 0}}},
-        {id: "variation", label: "Variation", type: {value_type: "Percentage"}, default: 0},
+        {id: "size", label: "Size", type: {value_type: "Length"}, default: 0.04, editing: {scale: "log"}, description: "The sides of the box a particle fits in, a disk's diameter."},
+        {id: "variation", label: "Variation", type: {value_type: "Percentage"}, default: 0, description: "How much smaller some are: at 100%, some not drawn at all."},
     ],
     outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "base_size"}}}],
 }

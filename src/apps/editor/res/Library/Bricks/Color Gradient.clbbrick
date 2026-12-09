@@ -1,9 +1,5 @@
 ```md
-A colour for each number: colours placed along `t`, and between two of them a blend from one to the next, mixed in the colour space `Color Space` picks - Oklab by default - or the first held until the next. The colour comes out in that space, converted only where something reads it in another. Wired a number, or an image of numbers - heights, distances - it colours it; with nothing wired into `t`, it is the ramp itself, for whatever reads one.
-
-- **T**: where along the colours.
-- **Colors**: each colour's position along `t`, the colour, and whether the stretch it starts blends to the next colour or holds until it.
-- **Color Space**: the colour space the colours are blended in: switching it recolours the gradient without recompiling.
+With nothing wired into `t`, it is the ramp itself, for whatever reads one: Color over Life's colour, for instance.
 ```
 
 ```json5
@@ -22,11 +18,11 @@ A colour for each number: colours placed along `t`, and between two of them a bl
                 {position: 1, value: {r: 1, g: 1, b: 1, a: 1}, interpolation: "Linear"},
             ],
         },
-        {id: "space", label: "Color Space", type: "ColorSpace", default: "oklab"},
+        {id: "space", label: "Color Space", type: "ColorSpace", default: "oklab", description: "The space the colours are blended in: switching it recolours the ramp without recompiling."},
     ],
     outputs: [{id: "main", type: "Color", space: {input: "space"}, alpha: "Premultiplied", role: "modifier.output"}],
     categories: ["Color"],
-    keywords: ["gradient", "color ramp", "color map", "palette"],
+    keywords: ["color ramp", "color map", "palette"],
 }
 ```
 

@@ -1,9 +1,5 @@
 ```md
-Blends a colour over another by screening them: as two slides projected on one wall, the result is never darker than either. Black leaves the other colour unchanged, white gives white. Wired images, it blends each of their colours.
-
-- **Over**: the colour blended in.
-- **Under**: the colour it is blended over, transparent until set, leaving the colour over it as it is.
-- **Opacity**: how much of the blend shows, 0 leaving the colour under it.
+As two slides projected on one wall, the result is never darker than either: black leaves the other colour unchanged, white gives white.
 ```
 
 ```json5

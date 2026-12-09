@@ -1,8 +1,5 @@
 ```md
-Turns a shape or an image around the middle of the image, counterclockwise: it is read at the point turned the other way.
-
-- **Point**: where it is read, turned; a checkerboard is turned while nothing is wired into it.
-- **Angle**: how far it turns, counterclockwise.
+Wired a shape or an image, turns it around the middle of the image, counterclockwise.
 ```
 
 ```json5

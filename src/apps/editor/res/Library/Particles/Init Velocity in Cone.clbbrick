@@ -1,19 +1,11 @@
-```md
-Throws every newborn particle in a direction of its own around one direction.
-
-- **Direction**: where they head.
-- **Spread**: how far each strays from the direction: 0 throws them all along it, 1 over about the whole half-circle facing it (the half-sphere in 3D).
-- **Speed**: how fast they start, and **Speed Variation** how much slower some start, from 0 (all alike) to 1 (some at rest).
-```
-
 ```json5
 {
     inputs: [
         {id: "direction", label: "Direction", type: {value_type: "Direction"}, default: {"2d": [0, 1], "3d": [0, 0, 1]}, frame: "World"},
         // TODO(Particles) an exact cone, its spread an `Angle` input: `random_in_cone` scatters the direction within a ball, so `spread` is no angle yet.
-        {id: "spread", label: "Spread", type: {value_type: "Number"}, default: 0.3, editing: {soft_range: {min: 0, max: 1}}},
+        {id: "spread", label: "Spread", type: {value_type: "Number"}, default: 0.3, editing: {soft_range: {min: 0, max: 1}}, description: "How far each strays from the direction: 0 throws them all along it, 1 over about the whole half-circle facing it - the half-sphere in 3D."},
         {id: "speed", label: "Speed", type: {value_type: "Number"}, default: 1},
-        {id: "speed_variation", label: "Speed Variation", type: {value_type: "Percentage"}, default: 0.25},
+        {id: "speed_variation", label: "Speed Variation", type: {value_type: "Percentage"}, default: 0.25, description: "How much slower some start: at 100%, some at rest."},
     ],
     outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "velocity"}}}],
 }

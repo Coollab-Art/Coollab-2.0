@@ -1,7 +1,5 @@
 ```md
-Shifts every particle's colour over its life: its colour at each moment, which its age picks from a gradient - 0 at its birth, 1 once its lifetime is over.
-
-- **Color**: its colour at each moment of its life. A Color Gradient from white to transparent until something else is wired into it.
+A particle's age picks its colour from a ramp: 0 at its birth, 1 once its lifetime is over.
 
 Tip: Init Lifetime says how long that life is; a particle living forever (Never Die) keeps the colour of its birth.
 ```

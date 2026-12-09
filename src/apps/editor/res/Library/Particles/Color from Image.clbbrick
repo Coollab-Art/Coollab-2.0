@@ -1,15 +1,13 @@
 ```md
 Colours every particle as the image is where it stands, at every step: a particle crossing the image changes colour as it goes.
 
-- **Image**: the image, its height spanning the particles' space from bottom to top, centred, as wide as its aspect ratio makes it - where Image pixels places its pixels. A shape or any function of a position works too.
-
 Tip: outside the image, a particle takes the colour of the image's nearest edge.
 ```
 
 ```json5
 {
     inputs: [
-        {id: "image", label: "Image", type: {parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}}},
+        {id: "image", label: "Image", type: {parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}}, description: "Its height spans the particles' space from bottom to top, centred, where Image pixels places its pixels. A shape or any function of a position works too."},
     ],
     // The colour read and written in linear light, where colours blend as light does.
     outputs: [{role: "evolve", type: {parameters: [{role: "position"}], returns: {role: "color", space: "linear_srgb", alpha: "Straight"}}}],

@@ -1,7 +1,5 @@
 ```md
-Colours every newborn particle with a colour of its own, picked at random between two.
-
-- **First** and **Second**: the two colours, and every blend of them.
+A colour picked at random between the two, every blend of them included.
 ```
 
 ```json5

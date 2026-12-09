@@ -1,9 +1,5 @@
 ```md
-Eases a number from 0 to 1 between two edges: 0 below the start, 1 above the end, a smooth S-curve between them.
-
-- **T**: the number eased.
-- **Start**: where the curve leaves 0.
-- **End**: where it reaches 1.
+0 below Start, 1 above End, and a smooth S-curve between them.
 ```
 
 ```json5

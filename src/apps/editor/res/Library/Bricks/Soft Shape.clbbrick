@@ -1,16 +1,8 @@
-```md
-A shape made into a mask: opaque inside it, fading to transparent across its edge.
-
-- **Shape**: the shape to soften, a disk while nothing is wired into it.
-- **Hardness**: how sharp its edge is: at 0% the fade is 1 wide (half the image's height), at 100% about a pixel.
-- **Align**: where the fade sits: centred on the edge, inside the shape, or outside it.
-```
-
 ```json5
 {
     inputs: [
         {id: "shape", type: "SignedDistance", role: "renderer.input"},
-        {id: "hardness", type: "Percentage", default: 0.9},
+        {id: "hardness", type: "Percentage", default: 0.9, description: "At 0% the fade is 1 wide, at 100% about a pixel."},
         {id: "align", type: "Enum", options: ["centered", "inside", "outside"]},
     ],
     outputs: [{id: "main", type: "Opacity", role: "renderer.output"}],

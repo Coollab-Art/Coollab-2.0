@@ -1,7 +1,5 @@
 ```md
-Keeps the particles from overlapping: a particle touching others is pushed out of them, so they pile up like balls or boxes instead of passing through each other.
-
-Each particle collides as the scene's shape: a Disk as the circle of its largest side, a Square as its rectangle, upright.
+Particles touching others are pushed out of them, so they pile up like balls or boxes instead of passing through each other. Each collides as the scene's shape: a Disk as the circle of its largest side, a Square as its rectangle, upright.
 
 The scene steps at least 60 times a second: the longer a step, the deeper a pile sinks into itself. Particles crossing more than their size in a step can still pass through each other; raising the scene's minimum rate shortens the steps.
 

@@ -1,9 +1,5 @@
 ```md
-Swirls every particle around a point, the closer the faster, counterclockwise - clockwise with a negative strength. In 3D, around the vertical axis through the point (z, up).
-
-- **Center**: the point.
-- **Strength**: how hard; negative, it swirls the other way.
-- **Softness**: how close the swirl stops growing.
+Swirls every particle around a point, the closer the faster, counterclockwise. In 3D, around the vertical axis through the point (z, up).
 
 Tip: add Drag, or the particles spin ever faster and fly off; an Attractor keeps them in.
 ```
@@ -12,8 +8,8 @@ Tip: add Drag, or the particles spin ever faster and fly off; an Attractor keeps
 {
     inputs: [
         {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
-        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 0.5},
-        {id: "softness", label: "Softness", type: {value_type: "Number"}, default: 0.1, editing: {soft_range: {min: 0}}},
+        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 0.5, description: "Negative, it swirls clockwise."},
+        {id: "softness", label: "Softness", type: {value_type: "Length"}, default: 0.1, editing: {scale: "log"}, description: "How close the swirl stops growing."},
     ],
     outputs: [{role: "force", type: {parameters: [{role: "position"}]}}],
 }
