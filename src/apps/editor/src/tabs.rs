@@ -120,7 +120,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
         })
     }
 
-    fn closeable(&mut self, _tab: &mut Tab) -> bool {
+    fn is_closeable(&self, _tab: &Tab) -> bool {
         false
     }
 }
