@@ -57,7 +57,8 @@ impl Form {
         parameters: Parameters(Cow::Borrowed(NUMBER_X)),
     };
 
-    /// A function of one `Position2D`: an ImageFunction's form, of a colour, and an ImageData's.
+    /// A function of one `Position2D`, of any ValueType: of a colour, the form of an ImageFunction
+    /// and of an ImageData.
     pub const FUNCTION_OF_A_POSITION_2D: Form = Form::Function {
         parameters: Parameters(Cow::Borrowed(POSITION_2D)),
     };

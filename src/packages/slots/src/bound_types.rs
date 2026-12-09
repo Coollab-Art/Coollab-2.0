@@ -1072,7 +1072,7 @@ mod tests {
     fn blurs() -> Interface {
         let image = InputSlotContract::new(
             id("image"),
-            LeafType::RADIANCE_IMAGE_FUNCTION,
+            LeafType::RADIANCE_OF_A_POSITION_2D,
             srgb_or_radiance(),
         )
         .generic_over(any_colour());
@@ -1233,7 +1233,7 @@ mod tests {
             AcceptedEncodings::only(Encoding::Number),
         ));
         assert!(
-            !verifies(LeafType::IMAGE_FUNCTION, srgb_or_radiance()),
+            !verifies(LeafType::COLOR_OF_A_POSITION_2D, srgb_or_radiance()),
             "a Color binds only itself"
         );
         assert!(!verifies(
@@ -1242,7 +1242,7 @@ mod tests {
         ));
         assert!(
             !verifies(
-                LeafType::RADIANCE_IMAGE_FUNCTION,
+                LeafType::RADIANCE_OF_A_POSITION_2D,
                 AcceptedEncodings::only(Encoding::Radiance {
                     unit: RadianceUnit::Relative,
                     alpha: AlphaEncoding::Straight,
@@ -1258,7 +1258,7 @@ mod tests {
             }
         });
         assert!(
-            !verifies(LeafType::RADIANCE_IMAGE_FUNCTION, no_radiance),
+            !verifies(LeafType::RADIANCE_OF_A_POSITION_2D, no_radiance),
             "it may be bound to `Radiance`"
         );
     }

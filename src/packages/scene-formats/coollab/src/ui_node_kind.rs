@@ -847,7 +847,7 @@ fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot
     let leaf = leaf_type(slot_type)?;
     let contract = if is_image_function_of_any_colour(leaf) {
         let any_colour = Generic::any_colour_of(&id)?;
-        InputSlotContract::new(id, leaf.clone(), image_function_accepts(leaf)?)
+        InputSlotContract::new(id, leaf.clone(), function_of_a_position_2d_accepts(leaf)?)
             .generic_over(any_colour)
     } else {
         InputSlotContract::new(id, leaf.clone(), accepts(leaf)?)
@@ -861,13 +861,13 @@ fn is_image_function_of_any_colour(leaf: &LeafType) -> bool {
     leaf.is_function_of_a_position_2d() && *leaf.value_type() == ValueType::Radiance
 }
 
-/// What a graph's ImageFunction input or Output of type `leaf` accepts: every encoding of its
-/// ValueType - or, of any colour, of the colour ValueType it is bound to - so an image enters or
-/// leaves the graph as it arrives, converted only to remove an alpha its type has not, or into
-/// another ValueType. The first of each list is what such a conversion targets: a colour its alpha
-/// premultiplied, in linear light. An unsupported error for an image of another ValueType than a
-/// colour, a number, a percentage or an opacity.
-pub(crate) fn image_function_accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
+/// What a graph's input or Output of type `leaf`, a function of a `Position2D`, accepts: every
+/// encoding of its ValueType - or, of any colour, of the colour ValueType it is bound to - so a
+/// function enters or leaves the graph as it arrives, converted only to remove an alpha its type
+/// has not, or into another ValueType. The first of each list is what such a conversion targets: a
+/// colour its alpha premultiplied, in linear light. An unsupported error for a function of another
+/// ValueType than a colour, a number, a percentage or an opacity.
+pub(crate) fn function_of_a_position_2d_accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
     let value_type = *leaf.value_type();
     if value_type.is_color() {
         let alpha = if leaf.wrappers().with_alpha {
@@ -941,7 +941,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         // "Date Input" is the inherited one: the date the scene is shown at.
         .filter(|(value_type, _)| *value_type != ValueType::Date)
         .map(|(value_type, slot_type)| (Some(*value_type), slot_type.clone()))
-        .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE_FUNCTION)));
+        .chain(std::iter::once((None, SlotType::RADIANCE_OF_A_POSITION_2D)));
     for (value_type, slot_type) in value_inputs {
         let (id, label) = type_id_and_label(value_type);
         entries.push(IntrinsicUiNodeEntry {
@@ -970,7 +970,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     let outputs = values
         .iter()
         .map(|(value_type, slot_type)| (Some(*value_type), slot_type.clone()))
-        .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE_FUNCTION)));
+        .chain(std::iter::once((None, SlotType::RADIANCE_OF_A_POSITION_2D)));
     for (value_type, slot_type) in outputs {
         let (id, label) = type_id_and_label(value_type);
         entries.push(IntrinsicUiNodeEntry {
@@ -1057,18 +1057,17 @@ fn leaf_type(slot_type: &SlotType) -> Result<&LeafType> {
 }
 
 /// What a graph's input of type `leaf` accepts: a value in the 64-bit form the CPU holds values in,
-/// an image as it arrives ([`image_function_accepts`]). What arrives in another is converted at the
+/// a function of a `Position2D` as it arrives ([`function_of_a_position_2d_accepts`]). What arrives in another is converted at the
 /// call.
 fn accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
     if leaf.is_function_of_a_position_2d() {
-        return image_function_accepts(leaf);
+        return function_of_a_position_2d_accepts(leaf);
     }
     Ok(AcceptedEncodings::only(value_encoding(leaf)?))
 }
 
-/// What a graph's output of type `leaf` produces: a value as [`accepts`]
-/// takes it, an image in whatever encoding reaches its Output UiNode, which
-/// the data carries.
+/// What a graph's output of type `leaf` produces: a value as [`accepts`] takes it, a function of a
+/// `Position2D` in whatever encoding reaches its Output UiNode, which the data carries.
 fn produces(leaf: &LeafType) -> Result<ProducedEncoding> {
     Ok(if leaf.is_function_of_a_position_2d() {
         ProducedEncoding::AtRuntime

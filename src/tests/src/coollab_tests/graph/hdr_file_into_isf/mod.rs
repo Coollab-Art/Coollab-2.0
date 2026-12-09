@@ -29,7 +29,7 @@ pub fn test() -> Result<Project> {
     );
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE_FUNCTION)?),
+        UiNodeKind::Output(image_output(SlotType::RADIANCE_OF_A_POSITION_2D)?),
     );
     let graph = UiGraph::new(
         ROOT,

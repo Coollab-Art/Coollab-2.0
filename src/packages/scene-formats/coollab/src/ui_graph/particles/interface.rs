@@ -197,14 +197,14 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
     // A placed renderer's roles are its UiNode's, among `roles`.
     let renderer_roles: Vec<InheritedRole> = if renderers.is_empty() {
         let interface = default_particle_renderer().interface()?;
-        let (_, image) =
-            image_function_output(&interface).internal_context("a renderer outputs no image")?;
+        let (_, image) = function_of_a_position_2d_output(&interface)
+            .internal_context("a renderer outputs no image")?;
         outputs.insert(0, as_generator_output(image)?);
         (interface.inputs.iter())
             .filter_map(|input| input.contract.role.as_ref()?.inherited().cloned())
             .collect()
     } else {
-        // Its renderers' images added into one: the first's alone as it is, several's in
+        // Its renderers' ImageFunctions added into one: the first's alone as it is, several's in
         // the light they add up to, with premultiplied alpha (`HirAddedImages`).
         let mut images = (renderers.iter())
             .map(|member| renderer_image_function(member.parts, member.index))
@@ -287,15 +287,17 @@ fn renderer_image_function(parts: ParticleSceneParts, index: UiNodeIndex) -> Res
         .scene()
         .internal_context("a renderer places no scene")?;
     let interface = parts.scenes.get(scene)?.interface().ready_or_error()?;
-    let (_, image) = image_function_output(interface)
+    let (_, image) = function_of_a_position_2d_output(interface)
         .context("it outputs no image")
         .fix("draw the particles with a renderer outputting an image")
         .map_err(at_node(node))?;
     as_generator_output(image)
 }
 
-/// A renderer's ImageFunction output, and its index among its outputs.
-pub(super) fn image_function_output(interface: &Interface) -> Option<(usize, &OutputSlot)> {
+/// A renderer's output that is a function of a `Position2D`, and its index among its outputs.
+pub(super) fn function_of_a_position_2d_output(
+    interface: &Interface,
+) -> Option<(usize, &OutputSlot)> {
     (interface.outputs.iter().enumerate())
         .find(|(_, output)| output.contract.slot_type().is_function_of_a_position_2d())
 }

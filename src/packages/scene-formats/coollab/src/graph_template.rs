@@ -57,7 +57,7 @@ impl GraphTemplate {
                 // Every template is of images, but for a transition's progress.
                 let slot_type = match part {
                     ArchetypePart::TransitionProgress => SlotType::single(ValueType::Percentage),
-                    _ => SlotType::RADIANCE_IMAGE_FUNCTION,
+                    _ => SlotType::RADIANCE_OF_A_POSITION_2D,
                 };
                 match part.side() {
                     Side::Input => UiNodeKind::Input(InputDeclaration {

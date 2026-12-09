@@ -91,7 +91,7 @@ fn root() -> Result<UiGraph> {
                 UiNodeKind::Output(OutputDeclaration {
                     id: SlotId::new("image")?,
                     label: "image".to_owned(),
-                    slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
+                    slot_type: SlotType::RADIANCE_OF_A_POSITION_2D,
                     archetype_part: None,
                 }),
             ),

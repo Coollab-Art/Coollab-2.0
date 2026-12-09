@@ -412,9 +412,9 @@ macro_rules! define_pin_data_types {
             /// What a `DtyAnyImage` pin is typed.
             pub const ANY_IMAGE: DataType = DataType::AnyImage { optional: false };
             /// An ImageData of `Color`s with alpha, typed as the ImageFunction it stores.
-            pub const COLOR_IMAGE: DataType = DataType::Slot(SlotType::Leaf(LeafType::IMAGE_FUNCTION));
+            pub const COLOR_IMAGE: DataType = DataType::Slot(SlotType::Leaf(LeafType::COLOR_OF_A_POSITION_2D));
             /// An ImageData of `Radiance` with alpha.
-            pub const RADIANCE_IMAGE: DataType = DataType::Slot(SlotType::RADIANCE_IMAGE_FUNCTION);
+            pub const RADIANCE_IMAGE: DataType = DataType::Slot(SlotType::RADIANCE_OF_A_POSITION_2D);
             /// An ImageData of numbers, one per pixel.
             pub const NUMBER_IMAGE: DataType = DataType::Slot(SlotType::function_of_a_position_2d(ValueType::Number));
             pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::function_of_a_position_2d(ValueType::Depth));

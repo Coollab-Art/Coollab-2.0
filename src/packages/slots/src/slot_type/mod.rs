@@ -109,8 +109,9 @@ pub(crate) enum MemberMatch<'a> {
 }
 
 impl SlotType {
-    /// `Radiance` with alpha (`LeafType::RADIANCE_IMAGE_FUNCTION`).
-    pub const RADIANCE_IMAGE_FUNCTION: SlotType = SlotType::Leaf(LeafType::RADIANCE_IMAGE_FUNCTION);
+    /// `Radiance` with alpha (`LeafType::RADIANCE_OF_A_POSITION_2D`).
+    pub const RADIANCE_OF_A_POSITION_2D: SlotType =
+        SlotType::Leaf(LeafType::RADIANCE_OF_A_POSITION_2D);
 
     /// One value of `value_type`, with no wrapper.
     pub const fn single(value_type: ValueType) -> Self {
@@ -484,12 +485,12 @@ impl fmt::Display for SlotType {
 }
 
 impl LeafType {
-    /// `Radiance` with alpha, the widest colour ValueType, which every ImageFunction is a subtype
-    /// of: what an ImageFunction of any colour is declared until a placement binds it.
-    pub const RADIANCE_IMAGE_FUNCTION: LeafType =
+    /// `Radiance` with alpha, the widest colour ValueType, which every function of a `Position2D` to
+    /// a colour is a subtype of: what one of any colour is declared until a placement binds it.
+    pub const RADIANCE_OF_A_POSITION_2D: LeafType =
         LeafType::of_with_alpha(ValueType::Radiance, Form::FUNCTION_OF_A_POSITION_2D);
     /// `Color`s with alpha: what an ISF reads and shows.
-    pub const IMAGE_FUNCTION: LeafType =
+    pub const COLOR_OF_A_POSITION_2D: LeafType =
         LeafType::of_with_alpha(ValueType::Color, Form::FUNCTION_OF_A_POSITION_2D);
 
     /// Errors on an infinite ValueType that is not numeric.
@@ -607,10 +608,9 @@ impl LeafType {
         self.form.is_function_of_a_position_2d()
     }
 
-    /// An ImageFunction, a function of a `Position2D` to a colour: what reads transparent where
-    /// nothing is wired into it, as an ImageData does. Any other function of a `Position2D` - a
-    /// shape's distances - has no such value, so an input taking one needs something wired, or a
-    /// default.
+    /// A function of a `Position2D` to a colour, an ImageFunction or an ImageData: transparent where
+    /// nothing is wired into it. Any other function of a `Position2D` - a shape's distances - has no
+    /// such value, so an input taking one needs something wired, or a default.
     pub fn is_image_function(&self) -> bool {
         self.is_function_of_a_position_2d() && self.value_type.is_color()
     }

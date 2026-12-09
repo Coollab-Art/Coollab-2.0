@@ -8,7 +8,7 @@ use super::{
 };
 use crate::default_function::{has_no_function_unwired, places_a_function};
 use crate::graph_scene::returned_code_type;
-use crate::ui_node_kind::{graph_ui_node_pin_id, image_function_accepts};
+use crate::ui_node_kind::{function_of_a_position_2d_accepts, graph_ui_node_pin_id};
 use crate::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, UiNodeKind,
     VALUE_INPUT, own_ui_node_value_key,
@@ -271,9 +271,9 @@ impl<'a> SceneLowering<'a> {
         Ok(warnings)
     }
 
-    /// What the Input UiNode at `index`, declaring `input`, gives with nothing
-    /// to feed it, its graph shown on its own: an image transparent, a value the
-    /// default set on it ([`Self::read_own_value_slot`]).
+    /// What the Input UiNode at `index`, declaring `input`, gives with nothing to feed it, its graph
+    /// shown on its own: a function of a `Position2D` the transparent ImageData, a value the default
+    /// set on it ([`Self::read_own_value_slot`]).
     fn input_default(
         &self,
         graph: &mut HirGraph,
@@ -385,7 +385,7 @@ impl<'a> SceneLowering<'a> {
         };
         let accepts = match output.slot_type.as_leaf() {
             Some(leaf) if leaf.is_function_of_a_position_2d() => {
-                Some(image_function_accepts(leaf)?)
+                Some(function_of_a_position_2d_accepts(leaf)?)
             }
             _ => None,
         };

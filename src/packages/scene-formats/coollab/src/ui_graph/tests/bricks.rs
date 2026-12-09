@@ -340,7 +340,7 @@ fn a_shape_into_an_image_output_reaches_the_caller_drawn() {
     let output = OutputDeclaration {
         id: SlotId::new("image").unwrap(),
         label: "image".to_owned(),
-        slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
+        slot_type: SlotType::RADIANCE_OF_A_POSITION_2D,
         archetype_part: None,
     };
     let child = UiGraph::new(

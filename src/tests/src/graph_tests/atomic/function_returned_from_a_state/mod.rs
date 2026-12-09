@@ -102,7 +102,7 @@ fn stateful_scene() -> Result<(HirGraph, Interface)> {
     scene.add_output("main", disk);
     let returned = OutputSlotContract::computed_by_code(
         SlotId::new("main")?,
-        LeafType::IMAGE_FUNCTION,
+        LeafType::COLOR_OF_A_POSITION_2D,
         colours().encoding,
     );
     let interface = Interface {

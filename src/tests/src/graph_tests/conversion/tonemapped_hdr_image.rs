@@ -36,7 +36,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
                 Stored::SRGB_U8_STRAIGHT,
             ))));
         tonemapped.losses.radiance = Some(RadianceToColor::Tonemap);
-        tonemapped.output_type = LeafType::IMAGE_FUNCTION;
+        tonemapped.output_type = LeafType::COLOR_OF_A_POSITION_2D;
         graph.add_node(tonemapped)
     };
     graph.set_output(tonemapped);

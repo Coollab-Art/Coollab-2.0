@@ -30,7 +30,7 @@ pub fn test() -> Result<Project> {
             ui_node("source", UiNodeKind::Input(image_input()?)),
             ui_node(
                 "child image",
-                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE_FUNCTION)?),
+                UiNodeKind::Output(image_output(SlotType::RADIANCE_OF_A_POSITION_2D)?),
             ),
         ],
         vec![wire(0, GRAPH_UI_NODE_PIN, 1, GRAPH_UI_NODE_PIN)?],
@@ -42,7 +42,7 @@ pub fn test() -> Result<Project> {
             ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
             ui_node(
                 "image",
-                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE_FUNCTION)?),
+                UiNodeKind::Output(image_output(SlotType::RADIANCE_OF_A_POSITION_2D)?),
             ),
         ],
         vec![
@@ -86,7 +86,7 @@ fn image_input() -> Result<InputDeclaration> {
     Ok(InputDeclaration {
         id: SlotId::new("source")?,
         label: "source".to_owned(),
-        slot_type: SlotType::RADIANCE_IMAGE_FUNCTION,
+        slot_type: SlotType::RADIANCE_OF_A_POSITION_2D,
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     })

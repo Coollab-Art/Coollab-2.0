@@ -755,7 +755,7 @@ mod tests {
         let image = |name: &str| {
             InputSlotContract::new(
                 id(name),
-                LeafType::IMAGE_FUNCTION,
+                LeafType::COLOR_OF_A_POSITION_2D,
                 AcceptedEncodings::only(Encoding::SRGB_STRAIGHT_IN_RANGE),
             )
         };
@@ -768,7 +768,7 @@ mod tests {
             )],
         };
         let images = || vec![image("image"), image("mask"), number("amount")];
-        let join = |joined: &[&str]| joining(LeafType::IMAGE_FUNCTION, joined, images());
+        let join = |joined: &[&str]| joining(LeafType::COLOR_OF_A_POSITION_2D, joined, images());
         assert!(join(&["image", "mask"]).verify().is_ok());
         assert!(join(&[]).verify().is_err());
         assert!(join(&["image", "missing"]).verify().is_err());
@@ -777,7 +777,7 @@ mod tests {
         assert!(joining(numbers, &["image"], images()).verify().is_err());
         let radiance = InputSlotContract::new(
             id("radiance"),
-            LeafType::RADIANCE_IMAGE_FUNCTION,
+            LeafType::RADIANCE_OF_A_POSITION_2D,
             AcceptedEncodings::only(Encoding::Radiance {
                 unit: RadianceUnit::Relative,
                 alpha: AlphaEncoding::Premultiplied,
@@ -786,7 +786,7 @@ mod tests {
         let with_radiance = vec![image("image"), radiance];
         assert!(
             joining(
-                LeafType::IMAGE_FUNCTION,
+                LeafType::COLOR_OF_A_POSITION_2D,
                 &["image", "radiance"],
                 with_radiance
             )
@@ -796,25 +796,33 @@ mod tests {
         );
         let premultiplied = InputSlotContract::new(
             id("mask"),
-            LeafType::IMAGE_FUNCTION,
+            LeafType::COLOR_OF_A_POSITION_2D,
             AcceptedEncodings::only(srgb_premultiplied()),
         );
         let disagreeing = vec![image("image"), premultiplied];
         assert!(
-            joining(LeafType::IMAGE_FUNCTION, &["image", "mask"], disagreeing)
-                .verify()
-                .is_err(),
+            joining(
+                LeafType::COLOR_OF_A_POSITION_2D,
+                &["image", "mask"],
+                disagreeing
+            )
+            .verify()
+            .is_err(),
             "inputs accepting different alphas"
         );
         let either_alpha = InputSlotContract::new(
             id("mask"),
-            LeafType::IMAGE_FUNCTION,
+            LeafType::COLOR_OF_A_POSITION_2D,
             AcceptedEncodings::List(vec![Encoding::SRGB_STRAIGHT_IN_RANGE, srgb_premultiplied()]),
         );
         assert!(
-            joining(LeafType::IMAGE_FUNCTION, &["mask"], vec![either_alpha])
-                .verify()
-                .is_err(),
+            joining(
+                LeafType::COLOR_OF_A_POSITION_2D,
+                &["mask"],
+                vec![either_alpha]
+            )
+            .verify()
+            .is_err(),
             "an input accepting two alphas"
         );
     }
@@ -1064,7 +1072,7 @@ mod tests {
         let image = |resolution: &str| {
             InputSlotContract::new(
                 id("picture"),
-                LeafType::IMAGE_FUNCTION,
+                LeafType::COLOR_OF_A_POSITION_2D,
                 AcceptedEncodings::Any,
             )
             .with_storage(StorageRequirement::new(
