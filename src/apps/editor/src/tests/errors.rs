@@ -285,12 +285,12 @@ fn a_library_file_that_does_not_load_is_toasted_and_found_greyed_out() {
         }],
         None,
     );
+    assert_eq!(editor.errors.take_new_reports().len(), 1, "toasted");
     editor.settle();
-    assert!(editor.take_error().is_some());
-    let toast = editor
-        .ui()
-        .query_by_label_contains("the brick does not parse");
-    assert!(toast.is_some(), "toasted");
+    assert_eq!(
+        editor.take_error().map(|error| error.kind()),
+        Some(ErrorKind::User)
+    );
 
     let search_broken = |editor: &mut TestEditor| {
         open_nodes_menu(editor, None);

@@ -22,7 +22,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use utils::{OptionExt, Result, user_error};
+use utils::{Error, OptionExt, Result, user_error};
 
 /// The metadata of an entry no file describes: a scene's own Inputs,
 /// Outputs and Values.
@@ -47,6 +47,8 @@ pub struct PlaceableEntry<'a> {
     pub spots: Cow<'a, [EntrySpot]>,
     /// Why the scene it is offered for can't hold it, if it can't.
     pub placeable_here: Result<()>,
+    /// Why its library file no longer loads: it places the last version that did.
+    pub newer_file_error: Option<&'a Error>,
 }
 
 impl PlaceableEntry<'_> {
@@ -64,6 +66,10 @@ impl PlaceableEntry<'_> {
     /// scene refusing it first.
     pub fn fit(&self, document: &Document, wire: Option<WireToFit>) -> Result<Fits> {
         self.placeable_here.clone()?;
+        // TODO(Editor): an entry whose pins do not load here fits when no wire is dragged, so the
+        // menu offers an entry that fails only once placed. `interface: None` folds a load
+        // failure, its error dropped, with pins still loading: carrying the failure would let
+        // this refuse it with its error.
         let Some(wire) = wire else {
             return Ok(Fits::default());
         };
@@ -354,6 +360,7 @@ pub fn entries<'a>(
                 spots: Cow::Borrowed(entry.spots()),
                 placeable_here: placed
                     .and_then(|(to_place, target)| library_entry_placeable(&to_place, target)),
+                newer_file_error: library.load_error(entry.location()),
             }
         })
         .collect();
@@ -369,6 +376,7 @@ pub fn entries<'a>(
             metadata: &NO_METADATA,
             spots: Cow::Owned(intrinsic_ui_node_spot(&entry.kind).into_iter().collect()),
             placeable_here: document.verify_may_hold(into, &entry.kind),
+            newer_file_error: None,
         }
     }));
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
@@ -447,6 +455,7 @@ fn project_entries<'a>(
             placeable_here: placed.and_then(|(to_place, target)| {
                 project_scene_placeable(document, (id, &to_place), (into, target), &placements)
             }),
+            newer_file_error: None,
         });
         // A particle scene runs as a scene of its own, or joins a particle
         // scene's system as a pack: one entry each, in their own places.
@@ -459,6 +468,7 @@ fn project_entries<'a>(
                 metadata: scene.metadata(),
                 spots: Cow::Owned(vec![pack_spot()]),
                 placeable_here: verify_placeable_here(UiNodeKind::pack(id)),
+                newer_file_error: None,
             });
         }
     }

@@ -60,8 +60,8 @@ pub enum StatusKey {
     AudioDevice,
     /// A library file on disk does not parse, or loaded with warnings.
     LibraryFile(EntryLocation),
-    /// A library file's path names no entry.
-    LibraryFileName(PathBuf),
+    /// A library file's path is not valid UTF-8, so it names no entry.
+    MisnamedLibraryFile(PathBuf),
     /// The sidecar beside a library file does not parse.
     LibrarySidecar(EntryLocation),
     /// Some of the library folders cannot be watched.
@@ -211,7 +211,7 @@ impl Errors {
     /// Logged when it starts and when it changes, not every frame it is
     /// re-set with the same error, nor when only the UiNodes it is on change.
     pub fn set_status(&mut self, key: StatusKey, error: Error, location: Option<Location>) {
-        self.set_status_shown(key, error, location, false);
+        self.record_status(key, error, location);
     }
 
     /// [`Self::set_status`], also shown as a toast when it starts or changes: for a condition the
@@ -222,16 +222,18 @@ impl Errors {
         error: Error,
         location: Option<Location>,
     ) {
-        self.set_status_shown(key, error, location, true);
+        if let Some(report) = self.record_status(key, error, location) {
+            self.new_reports.push(report);
+        }
     }
 
-    fn set_status_shown(
+    /// [`Self::set_status`]; the report recorded, `None` when the status was already this error.
+    fn record_status(
         &mut self,
         key: StatusKey,
         error: Error,
         location: Option<Location>,
-        toast: bool,
-    ) {
+    ) -> Option<Report> {
         if let Some((_, current)) = self
             .statuses
             .iter_mut()
@@ -242,15 +244,13 @@ impl Errors {
                 current.location = location;
                 self.request_repaint();
             }
-            return;
+            return None;
         }
         self.clear_status(&key);
         let report = self.record(error, location, Some(&key));
-        if toast {
-            self.new_reports.push(report.clone());
-        }
-        self.statuses.push((key, report));
+        self.statuses.push((key, report.clone()));
         self.request_repaint();
+        Some(report)
     }
 
     /// Sets or clears a status from how its owner fared, which is how most

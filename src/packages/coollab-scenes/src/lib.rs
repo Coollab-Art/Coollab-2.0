@@ -93,7 +93,7 @@ pub struct SceneLibrary {
     imports: Arc<ImportIndex>,
     /// Why each file that does not load failed, by where it is: beside its last good version in
     /// `entries`, if it ever loaded.
-    invalid: BTreeMap<EntryLocation, Error>,
+    load_errors: BTreeMap<EntryLocation, Error>,
     /// Where each library's files live. Needed to read an entry, and held
     /// here so that nothing further down the chain has to be told about it.
     roots: BTreeMap<Package, PathBuf>,
@@ -112,14 +112,14 @@ pub enum LibraryChange {
         location: EntryLocation,
         sidecar: Option<EntryDeclaration>,
     },
-    /// The entry's file failed to load: the library keeps its last good version, if any, why
-    /// ([`SceneLibrary::invalid_file`]), and the modules its code now imports
-    /// ([`InvalidEntry::imports`]), whose changes read it again, in place of what it imported
-    /// before ([`ImportIndex`]). `None` when it failed before they were known: what it imported
-    /// before is forgotten.
+    /// The entry's file failed to load: the library keeps its last good version, if any, and the
+    /// error ([`SceneLibrary::load_error`]).
     Invalid {
         location: EntryLocation,
         error: Error,
+        /// The modules its code now imports ([`InvalidEntry::imports`]), whose changes read it
+        /// again, in place of what it imported before ([`ImportIndex`]). `None` when it failed
+        /// before they were known: what it imported before is forgotten.
         imports: Option<Vec<ModulePath>>,
     },
 }
@@ -136,7 +136,7 @@ impl SceneLibrary {
             modules: Arc::default(),
             module_locations: BTreeMap::new(),
             imports: Arc::default(),
-            invalid: BTreeMap::new(),
+            load_errors: BTreeMap::new(),
             roots: BTreeMap::from([(Package::Coollab, shipped_root.into())]),
             revision: 0,
         };
@@ -223,19 +223,19 @@ impl SceneLibrary {
 
     /// Makes each of `changes`, in order, as [`Self::add_or_replace_entry`],
     /// [`Self::set_sidecar`] and [`Self::remove_entry`] do, working out the
-    /// ids, the modules and the versions they change once for all of them. An invalid entry
-    /// changes no version, only the revision, when its error is new ([`Self::invalid_files`]).
-    /// Returns the versions it moved, as they were.
+    /// ids, the modules and the versions they change once for all of them. The revision also moves
+    /// when the files that do not load, or their errors, change ([`Self::load_errors`]). Returns
+    /// the versions it moved, as they were.
     pub fn apply(&mut self, changes: impl IntoIterator<Item = LibraryChange>) -> VersionsBefore {
         // Taken before the first change that changes something.
         let mut before: Option<Versions> = None;
         let mut is_module_changed = false;
-        let mut is_invalid_changed = false;
+        let mut is_load_errors_changed = false;
         for change in changes {
             match change {
                 LibraryChange::Upsert(entry) => {
                     self.record_imports(&entry.location, entry.imports(), false);
-                    is_invalid_changed |= self.invalid.remove(&entry.location).is_some();
+                    is_load_errors_changed |= self.load_errors.remove(&entry.location).is_some();
                     let is_same = (self.entries.get(&entry.location))
                         .is_some_and(|known| known.source_hash == entry.source_hash);
                     if is_same {
@@ -246,7 +246,7 @@ impl SceneLibrary {
                     self.upsert(*entry);
                 }
                 LibraryChange::Remove(location) => {
-                    is_invalid_changed |= self.invalid.remove(&location).is_some();
+                    is_load_errors_changed |= self.load_errors.remove(&location).is_some();
                     if !self.imports.imports_of(&location).is_empty() {
                         Arc::make_mut(&mut self.imports).forget(&location);
                     }
@@ -279,22 +279,21 @@ impl SceneLibrary {
                     imports,
                 } => {
                     self.record_imports(&location, &imports.unwrap_or_default(), true);
-                    let is_known =
-                        (self.invalid.get(&location)).is_some_and(|known| known.same_text(&error));
-                    if !is_known {
-                        is_invalid_changed = true;
-                        self.invalid.insert(location, error);
+                    if (self.load_errors.get(&location))
+                        .is_none_or(|known| !known.same_text(&error))
+                    {
+                        is_load_errors_changed = true;
+                        self.load_errors.insert(location, error);
                     }
                 }
             }
         }
+        if before.is_some() || is_load_errors_changed {
+            self.revision += 1;
+        }
         let Some(before) = before else {
-            if is_invalid_changed {
-                self.revision += 1;
-            }
             return VersionsBefore::default();
         };
-        self.revision += 1;
         self.derive_ids_modules_and_versions(is_module_changed);
         before.moved_to(self.versions())
     }
@@ -412,13 +411,13 @@ impl SceneLibrary {
 
     /// Why the file at `location` does not load; `None` when it does, or when the library has no
     /// file there. Its last good version, if any, is still its entry ([`Self::entry_at`]).
-    pub fn invalid_file(&self, location: &EntryLocation) -> Option<&Error> {
-        self.invalid.get(location)
+    pub fn load_error(&self, location: &EntryLocation) -> Option<&Error> {
+        self.load_errors.get(location)
     }
 
     /// Every file that does not load, with why, sorted by where it is.
-    pub fn invalid_files(&self) -> impl Iterator<Item = (&EntryLocation, &Error)> {
-        self.invalid.iter()
+    pub fn load_errors(&self) -> impl Iterator<Item = (&EntryLocation, &Error)> {
+        self.load_errors.iter()
     }
 
     /// Every entry its id identifies, sorted by id - not those sharing their id with another

@@ -62,8 +62,10 @@ pub fn show(ui: &mut egui::Ui, entry: &MenuEntry) -> (egui::Response, Option<Men
         Some(MenuAction::Reveal(placing.clone()))
     } else if picked_input.is_some() {
         entry.action(picked_input)
+    } else if response.clicked() {
+        entry.action(None)
     } else {
-        response.clicked().then(|| entry.action(None)).flatten()
+        None
     };
     (response, action)
 }

@@ -98,28 +98,7 @@ fn load_scene_library() -> SceneLibrary {
     // A shipped file that does not read would otherwise drop out of every test going through
     // the listed entries.
     let failures: Vec<String> = (changes.iter())
-        .filter_map(|change| match change {
-            LibraryFileChange::Invalid {
-                location, error, ..
-            } => Some(format!("{location:?}: {error}")),
-            LibraryFileChange::Upsert { entry, warnings } if !warnings.is_empty() => Some(format!(
-                "{}: {}",
-                entry.display_name(),
-                (warnings.iter())
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            )),
-            LibraryFileChange::Sidecar {
-                location,
-                sidecar: Err(error),
-            } => Some(format!("{location:?}: {error}")),
-            LibraryFileChange::Misnamed {
-                path,
-                error: Some(error),
-            } => Some(format!("{}: {error}", path.display())),
-            _ => None,
-        })
+        .filter_map(|change| Some(format!("{}", change.problem()?)))
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     apply_library_file_changes(&mut scene_library, changes);

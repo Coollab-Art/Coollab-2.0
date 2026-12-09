@@ -24,17 +24,18 @@ pub enum LibraryFileChange {
     },
     Remove(EntryLocation),
     /// The file could not be read or parsed: the library keeps its last good version, beside the
-    /// error ([`crate::SceneLibrary::invalid_file`]). With the modules its code imports, `None`
+    /// error ([`crate::SceneLibrary::load_error`]). With the modules its code imports, `None`
     /// when it failed before they were known ([`LibraryChange::Invalid`]).
     Invalid {
         location: EntryLocation,
         error: Error,
         imports: Option<Vec<ModulePath>>,
     },
-    /// A file of a format whose path names no entry - not valid UTF-8 - which the library never
-    /// sees: `None` once it is removed.
+    /// A library file whose path is not valid UTF-8, so the library never sees it, nor lists it
+    /// as a file that does not load.
     Misnamed {
         path: PathBuf,
+        /// `None` once it is removed.
         error: Option<Error>,
     },
     /// The sidecar beside the entry's file, read again whenever it or the
@@ -48,6 +49,24 @@ pub enum LibraryFileChange {
 }
 
 impl LibraryFileChange {
+    /// What is wrong with the file it changed: why it does not load, or the warnings it loaded
+    /// with; `None` once it loads cleanly or is removed.
+    pub fn problem(&self) -> Option<Error> {
+        match self {
+            LibraryFileChange::Upsert { entry, warnings } => Error::merged(
+                format!(
+                    "the library file '{}' loaded with warnings",
+                    entry.location()
+                ),
+                warnings.clone(),
+            ),
+            LibraryFileChange::Remove(_) => None,
+            LibraryFileChange::Invalid { error, .. } => Some(error.clone()),
+            LibraryFileChange::Misnamed { error, .. } => error.clone(),
+            LibraryFileChange::Sidecar { sidecar, .. } => sidecar.as_ref().err().cloned(),
+        }
+    }
+
     /// The change it makes to the library; `None` for a sidecar that does not parse, which the
     /// caller reports.
     pub fn into_library_change(self) -> Option<LibraryChange> {
@@ -104,9 +123,9 @@ pub fn read_file_changes(
     let reported: BTreeSet<PathBuf> = events.iter().map(|(path, _)| path.clone()).collect();
     // The entries whose sidecar to read again, by their file.
     let mut with_sidecar_to_read: BTreeMap<PathBuf, EntryLocation> = BTreeMap::new();
+    let mut misnamed = Vec::new();
     // Each file's entry, its sidecar read again when the watcher reported it, unless it is
     // removed.
-    let mut misnamed = Vec::new();
     let mut located = |(path, event): (PathBuf, foldwatch::Event)| {
         let (location, root) = match location_of(&path, roots)? {
             Ok(located) => located,
@@ -550,7 +569,7 @@ fn shade(x: f32) -> vec4f { return base() * x; }";
         std::fs::write(&path, "not a brick").unwrap();
         libraries.read_and_apply(vec![(path.clone(), foldwatch::Event::Changed)]);
         let library = &libraries.scene_library;
-        assert!(library.invalid_file(&plain).is_some());
+        assert!(library.load_error(&plain).is_some());
         assert!(library.entry_at(&plain).is_some(), "its last good version");
         assert_ne!(
             library.revision(),
@@ -560,13 +579,13 @@ fn shade(x: f32) -> vec4f { return base() * x; }";
 
         std::fs::write(&path, PLAIN).unwrap();
         libraries.read_and_apply(vec![(path.clone(), foldwatch::Event::Changed)]);
-        assert!(libraries.scene_library.invalid_file(&plain).is_none());
+        assert!(libraries.scene_library.load_error(&plain).is_none());
 
         std::fs::write(&path, "not a brick").unwrap();
         libraries.read_and_apply(vec![(path.clone(), foldwatch::Event::Changed)]);
         std::fs::remove_file(&path).unwrap();
         libraries.read_and_apply(vec![(path, foldwatch::Event::Removed)]);
-        assert_eq!(libraries.scene_library.invalid_files().count(), 0);
+        assert_eq!(libraries.scene_library.load_errors().count(), 0);
     }
 
     /// A changed vertex shader reloads the scene beside it; a changed image

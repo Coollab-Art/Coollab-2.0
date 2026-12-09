@@ -380,6 +380,8 @@ pub fn rule_spots(rule: &RuleDeclaration) -> Vec<EntrySpot> {
 /// the particles' renderers.
 pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<EntrySpot> {
     let archetype = interface.archetype();
+    // TODO(Library): a scene with no main pin type has no spot, so browsing never lists it, and
+    // only a search finds it, with nothing saying why.
     let Some(main_type) = main_pin_type(interface, archetype) else {
         return Vec::new();
     };

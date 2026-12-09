@@ -1,7 +1,7 @@
 //! Applying the library files a reload read: hot reload, and the statuses it leaves.
 
 use super::EditorState;
-use crate::errors::StatusKey;
+use crate::errors::{Errors, Location, StatusKey};
 use crate::scene_library::apply_library_file_changes;
 use coollab_scenes::{ImportIndex, LibraryFileChange, LibraryModules};
 use std::sync::Arc;
@@ -35,48 +35,35 @@ impl EditorState {
         }
     }
 
-    /// The status each of `changes` leaves its file: a file that loads with warnings keeps them,
-    /// as one that does not load keeps its error, also shown as a toast - the user is writing it
-    /// in another window; a sidecar has a status of its own.
+    /// The status each of `changes` leaves its file ([`LibraryFileChange::problem`]): a file that
+    /// does not load - an entry's, its sidecar's - is also a toast; a file that loads with
+    /// warnings is only a status.
     fn set_library_file_statuses(&mut self, changes: &[LibraryFileChange]) {
+        type SetStatus = fn(&mut Errors, StatusKey, Error, Option<Location>);
         for change in changes {
-            let is_toasted = matches!(
-                change,
-                LibraryFileChange::Invalid { .. } | LibraryFileChange::Misnamed { .. }
-            );
-            let (key, problem) = match change {
-                LibraryFileChange::Upsert { entry, warnings } => (
+            let (key, set): (StatusKey, SetStatus) = match change {
+                LibraryFileChange::Upsert { entry, .. } => (
                     StatusKey::LibraryFile(entry.location().clone()),
-                    Error::merged(
-                        format!(
-                            "the library file '{}' loaded with warnings",
-                            entry.location()
-                        ),
-                        warnings.clone(),
-                    ),
+                    Errors::set_status,
                 ),
                 LibraryFileChange::Remove(location) => {
-                    (StatusKey::LibraryFile(location.clone()), None)
+                    (StatusKey::LibraryFile(location.clone()), Errors::set_status)
                 }
-                LibraryFileChange::Invalid {
-                    location, error, ..
-                } => (
+                LibraryFileChange::Invalid { location, .. } => (
                     StatusKey::LibraryFile(location.clone()),
-                    Some(error.clone()),
+                    Errors::set_status_with_toast,
                 ),
-                LibraryFileChange::Sidecar { location, sidecar } => (
+                LibraryFileChange::Sidecar { location, .. } => (
                     StatusKey::LibrarySidecar(location.clone()),
-                    sidecar.as_ref().err().cloned(),
+                    Errors::set_status_with_toast,
                 ),
-                LibraryFileChange::Misnamed { path, error } => {
-                    (StatusKey::LibraryFileName(path.clone()), error.clone())
-                }
+                LibraryFileChange::Misnamed { path, .. } => (
+                    StatusKey::MisnamedLibraryFile(path.clone()),
+                    Errors::set_status_with_toast,
+                ),
             };
-            match problem {
-                Some(problem) if is_toasted => {
-                    self.errors.set_status_with_toast(key, problem, None);
-                }
-                Some(problem) => self.errors.set_status(key, problem, None),
+            match change.problem() {
+                Some(problem) => set(&mut self.errors, key, problem, None),
                 None => self.errors.clear_status(&key),
             }
         }
