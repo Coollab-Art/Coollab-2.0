@@ -23,7 +23,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 💥 A Brick calls `antialiased_step` by importing it, `import builtin::antialias::antialiased_step;`: the helpers Coollab writes its own shaders with are modules of the package `builtin`, which a Brick or a module may import.
 - 💥 Colours mix with the new Mix Colors node, in Oklab - no dull, darker middle, and a colour fading toward transparent keeps its colour - and no longer with Mix. HDR colours wired into it are tonemapped first.
 - 💥 A Brick's slots of a generic type `T` share one encoding, that of what is wired into the first of them, and declare none of their own; Bricks mix with `coollab::mix::mix_values`, written for what they compute, which replaces the `coollab::oklab` module: a Brick computing in Oklab declares `space: "oklab"` instead.
-- 🟦 Mix Colors and Color Gradient get a Color Space input: they mix in Oklab by default, or in linear sRGB, sRGB or OkLCh, switched without recompiling.
+- 🟦 Mix Colors and Color Ramp get a Color Space input: they mix in Oklab by default, or in linear sRGB, sRGB or OkLCh, switched without recompiling.
 - ✨ A Brick can let the user pick the colour space its code works in: a `ColorSpace` input, which its colours name with `space: {input: "space"}`.
 - 🟦 Mix Colors is a transition, listed with the transitions and found by "crossfade", "dissolve" and "fade"; the Crossfade ISF, the same effect in sRGB only, leaves the library.
 - 🤏 A search in the nodes menu opened by dragging a wire lists first the nodes taking it into their main input: dragging a colour and typing "mix" offers Mix Colors before Mix, which would read the colour as a number.
@@ -32,7 +32,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ✨ A scene's Resolution, in the Inspector with nothing selected: the whole scene renders at a fraction of its resolution, shown upscaled, each node's own Resolution multiplying it.
 - ✨ A scene wired into a node reading a function takes as arguments the inputs that node names: Mix Colors wired where a function of `t` is read becomes the gradient from its two colours, its `t` the argument. Its other inputs keep their values and wires.
 - ✨ A graph scene can be wired where a function is read, its Input the argument, when what it computes from it is computed at each point (a Sine eased by a Smoothstep).
-- 🟦 New Plot and Color Ramp nodes, to see a curve or a gradient: wire a Sine, a Keyframes or a Color Gradient into them.
+- 🟦 New Plot and Color Plot nodes, to see a curve or a gradient: wire a Sine, a Keyframes or a Color Ramp into them.
 - 💥 A node's preview shows its value, never its curve: a Sine alone shows a grey. Wire it into a Plot to see its curve.
 - 🤏 Which inputs of a scene take the arguments of a node reading it as a function no longer depends on their names: the input playing the argument's role, else the one whose type fits best, its main input first among equals. A graph scene can take several arguments.
 - ✨ A Table column's role is chosen in the Table tab among those its type can play, and guessed from its name only when its type can play it; a CSV header `pos` plays the position.
@@ -44,10 +44,17 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 💥 The third-party ISF shaders (Cloud Vortex, Truchet, Game of Life, the audio ones, ...) and Date no longer ship with Coollab, their licences being unclear: import the ones you used from https://editor.isf.video/shaders into your own library. Coollab will ship its own versions of the best of them.
 - ✨ A Shapes tab in the nodes menu, for Disk, Square, Outline and Soft Shape. Rotate and Translate are listed there and with the images alike.
 - 🤏 Shapes are green, as in Coollab 1, and a greyscale image is grey like the numbers driving it, blue staying for colours. Rotate and Translate take the colour of what they deform.
-- 🤏 The nodes menu groups its images into a few families - Patterns, Noise, Gradients, Color, Transform, Blur, Stylize, Feedback - in that order, instead of one per author's whim. Color Gradient is listed with the image modifiers.
+- 🤏 The nodes menu groups its images into a few families - Patterns, Noise, Gradients, Color, Transform, Blur, Stylize, Feedback - in that order, instead of one per author's whim. Color Ramp is listed with the image modifiers.
 - 🤏 The shipped nodes' descriptions are shorter, saying only what their name and inputs don't, and an input whose meaning isn't obvious explains itself in its tooltip.
 - 🤏 Sizes, radii and frequencies (Disk, Square, Outline, Checkerboard, Sine, Drag, Init Size, Boids, ...) drag on a logarithmic scale: as fine near 0 as far from it.
 - 💥 A number shown as a colour is the grey of that perceptual lightness (Oklab's), and a colour read as a number gives its lightness, replacing luminance: 0.5 is a grey that looks halfway between black and white, and a grey read back gives the number it came from.
+- 💥 Checkerboard is black and white, to colour with a Color Ramp, and its size drags on a logarithmic scale. Its colour and the transparent squares are gone.
+- 💥 Color Gradient is renamed Color Ramp; the node that draws a colour gradient to look at it is now Color Plot.
+- 🟦 New Linear Gradient, Radial Gradient and Angular Gradient nodes, greyscale, replacing the Gradient ISF.
+- 🟦 New Noise node: a smooth greyscale value noise, of a size and a seed.
+- 🟦 New Fractalize and Fractalize Colors nodes: finer and finer copies of a noise or any pattern averaged together, for clouds, rock and detail.
+- 🟦 New Combine Color node: a colour from a lightness, a chroma and a hue, each a number or an image - a noise for the lightness and another for the hue gives what one Color Ramp can't.
+- 🟦 New Edges node: opaque where an image changes fast, along its edges.
 - 💥 A particle rule's neighbour radius is declared a `Length`, no longer a `Number`. The shipped rules' radii, softnesses, sizes and reach are lengths too, in the same unit as before.
 - ✨ A node's Bake switch, under Advanced in the Inspector: whether the nodes reading it read it from an image computed once per pixel, or compute it at each read. Auto decides by an estimate of the cost, and says why beside the switch; Always and Never override it where the estimate is wrong.
 

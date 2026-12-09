@@ -1,0 +1,22 @@
+```md
+0 to 1 once around the center, counterclockwise from the start angle.
+```
+
+```json5
+{
+    inputs: [
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "start", type: "Angle", default: 0, unit: "Radians", description: "Where 0 is, counterclockwise from the right."},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Percentage"}, role: "generator.output"}],
+    categories: ["Gradients"],
+    keywords: ["conic", "sweep", "polar"],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    let from_center = p - center();
+    return fract((atan2(from_center.y, from_center.x) - start()) / 6.283185307179586);
+}
+```

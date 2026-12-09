@@ -6,7 +6,7 @@
 //! at the pixel already turned by the second. The angle differs between the two points, as it
 //! would not for an angle of the distance to the centre, which a turn keeps: read at the pixel by
 //! both, about two pixels in five would change. The picture: the Checkerboard's white squares on
-//! transparent, unturned along the vertical middle line, turned counterclockwise to its right and
+//! black, unturned along the vertical middle line, turned counterclockwise to its right and
 //! clockwise to its left, more and more towards the sides, so its rows bend into arcs opening
 //! upwards - squares squeezed small near the top, stretched into long curved bands near the
 //! bottom.

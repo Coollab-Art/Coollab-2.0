@@ -1,7 +1,7 @@
 //! The shipped Mix Colors of two colours, opaque orange and transparent from two Value UiNodes,
-//! halfway, wired into the `color` of the shipped Checkerboard, into an image Output. Premultiplied,
-//! toward transparent the colour fades without darkening: orange squares half transparent, of the
-//! opaque orange's very colour.
+//! halfway, wired into the `b` of a second Mix Colors from transparent, the shipped Checkerboard
+//! its `t`, into an image Output. Premultiplied, toward transparent the colour fades without
+//! darkening: orange squares half transparent, of the opaque orange's very colour.
 
 use crate::Result;
 use crate::coollab_tests::Project;
@@ -31,6 +31,7 @@ pub fn test() -> Result<Project> {
     let a = ui_node("a", UiNodeKind::Value(color.clone()));
     let b = ui_node("b", UiNodeKind::Value(color));
     let mix = placing("mix", MIX);
+    let squares = placing("squares", MIX);
     let values = vec![
         (
             own_ui_node_value_key(ROOT, a.id),
@@ -44,6 +45,10 @@ pub fn test() -> Result<Project> {
             input_of(mix.id, "t")?,
             Value::Percentage(PercentageValue(0.5)),
         ),
+        (
+            input_of(squares.id, "a")?,
+            Value::Color(ColorValue::TRANSPARENT),
+        ),
     ];
     let graph = UiGraph::new(
         ROOT,
@@ -52,18 +57,20 @@ pub fn test() -> Result<Project> {
             b,
             mix,
             placing("checkerboard", CHECKERBOARD),
+            squares,
             image_output_node()?,
         ],
         vec![
             wire(0, GRAPH_UI_NODE_PIN, 2, "a")?,
             wire(1, GRAPH_UI_NODE_PIN, 2, "b")?,
-            wire(2, "main", 3, "color")?,
-            wire(3, "main", 4, GRAPH_UI_NODE_PIN)?,
+            wire(2, "main", 4, "b")?,
+            wire(3, "main", 4, "t")?,
+            wire(4, "main", 5, GRAPH_UI_NODE_PIN)?,
         ],
     );
     Ok(Project {
         graph,
-        shown: UiNodeIndex(4),
+        shown: UiNodeIndex(5),
         scenes: scenes()?,
         authored: Authored {
             values,

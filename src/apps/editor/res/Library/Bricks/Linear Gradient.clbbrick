@@ -1,0 +1,22 @@
+```md
+0 to 1 along a direction, across a band centred on the middle of the image; beyond it, below 0 and past 1.
+```
+
+```json5
+{
+    inputs: [
+        {id: "angle", type: "Angle", default: 0, unit: "Radians", description: "The direction it rises along, counterclockwise from the right."},
+        {id: "span", type: "Length", default: 2, editing: {scale: "log"}, description: "How wide the band from 0 to 1 is."},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Percentage"}, role: "generator.output"}],
+    categories: ["Gradients"],
+    keywords: ["ramp", "fade"],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    let direction = vec2f(cos(angle()), sin(angle()));
+    return dot(p, direction) / span() + 0.5;
+}
+```

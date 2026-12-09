@@ -1,7 +1,7 @@
 //! A particle scene of disks, its particles the rows of the Table beside the test, drawn by a
 //! Sprites whose `sprite` is wired the shipped Checkerboard: an image, evaluated at each pixel of
 //! each sprite in its own frame, from -1 to 1 across it - each sprite a square of 8 by 8 cells
-//! (the Checkerboard's squares a quarter of a unit), white and transparent, a cell's corner at its
+//! (the Checkerboard's squares a quarter of a unit), white and black, a cell's corner at its
 //! centre; stretched where its sides differ, smaller in the small one, each cell's edge sharp.
 
 use super::{SPRITES, TableParticles};

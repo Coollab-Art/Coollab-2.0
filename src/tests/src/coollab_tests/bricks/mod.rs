@@ -18,20 +18,27 @@ use slots::prelude::{EnumOption, EnumValue, LengthValue, Position2DValue, Value}
 use slots::{SlotId, SlotPath};
 
 coollab_tests!(
+    angular_gradient,
     checkerboard_into_isf_texture_lod,
     colors_mixed_toward_transparent,
+    combined_color_of_two_noises,
     disk_into_isf {
         test_by_macro,
         test_by_texture2d
     },
     disk_into_isf_by_texel_fetch,
+    edges_of_a_checkerboard,
+    fractalized_colors,
+    fractalized_noise,
     gradient_mapped_distances,
     isf_read_by_a_brick,
+    linear_gradient,
     mixed_the_short_way,
     noise_radius_disk,
     outline_of_a_picked_graph_scene,
     outline_aligned,
     png_mixed_toward_transparent,
+    radial_gradient,
     ring_of_diamonds,
     rotated_twice,
     screen_of_two_images,
@@ -107,6 +114,55 @@ fn three_aligned(aligned: &str, values: &[(&str, Value)]) -> Result<Project> {
         scenes,
         authored: Authored {
             values: authored,
+            tables: Default::default(),
+        },
+    })
+}
+
+/// The shipped Bricks `bricks`, placed in order by their names - a name placed twice placing one
+/// scene -, wired as `wires` wires them (by their indices in `bricks`: from a UiNode's output to
+/// another's input), their unwired inputs set as `values` sets them, the last shown through an
+/// image Output.
+fn shipped_chain(
+    bricks: &[&str],
+    wires: &[(usize, &str, usize, &str)],
+    values: &[(usize, &str, Value)],
+) -> Result<Project> {
+    let mut names: Vec<&str> = Vec::new();
+    let mut nodes = Vec::new();
+    for (index, name) in bricks.iter().enumerate() {
+        let scene = names
+            .iter()
+            .position(|known| known == name)
+            .unwrap_or_else(|| {
+                names.push(name);
+                names.len() - 1
+            });
+        nodes.push(placing(
+            &format!("{name} {index}"),
+            SceneId::from_raw(scene as u64 + 1),
+        ));
+    }
+    let image = nodes.len();
+    nodes.push(image_output_node()?);
+    let mut connections = (wires.iter())
+        .map(|&(from, output, to, input)| wire(from, output, to, input))
+        .collect::<Result<Vec<_>>>()?;
+    connections.push(wire(image - 1, "main", image, GRAPH_UI_NODE_PIN)?);
+    let values = (values.iter())
+        .map(|(node, input, value)| Ok((pin_key(&nodes[*node], input)?, value.clone())))
+        .collect::<Result<_>>()?;
+    let mut scenes = Scenes::new();
+    for (index, name) in names.iter().enumerate() {
+        let id = SceneId::from_raw(index as u64 + 1);
+        scenes.insert_keeping_compiles(shipped_brick(id, name)?);
+    }
+    Ok(Project {
+        graph: UiGraph::new(ROOT, nodes, connections),
+        shown: UiNodeIndex(image),
+        scenes,
+        authored: Authored {
+            values,
             tables: Default::default(),
         },
     })

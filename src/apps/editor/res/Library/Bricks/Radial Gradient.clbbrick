@@ -1,0 +1,21 @@
+```md
+0 at the center, 1 at the radius, and past 1 beyond it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "radius", type: "Length", default: 1, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Percentage"}, role: "generator.output"}],
+    categories: ["Gradients"],
+    keywords: ["circular", "vignette"],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p - center()) / radius();
+}
+```

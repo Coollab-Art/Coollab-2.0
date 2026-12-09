@@ -1,0 +1,41 @@
+```md
+Value noise: a random level at each corner of a grid of cells, blended smoothly across each cell. Fractalize adds finer detail.
+```
+
+```json5
+{
+    inputs: [
+        {id: "size", type: "Length", default: 0.25, editing: {scale: "log"}, description: "How wide a cell of the grid is."},
+        {id: "seed", type: "Integer", default: 0, description: "Another seed gives other random levels."},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Percentage"}, role: "generator.output"}],
+    categories: ["Noise"],
+    keywords: ["random", "value noise", "clouds"],
+}
+```
+
+```wgsl
+// A level in [0, 1] for each cell and seed: a PCG-style hash of the cell's coordinates.
+fn random_level(cell: vec2i, seed: u32) -> f32 {
+    var state = bitcast<vec2u>(cell) * 1664525u + 1013904223u + seed * 747796405u;
+    state.x += state.y * 1664525u;
+    state.y += state.x * 1664525u;
+    state = state ^ (state >> vec2u(16u));
+    state.x += state.y * 1664525u;
+    state.y += state.x * 1664525u;
+    state = state ^ (state >> vec2u(16u));
+    return f32(state.x) / 4294967295.0;
+}
+
+fn main(p: vec2f) -> f32 {
+    let scaled = p / size();
+    let corner = floor(scaled);
+    let along = scaled - corner;
+    let eased = along * along * (3.0 - 2.0 * along);
+    let cell = vec2i(corner);
+    let seed_bits = bitcast<u32>(seed());
+    let bottom = mix(random_level(cell, seed_bits), random_level(cell + vec2i(1, 0), seed_bits), eased.x);
+    let top = mix(random_level(cell + vec2i(0, 1), seed_bits), random_level(cell + vec2i(1, 1), seed_bits), eased.x);
+    return mix(bottom, top, eased.y);
+}
+```

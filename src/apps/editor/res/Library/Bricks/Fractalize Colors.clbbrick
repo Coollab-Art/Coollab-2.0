@@ -1,0 +1,44 @@
+```md
+Adds finer and finer copies of the colours wired into it, turned and shifted from one another, averaged in the colour space Color Space picks. Only a function computed at each point gains detail; an image of pixels is just zoomed in.
+```
+
+```json5
+{
+    inputs: [
+        {id: "image", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}}, role: "modifier.input", bounds: "unbounded"},
+        {id: "octaves", type: "Integer", default: 5, domain: {min: {Inclusive: 1}, max: "Unbounded"}, description: "How many copies are averaged, each finer than the last."},
+        {id: "lacunarity", type: "Number", default: 2, editing: {scale: "log"}, description: "How much finer each copy is than the last."},
+        {id: "gain", type: "Percentage", default: 0.5, description: "How much each copy weighs against the last."},
+        {id: "space", label: "Color Space", type: "ColorSpace", default: "oklab", description: "The space the copies are averaged in: switching it recolours the result without recompiling."},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}}, role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["octaves", "fbm", "detail", "clouds"],
+}
+```
+
+```wgsl
+import coollab::mix::mix_values;
+
+fn main(p: vec2f) -> vec4f {
+    // Each copy turned by 2.4 radians from the last and shifted, so their grids never line up.
+    let turn = mat2x2f(cos(2.4), sin(2.4), -sin(2.4), cos(2.4));
+    var mean = image(p);
+    var turned = p;
+    var frequency = 1.0;
+    var weight = 1.0;
+    var total_weight = 1.0;
+    for (var octave = 1; octave < octaves(); octave++) {
+        turned = turn * turned;
+        frequency *= lacunarity();
+        weight *= gain();
+        total_weight += weight;
+        let copy = image(turned * frequency + f32(octave) * vec2f(17.31, -9.13));
+        // A running weighted mean: each copy takes its share of the weight seen so far.
+        // TODO(Library) an exact mean of the hue in OkLCh, an accumulator in `coollab::mix`,
+        // where the running one only approximates a circular mean.
+        mean = mix_values(mean, copy, weight / total_weight);
+    }
+    return mean;
+}
+```

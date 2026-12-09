@@ -1,9 +1,9 @@
 //! The shipped Screen blending two images: a Disk over a Checkerboard. Its colours are single
 //! values, each a role input, so each image wired into one is lifted, and both, functions of a
 //! position, merge into the one it is computed at: the Screen becomes an image. The picture: the
-//! Checkerboard's white squares on transparent, a quarter of the image's height wide, and over
-//! them the Disk drawn white, centred, half the image's height across: screening white over
-//! anything gives white, and over transparent the Disk itself.
+//! Checkerboard's white squares on black, a quarter of the image's height wide, and over them the
+//! Disk drawn white, centred, half the image's height across: screening white over anything gives
+//! white, and over black the Disk itself.
 
 use crate::Result;
 use crate::coollab_tests::Project;

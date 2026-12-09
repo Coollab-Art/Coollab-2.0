@@ -1,0 +1,40 @@
+```md
+Adds finer and finer copies of the greyscale wired into it, turned and shifted from one another, averaged so the result stays in its range: a noise becomes clouds or rock. Only a function computed at each point gains detail; an image of pixels is just zoomed in.
+```
+
+```json5
+{
+    inputs: [
+        {id: "image", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Percentage"}, role: "modifier.input", bounds: "unbounded"},
+        {id: "octaves", type: "Integer", default: 5, domain: {min: {Inclusive: 1}, max: "Unbounded"}, description: "How many copies are averaged, each finer than the last."},
+        {id: "lacunarity", type: "Number", default: 2, editing: {scale: "log"}, description: "How much finer each copy is than the last."},
+        {id: "gain", type: "Percentage", default: 0.5, description: "How much each copy weighs against the last."},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Percentage"}, role: "modifier.output"}],
+    categories: ["Noise"],
+    keywords: ["octaves", "fbm", "detail", "clouds"],
+}
+```
+
+```wgsl
+// TODO(Bricks) Generic over `T: Interpolable` (a vector, a direction, an angle), averaged by
+// `coollab::mix`, once a function input or output can return a generic parameter: `returns: "T"`
+// is read as no ValueType.
+fn main(p: vec2f) -> f32 {
+    // Each copy turned by 2.4 radians from the last and shifted, so their grids never line up.
+    let turn = mat2x2f(cos(2.4), sin(2.4), -sin(2.4), cos(2.4));
+    var sum = image(p);
+    var turned = p;
+    var frequency = 1.0;
+    var weight = 1.0;
+    var total_weight = 1.0;
+    for (var octave = 1; octave < octaves(); octave++) {
+        turned = turn * turned;
+        frequency *= lacunarity();
+        weight *= gain();
+        total_weight += weight;
+        sum += weight * image(turned * frequency + f32(octave) * vec2f(17.31, -9.13));
+    }
+    return sum / total_weight;
+}
+```

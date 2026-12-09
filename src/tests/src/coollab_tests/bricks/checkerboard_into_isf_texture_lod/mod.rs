@@ -2,7 +2,7 @@
 //! Output: an ISF reads its base level whatever level it asks for, as VVISF does, having no
 //! mipmaps, so the Checkerboard is composed into it as code, over one texel of the render size,
 //! and nothing is baked with mips. The picture: the white squares of the checkerboard on
-//! transparent, their edges sharp - not blurred over 4 pixels as a read of level 2 would show them.
+//! black, their edges sharp - not blurred over 4 pixels as a read of level 2 would show them.
 
 use crate::Result;
 use crate::coollab_tests::{INTO_ISF_SOURCE, Project, into_isf, shipped_brick};
