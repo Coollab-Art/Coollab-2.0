@@ -349,7 +349,7 @@ impl GraphSource {
             .collect();
     }
 
-    /// Read-only. Every change goes through an [`Edit`](super::Edit).
+    /// Read-only. Every change goes through an [`super::Edit`].
     pub fn graph(&self) -> &Graph<UiNode, NodeId> {
         &self.graph
     }

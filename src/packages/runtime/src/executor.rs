@@ -405,7 +405,7 @@ impl Runtime {
     /// done. The one call that changes a simulation: once per frame, before
     /// rendering it. It begins by applying the values written to the
     /// simulation since its last step (`ValueStore::set`), which its renders
-    /// read until the next one. Under [`Await`], a step after one that was
+    /// read until the next one. Under [`crate::Await`], a step after one that was
     /// pending finishes it instead, so its driver gives the same frame again
     /// (`M::is_pending`). With a `profiler`, what became of each op is
     /// measured into it. See `223-Step and Render.md`.
@@ -471,7 +471,7 @@ impl Runtime {
     /// its outputs as they are, in order, each image of a root graph fitted
     /// to the render size by the graph itself
     /// (`253-Root Fitted to the Render Size.md`) - none for a graph with no
-    /// output - or, [`LiveEvaluation::Loading`], none to show yet. What degrades the
+    /// output - or, [`crate::LiveEvaluation::Loading`], none to show yet. What degrades the
     /// render is dropped: the warnings shown are the step's
     /// (`Simulation::warnings`). Publishes no op output, and what it changes
     /// - an upload published, an op's state behind its lock (a video

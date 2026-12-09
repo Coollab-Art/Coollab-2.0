@@ -374,7 +374,7 @@ impl EditorState {
     }
 
     /// Why the defaults of each UiNode cannot be placed, as a status on it, once a convergence of
-    /// the document ran ([`Document::take_default_failures`]).
+    /// the document ran ([`crate::document::Document::take_default_failures`]).
     pub(super) fn show_default_failures(&mut self) {
         let Some(failures) = self.document.take_default_failures() else {
             return;

@@ -7,25 +7,25 @@ use utils::{OptionExt, Result, ResultExt};
 /// same flags to both without one overwriting the other.
 #[derive(clap::Args)]
 pub struct BenchOutputs {
-    /// Write every sample to DIR/<bench>.json, for a later `--compare`.
+    /// Write every sample to `DIR/<bench>.json`, for a later `--compare`.
     /// Relative to the workspace root, `src/`
     #[arg(long, value_name = "DIR")]
     out: Option<PathBuf>,
 
-    /// Compare against DIR/<bench>.json, from an earlier `--out DIR`: prints
+    /// Compare against `DIR/<bench>.json`, from an earlier `--out DIR`: prints
     /// what changed significantly. Only from the same machine and build
     /// profile. Relative to `src/`
     #[arg(long, value_name = "DIR")]
     compare: Option<PathBuf>,
 
     /// Also time every scope while measuring (each executed op, task slice,
-    /// compile phase), into DIR/<bench>-scope-timings.json in the `--out`
+    /// compile phase), into `DIR/<bench>-scope-timings.json` in the `--out`
     /// folder (`guidelines/profiling.md`). The recorder's cost is then in the
     /// timings
     #[arg(long, requires = "out")]
     scope_timings: bool,
 
-    /// Also write a trace of every scope, into DIR/<bench>-trace.json in the
+    /// Also write a trace of every scope, into `DIR/<bench>-trace.json` in the
     /// `--out` folder, in the Chrome trace format that ui.perfetto.dev opens.
     /// The recorder's cost is then in the timings
     #[arg(long, requires = "out")]

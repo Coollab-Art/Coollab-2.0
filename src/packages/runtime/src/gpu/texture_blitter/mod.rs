@@ -63,7 +63,7 @@ impl BlitSettings {
     }
 }
 
-/// Matches the `BlitParams` struct in blit.wgsl (uniform layout: vec4<f32> +
+/// Matches the `BlitParams` struct in blit.wgsl (uniform layout: `vec4<f32>` +
 /// three u32, padded to a 16-byte multiple, then the `TexelParams`).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -78,7 +78,7 @@ pub(crate) struct BlitParams {
 
 /// Texture Blitting (Copying) Utility
 ///
-/// Use this if you want to just render/copy texture A to texture B where [`CommandEncoder::copy_texture_to_texture`] would not work because:
+/// Use this if you want to just render/copy texture A to texture B where [`wgpu::CommandEncoder::copy_texture_to_texture`] would not work because:
 /// - Textures are in incompatible formats.
 /// - Textures are of different sizes.
 /// - Your copy destination is the surface texture and does not have the `COPY_DST` usage.

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 /// The node graph. `N` is whatever the application stores per node and `I` is
 /// how it identifies one; the graph never looks inside either, and never
-/// mints an id - see [`NodeIdentifier`](super::NodeIdentifier).
+/// mints an id - see [`super::NodeIdentifier`].
 ///
 /// The mutations are the primitives an undo layer wants: each does one thing,
 /// each returns what its inverse needs, and none of them panics on a stale

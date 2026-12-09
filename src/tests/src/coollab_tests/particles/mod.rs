@@ -139,7 +139,7 @@ impl TableParticles {
                     UiNodeKind::Output(OutputDeclaration {
                         id: SlotId::new("image")?,
                         label: "image".to_owned(),
-                        slot_type: SlotType::RADIANCE_OF_A_POSITION_2D,
+                        slot_type: SlotType::RADIANCE_IMAGE,
                         archetype_part: None,
                     }),
                 ),
@@ -166,7 +166,7 @@ impl TableParticles {
 /// The particle scene of `graph`, the scenes of `scenes` placed, as the editor's document holds
 /// it: the defaults of its UiNodes placed into their inputs, and while it places no renderer, the
 /// Sprites at [`SPRITES`] drawing its particles ([`add_sprites`]). The tables its UiNodes hold as
-/// placed are the test's to set ([`as_the_document_holds`]).
+/// placed are the test's to set ([`super::as_the_document_holds`]).
 pub(super) fn particle_scene(
     mut graph: UiGraph,
     settings: ParticleSceneSettings,

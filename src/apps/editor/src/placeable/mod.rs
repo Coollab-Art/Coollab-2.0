@@ -221,7 +221,7 @@ impl Fits {
 
 /// Which pins of a UiNode of `interface`, not placed yet, `wire` goes
 /// through: what plugs, or what is not known yet
-/// ([`WirePlug::verify_plugs_or_unknown`]) - a dragged output into its main inputs
+/// ([`crate::document::WirePlug::verify_plugs_or_unknown`]) - a dragged output into its main inputs
 /// (each of an archetype's, the first accepting it with none), one of its main outputs
 /// into a dragged input, both when inserted into a wire. Why not otherwise. Its placement binds
 /// its pins following the dimension to `placed_in`, when given.

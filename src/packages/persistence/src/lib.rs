@@ -23,7 +23,7 @@ use utils::{Result, ResultExt, user_error};
 pub type Migration = fn(serde_json::Value) -> Result<serde_json::Value>;
 
 /// `data` as the current version of a file whose history is `migrations`,
-/// ready for [`write`]. Apart from the write so that a caller holding `data`
+/// ready for [`write()`]. Apart from the write so that a caller holding `data`
 /// on one thread can write it from another.
 pub fn encode_versioned<T: Serialize>(migrations: &[Migration], data: &T) -> Result<Vec<u8>> {
     Ok(encode(None, migrations, data)?.into_bytes())

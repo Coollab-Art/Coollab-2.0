@@ -279,7 +279,7 @@ pub struct BudgetArgs {
     #[arg(long, requires = "update_budgets")]
     pub allow_raise: bool,
 
-    /// With `--update-budgets`: record them from DIR/<bench>.json, an earlier
+    /// With `--update-budgets`: record them from `DIR/<bench>.json`, an earlier
     /// `--out DIR` run, instead of measuring again - for the machine and the
     /// build profile that run had. Relative to `src/`
     #[arg(
