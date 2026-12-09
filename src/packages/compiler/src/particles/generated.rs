@@ -18,30 +18,18 @@ use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
 };
 
-/// The WGSL a kernel seeds each stage's random state with (`random_seed_wgsl`): `random_mix`,
-/// pcg4d (Jarzynski and Olano, Hash Functions for GPU Rendering, 2020), so every input moves
-/// every bit of the stream's first state. A rule draws from the state through the modules it
-/// imports (`coollab::random`), which only need a state to start from: nothing needs their hashes
-/// to agree with it. See `280-Particle Random Draws.md`.
-pub(super) fn random_mix_wgsl() -> &'static str {
-    r"fn random_mix(element_id: u32, stream: u32, step: u32, placement: u32) -> u32 {
-    var mixed = vec4<u32>(element_id, stream, step, placement) * 1664525u + 1013904223u;
-    mixed.x += mixed.y * mixed.w;
-    mixed.y += mixed.z * mixed.x;
-    mixed.z += mixed.x * mixed.y;
-    mixed.w += mixed.y * mixed.z;
-    mixed ^= mixed >> vec4<u32>(16u);
-    mixed.x += mixed.y * mixed.w;
-    mixed.y += mixed.z * mixed.x;
-    mixed.z += mixed.x * mixed.y;
-    mixed.w += mixed.y * mixed.z;
-    return mixed.x ^ mixed.y ^ mixed.z ^ mixed.w;
-}
-"
-}
+/// The import of what a kernel seeds each stage's random state with (`random_seed_wgsl`):
+/// `builtin::random`'s `random_mix`, its arguments the particle's `element_id`, the stream, the
+/// step and the placement, so every input moves every bit of the stream's first state. A rule
+/// draws from the state through the modules it imports (`coollab::random`), which only need a
+/// state to start from. See `280-Particle Random Draws.md`.
+const RANDOM_MIX_IMPORT: &str = "import builtin::random::random_mix;\n";
+
+/// The name [`RANDOM_MIX_IMPORT`] imports `random_mix` under: an item of a kernel's prelude.
+pub(super) const RANDOM_MIX: &str = "random_mix";
 
 /// What a rule's text is reflected with, after its inputs' functions: what a kernel declares
-/// besides its bindings - `random_mix`, the footprint (`footprint()`, one pixel of the reference
+/// besides its bindings - `random_mix` ([`RANDOM_MIX_IMPORT`]), the footprint (`footprint()`, one pixel of the reference
 /// frame: no kernel sets it, so every invocation evaluates at the same scale), and what a
 /// ValueFunction composed into it calls, the conversions between encodings, `luminance(rgb)`,
 /// the luminance of a linear colour, Rec. 709's, as the runtime reads it, and the frame's
@@ -51,9 +39,8 @@ pub(super) fn rule_prelude_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {
         // Its imports first, above every declaration.
         format!(
-            "{FOOTPRINT_IMPORTS}{}{}{FRAME_WGSL}",
-            random_mix_wgsl(),
-            conversions_wgsl(),
+            "{FOOTPRINT_IMPORTS}{RANDOM_MIX_IMPORT}{}{FRAME_WGSL}",
+            conversions_wgsl()
         )
     });
     &WGSL
@@ -69,15 +56,17 @@ pub(super) fn built_in_names() -> Result<&'static [String]> {
 
 /// The statement an entry point runs before it calls the output `output` of the rule placed by
 /// `rule`, when it takes a random state: `variable` declared, the state seeded from `seed`'s
-/// expressions, which the call is given a pointer to. See `316-Simulation Roles.md`.
+/// expressions by `random_mix`, [`RANDOM_MIX`] as the entry point writes it, which the call is
+/// given a pointer to. See `316-Simulation Roles.md`.
 pub(super) fn random_seed_wgsl(
+    random_mix: &str,
     rule: &UiNodePath,
     output: &str,
     variable: &str,
     seed: &RandomSeed,
 ) -> String {
     format!(
-        "    var {variable} = random_mix({}, {}u, {}, {});\n",
+        "    var {variable} = {random_mix}({}, {}u, {}, {});\n",
         seed.element_id,
         random_stream(rule, output),
         seed.step,

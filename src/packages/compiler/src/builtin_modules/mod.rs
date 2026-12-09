@@ -17,6 +17,7 @@ pub const BUILTIN_PACKAGE: &str = "builtin";
 const MODULES: &[(&str, &str)] = &[
     ("antialias", include_str!("antialias.wgsl")),
     ("footprint", include_str!("footprint.wgsl")),
+    ("random", include_str!("random.wgsl")),
 ];
 
 /// Whether `path` is of the package `builtin`, which resolves only to [`builtin_module`].

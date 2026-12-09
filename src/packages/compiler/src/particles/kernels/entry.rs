@@ -3,7 +3,7 @@ use super::{
     local_name, population_birth,
 };
 use crate::particles::filter::{CONDITION, source_test};
-use crate::particles::generated::{RandomSeed, random_seed_wgsl};
+use crate::particles::generated::{RANDOM_MIX, RandomSeed, random_seed_wgsl};
 use crate::particles::grid::{
     GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_HASH, GRID_RANGES, GRID_SLOTS,
     GRID_SORTED_POSITIONS, cell_count_around,
@@ -381,7 +381,7 @@ impl Entry<'_> {
             self.written.part_item(part, &neighbor_rule.sum.name)?,
         );
         // One stream over every neighbour, in the grid's order, which is the same each run.
-        let (rng, seed) = self.random_state(id, reflected, *index);
+        let (rng, seed) = self.random_state(id, reflected, *index)?;
         declaration.push_str(&seed);
         declaration.push_str(&self.set_lifted_positions_wgsl(id, reflected)?);
         let arguments = self.stage_arguments(rule, reflected, *index, &rng, Some(neighbors))?;
@@ -731,7 +731,7 @@ impl Entry<'_> {
             .stage(kind)
             .with_internal_context(|| format!("{id} has no stage {}", kind))?;
         let function = &stage.function_name;
-        let (rng, seed) = self.random_state(id, stage, *index);
+        let (rng, seed) = self.random_state(id, stage, *index)?;
         let arguments = self.stage_arguments(rule, stage, *index, &rng, None)?;
         let output = format!("result{index}_{function}");
         body.push_str(&seed);
@@ -828,15 +828,21 @@ impl Entry<'_> {
 
     /// The random state `id`'s `stage`, of the `index`-th part, is called with, and the statement
     /// declaring and seeding it, empty for a stage drawing none.
-    fn random_state(&self, id: &UiNodePath, stage: &Stage, index: usize) -> (String, String) {
+    fn random_state(
+        &self,
+        id: &UiNodePath,
+        stage: &Stage,
+        index: usize,
+    ) -> Result<(String, String)> {
         let function = &stage.function_name;
         let rng = format!("rng{index}_{function}");
         let seed = if stage.takes_rng() {
-            random_seed_wgsl(id, function, &rng, self.random_seed)
+            let random_mix = self.written.prelude_item(RANDOM_MIX)?;
+            random_seed_wgsl(random_mix, id, function, &rng, self.random_seed)
         } else {
             String::new()
         };
-        (rng, seed)
+        Ok((rng, seed))
     }
 
     /// What `id`'s stage `kind` writes.
