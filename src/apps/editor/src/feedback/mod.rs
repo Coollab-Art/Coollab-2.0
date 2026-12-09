@@ -89,21 +89,42 @@ impl Draft {
         Some(self.email.trim()).filter(|email| !email.is_empty())
     }
 
-    /// Whether the email, if any, is one the endpoint takes.
-    pub fn has_valid_email(&self) -> bool {
-        self.email().is_none_or(is_email_address)
+    /// Why the endpoint would refuse the report, or there is nothing to
+    /// send: the endpoint refuses it whole, so the dialog and the command
+    /// refuse it first. `None` when it can be sent.
+    pub fn refusal(&self) -> Option<&'static str> {
+        if self.message.trim().is_empty() && self.about.is_none() && !self.crashed_session {
+            return Some("the message is empty: say what happened, or what you would like");
+        }
+        if js_length(&self.message) > MAX_MESSAGE_CHARS {
+            return Some("the message is too long: shorten it");
+        }
+        if !self.email().is_none_or(is_email_address) {
+            return Some("the email is not an email address: fix it, or leave it empty");
+        }
+        None
     }
 }
 
+/// The endpoint's limits (`website/functions/api/feedback.js`), the same
+/// numbers: `scripts/check_feedback_limits.py` checks it.
+const MAX_MESSAGE_CHARS: usize = 20_000;
+const MAX_EMAIL_CHARS: usize = 320;
+
+/// The length the endpoint measures, JavaScript's: in UTF-16 code units.
+fn js_length(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
 /// The endpoint's own test of an email address (`validate` in
-/// `website/functions/api/feedback.js`), which refuses the whole report when
-/// it fails: something on each side of a single `@`, and no whitespace.
+/// `website/functions/api/feedback.js`): at most `MAX_EMAIL_CHARS`,
+/// something on each side of a single `@`, and no whitespace.
 fn is_email_address(text: &str) -> bool {
     let Some((local, domain)) = text.split_once('@') else {
         return false;
     };
     let is_part = |part: &str| !part.is_empty() && !part.contains(char::is_whitespace);
-    is_part(local) && is_part(domain) && !domain.contains('@')
+    js_length(text) <= MAX_EMAIL_CHARS && is_part(local) && is_part(domain) && !domain.contains('@')
 }
 
 impl Default for Draft {
@@ -258,9 +279,26 @@ mod tests {
         for valid in ["a@b", "jane.doe@example.org"] {
             assert!(is_email_address(valid), "{valid}");
         }
-        for invalid in ["Jane", "a @b", "a@", "@b", "a@b@c", "a@b c"] {
+        let too_long = format!("a@{}", "b".repeat(MAX_EMAIL_CHARS));
+        for invalid in ["Jane", "a @b", "a@", "@b", "a@b@c", "a@b c", &too_long] {
             assert!(!is_email_address(invalid), "{invalid}");
         }
+    }
+
+    /// Counted as the endpoint counts it, in UTF-16 code units: an emoji is
+    /// two.
+    #[test]
+    fn a_message_over_the_endpoint_s_limit_is_refused() {
+        let draft = |message: String| Draft {
+            message,
+            ..Draft::default()
+        };
+        assert!(draft("a".repeat(MAX_MESSAGE_CHARS)).refusal().is_none());
+        assert!(
+            draft("😀".repeat(MAX_MESSAGE_CHARS / 2 + 1))
+                .refusal()
+                .is_some()
+        );
     }
 
     #[test]

@@ -42,18 +42,11 @@ fn report_parts(ctx: &CommandContext, draft: Draft) -> Result<ReportParts> {
     })
 }
 
-/// A report needs something said, or an error it is about, and an email the
-/// endpoint takes, if any; a crashed session's needs the crash.
+/// A report the endpoint takes (`Draft::refusal`); a crashed session's needs
+/// the crash.
 fn draft_availability(ctx: &CommandContext, draft: &Draft) -> Availability {
-    if draft.message.trim().is_empty() && draft.about.is_none() && !draft.crashed_session {
-        return Availability::unavailable(
-            "the message is empty: say what happened, or what you would like",
-        );
-    }
-    if !draft.has_valid_email() {
-        return Availability::unavailable(
-            "the email is not an email address: fix it, or leave it empty",
-        );
+    if let Some(refusal) = draft.refusal() {
+        return Availability::unavailable(refusal);
     }
     if draft.crashed_session
         && ctx

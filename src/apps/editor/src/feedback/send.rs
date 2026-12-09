@@ -182,6 +182,7 @@ fn post(endpoint: &str, report: &Report) -> Result<(String, Option<u64>)> {
                 .fix("check your internet connection, then send it again")
         })?;
     let status = response.status().as_u16();
+    // Read before the status is: a refusal says why in it.
     let answer: Result<serde_json::Value> = response
         .body_mut()
         .read_json()
@@ -199,9 +200,9 @@ fn post(endpoint: &str, report: &Report) -> Result<(String, Option<u64>)> {
         // The endpoint was reached, and refused: ours to fix, not the user's
         // connection - what the user can get wrong, the dialog refuses first.
         _ => {
-            let why = (answer.ok())
-                .and_then(|answer| answer["error"].as_str().map(ToOwned::to_owned))
-                .unwrap_or_else(|| "it gave no reason".to_owned());
+            let why = (answer.as_ref().ok())
+                .and_then(|answer| answer["error"].as_str())
+                .unwrap_or("it gave no reason");
             return Err(internal_error!(
                 "the feedback endpoint answered HTTP {status}: {why}"
             ));

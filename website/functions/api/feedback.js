@@ -9,8 +9,9 @@
 // Discord only ever gets the id, the kind and the start of the message -
 // never the email, the log, the project or the performance report.
 
-/** The editor sends at most 25 MB: a log, a performance report with its trace, and the project. The editor's `MAX_BODY_BYTES` (`src/apps/editor/src/feedback/send.rs`) is the same: `scripts/check_feedback_body_limit.py` checks it. */
+/** The editor sends at most 25 MB: a log, a performance report with its trace, and the project. The editor's `MAX_BODY_BYTES` (`src/apps/editor/src/feedback/send.rs`) is the same: `scripts/check_feedback_limits.py` checks it. */
 const MAX_BODY_BYTES = 25 * 1024 * 1024
+// The editor refuses a longer message or email before sending (`src/apps/editor/src/feedback/mod.rs`), with the same numbers: checked by the same script.
 const MAX_MESSAGE_CHARS = 20_000
 const MAX_ABOUT_CHARS = 100_000
 const MAX_EMAIL_CHARS = 320

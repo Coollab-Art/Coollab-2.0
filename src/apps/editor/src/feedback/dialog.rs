@@ -58,11 +58,9 @@ pub fn show_feedback_dialog(
         show_fields(ui, draft, has_log, performance_bundle, commands);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let enabled = Enabled::when(!draft.message.trim().is_empty(), "Write a message first.")
-                .and_when(
-                    draft.has_valid_email(),
-                    "Fix the email address, or leave it empty.",
-                );
+            let enabled = (draft.refusal()).map_or(Enabled::Yes, |why| Enabled::No {
+                why: why.to_owned(),
+            });
             if widgets::add_enabled(ui, enabled, Button::new("Send")).clicked() {
                 commands.push(commands::feedback::Send {
                     draft: draft.clone(),

@@ -160,9 +160,9 @@ jobs:
       - name: Vault notes cited by file name
         run: python scripts/check_wiki_links_in_comments.py
 
-      # A lower limit on the endpoint refuses a report the editor thought fit.
-      - name: The editor and the feedback endpoint agree on the body limit
-        run: python scripts/check_feedback_body_limit.py
+      # A limit lower on the endpoint refuses a report the editor thought fit.
+      - name: The editor and the feedback endpoint agree on their limits
+        run: python scripts/check_feedback_limits.py
 
       # A `check_` hides whether it returns a bool, errors or panics.
       - name: No function named check_
