@@ -7,6 +7,8 @@
 use super::{Coalesce, CoalesceKey};
 use crate::document::{BeforeFirstCommit, Changes, Document, NOT_UNDOABLE};
 use loro::{Frontiers, LoroError, UndoManager};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use std::sync::{Arc, Mutex};
 use utils::{Result, ResultExt, internal_error, lock};
 
@@ -31,6 +33,39 @@ pub struct History {
     last_coalesce: Option<OpenGesture>,
     /// Numbers each gesture entry, for [`History::gesture`].
     gestures_started: u64,
+}
+
+/// The last entry of the history, as [`History::last_entry`] stamps it: how
+/// many entries undo can step back, and how many entries were ever made.
+/// Undoing an entry and making another restores the first count, never the
+/// second.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Deserialize, JsonSchema)]
+pub struct EntryStamp {
+    undo_count: usize,
+    entries_made: u64,
+}
+
+impl EntryStamp {
+    /// Whether the entry `self` stamped is still the last one, or was undone
+    /// since, or something else was done since, as of `now`.
+    pub fn compare_with(self, now: Self) -> StampedEntry {
+        if self == now {
+            StampedEntry::Last
+        } else if self.entries_made == now.entries_made && now.undo_count < self.undo_count {
+            StampedEntry::Undone
+        } else {
+            StampedEntry::Buried
+        }
+    }
+}
+
+/// Where a stamped entry stands now.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StampedEntry {
+    Last,
+    Undone,
+    /// Another entry was made since.
+    Buried,
 }
 
 struct OpenEntry {
@@ -81,10 +116,18 @@ impl History {
         lock(&self.manager).can_redo()
     }
 
-    /// How many entries undo can step back: the same number while the last
-    /// entry stays the same one, since the history keeps every entry.
-    pub fn undo_count(&self) -> usize {
-        lock(&self.manager).undo_count()
+    /// What identifies the last entry, the one the command running opened
+    /// included: equal to an earlier stamp while that entry is the last one
+    /// again, after an undo and a redo too.
+    pub fn last_entry(&self) -> EntryStamp {
+        let opened_now = self
+            .entry
+            .as_ref()
+            .is_some_and(|entry| *lock(&entry.first_commit) == Some(FirstCommit::OpenedEntry));
+        EntryStamp {
+            undo_count: lock(&self.manager).undo_count(),
+            entries_made: self.gestures_started + u64::from(opened_now),
+        }
     }
 
     /// The gesture the last command joined, while one is open: the same

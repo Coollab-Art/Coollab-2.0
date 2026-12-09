@@ -95,6 +95,25 @@ fn the_notice_of_a_deleted_scene_undoes_its_deletion_only() {
     assert_eq!(node_count(&editor, other), placed_before + 1);
 }
 
+/// Undone another way, then followed by another edit, the deletion is no
+/// longer the last entry, though the history is as deep again: the
+/// notice's Undo leaves the edit alone.
+#[test]
+fn the_notice_of_a_deletion_undone_since_undoes_nothing() {
+    let mut editor = TestEditor::new();
+    let scene = editor.add_blank_graph_scene();
+    editor.run_command(scene::Delete { scene }).unwrap();
+    editor.settle();
+    undo(&mut editor);
+    let other = editor.shown_scene();
+    let placed_before = node_count(&editor, other);
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.ui().get_by_label("Undo").click();
+    editor.settle();
+    assert!(editor.document().scene(scene).is_some());
+    assert_eq!(node_count(&editor, other), placed_before + 1);
+}
+
 #[test]
 fn the_last_scene_cannot_be_deleted() {
     let mut editor = TestEditor::new();

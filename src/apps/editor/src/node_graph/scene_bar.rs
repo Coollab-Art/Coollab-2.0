@@ -1,14 +1,15 @@
 //! The row of scene tabs above the canvas: click to show one, double-click to
-//! rename it, right-click to rename or delete it, `+` to add one, asking what it is made
-//! from. At its end, the toggle of the UiNodes' performance badges.
+//! rename it, right-click to rename or delete it, `+` to add one, asking
+//! what it is made from. At its end, the toggle of the UiNodes' performance
+//! badges.
 //!
 //! No `x` on a tab: it reads as closing a tab, which loses nothing, where it
 //! would delete the scene (report `2026-12-09-94486b81`).
 
 use crate::command::{CommandQueue, commands};
+use crate::command_button::command_button_with;
 use crate::document::{Document, SceneId};
-use crate::widgets::{self, Enabled};
-use egui::{Key, Ui};
+use egui::{Button, Key, Ui};
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -18,7 +19,6 @@ pub(super) fn show(
     show_performance: bool,
     commands: &mut CommandQueue,
 ) {
-    let can_delete = document.authored_scene_count() > 1;
     ui.horizontal(|ui| {
         for (id, scene, _) in document.authored_scenes() {
             match renaming {
@@ -49,13 +49,10 @@ pub(super) fn show(
                             *renaming = Some((id, scene.name().to_owned()));
                             ui.close();
                         }
-                        let enabled = Enabled::when(
-                            can_delete,
-                            "A project keeps at least one node graph or particle scene.",
-                        );
-                        if widgets::add_enabled(ui, enabled, egui::Button::new("Delete")).clicked()
+                        let delete = commands::scene::Delete { scene: id };
+                        if command_button_with(ui, commands, Button::new("Delete"), delete)
+                            .clicked()
                         {
-                            commands.push(commands::scene::Delete { scene: id });
                             ui.close();
                         }
                     });

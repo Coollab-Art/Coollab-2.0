@@ -24,7 +24,7 @@ pub(crate) mod schema;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
 
-pub use history::History;
+pub use history::{EntryStamp, History, StampedEntry};
 pub use palette::{Palette, PaletteRow};
 
 use crate::command::commands::table::RowAt;
@@ -739,8 +739,8 @@ impl<'a> CommandContext<'a> {
         self.history.can_redo()
     }
 
-    pub fn undo_count(&self) -> usize {
-        self.history.undo_count()
+    pub fn last_history_entry(&self) -> EntryStamp {
+        self.history.last_entry()
     }
 
     /// Steps the document back one entry, and returns the UiNodes it touched.

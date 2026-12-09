@@ -7,11 +7,13 @@
 //! (`errors/`) already recorded and logged, handed over each frame. Why
 //! apart from the sink: `204-Error Reporting.md`.
 
-use crate::command::{Command, CommandQueue, commands};
+use crate::command::{Command, CommandId, CommandQueue, commands};
+use crate::command_button::command_button_with;
 use crate::errors::{Report, highlight_nodes, show_error_body, show_location_link};
 use crate::feedback::{Draft, FeedbackKind, UnsentReport, spawn_save_unsent};
 use crate::widgets;
-use egui::{Align2, RichText, Ui};
+use egui::{Align2, Button, Response, RichText, Ui};
+use std::hash::Hash;
 use std::time::Duration;
 use tasks::Tasks;
 use utils::ErrorKind;
@@ -112,9 +114,22 @@ pub struct Link {
 
 pub enum LinkTarget {
     Url(String),
-    /// Run when clicked, which closes the notice. Made anew for each click,
-    /// since running a command consumes it.
-    Command(Box<dyn Fn() -> Box<dyn Command> + Send>),
+    /// A button issuing a command, which closes the notice: see
+    /// [`LinkTarget::command`].
+    Command(CommandLinkButton),
+}
+
+/// Draws a command link's button, labelled, issuing its command when clicked.
+type CommandLinkButton = Box<dyn Fn(&mut Ui, &mut CommandQueue, &'static str) -> Response + Send>;
+
+impl LinkTarget {
+    /// A button issuing `command`, greyed with why while it can't run
+    /// (`command_button_with`).
+    pub fn command<C: Command + CommandId + Hash + Clone + Send + 'static>(command: C) -> Self {
+        Self::Command(Box::new(move |ui, commands, label| {
+            command_button_with(ui, commands, Button::new(label), command.clone())
+        }))
+    }
 }
 
 enum Toast {
@@ -220,8 +235,8 @@ pub fn show_toasts(ui: &mut Ui, toasts: &mut Toasts, commands: &mut CommandQueue
     }
 }
 
-/// One toast. Returns whether it goes: closed, sent, or a notice that has
-/// faded.
+/// One toast. Returns whether it goes: closed, acted on (a report sent, a
+/// notice's command issued), or a notice that has faded.
 fn show_toast(
     ui: &mut Ui,
     toast: &mut Toast,
@@ -236,21 +251,18 @@ fn show_toast(
             Toast::Notice { text, links, .. } => {
                 ui.label(text.as_str());
                 ui.horizontal_wrapped(|ui| {
-                    let mut ran = false;
+                    let mut issued = false;
                     for link in links.iter() {
                         match &link.target {
                             LinkTarget::Url(url) => {
                                 ui.hyperlink_to(link.label, url);
                             }
-                            LinkTarget::Command(command) => {
-                                if ui.button(link.label).clicked() {
-                                    commands.push_boxed(command());
-                                    ran = true;
-                                }
+                            LinkTarget::Command(button) => {
+                                issued |= button(ui, commands, link.label).clicked();
                             }
                         }
                     }
-                    ran
+                    issued
                 })
                 .inner
             }
@@ -262,33 +274,39 @@ fn show_toast(
             Toast::Crash { bug_report } => show_crash_prompt(ui, bug_report, commands),
         }
     });
-    let (sent, response) = (shown.inner, shown.response);
+    let (acted, response) = (shown.inner, shown.response);
     let closed = close_button(ui, response.rect).clicked();
+    let gone = closed || acted;
     match toast {
         Toast::Error { report, .. } => {
             if response.contains_pointer() {
                 highlight_nodes(ui.ctx(), report.nodes());
             }
-            closed || sent
+            gone
         }
         Toast::Crash { .. } => {
             // Closed unsent: the user chose not to report it.
-            if closed && !sent {
+            if closed && !acted {
                 commands.push(commands::feedback::DismissCrash);
             }
-            closed || sent
+            gone
         }
         Toast::Notice {
             lifetime, shown_at, ..
         } => {
             let Lifetime::Fades(duration) = *lifetime else {
-                return closed || sent;
+                return gone;
             };
             if response.contains_pointer() || shown_at.is_none() {
                 *shown_at = Some(now);
             }
-            ui.ctx().request_repaint_after(Duration::from_millis(250));
-            closed || sent || now - shown_at.unwrap_or(now) > duration.as_secs_f64()
+            let left_in_seconds = duration.as_secs_f64() - (now - shown_at.unwrap_or(now));
+            if left_in_seconds < 0.0 {
+                return true;
+            }
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(left_in_seconds));
+            gone
         }
     }
 }

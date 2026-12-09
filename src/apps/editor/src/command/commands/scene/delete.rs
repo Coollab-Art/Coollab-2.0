@@ -7,14 +7,12 @@ use crate::document::{Edit, SceneId};
 use crate::toasts::{Lifetime, Link, LinkTarget};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::time::Duration;
-use utils::Result;
+use utils::{OptionExt, Result};
 
 /// Delete a scene and everything in it. Undo brings it back whole, which the
-/// notice it shows offers. The last
-/// node graph or particle scene can't be deleted: there would be nowhere to
-/// place a node.
-#[derive(Deserialize, JsonSchema)]
+/// notice it shows offers. The last node graph or particle scene can't be
+/// deleted: there would be nowhere to place a node.
+#[derive(Clone, Hash, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Delete {
     pub scene: SceneId,
@@ -22,20 +20,21 @@ pub struct Delete {
 
 impl Command for Delete {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let name = (ctx.document.scene(self.scene)).map(|scene| scene.name().to_owned());
+        let name = (ctx.document.scene(self.scene))
+            .map(|scene| scene.name().to_owned())
+            .internal_context("deleting a scene that is gone, which availability refuses")?;
         ctx.apply(Edit::RemoveScene(self.scene))?;
         // A scene's work is lost by a misclick: the way back is offered
         // where the user looks (report `2026-12-09-94486b81`).
-        let undo_count = ctx.undo_count();
         ctx.toasts.notice_with(
-            format!("Deleted {}", name.as_deref().unwrap_or("the scene")),
+            format!("Deleted {name}"),
             vec![Link {
                 label: "Undo",
-                target: LinkTarget::Command(Box::new(move || {
-                    Box::new(history::UndoLast { undo_count })
-                })),
+                target: LinkTarget::command(history::UndoIfLast {
+                    entry: ctx.last_history_entry(),
+                }),
             }],
-            Lifetime::Fades(Duration::from_secs(10)),
+            Lifetime::UntilClosed,
         );
         Ok(CommandOutput::Nothing.into())
     }
