@@ -366,15 +366,19 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             if let Some(fill) = fill(value, anchor, range, logarithmic) {
                 let x = |fraction: f64| rect.left() + rect.width() * fraction as f32;
                 let (anchor, end) = (x(fill.from), x(fill.to));
-                let fill_rect = Rect::from_x_y_ranges(anchor.min(end)..=anchor.max(end), rect.y_range());
+                let fill_rect =
+                    Rect::from_x_y_ranges(anchor.min(end)..=anchor.max(end), rect.y_range());
                 // A fill too narrow for its rounded corners would get them
                 // squeezed: it is a slice of one wide enough instead, cut at
                 // the value's end, so at the frame's edge it follows the
                 // frame's rounding.
                 let radius = f32::from(visuals.corner_radius.nw);
-                let shape_end = anchor + (end - anchor).signum() * (end - anchor).abs().max(2.0 * radius);
-                let shape_rect =
-                    Rect::from_x_y_ranges(anchor.min(shape_end)..=anchor.max(shape_end), rect.y_range());
+                let shape_end =
+                    anchor + (end - anchor).signum() * (end - anchor).abs().max(2.0 * radius);
+                let shape_rect = Rect::from_x_y_ranges(
+                    anchor.min(shape_end)..=anchor.max(shape_end),
+                    rect.y_range(),
+                );
                 // Opaque, so the field's background - darker while hovered
                 // or dragged - does not change its colour.
                 let color = if fill.past_the_range {

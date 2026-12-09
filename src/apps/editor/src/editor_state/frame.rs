@@ -31,9 +31,7 @@ use crate::tabs::TabViewerImpl;
 use crate::theme;
 use crate::toasts::show_toasts;
 use crate::whos_here::show_whos_here;
-use egui::{
-    Align, Button, Context, Layout, MenuBar, Panel, RichText, Ui, UiBuilder,
-};
+use egui::{Align, Button, Context, Layout, MenuBar, Panel, RichText, Ui, UiBuilder};
 use machine_info::Bottleneck;
 use runtime::Simulation;
 use std::mem::take;

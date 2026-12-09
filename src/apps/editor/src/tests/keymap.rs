@@ -62,9 +62,8 @@ fn a_menu_button_shows_its_shortcut() {
     click_label(&mut editor, "File");
     // Ctrl+E: its own E, then the chord's.
     let shows_its_chord = editor.ui().query_by(|node| {
-        node.label().is_some_and(|label| {
-            label.contains("Export image") && label.matches('E').count() >= 2
-        })
+        node.label()
+            .is_some_and(|label| label.contains("Export image") && label.matches('E').count() >= 2)
     });
     assert!(shows_its_chord.is_some());
 }

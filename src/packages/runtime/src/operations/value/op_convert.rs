@@ -254,7 +254,9 @@ fn read_as(
             _ => None,
         },
         WireReading::NumberToDuration(unit) => number_of(&widened_to(value, ValueType::Number)?)
-            .map(|number| Value::Duration(DurationValue::from_seconds_f64(seconds_of(number, *unit)))),
+            .map(|number| {
+                Value::Duration(DurationValue::from_seconds_f64(seconds_of(number, *unit)))
+            }),
         WireReading::TimePointToNumber(unit) => match value {
             Value::TimePoint(time) => {
                 value_of_type(to_value_type, in_unit(time.in_seconds_f64(), *unit))

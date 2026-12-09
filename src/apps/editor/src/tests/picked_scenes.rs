@@ -766,7 +766,13 @@ fn enter_in_a_pick_s_dropdown_picks_the_highlighted_scene() {
     };
     let picked_name = |editor: &TestEditor| {
         let shape = owned(editor, outline, "shape");
-        let scene = editor.document().node(shape).unwrap().payload.scene().unwrap();
+        let scene = editor
+            .document()
+            .node(shape)
+            .unwrap()
+            .payload
+            .scene()
+            .unwrap();
         editor.document().scene(scene).unwrap().name().to_owned()
     };
     open(&mut editor);
