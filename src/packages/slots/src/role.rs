@@ -166,7 +166,8 @@ pub enum ArchetypePart {
     /// What a renderer makes visible: something that isn't an ImageFunction.
     #[strum(serialize = "renderer.input")]
     RendererInput,
-    /// The ImageFunction a renderer draws its input as.
+    /// What a renderer draws its input as: an ImageFunction, or a single value, an image of it
+    /// once lifted (Soft Shape's coverage of a distance).
     #[strum(serialize = "renderer.output")]
     RendererOutput,
     #[strum(serialize = "analyzer.input")]
@@ -198,8 +199,9 @@ pub enum Archetype {
     Generator,
     /// Gives back the type it takes, so modifiers chain.
     Modifier,
-    /// Takes something that isn't an image and gives an image: makes it
-    /// visible (particles drawn as sprites). The mirror of an analyzer.
+    /// Takes something that isn't an image and gives an image, or a single value an image of
+    /// it is once lifted: makes it visible (particles drawn as sprites, a shape as its
+    /// coverage). The mirror of an analyzer.
     Renderer,
     Analyzer,
     Sink,
@@ -697,6 +699,12 @@ impl Archetype {
     /// sink, an analyzer).
     pub fn output_part(self) -> Option<ArchetypePart> {
         (self.parts().iter().copied()).find(|part| part.side() == Side::Output)
+    }
+
+    /// Whether it works on something wired into it ([`ArchetypePart::is_subject`]): a modifier,
+    /// a renderer, an analyzer, a transition or a blend - never a generator or a sink.
+    pub fn is_effect(self) -> bool {
+        self.parts().iter().any(|part| part.is_subject())
     }
 
     /// The archetype whose parts are all among `parts`, the most specific

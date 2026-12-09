@@ -6,7 +6,8 @@
 //! neutral grey of what drives them - a greyscale image's included -
 //! Particles and Tables kin as amber and yellow. A new family's colour that
 //! cannot pass the tests makes room by shifting the others slightly, or
-//! changing one completely as a last resort: no family's colour is fixed.
+//! changing one completely as a last resort: no family's colour is fixed
+//! (`339-Shapes Tab and Type Colours.md`).
 
 use crate::document::UiNode;
 use crate::theme::Theme;
@@ -15,8 +16,8 @@ use egui::Color32;
 use egui_noodle::{PinLook, PinShape};
 use slots::{Form, OutputContent, Side, SlotId, SlotPath, SlotType};
 
-/// What a type is for the user: what it carries, which a nodes menu's main
-/// tab mostly lists.
+/// What a type carries for the user, whatever its form: a colour, a shape's distance, a number...
+/// The nodes menu's main tabs are close to it, but file an entry by where a user looks for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumIter)]
 pub enum Family {
     /// A colour, single or an image of it.
@@ -25,8 +26,8 @@ pub enum Family {
     Shapes,
     /// Text, rich text, a path, an option of a list.
     Text,
-    /// Every other single value: numbers, vectors, time, Bool; and a
-    /// greyscale image, a function of a position to a number.
+    /// Every other value, single or a function: numbers, vectors, time, Bool; a greyscale image,
+    /// a function of a position to a number.
     Math,
     Events,
     Tables,
@@ -39,16 +40,15 @@ pub enum Family {
 }
 
 impl Family {
+    /// The family of the ValueType `slot_type` carries, whatever its form; a Table's.
     pub fn of(slot_type: &SlotType) -> Family {
-        let is_scalar =
-            (slot_type.as_leaf()).is_some_and(|leaf| leaf.value_type().is_scalar_number());
-        match MainTab::of(slot_type) {
-            MainTab::Images if is_scalar => Family::Math,
-            tab => Family::of_tab(tab),
-        }
+        let Some(leaf) = slot_type.as_leaf() else {
+            return Family::Tables;
+        };
+        Family::of_tab(MainTab::of(&SlotType::single(*leaf.value_type())))
     }
 
-    /// The family of what a main tab of the nodes menu lists.
+    /// The family a main tab's entries are coloured by in the nodes menu.
     pub fn of_tab(tab: MainTab) -> Family {
         match tab {
             MainTab::Images => Family::Images,

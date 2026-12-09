@@ -154,7 +154,7 @@ fn spot_names(spot: &EntrySpot) -> Vec<String> {
         );
     }
     if let SpotPlace::GroupBox(GroupBox::Category(category)) = &spot.place {
-        names.push(category.clone());
+        names.push(category.name().to_owned());
     }
     names
 }

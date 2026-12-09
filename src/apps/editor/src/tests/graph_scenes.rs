@@ -2,13 +2,13 @@
 //! another, its inputs pins of the UiNode placing it, what is set on them
 //! reaching the UiNodes inside.
 
-use super::{add_intrinsic, built_in, place};
+use super::{add_intrinsic, built_in, connect, place};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{
     AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetEditingSpec, SetPinValue,
 };
 use crate::command::commands::{Placing, SceneToRun, preview, scene};
-use crate::document::test_support::image_output;
+use crate::document::test_support::input;
 use crate::document::{
     NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
     own_value_input,
@@ -727,9 +727,6 @@ fn a_scene_with_no_output_shows_a_hint_and_no_error() {
 fn a_ui_node_takes_the_family_of_what_it_gives() {
     let mut editor = TestEditor::new();
     let scene = editor.add_blank_graph_scene();
-    let family = |editor: &TestEditor, node: NodeId| {
-        Family::of_node(&editor.document().node(node).unwrap().payload)
-    };
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let double = editor.node(AddNode {
         placing: built_in("test.double_x").into(),
@@ -757,20 +754,12 @@ fn a_ui_node_takes_the_family_of_what_it_gives() {
 }
 
 /// A modifier of a position takes the colour of what it deforms: a shape's green, an image's
-/// blue - its point's default function, the Checkerboard, while nothing is wired into it.
+/// blue.
 #[test]
 fn a_position_modifier_takes_the_family_of_what_it_deforms() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
-    let family = |editor: &TestEditor, node: NodeId| {
-        Family::of_node(&editor.document().node(node).unwrap().payload)
-    };
-    let rotate_point = |node| InPin {
-        node,
-        input: input_id("point"),
-    };
-    let shape_rotate = place(&mut editor, "Bricks/Rotate.clbbrick", Pos2::ZERO);
-    assert_eq!(family(&editor, shape_rotate), Family::Images);
+    let rotated_disk = place(&mut editor, "Bricks/Rotate.clbbrick", Pos2::ZERO);
     let disk = place(&mut editor, "Bricks/Disk.clbbrick", Pos2::new(0.0, 200.0));
     editor
         .run_command(Connect {
@@ -778,19 +767,17 @@ fn a_position_modifier_takes_the_family_of_what_it_deforms() {
                 node: disk,
                 output: output_id("main"),
             },
-            to: rotate_point(shape_rotate),
+            to: input(rotated_disk, "point"),
             quick_fix: None,
         })
         .unwrap();
-    assert_eq!(family(&editor, shape_rotate), Family::Shapes);
-    let image_rotate = place(&mut editor, "Bricks/Rotate.clbbrick", Pos2::new(200.0, 0.0));
+    assert_eq!(family(&editor, rotated_disk), Family::Shapes);
+    let rotated_image = place(&mut editor, "Bricks/Rotate.clbbrick", Pos2::new(200.0, 0.0));
     let generator = place(&mut editor, "generator.fs", Pos2::new(200.0, 200.0));
-    editor
-        .run_command(Connect {
-            from: image_output(generator),
-            to: rotate_point(image_rotate),
-            quick_fix: None,
-        })
-        .unwrap();
-    assert_eq!(family(&editor, image_rotate), Family::Images);
+    connect(&mut editor, generator, rotated_image, "point");
+    assert_eq!(family(&editor, rotated_image), Family::Images);
+}
+
+fn family(editor: &TestEditor, node: NodeId) -> Family {
+    Family::of_node(&editor.document().node(node).unwrap().payload)
 }

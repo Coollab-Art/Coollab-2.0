@@ -159,7 +159,9 @@ mod tests {
     use coollab_formats::{
         Audience, PlacedScene, RuleReflection, UiNodeKind, has_no_function_unwired,
     };
-    use coollab_scenes::{CopySource, EntryLocation, LibraryEntry, SceneCopySource};
+    use coollab_scenes::{
+        Category, CopySource, EntryLocation, GroupBox, LibraryEntry, SceneCopySource, SpotPlace,
+    };
     use runtime::{NodeId, UiNodePath};
     use slots::LibraryEntryId;
     use slots::prelude::Value;
@@ -312,9 +314,7 @@ void main() { gl_FragColor = vec4(1.0); }
         let scene_library = load_scene_library();
         let skipped: Vec<LibraryEntryId> = (scene_library.listed_entries())
             .filter(|entry| match entry.source() {
-                CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
-                    source.scene().unwrap().audience == Audience::Tests
-                }
+                CopySource::Scene(SceneCopySource::BuiltIn(_)) => is_for_tests_only(entry),
                 CopySource::Scene(SceneCopySource::Brick(_)) => {
                     !entry.to_place().unwrap().can_be_placed_as_scene()
                 }
@@ -396,31 +396,37 @@ void main() { gl_FragColor = vec4(1.0); }
         );
     }
 
-    /// Every family a shipped entry is shown under is one of the menu's, which orders their boxes:
-    /// a misspelt or forgotten one would sit apart, after them.
+    /// Every category a shipped entry declares is one of the menu's, which orders their boxes - a
+    /// misspelt or forgotten one would sit apart, after them - and shows as a box: none in a tab
+    /// laid out as one grid, where it would be dead data.
     #[test]
     fn every_shipped_category_is_one_of_the_menu_s() {
-        use coollab_scenes::{GroupBox, MENU_CATEGORIES, SpotPlace};
         let scene_library = load_scene_library();
-        let unknown: Vec<String> = (scene_library.listed_entries())
-            .filter(|entry| match entry.source() {
-                CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
-                    source.scene().unwrap().audience == Audience::Users
+        let mut wrong = Vec::new();
+        // A built-in for tests only is never listed in a user's menu.
+        for entry in (scene_library.listed_entries()).filter(|entry| !is_for_tests_only(entry)) {
+            let categories = &entry.metadata().categories;
+            for category in categories {
+                if !Category::new(category.clone()).is_the_menu_s() {
+                    wrong.push(format!("{}: {category}", entry.display_name()));
                 }
-                _ => true,
-            })
-            .flat_map(|entry| {
-                (entry.spots().iter()).filter_map(move |spot| match &spot.place {
-                    SpotPlace::GroupBox(GroupBox::Category(category))
-                        if !MENU_CATEGORIES.contains(&category.as_str()) =>
-                    {
-                        Some(format!("{}: {category}", entry.display_name()))
-                    }
-                    _ => None,
-                })
-            })
-            .collect();
-        assert!(unknown.is_empty(), "{}", unknown.join("\n"));
+            }
+            let shows_a_box = (entry.spots().iter())
+                .any(|spot| matches!(spot.place, SpotPlace::GroupBox(GroupBox::Category(_))));
+            if !categories.is_empty() && !shows_a_box {
+                wrong.push(format!("{}: in no tab of boxes", entry.display_name()));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    fn is_for_tests_only(entry: &LibraryEntry) -> bool {
+        match entry.source() {
+            CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
+                source.scene().unwrap().audience == Audience::Tests
+            }
+            _ => false,
+        }
     }
 
     /// Every rule of the `Particles` tab is filed under the kind of its first stage, works in

@@ -11,7 +11,7 @@ use crate::placeable;
 use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
 use coollab_formats::ui_graph::ParticleHint;
-use coollab_scenes::{EntrySpot, GroupBox, MainTab, SecondaryTab, SpotPlace, pack_spot};
+use coollab_scenes::{Category, EntrySpot, GroupBox, MainTab, SecondaryTab, SpotPlace, pack_spot};
 use egui::Pos2;
 use scene_format::EntryMetadata;
 use std::collections::BTreeSet;
@@ -54,15 +54,7 @@ fn once_the_library_entry_changes_only_its_new_version_is_listed() {
     );
     let new = place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
     assert_eq!(editor.document().isfs().count(), 2);
-    let placed = |node| {
-        editor
-            .document()
-            .node(node)
-            .unwrap()
-            .payload
-            .kind()
-            .scene()
-    };
+    let placed = |node| editor.document().node(node).unwrap().payload.kind().scene();
     assert_ne!(placed(old), placed(new));
     assert!(
         !(editor.document().isfs())
@@ -84,7 +76,7 @@ fn a_project_scene_s_categories_move_its_spots() {
             .get(&scene)
             .unwrap()
             .iter())
-        .any(|spot| spot.place == SpotPlace::GroupBox(GroupBox::Category(category.to_owned())))
+        .any(|spot| spot.place == SpotPlace::GroupBox(GroupBox::Category(Category::new(category))))
     };
     assert!(!in_category(&editor, "Mine"));
     editor

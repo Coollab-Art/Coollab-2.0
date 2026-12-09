@@ -155,7 +155,7 @@ fn category_suggestions(document: &Document, library: &SceneLibrary, id: SceneId
     for entry in placeable::entries(document, library, id) {
         for spot in entry.spots.iter().filter(|spot| shares_a_spot(spot)) {
             if let SpotPlace::GroupBox(GroupBox::Category(category)) = &spot.place {
-                *counted.entry(category.clone()).or_default() += 1;
+                *counted.entry(category.name().to_owned()).or_default() += 1;
             }
         }
     }

@@ -53,9 +53,9 @@ pub enum ParticleBox {
     PartialSystems,
 }
 
-/// The families the shipped entries are filed under, in the order the menu shows their boxes:
-/// only where a tab holds too many entries to scan. A family outside it, a user's or an imported
-/// ISF's, comes after them, alphabetically.
+/// The categories the shipped entries are filed under, in the order the menu shows their boxes. A
+/// category outside it, a user's or an imported ISF's, comes after them, alphabetically
+/// (`338-Shipped Library.md`).
 pub const MENU_CATEGORIES: [&str; 8] = [
     "Patterns",
     "Noise",
@@ -67,16 +67,21 @@ pub const MENU_CATEGORIES: [&str; 8] = [
     "Feedback",
 ];
 
-/// A group of entries inside a tab, in the menu's order: the categories, as
-/// [`MENU_CATEGORIES`] orders them, then `Other`, then the particles' boxes.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// A group of entries inside a tab, in the menu's order: the categories, then `Other`, then the
+/// particles' boxes.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GroupBox {
     /// One of the categories its metadata names.
-    Category(String),
+    Category(Category),
     /// For an entry naming no category.
     Other,
     Particles(ParticleBox),
 }
+
+/// A category an entry is filed under, ordered as [`MENU_CATEGORIES`] orders them, any other
+/// after them, alphabetically.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Category(String);
 
 /// One place an entry is listed at; an entry may be listed at several.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -129,11 +134,18 @@ impl MainTab {
             SlotType::Bundle { .. } => return MainTab::Tables,
             SlotType::Leaf(leaf) => leaf,
         };
-        let is_image = leaf.is_function_of_a_position_2d()
-            || (leaf.form().is_function_of_a_position_3d() && leaf.value_type().is_scalar_number());
+        if *leaf.value_type() == ValueType::SignedDistance {
+            return MainTab::Shapes;
+        }
+        // A function of a 3D position to a scalar is a volume of grey, an image; to anything else
+        // (a deformation of space), the value it gives.
+        if leaf.is_function_of_a_position_2d()
+            || (leaf.form().is_function_of_a_position_3d() && leaf.value_type().is_scalar_number())
+        {
+            return MainTab::Images;
+        }
         match leaf.value_type() {
             ValueType::SignedDistance => MainTab::Shapes,
-            _ if is_image => MainTab::Images,
             ValueType::Color | ValueType::Radiance => MainTab::Images,
             ValueType::Text | ValueType::RichText | ValueType::Path | ValueType::Enum => {
                 MainTab::Text
@@ -188,6 +200,19 @@ impl MainTab {
             MainTab::InputsAndOutputs => "Inputs & Outputs",
         }
     }
+
+    /// Whether it is laid out by archetype first ([`SecondaryTab`]), then by group box.
+    pub fn has_secondary_tabs(self) -> bool {
+        match self {
+            MainTab::Images | MainTab::Shapes => true,
+            MainTab::Text
+            | MainTab::Math
+            | MainTab::Events
+            | MainTab::Tables
+            | MainTab::Particles
+            | MainTab::InputsAndOutputs => false,
+        }
+    }
 }
 
 impl SecondaryTab {
@@ -236,33 +261,43 @@ impl ParticleBox {
 impl GroupBox {
     pub fn label(&self) -> &str {
         match self {
-            GroupBox::Category(name) => name,
+            GroupBox::Category(category) => category.name(),
             GroupBox::Other => "Other",
             GroupBox::Particles(particle_box) => particle_box.label(),
         }
     }
+}
 
-    fn menu_order(&self) -> (u8, usize, &str, Option<&ParticleBox>) {
-        match self {
-            GroupBox::Category(name) => {
-                let rank = (MENU_CATEGORIES.iter())
-                    .position(|category| category == name)
-                    .unwrap_or(MENU_CATEGORIES.len());
-                (0, rank, name, None)
-            }
-            GroupBox::Other => (1, 0, "", None),
-            GroupBox::Particles(particle_box) => (2, 0, "", Some(particle_box)),
-        }
+impl Category {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self(name.into())
+    }
+
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+
+    /// Whether it is one of [`MENU_CATEGORIES`].
+    pub fn is_the_menu_s(&self) -> bool {
+        self.rank_in_the_menu().is_some()
+    }
+
+    fn rank_in_the_menu(&self) -> Option<usize> {
+        MENU_CATEGORIES.iter().position(|name| *name == self.0)
     }
 }
 
-impl Ord for GroupBox {
+impl Ord for Category {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.menu_order().cmp(&other.menu_order())
+        fn key(category: &Category) -> (usize, &str) {
+            let rank = category.rank_in_the_menu();
+            (rank.unwrap_or(MENU_CATEGORIES.len()), &category.0)
+        }
+        key(self).cmp(&key(other))
     }
 }
 
-impl PartialOrd for GroupBox {
+impl PartialOrd for Category {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
@@ -340,8 +375,9 @@ pub fn rule_spots(rule: &RuleDeclaration) -> Vec<EntrySpot> {
         .collect()
 }
 
-/// Every place the menu lists a scene at: by its main pin and its archetype,
-/// a renderer also with the renderers of the images it draws and of what it draws.
+/// Every place the menu lists a scene at: by its main pin and its archetype, a renderer also with
+/// the renderers of the image it draws to, when it draws to one, and a renderer of a Table with
+/// the particles' renderers.
 pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<EntrySpot> {
     let archetype = interface.archetype();
     let Some(main_type) = main_pin_type(interface, archetype) else {
@@ -412,20 +448,13 @@ pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
     })
 }
 
-/// The main tabs listing a scene whose main pin is of `main_type`: its type's. An effect on a
-/// single scalar or colour is one on the images of it it is lifted onto, and one on a position
-/// deforms what is drawn at it, an image or a shape alike.
+/// The main tabs listing a scene whose main pin is of `main_type`: its type's tab, except for an
+/// effect, which is lifted onto functions of a position when they are wired into it. One on a
+/// single scalar or colour is listed where a function of a 2D position to that value is (Images,
+/// or Shapes for a distance), and one on a position in both Images and Shapes, since it deforms
+/// whatever is drawn at it (`339-Shapes Tab and Type Colours.md`).
 fn main_tabs_of(main_type: &SlotType, archetype: Option<Archetype>) -> Vec<MainTab> {
-    let is_effect = match archetype {
-        Some(
-            Archetype::Modifier
-            | Archetype::Renderer
-            | Archetype::Analyzer
-            | Archetype::Transition
-            | Archetype::Blend,
-        ) => true,
-        Some(Archetype::Generator | Archetype::Sink) | None => false,
-    };
+    let is_effect = archetype.is_some_and(Archetype::is_effect);
     match main_type.single_value_type() {
         Some(ValueType::Position2D | ValueType::Position3D) if is_effect => {
             vec![MainTab::Images, MainTab::Shapes]
@@ -447,37 +476,30 @@ fn scene_spots_in_tab(
     archetype: Option<Archetype>,
     metadata: &EntryMetadata,
 ) -> Vec<EntrySpot> {
-    match main_tab {
-        MainTab::Images | MainTab::Shapes => {
-            let secondary_tab = Some(SecondaryTab::of(archetype));
-            let group_boxes: Vec<GroupBox> = if metadata.categories.is_empty() {
-                vec![GroupBox::Other]
-            } else {
-                (metadata.categories.iter())
-                    .map(|category| GroupBox::Category(category.clone()))
-                    .collect()
-            };
-            (group_boxes.into_iter())
-                .map(|group_box| EntrySpot {
-                    main_tab,
-                    secondary_tab,
-                    place: SpotPlace::GroupBox(group_box),
-                })
-                .collect()
-        }
-        // One flat grid each; `MainTab::of` never names the last two, whose
-        // entries are rules, renderers and a scene's own UiNodes.
-        MainTab::Text
-        | MainTab::Math
-        | MainTab::Events
-        | MainTab::Tables
-        | MainTab::Particles
-        | MainTab::InputsAndOutputs => vec![EntrySpot {
+    // One flat grid each; `MainTab::of` never names Particles nor Inputs & Outputs, whose entries
+    // are rules, renderers and a scene's own UiNodes.
+    if !main_tab.has_secondary_tabs() {
+        return vec![EntrySpot {
             main_tab,
             secondary_tab: None,
             place: SpotPlace::Flat,
-        }],
+        }];
     }
+    let secondary_tab = Some(SecondaryTab::of(archetype));
+    let group_boxes: Vec<GroupBox> = if metadata.categories.is_empty() {
+        vec![GroupBox::Other]
+    } else {
+        (metadata.categories.iter())
+            .map(|category| GroupBox::Category(Category::new(category.clone())))
+            .collect()
+    };
+    (group_boxes.into_iter())
+        .map(|group_box| EntrySpot {
+            main_tab,
+            secondary_tab,
+            place: SpotPlace::GroupBox(group_box),
+        })
+        .collect()
 }
 
 /// The type of the pin a scene of `archetype` is chosen for: its main input,
@@ -601,8 +623,8 @@ void main() { gl_FragColor = vec4(1.0); }"#;
         assert_eq!(
             entry.spots(),
             [
-                in_images(GroupBox::Category("Blur".to_owned())),
-                in_images(GroupBox::Category("Glow".to_owned())),
+                in_images(GroupBox::Category(Category::new("Blur"))),
+                in_images(GroupBox::Category(Category::new("Glow"))),
             ]
         );
         let without = scene_spots(entry.interface(), &EntryMetadata::default());
@@ -733,7 +755,7 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         );
     }
 
-    /// The spots of the Brick declaring `declaration`, computed by `wgsl`.
+    /// The spots of the Brick declaring `declaration`, with `wgsl` as its code.
     fn brick_spots(declaration: &str, wgsl: &str) -> Vec<EntrySpot> {
         let text = format!("```json5\n{declaration}\n```\n\n```wgsl\n{wgsl}\n```\n");
         let location = EntryLocation::File {
@@ -745,7 +767,7 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         entry.spots().to_vec()
     }
 
-    fn other_box_of(main_tab: MainTab, secondary_tab: SecondaryTab) -> EntrySpot {
+    fn spot_in_other_box(main_tab: MainTab, secondary_tab: SecondaryTab) -> EntrySpot {
         EntrySpot {
             main_tab,
             secondary_tab: Some(secondary_tab),
@@ -753,9 +775,8 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         }
     }
 
-    /// A greyscale pattern is an image, a shape's distances a shape.
     #[test]
-    fn a_greyscale_pattern_is_an_image_a_shape_a_shape() {
+    fn a_greyscale_pattern_is_an_image_a_distance_a_shape() {
         let generator = |returns: &str| {
             brick_spots(
                 &format!(
@@ -766,11 +787,11 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         };
         assert_eq!(
             generator("Percentage"),
-            [other_box_of(MainTab::Images, SecondaryTab::Generators)]
+            [spot_in_other_box(MainTab::Images, SecondaryTab::Generators)]
         );
         assert_eq!(
             generator("SignedDistance"),
-            [other_box_of(MainTab::Shapes, SecondaryTab::Generators)]
+            [spot_in_other_box(MainTab::Shapes, SecondaryTab::Generators)]
         );
     }
 
@@ -788,13 +809,13 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         };
         assert_eq!(
             modifier("Number", "f32"),
-            [other_box_of(MainTab::Images, SecondaryTab::Modifiers)]
+            [spot_in_other_box(MainTab::Images, SecondaryTab::Modifiers)]
         );
         assert_eq!(
             modifier("Position2D", "vec2f"),
             [
-                other_box_of(MainTab::Images, SecondaryTab::Modifiers),
-                other_box_of(MainTab::Shapes, SecondaryTab::Modifiers),
+                spot_in_other_box(MainTab::Images, SecondaryTab::Modifiers),
+                spot_in_other_box(MainTab::Shapes, SecondaryTab::Modifiers),
             ]
         );
         assert_eq!(
@@ -803,7 +824,7 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         );
         assert_eq!(
             modifier("SignedDistance", "f32"),
-            [other_box_of(MainTab::Shapes, SecondaryTab::Modifiers)]
+            [spot_in_other_box(MainTab::Shapes, SecondaryTab::Modifiers)]
         );
         assert_eq!(
             modifier("Integer", "i32"),
@@ -825,13 +846,13 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         );
         assert_eq!(
             soft_shape,
-            [other_box_of(MainTab::Shapes, SecondaryTab::Renderers)]
+            [spot_in_other_box(MainTab::Shapes, SecondaryTab::Renderers)]
         );
     }
 
     #[test]
     fn the_categories_come_in_the_menu_s_order_then_the_others_alphabetically() {
-        let category = |name: &str| GroupBox::Category(name.to_owned());
+        let category = |name: &str| GroupBox::Category(Category::new(name));
         let mut boxes = vec![
             GroupBox::Other,
             category("Zebra"),

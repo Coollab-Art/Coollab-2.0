@@ -111,7 +111,7 @@ pub struct BuiltInScene {
 const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
     id: "table.keep_first_rows",
     label: "Keep the first rows",
-    categories: &["Rows"],
+    categories: &[],
     keywords: &["head", "limit", "top"],
     interface: keep_first_rows_interface,
     quick_fixes: &[],
@@ -126,7 +126,7 @@ const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
 const SORT: BuiltInScene = BuiltInScene {
     id: "table.sort",
     label: "Sort",
-    categories: &["Rows"],
+    categories: &[],
     keywords: &["order", "rank"],
     interface: sort_interface,
     quick_fixes: &[],
@@ -137,7 +137,7 @@ const SORT: BuiltInScene = BuiltInScene {
 const FILTER: BuiltInScene = BuiltInScene {
     id: "table.filter",
     label: "Filter",
-    categories: &["Rows"],
+    categories: &[],
     keywords: &["where", "select", "query"],
     interface: filter_interface,
     quick_fixes: &[],
@@ -154,7 +154,7 @@ const FILTER: BuiltInScene = BuiltInScene {
 const ADD_COLUMNS: BuiltInScene = BuiltInScene {
     id: "table.add_columns",
     label: "Add columns",
-    categories: &["Columns"],
+    categories: &[],
     keywords: &["join", "merge", "append"],
     interface: add_columns_interface,
     quick_fixes: &[],
@@ -170,7 +170,7 @@ const ADD_COLUMNS: BuiltInScene = BuiltInScene {
 const IMAGE_PIXELS: BuiltInScene = BuiltInScene {
     id: "table.image_pixels",
     label: "Image pixels",
-    categories: &["Sources"],
+    categories: &[],
     keywords: &["texels", "sample"],
     interface: image_pixels_interface,
     quick_fixes: &[],

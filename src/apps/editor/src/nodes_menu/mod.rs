@@ -524,36 +524,29 @@ impl MenuView<'_> {
         if main_tab == MainTab::InputsAndOutputs {
             return self.intrinsic_grid(ui, fitting);
         }
-        let secondary_tab = match main_tab {
-            MainTab::Images | MainTab::Shapes => {
-                let secondary_tabs: Vec<SecondaryTab> = (SecondaryTab::iter())
-                    .filter(|secondary| {
-                        (in_tab(fitting, main_tab))
-                            .any(|(_, spot)| spot.secondary_tab == Some(*secondary))
-                    })
+        let secondary_tab = if main_tab.has_secondary_tabs() {
+            let secondary_tabs: Vec<SecondaryTab> = (SecondaryTab::iter())
+                .filter(|secondary| {
+                    (in_tab(fitting, main_tab))
+                        .any(|(_, spot)| spot.secondary_tab == Some(*secondary))
+                })
+                .collect();
+            let mut secondary = (memory.last_clicked_secondary_tab_by_main_tab.get(&main_tab))
+                .copied()
+                .filter(|secondary| secondary_tabs.contains(secondary))
+                .or_else(|| secondary_tabs.first().copied());
+            if let Some(selected) = secondary.as_mut() {
+                let labelled: Vec<(SecondaryTab, &str)> = (secondary_tabs.iter())
+                    .map(|tab| (*tab, tab.label()))
                     .collect();
-                let mut secondary = (memory.last_clicked_secondary_tab_by_main_tab.get(&main_tab))
-                    .copied()
-                    .filter(|secondary| secondary_tabs.contains(secondary))
-                    .or_else(|| secondary_tabs.first().copied());
-                if let Some(selected) = secondary.as_mut() {
-                    let labelled: Vec<(SecondaryTab, &str)> = (secondary_tabs.iter())
-                        .map(|tab| (*tab, tab.label()))
-                        .collect();
-                    if let Some(clicked) =
-                        tabs(ui, selected, &labelled, &[], TabsDirection::Horizontal)
-                    {
-                        (memory.last_clicked_secondary_tab_by_main_tab).insert(main_tab, clicked);
-                    }
+                if let Some(clicked) = tabs(ui, selected, &labelled, &[], TabsDirection::Horizontal)
+                {
+                    (memory.last_clicked_secondary_tab_by_main_tab).insert(main_tab, clicked);
                 }
-                secondary
             }
-            MainTab::Text
-            | MainTab::Math
-            | MainTab::Events
-            | MainTab::Tables
-            | MainTab::Particles
-            | MainTab::InputsAndOutputs => None,
+            secondary
+        } else {
+            None
         };
         let mut boxes: BTreeMap<Option<GroupBox>, Vec<&MenuEntry>> = BTreeMap::new();
         for (entry, spot) in in_tab(fitting, main_tab) {
@@ -919,9 +912,10 @@ fn in_tab<'a>(
     })
 }
 
-/// The family whose colour the header of `group_box` in `main_tab` takes: its tab's, though a
-/// greyscale image in Images is grey once placed (`Family::of_node`); a particle renderer gives
-/// an image, every other particle box holds what contributes to the system.
+/// The family whose colour the header of `group_box` in `main_tab` takes: its tab's
+/// (`Family::of_tab`), even where an entry's UiNode takes another once placed (a greyscale image
+/// is grey). A particle renderer gives an image, every other particle box holds what contributes
+/// to the system.
 fn group_box_family(main_tab: MainTab, group_box: Option<&GroupBox>) -> Family {
     match (main_tab, group_box) {
         (MainTab::Particles, Some(GroupBox::Particles(ParticleBox::Renderers))) => Family::Images,

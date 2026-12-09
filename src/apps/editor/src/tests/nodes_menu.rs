@@ -11,7 +11,7 @@ use crate::nodes_menu::IMPORT_IMAGE_FILES;
 use crate::placeable::{DanglingWire, WireToFit};
 use crate::test_harness::TestEditor;
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, UiNodeKind};
-use coollab_scenes::{GroupBox, SpotPlace};
+use coollab_scenes::{Category, GroupBox, SpotPlace};
 use egui::{Key, Pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_noodle::OutPin;
@@ -162,8 +162,9 @@ fn editing_a_scene_s_categories_moves_it_in_the_menu() {
         .unwrap()
         .clone();
     assert!(
-        (spots.iter())
-            .any(|spot| spot.place == SpotPlace::GroupBox(GroupBox::Category("Mine".to_owned())))
+        (spots.iter()).any(
+            |spot| spot.place == SpotPlace::GroupBox(GroupBox::Category(Category::new("Mine")))
+        )
     );
 }
 
