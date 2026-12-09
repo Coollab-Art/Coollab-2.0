@@ -27,13 +27,14 @@ pub(crate) use enum_position::{
     enum_position_constants_wgsl, enum_position_pin, option_constant, option_constants_wgsl,
 };
 pub use function_shader::ImageFilter;
+#[cfg(test)]
+pub(crate) use function_shader::reference_footprint;
 pub(crate) use function_shader::{
     BakeReader, FOOTPRINT_IMPORTS, FunctionCode, FunctionDilation, FunctionLeaf, FunctionShader,
     HEIGHT_FIELD, ImageSpanNames, LeafBinding, LeafBindingKind, LeafKind, LeafName, LeafNames,
     REFERENCE_FRAME_HEIGHT_IN_PIXELS, UNIFORM_STRUCT, UNIFORM_VARIABLE, WIDTH_FIELD,
     bake_setting_wired_into, bind_image_span, conversions_wgsl, encoding_read_as,
-    needs_the_fragment_stage_error, reads_images_of, reference_footprint, set_footprint_wgsl,
-    subtype_read_as_colour,
+    needs_the_fragment_stage_error, reads_images_of, set_footprint_wgsl, subtype_read_as_colour,
 };
 pub use hir_all_in_one_compute_pass::*;
 pub use hir_bake::*;
