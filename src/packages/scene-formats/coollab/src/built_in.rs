@@ -51,14 +51,14 @@ pub enum DrawnBy {
     /// A curve: a function of a number computing a number.
     Plot,
     /// The colours along it: a function of a number computing a colour.
-    ColorRamp,
+    ColorPlot,
 }
 
 impl DrawnBy {
     pub fn built_in(self) -> &'static BuiltInScene {
         match self {
             DrawnBy::Plot => &PLOT,
-            DrawnBy::ColorRamp => &COLOR_RAMP,
+            DrawnBy::ColorPlot => &COLOR_PLOT,
         }
     }
 
@@ -209,12 +209,12 @@ const PLOT: BuiltInScene = BuiltInScene {
     },
 };
 
-const COLOR_RAMP: BuiltInScene = BuiltInScene {
-    id: "view.color_ramp",
-    label: "Color Ramp",
+const COLOR_PLOT: BuiltInScene = BuiltInScene {
+    id: "view.color_plot",
+    label: "Color Plot",
     categories: &["Color"],
-    keywords: &["gradient", "palette"],
-    interface: color_ramp_interface,
+    keywords: &["gradient", "preview"],
+    interface: color_plot_interface,
     quick_fixes: &[],
     audience: Audience::Users,
     hir_node: |_| {
@@ -227,7 +227,7 @@ const COLOR_RAMP: BuiltInScene = BuiltInScene {
 /// What the function a Plot draws computes, its interface and its HirNode alike.
 const PLOTTED_ENCODING: Encoding = Encoding::Number;
 
-/// What the function a Color Ramp draws computes, its interface and its HirNode alike: what it
+/// What the function a Color Plot draws computes, its interface and its HirNode alike: what it
 /// draws in, converting nothing.
 const RAMP_ENCODING: Encoding = PREVIEW_ENCODING;
 
@@ -253,7 +253,7 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     IMAGE_PIXELS,
     PARTICLE_SPRITES,
     PLOT,
-    COLOR_RAMP,
+    COLOR_PLOT,
     events::EVERY,
     events::FLIP_FLOP,
 ];
@@ -267,7 +267,7 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     IMAGE_PIXELS,
     PARTICLE_SPRITES,
     PLOT,
-    COLOR_RAMP,
+    COLOR_PLOT,
     events::EVERY,
     events::FLIP_FLOP,
     test_scenes::ON_EACH_ROW,
@@ -579,7 +579,7 @@ fn plot_interface() -> Result<Interface> {
 }
 
 /// Colours along a number, `(x: Number) -> Color`; a ramp of them out.
-fn color_ramp_interface() -> Result<Interface> {
+fn color_plot_interface() -> Result<Interface> {
     let viewed = [InheritedRole::ViewedArguments];
     drawing_interface(RAMP_ENCODING, PREVIEW_ENCODING, &viewed)
 }

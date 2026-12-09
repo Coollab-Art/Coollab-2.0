@@ -65,7 +65,7 @@ fn table_widget(
     commands: &mut CommandQueue,
 ) -> Result<()> {
     // The function of one number a Brick computes from these keys, drawn by the built-in Plot for
-    // a scalar number's (`KeyframeTable::has_handles`), by Color Ramp for a colour's.
+    // a scalar number's (`KeyframeTable::has_handles`), by Color Plot for a colour's.
     let NamedTable::KeyframeTable(value_type) = named;
     if KeyframeTable::has_handles(value_type) {
         keyframe_editor(ui, at, table, revision, widget_renders, commands)?;

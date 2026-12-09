@@ -1,4 +1,4 @@
-//! The shipped Color Gradient wired into a Color Ramp, nothing wired into its `t`: passed as the
+//! The shipped Color Ramp wired into a Color Plot, nothing wired into its `t`: passed as the
 //! function of its `t`, drawn as a ramp - opaque red at the left blending into opaque blue at the
 //! middle, held there up to 0.75, then fading out to transparent at the right edge.
 
@@ -10,8 +10,8 @@ use slots::{NamedTable, ValueType};
 
 pub fn test() -> Result<Project> {
     shipped_drawn(
-        "Color Gradient",
-        DrawnBy::ColorRamp,
+        "Color Ramp",
+        DrawnBy::ColorPlot,
         Some((
             NamedTable::KeyframeTable(ValueType::Color),
             serde_json::json!([

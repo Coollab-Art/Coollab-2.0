@@ -383,18 +383,15 @@ fn idle_frames_log_nothing() {
 }
 
 /// A colour space picked by an input is read by the shader at runtime: switching Mix Colors' or
-/// Color Gradient's space recolours the preview, and recompiles nothing.
+/// Color Ramp's space recolours the preview, and recompiles nothing.
 #[test]
 fn switching_a_colour_space_recompiles_nothing() {
-    for brick in [
-        "Bricks/Mix Colors.clbbrick",
-        "Bricks/Color Gradient.clbbrick",
-    ] {
+    for brick in ["Bricks/Mix Colors.clbbrick", "Bricks/Color Ramp.clbbrick"] {
         let mut editor = TestEditor::new();
         let node = place(&mut editor, brick, Pos2::ZERO);
         preview(&mut editor, node);
         editor.settle();
-        if brick.contains("Gradient") {
+        if brick == "Bricks/Color Ramp.clbbrick" {
             // Halfway along the default black-to-white keys.
             editor
                 .run_command(graph::SetPinValue {

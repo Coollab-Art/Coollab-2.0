@@ -13,7 +13,7 @@ Tip: Init Lifetime says how long that life is; a particle living forever (Never 
             label: "Color",
             type: {parameters: [{id: "age", type: "Percentage"}], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}},
             default: {
-                function: "coollab::Color Gradient",
+                function: "coollab::Color Ramp",
                 inputs: {keys: [{position: 0, value: {r: 1, g: 1, b: 1, a: 1}, interpolation: "Linear"}, {position: 1, value: {r: 1, g: 1, b: 1, a: 0}, interpolation: "Linear"}]},
             },
         },

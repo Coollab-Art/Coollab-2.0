@@ -82,7 +82,7 @@ fn is_value_picker(slot: &InputSlot) -> bool {
 
 /// Whether the input `slot`, nothing wired into it, has no function to read: a function read by
 /// code declaring no default function, unless an image of colours, which reads transparent. Its
-/// scene does not compile until one is wired (a Color Ramp's).
+/// scene does not compile until one is wired (a Color Plot's).
 pub fn has_no_function_unwired(slot: &InputSlot) -> bool {
     slot.default_function.is_none()
         && matches!(form_read_by_code(slot), Some(Form::Function { .. }))

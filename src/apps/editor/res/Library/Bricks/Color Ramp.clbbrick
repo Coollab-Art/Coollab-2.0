@@ -22,7 +22,7 @@ With nothing wired into `t`, it is the ramp itself, for whatever reads one: Colo
     ],
     outputs: [{id: "main", type: "Color", space: {input: "space"}, alpha: "Premultiplied", role: "modifier.output"}],
     categories: ["Color"],
-    keywords: ["color ramp", "color map", "palette"],
+    keywords: ["gradient map", "color gradient", "color map", "palette"],
 }
 ```
 

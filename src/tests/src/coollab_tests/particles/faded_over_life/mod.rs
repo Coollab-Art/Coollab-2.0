@@ -1,6 +1,6 @@
 //! The shipped Spray of particles living two seconds (Init Lifetime), born large (Init Size), and
 //! the shipped Color over Life with nothing wired into its colour: its default function, the
-//! project's copy of the shipped Color Gradient, from opaque white to transparent at the keys its
+//! project's copy of the shipped Color Ramp, from opaque white to transparent at the keys its
 //! input declares, placed as the function of the age it reads. Frame 60, a second in, shows the
 //! young particles near the Spray's origin nearly opaque white, fading out higher up, those a
 //! second old half transparent.
@@ -96,7 +96,7 @@ fn root() -> Result<UiGraph> {
     ))
 }
 
-/// The shipped rules, as a project copies them from the library, the copy of the Color Gradient
+/// The shipped rules, as a project copies them from the library, the copy of the Color Ramp
 /// Color over Life's colour defaults to, and the particle scene using them. Color over Life is a
 /// scene too, as the project's entry holding it, where its function input's default is looked
 /// for.
@@ -114,15 +114,15 @@ fn scenes(mut particles: UiGraph, tables: &mut AuthoredTables) -> Result<Scenes>
         let text = BrickText::read(&shipped(&format!("Particles/{name}")))?;
         rules.insert(id, Ok(Arc::new(text.reflect_rule(&modules)?).into()));
         let defaults = match id {
-            COLOR_OVER_LIFE => BTreeMap::from([("coollab::Color Gradient".parse()?, GRADIENT)]),
+            COLOR_OVER_LIFE => BTreeMap::from([("coollab::Color Ramp".parse()?, GRADIENT)]),
             _ => BTreeMap::new(),
         };
         scenes.insert_keeping_compiles(
             brick_scene(id.entry(), name, text, &modules).with_resolved_entries(defaults),
         );
     }
-    let gradient = BrickText::read(&shipped("Bricks/Color Gradient"))?;
-    scenes.insert_keeping_compiles(brick_scene(GRADIENT, "Color Gradient", gradient, &modules));
+    let gradient = BrickText::read(&shipped("Bricks/Color Ramp"))?;
+    scenes.insert_keeping_compiles(brick_scene(GRADIENT, "Color Ramp", gradient, &modules));
     // As the document holds it: the rules' defaults placed into their inputs.
     as_the_document_holds(&mut particles, &scenes, tables)?;
     let particles = particle_scene(

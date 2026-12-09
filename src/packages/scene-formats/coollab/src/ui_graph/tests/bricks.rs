@@ -612,12 +612,12 @@ fn a_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
     );
 }
 
-/// A Sine wired into the built-in Plot is drawn as its curve, and into Color Ramp as the colours
+/// A Sine wired into the built-in Plot is drawn as its curve, and into Color Plot as the colours
 /// along it: each reads it as the function of its `x`.
 #[test]
 fn a_sine_wired_into_a_plot_or_a_color_ramp_compiles_as_its_curve() {
     const DRAWING_ID: SceneId = SceneId::from_raw(43);
-    for built_in in ["view.plot", "view.color_ramp"] {
+    for built_in in ["view.plot", "view.color_plot"] {
         let mut scenes = lifting_scenes();
         scenes.insert_keeping_compiles(Scene::from_source(
             DRAWING_ID,

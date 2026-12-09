@@ -1053,13 +1053,13 @@ fn the_shipped_rules_point_up_in_each_dimension() {
     }
 }
 
-/// The shipped Keyframes, Color Gradient, Mix and Mix Colors read - Mix bound to each family of
+/// The shipped Keyframes, Color Ramp, Mix and Mix Colors read - Mix bound to each family of
 /// mix - and so do the rules over a particle's life, which take one as their functions' defaults.
 #[test]
 fn the_shipped_keyframes_gradient_and_mix_read() {
     for text in [
         shipped!("Bricks/Keyframes"),
-        shipped!("Bricks/Color Gradient"),
+        shipped!("Bricks/Color Ramp"),
         shipped!("Bricks/Mix"),
         shipped!("Bricks/Mix Colors"),
     ] {

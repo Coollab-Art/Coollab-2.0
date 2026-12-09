@@ -362,7 +362,7 @@ fn main() -> f32 {
 ```
 "#;
 
-/// A stand-in for the shipped `Bricks/Color Gradient.clbbrick`, importing no module: the colour of
+/// A stand-in for the shipped `Bricks/Color Ramp.clbbrick`, importing no module: the colour of
 /// the key a pixel's x falls on, its keys a table its UiNode holds.
 pub const KEYED_BRICK: &str = r#"
 ```json5
@@ -583,8 +583,8 @@ pub fn library() -> SceneLibrary {
             include_str!("../../res/Library/Bricks/Mix.clbbrick"),
         ),
         (
-            "Bricks/Color Gradient.clbbrick",
-            include_str!("../../res/Library/Bricks/Color Gradient.clbbrick"),
+            "Bricks/Color Ramp.clbbrick",
+            include_str!("../../res/Library/Bricks/Color Ramp.clbbrick"),
         ),
         // A modifier of a position.
         (

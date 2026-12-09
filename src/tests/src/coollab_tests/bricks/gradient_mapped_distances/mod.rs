@@ -1,5 +1,5 @@
-//! A test Brick, the distance to the centre, wired into the `t` of the shipped Color Gradient, into
-//! an image Output: by the domain rule the Color Gradient is a function of the position too, the
+//! A test Brick, the distance to the centre, wired into the `t` of the shipped Color Ramp, into
+//! an image Output: by the domain rule the Color Ramp is a function of the position too, the
 //! colour of the distance at each pixel - a gradient map. Its keys, a table its UiNode holds, are
 //! written out of order (1, 0, then 0.5), as a user may leave them: they are packed sorted by
 //! position, which its code binary-searches. The picture: a blue centre blending into yellow at
@@ -70,7 +70,7 @@ fn out_of_order_keys() -> Result<AuthoredTable> {
     AuthoredTable::of_declared(&named, &rows)
 }
 
-/// The distance beside the test and the shipped Color Gradient, read as a project copies them.
+/// The distance beside the test and the shipped Color Ramp, read as a project copies them.
 fn scenes() -> Result<Scenes> {
     let modules = shipped_modules();
     let mut scenes = Scenes::new();
@@ -78,9 +78,9 @@ fn scenes() -> Result<Scenes> {
         (DISTANCE, "distance", beside_the_test("distance.clbbrick")),
         (
             GRADIENT,
-            "Color Gradient",
+            "Color Ramp",
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../apps/editor/res/Library/Bricks/Color Gradient.clbbrick"),
+                .join("../apps/editor/res/Library/Bricks/Color Ramp.clbbrick"),
         ),
     ] {
         let source = BrickText::read(&path)?;

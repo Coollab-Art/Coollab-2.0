@@ -197,7 +197,7 @@ fn a_rule_sampling_an_image_binds_it_in_its_kernel() {
 }
 
 /// A function reading a Table's colours in the space its input `space` names, known only at
-/// runtime - a Color Gradient's keys - wired into a rule's function input: its kernel packs the
+/// runtime - a Color Ramp's keys - wired into a rule's function input: its kernel packs the
 /// rows in the space the leaf holding it gives, as a fullscreen pass does.
 #[test]
 fn a_rule_reading_a_tables_colours_in_a_runtime_space_packs_them_in_it() {

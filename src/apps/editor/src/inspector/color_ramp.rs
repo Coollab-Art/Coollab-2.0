@@ -59,7 +59,7 @@ pub(super) fn color_ramp(
             arguments: span,
             ..PlotView::default()
         },
-        drawn_by: DrawnBy::ColorRamp,
+        drawn_by: DrawnBy::ColorPlot,
     };
     let failure = draw_bar(ui, bar, widget_renders.show(at, request));
     let along = AxisMapping {
