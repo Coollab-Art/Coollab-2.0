@@ -225,8 +225,8 @@ impl EditorState {
         // A frame the GPU is behind on submits nothing: no present paces a
         // hidden or minimized window, and the frames' work would pile up
         // until the GPU runs out of memory (report 2026-12-09-edeca033).
-        let gpu_has_room = self.frames_in_flight.count(self.gpu_lane.runtime.gpu())
-            < MAX_FRAMES_IN_FLIGHT;
+        let gpu_has_room =
+            self.frames_in_flight.count(self.gpu_lane.runtime.gpu()) < MAX_FRAMES_IN_FLIGHT;
         if gpu_has_room {
             let rendered = debug_options::or_pretend(&FAULT_RENDER, self.render_preview(), || {
                 internal_error!("a pretend render error, from the Debug menu")

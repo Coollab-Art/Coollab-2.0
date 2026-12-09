@@ -53,8 +53,7 @@ pub(super) fn show(
                             can_delete,
                             "A project keeps at least one node graph or particle scene.",
                         );
-                        if widgets::add_enabled(ui, enabled, egui::Button::new("Delete"))
-                            .clicked()
+                        if widgets::add_enabled(ui, enabled, egui::Button::new("Delete")).clicked()
                         {
                             commands.push(commands::scene::Delete { scene: id });
                             ui.close();

@@ -103,7 +103,9 @@ impl Task for SaveUnsentReport {
                 vec![
                     Link {
                         label: "Email us",
-                        target: LinkTarget::Url(format!("mailto:{EMAIL}?subject=Coollab%20bug%20report")),
+                        target: LinkTarget::Url(format!(
+                            "mailto:{EMAIL}?subject=Coollab%20bug%20report"
+                        )),
                     },
                     Link {
                         label: "Discord",

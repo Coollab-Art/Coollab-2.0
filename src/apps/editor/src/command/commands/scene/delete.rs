@@ -1,8 +1,8 @@
+use crate::command::commands::history;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::command::commands::history;
 use crate::document::{Edit, SceneId};
 use crate::toasts::{Lifetime, Link, LinkTarget};
 use schemars::JsonSchema;

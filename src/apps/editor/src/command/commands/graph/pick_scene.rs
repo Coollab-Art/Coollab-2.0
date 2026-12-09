@@ -4,9 +4,9 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Edit, NodeId, input_id};
-use egui_noodle::InPin;
 use crate::placeable::verify_placeable;
 use coollab_formats::ui_graph::{OwnedNode, Owner, output_feeding, owned_id};
+use egui_noodle::InPin;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;

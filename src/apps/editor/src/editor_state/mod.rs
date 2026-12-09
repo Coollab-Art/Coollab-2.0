@@ -82,7 +82,6 @@ use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
 use crate::resource_monitor::ResourceMonitor;
-use runtime::FramesInFlight;
 use crate::runtime_jobs::TaskSpawn;
 use crate::scene_library::{StartWatchingLibraryFiles, keep_watching_library_files};
 use crate::scope_recordings::ScopeRecordings;
@@ -93,6 +92,7 @@ use crate::theme::{self, Theme};
 use crate::toasts::Toasts;
 pub use driven_simulation::DrivenSimulation;
 use graph::{CompileKey, Compiling};
+use runtime::FramesInFlight;
 #[cfg(not(target_arch = "wasm32"))]
 use tasks::Trigger;
 use tasks::{Lane, TaskHandle, Tasks, Wake};
