@@ -160,7 +160,7 @@ fn show_inputs(
     commands: &mut CommandQueue,
 ) -> usize {
     let document = context.document;
-    show_picks(ui, context, (id, node), wired, widget_renders, commands)
+    show_picks(ui, context, (id, node), widget_renders, commands)
         + value_grid(ui, document, id, node, wired, commands)
         + table_inputs(ui, document, id, node, wired, widget_renders, commands)
 }
@@ -460,7 +460,6 @@ fn show_picks(
     ui: &mut Ui,
     context: &InspectorContext,
     (id, node): (NodeId, &UiNode),
-    wired: &BTreeSet<InputId>,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> usize {
@@ -471,16 +470,11 @@ fn show_picks(
         let owned = document.owned_at(id, slot)?;
         document.node(owned)?.payload.scene()
     };
-    // Whether a UiNode of the user's feeds `slot`, rather than one this UiNode owns: the input
-    // then shows the wire instead of a pick.
-    let fed_by_the_user = |slot: &SlotId| {
-        wired.contains(&input_id(slot.as_str())) && document.owned_at(id, slot).is_none()
-    };
     let inputs = document.function_inputs(id);
     for input in &inputs {
         let label = input.slot.label(node.dimension());
         let slot = input.id();
-        if fed_by_the_user(slot) {
+        if document.is_fed_by_the_user(id, slot) {
             collapse_row(ui, document, (id, slot), &label, commands);
             continue;
         }

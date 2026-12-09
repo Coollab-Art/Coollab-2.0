@@ -67,13 +67,13 @@ impl Command for PickScene {
         }
         // A wire the graph hides - from an output its source no longer has -
         // leaves the input free to the user, who picks in its place.
-        let into = InPin {
+        let input = InPin {
             node: self.node,
             input: input_id(slot.as_str()),
         };
-        if let Some(hidden) = ctx.document.wire_into(into).filter(|wire| {
-            !(ctx.document.graph_of(self.node)).is_some_and(|graph| graph.wires().contains(wire))
-        }) {
+        if let Some(hidden) =
+            (ctx.document.wire_into(input)).filter(|wire| !ctx.document.shows_wire(*wire))
+        {
             ctx.apply(Edit::RemoveWire(hidden))?;
         }
         let edits = ctx.document.edits_placing_owned(OwnedNode {
@@ -97,14 +97,22 @@ impl Command for PickScene {
         let Some(into) = ctx.document.scene_of(self.node) else {
             return require_nodes(ctx, [&self.node]);
         };
-        let input = (SlotId::new(&self.slot).ok())
-            .and_then(|slot| ctx.document.function_input(self.node, &slot));
-        let Some(input) = input else {
+        let Some(slot) = SlotId::new(&self.slot).ok() else {
+            return Availability::unavailable(format!("\"{}\" is not an input's name", self.slot));
+        };
+        let Some(input) = ctx.document.function_input(self.node, &slot) else {
             return Availability::unavailable(format!(
                 "node {} has no input taking or placing a function \"{}\" to pick a scene for",
                 self.node, self.slot
             ));
         };
+        // As its Inspector shows it: the wire, no dropdown.
+        if ctx.document.is_fed_by_the_user(self.node, &slot) {
+            return Availability::unavailable(format!(
+                "a node is wired into \"{}\": remove that wire first",
+                self.slot
+            ));
+        }
         let Some(interface) = self.scene.scene_interface(ctx) else {
             return self.scene.require(ctx);
         };

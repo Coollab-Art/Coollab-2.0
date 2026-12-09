@@ -167,6 +167,20 @@ impl Document {
         offer.choice_on_plugging(shown_range)
     }
 
+    /// Whether the graph shows `wire`: the document also holds wires it hides, from an output
+    /// their source no longer has.
+    pub fn shows_wire(&self, wire: Wire<NodeId>) -> bool {
+        (self.graph_of(wire.to.node)).is_some_and(|graph| graph.wires().contains(&wire))
+    }
+
+    /// Whether a UiNode of the user's feeds the function input `slot` of `node`, through a wire
+    /// the graph shows, rather than one `node` owns: the input then shows the wire, and no scene
+    /// is picked there.
+    pub fn is_fed_by_the_user(&self, node: NodeId, slot: &SlotId) -> bool {
+        self.wired_inputs(node).contains(&input_id(slot.as_str()))
+            && self.owned_at(node, slot).is_none()
+    }
+
     /// Whether the document holds a wire into `to`, shown or not.
     pub fn holds_wire_into(&self, to: InPin<NodeId>) -> bool {
         self.wire_into(to).is_some()

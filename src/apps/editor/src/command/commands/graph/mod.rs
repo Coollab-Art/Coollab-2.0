@@ -94,10 +94,7 @@ pub(in crate::command) fn require_place_at(
 /// nor `AddWire`'s (which refuses) - and the conversion chosen for its old source goes. Empty
 /// when the wire is already there.
 fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
-    if document
-        .graph_of(wire.to.node)
-        .is_some_and(|graph| graph.wires().contains(&wire))
-    {
+    if document.shows_wire(wire) {
         return Vec::new();
     }
     let conversion = document.conversion_on_plugging(wire);
@@ -164,9 +161,7 @@ fn delete_edits(
         .filter(|wire| {
             !removed.contains(&wire.from.node)
                 && !removed.contains(&wire.to.node)
-                && document
-                    .graph_of(wire.to.node)
-                    .is_some_and(|graph| graph.wires().contains(wire))
+                && document.shows_wire(**wire)
         })
         .map(|wire| Edit::RemoveWire(*wire))
         .collect();
@@ -299,11 +294,7 @@ fn require_bundle_pin(
 
 /// Available only while the wire is still there.
 fn require_wire(ctx: &CommandContext, wire: Wire<NodeId>) -> Availability {
-    if ctx
-        .document
-        .graph_of(wire.to.node)
-        .is_some_and(|graph| graph.wires().contains(&wire))
-    {
+    if ctx.document.shows_wire(wire) {
         Availability::Available
     } else {
         Availability::unavailable("that wire is no longer in the graph")
