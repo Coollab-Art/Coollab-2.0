@@ -47,7 +47,7 @@ use tile::{TILE_HEIGHT, TILE_WIDTH};
 use utils::Result;
 
 /// How much of the screen the menu covers.
-const SCREEN_FRACTION: f32 = 0.95;
+const SCREEN_FRACTION: f32 = 0.85;
 /// The tiles across a group box: every box is as wide.
 const TILES_ACROSS: usize = 3;
 const BOX_GAP: f32 = 12.0;
