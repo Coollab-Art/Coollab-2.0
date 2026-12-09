@@ -1,5 +1,5 @@
 ```md
-Adds finer and finer copies of the colours wired into it, turned and shifted from one another, averaged in the colour space Color Space picks. Only a function computed at each point gains detail; an image of pixels is just zoomed in.
+Adds finer and finer copies of the colours wired into it, turned and shifted from one another, averaged so the result stays among them. Only a function computed at each point gains detail; an image of pixels is just zoomed in.
 ```
 
 ```json5

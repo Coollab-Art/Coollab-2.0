@@ -6,6 +6,7 @@ Where the level changes fast: opaque along the edges of what is wired into it, t
 {
     inputs: [
         {id: "image", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Percentage"}, role: "modifier.input", bounds: {dilate: "{distance} + {footprint}"}},
+        // A linear scale, which has a 0: the default compares the levels a pixel apart.
         {id: "distance", type: "Length", default: 0, description: "How much farther than a pixel on each side of a point the levels are compared: larger, the edges are thicker and ignore fine detail."},
         {id: "strength", type: "Number", default: 1, editing: {scale: "log"}, description: "How strong a change shows fully opaque."},
     ],

@@ -20,7 +20,7 @@ mod events;
 
 use crate::default_function::type_default_function;
 use compiler::BoundSlots;
-use compiler::gpu_helpers::{DRAWN_FUNCTION_INPUT, HirColorRamp, HirPlot, PREVIEW_ENCODING};
+use compiler::gpu_helpers::{DRAWN_FUNCTION_INPUT, HirColorPlot, HirPlot, PREVIEW_ENCODING};
 use compiler::hir_graph::{ErasedHirNode, HirGraph, HirNode};
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::ValueFunctionType;
@@ -218,8 +218,8 @@ const COLOR_PLOT: BuiltInScene = BuiltInScene {
     quick_fixes: &[],
     audience: Audience::Users,
     hir_node: |_| {
-        Ok(Box::new(HirColorRamp::new(function_of_a_number(
-            RAMP_ENCODING,
+        Ok(Box::new(HirColorPlot::new(function_of_a_number(
+            COLOR_PLOT_ENCODING,
         ))?))
     },
 };
@@ -229,7 +229,7 @@ const PLOTTED_ENCODING: Encoding = Encoding::Number;
 
 /// What the function a Color Plot draws computes, its interface and its HirNode alike: what it
 /// draws in, converting nothing.
-const RAMP_ENCODING: Encoding = PREVIEW_ENCODING;
+const COLOR_PLOT_ENCODING: Encoding = PREVIEW_ENCODING;
 
 /// The input of a renderer's particles, playing `ArchetypePart::RendererInput`.
 const PARTICLES_INPUT: &str = "particles";
@@ -581,7 +581,7 @@ fn plot_interface() -> Result<Interface> {
 /// Colours along a number, `(x: Number) -> Color`; a ramp of them out.
 fn color_plot_interface() -> Result<Interface> {
     let viewed = [InheritedRole::ViewedArguments];
-    drawing_interface(RAMP_ENCODING, PREVIEW_ENCODING, &viewed)
+    drawing_interface(COLOR_PLOT_ENCODING, PREVIEW_ENCODING, &viewed)
 }
 
 /// What Sprites draw each particle as by default: the shipped Soft Shape, `align: inside` so it

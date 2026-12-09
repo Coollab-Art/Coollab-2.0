@@ -1,7 +1,7 @@
 //! The renders the Inspector's widgets draw over: beside the preview's executable, one small
 //! executable per widget shown - the UiNode holding the table it edits, placed alone, wired into
 //! the built-in Plot or Color Plot as a user would to see it: a Keyframes' curve, a Color
-//! Gradient's ramp. Each compiles, as a task like
+//! Ramp's colours. Each compiles, as a task like
 //! the preview's, when what that UiNode placed alone compiles to changes, never on a key edit,
 //! which only changes the table's version; it is stepped and rendered with the preview, over the
 //! view its widget asks for, a role value - so panning recompiles nothing - and dropped once its

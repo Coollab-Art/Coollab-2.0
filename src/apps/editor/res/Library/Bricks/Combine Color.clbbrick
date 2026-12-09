@@ -18,8 +18,8 @@ A colour from its lightness, chroma and hue, each a level: wire a pattern or a n
 ```
 
 ```wgsl
-// Oklab's chroma of the most vivid sRGB colours, about.
-const MAX_CHROMA: f32 = 0.37;
+// Oklab's chroma of the most vivid sRGB colours, about: magenta's 0.32, blue's 0.31.
+const MAX_CHROMA: f32 = 0.32;
 
 fn main() -> vec4f {
     return vec4f(lightness(), chroma() * MAX_CHROMA, fract(hue()) * 360.0, 1.0);

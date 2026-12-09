@@ -1,5 +1,5 @@
 //! The fullscreen pass every HirNode drawing a ValueFunction into an image
-//! expands into - `HirBake`, `HirPlot`, `HirColorRamp` - each writing only its entry point.
+//! expands into - `HirBake`, `HirPlot`, `HirColorPlot` - each writing only its entry point.
 
 use super::function_shader::{
     BakeReader, FunctionShader, HEIGHT_FIELD, ImageFilter, LeafNames, UNIFORM_STRUCT,

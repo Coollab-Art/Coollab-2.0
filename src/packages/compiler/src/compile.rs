@@ -5,7 +5,7 @@
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
-    HirColorRamp, HirPlot, encoding_read_as, is_shown_as_a_plot, is_shown_as_a_ramp,
+    HirColorPlot, HirPlot, encoding_read_as, is_shown_as_a_color_plot, is_shown_as_a_plot,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
@@ -33,7 +33,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 /// outputs fitted, letterboxed, to the render size the driver gives and converted to the encoding
 /// it asks (`InheritedRole::OutputStorage`), in one op (`HirConvertImage::fitted`). A
 /// ValueFunction it outputs is drawn first, at the render size: a function of one number plotted
-/// (`HirPlot`), or shown as a ramp where it computes a colour (`HirColorRamp`), a single value no
+/// (`HirPlot`), or shown as a ramp where it computes a colour (`HirColorPlot`), a single value no
 /// image shows read as a colour input reads it (a number as a grey), any other baked
 /// (`HirStored::at_render_size`). Only the root is sized: a scene placed in it keeps its own
 /// size (`253-Root Fitted to the Render Size.md`). Errors on a Bundle output holding an ImageData,
@@ -294,8 +294,8 @@ impl Rendered {
                 let plot = HirPlot::new(function_type.clone())?;
                 Ok(Rendered::Drawn(Drawing::of(plot, |plot| &mut plot.function)))
             }
-            PinType::ValueFunction(function_type) if is_shown_as_a_ramp(function_type) => {
-                let ramp = HirColorRamp::new(function_type.clone())?;
+            PinType::ValueFunction(function_type) if is_shown_as_a_color_plot(function_type) => {
+                let ramp = HirColorPlot::new(function_type.clone())?;
                 Ok(Rendered::Drawn(Drawing::of(ramp, |ramp| &mut ramp.function)))
             }
             PinType::ValueFunction(function_type)

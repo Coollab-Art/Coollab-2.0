@@ -1,5 +1,7 @@
 ```md
-Value noise: a random level at each corner of a grid of cells, blended smoothly across each cell. Fractalize adds finer detail.
+A random level at each corner of a grid of cells, blended smoothly across each cell.
+
+Tip: wire it into Fractalize for finer detail.
 ```
 
 ```json5
@@ -17,7 +19,7 @@ Value noise: a random level at each corner of a grid of cells, blended smoothly 
 ```wgsl
 // A level in [0, 1] for each cell and seed: a PCG-style hash of the cell's coordinates.
 fn random_level(cell: vec2i, seed: u32) -> f32 {
-    var state = bitcast<vec2u>(cell) * 1664525u + 1013904223u + seed * 747796405u;
+    var state = bitcast<vec2u>(cell) * 1664525u + 1013904223u + vec2u(seed * 747796405u, seed * 2891336453u);
     state.x += state.y * 1664525u;
     state.y += state.x * 1664525u;
     state = state ^ (state >> vec2u(16u));

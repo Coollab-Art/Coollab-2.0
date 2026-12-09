@@ -16,7 +16,7 @@ use utils::{Result, internal_error};
 /// checkerboard.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
-pub struct HirColorRamp {
+pub struct HirColorPlot {
     pub label: Option<String>,
     pub function: InputPin<TypedAtConstruction>,
     /// The size of the image, playing the render size.
@@ -30,11 +30,11 @@ pub struct HirColorRamp {
     encoding: Encoding,
 }
 
-impl HirColorRamp {
+impl HirColorPlot {
     /// Errors unless `function_type` is a function of one number computing a colour
-    /// ([`is_shown_as_a_ramp`]).
+    /// ([`is_shown_as_a_color_plot`]).
     pub fn new(function_type: ValueFunctionType) -> Result<Self> {
-        if !is_shown_as_a_ramp(&function_type) {
+        if !is_shown_as_a_color_plot(&function_type) {
             return Err(internal_error!(
                 "showing a {} as a ramp, which is no function of one number computing a colour",
                 function_type.pin_type()
@@ -47,7 +47,7 @@ impl HirColorRamp {
             CodeEncoding::Fixed(encoding) => encoding,
             CodeEncoding::ColorSpaceAtRuntime { alpha } => Encoding::linear_color(alpha),
         };
-        Ok(hir_color_ramp_with_pins!({
+        Ok(hir_color_plot_with_pins!({
             label: None,
             function: InputPin::new_typed(DRAWN_FUNCTION_INPUT, pin_type),
             function_type: ValueFunctionType {
@@ -66,11 +66,11 @@ impl HirColorRamp {
 
 /// Whether a ValueFunction of `function` is shown as a ramp: a function of one number computing a
 /// colour.
-pub(crate) fn is_shown_as_a_ramp(function: &ValueFunctionType) -> bool {
+pub(crate) fn is_shown_as_a_color_plot(function: &ValueFunctionType) -> bool {
     is_of_one_number(&function.form) && function.encoding.value_type().is_color()
 }
 
-impl DataOutputNode for HirColorRamp {
+impl DataOutputNode for HirColorPlot {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
             &self.encoding,
@@ -79,7 +79,7 @@ impl DataOutputNode for HirColorRamp {
     }
 }
 
-impl TypedHirNode for HirColorRamp {
+impl TypedHirNode for HirColorPlot {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
         let encoding = self.encoding;
@@ -90,7 +90,10 @@ impl TypedHirNode for HirColorRamp {
             stored: PassStored::Known(Stored::of_shader_encoding(encoding)?),
             image_size: self.render_size.require_producer()?,
             vector_fields: vec![(ARGUMENTS_FIELD, self.viewed_arguments.require_producer()?)],
-            label: self.label.clone().unwrap_or_else(|| "Ramp".to_owned()),
+            label: self
+                .label
+                .clone()
+                .unwrap_or_else(|| "Color Plot".to_owned()),
         };
         pass.add_to(graph, |names| {
             let arguments = names.field(ARGUMENTS_FIELD)?;

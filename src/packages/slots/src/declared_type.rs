@@ -176,8 +176,8 @@ impl DeclaredType {
         }
     }
 
-    /// What its value is declared in, as written: `beside`, what the slot declares beside its
-    /// type, for a single value or a Table; what a function declares it returns.
+    /// The encoding declared for its value, in no dimension yet: a function's returned value's,
+    /// else `beside`, what the slot declares beside its type. [`Self::encoding`] completes it.
     pub fn declared_encoding<'a>(&'a self, beside: &'a DeclaredEncoding) -> &'a DeclaredEncoding {
         match self {
             DeclaredType::Function(function) => &function.returns.encoding,

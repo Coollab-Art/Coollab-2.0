@@ -1,4 +1,4 @@
-// Evaluating a `KeyframeTable`: what the Bricks reading one (Keyframes, Color Gradient) share. A
+// Evaluating a `KeyframeTable`: what the Bricks reading one (Keyframes, Color Ramp) share. A
 // module cannot call the accessors its importer reads its table through (`keys_position(i)`), so
 // each Brick finds the keys around a position (`keys_segment(x)`), then calls these on them; it
 // compares a key's `interpolation` with the constants generated beside its accessors

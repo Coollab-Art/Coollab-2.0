@@ -119,8 +119,8 @@ fn three_aligned(aligned: &str, values: &[(&str, Value)]) -> Result<Project> {
     })
 }
 
-/// The shipped Bricks `bricks`, placed in order by their names - a name placed twice placing one
-/// scene -, wired as `wires` wires them (by their indices in `bricks`: from a UiNode's output to
+/// The shipped Bricks `bricks`, placed in order by their names - a name listed twice places the
+/// same scene twice -, wired as `wires` wires them (by their indices in `bricks`: from a UiNode's output to
 /// another's input), their unwired inputs set as `values` sets them, the last shown through an
 /// image Output.
 fn shipped_chain(
