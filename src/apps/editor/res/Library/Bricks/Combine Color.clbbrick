@@ -11,7 +11,7 @@ A colour from its lightness, chroma and hue, each a level: wire a pattern or a n
     ],
     // OkLCh, whose axes the three inputs are: a space picked at runtime would leave their labels
     // meaningless.
-    outputs: [{id: "main", type: "Color", space: "oklch", alpha: "Straight", role: "generator.output"}],
+    outputs: [{id: "main", type: "Color", space: "oklch", role: "generator.output"}],
     categories: ["Color"],
     keywords: ["hsl", "hsv", "lch", "compose"],
 }

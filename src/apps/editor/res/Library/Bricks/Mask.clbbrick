@@ -1,0 +1,22 @@
+```md
+Keeps a colour image where the mask is opaque. Tip: the Edges of an image, as its mask, colour its edges.
+```
+
+```json5
+{
+    inputs: [
+        {id: "color", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "modifier.input"},
+        {id: "mask", type: "Opacity", default: 1, description: "How much of the colour is kept: 0% transparent, 100% as it is."},
+    ],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["cut out", "matte", "alpha", "stencil"],
+}
+```
+
+```wgsl
+// Premultiplied, scaling the whole colour scales its coverage and keeps its colour.
+fn main() -> vec4f {
+    return color() * mask();
+}
+```
