@@ -1,0 +1,37 @@
+```json5
+{
+    inputs: [
+        {id: "position", type: "Position", role: "modifier.input"},
+        {id: "base_frequency", type: "Number", default: 2, editing: {scale: "log"}},
+        {id: "base_amplitude", type: "Number", default: 0.5, editing: {scale: "log"}},
+        {id: "octaves", type: "Integer", default: 5, domain: {min: {Inclusive: 1}, max: "Unbounded"}},
+        {id: "lacunarity", type: "Number", default: 2, editing: {scale: "log"}},
+        {id: "gain", type: "Percentage", default: 0.5},
+        {id: "offset", type: "Number", default: 0},
+    ],
+    outputs: [{id: "main", type: "Position", role: "modifier.output"}],
+    keywords: ["octaves", "distortion"],
+}
+```
+
+```wgsl
+fn main() -> Position {
+    // Each copy turned by 2.4 radians from the last and shifted, so their grids never line up.
+    let gold = mat2x2f(cos(2.4), sin(2.4), -sin(2.4), cos(2.4));
+    var sum = position().xy;
+    var rot = gold;
+    var frequency = base_frequency();
+    var amplitude = base_amplitude();
+    
+    for (var octave = 1; octave < octaves(); octave++) {
+        sum += rot[0]*cos(dot(sum,rot[1])*frequency+offset())*amplitude;
+        rot = gold * rot;
+        frequency *= lacunarity();
+        amplitude *= gain();
+    }
+    var pos = position();
+    pos.x=sum.x;
+    pos.y=sum.y;
+    return pos;
+}
+```
