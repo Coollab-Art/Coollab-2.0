@@ -1,0 +1,20 @@
+```json5
+{
+    inputs: [
+        {id: "radius", type: "Length", default: 1},
+    ],
+    outputs: [{
+        id: "main",
+        type: {parameters: [{id: "p", type: "Position3D"}], returns: "SignedDistance"},
+        role: "generator.output",
+    }],
+    categories: ["Shapes"],
+    keywords: ["ball","sdf", "3d"],
+}
+```
+
+```wgsl
+fn main(p: vec3f) -> f32 {
+    return -length(p.xy) + radius();
+}
+```

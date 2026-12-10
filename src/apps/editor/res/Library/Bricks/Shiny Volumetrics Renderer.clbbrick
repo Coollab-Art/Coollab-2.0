@@ -1,0 +1,41 @@
+```json5
+{
+    inputs: [
+        {id: "shape", 
+        type: {parameters: [{id: "position", type: "Position3D"}],
+        returns: "SignedDistance"},
+        role: "renderer.input"
+        },
+        {id: "color",
+         type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: "srgb"}}},
+        ],
+ 
+    outputs: [{id: "main",
+                type: {parameters: [{id: "p", type: "Position2D"}],
+                returns: {type: "Color",space: "srgb"}},
+                role: "renderer.output"
+            }],
+
+    keywords: ["raymarching","sdf","3d"],
+}
+```
+
+```wgsl
+fn main(p:vec2f) -> vec4f {
+    var ray_origin = vec3f(0.,0.,-5.);
+    var ray_direction = normalize(vec3f(p,1.));
+    var total_distance =0.;
+    var sample_pos = ray_origin;
+    var accumulated_color = vec3f(0.);
+    for(var i =0; i<128; i++){
+        var distance = abs(shape(sample_pos))*0.3+0.01;
+
+        accumulated_color+= color(f32(i)/128.).rgb/(distance);
+
+        sample_pos+=ray_direction*distance;
+    }
+    accumulated_color= tanh(accumulated_color*0.001);
+
+    return vec4f(accumulated_color,1.);
+}
+```

@@ -8,7 +8,7 @@ Wired a shape or an image, moves it, in 2D or in 3D.
         {id: "point", type: "Position", role: "modifier.input"},
         {id: "tile", type: "Length", default: 1.},
         {id: "scale", type: "Length", default: 1.},
-        {id: "seamless", type: "Bool", default: true},
+        {id: "seamless", type: "Bool", default: false},
         
     ],
     outputs: [{id: "main", type: "Position", role: "modifier.output"}],
@@ -22,6 +22,6 @@ fn main() -> Position {
     if(seamless()==1u){
         return abs(fract(point()*scale()/tile()+.5)-.5)*2.*tile();
     }
-    return (point()*scale()-tile()*floor(point()/tile()+.5));
+    return fract(point()*scale()/tile())*tile()-0.5*tile();
 }
 ```

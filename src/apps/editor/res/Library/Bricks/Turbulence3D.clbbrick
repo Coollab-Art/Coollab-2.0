@@ -1,0 +1,33 @@
+```json5
+{
+    inputs: [
+        {id: "position", type: "Position3D", role: "modifier.input"},
+        {id: "base_frequency", type: "Number", default: 2, editing: {scale: "log"}},
+        {id: "base_amplitude", type: "Number", default: 0.5, editing: {scale: "log"}},
+        {id: "octaves", type: "Integer", default: 5, domain: {min: {Inclusive: 1}, max: "Unbounded"}},
+        {id: "lacunarity", type: "Number", default: 2, editing: {scale: "log"}},
+        {id: "gain", type: "Percentage", default: 0.5},
+        {id: "shift", type: "Number", default: 0},
+    ],
+    outputs: [{id: "main", type: "Position3D", role: "modifier.output"}],
+    keywords: ["octaves", "distortion"],
+}
+```
+
+```wgsl
+fn main() -> vec3f {
+    
+    var pos = position();
+
+    var frequency = base_frequency();
+    var amplitude = base_amplitude();
+    
+    for (var octave = 1; octave < octaves(); octave++) {
+        pos+=cos(pos.yzx*frequency+shift())*amplitude;
+        frequency *= lacunarity();
+        amplitude *= gain();
+    }
+    
+    return pos;
+}
+```

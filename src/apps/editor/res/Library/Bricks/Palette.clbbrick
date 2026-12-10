@@ -1,0 +1,25 @@
+```json5
+{
+    inputs: [
+        {id: "t", type: "Number", default: 0, role: "modifier.input"},
+        {id: "a", label: "Offset", type: "Vector3", default: [0.5, 0.5, 0.5]},
+        {id: "b", label: "Amplitude", type: "Vector3",  default: [0.5, 0.5, 0.5]},
+        {id: "c", label: "Frequency", type: "Vector3", default: [1, 1, 1]},
+        {id: "d", label: "Phase", type: "Vector3", default: [0, 0.33, 0.67]},
+        {id: "scale", label: "Scale", type: "Number", default: 1.0},
+        {id: "shift", label: "Shift", type: "Number", default: 0.0},
+    ],
+    outputs: [{id: "main", type: "Color", space: "srgb", role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["gradient", "ramp","rainbow"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+fn main() -> vec4f {
+    let tau = TAU;
+    let color = a().rgb + b().rgb * cos(tau * (c() * t()*scale() +shift()+ d()));
+    return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0);
+}
+```
