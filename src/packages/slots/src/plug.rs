@@ -34,14 +34,17 @@ pub enum Refusal {
     /// into an input of data, read on the CPU (a Table's row count), where only a readback
     /// would get it.
     SingleValueOfCode,
-    /// A function into an input of code reading one value of it at no point
-    /// ([`ReadPoint::NoPoint`]): the operations that could take one, possibly none.
+    /// A function into an input of code reading it at no point ([`ReadPoint::NoPoint`]), which
+    /// it would be lifted into elsewhere: into one taking a single value, or a function of a point
+    /// into one taking a function of no point ([`Form::lifts_into_function`]). The operations
+    /// that could take one, possibly none.
     ReadAtNoPoint(Vec<QuickFix>),
-    /// A function into an input of code taking a function it does not fit as it is, which
-    /// would read it at its reader's point but for these parameters, none of them the point.
-    // TODO(Functions) bind them to the input's own parameters, by 11b3's ranked matching (role,
-    // then type), as a scene passed as a function has its arguments chosen: a graph scene passed
-    // as a function of several arguments could produce such a function.
+    /// A function of a point into an input of code taking a function of no point, which would
+    /// read it at its reader's point but for these parameters, none of them the point.
+    // TODO(Functions) bind them to the input's own parameters as a scene passed as a function has
+    // its arguments chosen (`Signature::inputs_matching_parameters_in`, through
+    // `Interface::arguments_for`): a graph scene passed as a function of several arguments could
+    // produce such a function.
     ParametersBesidesThePoint(Vec<Parameter>),
     /// The scene `scene_label` wired where a function is read, which it cannot be passed as
     /// (`Interface::read_as_function_by`).
@@ -300,8 +303,7 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     // reader's point, or not at all.
     if to.end.carrier == Carrier::Code {
         if to.read_point == ReadPoint::NoPoint
-            && from_type.form().is_function_of_a_point()
-            && !from_type.form().fits_into(to_type.form())
+            && from_type.form().lifts_into_function(to_type.form())
         {
             return Plug::Refused(Refusal::ReadAtNoPoint(sampling_fixes(from_type)));
         }

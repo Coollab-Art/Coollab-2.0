@@ -12,8 +12,7 @@
 use crate::{
     AcceptedEncodings, Blocked, BoundTypes, Carrier, CodeEncoding, Dimension, Form,
     InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters,
-    Plug, PlugEnd, PlugTo, ReadPoint, Refusal, Role, Side, Signature, SlotId, SlotType, ValueType,
-    plug,
+    Plug, PlugEnd, PlugTo, ReadPoint, Refusal, Role, Side, Signature, SlotId, SlotType, plug,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, user_error};
@@ -133,15 +132,16 @@ pub fn application_of_types(declared: &LeafType, kind: InputKind, wired: &LeafTy
 
 /// The type a function is lifted into an input of `declared`, its own value type, at: the input
 /// in the function's form. Into a single value, any function; into a function, a function of a
-/// point it does not fit as it is - an image into a `Number -> Color`, read at the point its
-/// reader is evaluated at, whatever arguments the reader's code calls it with. `None` otherwise.
+/// point alone it lifts into ([`Form::lifts_into_function`]) - an image into a `Number -> Color`,
+/// read at the point its reader is evaluated at, whatever arguments the reader's code calls it
+/// with. `None` otherwise.
 pub(crate) fn lifted_type(declared: &LeafType, wired: &LeafType) -> Option<LeafType> {
     let lifts = match (declared.form(), wired.form()) {
         (Form::Value, Form::Function { .. }) => true,
         // TODO(Functions) the point of the reader's dimension, not any position: a 3D image into
         // a 2D Brick's function input plugs here, refused only by its placement (`point_form`).
         (Form::Function { .. }, wired_form @ Form::Function { .. }) => {
-            wired_form.is_function_of_a_point() && !wired_form.fits_into(declared.form())
+            wired_form.is_function_of_a_point() && wired_form.lifts_into_function(declared.form())
         }
         _ => false,
     };
@@ -149,27 +149,22 @@ pub(crate) fn lifted_type(declared: &LeafType, wired: &LeafType) -> Option<LeafT
 }
 
 /// The parameters of `wired`, a function into an input taking a function of `declared`, which no
-/// lifting binds: all but one point, where `wired` does not fit `declared` as it is; none where
-/// it does, or where either is no function.
+/// lifting binds: all but its first position, where it lifts into `declared`
+/// ([`Form::lifts_into_function`]); none otherwise.
 pub(crate) fn parameters_besides_the_point(
     declared: &LeafType,
     wired: &LeafType,
 ) -> Vec<Parameter> {
-    let (Some(parameters), Some(_)) = (wired.form().parameters(), declared.form().parameters())
-    else {
+    let Some(parameters) = wired.form().parameters() else {
         return Vec::new();
     };
-    if wired.form().fits_into(declared.form()) {
+    if !wired.form().lifts_into_function(declared.form()) {
         return Vec::new();
     }
     let mut point_seen = false;
     (parameters.as_slice().iter())
         .filter(|parameter| {
-            let is_the_point = !point_seen
-                && matches!(
-                    parameter.value_type,
-                    ValueType::Position2D | ValueType::Position3D
-                );
+            let is_the_point = !point_seen && parameter.value_type.is_position();
             point_seen |= is_the_point;
             !is_the_point
         })
@@ -475,7 +470,8 @@ impl Interface {
     /// inputs taking the function's parameters, as its signature picks them
     /// ([`Interface::arguments_for`]). Its value where no input takes a parameter - a constant
     /// function of it - or where a function the user wired into an input taking one value, lifted
-    /// or called by the domain rule, makes it a function already. Blocked where an argument would
+    /// or called by the domain rule, or lifted into an input taking a function
+    /// ([`Form::lifts_into_function`]), makes it a function already. Blocked where an argument would
     /// go into an input `users_wires` feeds, or one that cannot take it. An internal error where
     /// the inputs picked make no function.
     pub fn read_as_function_by(

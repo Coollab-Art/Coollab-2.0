@@ -88,7 +88,30 @@ impl Form {
 
     /// A function of one position, 2D or 3D: of the point its reader is evaluated at, once lifted.
     pub fn is_function_of_a_point(&self) -> bool {
-        self.is_function_of_a_position_2d() || self.is_function_of_a_position_3d()
+        match self {
+            Form::Function { parameters } => {
+                matches!(parameters.as_slice(), [only] if only.value_type.is_position())
+            }
+            Form::Value | Form::List => false,
+        }
+    }
+
+    /// Whether a function of it, wired into an input taking a function of `declared`, is read at
+    /// the point its reader is evaluated at rather than called as it is: it takes a position,
+    /// `declared` takes none - a point its code chooses, a raymarcher's, is no reader's point -
+    /// and it does not fit `declared` as it is. An image into a `Number -> Color`.
+    pub fn lifts_into_function(&self, declared: &Form) -> bool {
+        let takes_a_position = |form: &Form| {
+            (form.parameters()).is_some_and(|parameters| {
+                parameters
+                    .value_types()
+                    .any(|value_type| value_type.is_position())
+            })
+        };
+        matches!(declared, Form::Function { .. })
+            && takes_a_position(self)
+            && !takes_a_position(declared)
+            && !self.fits_into(declared)
     }
 
     /// A function of exactly one parameter, of `parameter`.

@@ -274,6 +274,11 @@ impl ValueType {
         matches!(self, ValueType::Color | ValueType::Radiance)
     }
 
+    /// `Position2D` or `Position3D`: a point of a scene, which a function lifted is read at.
+    pub fn is_position(&self) -> bool {
+        matches!(self, ValueType::Position2D | ValueType::Position3D)
+    }
+
     /// Whether its encoding has a choice (a colour's space, an angle's
     /// unit, a direction's frame): what every reader of it declares it
     /// accepts and every producer of it what it produces. A shader's type

@@ -186,7 +186,7 @@ A function wired into an input declaring a single value is applied by type, two 
 
 When both fit, the function is lifted. Either way, the Brick's code is unchanged: `point()` and `shape()` still read one value. Two Rotates in a chain turn by the sum of their angles; each instance reads its own point.
 
-A function of the point is lifted into a **function input** too, when it does not fit that input as it is: an image wired into a `color` declared `(i: Number) -> Color` is read at the point the Brick is computed at, whatever number its code calls `color(i)` with - the Brick then shows the image, read where it is. A function of anything besides the point (a `(p: Position2D, t: Number) -> Color`) is refused there, naming the parameter nothing passes. A function input read at no point, a vertex shader's, refuses an image, offering to sample it.
+A function of the point is lifted into a **function input** too, when it does not fit that input as it is and the input takes no position of its own (a raymarcher's 3D `shape` reads a point its code chooses, so a 2D shape stays refused there): an image wired into a `color` declared `(i: Number) -> Color` is read at the point the Brick is computed at, whatever number its code calls `color(i)` with - the Brick then shows the image, read where it is. A function of anything besides the point (a `(p: Position2D, t: Number) -> Color`) is refused there, naming the parameter nothing passes. A function input read at no point, a vertex shader's, refuses an image, offering to sample it.
 
 ### A Brick passed as a function
 

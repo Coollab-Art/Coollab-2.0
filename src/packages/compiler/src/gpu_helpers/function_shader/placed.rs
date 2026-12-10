@@ -98,8 +98,8 @@ fn add_lifted_part(
     let names: Vec<String> = (0..indices.len())
         .map(|index| format!("lifted_argument_{index}"))
         .collect();
-    // Of the parameters its code calls it with, which it ignores: an image lifted into a
-    // `Number -> Color` is read at the point, whatever number its code passes.
+    // Typed as the input its code calls: it takes the arguments the code passes and ignores them,
+    // so an image lifted into a `Number -> Color` is read at the point.
     let lifted = ValueFunctionType {
         encoding: read.encoding,
         form: input.reads.form.clone(),

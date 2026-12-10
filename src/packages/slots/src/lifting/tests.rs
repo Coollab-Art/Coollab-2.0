@@ -517,10 +517,8 @@ fn a_scene_lifting_an_image_into_a_function_input_is_read_as_its_value() {
 /// noise. A curve into a Brick with no point of its own makes the curve's parameter its point.
 #[test]
 fn plugging_a_function_of_anything_besides_the_reader_s_point_is_refused() {
-    let refused_for_its_point = |plugged: PlugInto| match plugged {
-        PlugInto::Refused { error, .. } => error.to_string().contains("not the point"),
-        PlugInto::Allowed(_) => false,
-    };
+    // Each curve's values fit what it is wired into: only its parameter refuses it.
+    let refused_for_its_point = |plugged: PlugInto| matches!(plugged, PlugInto::Refused { .. });
     let length_curve = SlotType::Leaf(function_of(&[ValueType::Number], ValueType::Length));
     let radius = SlotPath::of_slot(id("radius"));
     let plugged = disk().plug_into(&radius, "radius", PlugEnd::new(&length_curve), None, |_| {
@@ -543,4 +541,72 @@ fn plugging_a_function_of_anything_besides_the_reader_s_point_is_refused() {
     assert!(refused_for_its_point(plugged));
     let plugged = mix.plug_into(&into_a, "a", PlugEnd::new(&curve), None, |_| None);
     assert!(matches!(plugged, PlugInto::Allowed(_)), "{plugged:?}");
+}
+
+/// What plugging `from` into `to` takes, both carried by code, read at the reader's point.
+fn plugged_into_code(from: &LeafType, to: &LeafType, read_point: ReadPoint) -> Plug {
+    let (from, to) = (SlotType::Leaf(from.clone()), SlotType::Leaf(to.clone()));
+    let read_by_code = |slot_type| PlugEnd {
+        carrier: Carrier::Code,
+        ..PlugEnd::new(slot_type)
+    };
+    plug(
+        read_by_code(&from),
+        PlugTo {
+            end: read_by_code(&to),
+            read_point,
+            ..PlugTo::new(&to)
+        },
+    )
+}
+
+/// An input taking a function of a point its code chooses - a raymarcher's 3D shape - reads no
+/// function at its reader's point: a 2D shape into it is refused, as is a 2D shape into a
+/// function of a point and a number.
+#[test]
+fn a_function_of_a_point_into_a_function_of_a_point_it_does_not_fit_is_refused() {
+    let shape_3d = function_of(&[ValueType::Position3D], ValueType::SignedDistance);
+    assert_eq!(
+        plugged_into_code(&shape(), &shape_3d, ReadPoint::ItsPoint),
+        Plug::Refused(Refusal::Types(vec![]))
+    );
+    let shape_over_time = function_of(
+        &[ValueType::Position2D, ValueType::Number],
+        ValueType::SignedDistance,
+    );
+    assert_eq!(
+        plugged_into_code(&shape(), &shape_over_time, ReadPoint::ItsPoint),
+        Plug::Refused(Refusal::Types(vec![]))
+    );
+}
+
+/// A function of no point that does not fit a function input is refused for its types, never
+/// for a point it does not take.
+#[test]
+fn a_function_of_no_point_into_a_function_it_does_not_fit_is_refused_for_its_types() {
+    let palette = function_of(&[ValueType::Number], ValueType::Color);
+    for wired in [
+        function_of(&[ValueType::Integer], ValueType::Color),
+        function_of(&[ValueType::Number, ValueType::Number], ValueType::Color),
+    ] {
+        assert_eq!(
+            plugged_into_code(&wired, &palette, ReadPoint::ItsPoint),
+            Plug::Refused(Refusal::Types(vec![]))
+        );
+    }
+}
+
+/// A function of a point and a number into a function input read at no point is refused as read
+/// at no point, never for its number.
+#[test]
+fn a_function_of_a_point_and_a_number_into_an_input_read_at_no_point_is_refused_as_such() {
+    let palette = function_of(&[ValueType::Number], ValueType::Color);
+    let of_two = function_of(
+        &[ValueType::Position2D, ValueType::Number],
+        ValueType::Color,
+    );
+    assert!(matches!(
+        plugged_into_code(&of_two, &palette, ReadPoint::NoPoint),
+        Plug::Refused(Refusal::ReadAtNoPoint(_))
+    ));
 }

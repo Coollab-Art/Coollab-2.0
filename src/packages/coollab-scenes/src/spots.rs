@@ -458,7 +458,7 @@ pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
 fn main_tabs_of(main_type: &SlotType, archetype: Option<Archetype>) -> Vec<MainTab> {
     let is_effect = archetype.is_some_and(Archetype::is_effect);
     match main_type.single_value_type() {
-        Some(ValueType::Position2D | ValueType::Position3D) if is_effect => {
+        Some(value_type) if is_effect && value_type.is_position() => {
             vec![MainTab::Images, MainTab::Shapes]
         }
         Some(value_type)
