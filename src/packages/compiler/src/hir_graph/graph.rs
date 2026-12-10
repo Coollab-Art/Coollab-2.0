@@ -182,7 +182,8 @@ impl HirGraph {
         // What a forwarded input receives is a value - a driver's, or data crossing a call - which
         // the ValueFunction input reads as a constant function of it. Only forwarding: a
         // parameter declared otherwise (`declare_parameters`) is a callee's, which code crosses
-        // into as a ValueFunction (`329-Functions Across Calls.md`).
+        // into as a ValueFunction (`329-Functions Across Calls.md`,
+        // `345-ISF Numbers Read by Code.md`).
         let pin_type = match pin.pin_type().single_value_data() {
             Some(data_type) => data_type.into(),
             None => pin.pin_type(),

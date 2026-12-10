@@ -396,7 +396,8 @@ impl HirLoweredShaderPass {
     /// function, whose leaves - and its size field ([`size_field`]) - the prelude binds in the
     /// free bind group, and the texture and sampler of an image it reads as a texture of its own
     /// bound to that image's. In each stage, the stub of each single value it reads implemented
-    /// by its function ([`value_read_wgsl`]), whose leaves the prelude binds too.
+    /// by its function ([`value_read_wgsl`]), whose leaves the prelude binds too. See
+    /// `345-ISF Numbers Read by Code.md`.
     fn composed_stages(
         &self,
         reads: &[ResolvedRead],

@@ -264,7 +264,8 @@ impl ImageSources<'_, '_> {
 /// its captures, `RENDERSIZE`'s fed by `render_size`, and each of `reads` through its read
 /// functions; what it computes stored as `stored` says, where it renders into a buffer. A field
 /// of a value INPUT reads what is wired into it as a Brick's input does, as its `applications`
-/// say: data as its uniform, code called where the function runs, a function of its point lifted.
+/// say: data as its uniform, code called where the function runs, a function of its point lifted
+/// (`345-ISF Numbers Read by Code.md`).
 struct PassFunction<'a> {
     module: naga::Module,
     uniforms: GlslUniformBlock,

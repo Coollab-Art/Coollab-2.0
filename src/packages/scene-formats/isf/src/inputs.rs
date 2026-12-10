@@ -59,7 +59,7 @@ pub(super) fn add_isf_variable_inputs(
 /// The value INPUTS of `isf` its `stages` read, as the passes of an ISF whose stages render images
 /// read them: each through a stub its pass implements with what is wired into it - data as a
 /// uniform, code called there, a function of a position read at the pixel the fragment stage
-/// shades. Returns the reads of the stubs.
+/// shades. Returns the reads of the stubs. See `345-ISF Numbers Read by Code.md`.
 pub(super) fn add_pass_value_inputs(
     isf: &isf::ParsedIsf,
     stages: &ParsedStages,

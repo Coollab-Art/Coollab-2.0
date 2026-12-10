@@ -143,7 +143,7 @@ fn part_played_by(archetype: Archetype, input_name: &str) -> Option<ArchetypePar
     }
 }
 
-/// How an ISF's code reads one of its inputs.
+/// How an ISF's code reads one of its inputs. See `345-ISF Numbers Read by Code.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum InputRead {
     /// As data: an image as a texture of its own, a value the CPU reads.

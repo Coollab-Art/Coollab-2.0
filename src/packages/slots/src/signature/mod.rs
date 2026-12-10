@@ -243,7 +243,8 @@ pub enum Carrier {
     Code,
 }
 
-/// Where the code of an input of code reads what is wired into it.
+/// Where the code of an input of code reads what is wired into it. See
+/// `345-ISF Numbers Read by Code.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 pub enum ReadPoint {
     /// At the point its scene is evaluated at: a function wired into it is lifted, read there.
