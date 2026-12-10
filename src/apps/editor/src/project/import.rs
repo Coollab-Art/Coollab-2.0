@@ -4,11 +4,13 @@
 //! produce is added by `project.add_imported`, in one undo step. See
 //! `208-Project Assets.md`.
 
-use crate::document::{Asset, AssetFile, AssetId};
+use crate::document::{Asset, AssetFile, AssetId, FileContent};
+use compiler::ModulePath;
 use coollab_scenes::{CopySource, Format};
-use scene_format::{EntryMetadata, FileFormat, FileOnDisk, declaration_of_file, read_sidecar_of};
+use scene_format::{EntryMetadata, FileFormat, FileOnDisk, read_sidecar_of};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use slots::LibraryEntryId;
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
@@ -42,10 +44,14 @@ pub struct Imported {
 pub enum ImportedContent {
     /// What the file at `path` holds, copied in afterwards as a library
     /// entry's files are - an image, an ISF with what it reads - and offering
-    /// its updates.
+    /// its updates; with the entries its inputs place as default functions and
+    /// the modules it imports, which its code says (`FileContent::declarations`).
     Copied {
         path: PathBuf,
         source: CopySource<FileOnDisk>,
+        default_functions: Vec<LibraryEntryId>,
+        #[schemars(with = "Vec<String>")]
+        imports: Vec<ModulePath>,
     },
     /// An image already where the project reads it: moved into its assets,
     /// or linked. Nothing to update it from.
@@ -136,18 +142,11 @@ pub fn import(
             ImportMode::Copy
         };
         let result = file_stem(&candidate.path).and_then(|name| {
-            let content = import_content(&candidate, folder, mode, machine_id)?;
-            let declaration = match &content {
-                ImportedContent::Copied { path, source } => declaration_of_file(source, path)?,
-                // An image says nothing of itself: its sidecar may.
-                ImportedContent::Placed { .. } => {
-                    read_sidecar_of(&candidate.path)?.unwrap_or_default()
-                }
-            };
+            let (metadata, content) = import_content(&candidate, folder, mode, machine_id)?;
             Ok(Imported {
                 name,
                 folder: candidate.folder.clone(),
-                metadata: declaration.metadata,
+                metadata,
                 content,
             })
         });
@@ -166,21 +165,27 @@ pub fn import(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+/// What the candidate's scene holds, and what its file and its sidecar say of it.
 fn import_content(
     candidate: &Candidate,
     folder: &Path,
     mode: ImportMode,
     machine_id: &str,
-) -> Result<ImportedContent> {
+) -> Result<(EntryMetadata, ImportedContent)> {
     let path = &candidate.path;
     let file = match (candidate.format, mode) {
         // TODO(Tables) a large CSV linked or moved in as an image is, and a
         // linked one followed by its version (no hash) rather than copied.
         (Format::Isf | Format::Table | Format::Brick, _) | (Format::Image, ImportMode::Copy) => {
-            return Ok(ImportedContent::Copied {
+            let source = CopySource::read(path)?;
+            let (metadata, default_functions, imports) = FileContent::declarations(path, &source)?;
+            let content = ImportedContent::Copied {
                 path: path.clone(),
-                source: CopySource::read(path)?,
-            });
+                source,
+                default_functions,
+                imports,
+            };
+            return Ok((metadata, content));
         }
         (Format::Image, ImportMode::Link) => AssetFile::linked(path, folder, machine_id)?,
         (Format::Image, ImportMode::Move) => AssetFile::stored_like(path),
@@ -210,10 +215,12 @@ fn import_content(
         revision: 0,
         refreshed_by: None,
     };
+    // An image says nothing of itself: its sidecar may.
+    let metadata = read_sidecar_of(path)?.unwrap_or_default().metadata;
     if mode == ImportMode::Move {
         move_file(path, &asset.path_in(folder, id))?;
     }
-    Ok(ImportedContent::Placed { asset: (id, asset) })
+    Ok((metadata, ImportedContent::Placed { asset: (id, asset) }))
 }
 
 /// Moves the file at `from` to `to`: renamed on one volume, else copied and

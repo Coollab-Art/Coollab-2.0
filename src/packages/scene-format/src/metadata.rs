@@ -1,4 +1,3 @@
-use crate::FileFormat;
 use serde::{Deserialize, Serialize};
 use slots::EntryId;
 use std::collections::BTreeSet;
@@ -114,14 +113,6 @@ pub fn entry_of_sidecar(path: &Path) -> Option<PathBuf> {
         SIDECAR_EXTENSION => Some(path.with_extension("")),
         _ => None,
     }
-}
-
-/// What the file at `entry` declares of `source`, the entry it holds, merged with the sidecar
-/// beside it.
-pub fn declaration_of_file(source: &impl FileFormat, entry: &Path) -> Result<EntryDeclaration> {
-    Ok(source
-        .declaration()?
-        .merged_with(read_sidecar_of(entry)?.as_ref()))
 }
 
 /// The sidecar of the entry file at `entry`; `None` when it has none.

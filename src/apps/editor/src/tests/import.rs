@@ -193,6 +193,26 @@ void main() { gl_FragColor = vec4(1.0); }"#,
     assert!(scene.metadata().keywords.iter().eq(["smooth"]));
 }
 
+/// An imported ISF's image input read as a function places the Checkerboard unwired, copied into
+/// the project with it: the import's task reads it, from the ISF's GLSL.
+#[test]
+fn an_imported_isf_copies_the_default_function_of_its_image_input() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    std::fs::write(
+        picked.path().join("tint.fs"),
+        r#"/*{ "INPUTS": [{ "NAME": "inputImage", "TYPE": "image" }] }*/
+void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord) * 0.5; }"#,
+    )
+    .unwrap();
+
+    import(&mut editor, vec![picked.path().join("tint.fs")], None);
+    let (_, scene) = editor.document().isfs().next().unwrap();
+    let defaults = scene.dependencies().default_functions.keys();
+    let defaults: Vec<String> = defaults.map(ToString::to_string).collect();
+    assert_eq!(defaults, ["coollab::Checkerboard"]);
+}
+
 /// Dropped on the canvas, each file's scene gets a UiNode where it was dropped.
 #[test]
 fn a_dropped_file_is_placed_where_it_lands() {

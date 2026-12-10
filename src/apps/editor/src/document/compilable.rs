@@ -66,6 +66,9 @@ fn derive_scene(
 ) -> Scene {
     let loaded = locate_on_disk(name, source, assets).map(|on_disk| {
         let on_disk = on_disk.with_modules(resolver_of(modules, &dependencies.modules));
+        // TODO(Tasks) the interface derived on a task, as a rule's reflection is: an ISF's parses
+        // its GLSL, here on the UI thread at each projection deriving it, which is why
+        // `isf::ParsedStages::parse` cannot call `utils::debug_assert_off_ui_thread`.
         let scene =
             Scene::from_source(id, name, SceneHashes::of_whole_source(source_hash), on_disk);
         scene.with_resolved_entries(dependencies.default_functions.clone())

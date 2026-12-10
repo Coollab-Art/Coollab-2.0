@@ -89,8 +89,14 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
         content,
     } = imported;
     let id = match content {
-        ImportedContent::Copied { path, source } => {
-            let version = FileContent::new(path, source, metadata).version_in(ctx.library);
+        ImportedContent::Copied {
+            path,
+            source,
+            default_functions,
+            imports,
+        } => {
+            let version = FileContent::new(path, source, metadata, default_functions, imports)
+                .version_in(ctx.library);
             let (id, edits) = ctx.document.add_edits(&name, version, ctx.library)?;
             for edit in edits {
                 ctx.apply(edit)?;

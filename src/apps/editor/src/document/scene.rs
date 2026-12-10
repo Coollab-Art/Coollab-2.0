@@ -438,15 +438,14 @@ pub struct FileContent {
 }
 
 impl FileContent {
-    pub fn new(path: PathBuf, source: CopySource<FileOnDisk>, metadata: EntryMetadata) -> Self {
-        // One whose declarations do not read places nothing: deriving it shows why.
-        let (default_functions, imports) = match source.parsed() {
-            Ok(parsed) => (
-                parsed.default_functions().unwrap_or_default(),
-                parsed.imported_modules().unwrap_or_default(),
-            ),
-            Err(_) => (Vec::new(), Vec::new()),
-        };
+    /// What the file at `path` holds, `source`, with what [`Self::declarations`] read of it.
+    pub fn new(
+        path: PathBuf,
+        source: CopySource<FileOnDisk>,
+        metadata: EntryMetadata,
+        default_functions: Vec<LibraryEntryId>,
+        imports: Vec<ModulePath>,
+    ) -> Self {
         Self {
             path,
             source_hash: source.version_hash(),
@@ -460,26 +459,33 @@ impl FileContent {
     /// What the file at `path` holds, `source`, and what it and its sidecar declare of it, its
     /// code parsed once.
     pub fn read(path: PathBuf, source: CopySource<FileOnDisk>) -> Result<Self> {
-        let (metadata, default_functions, imports) = {
-            let parsed = source.parsed()?;
-            let declaration = parsed
-                .declaration()?
-                .merged_with(read_sidecar_of(&path)?.as_ref());
-            // One whose declarations do not read places nothing: deriving it shows why.
-            (
-                declaration.metadata,
-                parsed.default_functions().unwrap_or_default(),
-                parsed.imported_modules().unwrap_or_default(),
-            )
-        };
-        Ok(Self {
+        let (metadata, default_functions, imports) = Self::declarations(&path, &source)?;
+        Ok(Self::new(
             path,
-            source_hash: source.version_hash(),
             source,
             metadata,
             default_functions,
             imports,
-        })
+        ))
+    }
+
+    /// What the file at `path` holding `source` and its sidecar declare of it - its metadata,
+    /// the entries its inputs place as default functions, the modules it imports - its code
+    /// parsed once. Slow, an ISF's GLSL parsed for its interface: never on the UI thread.
+    pub fn declarations(
+        path: &Path,
+        source: &CopySource<FileOnDisk>,
+    ) -> Result<(EntryMetadata, Vec<LibraryEntryId>, Vec<ModulePath>)> {
+        let parsed = source.parsed()?;
+        let declaration = parsed
+            .declaration()?
+            .merged_with(read_sidecar_of(path)?.as_ref());
+        // One whose declarations do not read places nothing: deriving it shows why.
+        Ok((
+            declaration.metadata,
+            parsed.default_functions().unwrap_or_default(),
+            parsed.imported_modules().unwrap_or_default(),
+        ))
     }
 
     /// Its origin, its imports resolving to `library`'s modules: an edit to one of them is a new
