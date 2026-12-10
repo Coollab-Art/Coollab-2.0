@@ -2,7 +2,7 @@ use crate::conversion::WireValueTypes;
 use crate::{
     AlphaRemoval, Application, Blocked, Carrier, ConvertedInto, Dimension, Domain, Feeding,
     FitTarget, Form, InputKind, InputSlotContract, LeafType, Offer, OptionId, OutputSlotContract,
-    RadianceToColor, ResolutionOffer, ResolutionSource, SlotId, SlotType, StorageRequirement,
+    RadianceToColor, ReadPoint, ResolutionOffer, ResolutionSource, SlotId, SlotType, StorageRequirement,
     ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
     refused_wire_into_value_only,
 };
@@ -34,6 +34,9 @@ pub enum Refusal {
     /// into an input of data, read on the CPU (a Table's row count), where only a readback
     /// would get it.
     SingleValueOfCode,
+    /// A function into an input of code reading one value of it at no point
+    /// ([`ReadPoint::NoPoint`]): the operations that could take one, possibly none.
+    ReadAtNoPoint(Vec<QuickFix>),
     /// The scene `scene_label` wired where a function is read, which it cannot be passed as
     /// (`Interface::read_as_function_by`).
     NotPassedAs {
@@ -47,7 +50,7 @@ impl Refusal {
     pub fn fixes(&self) -> &[QuickFix] {
         match self {
             Refusal::NoWire | Refusal::SingleValueOfCode | Refusal::NotPassedAs { .. } => &[],
-            Refusal::Types(fixes) => fixes,
+            Refusal::Types(fixes) | Refusal::ReadAtNoPoint(fixes) => fixes,
         }
     }
 }
@@ -106,6 +109,9 @@ pub struct PlugTo<'a> {
     pub feeding: Feeding,
     /// A role input's code reads a function by the domain rule ([`Application::ByDomainRule`]).
     pub input_kind: InputKind,
+    /// Where an input of code reads what is wired into it: a function is lifted only at its
+    /// point.
+    pub read_point: ReadPoint,
     /// What it requires where it reads stored data.
     pub storage: Option<&'a StorageRequirement>,
     /// The inputs of an image's size of the scene it belongs to
@@ -150,6 +156,7 @@ impl<'a> PlugTo<'a> {
             radiance_to_color: RadianceToColor::default(),
             feeding: Feeding::WireOrValue,
             input_kind: InputKind::Ordinary,
+            read_point: ReadPoint::ItsPoint,
             storage: None,
             size_inputs: &[],
         }
@@ -188,6 +195,7 @@ impl<'a> PlugTo<'a> {
             radiance_to_color: leaf.encodings.radiance_to_color(),
             feeding,
             input_kind: contract.map_or(InputKind::Ordinary, InputSlotContract::input_kind),
+            read_point: leaf.read_point,
             storage: leaf.storage.as_ref(),
             size_inputs,
         }
@@ -265,23 +273,26 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         return Plug::Refused(Refusal::Types(vec![]));
     }
     if to.end.carrier == Carrier::Code
+        && to.read_point == ReadPoint::ItsPoint
         && let Some(applied) = plug_lifted_or_by_domain(from_type, to_type, from, to)
     {
         return applied;
     }
     if *from_type.form() != Form::Value && *to_type.form() == Form::Value {
-        return Plug::Refused(Refusal::Types(
-            match (
-                from_type.is_function_of_a_position_2d(),
-                from_type.value_type(),
-            ) {
-                (true, ValueType::Color | ValueType::Radiance) => {
-                    vec![QuickFix::SampleImage, QuickFix::AverageColor]
-                }
-                (true, _) => vec![QuickFix::SampleImage],
-                (false, _) => vec![],
-            },
-        ));
+        let fixes = match (
+            from_type.is_function_of_a_position_2d(),
+            from_type.value_type(),
+        ) {
+            (true, ValueType::Color | ValueType::Radiance) => {
+                vec![QuickFix::SampleImage, QuickFix::AverageColor]
+            }
+            (true, _) => vec![QuickFix::SampleImage],
+            (false, _) => vec![],
+        };
+        return Plug::Refused(match to.read_point {
+            ReadPoint::ItsPoint => Refusal::Types(fixes),
+            ReadPoint::NoPoint => Refusal::ReadAtNoPoint(fixes),
+        });
     }
     // TODO(Slots) a column whose values need a conversion, value by value.
     let Some(converted_into) = ConvertedInto::of(to_type.form()) else {
@@ -351,18 +362,28 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
                 "'{scene_label}' does not plug into '{input}', which takes a {to}"
             ));
         }
+        Refusal::ReadAtNoPoint(fixes) => {
+            let refused = user_error!(
+                "'{input}' is read by a vertex shader, which runs once per corner, not per pixel: a {from} cannot drive it"
+            );
+            let wire_a_value = format!("wire a single value into '{input}', such as a Sine");
+            return refused.fix(match insertion(fixes) {
+                Some(insertion) => format!("{wire_a_value}, or {insertion}"),
+                None => wire_a_value,
+            });
+        }
         Refusal::Types(fixes) => fixes,
     };
     let refused = user_error!("a {from} does not plug into '{input}', which takes a {to}");
-    match fixes.as_slice() {
-        [] => refused.fix(format!(
-            "remove the wire into '{input}', or plug in an output of the type it expects"
-        )),
-        fixes => {
-            let labels: Vec<&str> = fixes.iter().map(|fix| fix.label()).collect();
-            refused.fix(format!("insert {} between them", labels.join(" or ")))
-        }
-    }
+    refused.fix(insertion(fixes).unwrap_or_else(|| {
+        format!("remove the wire into '{input}', or plug in an output of the type it expects")
+    }))
+}
+
+/// The fix inserting one of `fixes` between the two ends of a wire; `None` for none.
+fn insertion(fixes: &[QuickFix]) -> Option<String> {
+    let labels: Vec<&str> = fixes.iter().map(|fix| fix.label()).collect();
+    (!labels.is_empty()).then(|| format!("insert {} between them", labels.join(" or ")))
 }
 
 /// What connects only as it is (`SlotType::connects_as_is`): a Bundle, a column, a

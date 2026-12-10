@@ -10,7 +10,7 @@
 use crate::{
     AcceptedEncodings, Blocked, BoundTypes, Carrier, CodeEncoding, Dimension, Form,
     InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters,
-    Plug, PlugEnd, PlugTo, Refusal, Role, Side, Signature, SlotId, SlotType, plug,
+    Plug, PlugEnd, PlugTo, ReadPoint, Refusal, Role, Side, Signature, SlotId, SlotType, plug,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, user_error};
@@ -61,10 +61,13 @@ impl InputSlotContract {
     }
 
     /// How its code reads `wired`, wired into it whole, its scene bound to `dimension`:
-    /// [`Application::Direct`] for an input of data, which no code calls.
+    /// [`Application::Direct`] for an input of data, which no code calls, and for one its code
+    /// reads at no point ([`ReadPoint::NoPoint`]), which applies no function.
     pub fn application_of(&self, wired: &SlotType, dimension: Dimension) -> Application {
         match (self.leaf_in(dimension), wired.as_leaf()) {
-            (Some(leaf), Some(wired)) if leaf.carrier() == Carrier::Code => {
+            (Some(leaf), Some(wired))
+                if leaf.carrier() == Carrier::Code && leaf.read_point == ReadPoint::ItsPoint =>
+            {
                 application_of_types(&leaf.slot_type, self.input_kind(), wired)
             }
             _ => Application::Direct,

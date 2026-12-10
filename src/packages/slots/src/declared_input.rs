@@ -5,7 +5,7 @@ use crate::{
     AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, CodeEncoding,
     ColorAccepts, ColorSpaceId, Condition, CoordinateFrame, DeclaredType, Dimension,
     DirectionRemap, Domain, EditingSpec, Encoding, Form, GenericName, InputFields, InputPart,
-    InputSlot, InputSlotContract, Interface, LeafInput, LeafType, OptionId, RadianceUnit, Role,
+    InputSlot, InputSlotContract, Interface, LeafInput, LeafType, OptionId, RadianceUnit, ReadPoint, Role,
     SlotId, SlotType, TimeEncodingUnit, ValueType, ValueTypeFamily, read_by_dimension,
     read_optional_by_dimension,
 };
@@ -896,6 +896,7 @@ impl DeclaredInput {
             domain: (self.domain.as_ref()).map(|domain| *domain.get(dimension)),
             options,
             code_encoding: read_by_code(read_by, code_encoding),
+            read_point: ReadPoint::ItsPoint,
         })
     }
 

@@ -56,7 +56,7 @@ pub enum NotAnArgument {
     Unused,
     /// Read by code, but its format cannot yet call that code at an argument: an ISF's value
     /// input, whose shader is called once per point with its value.
-    NotYetByItsFormat,
+    NotYetSupportedByItsFormat,
 }
 
 impl Interface {
@@ -263,7 +263,7 @@ impl Blocked {
                     NotAnArgument::NotOneValue => refused("takes more than one value")
                         .fix("wire it into an input taking a single value"),
                     NotAnArgument::Unused => refused("is used by nothing it gives"),
-                    NotAnArgument::NotYetByItsFormat => unsupported_error!(
+                    NotAnArgument::NotYetSupportedByItsFormat => unsupported_error!(
                         "its input '{input}', which would take '{parameter}', cannot take an argument yet"
                     ),
                 }

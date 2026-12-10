@@ -7,7 +7,7 @@
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     AcceptedEncodings, BundleContract, ByDimension, EnumValueBridge, InputSlotContract, LeafInput,
-    LeafType, Member, OptionId, SlotId, SlotType, Table, ValueType,
+    LeafType, Member, OptionId, ReadPoint, SlotId, SlotType, Table, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -180,6 +180,7 @@ impl NamedTable {
                             &[],
                         ),
                         code_encoding: None,
+                        read_point: ReadPoint::ItsPoint,
                     }),
                 )
             })

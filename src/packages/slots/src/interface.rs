@@ -591,7 +591,7 @@ impl Interface {
 mod tests {
     use super::*;
     use crate::prelude::NumberValue;
-    use crate::{Bound, Encoding, LeafInput, PerDimension, ValueType};
+    use crate::{Bound, Encoding, LeafInput, PerDimension, ReadPoint, ValueType};
 
     /// A default is checked against its own dimension's domain, never the other's.
     #[test]
@@ -604,6 +604,7 @@ mod tests {
             domain: Some(domain),
             options: Vec::new(),
             code_encoding: None,
+            read_point: ReadPoint::ItsPoint,
         };
         let negative = Domain::new(Bound::Unbounded, Bound::inclusive(0.0)).unwrap();
         let contract = InputSlotContract::of_leaves(

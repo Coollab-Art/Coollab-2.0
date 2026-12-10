@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_support::{code_input, id};
 use crate::{
-    ArchetypePart, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract, PlugInto,
+    ArchetypePart, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract, PlugInto, QuickFix,
     SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 
@@ -365,4 +365,30 @@ fn plugging_into_an_input_lifts_as_the_placement_does() {
         panic!("refused");
     };
     assert_eq!(offer.application(), Application::Lifted);
+}
+
+/// An input its code reads at no point - a vertex shader's - lifts no function: a noise into it is
+/// refused, offering to sample it, and a Sine still plugs.
+#[test]
+fn an_input_read_at_no_point_lifts_no_function() {
+    let scale = InputSlot::new(InputSlotContract::read_by_code_at_no_point(
+        id("scale"),
+        LeafType::single(ValueType::Number),
+        Encoding::Number,
+    ));
+    let vertex_shader = brick(vec![scale], LeafType::single(ValueType::Number));
+    let path = SlotPath::of_slot(id("scale"));
+    let noise = SlotType::Leaf(function_of(&[ValueType::Position2D], ValueType::Number));
+    let plugged = vertex_shader.plug_into(&path, "scale", PlugEnd::new(&noise), None, |_| None);
+    let PlugInto::Refused { fixes, .. } = plugged else {
+        panic!("a noise plugs into an input read at no point");
+    };
+    assert_eq!(fixes, vec![QuickFix::SampleImage]);
+    let sine = SlotType::Leaf(LeafType::single(ValueType::Number));
+    let from_code = PlugEnd {
+        carrier: Carrier::Code,
+        ..PlugEnd::new(&sine)
+    };
+    let plugged = vertex_shader.plug_into(&path, "scale", from_code, None, |_| None);
+    assert!(matches!(plugged, PlugInto::Allowed(_)));
 }

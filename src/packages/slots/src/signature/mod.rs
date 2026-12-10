@@ -93,6 +93,9 @@ pub struct LeafInput {
     /// (a Brick's, [`Carrier::Code`]): it takes a function, and data as a constant function of
     /// it. `None` for data. Declared beside `encodings`, which accept that one encoding.
     pub code_encoding: Option<CodeEncoding>,
+    /// Where its code reads what is wired into it, for an input of code.
+    #[serde(default, skip_serializing_if = "ReadPoint::is_its_point")]
+    pub read_point: ReadPoint,
 }
 
 impl LeafInput {
@@ -106,6 +109,7 @@ impl LeafInput {
             domain: None,
             options: Vec::new(),
             code_encoding: None,
+            read_point: ReadPoint::ItsPoint,
         }
     }
 
@@ -239,6 +243,23 @@ pub enum Carrier {
     Code,
 }
 
+/// Where the code of an input of code reads what is wired into it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+pub enum ReadPoint {
+    /// At the point its scene is evaluated at: a function wired into it is lifted, read there.
+    #[default]
+    ItsPoint,
+    /// At no point: a vertex shader's, run once per corner of what it draws, not per pixel, where
+    /// no function of a point is lifted.
+    NoPoint,
+}
+
+impl ReadPoint {
+    fn is_its_point(&self) -> bool {
+        *self == ReadPoint::ItsPoint
+    }
+}
+
 /// A Bundle slot: its members, slots of the same direction, verified as a
 /// Bundle when built (`Bundle::new`).
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -296,10 +317,26 @@ impl InputSlotContract {
     /// function, and data as a constant function of it, its code reading it in `encoding`, the
     /// one encoding it accepts.
     pub fn read_by_code(id: SlotId, slot_type: LeafType, encoding: Encoding) -> Self {
+        Self::read_by_code_at(id, slot_type, encoding, ReadPoint::ItsPoint)
+    }
+
+    /// [`Self::read_by_code`], read at no point ([`ReadPoint::NoPoint`]): it takes no function of
+    /// a point.
+    pub fn read_by_code_at_no_point(id: SlotId, slot_type: LeafType, encoding: Encoding) -> Self {
+        Self::read_by_code_at(id, slot_type, encoding, ReadPoint::NoPoint)
+    }
+
+    fn read_by_code_at(
+        id: SlotId,
+        slot_type: LeafType,
+        encoding: Encoding,
+        read_point: ReadPoint,
+    ) -> Self {
         Self::of_leaves(
             id,
             ByDimension::Same(LeafInput {
                 code_encoding: Some(encoding.into()),
+                read_point,
                 ..LeafInput::new(slot_type, AcceptedEncodings::only(encoding))
             }),
         )
