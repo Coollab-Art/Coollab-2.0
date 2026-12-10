@@ -87,6 +87,7 @@ use crate::runtime_jobs::TaskSpawn;
 use crate::scene_library::{StartWatchingLibraryFiles, keep_watching_library_files};
 use crate::scope_recordings::ScopeRecordings;
 use crate::settings::{SaveSettingsFile, Settings};
+use crate::window_placement::WindowPlacement;
 use crate::slow_preview::SlowPreviewDetector;
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme::{self, Theme};
@@ -307,6 +308,13 @@ pub struct EditorState {
 impl EditorState {
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    /// See [`Settings::remember_window_placement`].
+    pub fn remember_window_placement(&mut self, placement: WindowPlacement) {
+        if let Err(error) = self.settings.remember_window_placement(placement) {
+            self.errors.report(error, None);
+        }
     }
 
     /// `egui_ctx` is the context the host runs frames with, and
