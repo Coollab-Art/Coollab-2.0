@@ -26,7 +26,7 @@ In `CHANGELOG.md`, the `Unreleased` section becomes the version's section:
 - Rename the heading to `## <number> <name>`, and add a new empty `## Unreleased` (with its `### Highlights` and `### All changes`) above it.
 - **Highlights**: a few lines for users, on what changed *for them* - draft them from All changes, then let the user rewrite them. Ask the user for images or GIFs to show the main features (an image link on its own line under its entry, as in v1's changelog).
 - **All changes**: reread the list; merge entries about the same thing, and remove anything a user can't notice.
-- **Contributors**: everyone with commits since the last tag (`git log <last tag>..HEAD --format="%an" | sort -u`) - ask the user how to credit them, and whether to add anyone who helped without committing.
+- **Contributors**: a `### Contributors` list closing the section, everyone with commits since the last tag by their commit name, most commits first (`git log <last tag>..HEAD --format="%an" | sort | uniq -c | sort -rn`) - ask the user whether to add anyone who helped without committing.
 
 ## 4. Bump the version
 
