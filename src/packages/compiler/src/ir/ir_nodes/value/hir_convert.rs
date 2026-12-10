@@ -1,4 +1,4 @@
-use crate::hir_graph::{HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
@@ -7,20 +7,52 @@ use slots::{AcceptedEncodings, ResolvedConversion, SlotType, ValueTypeStep};
 use std::marker::PhantomData;
 use utils::{OptionExt, Result};
 
-/// The erased `Convert` payload stored in the graph: converts its input value to
-/// `to`, as `OpConvert` does. Built via the typed `HirConvertTo<To>`.
+/// [`HirConvertTo`] for a `to` known only at runtime - a reflected uniform field's, the input a
+/// wire feeds, a colour without alpha as much as one with - and the erased payload the typed one
+/// bakes: converts its input value to `to`, as `OpConvert` does. Inserted by `convert_with`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
-pub struct ConvertNode {
+pub struct HirConvertDyn {
     pub input: InputPin<TypedAtConstruction>,
     pub to: DataType,
     pub conversion: ResolvedConversion,
 }
 
-impl ConvertNode {
+impl HirConvertDyn {
+    /// Converts a value of `from` to `to` the one way the compiler does by itself, as
+    /// [`HirConvertTo::new_from`] does.
+    pub fn new_from(from: DataType, to: DataType) -> Self {
+        let step = implicit_value_type_step(&from, &to);
+        Self {
+            // It converts whatever arrives.
+            input: InputPin::new_typed("input", from).with_part_accepts(AcceptedEncodings::Any),
+            to,
+            conversion: ResolvedConversion::of_value_type_step(step),
+        }
+    }
+
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", self.to.clone()).producing_cpu_values()]
+    }
+}
+
+impl TypedHirNode for HirConvertDyn {
+    type Outputs = OutputPin<TypedAtConstruction>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        graph.add_atomic(self)
+    }
+}
+
+impl IntoIrNode for HirConvertDyn {
+    fn into_node(self) -> IrNode {
+        IrNode::Convert(self)
+    }
+}
+
+impl DataOutputNode for HirConvertDyn {
+    fn data_type(&self) -> DataType {
+        self.to.clone()
     }
 }
 
@@ -39,7 +71,7 @@ impl ConvertNode {
 /// ```
 /// Whether its ValueType step converts between the two types is validated at
 /// codegen time (`verify_value_type_step`). When the target type is only known at
-/// runtime, reify it with `convert_with`. See `120-Convert Redesign.md`.
+/// runtime, it is a `HirConvertDyn`, which `convert_with` inserts. See `120-Convert Redesign.md`.
 #[derive(Derivative, HirNode)]
 #[derivative(Debug, Clone)]
 #[hir_node(no_default)]
@@ -68,18 +100,19 @@ impl<To: WithDataType> HirConvertTo<To> {
     }
 
     pub fn new_from(from: DataType) -> Self {
-        let step = implicit_value_type_step(&from, &To::data_type());
+        let HirConvertDyn {
+            input, conversion, ..
+        } = HirConvertDyn::new_from(from, To::data_type());
         Self {
-            // It converts whatever arrives.
-            input: InputPin::new_typed("input", from).with_part_accepts(AcceptedEncodings::Any),
-            conversion: ResolvedConversion::of_value_type_step(step),
+            input,
+            conversion,
             to: PhantomData,
         }
     }
 }
 
 /// One producer pin in, one `To`-typed output - the same `To::data_type()`
-/// `into_node` bakes into the erased `ConvertNode`.
+/// `into_node` bakes into the erased `HirConvertDyn`.
 impl<To: WithDataType> HirConvertTo<To> {
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
@@ -89,7 +122,7 @@ impl<To: WithDataType> HirConvertTo<To> {
 
 impl<To: WithDataType + StaticPinKind> IntoIrNode for HirConvertTo<To> {
     fn into_node(self) -> IrNode {
-        IrNode::Convert(ConvertNode {
+        IrNode::Convert(HirConvertDyn {
             input: self.input,
             to: To::data_type(),
             conversion: self.conversion,

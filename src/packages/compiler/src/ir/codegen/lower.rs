@@ -267,7 +267,7 @@ impl Lower for HirImageSize {
     }
 }
 
-impl Lower for ConvertNode {
+impl Lower for HirConvertDyn {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }

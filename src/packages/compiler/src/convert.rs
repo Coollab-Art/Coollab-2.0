@@ -7,7 +7,7 @@
 
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
-    CONVERTED_INPUT, HirConstant, HirConvertImage, HirConvertTo, HirValueFunction,
+    CONVERTED_INPUT, HirConstant, HirConvertDyn, HirConvertImage, HirValueFunction,
     ValueFunctionType,
 };
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
@@ -59,7 +59,7 @@ pub fn convert(
     }
 }
 
-/// Inserts a `HirConvertTo` converting `producer` to `to` the one way the
+/// Inserts a `HirConvertDyn` converting `producer` to `to` the one way the
 /// compiler converts by itself - a subtype's, or into the ValueType a shader
 /// stores it as.
 pub fn convert_implicitly(
@@ -79,35 +79,27 @@ pub fn convert_implicitly(
     )
 }
 
-macro_rules! define_convert_with {
-    ($($variant:ident => $value:ty;)*) => {
-        /// Inserts a `HirConvertTo` converting `producer` to `to` as
-        /// `conversion` says, for a target type only known at runtime (e.g.
-        /// a reflected UBO field) - reifies the `DataType` into the
-        /// statically-typed HirNode. Errs on a non-value target (there is no
-        /// conversion *to* an `Image`, a `Shader`, ...).
-        pub fn convert_with(
-            graph: &mut impl GraphBuilder,
-            producer: impl IntoOutputPin,
-            to: DataType,
-            conversion: ResolvedConversion,
-        ) -> Result<OutputPin<TypedAtConstruction>> {
-            let producer = producer.into_output_pin();
-            let from = (producer.pin_type().into_data_type())
-                .with_context(|| format!("converting it to a {to}"))?;
-            $(
-                if to == pastey::paste! { DataType::[<$variant:snake:upper>] } {
-                    let mut convert = pastey::paste! { HirConvertTo::<[<Dty $variant>]>::new_from(from) };
-                    convert.conversion = conversion;
-                    convert.input.connect(producer)?;
-                    return Ok(graph.add_node(convert).into_output_pin());
-                }
-            )*
-            Err(internal_error!("cannot convert a value to {to:?}"))
-        }
-    };
+/// Inserts a `HirConvertDyn` converting `producer` to `to` as `conversion` says, for a target
+/// type only known at runtime (e.g. a reflected UBO field, a colour without alpha a wire feeds).
+/// Errs on a target that is no single value (there is no conversion *to* an `Image`, a
+/// `Shader`, ...).
+pub fn convert_with(
+    graph: &mut impl GraphBuilder,
+    producer: impl IntoOutputPin,
+    to: DataType,
+    conversion: ResolvedConversion,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let producer = producer.into_output_pin();
+    let from = (producer.pin_type().into_data_type())
+        .with_context(|| format!("converting it to a {to}"))?;
+    if to.as_slot().and_then(SlotType::single_value_type).is_none() {
+        return Err(internal_error!("cannot convert a value to {to:?}"));
+    }
+    let mut convert = HirConvertDyn::new_from(from, to);
+    convert.conversion = conversion;
+    convert.input.connect(producer)?;
+    Ok(graph.add_dyn_node(convert))
 }
-slots::for_each_value_variant!(define_convert_with);
 
 /// Inserts a ValueFunction converting the ValueFunction `producer` into one of `to`, of the same
 /// form, as `conversion` says - what [`convert_with`] does for data - composed into the shader of
@@ -173,11 +165,10 @@ mod tests {
     use slots::prelude::{ImageSizeValue, NumberValue};
     use utils::ImageSize;
 
-    /// `convert_implicitly` reifies a runtime `DataType` into the
-    /// statically-typed `HirConvertTo` node - same graph shape as spelling
-    /// the type at compile time.
+    /// `convert_implicitly` converts into a `DataType` known only at runtime, its output of
+    /// that type.
     #[test]
-    fn convert_implicitly_reifies_the_runtime_data_type() {
+    fn convert_implicitly_converts_into_the_runtime_data_type() {
         let mut graph = IrGraph::new();
         let producer = graph
             .add_node(HirConstant::new(ImageSizeValue(ImageSize::ONE_PIXEL)))

@@ -1687,3 +1687,22 @@ fn a_function_computing_a_colour_in_a_runtime_space_is_converted_on_its_wire() {
     let previewed = shown_last(vec![ui_node(GLOWING_ID, "glowing")], vec![]);
     compile_against(&previewed, &glowing_scenes()).unwrap();
 }
+
+/// A colour, with alpha, wired into a function computing a colour without alpha is a constant
+/// function of it, converted as a value: its alpha removed.
+#[test]
+fn a_colour_wired_into_a_function_of_a_colour_without_alpha_is_converted() {
+    let colour = crate::ValueDeclaration {
+        label: "colour".to_owned(),
+        slot_type: SlotType::Leaf(slots::LeafType::single(slots::ValueType::Color).with_alpha()),
+        editing_spec: slots::EditingSpec::default(),
+    };
+    let previewed = shown_last(
+        vec![
+            ui_node_of(UiNodeKind::Value(colour), "colour"),
+            ui_node(GLOWING_ID, "glowing"),
+        ],
+        vec![connection(0, GRAPH_UI_NODE_PIN, 1, "color")],
+    );
+    compile_against(&previewed, &glowing_scenes()).unwrap();
+}

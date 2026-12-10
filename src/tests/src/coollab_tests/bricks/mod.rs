@@ -21,6 +21,7 @@ coollab_tests!(
     angular_gradient,
     checkerboard_into_isf_texture_lod,
     colors_mixed_toward_transparent,
+    colour_into_a_function_without_alpha,
     combined_color_of_two_noises,
     disk_into_isf {
         test_by_macro,

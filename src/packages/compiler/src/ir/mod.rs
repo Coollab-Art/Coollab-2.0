@@ -134,7 +134,7 @@ pub enum IrNode {
     SplitImageSize(HirSplitImageSize),
     ImageSizeFromComponents(HirImageSizeFromComponents),
     ColumnsToImage(HirColumnsToImage),
-    Convert(ConvertNode),
+    Convert(HirConvertDyn),
     CountFromInteger(HirCountFromInteger),
     // Boxed: the pins plus the held scenes and transition make it the largest
     // variant by far.
