@@ -731,6 +731,42 @@ fn the_keys_of_a_pick_are_edited_in_its_owner_s_inspector() {
     assert!(editor.take_error().is_none());
 }
 
+/// The ramp of a Color Ramp a function input places is drawn under its pick as that of one placed
+/// on its own: its owner, left out of the render, does not have to place it.
+#[test]
+fn the_ramp_of_a_pick_is_drawn_in_its_owner_s_inspector() {
+    let mut editor = TestEditor::new();
+    reload_entries(
+        &mut editor,
+        vec![brick_entry("Bricks/Ramped.clbbrick", RAMPED_BRICK)],
+    );
+    let ramped = place(&mut editor, "Bricks/Ramped.clbbrick", Pos2::ZERO);
+    select(&mut editor, ramped);
+    click_label(&mut editor, "Inputs of Color Ramp");
+    editor.settle();
+    let failures = editor.widget_render_failures();
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(editor.widget_renders_shown(), 1);
+    assert!(editor.take_error().is_none());
+}
+
+/// A colour of a number, read through the function wired into its `color`, a Color Ramp by
+/// default.
+const RAMPED_BRICK: &str = r#"
+```json5
+{
+    inputs: [{id: "color", type: {parameters: [{id: "t", type: "Number"}], returns: {type: "Color", space: "srgb"}}, default: {function: "coollab::Color Ramp"}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    return color(p.x);
+}
+```
+"#;
+
 /// An image painted by the function of a position wired into its `paint`, a Keyed by default.
 const PAINTED_BRICK: &str = r#"
 ```json5

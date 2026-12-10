@@ -103,6 +103,14 @@ impl WidgetRenders {
         (self.renders.values()).any(|render| render.compiling.is_some())
     }
 
+    /// Why each that failed shows nothing.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn failures(&self) -> Vec<Error> {
+        (self.renders.values())
+            .filter_map(|render| render.failure().cloned())
+            .collect()
+    }
+
     /// How many show a render.
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn shown_count(&self) -> usize {

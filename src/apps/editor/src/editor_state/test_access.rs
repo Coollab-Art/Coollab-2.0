@@ -177,6 +177,11 @@ impl EditorState {
         self.widget_renders.shown_count()
     }
 
+    /// Why each of the Inspector's widgets failing to show its render shows none.
+    pub fn widget_render_failures(&self) -> Vec<utils::Error> {
+        self.widget_renders.failures()
+    }
+
     pub fn projects(&self) -> &crate::project::Projects {
         &self.projects
     }

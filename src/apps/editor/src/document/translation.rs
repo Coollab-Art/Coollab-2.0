@@ -81,7 +81,9 @@ impl Document {
     }
 
     /// The UiNode `node` of the authored scene `scene` alone in its graph, unwired, at the
-    /// scene's resolution scale: what it shows is what the scene computes of it.
+    /// scene's resolution scale: what it shows is what the scene computes of it. Owned by none,
+    /// even the function placed into an input: its owner, left out, would place it, so a UiNode
+    /// read from it would find it built by nobody.
     pub fn ui_graph_of_node_alone(&self, scene: SceneId, node: NodeId) -> Result<UiGraph> {
         #[cfg(any(test, feature = "test-support"))]
         (self.ui_graphs_built).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -89,9 +91,13 @@ impl Document {
             .with_internal_context(|| format!("scene {scene} is no graph"))?;
         let placed = (source.graph().node(node))
             .with_internal_context(|| format!("node {node} is not in the graph of its scene"))?;
+        let alone = ui_graph::UiNode {
+            owner: None,
+            ..ui_node(node, placed)
+        };
         Ok(UiGraph {
             resolution_scale: source.resolution_scale(),
-            ..UiGraph::new(scene, vec![ui_node(node, placed)], Vec::new())
+            ..UiGraph::new(scene, vec![alone], Vec::new())
         })
     }
 }
