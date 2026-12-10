@@ -27,6 +27,7 @@ coollab_tests!(
         test_by_texture2d
     },
     disk_into_isf_by_texel_fetch,
+    disk_into_isf_by_texture_gather,
     edges_colored_by_a_mask,
     edges_of_a_checkerboard,
     fractalized_colors,
