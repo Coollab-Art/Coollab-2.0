@@ -87,8 +87,8 @@ const POST_PROCESS: &str = r#"/*
 void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 "#;
 
-/// [`POST_PROCESS`] reading its image by `textureGather`, which the read functions cannot express:
-/// it reads a stored image.
+/// [`POST_PROCESS`] passing its image to an overloaded function, which leaves which image it reads
+/// unknown: it reads a stored image.
 const POST_PROCESS_BY_TEXTURE: &str = r#"/*
 {
   "DESCRIPTION": "post process, by texture",
@@ -98,8 +98,25 @@ const POST_PROCESS_BY_TEXTURE: &str = r#"/*
   ]
 }
 */
-vec4 read(sampler2D image) { return textureGather(image, isf_FragNormCoord); }
-void main() { gl_FragColor = read(inputImage); }
+vec4 read(sampler2D image, vec2 uv) { return texture2D(image, uv); }
+vec4 read(sampler2D image, vec3 uv) { return texture2D(image, uv.xy); }
+void main() { gl_FragColor = read(inputImage, isf_FragNormCoord); }
+"#;
+
+/// [`POST_PROCESS`] gathering texels, which no read function expresses: it reads the texture of
+/// what is wired in, beside its read functions.
+const POST_PROCESS_GATHERING: &str = r#"/*
+{
+  "DESCRIPTION": "post process, gathering",
+  "CATEGORIES": [],
+  "INPUTS": [
+    { "NAME": "inputImage", "TYPE": "image" }
+  ]
+}
+*/
+void main() {
+    gl_FragColor = IMG_THIS_PIXEL(inputImage) + textureGather(inputImage, isf_FragNormCoord, 1);
+}
 "#;
 
 /// Feeds itself back through a `PERSISTENT` buffer and reads `TIME`: two
@@ -160,6 +177,7 @@ const TRAIL_ID: SceneId = SceneId::from_raw(4);
 const BROKEN_ID: SceneId = SceneId::from_raw(5);
 const READS_EARLY_ID: SceneId = SceneId::from_raw(6);
 const POST_BY_TEXTURE_ID: SceneId = SceneId::from_raw(8);
+const POST_GATHERING_ID: SceneId = SceneId::from_raw(9);
 
 /// What a project derives its scenes to, here ISFs.
 fn scenes() -> Scenes {
@@ -174,6 +192,11 @@ fn scenes() -> Scenes {
             POST_BY_TEXTURE_ID,
             "post_by_texture.fs",
             POST_PROCESS_BY_TEXTURE,
+        ),
+        (
+            POST_GATHERING_ID,
+            "post_gathering.fs",
+            POST_PROCESS_GATHERING,
         ),
     ] {
         let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();

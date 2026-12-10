@@ -262,6 +262,11 @@ impl InputType {
         matches!(self, InputType::Image {})
     }
 
+    /// A waveform or a spectrum, which its host captures.
+    pub fn is_audio(&self) -> bool {
+        matches!(self, InputType::Audio { .. } | InputType::AudioFFT { .. })
+    }
+
     /// An image or audio, which the shader reads as a texture rather than a value.
     pub fn is_texture(&self) -> bool {
         match self {

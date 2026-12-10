@@ -10,13 +10,16 @@ use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
 use compiler::table::HirForEachColumn;
-use compiler::{BuiltinUniform, GlslUniformBlock, glsl_type_of_encoding};
+use compiler::{BuiltinUniform, CodeEnvironment, GlslUniformBlock, glsl_type_of_encoding};
 use runtime::operations::prelude::SamplerFilter;
 use scene_format::FileOnDisk;
 use shader_utils::logical_override;
-use shader_utils::{GL_TEXTURE_CONVENTION, gl_texture_accepts};
+use shader_utils::{GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, gl_target_color, gl_texture_accepts};
 use slots::prelude::*;
-use slots::{AcceptedEncodings, ChannelRole, EditingSpec, Encoding, SoftRange};
+use slots::{
+    AcceptedEncodings, ChannelRole, EditingSpec, Encoding, Form, Format, InputKind, SlotId,
+    SoftRange,
+};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -71,6 +74,7 @@ pub(super) fn add_isf_image_inputs(
                 image: input.NAME.clone(),
                 filter: SamplerFilter::Linear,
                 convention: GL_TEXTURE_CONVENTION,
+                access: TextureAccess::ReadFunctions,
             };
             function_reads.push((read, producer));
             continue;
@@ -100,7 +104,7 @@ fn producer_of_input(
         })
 }
 
-/// Each audio input gets its own `HirAudioInput`, then an FFT per channel
+//// Each audio input gets its own `HirAudioInput`, then an FFT per channel
 /// for an audioFFT input, or a volume per channel for an audio input whose
 /// MAX is 1. They bind as textures just like image inputs. See
 /// `56-ISF Audio.md`.
@@ -110,33 +114,88 @@ pub(super) fn add_isf_audio_inputs(
     shared_image_entries: &mut Vec<SharedImageEntry>,
     graph: &mut HirGraph,
 ) -> Result<()> {
-    for input in isf.header.INPUTS.iter() {
-        let (kind, max) = match &input.input_type {
-            isf::InputType::Audio { MAX } => {
-                let max = MAX.map(|max| max as u32);
-                // MAX=1 means "give me the volume" - see `61-Volume Node and FloatNumber.md`
-                let kind = if max == Some(1) {
-                    AudioNodeKind::Volume
-                } else {
-                    AudioNodeKind::Waveform
-                };
-                (kind, max)
-            }
-            isf::InputType::AudioFFT { MAX } => (AudioNodeKind::Fft, MAX.map(|max| max as u32)),
-            _ => continue,
-        };
-        add_audio_node(
-            code_builder,
-            &input.NAME,
-            max,
-            kind,
-            shared_image_entries,
-            graph,
-        )?;
+    for (name, kind) in audio_inputs(isf) {
+        shared_image_entries.push(SharedImageEntry {
+            name: name.to_owned(),
+            producer: add_audio_image(graph, name, kind)?,
+            // An audio spectrum or waveform is numbers, not a colour.
+            accepts: AcceptedEncodings::only(Encoding::Number),
+        });
+        code_builder.add_texture_2d_audio(name, SHARED_BIND_GROUP, kind.range());
     }
     Ok(())
 }
 
+/// Each audio input of `isf`, by name, as a function reads it through its read functions: its
+/// samples ([`add_isf_audio_inputs`]) as a colour, its numbers brought into 0..1 replicated to
+/// RGB, opaque, as its host's shader reads them, stored at the size of its samples, which the
+/// shader's size reads ask for.
+pub(super) fn add_audio_images_read_as_colors(
+    isf: &isf::ParsedIsf,
+    graph: &mut HirGraph,
+) -> Result<Vec<(String, OutputPin<TypedAtConstruction>)>> {
+    audio_inputs(isf)
+        .map(|(name, kind)| {
+            let samples = add_audio_image(graph, name, kind)?;
+            let to_unit_range = match kind.range() {
+                AudioRange::MinusOneToOne => " * 0.5 + 0.5",
+                AudioRange::ZeroToOne => "",
+            };
+            let audio = SlotId::new("audio")?;
+            let read = ValueFunctionType {
+                encoding: Encoding::Number.into(),
+                form: Form::FUNCTION_OF_A_POSITION_2D,
+            };
+            let color = ValueFunctionType {
+                encoding: GL_SHADER_COLOR.into(),
+                form: Form::FUNCTION_OF_A_POSITION_2D,
+            };
+            let mut function = HirValueFunction::new(
+                format!(
+                    "fn main(position: vec2f) -> vec4f {{
+    let sample = {audio}(position){to_unit_range};
+    return vec4f(sample, sample, sample, 1.0);
+}}"
+                ),
+                "main",
+                color,
+                vec![(audio.clone(), read, InputKind::Ordinary)],
+                CodeEnvironment::none(),
+            )?;
+            function
+                .input_pin(audio.as_str())?
+                .connect(samples.clone())?;
+            let function = graph.add_node(function).into_output_pin();
+            let size = graph.add_node(HirImageSize::new(samples));
+            let mut stored = HirStored::stored_as(gl_target_color(Format::F32)?, size)?;
+            stored.label = Some(format!("Audio image for '{name}'"));
+            stored.image.connect(function)?;
+            Ok((name.to_owned(), graph.add_node(stored).into_output_pin()))
+        })
+        .collect()
+}
+
+/// Each audio input of `isf`: its name, and what its host captures.
+fn audio_inputs<'a>(isf: &'a isf::ParsedIsf) -> impl Iterator<Item = (&'a str, AudioNodeKind)> {
+    (isf.header.INPUTS.iter()).filter_map(|input| {
+        let kind = match &input.input_type {
+            isf::InputType::Audio { MAX } => {
+                let max = MAX.map(|max| max as u32);
+                // MAX=1 means "give me the volume" - see `61-Volume Node and FloatNumber.md`
+                if max == Some(1) {
+                    AudioNodeKind::Volume
+                } else {
+                    AudioNodeKind::Waveform { samples: max }
+                }
+            }
+            isf::InputType::AudioFFT { MAX } => AudioNodeKind::Fft {
+                bins: MAX.map(|max| max as u32),
+            },
+            _ => return None,
+        };
+        Some((input.NAME.as_str(), kind))
+    })
+}
 pub(super) fn add_imported_images(
     isf: &isf::ParsedIsf,
     files: &BTreeMap<String, FileOnDisk>,
@@ -186,23 +245,32 @@ pub(super) fn load_imported_images(
     Ok(images)
 }
 
+/// What an audio input's host captures, each with the count of samples its ISF asks for, if any.
 #[derive(Clone, Copy)]
 enum AudioNodeKind {
-    Fft,
+    Fft { bins: Option<u32> },
     Volume,
-    Waveform,
+    Waveform { samples: Option<u32> },
 }
 
-fn add_audio_node(
-    code_builder: &mut ShaderCodeBuilder,
-    name: &str,
-    output_sample_count: Option<u32>,
-    kind: AudioNodeKind,
-    entries: &mut Vec<SharedImageEntry>,
+impl AudioNodeKind {
+    /// The range its samples come in.
+    fn range(self) -> AudioRange {
+        match self {
+            AudioNodeKind::Fft { .. } | AudioNodeKind::Volume => AudioRange::ZeroToOne,
+            AudioNodeKind::Waveform { .. } => AudioRange::MinusOneToOne,
+        }
+    }
+}
+
+/// The ImageData of the samples `kind` says of the audio input `name`, one row per channel.
+fn add_audio_image(
     graph: &mut HirGraph,
-) -> Result<()> {
+    name: &str,
+    kind: AudioNodeKind,
+) -> Result<OutputPin<TypedAtConstruction>> {
     let default_input_duration = Duration::from_millis(100);
-    let output_sample_count = output_sample_count.unwrap_or(256);
+    const DEFAULT_SAMPLE_COUNT: u32 = 256;
     // TODO(Audio) the device's own layout, which a device change would
     // recompile with: the device opens once a simulation leases it, after
     // compiling. A mono device feeds both columns (`OpAudioInput`), which
@@ -212,11 +280,12 @@ fn add_audio_node(
     let audio = match kind {
         // The FFT reads the full input window (no downsampling), and runs on
         // each channel.
-        AudioNodeKind::Fft => {
+        AudioNodeKind::Fft { bins } => {
             let capture = add_audio_input(graph, name, &channels, default_input_duration, None)?;
             graph.add_node(HirForEachColumn::new(
                 capture,
-                HirFft::new(output_sample_count).labeled(format!("FFT for '{name}'")),
+                HirFft::new(bins.unwrap_or(DEFAULT_SAMPLE_COUNT))
+                    .labeled(format!("FFT for '{name}'")),
             )?)
         }
         // The RMS of each channel: a 1-pixel-wide texture, one row per
@@ -228,12 +297,12 @@ fn add_audio_node(
                 HirAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
             )?)
         }
-        AudioNodeKind::Waveform => add_audio_input(
+        AudioNodeKind::Waveform { samples } => add_audio_input(
             graph,
             name,
             &channels,
             default_input_duration,
-            Some(output_sample_count),
+            Some(samples.unwrap_or(DEFAULT_SAMPLE_COUNT)),
         )?,
     };
 
@@ -241,20 +310,8 @@ fn add_audio_node(
     // real Image (type-honest - see `111-Audio as Image Node.md`).
     let mut to_image = HirColumnsToImage::of_channels(audio)?;
     to_image.label = Some(format!("Audio texture for '{name}'"));
-    entries.push(SharedImageEntry {
-        name: name.to_owned(),
-        producer: graph.add_node(to_image).into_output_pin(),
-        // An audio spectrum or waveform is numbers, not a colour.
-        accepts: AcceptedEncodings::only(Encoding::Number),
-    });
-    let range = match kind {
-        AudioNodeKind::Fft | AudioNodeKind::Volume => AudioRange::ZeroToOne,
-        AudioNodeKind::Waveform => AudioRange::MinusOneToOne,
-    };
-    code_builder.add_texture_2d_audio(name, SHARED_BIND_GROUP, range);
-    Ok(())
+    Ok(graph.add_node(to_image).into_output_pin())
 }
-
 fn add_audio_input(
     graph: &mut HirGraph,
     name: &str,

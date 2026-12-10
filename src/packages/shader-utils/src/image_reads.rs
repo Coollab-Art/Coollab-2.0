@@ -549,8 +549,9 @@ impl Visitor for Classify<'_> {
                             });
                         }
                         (None, Some(function)) => {
-                            (usage.untraceable)
-                                .get_or_insert_with(|| format!("passed to the function `{function}`"));
+                            (usage.untraceable).get_or_insert_with(|| {
+                                format!("passed to the function `{function}`")
+                            });
                         }
                         (None, None) => {
                             (usage.untraceable)
@@ -1084,7 +1085,9 @@ mod tests {
 
     #[test]
     fn a_sampler_in_an_array_is_untraceable() {
-        assert_untraceable("sampler2D both[2] = sampler2D[2](img, img); vec4 c = texture(img, uv);");
+        assert_untraceable(
+            "sampler2D both[2] = sampler2D[2](img, img); vec4 c = texture(img, uv);",
+        );
     }
 
     #[test]

@@ -20,8 +20,8 @@ use compiler::{GlslUniformBlock, RoleProducers};
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use shader_utils::{
-    ImageReads, InitializerScope, apply_imported_glsl_fixes, ast, has_varying_declarations,
-    rewrite_image_reads, unshadowed_variables_read,
+    ImageReads, InitializerScope, UnexpressedReads, apply_imported_glsl_fixes, ast,
+    has_varying_declarations, rewrite_image_reads, unshadowed_variables_read,
 };
 use slots::prelude::ColorValue;
 use slots::{AcceptedEncodings, Format, InheritedRole};
@@ -64,7 +64,7 @@ pub(crate) struct IsfParameters {
 
 /// An ISF's stages, parsed and adapted once, the variables they read
 /// that they do not declare: the builtins (`TIME`, `DATE`...) its host
-/// provides, and how its fragment stage reads each image input.
+/// provides, and how its fragment stage reads each image.
 pub(crate) struct ParsedStages {
     pub fragment: ast::TranslationUnit,
     pub vertex: Option<ast::TranslationUnit>,
@@ -72,15 +72,16 @@ pub(crate) struct ParsedStages {
     /// The images the fragment stage reads through their read functions
     /// (`shader_utils::rewrite_image_reads`), by ISF name, each a function of a position: its
     /// image INPUTS, in INPUTS order, then for a function of a position
-    /// ([`Self::is_a_function`]) its IMPORTED images and TARGET buffers. An INPUT the vertex
-    /// stage reads, or whose reads the read functions cannot express, stays a texture.
+    /// ([`Self::is_a_function`]) its audio INPUTS, its IMPORTED images and its TARGET buffers.
+    /// In a pass, an INPUT the vertex stage reads, or whose sampler the rewrite cannot follow,
+    /// stays a texture.
     pub images_read_as_functions: Vec<String>,
-    /// The image INPUTS of the fragment stage kept as textures, by ISF name, and why
-    /// (`shader_utils::ImageReads::KeptAsTexture`).
-    kept_as_textures: Vec<(String, String)>,
+    /// Those of [`Self::images_read_as_functions`] some read of which no read function expresses
+    /// (`textureGather`), left reading the image's own texture, bound beside its read functions
+    /// (`shader_utils::ImageReads::ReadsItsTexture`).
+    pub images_reading_their_texture: Vec<String>,
     /// Whether each pass is a function of a position (`function.rs`): with no vertex shader of
-    /// its own, reading no audio, and every image - an INPUT, an IMPORTED one, a TARGET buffer -
-    /// through its read functions, which [`Self::images_read_as_functions`] then lists.
+    /// its own, nor a sampler the rewrite cannot follow (`shader_utils::ImageReads::Untraceable`).
     is_a_function: bool,
 }
 
@@ -88,18 +89,17 @@ impl ParsedStages {
     /// Applies the fixes that don't need the names of the images bound as textures (see
     /// `adapt_isf_glsl`), after rewriting the fragment stage's reads of its images: every image of
     /// a shader that can be a function ([`Self::is_a_function`]), else the image INPUTS of `isf`
-    /// the vertex stage does not read.
+    /// the vertex stage does not read. Why it cannot be a function is a diagnostic, not a
+    /// warning: the pass renders it as its host does, and the user has nothing to change.
     pub fn parse(isf: &isf::ParsedIsf, vertex: Option<&str>) -> Result<Self> {
-        let reads_audio = (isf.header.INPUTS.iter()).any(|input| {
-            matches!(
-                input.input_type,
-                isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. }
-            )
-        });
-        if vertex.is_none() && !reads_audio {
-            let images = (isf.header.INPUTS.iter())
-                .filter(|input| input.input_type.is_image())
-                .map(|input| input.NAME.clone())
+        if vertex.is_none() {
+            let inputs = |is_wanted: fn(&isf::InputType) -> bool| {
+                (isf.header.INPUTS.iter())
+                    .filter(move |input| is_wanted(&input.input_type))
+                    .map(|input| input.NAME.clone())
+            };
+            let images = inputs(isf::InputType::is_image)
+                .chain(inputs(isf::InputType::is_audio))
                 .chain((isf.header.IMPORTED.iter()).flat_map(|imported| imported.keys().cloned()))
                 .chain(
                     determine_passes(isf)
@@ -112,11 +112,23 @@ impl ParsedStages {
                     rewritable.push(image);
                 }
             }
-            let mut stages = Self::parse_rewriting(isf, None, rewritable)?;
-            if stages.kept_as_textures.is_empty() {
+            let (mut stages, untraceable) = Self::parse_rewriting(
+                isf,
+                None,
+                rewritable,
+                UnexpressedReads::BesideTheReadFunctions,
+            )?;
+            let Some((image, reason)) = untraceable.first() else {
                 stages.is_a_function = true;
                 return Ok(stages);
-            }
+            };
+            tracing::debug!(
+                "an ISF renders an image instead of being a function: its sampler '{image}' is {reason}, so which image it reads cannot be followed"
+            );
+        } else {
+            tracing::debug!(
+                "an ISF renders an image instead of being a function: it has a vertex shader of its own"
+            );
         }
         let vertex = vertex
             .map(|code| {
@@ -134,17 +146,23 @@ impl ParsedStages {
             .map(|input| input.NAME.clone())
             .filter(|name| !read_by_the_vertex_stage.contains(name))
             .collect();
-        Self::parse_rewriting(isf, vertex, rewritable)
+        // A pass binds an image some read of which reads its texture as a texture, every read of
+        // it reading that.
+        let (stages, _) =
+            Self::parse_rewriting(isf, vertex, rewritable, UnexpressedReads::KeepEveryRead)?;
+        Ok(stages)
     }
 
     /// The stages of `isf`, its vertex stage `vertex` parsed, the fragment stage's reads of the
-    /// images `rewritable` rewritten into their read functions; not a function of a position,
-    /// which its caller decides.
+    /// images `rewritable` rewritten into their read functions as `unexpressed` says; not a
+    /// function of a position, which its caller decides. Also returns each image left a texture,
+    /// and why.
     fn parse_rewriting(
         isf: &isf::ParsedIsf,
         vertex: Option<ast::TranslationUnit>,
         rewritable: Vec<String>,
-    ) -> Result<Self> {
+        unexpressed: UnexpressedReads,
+    ) -> Result<(Self, Vec<(String, String)>)> {
         let mut fragment = parse_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
         // Before the Y-flip and the `texture2D` rename of `adapt_isf_glsl`: a read rewritten keeps
         // the coordinates the shader wrote.
@@ -155,13 +173,20 @@ impl ParsedStages {
             &mut fragment,
             &rewritable,
             InitializerScope::ExcludesDeclaredNames,
+            unexpressed,
         )?;
         let mut images_read_as_functions = Vec::new();
+        let mut images_reading_their_texture = Vec::new();
         let mut kept_as_textures = Vec::new();
         for (name, reads) in rewritable.into_iter().zip(reads) {
-            match reads {
-                ImageReads::Rewritten => images_read_as_functions.push(name),
-                ImageReads::KeptAsTexture { reason } => kept_as_textures.push((name, reason)),
+            match (reads, unexpressed) {
+                (ImageReads::Rewritten, _) => images_read_as_functions.push(name),
+                (ImageReads::ReadsItsTexture { .. }, UnexpressedReads::BesideTheReadFunctions) => {
+                    images_read_as_functions.push(name.clone());
+                    images_reading_their_texture.push(name);
+                }
+                (ImageReads::ReadsItsTexture { reason }, UnexpressedReads::KeepEveryRead)
+                | (ImageReads::Untraceable { reason }, _) => kept_as_textures.push((name, reason)),
             }
         }
         adapt_isf_glsl(&mut fragment, naga::ShaderStage::Fragment)?;
@@ -170,34 +195,21 @@ impl ParsedStages {
             .flatten()
             .flat_map(unshadowed_variables_read)
             .collect();
-        Ok(Self {
+        let stages = Self {
             is_a_function: false,
             fragment,
             vertex,
             variables_read,
             images_read_as_functions,
-            kept_as_textures,
-        })
+            images_reading_their_texture,
+        };
+        Ok((stages, kept_as_textures))
     }
 
     /// Whether each of its passes is a function of a position, composed by its reader, its
     /// TARGET buffers baked, rather than a render pass (`function.rs`).
     pub fn is_a_function(&self) -> bool {
         self.is_a_function
-    }
-
-    /// A warning for each image input the fragment stage reads as a texture, why, which a
-    /// function wired into it is baked for: `wired_a_function` says, by ISF name, whether one is.
-    pub fn kept_as_texture_warnings(&self, wired_a_function: impl Fn(&str) -> bool) -> Vec<Error> {
-        (self.kept_as_textures.iter())
-            .filter(|(name, _)| wired_a_function(name))
-            .map(|(name, reason)| {
-                user_error!(
-                    "the function wired into '{name}' is baked at the render size: the shader reads it as a texture, {reason}"
-                )
-                .fix("wire an image into it to pick its resolution")
-            })
-            .collect()
     }
 
     /// Whether the fragment stage reads the image input `name` through its read functions,

@@ -208,7 +208,7 @@ fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
     translation_unit.visit_mut(&mut StripUniform);
 }
 
-//// Flips every builtin read of a texture by a source using OpenGL's bottom-left Y origin into the
+/// Flips every builtin read of a texture by a source using OpenGL's bottom-left Y origin into the
 /// texture's top-left one: a normalized coordinate's `y` becomes `1 - y` (a projective one's
 /// `w - y`), a texel's `height - 1 - y`, an offset's and a gradient's `y` its opposite, and the
 /// four texels a gather returns, counter-clockwise from the lower left in GL, reordered from the
@@ -253,10 +253,15 @@ fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
                         ast::function_call(FLIP_TEXEL_Y, vec![arguments[1].clone(), size]);
                 }
             }
-            for index in read.negated_y {
+            for index in read.gradients {
                 if let Some(argument) = arguments.get_mut(*index) {
                     wrap(argument, NEGATE_Y);
                 }
+            }
+            // A product, not a call: an offset must stay a constant expression.
+            if let Some(offset) = read.offset.and_then(|index| arguments.get_mut(index)) {
+                let negating_y = ast::function_call("ivec2", vec![ast::int(1), ast::int(-1)]);
+                *offset = ast::binary(glsl_ast::BinaryOpData::Mult, offset.clone(), negating_y);
             }
             self.wrapped_any = true;
             if read.gathers {
@@ -284,8 +289,8 @@ fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
     translation_unit.visit_mut(&mut visitor);
 
     if visitor.wrapped_any {
-        let helpers =
-            ast::parse(FLIP_HELPERS_GLSL).internal_context("parsing the built-in flip-Y helpers")?;
+        let helpers = ast::parse(FLIP_HELPERS_GLSL)
+            .internal_context("parsing the built-in flip-Y helpers")?;
         translation_unit.0.splice(0..0, helpers.0);
     }
     Ok(())
@@ -301,14 +306,15 @@ vec3 _coollab_flip_y_projective(vec3 coord) { return vec3(coord.x, coord.z - coo
 vec4 _coollab_flip_y_projective(vec4 coord) { return vec4(coord.x, coord.w - coord.y, coord.zw); }
 ivec2 _coollab_flip_texel_y(ivec2 texel, ivec2 size) { return ivec2(texel.x, size.y - 1 - texel.y); }
 vec2 _coollab_negate_y(vec2 vector) { return vec2(vector.x, -vector.y); }
-ivec2 _coollab_negate_y(ivec2 vector) { return ivec2(vector.x, -vector.y); }
 ";
 
 /// What [`flip_y`] flips of a builtin read's arguments.
 struct FlippedRead {
     coordinate: Coordinate,
-    /// The arguments whose `y` it negates: an offset, gradients.
-    negated_y: &'static [usize],
+    /// The arguments of its gradients, whose `y` it negates.
+    gradients: &'static [usize],
+    /// The argument of its offset, whose `y` it negates.
+    offset: Option<usize>,
     /// Whether it returns four texels, which the flip reorders.
     gathers: bool,
 }
@@ -319,34 +325,37 @@ enum Coordinate {
     /// Divided by its last component.
     Projective,
     /// A texel of the level of the argument at this index.
-    Texel { level: usize },
+    Texel {
+        level: usize,
+    },
 }
 
 impl FlippedRead {
     /// The builtin read `function`'s; `None` for no builtin read of a 2D texture by a coordinate
     /// (`textureSize`).
     fn of(function: &str) -> Option<Self> {
-        let read = |coordinate, negated_y, gathers| Self {
+        let read = |coordinate, gradients, offset, gathers| Self {
             coordinate,
-            negated_y,
+            gradients,
+            offset,
             gathers,
         };
         use Coordinate::{Normalized, Projective, Texel};
         Some(match function {
-            "texture" | "textureLod" => read(Normalized, &[], false),
-            "textureOffset" => read(Normalized, &[2], false),
-            "textureLodOffset" => read(Normalized, &[3], false),
-            "textureGrad" => read(Normalized, &[2, 3], false),
-            "textureGradOffset" => read(Normalized, &[2, 3, 4], false),
-            "textureProj" | "textureProjLod" => read(Projective, &[], false),
-            "textureProjOffset" => read(Projective, &[2], false),
-            "textureProjLodOffset" => read(Projective, &[3], false),
-            "textureProjGrad" => read(Projective, &[2, 3], false),
-            "textureProjGradOffset" => read(Projective, &[2, 3, 4], false),
-            "textureGather" => read(Normalized, &[], true),
-            "textureGatherOffset" => read(Normalized, &[2], true),
-            "texelFetch" => read(Texel { level: 2 }, &[], false),
-            "texelFetchOffset" => read(Texel { level: 2 }, &[3], false),
+            "texture" | "textureLod" => read(Normalized, &[], None, false),
+            "textureOffset" => read(Normalized, &[], Some(2), false),
+            "textureLodOffset" => read(Normalized, &[], Some(3), false),
+            "textureGrad" => read(Normalized, &[2, 3], None, false),
+            "textureGradOffset" => read(Normalized, &[2, 3], Some(4), false),
+            "textureProj" | "textureProjLod" => read(Projective, &[], None, false),
+            "textureProjOffset" => read(Projective, &[], Some(2), false),
+            "textureProjLodOffset" => read(Projective, &[], Some(3), false),
+            "textureProjGrad" => read(Projective, &[2, 3], None, false),
+            "textureProjGradOffset" => read(Projective, &[2, 3], Some(4), false),
+            "textureGather" => read(Normalized, &[], None, true),
+            "textureGatherOffset" => read(Normalized, &[], Some(2), true),
+            "texelFetch" => read(Texel { level: 2 }, &[], None, false),
+            "texelFetchOffset" => read(Texel { level: 2 }, &[], Some(3), false),
             _ => return None,
         })
     }
@@ -414,7 +423,7 @@ mod tests {
         let compact: String = result.split_whitespace().collect();
         assert!(
             compact.contains(
-                "textureGatherOffset(s,_coollab_flip_y(uv),_coollab_negate_y(ivec2(1,2)),3).wzyx"
+                "textureGatherOffset(s,_coollab_flip_y(uv),ivec2(1,2)*ivec2(1,-1),3).wzyx"
             ),
             "{result}"
         );

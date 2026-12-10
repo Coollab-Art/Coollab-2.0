@@ -6,7 +6,9 @@ use super::buffer_reads::functions_reached;
 use super::compile::{
     IsfParameters, ParsedStages, WiredRead, buffer_format, collect_named_buffers, determine_passes,
 };
-use super::inputs::{ISF_BUILTINS, add_isf_variable_inputs, load_imported_images};
+use super::inputs::{
+    ISF_BUILTINS, add_audio_images_read_as_colors, add_isf_variable_inputs, load_imported_images,
+};
 use super::parse as isf;
 use super::pass_nodes::{
     IfUnwritten, NamedBufferReads, create_render_size_expressions, render_size_key,
@@ -14,14 +16,15 @@ use super::pass_nodes::{
 use super::pass_shaders::isf_defines;
 use super::shader_code::ShaderCodeBuilder;
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirStored, HirValueFunction, TextureRead, ValueFunctionType};
+use compiler::ir::{HirStored, HirValueFunction, TextureAccess, TextureRead, ValueFunctionType};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use compiler::{CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize, SamplerFilter};
 use scene_format::FileOnDisk;
 use shader_utils::{
-    GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, ImageReadFunction, ast, gl_target_color,
-    glsl_to_naga_module,
+    GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, ImageReadFunction, InitializerScope,
+    alias_images_as_samplers, ast, gl_target_color, glsl_to_naga_module, sampler_binding_name,
+    texture_2d_declarations, texture_binding_name,
 };
 use slots::{Encoding, Form, InheritedRole, InputKind, LeafType, SlotId, SlotType, Stored};
 use std::collections::{BTreeMap, HashMap};
@@ -76,11 +79,22 @@ pub(crate) async fn add_isf_functions(
     }
 
     let mut fragment = stages.fragment;
+    // The reads no read function expresses sample the image's own texture, which the function
+    // binds to what is wired in.
+    let texture_declarations: String = ((0..).zip(&stages.images_reading_their_texture))
+        .map(|(index, image)| texture_2d_declarations(image, 0, 2 * index, 2 * index + 1))
+        .collect();
+    alias_images_as_samplers(
+        &mut fragment,
+        &stages.images_reading_their_texture,
+        InitializerScope::ExcludesDeclaredNames,
+    );
     ast::rename_identifiers(&mut fragment, &[("main", USER_MAIN)]);
     let global_initializations = take_global_initializers(&mut fragment)?;
     let glsl = shade_glsl(
         &ast::emit(&fragment),
         &global_initializations,
+        &texture_declarations,
         &code_builder,
         &uniforms,
     )?;
@@ -97,7 +111,11 @@ pub(crate) async fn add_isf_functions(
         imported: load_imported_images(isf, files, graph)?
             .into_iter()
             .collect(),
+        audio: add_audio_images_read_as_colors(isf, graph)?
+            .into_iter()
+            .collect(),
         buffers: NamedBufferReads::new(graph, &named_buffers, &sizes)?,
+        reading_their_texture: &stages.images_reading_their_texture,
     };
     let mut warnings = Vec::new();
     let mut output = None;
@@ -173,17 +191,20 @@ async fn compile_pass_modules(
     Ok(modules)
 }
 
-/// What the images an ISF reads are, by ISF name: its INPUTS, its IMPORTED images, its buffers.
+//// What the images an ISF reads are, by ISF name: its INPUTS, its IMPORTED images, its audio
+/// INPUTS, its buffers; and those of them some read of which reads their own texture.
 struct ImageSources<'i, 'b> {
     inputs: &'i HashMap<String, OutputPin<TypedAtConstruction>>,
     imported: HashMap<String, OutputPin<TypedAtConstruction>>,
+    audio: HashMap<String, OutputPin<TypedAtConstruction>>,
     buffers: NamedBufferReads<'b>,
+    reading_their_texture: &'i [String],
 }
 
 impl ImageSources<'_, '_> {
     /// What the pass compiled into `module` reads through its read functions: each of `images`,
     /// from what it is; a buffer no pass wrote yet this frame warned about in `warnings` as
-    /// `if_unwritten` says, where the pass calls a read function of it.
+    /// `if_unwritten` says, where the pass reads it.
     fn pass_reads(
         &mut self,
         graph: &mut HirGraph,
@@ -198,12 +219,17 @@ impl ImageSources<'_, '_> {
         let reached = functions_reached(module, shade);
         let mut reads = Vec::with_capacity(images.len());
         for image in images {
-            let input = (self.inputs.get(image)).or_else(|| self.imported.get(image));
+            let reads_its_texture = self.reading_their_texture.contains(image);
+            let input = (self.inputs.get(image))
+                .or_else(|| self.imported.get(image))
+                .or_else(|| self.audio.get(image));
             let (producer, filter) = match input {
                 Some(producer) => (producer.clone(), SamplerFilter::Linear),
                 None => {
-                    let is_read = (ImageReadFunction::ALL.iter())
-                        .any(|function| reached.contains(&function.name(image)));
+                    // A read of its texture counted whether or not this pass makes it.
+                    let is_read = reads_its_texture
+                        || (ImageReadFunction::ALL.iter())
+                            .any(|function| reached.contains(&function.name(image)));
                     let if_unwritten = if is_read {
                         if_unwritten
                     } else {
@@ -215,10 +241,19 @@ impl ImageSources<'_, '_> {
                     (source.into_output_pin(), self.buffers.filter_of(image)?)
                 }
             };
+            let access = if reads_its_texture {
+                TextureAccess::ReadFunctionsAndTexture {
+                    texture: texture_binding_name(image),
+                    sampler: sampler_binding_name(image),
+                }
+            } else {
+                TextureAccess::ReadFunctions
+            };
             let read = TextureRead {
                 image: image.clone(),
                 filter,
                 convention: GL_TEXTURE_CONVENTION,
+                access,
             };
             reads.push((read, producer));
         }
@@ -384,10 +419,12 @@ fn take_global_initializers(fragment: &mut ast::TranslationUnit) -> Result<Strin
 /// [`SHADE_FUNCTION`], taking each of `uniforms`' fields as an argument, in order: each a global
 /// it sets, as are the globals `code_builder` reads the value INPUTS through, then
 /// `isf_FragNormCoord` and `gl_FragCoord`, then the globals `global_initializations` assigns,
-/// before running its `main`. It declares the stubs of the read functions `code_builder` lists.
+/// before running its `main`. It declares the stubs of the read functions `code_builder` lists,
+/// and the textures `texture_declarations` declares.
 fn shade_glsl(
     fragment_code: &str,
     global_initializations: &str,
+    texture_declarations: &str,
     code_builder: &ShaderCodeBuilder,
     uniforms: &GlslUniformBlock,
 ) -> Result<String> {
@@ -415,6 +452,7 @@ vec4 _coollab_frag_coord;
 vec4 isf_frag_color;
 {uniform_declarations}
 {value_declarations}
+{texture_declarations}
 {read_function_stubs}
 {fragment_code}
 vec4 {SHADE_FUNCTION}(vec2 uv, vec2 pixel{parameters}) {{

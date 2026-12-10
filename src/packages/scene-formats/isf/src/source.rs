@@ -11,7 +11,7 @@ use compiler::hir_graph::HirGraph;
 use runtime::operations::image_file_extensions;
 use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::{Form, Interface};
+use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use tasks::TaskContext;
@@ -185,14 +185,6 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         // its `i`th argument; the shader reads an ISF input by its ISF name, the
         // passes and the builtins a role by its role.
         let (inputs, roles) = graph.declare_parameters(&interface.inputs, &bound.types)?;
-        let wired_a_function = |name: &str| {
-            (isf_names.iter().zip(&interface.inputs))
-                .find(|(isf_name, _)| *isf_name == name)
-                .and_then(|(_, input)| bound.types.type_of(&input.contract.id))
-                .and_then(|wired| wired.as_leaf())
-                .is_some_and(|wired| matches!(wired.form(), Form::Function { .. }))
-        };
-        let kept_as_textures = stages.kept_as_texture_warnings(wired_a_function);
         let parameters = IsfParameters {
             inputs: isf_names.into_iter().zip(inputs).collect(),
             roles,
@@ -211,10 +203,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
             let output_slot =
                 (interface.outputs.first()).internal_context("an ISF outputs its image")?;
             graph.add_output(output_slot.contract.id.as_str(), output);
-            return Ok((
-                graph,
-                kept_as_textures.into_iter().chain(warnings).collect(),
-            ));
+            return Ok((graph, warnings));
         }
         let (image, warnings) = add_isf_nodes(
             task,
@@ -227,10 +216,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         )
         .await?;
         graph.set_output(image);
-        Ok((
-            graph,
-            kept_as_textures.into_iter().chain(warnings).collect(),
-        ))
+        Ok((graph, warnings))
     }
 }
 
@@ -340,6 +326,59 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(trail) + vec4(0.1); }"#;
         let folder = tempfile::tempdir().unwrap();
         let isf = IsfSource::read_beside(folder.path(), "a.fs", TWO_PASSES).unwrap();
         compile(&isf).unwrap();
+    }
+
+    /// Whether the ISF `fragment` is a function of a position, once it compiled.
+    fn compiles_as_a_function(fragment: &str) -> bool {
+        let folder = tempfile::tempdir().unwrap();
+        let isf = IsfSource::read_beside(folder.path(), "a.fs", fragment).unwrap();
+        compile(&isf).unwrap();
+        let parsed = parse_isf(fragment).unwrap();
+        ParsedStages::parse(&parsed, None).unwrap().is_a_function()
+    }
+
+    /// A read no read function expresses samples the image's own texture, bound to what is wired
+    /// in - here a buffer -: the ISF stays a function, its other reads of the image through its
+    /// read functions.
+    #[test]
+    fn an_isf_gathering_texels_is_a_function() {
+        const GATHERING: &str = r#"/*{ "PASSES": [{ "TARGET": "first" }, {}] }*/
+void main() {
+    if (PASSINDEX == 0) {
+        gl_FragColor = vec4(isf_FragNormCoord, 0., 1.);
+    } else {
+        gl_FragColor = IMG_THIS_PIXEL(first) + textureGather(first, isf_FragNormCoord, 1)
+            + textureGatherOffset(first, isf_FragNormCoord, ivec2(1, 0));
+    }
+}"#;
+        assert!(compiles_as_a_function(GATHERING));
+    }
+
+    /// An audio input is read through its read functions as an image input is, its size too.
+    #[test]
+    fn an_audio_isf_is_a_function() {
+        const AUDIO: &str = r#"/*{ "INPUTS": [
+    { "NAME": "wave", "TYPE": "audio" },
+    { "NAME": "spectrum", "TYPE": "audioFFT", "MAX": 64 }
+] }*/
+void main() {
+    vec2 size = IMG_SIZE(wave);
+    gl_FragColor = IMG_NORM_PIXEL(wave, isf_FragNormCoord) + IMG_PIXEL(spectrum, size * 0.5);
+}"#;
+        assert!(compiles_as_a_function(AUDIO));
+    }
+
+    /// A sampler the rewrite cannot follow - passed to an overloaded function - leaves which image
+    /// it reads unknown: the ISF renders an image.
+    #[test]
+    fn an_isf_whose_sampler_cannot_be_followed_is_a_pass() {
+        const OVERLOADED: &str = r#"/*{ "PASSES": [{ "TARGET": "first" }, {}] }*/
+vec4 read(sampler2D image, vec2 uv) { return texture2D(image, uv); }
+vec4 read(sampler2D image, vec3 uv) { return texture2D(image, uv.xy); }
+void main() {
+    gl_FragColor = PASSINDEX == 0 ? vec4(1.) : read(first, isf_FragNormCoord);
+}"#;
+        assert!(!compiles_as_a_function(OVERLOADED));
     }
 
     fn compile_warnings(fragment: &str) -> Vec<Error> {

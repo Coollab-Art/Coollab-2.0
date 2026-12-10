@@ -925,9 +925,8 @@ impl FunctionShader {
                     }
                     // Compacted away where the code's own reads sampling through it are never
                     // called.
-                    (span.edge_samplers).retain(|(_, sampler)| {
-                        binding_names.binding_if_kept(sampler).is_some()
-                    });
+                    (span.edge_samplers)
+                        .retain(|(_, sampler)| binding_names.binding_if_kept(sampler).is_some());
                     let span = span.written(
                         |field| Ok(field_names.member(UNIFORM_STRUCT, field)?.to_owned()),
                         |binding| Ok(binding_names.binding(binding)?.to_owned()),

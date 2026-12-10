@@ -325,8 +325,10 @@ void main() {{ color = shade(vec2(0.5)); }}"
         };
         let mut graph = HirGraph::new();
         let wired = disk(&mut graph, SHARP_DISK);
-        let function =
-            function_calling_shade(gathering(), vec![(linear_read("img", access.clone()), wired)]);
+        let function = function_calling_shade(
+            gathering(),
+            vec![(linear_read("img", access.clone()), wired)],
+        );
         assert_eq!(passes_and_mip_chains(graph, function), (2, 0));
         let mut graph = HirGraph::new();
         let wired = loaded_image(&mut graph);
