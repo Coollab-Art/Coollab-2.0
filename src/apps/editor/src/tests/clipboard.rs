@@ -2,7 +2,7 @@
 //! wires between them, here or in another project, in one undo step.
 
 use super::{
-    add_intrinsic, connect, nodes, place, redo, reload_entries,
+    add_intrinsic, all_nodes, connect, nodes, place, redo, reload_entries,
     reload_library_file_with_vertex_shader, selection, undo, wires,
 };
 use crate::command::commands::{graph, project};
@@ -45,6 +45,7 @@ fn pasted_nodes_come_back_under_new_ids_with_their_wires() {
     let (generator, post) = chain(&mut editor);
     let text = text_of(&mut editor, &[generator, post]);
     let before = nodes(&editor);
+    let all_before = all_nodes(&editor);
 
     paste(&mut editor, &text, Pos2::new(1000.0, 500.0));
     let pasted: BTreeSet<NodeId> = nodes(&editor).difference(&before).copied().collect();
@@ -59,7 +60,7 @@ fn pasted_nodes_come_back_under_new_ids_with_their_wires() {
     assert_eq!(top_left, Pos2::new(1000.0, 500.0));
 
     undo(&mut editor);
-    assert_eq!(nodes(&editor), before);
+    assert_eq!(all_nodes(&editor), all_before);
 }
 
 /// The clipboard carries the scenes the UiNodes run.
@@ -183,6 +184,7 @@ fn a_duplicate_is_fed_like_its_original() {
     let after = place(&mut editor, "post.fs", Pos2::new(600.0, 0.0));
     connect(&mut editor, post, after, "input_image");
     let before = nodes(&editor);
+    let all_before = all_nodes(&editor);
 
     editor
         .run_command(graph::Duplicate {
@@ -208,7 +210,7 @@ fn a_duplicate_is_fed_like_its_original() {
     assert!(copies.contains(&from_copies[0].from.node));
 
     undo(&mut editor);
-    assert_eq!(nodes(&editor), before);
+    assert_eq!(all_nodes(&editor), all_before);
 }
 
 /// Ctrl+V on the canvas pastes what the event carries.

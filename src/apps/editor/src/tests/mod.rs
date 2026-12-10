@@ -242,6 +242,11 @@ fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
         .collect()
 }
 
+/// Every UiNode of the shown scene, those another owns included: what an undo must restore whole.
+fn all_nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
+    (editor.shown_graph().nodes()).map(|(id, _)| id).collect()
+}
+
 fn selection(editor: &TestEditor) -> BTreeSet<NodeId> {
     editor.node_graph().canvas.selection().nodes.clone()
 }
@@ -254,11 +259,19 @@ fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
         .flat_map(|(_, _, scene)| {
             let graph = scene.graph();
             let is_shown = move |node: NodeId| {
-                (graph.node(node)).is_some_and(|node| node.payload.owner().is_none())
+                (graph.node(node)).is_some_and(|ui_node| ui_node.payload.owner().is_none())
             };
             (graph.wires().iter().copied())
                 .filter(move |wire| is_shown(wire.from.node) && is_shown(wire.to.node))
         })
+        .collect()
+}
+
+/// Every wire of every scene, those of a UiNode another owns included: what an undo must restore
+/// whole.
+fn all_wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
+    (editor.document().authored_scenes())
+        .flat_map(|(_, _, scene)| scene.graph().wires().iter().copied().collect::<Vec<_>>())
         .collect()
 }
 

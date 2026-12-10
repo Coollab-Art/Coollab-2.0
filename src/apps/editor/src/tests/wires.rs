@@ -6,7 +6,7 @@
 //! values of its unwired inputs there.
 
 use super::tables::{new_table, node_placing};
-use super::{add_intrinsic, built_in, place, undo, wires};
+use super::{add_intrinsic, all_nodes, all_wires, built_in, place, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{AddNode, Connect, ResetWireConversion, SetWireConversion};
@@ -278,7 +278,7 @@ fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
     let mut editor = TestEditor::new();
     let generator = place(&mut editor, "generator.fs", Pos2::new(-300.0, 0.0));
     let post = place(&mut editor, "sized_by_a_float.fs", Pos2::new(0.0, 0.0));
-    let before = (super::nodes(&editor), wires(&editor));
+    let before = (all_nodes(&editor), all_wires(&editor));
 
     editor
         .run_command(Connect {
@@ -311,7 +311,7 @@ fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
 
     undo(&mut editor);
     take_user_errors(&mut editor, "the stand-in, gone, still reported");
-    assert_eq!((super::nodes(&editor), wires(&editor)), before);
+    assert_eq!((all_nodes(&editor), all_wires(&editor)), before);
 }
 
 /// A Table wired into an input taking one value is refused: no UiNode is applied to every row.

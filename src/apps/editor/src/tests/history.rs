@@ -1,7 +1,8 @@
 //! What lands in the undo history, and what one undo takes back.
 
 use super::{
-    add_intrinsic, connect, load_library_file_after_opening, node_pos, nodes, place, redo,
+    add_intrinsic, all_nodes, all_wires, connect, load_library_file_after_opening, node_pos, nodes,
+    place, redo,
     selection, undo, wires,
 };
 use crate::command::commands;
@@ -102,7 +103,7 @@ fn delete_the_middle_of_a_chain(editor: &mut TestEditor) -> (NodeId, Wire<NodeId
     let c = add(editor, "post.fs");
     connect(editor, a, b, "input_image");
     connect(editor, b, c, "input_image");
-    let before = (nodes(editor), wires(editor));
+    let before = (all_nodes(editor), all_wires(editor));
     let bridge = wire(a, c, "input_image");
     editor
         .run_command(commands::graph::Delete {
@@ -124,7 +125,7 @@ fn undoing_a_delete_restores_the_node_under_its_id_with_its_wires() {
     assert_eq!(wires(&editor), [bridge].into());
 
     undo(&mut editor);
-    assert_eq!((nodes(&editor), wires(&editor)), before);
+    assert_eq!((all_nodes(&editor), all_wires(&editor)), before);
     // And a UiNode added afterwards is a fresh one, not the restored id.
     let d = add(&mut editor, "generator.fs");
     assert_ne!(d, b);
@@ -197,7 +198,7 @@ fn inserting_a_node_into_a_wire_undoes_in_one_step() {
     let a = add(&mut editor, "generator.fs");
     let c = add(&mut editor, "post.fs");
     connect(&mut editor, a, c, "input_image");
-    let before = (nodes(&editor), wires(&editor));
+    let before = (all_nodes(&editor), all_wires(&editor));
 
     let b = editor.node(commands::graph::AddNode {
         placing: entry_id("float_then_image.fs").into(),
@@ -213,7 +214,7 @@ fn inserting_a_node_into_a_wire_undoes_in_one_step() {
     );
 
     undo(&mut editor);
-    assert_eq!((nodes(&editor), wires(&editor)), before);
+    assert_eq!((all_nodes(&editor), all_wires(&editor)), before);
 }
 
 /// A drag arrives as one `MoveNodes` per frame; they coalesce, and the
@@ -281,7 +282,7 @@ fn a_failing_batch_leaves_the_document_untouched() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let a = add(&mut editor, "generator.fs");
-    let before = (nodes(&editor), wires(&editor));
+    let before = (all_nodes(&editor), all_wires(&editor));
 
     let outcome = editor.run_command(commands::history::Batch {
         label: "broken".to_owned(),
@@ -296,7 +297,7 @@ fn a_failing_batch_leaves_the_document_untouched() {
         ],
     });
     assert!(outcome.is_err());
-    assert_eq!((nodes(&editor), wires(&editor)), before);
+    assert_eq!((all_nodes(&editor), all_wires(&editor)), before);
     // And nothing was left on the undo stack from the failed attempt.
     undo(&mut editor);
     assert!(
