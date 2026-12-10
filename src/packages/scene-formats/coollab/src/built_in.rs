@@ -539,7 +539,7 @@ fn function_of_a_number(computed: Encoding) -> ValueFunctionType {
 
 /// A function of a number computing values of `computed`, read by code, placing its type's
 /// default function while nothing is wired into it, as every format's interface does
-/// (`with_type_default_functions`); the image drawing it out, in `drawn`, at the render size, over
+/// (`with_stand_in_functions`); the image drawing it out, in `drawn`, at the render size, over
 /// what the driver views of it, `viewed`.
 fn drawing_interface(
     computed: Encoding,

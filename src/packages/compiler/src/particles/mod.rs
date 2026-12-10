@@ -102,7 +102,7 @@ impl ParticleRuleSource {
     /// Its inputs, in every dimension: a single value, or a function, which its code calls
     /// (`image(q)`).
     pub fn inputs(&self) -> Result<Vec<InputSlot>> {
-        let inputs = declared_input_slots(&self.declared_inputs, Carrier::Data, &|_| Ok(None))?;
+        let inputs = declared_input_slots(&self.declared_inputs, Carrier::Data, &|_, _| Ok(None))?;
         for input in &inputs {
             let slot_type = input.contract.slot_type();
             let is_read = match &slot_type {

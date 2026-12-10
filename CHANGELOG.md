@@ -37,7 +37,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 The Mix node is back in the nodes menu: an image-mixing effect of the same name hid it, and is removed.
 - 🤏 A Brick, ISF or other library file that does not load now says why in a notification, and searching the nodes menu for it lists it greyed out, with the error on hover, instead of finding nothing. A file that loaded before still places its last working version, as its hover says.
 - 🐛 Translate's point works as Rotate's: a shape or an image wires into it instead of being refused, and while nothing is wired into it, it shows the image picker, a Checkerboard by default, instead of a value.
-- 🟦 Screen's `under` shows the image picker while nothing is wired into it, a Checkerboard by default, like its `over`.
+- 🟦 Screen's `under` shows the image picker while nothing is wired into it, like its `over`.
+- 🤏 A transition or a blend with nothing plugged into its two images shows two different ones, a Checkerboard and a Radial Gradient, so you see what it does, instead of the same Checkerboard twice. In a project made with an earlier version, such a node says the project holds no Radial Gradient until it is placed again from the library.
 - 💥 For Brick authors: the mix written for what a Brick computes is imported from `builtin::mix`, beside Coollab's other own modules, instead of `coollab::mix`. Bricks importing the old path keep working.
 - 🟦 New node Over: lays an image on top of another, as layers stack, over opaque black until something is wired below.
 - 🤏 An input taking colours along a number, such as Color Plot's, holds a Color Ramp until something is wired into it, as one taking a curve holds a Sine.

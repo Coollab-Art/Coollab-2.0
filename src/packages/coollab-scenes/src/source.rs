@@ -10,7 +10,7 @@ use compiler::hir_graph::HirGraph;
 use compiler::particles::ParticleRule;
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver};
 use coollab_formats::{
-    BrickSource, BrickText, BuiltInSource, ModuleText, ParsedBrick, with_type_default_functions,
+    BrickSource, BrickText, BuiltInSource, ModuleText, ParsedBrick, with_stand_in_functions,
 };
 use image_file::ImageSource;
 use isf::IsfSource;
@@ -215,9 +215,9 @@ impl ParsedSource<'_> {
     }
 
     /// The pins of a UiNode placing it as a scene - none for a module -, each input placing a
-    /// function and declaring none taking its type's (`with_type_default_functions`), and what loaded
-    /// differently from what the source asked for, a Brick's imports resolved through `modules`,
-    /// its holder's; and the rule of a Brick playing simulation roles, reflected while verifying
+    /// function and declaring none taking its role's, else its type's (`with_stand_in_functions`),
+    /// and what loaded differently from what the source asked for, a Brick's imports resolved
+    /// through `modules`, its holder's; and the rule of a Brick playing simulation roles, reflected while verifying
     /// it: naga validates its WGSL in each dimension.
     pub fn interface_and_rule(
         &self,
@@ -240,7 +240,7 @@ impl ParsedSource<'_> {
             )),
             CopySource::Module(_) => Ok((Interface::default(), Vec::new())),
         }?;
-        Ok((with_type_default_functions(interface)?, warnings, None))
+        Ok((with_stand_in_functions(interface)?, warnings, None))
     }
 }
 
@@ -427,8 +427,8 @@ fn read_scene(
 }
 
 impl SceneFormat for LoadableScene {
-    /// Its format's, each input placing a function and declaring none taking its type's
-    /// (`with_type_default_functions`), as its library entry's does.
+    /// Its format's, each input placing a function and declaring none taking its role's, else its
+    /// type's (`with_stand_in_functions`), as its library entry's does.
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         let (interface, warnings) = match self {
             LoadableScene::Isf(isf) => isf.interface(),
@@ -437,7 +437,7 @@ impl SceneFormat for LoadableScene {
             LoadableScene::Brick(brick) => brick.interface(),
             LoadableScene::BuiltIn(built_in) => built_in.interface(),
         }?;
-        Ok((with_type_default_functions(interface)?, warnings))
+        Ok((with_stand_in_functions(interface)?, warnings))
     }
 
     async fn build_graph(

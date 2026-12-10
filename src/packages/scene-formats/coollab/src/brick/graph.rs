@@ -370,7 +370,7 @@ fn vector_field_declaration(output: &RuleOutput) -> Option<(DeclaredType, Declar
 
 /// The inputs `declared` as a graph reads them, following the dimension
 /// (`declared_input_slots`): each read by its code's calls, a picker declaring no default function
-/// placing its type's ([`stand_in_function`]).
+/// placing its role's, else its type's ([`stand_in_function`]).
 pub(super) fn graph_inputs(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
     declared_input_slots(declared, Carrier::Code, &stand_in_function).context("in the json5 block")
 }

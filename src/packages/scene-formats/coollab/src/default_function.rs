@@ -1,13 +1,14 @@
-//! What an unwired function input, or picker, places, by its type: the tables of the
-//! functions a type defaults to, which an input declaring none of its own takes
+//! What an unwired function input, or picker, places, by its role, then its type: the tables of
+//! the functions a role and a type default to, which an input declaring none of its own takes
 //! (`slots::InputSlot::default_function`). Placing an entry copies the library entry its
 //! default names into the project, and the entry's copy stores the copy it resolves to, which
 //! its scene places (`scene_format::Scene::default_function`). See `309-Default Functions.md`.
 
 use scene_format::{SceneId, Scenes};
 use slots::{
-    Arriving, Carrier, DefaultFunction, Dimension, EntryId, Form, InputSlot, Interface, LeafType,
-    LibraryEntryId, PlugEnd, PlugInto, ReadAs, SlotId, SlotPath, UsersWires, ValueType, Widget,
+    ArchetypePart, Arriving, Carrier, DefaultFunction, Dimension, EntryId, Form, InputSlot,
+    Interface, LeafType, LibraryEntryId, PlugEnd, PlugInto, ReadAs, Role, SlotId, SlotPath,
+    UsersWires, ValueType, Widget,
 };
 use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
@@ -15,7 +16,7 @@ use utils::{Result, ResultExt};
 /// The functions each type defaults to: the type of its parameter, the type it computes, and
 /// the function, an entry of the package `coollab`.
 // TODO(Functions) the designed test card in place of the Checkerboard, once the shipped library
-// has it.
+// has it (and its pair, `ROLE_STAND_IN_FUNCTIONS`).
 const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 5] = [
     (ValueType::Position2D, ValueType::SignedDistance, "Disk"),
     (ValueType::Position2D, ValueType::Color, "Checkerboard"),
@@ -26,12 +27,12 @@ const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 5] = [
 
 /// What an unwired picker of a single value declaring no default places, by its ValueType: the
 /// function lifted into it (a shape outlined), or read by the domain rule (an image's point
-/// turned), an entry of the package `coollab`. The one table an input playing what an effect
-/// works on reads to be a picker (`slots::DeclaredInput::widget`): a ValueType missing from it, a
-/// `Number`, keeps its value's widget, as does an input writing `widget: "value"` (Mix Colors' two
+/// turned), an entry of the package `coollab`. With [`ROLE_STAND_IN_FUNCTIONS`], the tables an
+/// input playing what an effect works on reads to be a picker (`slots::DeclaredInput::widget`): a
+/// ValueType missing from both, a `Number`, keeps its value's widget, as does an input writing `widget: "value"` (Mix Colors' two
 /// colours).
 // TODO(Functions) the designed test card in place of the Checkerboard, once the shipped library
-// has it.
+// has it (and its pair, `ROLE_STAND_IN_FUNCTIONS`).
 // TODO(3D) stand-ins for the 3D subjects (a Position3D, a 3D signed distance), which keep a value
 // widget until the 3D plan picks them.
 const STAND_IN_FUNCTIONS: [(ValueType, &str); 4] = [
@@ -39,6 +40,31 @@ const STAND_IN_FUNCTIONS: [(ValueType, &str); 4] = [
     (ValueType::Color, "Checkerboard"),
     (ValueType::Percentage, "Checkerboard"),
     (ValueType::Position2D, "Checkerboard"),
+];
+
+/// The images an input playing a part places, read before its type's ([`DEFAULT_FUNCTIONS`],
+/// [`STAND_IN_FUNCTIONS`]): the part, the ValueType of the image, and the function, an entry of
+/// the package `coollab`, a function of a `Position2D`. A transition's and a blend's two images
+/// differ, so each shows what it does with nothing wired into it.
+// TODO(Functions) the designed test card and its pair in place of the Checkerboard and the Radial
+// Gradient, once the shipped library has them.
+const ROLE_STAND_IN_FUNCTIONS: [(ArchetypePart, ValueType, &str); 4] = [
+    (
+        ArchetypePart::TransitionFrom,
+        ValueType::Color,
+        "Checkerboard",
+    ),
+    (
+        ArchetypePart::TransitionTo,
+        ValueType::Color,
+        "Radial Gradient",
+    ),
+    (ArchetypePart::BlendUnder, ValueType::Color, "Checkerboard"),
+    (
+        ArchetypePart::BlendOver,
+        ValueType::Color,
+        "Radial Gradient",
+    ),
 ];
 
 /// The function an unwired input of `leaf` places when it declares none, by its id in the package
@@ -51,15 +77,37 @@ fn type_default_name(leaf: &LeafType) -> Option<&'static str> {
         .map(|(_, _, id)| *id)
 }
 
-/// The function an unwired picker of `leaf` places when it declares none: a function
-/// input's type's ([`DEFAULT_FUNCTIONS`]), a single value's by its ValueType
-/// ([`STAND_IN_FUNCTIONS`]); `None` for a ValueType no function stands in for.
-pub fn stand_in_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> {
-    stand_in_name(leaf).map(coollab_entry).transpose()
+/// The function an unwired picker of `leaf`, playing `role`, places when it declares none: its
+/// role's ([`ROLE_STAND_IN_FUNCTIONS`]), else a function input's type's ([`DEFAULT_FUNCTIONS`]),
+/// a single value's by its ValueType ([`STAND_IN_FUNCTIONS`]); `None` for a ValueType no function
+/// stands in for.
+pub fn stand_in_function(role: Option<&Role>, leaf: &LeafType) -> Result<Option<LibraryEntryId>> {
+    stand_in_name(role, leaf).map(coollab_entry).transpose()
 }
 
 /// [`stand_in_function`]'s entry, by its id in the package `coollab`.
-fn stand_in_name(leaf: &LeafType) -> Option<&'static str> {
+fn stand_in_name(role: Option<&Role>, leaf: &LeafType) -> Option<&'static str> {
+    role_stand_in_name(role, leaf).or_else(|| type_stand_in_name(leaf))
+}
+
+/// The image an input of `leaf` playing `role` places, read lifted where it is a single value
+/// ([`ROLE_STAND_IN_FUNCTIONS`]); `None` for a role none stands in for.
+fn role_stand_in_name(role: Option<&Role>, leaf: &LeafType) -> Option<&'static str> {
+    let Some(Role::Archetype(played)) = role else {
+        return None;
+    };
+    let is_an_image =
+        *leaf.form() == Form::Value || leaf.form().is_function_of(ValueType::Position2D);
+    if !is_an_image {
+        return None;
+    }
+    (ROLE_STAND_IN_FUNCTIONS.iter())
+        .find(|(part, value_type, _)| part == played && value_type == leaf.value_type())
+        .map(|(_, _, id)| *id)
+}
+
+/// The function an unwired picker of `leaf` places by its type alone.
+fn type_stand_in_name(leaf: &LeafType) -> Option<&'static str> {
     if *leaf.form() != Form::Value {
         return type_default_name(leaf);
     }
@@ -69,9 +117,10 @@ fn stand_in_name(leaf: &LeafType) -> Option<&'static str> {
 }
 
 /// `interface`, each input placing a function ([`places_a_function`]) and declaring none taking
-/// its type's ([`stand_in_function`]): the one rule every format's interface goes through, so an
-/// ISF's image input places the Checkerboard as a Brick's does.
-pub fn with_type_default_functions(mut interface: Interface) -> Result<Interface> {
+/// the one standing in for its role and its type ([`stand_in_function`]): the one rule every
+/// format's interface goes through, so an ISF's image input places the Checkerboard as a Brick's
+/// does, and an ISF transition's two images differ as a Brick's do.
+pub fn with_stand_in_functions(mut interface: Interface) -> Result<Interface> {
     for slot in &mut interface.inputs {
         // One following the dimension is a Brick's, which declares its own.
         let Some(leaf) = slot.contract.leaf() else {
@@ -80,7 +129,8 @@ pub fn with_type_default_functions(mut interface: Interface) -> Result<Interface
         if slot.default_function.is_some() || !places_a_function(slot, Dimension::default()) {
             continue;
         }
-        slot.default_function = stand_in_function(&leaf.slot_type)?.map(DefaultFunction::of_entry);
+        slot.default_function = stand_in_function(slot.contract.role.as_ref(), &leaf.slot_type)?
+            .map(DefaultFunction::of_entry);
     }
     Ok(interface)
 }
@@ -125,7 +175,9 @@ pub fn has_no_function_unwired(slot: &InputSlot, dimension: Dimension) -> bool {
 fn form_read_by_code(slot: &InputSlot, dimension: Dimension) -> Option<&Form> {
     let leaf = slot.contract.leaf_in(dimension)?;
     let follows_the_dimension = slot.contract.leaf().is_none();
-    if follows_the_dimension && stand_in_name(&leaf.slot_type).is_none() {
+    if follows_the_dimension
+        && stand_in_name(slot.contract.role.as_ref(), &leaf.slot_type).is_none()
+    {
         return None;
     }
     (leaf.carrier() == Carrier::Code).then(|| leaf.slot_type.form())
@@ -326,7 +378,7 @@ mod tests {
             inputs: vec![image("image"), declared, data],
             outputs: Vec::new(),
         };
-        let interface = with_type_default_functions(interface).unwrap();
+        let interface = with_stand_in_functions(interface).unwrap();
         let default_of = |id: &str| interface.input(id).unwrap().default_entry().cloned();
         let default_of = |id: &str| default_of(id).map(|entry| entry.to_string());
         assert_eq!(
@@ -340,8 +392,11 @@ mod tests {
     /// A shape outlined while nothing is wired is a disk's outline; a number keeps its widget.
     #[test]
     fn a_role_input_of_a_single_value_defaults_by_its_value_type() {
-        let default_of =
-            |leaf: LeafType| stand_in_function(&leaf).unwrap().map(|id| id.to_string());
+        let default_of = |leaf: LeafType| {
+            stand_in_function(None, &leaf)
+                .unwrap()
+                .map(|id| id.to_string())
+        };
         let distance = LeafType::single(ValueType::SignedDistance);
         assert_eq!(default_of(distance).as_deref(), Some("coollab::Disk"));
         let shape = LeafType::of(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D);
@@ -421,10 +476,10 @@ mod tests {
         assert!(!places_a_function(input(&sine(), "x"), Dimension::Two));
     }
 
-    /// A picker declaring no default places its type's default function; a value widget, though
-    /// it plays a subject whose type one stands in for, keeps its value and is never a pick.
+    /// A picker declaring no default places its role's default function; a value widget, though
+    /// it plays a subject one stands in for, keeps its value and is never a pick.
     #[test]
-    fn a_picker_places_its_type_s_function_a_value_widget_never_does() {
+    fn a_picker_places_its_role_s_function_a_value_widget_never_does() {
         let mix = brick(
             r#"{
                 inputs: [
@@ -438,12 +493,80 @@ mod tests {
         );
         assert!(!places_a_function(input(&mix, "a"), Dimension::Two));
         assert!(input(&mix, "a").fields(Dimension::Two).default.is_some());
+        assert_eq!(input(&mix, "a").default_function, None);
         let picked = input(&mix, "b").default_entry().map(ToString::to_string);
-        assert_eq!(picked.as_deref(), Some("coollab::Checkerboard"));
+        assert_eq!(picked.as_deref(), Some("coollab::Radial Gradient"));
         assert!(!places_a_function(input(&mix, "t"), Dimension::Two));
         // A picker of a Number, which no function stands in for, names the one it places.
         let text = "```json5\n{inputs: [{id: \"x\", type: \"Number\", widget: \"function\"}], outputs: [{id: \"main\", type: \"Number\"}]}\n```\n\n```wgsl\nfn main() -> f32 { return x(); }\n```\n";
         assert!(read_brick(text, &SharedModuleResolver::none()).is_err());
+    }
+
+    fn default_entry_of(interface: &Interface, id: &str) -> Option<String> {
+        input(interface, id)
+            .default_entry()
+            .map(ToString::to_string)
+    }
+
+    /// A transition's two images, and a blend's, place two different functions while nothing is
+    /// wired into them, so each shows what it does placed alone.
+    #[test]
+    fn a_transition_s_and_a_blend_s_two_images_place_two_different_functions() {
+        let transition = brick(
+            r#"{
+                inputs: [
+                    {id: "start", type: "Color", space: "srgb", alpha: "Straight", role: "transition.from"},
+                    {id: "end", type: "Color", space: "srgb", alpha: "Straight", role: "transition.to"},
+                    {id: "t", type: "Percentage", default: 0.5, role: "transition.progress"},
+                ],
+                outputs: [{id: "main", type: "Color", space: "srgb", alpha: "Straight", role: "transition.output"}],
+            }"#,
+            "fn main() -> vec4f { return mix(start(), end(), t()); }",
+        );
+        let from = default_entry_of(&transition, "start");
+        let to = default_entry_of(&transition, "end");
+        assert!(from.is_some() && to.is_some());
+        assert_ne!(from, to);
+        let blend = brick(
+            r#"{
+                inputs: [
+                    {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
+                    {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
+                ],
+                outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
+            }"#,
+            "fn main() -> vec4f { return over() + under() * (1.0 - over().a); }",
+        );
+        let over = default_entry_of(&blend, "over");
+        let under = default_entry_of(&blend, "under");
+        assert!(over.is_some() && under.is_some());
+        assert_ne!(over, under);
+    }
+
+    /// An ISF transition's two images, functions of a position, take the two functions a Brick
+    /// transition's do: one rule for every format.
+    #[test]
+    fn an_isf_transition_s_two_images_place_two_different_functions() {
+        use scene_format::SceneFormat;
+        let fragment = r#"/*{
+            "ISFVSN": "2",
+            "INPUTS": [
+                {"NAME": "startImage", "TYPE": "image"},
+                {"NAME": "endImage", "TYPE": "image"},
+                {"NAME": "progress", "TYPE": "float", "DEFAULT": 0.5}
+            ]
+        }*/
+        void main() {
+            gl_FragColor = mix(IMG_NORM_PIXEL(startImage, isf_FragNormCoord), IMG_NORM_PIXEL(endImage, isf_FragNormCoord), progress);
+        }"#;
+        let isf =
+            isf::IsfSource::read_beside(std::path::Path::new("nowhere"), "Fade", fragment).unwrap();
+        let (interface, _) = isf.interface().unwrap();
+        let interface = with_stand_in_functions(interface).unwrap();
+        let from = default_entry_of(&interface, "start_image");
+        let to = default_entry_of(&interface, "end_image");
+        assert_eq!(from.as_deref(), Some("coollab::Checkerboard"));
+        assert_eq!(to.as_deref(), Some("coollab::Radial Gradient"));
     }
 
     /// A ring of copies of a shape: reads a function of a position.
