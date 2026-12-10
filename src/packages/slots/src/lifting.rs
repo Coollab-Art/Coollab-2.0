@@ -138,6 +138,8 @@ pub fn application_of_types(declared: &LeafType, kind: InputKind, wired: &LeafTy
 pub(crate) fn lifted_type(declared: &LeafType, wired: &LeafType) -> Option<LeafType> {
     let lifts = match (declared.form(), wired.form()) {
         (Form::Value, Form::Function { .. }) => true,
+        // TODO(Functions) the point of the reader's dimension, not any position: a 3D image into
+        // a 2D Brick's function input plugs here, refused only by its placement (`point_form`).
         (Form::Function { .. }, wired_form @ Form::Function { .. }) => {
             wired_form.is_function_of_a_point() && !wired_form.fits_into(declared.form())
         }

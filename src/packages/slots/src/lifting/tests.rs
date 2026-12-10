@@ -511,3 +511,36 @@ fn a_scene_lifting_an_image_into_a_function_input_is_read_as_its_value() {
     let read = glowing.read_as_function_by(&curve_reader().contract, Dimension::Two, &users_wires);
     assert_eq!(read.unwrap(), ReadAs::Value);
 }
+
+/// The editor's check refuses what the placement refuses: a curve of a Number into a Disk's
+/// radius, whose point is a position, and a curve into one of two inputs, the other lifting a
+/// noise. A curve into a Brick with no point of its own makes the curve's parameter its point.
+#[test]
+fn plugging_a_function_of_anything_besides_the_reader_s_point_is_refused() {
+    let refused_for_its_point = |plugged: PlugInto| match plugged {
+        PlugInto::Refused { error, .. } => error.to_string().contains("not the point"),
+        PlugInto::Allowed(_) => false,
+    };
+    let length_curve = SlotType::Leaf(function_of(&[ValueType::Number], ValueType::Length));
+    let radius = SlotPath::of_slot(id("radius"));
+    let plugged = disk().plug_into(&radius, "radius", PlugEnd::new(&length_curve), None, |_| {
+        None
+    });
+    assert!(refused_for_its_point(plugged));
+    let curve = SlotType::Leaf(function_of(&[ValueType::Number], ValueType::Number));
+    let mix = brick(
+        vec![
+            brick_input("a", LeafType::single(ValueType::Number), None),
+            brick_input("b", LeafType::single(ValueType::Number), None),
+        ],
+        LeafType::single(ValueType::Number),
+    );
+    let noise = SlotType::Leaf(function_of(&[ValueType::Position2D], ValueType::Number));
+    let into_a = SlotPath::of_slot(id("a"));
+    let plugged = mix.plug_into(&into_a, "a", PlugEnd::new(&curve), None, |slot| {
+        (slot.as_str() == "b").then(|| Arriving::encoding_unknown(noise.clone()))
+    });
+    assert!(refused_for_its_point(plugged));
+    let plugged = mix.plug_into(&into_a, "a", PlugEnd::new(&curve), None, |_| None);
+    assert!(matches!(plugged, PlugInto::Allowed(_)), "{plugged:?}");
+}
