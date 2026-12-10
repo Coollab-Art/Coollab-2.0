@@ -7,12 +7,8 @@
 
 use super::into_dithering_offset;
 use crate::Result;
-use crate::coollab_tests::{Project, shipped_brick};
+use crate::coollab_tests::Project;
 
 pub fn test() -> Result<Project> {
-    into_dithering_offset(
-        |offset_source| shipped_brick(offset_source, "Noise"),
-        Vec::new(),
-        |_, _| Ok(Vec::new()),
-    )
+    into_dithering_offset("Noise", None)
 }

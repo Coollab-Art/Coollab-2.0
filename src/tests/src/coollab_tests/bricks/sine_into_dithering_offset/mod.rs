@@ -7,24 +7,8 @@
 
 use super::into_dithering_offset;
 use crate::Result;
-use crate::coollab_tests::{Project, shipped_brick, ui_node, wire};
-use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, UiNodeKind};
-use slots::{ClockRole, InheritedRole};
+use crate::coollab_tests::Project;
 
 pub fn test() -> Result<Project> {
-    let time = InheritedInputDeclaration {
-        role: InheritedRole::Clock(ClockRole::CurrentTime),
-    };
-    into_dithering_offset(
-        |offset_source| shipped_brick(offset_source, "Sine"),
-        vec![ui_node("time", UiNodeKind::InheritedInput(time))],
-        |offset_node, first_extra| {
-            Ok(vec![wire(
-                first_extra,
-                GRAPH_UI_NODE_PIN,
-                offset_node,
-                "x",
-            )?])
-        },
-    )
+    into_dithering_offset("Sine", Some("x"))
 }

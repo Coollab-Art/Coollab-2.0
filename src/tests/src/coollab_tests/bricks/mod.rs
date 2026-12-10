@@ -5,19 +5,17 @@
 
 use crate::Result;
 use crate::coollab_tests;
-use crate::coollab_tests::Project;
-use crate::coollab_tests::shipped_brick;
-use crate::coollab_tests::{copied_scene, image_output_node, wire};
-use coollab_formats::ui_graph::UiConnection;
-use scene_format::Scene;
+use crate::coollab_tests::{
+    Project, copied_scene, image_output_node, shipped_brick, ui_node, wire,
+};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, PlacedScene, UiNodeKind};
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, Position2DValue, Value};
-use slots::{SlotId, SlotPath};
+use slots::{ClockRole, InheritedRole, SlotId, SlotPath};
 
 coollab_tests!(
     angular_gradient,
@@ -129,13 +127,8 @@ fn three_aligned(aligned: &str, values: &[(&str, Value)]) -> Result<Project> {
 }
 
 /// The shipped Dithering ISF dithering the shipped Linear Gradient, its Offset wired the `main`
-/// of the scene `offset_source` makes of its id, `extra` UiNodes placed after it, wired as
-/// `extra_wires` says given the index of the Offset's source and of the first of `extra`.
-fn into_dithering_offset(
-    offset_source: impl FnOnce(SceneId) -> Result<Scene>,
-    extra: Vec<UiNode>,
-    extra_wires: impl FnOnce(usize, usize) -> Result<Vec<UiConnection>>,
-) -> Result<Project> {
+/// of the shipped Brick `offset_brick`, the time wired into its input `timed`, if any.
+fn into_dithering_offset(offset_brick: &str, timed: Option<&str>) -> Result<Project> {
     const GRADIENT: SceneId = SceneId::from_raw(1);
     const DITHERING: SceneId = SceneId::from_raw(2);
     const OFFSET: SceneId = SceneId::from_raw(3);
@@ -145,7 +138,7 @@ fn into_dithering_offset(
         DITHERING,
         "../apps/editor/res/Library/ISF/Dithering.fs",
     )?);
-    scenes.insert_keeping_compiles(offset_source(OFFSET)?);
+    scenes.insert_keeping_compiles(shipped_brick(OFFSET, offset_brick)?);
     let (gradient, dithering, offset, image) = (0, 1, 2, 3);
     let mut nodes = vec![
         placing("gradient", GRADIENT),
@@ -153,14 +146,18 @@ fn into_dithering_offset(
         placing("offset", OFFSET),
         image_output_node()?,
     ];
-    let first_extra = nodes.len();
-    nodes.extend(extra);
     let mut connections = vec![
         wire(gradient, "main", dithering, "input_image")?,
         wire(offset, "main", dithering, "offset")?,
         wire(dithering, "image", image, GRAPH_UI_NODE_PIN)?,
     ];
-    connections.extend(extra_wires(offset, first_extra)?);
+    if let Some(timed) = timed {
+        let time = InheritedInputDeclaration {
+            role: InheritedRole::Clock(ClockRole::CurrentTime),
+        };
+        connections.push(wire(nodes.len(), GRAPH_UI_NODE_PIN, offset, timed)?);
+        nodes.push(ui_node("time", UiNodeKind::InheritedInput(time)));
+    }
     Ok(Project {
         graph: UiGraph::new(ROOT, nodes, connections),
         shown: UiNodeIndex(image),
