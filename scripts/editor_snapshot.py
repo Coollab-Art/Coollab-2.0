@@ -78,7 +78,8 @@ def build_and_snapshot(as_hook):
     target = target_folder(SRC.parent)
     mark_used(target)
     # Only a pool folder hands its build over (`target_pool.py`).
-    sources_before = source_state(SRC.parent) if is_pooled(target) else None
+    pooled = is_pooled(target)
+    sources_before = readable_source_state() if pooled else None
     with LOG.open("w", encoding="utf-8") as log:
         result = subprocess.run(
             [cargo(), "build", "-p", "editor", "--color", "never"],
@@ -89,9 +90,10 @@ def build_and_snapshot(as_hook):
             stdout=log,
             stderr=subprocess.STDOUT,
         )
-    if sources_before is not None:
-        # Sources edited during the build may or may not be in it: nothing is known of what it compiled.
-        unchanged_during_build = source_state(SRC.parent) == sources_before
+    if pooled:
+        # Sources edited during the build may or may not be in it: nothing is known of what it
+        # compiled. Nor when they cannot be read: no record then, but the snapshot all the same.
+        unchanged_during_build = sources_before is not None and readable_source_state() == sources_before
         record_build(target, SRC.parent, succeeded=result.returncode == 0 and unchanged_during_build)
     if result.returncode != 0:
         output = LOG.read_text(encoding="utf-8", errors="replace")
@@ -110,6 +112,15 @@ def build_and_snapshot(as_hook):
             shutil.copy2(companion, snapshot / companion.name)
     LATEST.write_text(snapshot.name, encoding="utf-8")
     prune_old_snapshots(keep=snapshot)
+
+
+def readable_source_state():
+    """`source_state`, or None when git cannot tell it."""
+    try:
+        return source_state(SRC.parent)
+    except subprocess.CalledProcessError as error:
+        print(f"Could not read the sources' state, so this build hands nothing over: {error}", file=sys.stderr)
+        return None
 
 
 def cargo():

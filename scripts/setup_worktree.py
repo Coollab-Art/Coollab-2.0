@@ -102,7 +102,9 @@ def exclude_from_git(pattern):
 
 
 def start_detached_build():
-    flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    # A hidden console of its own, not none (`DETACHED_PROCESS`): the git it runs then died with
+    # STATUS_CONTROL_C_EXIT once the setup that started it had exited.
+    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
     snapshots = ROOT / "src" / "target" / "editor-snapshots"
     snapshots.mkdir(parents=True, exist_ok=True)
     # cargo's output goes to `build.log`; this is the script's own, a crash's traceback included.
