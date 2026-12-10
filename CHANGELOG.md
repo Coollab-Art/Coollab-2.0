@@ -15,10 +15,6 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
-- ✨ Double-click a node to wire it into its scene's output, such as a generator scene's Image.
-- 🐛 A Brick giving a single colour, such as Combine Color, plugs into an image Output node, filling the image.
-- 🤏 A 3D shape can no longer be wired into a Brick that would turn it into a colour at each 3D point, such as the Laser Renderer, which nothing could show: the wire is refused, saying why.
-
 ## 2.0.0-alpha.3 Modulation
 
 ### Highlights
@@ -27,7 +23,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - **Nodes that show what they do**: an unwired image input shows a Checkerboard, a transition or a blend two different images, and colours along a number a Color Ramp, instead of transparency.
 - **Up to 40 times faster** effects reading a heavy generator many times per pixel, such as Bilateral Filter on a noise.
 - **Truer particles**: a particle resting against a wall or in a pile has its true speed, and Bounce in Bounds can stop it against a side.
-- **New node Over**, to stack images as layers, and a Number wires into a Duration.
+- **Quicker wiring**: double-click a node to wire it into the output, a new Over node stacks images as layers, and a Number wires into a Duration.
 - **Breaking**: projects opened in this version no longer open in 2.0.0-alpha.2, and a project's Bounce in Bounds, Particle Collision, Constrain to an SDF and Wrap nodes need updating from the library.
 
 ### All changes
@@ -68,10 +64,15 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 In an ISF with a vertex shader of its own, reads by `textureLod`, `texelFetch`, `textureOffset` or `textureProj` are no longer upside down, and such reads of an audio input read its samples as `IMG_NORM_PIXEL` does.
 - 🐛 Colours along a number with alpha, such as a Color Ramp's, wire into a Brick's input taking colours without alpha, composited over black by default, instead of failing to compile - and such an input with nothing wired into it, which holds a Color Ramp, compiles too. A Color node wired into such an input no longer fails with an internal error.
 - 🐛 Fractalize Colors shows its finer and finer copies instead of blocks, and a node whose Color Space you pick, such as Mix Colors, no longer renders garbage on a computer without a graphics card.
+- ✨ Double-click a node to wire it into its scene's output, such as a generator scene's Image.
+- 🐛 A Brick giving a single colour, such as Combine Color, plugs into an image Output node, filling the image.
+- 🤏 A 3D shape can no longer be wired into a Brick that would turn it into a colour at each 3D point, such as the Laser Renderer, which nothing could show: the wire is refused, saying why.
+- 🤏 The window reopens where it was last: on the same monitor, at the same position and size, maximized if it was.
 
 ### Contributors
 
 - Jules Fouchy
+- Talia'Kah
 - javelfraise
 
 ## 2.0.0-alpha.2 Colors
