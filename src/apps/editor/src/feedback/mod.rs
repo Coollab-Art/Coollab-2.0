@@ -150,7 +150,8 @@ pub struct Report {
     pub email: Option<String>,
     /// `2.0.0-alpha.1 (32d4f17c)`: when it is already fixed or added.
     pub version: String,
-    /// The error the report is about, when it comes from one.
+    /// The error the report is about, when it comes from one, its home folder
+    /// written `~`.
     pub about: Option<String>,
     /// A bug's session log, header (the system info) included.
     pub log: Option<String>,
@@ -196,7 +197,8 @@ impl ReportParts {
             message: draft.message,
             email,
             version: version(),
-            about: draft.about,
+            // An error's paths name the user, as the log's would.
+            about: draft.about.as_deref().map(crate::logging::redact_home),
             log,
             project_zip: match draft.kind {
                 FeedbackKind::Bug if draft.attach_project => project
@@ -312,6 +314,25 @@ mod tests {
         );
         assert!(!log.contains("another session"), "{log}");
         assert!(report.project_zip.is_some());
+    }
+
+    #[test]
+    fn the_error_a_report_is_about_reads_the_home_folder_as_a_tilde() {
+        let home = dirs::home_dir().unwrap();
+        let report = ReportParts {
+            draft: Draft {
+                about: Some(format!("could not read '{}'", home.join("a.png").display())),
+                ..Draft::default()
+            },
+            project: None,
+            log: None,
+            performance_bundle: None,
+        }
+        .assemble()
+        .unwrap();
+        let about = report.about.unwrap();
+        assert!(!about.contains(&*home.to_string_lossy()), "{about}");
+        assert!(about.contains("~"), "{about}");
     }
 
     #[test]
