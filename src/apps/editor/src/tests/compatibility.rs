@@ -1,7 +1,8 @@
 //! Every release's projects still open: each release keeps a project placing everything it
 //! offers in `fixtures/projects/<version>` ([`write_this_release_s_project`]), and this build
-//! opens each one without an error. What may change between versions, and how an old shape is
-//! read: `guidelines/GENERAL.md`.
+//! opens each one without an error, but those an old copy of an entry may show until its user
+//! updates it, each carrying a typed attachment saying so. What may change between versions, and
+//! how an old shape is read: `guidelines/GENERAL.md`.
 
 use super::load_shipped_entries;
 use super::particles::add_particle_scene;
@@ -17,7 +18,7 @@ use coollab_formats::{Audience, built_in_scenes};
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin};
 use scene_format::InterfaceState;
-use slots::LibraryEntryId;
+use slots::{LibraryEntryId, RuleFromBeforeDerivedVelocity};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -42,6 +43,9 @@ fn every_release_s_project_still_opens() {
     for release in releases {
         let mut editor = TestEditor::new();
         editor.expect_errors_carrying::<ParticleHint>();
+        // An older copy of a shipped rule may be refused until its user updates it from the
+        // library, as `guidelines/GENERAL.md` allows.
+        editor.expect_errors_carrying::<RuleFromBeforeDerivedVelocity>();
         // A copy: opening tidies the project's history up, which would rewrite the fixture.
         let opened = tempfile::tempdir().unwrap();
         for file in files_under(&release) {
@@ -61,7 +65,9 @@ fn every_release_s_project_still_opens() {
         for (_, _, scene) in editor.document().authored_scenes() {
             for (id, node) in scene.graph().nodes() {
                 placed += 1;
-                if let InterfaceState::Failed(error) = node.payload.interface_state() {
+                if let InterfaceState::Failed(error) = node.payload.interface_state()
+                    && error.find::<RuleFromBeforeDerivedVelocity>().is_none()
+                {
                     panic!("{}: UiNode {id} does not load: {error}", release.display());
                 }
             }

@@ -133,6 +133,12 @@ pub enum SimulationValue {
     ParticleShape,
 }
 
+/// Attached to the refusal of a constraint writing `velocity`, which rules written before the step
+/// derived the velocity did: a project's older copy of a shipped rule, which updating it from the
+/// library fixes.
+#[derive(Debug)]
+pub struct RuleFromBeforeDerivedVelocity;
+
 impl ValueRole {
     /// The role a file writes `role: "<name>"`: an element's part (`position`, `element_id`), a
     /// derived one, `force`, `rng` or `interact`.
@@ -241,6 +247,7 @@ impl ValueRole {
                     ),
                     "change it in an `evolve`",
                 )
+                .map_err(|error| error.attach(RuleFromBeforeDerivedVelocity))
             }
             ValueRole::Simulation(SimulationValue::Force) if output != SimulationRole::Force => {
                 refused(
