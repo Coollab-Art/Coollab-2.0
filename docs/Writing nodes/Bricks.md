@@ -291,6 +291,7 @@ Write `widget: "value"` where an effect's subject reads better as a value to set
 A picker places:
 
 - the function its `default` names, in full - its **package**, then its **id** - as an import names a module: `default: "coollab::Disk"` for the Disk Coollab ships, `default: "user::Star"` for a Brick of your own library (the package `user`). A default naming no package (`"Disk"`), or a value under a picker, is an error;
+- else its role's: a transition's `from` and a blend's `under` place `coollab::Checkerboard`, a transition's `to` and a blend's `over` `coollab::Radial Gradient`, so a transition or a blend placed alone shows two different images. Every format follows it: an ISF transition's two images, and a graph scene's image Inputs, too;
 - else its type's, so most pickers write no `default`: a `Position2D -> SignedDistance` and a `SignedDistance` place `coollab::Disk`, a `Position2D -> Color` (an image), a `Color` and a `Position2D` `coollab::Checkerboard`, a `Number -> Number` (a curve) `coollab::Sine`, a `Number -> Color` (colours along a number) `coollab::Color Ramp`. Every format follows the same rule: an ISF's image input left unwired places a Checkerboard too. Write a `default` only to place another function than its type's. A function input of a type no function stands in for (a `Number -> SignedDistance`) places nothing: its Brick shows nothing until one is wired.
 
 A value widget's `default` is a value (`default: 0`, `{r: 1, g: 1, b: 1, a: 1}`).
