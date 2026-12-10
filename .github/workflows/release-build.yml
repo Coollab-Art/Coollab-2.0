@@ -363,7 +363,20 @@ jobs:
           path: ${{ env.RESOURCES }}/flatpak-staging
       - name: Restore the executable bit
         run: chmod 755 "$RESOURCES/flatpak-staging/bin/Coollab"
+      - name: Show where flatpak writes
+        run: |
+          df -h /var/lib/flatpak /var/tmp "$HOME" "$GITHUB_WORKSPACE"
+          grep -E ' (/|/__w|/github/home) ' /proc/mounts
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        # On a runner whose workspace is a disk of its own (`/dev/mapper/cow-root`, not
+        # `/dev/root`), updating the image's SDK failed with "Invalid cross-device link", then
+        # flatpak-builder crashed: flatpak downloads into a cache under `$HOME`, mounted from the
+        # workspace's disk, and moves it into `/var/lib/flatpak`, on the container's. Its caches
+        # kept beside the installation, nothing crosses a disk.
+        env:
+          XDG_CACHE_HOME: /var/tmp/flatpak-cache
+          FLATPAK_SYSTEM_CACHE_DIR: /var/tmp/flatpak-system-cache
+          TMPDIR: /var/tmp
         with:
           bundle: Coollab-${{ needs.version.outputs.version }}-linux-x86_64.flatpak
           manifest-path: ${{ env.RESOURCES }}/${{ env.APP_ID }}.yml
