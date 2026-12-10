@@ -7,8 +7,8 @@ use utils::{Error, Result, internal_error};
 #[derive(Clone, Copy, Debug)]
 pub enum InterfaceState<Ready = Arc<Interface>, Failure = Error> {
     /// Not known yet: it, or what it is derived from, is still being worked out on a task (an
-    /// ISF's parsed, a particle rule reflected), and lands later. Read as "nothing known yet", never as "no slots"; a
-    /// state, not an error (`319-Rule Reflection on a Task.md`).
+    /// ISF's parsed, a particle rule reflected), and lands later. Read as "nothing known yet",
+    /// never as "no slots"; a state, not an error (`319-Rule Reflection on a Task.md`).
     Pending,
     Ready(Ready),
     /// Why it has none: its source does not load.

@@ -217,8 +217,8 @@ impl ParsedSource<'_> {
     /// The pins of a UiNode placing it as a scene - none for a module -, each input placing a
     /// function and declaring none taking its role's, else its type's (`with_stand_in_functions`),
     /// and what loaded differently from what the source asked for, a Brick's imports resolved
-    /// through `modules`, its holder's; and the rule of a Brick playing simulation roles, reflected while verifying
-    /// it: naga validates its WGSL in each dimension.
+    /// through `modules`, its holder's; and the rule of a Brick playing simulation roles,
+    /// reflected while verifying it: naga validates its WGSL in each dimension.
     pub fn interface_and_rule(
         &self,
         modules: &SharedModuleResolver,

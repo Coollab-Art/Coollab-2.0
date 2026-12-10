@@ -68,7 +68,7 @@ fn scenes() -> Scenes {
             SceneHashes::of_whole_source(0),
             sprites.source(),
         )
-        .with_resolved_entries(DRAWN_BY_DEFAULT.clone()),
+        .with_default_function_copies(DRAWN_BY_DEFAULT.clone()),
     );
     for (id, name, text) in [
         (
@@ -1068,7 +1068,8 @@ fn an_unwired_function_input_of_a_rule_places_its_default() {
     scenes.insert_keeping_compiles(brick_scene(DISK, "Disk", DISK_BRICK));
     let defaults = BTreeMap::from([("coollab::Disk".parse().unwrap(), DISK)]);
     scenes.insert_keeping_compiles(
-        brick_scene(ATTRACTOR.entry(), "Attractor", ATTRACTOR_RULE).with_resolved_entries(defaults),
+        brick_scene(ATTRACTOR.entry(), "Attractor", ATTRACTOR_RULE)
+            .with_default_function_copies(defaults),
     );
     let (graph, warnings) = built(&scenes).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");

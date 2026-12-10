@@ -29,8 +29,8 @@ const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 5] = [
 /// function lifted into it (a shape outlined), or read by the domain rule (an image's point
 /// turned), an entry of the package `coollab`. With [`ROLE_STAND_IN_FUNCTIONS`], the tables an
 /// input playing what an effect works on reads to be a picker (`slots::DeclaredInput::widget`): a
-/// ValueType missing from both, a `Number`, keeps its value's widget, as does an input writing `widget: "value"` (Mix Colors' two
-/// colours).
+/// ValueType missing from both, a `Number`, keeps its value's widget, as does an input writing
+/// `widget: "value"` (Mix Colors' two colours).
 // TODO(Functions) the designed test card in place of the Checkerboard, once the shipped library
 // has it (and its pair, `ROLE_STAND_IN_FUNCTIONS`).
 // TODO(3D) stand-ins for the 3D subjects (a Position3D, a 3D signed distance), which keep a value
@@ -117,50 +117,37 @@ fn type_stand_in_name(leaf: &LeafType) -> Option<&'static str> {
 }
 
 /// `interface`, each input placing a function ([`places_a_function`]) and declaring none taking
-/// the one standing in for its role and its type ([`stand_in_function`]): the one rule every
+/// the one standing in for its role and its type ([`slot_stand_in_function`]): the one rule every
 /// format's interface goes through, so an ISF's image input places the Checkerboard as a Brick's
-/// does, and an ISF transition's two images differ as a Brick's do.
-pub fn with_stand_in_functions(interface: Interface) -> Result<Interface> {
-    with_stand_ins(interface, |slot| {
-        places_a_function(slot, Dimension::default())
-    })
-}
-
-/// [`with_stand_in_functions`], each input of a function read as data taking one too, baked where
-/// it is read: a graph's, whose image Input crosses its call as data
-/// (`InputSlot::argument_use_override`), and its Input UiNode's own ([`crate::DEFAULT_FUNCTION_INPUT`]).
-pub(crate) fn with_stand_in_functions_baked(interface: Interface) -> Result<Interface> {
-    with_stand_ins(interface, |slot| {
-        places_a_function(slot, Dimension::default())
-            || is_function_read_as_data(slot, Dimension::default())
-    })
-}
-
-/// `interface`, each input `takes_one` takes declaring none taking the one standing in for its
-/// role and its type ([`stand_in_function`]).
-fn with_stand_ins(
-    mut interface: Interface,
-    takes_one: impl Fn(&InputSlot) -> bool,
-) -> Result<Interface> {
+/// does, read by code or through its texture, and an ISF transition's two images differ as a
+/// Brick's do.
+pub fn with_stand_in_functions(mut interface: Interface) -> Result<Interface> {
     for slot in &mut interface.inputs {
-        // One following the dimension is a Brick's, which declares its own.
-        let Some(leaf) = slot.contract.leaf() else {
-            continue;
-        };
-        if slot.default_function.is_some() || !takes_one(slot) {
-            continue;
+        if slot.default_function.is_none() {
+            slot.default_function = slot_stand_in_function(slot)?;
         }
-        let stood_in = stood_in_leaf(slot, &leaf.slot_type)?;
-        slot.default_function = stand_in_function(slot.contract.role.as_ref(), &stood_in)?
-            .map(DefaultFunction::of_entry);
     }
     Ok(interface)
+}
+
+/// The function standing in for the input `slot` while nothing is wired into it, by its role and
+/// its type ([`stand_in_function`]); `None` for one placing no function ([`places_a_function`]),
+/// and one following the dimension, a Brick's, which declares its own.
+pub(crate) fn slot_stand_in_function(slot: &InputSlot) -> Result<Option<DefaultFunction>> {
+    let Some(leaf) = slot.contract.leaf() else {
+        return Ok(None);
+    };
+    if !places_a_function(slot, Dimension::default()) {
+        return Ok(None);
+    }
+    let stand_in = stand_in_leaf(slot, &leaf.slot_type)?;
+    Ok(stand_in_function(slot.contract.role.as_ref(), &stand_in)?.map(DefaultFunction::of_entry))
 }
 
 /// The leaf of `slot`, of type `leaf`, a function stands in for: a `Color` one for an input of
 /// any colour (a graph's image Input, of `Radiance` until a placement binds it), which a
 /// `Color` function binds.
-fn stood_in_leaf(slot: &InputSlot, leaf: &LeafType) -> Result<LeafType> {
+fn stand_in_leaf(slot: &InputSlot, leaf: &LeafType) -> Result<LeafType> {
     let of_any_colour =
         (slot.contract.parameter()).is_some_and(|generic| generic.bound.admits(ValueType::Color));
     if !of_any_colour {
@@ -172,22 +159,22 @@ fn stood_in_leaf(slot: &InputSlot, leaf: &LeafType) -> Result<LeafType> {
 /// Whether the input `slot`, placed in `dimension` with nothing wired into it, places a function,
 /// which a UiNode may pick in place of its default: an input of a function read by code, or a
 /// picker of a single value, whose function its code lifts, or reads by the domain rule (an
-/// Outline's shape), or an input of a function read as data declaring the function it places,
-/// baked (a graph's image Input, [`with_stand_in_functions_baked`]). A value widget (a Sine's
-/// `x`) keeps its value.
+/// Outline's shape), or an image read as data, baked (an ISF's image read through its texture, a
+/// graph's image Input). A value widget (a Sine's `x`) keeps its value.
 pub fn places_a_function(slot: &InputSlot, dimension: Dimension) -> bool {
     is_value_picker(slot, dimension)
         || matches!(
             form_read_by_code(slot, dimension),
             Some(Form::Function { .. })
         )
-        || (slot.default_function.is_some() && is_function_read_as_data(slot, dimension))
+        || is_image_read_as_data(slot, dimension)
 }
 
-/// Whether the input `slot`, placed in `dimension`, reads a function as data: baked.
-fn is_function_read_as_data(slot: &InputSlot, dimension: Dimension) -> bool {
+/// Whether the input `slot`, placed in `dimension`, reads a function of a `Position2D` as data:
+/// baked into an ImageData, which only a function of a `Position2D` is.
+fn is_image_read_as_data(slot: &InputSlot, dimension: Dimension) -> bool {
     (slot.contract.leaf_in(dimension)).is_some_and(|leaf| {
-        leaf.carrier() == Carrier::Data && matches!(leaf.slot_type.form(), Form::Function { .. })
+        leaf.carrier() == Carrier::Data && leaf.slot_type.is_function_of_a_position_2d()
     })
 }
 
@@ -199,9 +186,10 @@ fn is_value_picker(slot: &InputSlot, dimension: Dimension) -> bool {
 }
 
 /// Whether the input `slot`, placed in `dimension` with nothing wired into it, has no function to
-/// read: a function read by code declaring no default function, unless an image, which reads
-/// transparent where no function stands in for its type (a `Radiance` image's). Its scene does not
-/// compile until one is wired (a function of a number computing a shape).
+/// read: a function read by code placing no default function, unless an image, which reads
+/// transparent where no function stands in for its type (a `Radiance` image no placement binds to
+/// a colour), as an image read as data does. Its scene does not compile until one is wired (a
+/// function of a number computing a shape).
 pub fn has_no_function_unwired(slot: &InputSlot, dimension: Dimension) -> bool {
     slot.default_function.is_none()
         && matches!(
@@ -212,8 +200,8 @@ pub fn has_no_function_unwired(slot: &InputSlot, dimension: Dimension) -> bool {
             .is_some_and(|leaf| !leaf.slot_type.is_image_function())
 }
 
-/// The form of what `slot`'s code reads, placed in `dimension`; `None` for an input of data, and for
-/// one following the dimension where no function stands in for its leaf in `dimension`: the
+/// The form of what `slot`'s code reads, placed in `dimension`; `None` for an input of data, and
+/// for one following the dimension where no function stands in for its leaf in `dimension`: the
 /// function its reader places is the one standing in for its leaf in 2D.
 // TODO(3D) stand-ins for the 3D subjects make a `Position` subject a picker in 3D too.
 fn form_read_by_code(slot: &InputSlot, dimension: Dimension) -> Option<&Form> {
@@ -373,6 +361,11 @@ mod tests {
     use super::*;
     use crate::read_brick;
     use compiler::SharedModuleResolver;
+    use isf::IsfSource;
+    use scene_format::SceneFormat;
+    use slots::prelude::ColorValue;
+    use slots::{AcceptedEncodings, InputSlotContract};
+    use std::path::Path;
     use utils::OptionExt;
 
     #[test]
@@ -396,12 +389,11 @@ mod tests {
         );
     }
 
-    /// An image read by code places the Checkerboard whatever format declares it, as an ISF's does;
-    /// a default declared is kept, and an image read as data places nothing.
+    /// An image places the Checkerboard whatever format declares it, read by code or as data, as
+    /// an ISF's does; a default declared is kept, and a function of a number read as data, which
+    /// no bake makes an ImageData of, places nothing.
     #[test]
     fn every_format_s_function_input_takes_its_type_s_default() {
-        use slots::prelude::ColorValue;
-        use slots::{AcceptedEncodings, InputSlotContract, SlotId};
         let image = |id: &str| {
             InputSlot::new(InputSlotContract::read_by_code(
                 SlotId::new(id).unwrap(),
@@ -418,8 +410,13 @@ mod tests {
             LeafType::IMAGE,
             AcceptedEncodings::only(ColorValue::ENCODING),
         ));
+        let ramp = InputSlot::new(InputSlotContract::new(
+            SlotId::new("ramp").unwrap(),
+            LeafType::of(ValueType::Color, Form::FUNCTION_OF_A_NUMBER),
+            AcceptedEncodings::only(ColorValue::ENCODING),
+        ));
         let interface = Interface {
-            inputs: vec![image("image"), declared, data],
+            inputs: vec![image("image"), declared, data, ramp],
             outputs: Vec::new(),
         };
         let interface = with_stand_in_functions(interface).unwrap();
@@ -430,7 +427,8 @@ mod tests {
             Some("coollab::Checkerboard")
         );
         assert_eq!(default_of("declared").as_deref(), Some("coollab::Disk"));
-        assert_eq!(default_of("data"), None);
+        assert_eq!(default_of("data").as_deref(), Some("coollab::Checkerboard"));
+        assert_eq!(default_of("ramp"), None);
     }
 
     /// A shape outlined while nothing is wired is a disk's outline; a number keeps its widget.
@@ -591,7 +589,6 @@ mod tests {
     /// transition's do: one rule for every format.
     #[test]
     fn an_isf_transition_s_two_images_place_two_different_functions() {
-        use scene_format::SceneFormat;
         let fragment = r#"/*{
             "ISFVSN": "2",
             "INPUTS": [
@@ -603,8 +600,7 @@ mod tests {
         void main() {
             gl_FragColor = mix(IMG_NORM_PIXEL(startImage, isf_FragNormCoord), IMG_NORM_PIXEL(endImage, isf_FragNormCoord), progress);
         }"#;
-        let isf =
-            isf::IsfSource::read_beside(std::path::Path::new("nowhere"), "Fade", fragment).unwrap();
+        let isf = IsfSource::read_beside(Path::new("nowhere"), "Fade", fragment).unwrap();
         let (interface, _) = isf.interface().unwrap();
         let interface = with_stand_in_functions(interface).unwrap();
         let from = default_entry_of(&interface, "start_image");

@@ -132,7 +132,7 @@ pub(super) fn scenes() -> Result<Scenes> {
             SceneHashes::of_whole_source(utils::stable_hash(source.text())),
             source.with_modules(SharedModuleResolver::none()),
         );
-        scenes.insert_keeping_compiles(scene.with_resolved_entries(defaults));
+        scenes.insert_keeping_compiles(scene.with_default_function_copies(defaults));
     }
     Ok(scenes)
 }

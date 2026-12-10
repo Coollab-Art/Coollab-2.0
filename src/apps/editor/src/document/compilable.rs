@@ -83,7 +83,7 @@ fn derive_scene(
     }
     let hashes = SceneHashes::of_whole_source(source_hash);
     let pending = Scene::pending(id, name, hashes, last)
-        .with_resolved_entries(dependencies.default_functions.clone());
+        .with_default_function_copies(dependencies.default_functions.clone());
     (pending, Some(to_derive))
 }
 
@@ -130,7 +130,7 @@ impl SceneToDerive {
     pub fn derive(&self) -> Scene {
         let hashes = SceneHashes::of_whole_source(self.source_hash);
         let scene = Scene::from_source(self.id, &self.name, hashes, self.source.clone());
-        scene.with_resolved_entries(self.default_functions.clone())
+        scene.with_default_function_copies(self.default_functions.clone())
     }
 }
 

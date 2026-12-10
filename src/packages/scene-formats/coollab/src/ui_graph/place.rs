@@ -758,7 +758,7 @@ pub(super) fn verify_functions_wired(
             continue;
         }
         if let Some(default) = &slot.default_function
-            && scene.resolved_entry(&default.entry).is_none()
+            && scene.default_function_copy(&default.entry).is_none()
         {
             return Err(user_error!(
                 "the project holds no copy of '{}', the default function of '{}'",

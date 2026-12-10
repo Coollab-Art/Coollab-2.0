@@ -41,8 +41,9 @@ fn scenes() -> Result<Scenes> {
         ("coollab::Radial Gradient".parse()?, RADIAL_GRADIENT),
     ]);
     let mut scenes = Scenes::new();
-    scenes
-        .insert_keeping_compiles(shipped_brick(SCREEN, "Screen")?.with_resolved_entries(defaults));
+    scenes.insert_keeping_compiles(
+        shipped_brick(SCREEN, "Screen")?.with_default_function_copies(defaults),
+    );
     scenes.insert_keeping_compiles(shipped_brick(CHECKERBOARD, "Checkerboard")?);
     scenes.insert_keeping_compiles(shipped_brick(RADIAL_GRADIENT, "Radial Gradient")?);
     Ok(scenes)

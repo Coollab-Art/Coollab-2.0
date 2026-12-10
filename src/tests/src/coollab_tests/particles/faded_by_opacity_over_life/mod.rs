@@ -118,7 +118,7 @@ fn scenes(mut particles: UiGraph, tables: &mut AuthoredTables) -> Result<Scenes>
             _ => BTreeMap::new(),
         };
         scenes.insert_keeping_compiles(
-            brick_scene(id.entry(), name, text, &modules).with_resolved_entries(defaults),
+            brick_scene(id.entry(), name, text, &modules).with_default_function_copies(defaults),
         );
     }
     let keyframes = BrickText::read(&shipped("Bricks/Keyframes"))?;

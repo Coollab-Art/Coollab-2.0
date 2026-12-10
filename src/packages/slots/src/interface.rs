@@ -19,11 +19,11 @@ pub struct InputSlot {
     /// following the dimension, which its file may write per dimension (`read_by_dimension`);
     /// the same in both otherwise. Read with [`Self::fields`].
     pub fields: ByDimension<InputFields>,
-    /// What a function input, or a picker, places while nothing is wired into it: a library
-    /// entry (`coollab::Disk`), the function it declares, else its type's. `None` for a value
-    /// widget, and a function input placing nothing (an image no function stands in for, transparent). Outside the
-    /// contract for the reason `default` is: a project resolves an entry against the copies it
-    /// holds.
+    /// What a function input, a picker, or an image read as data places while nothing is wired
+    /// into it: a library entry (`coollab::Disk`), the function it declares, else its role's, else
+    /// its type's. `None` for a value widget, and a function input placing nothing (an image no
+    /// function stands in for, transparent). Outside the contract for the reason `default` is: a
+    /// project resolves an entry against the copies it holds.
     pub default_function: Option<DefaultFunction>,
     /// What it shows while nothing is wired into it: a picker of the function it places, or its
     /// type's value widget. A function input's is always a picker; a single value's, where its

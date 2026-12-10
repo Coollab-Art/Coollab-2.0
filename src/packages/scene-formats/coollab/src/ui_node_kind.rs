@@ -5,7 +5,7 @@
 //! population, or a spawner of a particle per row.
 //! What the document stores of it, and what the lowering matches on.
 
-use crate::default_function::with_stand_in_functions_baked;
+use crate::default_function::slot_stand_in_function;
 use crate::{HeldRule, RuleId};
 use compiler::ir::ValueFunctionType;
 use compiler::particles::Dimension;
@@ -16,9 +16,9 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
     AcceptedEncodings, AlphaEncoding, ArchetypePart, Arriving, BundleContract, ClockRole,
-    ColorAccepts, EditingSpec, Encoding, Form, Generic, Held, InheritedRole, InputSlot,
-    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding,
-    RadianceParts, Role, SlotId, SlotPath, SlotType, ValueType,
+    ColorAccepts, DefaultFunction, EditingSpec, Encoding, Form, Generic, Held, InheritedRole,
+    InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
+    ProducedEncoding, RadianceParts, Role, SlotId, SlotPath, SlotType, ValueType,
 };
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, LazyLock};
@@ -40,7 +40,8 @@ pub enum UiNodeKind {
     /// input, or sets on it. Its one output pin ([`GRAPH_UI_NODE_PIN`]) gives it
     /// to the UiNodes inside; shown on its own, its graph gives the default
     /// set on its input [`VALUE_INPUT`], which placing the graph copies
-    /// onto the UiNode placing it.
+    /// onto the UiNode placing it - or, an Input of an image, the function standing in for its
+    /// graph's input, a UiNode it owns for its input [`DEFAULT_FUNCTION_INPUT`].
     Input(InputDeclaration),
     /// One of the inputs every graph inherits from the graph placing it
     /// (its time, its date, its render size): what is wired into the pin
@@ -89,7 +90,7 @@ pub const VALUE_INPUT: &str = "own_value";
 
 /// The id of the input of an Input UiNode of an image: the function it gives while its graph is
 /// shown on its own, a UiNode it owns, placed as its graph's input places one while nothing is
-/// wired into it. No wire feeds it.
+/// wired into it. Only that UiNode feeds it (`Feeding::Owned`).
 pub const DEFAULT_FUNCTION_INPUT: &str = "default_function";
 
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
@@ -453,8 +454,9 @@ impl UiNodeKind {
 
     /// The slots of a UiNode intrinsic to the scene, as the interface of a scene
     /// it would place: an Output's one input pin, the one output pin of the
-    /// others, each [`GRAPH_UI_NODE_PIN`], and the input no wire feeds of a
-    /// Value and of an Input of a value ([`VALUE_INPUT`]), and the one input
+    /// others, each [`GRAPH_UI_NODE_PIN`], the input no wire feeds of a
+    /// Value and of an Input of a value ([`VALUE_INPUT`]), the input of an Input of an image the
+    /// UiNode it owns feeds ([`DEFAULT_FUNCTION_INPUT`]), and the one input
     /// pin of a Table of particles. `None` for a UiNode placing a scene or a
     /// rule, whose slots are that scene's or that rule's.
     pub fn own_interface(&self) -> Option<Result<Interface>> {
@@ -727,20 +729,20 @@ impl InputDeclaration {
     }
 
     /// The input [`DEFAULT_FUNCTION_INPUT`] of an Input of an image: the slot its graph's
-    /// interface declares, placing the function standing in for it, fed by no wire.
+    /// interface declares, placing the same function standing in for it, fed only by the UiNode
+    /// it owns.
     fn default_function_slot(&self) -> Result<InputSlot> {
         let id = SlotId::new(DEFAULT_FUNCTION_INPUT)?;
-        let mut slot = input_slot(id, "Default", &self.slot_type)?;
-        slot.contract = slot.contract.value_only();
-        if let Some(part) = self.archetype_part {
-            slot.contract.role = Some(Role::Archetype(part));
-        }
-        let interface = with_stand_in_functions_baked(Interface {
-            inputs: vec![slot],
-            outputs: Vec::new(),
-        })?;
-        (interface.inputs.into_iter().next())
-            .internal_context("the stand-in of an Input's default kept its slot")
+        let mut slot = self.slot_of(id, "Default")?;
+        slot.contract = slot.contract.owned();
+        slot.default_function = self.stand_in_function()?;
+        Ok(slot)
+    }
+
+    /// The function standing in for its graph's input while nothing is wired into it, by its role
+    /// and its type, which its UiNode shown on its own places too; `None` for an Input of a value.
+    pub fn stand_in_function(&self) -> Result<Option<DefaultFunction>> {
+        slot_stand_in_function(&self.slot_of(self.id.clone(), &self.label)?)
     }
 
     /// The input it declares in its graph's interface, at `default`, the
@@ -748,10 +750,8 @@ impl InputDeclaration {
     /// what an input of the UiNodes placing the graph is reset to, which
     /// placing the graph copies.
     pub fn interface_slot(&self, default: Option<&Value>) -> Result<InputSlot> {
-        let mut slot = input_slot(self.id.clone(), &self.label, &self.slot_type)?;
-        if let Some(part) = self.archetype_part {
-            slot.contract.role = Some(Role::Archetype(part));
-        }
+        let mut slot = self.slot_of(self.id.clone(), &self.label)?;
+        slot.default_function = self.stand_in_function()?;
         let data_type = DataType::Slot(self.slot_type.clone());
         let default = match default {
             Some(default) if data_type.holds(default) => Some(default.clone()),
@@ -765,8 +765,17 @@ impl InputDeclaration {
         Ok(slot)
     }
 
-    /// Whether a value sets its default: not an image's, which only a wire
-    /// gives.
+    /// The input `id`, labelled `label`, of its type, playing its part.
+    fn slot_of(&self, id: SlotId, label: &str) -> Result<InputSlot> {
+        let mut slot = input_slot(id, label, &self.slot_type)?;
+        if let Some(part) = self.archetype_part {
+            slot.contract.role = Some(Role::Archetype(part));
+        }
+        Ok(slot)
+    }
+
+    /// Whether a value sets its default: not an image's, which shows the function standing in
+    /// for it ([`Self::stand_in_function`]) until a wire into its graph's input replaces it.
     pub fn takes_a_value(&self) -> bool {
         DataType::Slot(self.slot_type.clone())
             .default_value()
@@ -1095,9 +1104,9 @@ fn leaf_type(slot_type: &SlotType) -> Result<&LeafType> {
     })
 }
 
-/// What a graph's input of type `leaf` accepts: a value in the 64-bit form the CPU holds values in,
-/// a function of a `Position2D` as it arrives ([`function_of_a_position_2d_accepts`]). What arrives in another is converted at the
-/// call.
+/// What a graph's input of type `leaf` accepts: a value in the 64-bit form the CPU holds values
+/// in, a function of a `Position2D` as it arrives ([`function_of_a_position_2d_accepts`]). What
+/// arrives in another is converted at the call.
 fn accepts(leaf: &LeafType) -> Result<AcceptedEncodings> {
     if leaf.is_function_of_a_position_2d() {
         return function_of_a_position_2d_accepts(leaf);

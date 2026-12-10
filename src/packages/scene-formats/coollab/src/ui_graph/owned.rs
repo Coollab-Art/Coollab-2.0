@@ -97,15 +97,17 @@ pub struct DefaultToPlace {
 /// What `graph` should hold of the UiNodes it owns: first each owned UiNode to remove, with
 /// those it owns, then, on the graph without them, the defaults of each input of a UiNode placing
 /// a scene or a rule nothing feeds ([`defaults_to_place`]), and of an Input UiNode of an image -
-/// what it gives shown on its own, through `own_default_functions` (`UiGraph::default_functions`)
-/// -, and with `implicit` the renderer of a particle scene placing none, with its own defaults;
-/// and the table each Table input holding none holds as placed. A UiNode whose interface is not
-/// ready yet gets its own once it is. Applied, a second plan of the same graph changes nothing.
+/// what it gives shown on its own, the copies its graph's scene resolves them to
+/// (`default_function_copies`, `UiGraph::default_function_copies`) -, and with `implicit` the
+/// renderer of a particle scene placing none, with its own defaults; and the table each Table
+/// input holding none holds as placed. A UiNode whose interface is not ready yet gets its own once
+/// it is; one whose defaults cannot be placed (an Input of a Bundle) is in its errors, the others
+/// planned. Applied, a second plan of the same graph changes nothing.
 // TODO(Performance) plans the whole graph after every command; scope it to the UiNodes a command
 // changed once projects grow enough to measure it.
 pub fn plan_owned_nodes(
     graph: &impl OwnedNodesView,
-    own_default_functions: &BTreeMap<LibraryEntryId, SceneId>,
+    default_function_copies: &BTreeMap<LibraryEntryId, SceneId>,
     scenes: &Scenes,
     implicit: Option<ImplicitRenderer>,
 ) -> Result<OwnedPlan> {
@@ -172,13 +174,15 @@ pub fn plan_owned_nodes(
                 || (graph.wired_into(node.id, input)).is_some_and(|from| !removed.contains(&from))
         };
         if let UiNodeKind::Input(input) = node.kind {
-            let own = input.own_interface()?;
-            let holder = Holder {
-                name: &input.label,
-                interface: &own,
-                resolved: own_default_functions,
-            };
-            match defaults_of(scenes, holder, None, &is_fed, &mut Vec::new()) {
+            let defaults = input.own_interface().and_then(|own| {
+                let holder = Holder {
+                    name: &input.label,
+                    interface: &own,
+                    resolved: default_function_copies,
+                };
+                defaults_of(scenes, holder, None, &is_fed, &mut Vec::new())
+            });
+            match defaults {
                 Ok(defaults) => push_owned_tree(&mut plan, scenes, node.id, &defaults)?,
                 Err(error) => plan.errors.push((node.id, error)),
             }
@@ -285,9 +289,9 @@ fn push_owned_tree(
 /// What a UiNode placing the scene `holder` places into each of its inputs that `is_fed` says
 /// nothing feeds - no wire, nor UiNode it owns, nor value its owner sets - and that places a
 /// function ([`places_a_function`]): its default function, nested defaults included, each entry
-/// the scene its holder resolved it to ([`Scene::resolved_entry`]). An input no function stands
-/// in for, or whose default the project holds no copy of, is left out, for the compile to say
-/// so. A user error where a default sets an input its function has not, places itself, sets a
+/// the scene its holder resolved it to ([`Scene::default_function_copy`]). An input no function
+/// stands in for, or whose default the project holds no copy of, is left out, for the compile to
+/// say so. A user error where a default sets an input its function has not, places itself, sets a
 /// function on an input placing none, or gives nothing to feed an input with.
 pub fn defaults_to_place(
     scenes: &Scenes,
@@ -312,7 +316,7 @@ impl<'a> Holder<'a> {
         Ok(Self {
             name: scene.name(),
             interface: scene.interface().ready_or_error()?,
-            resolved: scene.resolved_entries(),
+            resolved: scene.default_function_copies(),
         })
     }
 }
@@ -444,7 +448,12 @@ pub fn place_owned_defaults(
         placed,
         tables,
         errors,
-    } = plan_owned_nodes(ui_graph, &ui_graph.default_functions, scenes, implicit)?;
+    } = plan_owned_nodes(
+        ui_graph,
+        &ui_graph.default_function_copies,
+        scenes,
+        implicit,
+    )?;
     if let Some((node, error)) = errors.into_iter().next() {
         let label = (ui_graph.nodes.iter())
             .find(|ui_node| ui_node.id == node)

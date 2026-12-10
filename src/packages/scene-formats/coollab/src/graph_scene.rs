@@ -3,7 +3,6 @@
 //! do, and is built by lowering its UiGraph (`ui_graph::build_scene_graph`).
 //! See `266-Graph Scenes.md`.
 
-use crate::default_function::with_stand_in_functions_baked;
 use crate::ui_graph::{
     GraphIndex, UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph, interface_of,
     node_at, upstream_of,
@@ -68,10 +67,10 @@ impl SceneFormat for GraphScene {
 /// [`sort_in_interface_order`]; then an input per inherited role its
 /// UiNodes read ([`inherited_roles`]), which its callers fill. An image input takes any colour,
 /// placing the function standing in for its role and its type while nothing is wired into it,
-/// baked (`with_stand_in_functions_baked`): a Transition's From a Checkerboard, its To a Radial
-/// Gradient. An image output gives the colour ValueType of what is wired into its Output UiNode
-/// ([`shown_value_type`]): a graph showing a PNG gives a `Color`, one showing what its image
-/// input received the ValueType it is placed with.
+/// baked (`InputDeclaration::stand_in_function`): a Transition's From a Checkerboard, its To a
+/// Radial Gradient. An image output gives the colour ValueType of what is wired into its Output
+/// UiNode ([`shown_value_type`]): a graph showing a PNG gives a `Color`, one showing what its
+/// image input received the ValueType it is placed with.
 // TODO(Slots) in the order and groups the user authors, in an inputs list of
 // the scene's properties (the plan's section K).
 pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface> {
@@ -116,7 +115,7 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
             .into_iter()
             .map(InputSlot::of_inherited_role),
     );
-    let interface = with_stand_in_functions_baked(Interface { inputs, outputs })?;
+    let interface = Interface { inputs, outputs };
     interface
         .verify()
         .fix("delete one of them, and add it again")?;

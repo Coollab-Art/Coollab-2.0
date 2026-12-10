@@ -51,7 +51,7 @@ fn scenes() -> Result<Scenes> {
     );
     let defaults = BTreeMap::from([("coollab::Checkerboard".parse()?, CHECKERBOARD)]);
     let mut scenes = Scenes::new();
-    scenes.insert_keeping_compiles(over_red.with_resolved_entries(defaults));
+    scenes.insert_keeping_compiles(over_red.with_default_function_copies(defaults));
     scenes.insert_keeping_compiles(shipped_brick(CHECKERBOARD, "Checkerboard")?);
     Ok(scenes)
 }

@@ -123,7 +123,7 @@ fn add_sprites(scenes: &mut Scenes, id: SceneId) -> Result<()> {
         hashes,
         source.with_modules(shipped_modules()),
     );
-    scenes.insert_keeping_compiles(sprites.with_resolved_entries(BTreeMap::from([
+    scenes.insert_keeping_compiles(sprites.with_default_function_copies(BTreeMap::from([
         ("coollab::Soft Shape".parse()?, DEFAULT_SOFT_SHAPE),
         ("coollab::Particle Shape".parse()?, DEFAULT_PARTICLE_SHAPE),
     ])));

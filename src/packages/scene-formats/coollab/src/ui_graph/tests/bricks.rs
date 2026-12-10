@@ -1,10 +1,12 @@
 use super::*;
-use crate::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration};
+use crate::{BrickText, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration};
 use compiler::SharedModuleResolver;
 use compiler::pin::PinType;
 use runtime::operations::prelude::{OpReadTable, Operation};
 use runtime::{TableCellsSource, TableId};
-use slots::{ArgumentUse, RadianceToColor, ValueTypeStep, WireReading};
+use slots::{
+    ArchetypePart, ArgumentUse, LibraryEntryId, Member, RadianceToColor, ValueTypeStep, WireReading,
+};
 use std::collections::BTreeMap;
 
 const DISK_ID: SceneId = SceneId::from_raw(30);
@@ -65,7 +67,7 @@ fn brick_scenes_with_outline_default(default: SceneId) -> Scenes {
     let mut scenes = brick_scenes();
     let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), default)]);
     scenes.insert_keeping_compiles(
-        brick_scene(OUTLINE_ID, "Outline", OUTLINE).with_resolved_entries(defaults),
+        brick_scene(OUTLINE_ID, "Outline", OUTLINE).with_default_function_copies(defaults),
     );
     scenes
 }
@@ -393,7 +395,7 @@ fn a_shape_into_an_image_output_reaches_the_caller_drawn() {
         vec![connection(0, "main", 1, GRAPH_UI_NODE_PIN)],
     );
     let mut scenes = more_brick_scenes();
-    let child = crate::GraphScene::new(child, scenes.clone());
+    let child = GraphScene::new(child, scenes.clone());
     scenes.insert_keeping_compiles(Scene::from_source(
         CHILD_ID,
         "child",
@@ -434,7 +436,7 @@ fn a_graph_scene_returns_the_function_wired_into_its_output() {
         ],
     );
     let mut scenes = brick_scenes();
-    let child = crate::GraphScene::new(child, scenes.clone());
+    let child = GraphScene::new(child, scenes.clone());
     scenes.insert_keeping_compiles(Scene::from_source(
         CHILD_ID,
         "child",
@@ -604,7 +606,7 @@ fn an_unwired_point_following_the_dimension_places_its_default() {
     let defaults = BTreeMap::from([("coollab::Checkerboard".parse().unwrap(), DISK_ID)]);
     let mut scenes = lifting_scenes();
     scenes.insert_keeping_compiles(
-        brick_scene(TRANSLATE_ID, "Translate", translate).with_resolved_entries(defaults),
+        brick_scene(TRANSLATE_ID, "Translate", translate).with_default_function_copies(defaults),
     );
     let placed = defaults_to_place(&scenes, TRANSLATE_ID, |_| false).unwrap();
     let placed: Vec<&str> = placed
@@ -651,7 +653,7 @@ fn an_unwired_point_places_its_default_read_by_the_domain_rule() {
     let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), DISK_ID)]);
     let mut scenes = lifting_scenes();
     scenes.insert_keeping_compiles(
-        brick_scene(ROTATE_ID, "Rotate", ROTATE).with_resolved_entries(defaults),
+        brick_scene(ROTATE_ID, "Rotate", ROTATE).with_default_function_copies(defaults),
     );
     let previewed = shown_last(vec![ui_node(ROTATE_ID, "rotate")], vec![]);
     compile_against(&previewed, &scenes).unwrap();
@@ -772,7 +774,7 @@ fn passing_a_brick_as_a_function_wins_over_its_picker_default() {
     let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), DISK_ID)]);
     let mut scenes = lifting_scenes();
     scenes.insert_keeping_compiles(
-        brick_scene(OUTLINE_ID, "Outline", OUTLINE).with_resolved_entries(defaults),
+        brick_scene(OUTLINE_ID, "Outline", OUTLINE).with_default_function_copies(defaults),
     );
     scenes.insert_keeping_compiles(brick_scene(BANDS_ID, "Bands", BANDS));
     let passed = shown_last(
@@ -789,7 +791,7 @@ fn outline_scenes() -> Scenes {
     let defaults = BTreeMap::from([(DISK_ENTRY.parse().unwrap(), DISK_ID)]);
     let mut scenes = lifting_scenes();
     scenes.insert_keeping_compiles(
-        brick_scene(OUTLINE_ID, "Outline", OUTLINE).with_resolved_entries(defaults),
+        brick_scene(OUTLINE_ID, "Outline", OUTLINE).with_default_function_copies(defaults),
     );
     scenes.insert_keeping_compiles(brick_scene(BANDS_ID, "Bands", BANDS));
     scenes
@@ -1016,7 +1018,7 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     scenes.insert_keeping_compiles(brick_scene(KEYED_DISK_ID, "Keyed Disk", KEYED_DISK));
     let defaults = BTreeMap::from([("coollab::KeyedDisk".parse().unwrap(), KEYED_DISK_ID)]);
     scenes.insert_keeping_compiles(
-        brick_scene(RING_ID, "Ring", RING).with_resolved_entries(defaults.clone()),
+        brick_scene(RING_ID, "Ring", RING).with_default_function_copies(defaults.clone()),
     );
     let keys = SlotId::new("keys").unwrap();
     let mut owning = previewed.graph.clone();
@@ -1038,7 +1040,7 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
 
     let setting_no_input = RING.replace("inputs: {keys", "inputs: {knots");
     scenes.insert_keeping_compiles(
-        brick_scene(RING_ID, "Ring", &setting_no_input).with_resolved_entries(defaults),
+        brick_scene(RING_ID, "Ring", &setting_no_input).with_default_function_copies(defaults),
     );
     assert!(compile_against(&previewed, &scenes).is_err());
 }
@@ -1098,7 +1100,7 @@ fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
     scenes.insert_keeping_compiles(brick_scene(KEYED_CURVE_ID, "Keyed Curve", KEYED_CURVE));
     let defaults = BTreeMap::from([("coollab::KeyedCurve".parse().unwrap(), KEYED_CURVE_ID)]);
     scenes.insert_keeping_compiles(
-        brick_scene(SIZED_ID, "Sized", SIZED).with_resolved_entries(defaults),
+        brick_scene(SIZED_ID, "Sized", SIZED).with_default_function_copies(defaults),
     );
     let executable = compile_against(&previewed, &scenes).unwrap();
     let reads = table_reads(&executable);
@@ -1149,7 +1151,7 @@ fn a_default_function_of_another_value_type_is_converted() {
     scenes.insert_keeping_compiles(brick_scene(KEYED_CURVE_ID, "Keyed Curve", KEYED_CURVE));
     let defaults = BTreeMap::from([("coollab::KeyedCurve".parse().unwrap(), KEYED_CURVE_ID)]);
     scenes.insert_keeping_compiles(
-        brick_scene(FADED_ID, "Faded", FADED).with_resolved_entries(defaults),
+        brick_scene(FADED_ID, "Faded", FADED).with_default_function_copies(defaults),
     );
     compile_against(&previewed, &scenes).unwrap();
 }
@@ -1164,7 +1166,8 @@ fn a_value_set_on_an_input_nothing_plugs_is_an_error() {
     let defaults = BTreeMap::from([("coollab::KeyedCurve".parse().unwrap(), KEYED_CURVE_ID)]);
     let setting_the_role_input = SIZED.replace("inputs: {keys", "inputs: {t: 0.3, keys");
     scenes.insert_keeping_compiles(
-        brick_scene(SIZED_ID, "Sized", &setting_the_role_input).with_resolved_entries(defaults),
+        brick_scene(SIZED_ID, "Sized", &setting_the_role_input)
+            .with_default_function_copies(defaults),
     );
     assert!(compile_against(&previewed, &scenes).is_err());
 }
@@ -1313,7 +1316,7 @@ fn with_child(child: Vec<UiNode>, connections: Vec<UiConnection>) -> Scenes {
         },
     ));
     let child = UiGraph::new(CHILD_ID, child, connections);
-    let child = crate::GraphScene::new(child, scenes.clone());
+    let child = GraphScene::new(child, scenes.clone());
     scenes.insert_keeping_compiles(Scene::from_source(
         CHILD_ID,
         "child",
@@ -1499,7 +1502,7 @@ const TRANSITION_ID: SceneId = SceneId::from_raw(62);
 
 /// The shipped Checkerboard and Radial Gradient, and what a transition's two images default to
 /// resolving to them.
-fn transition_defaults() -> (Scenes, BTreeMap<slots::LibraryEntryId, SceneId>) {
+fn transition_defaults() -> (Scenes, BTreeMap<LibraryEntryId, SceneId>) {
     let mut scenes = scenes();
     for (id, name, text) in [
         (
@@ -1529,23 +1532,23 @@ fn transition_defaults() -> (Scenes, BTreeMap<slots::LibraryEntryId, SceneId>) {
 
 /// A graph made from the Image transition template, its From wired into its Output, its default
 /// functions resolving as `resolved` says.
-fn transition_graph(resolved: &BTreeMap<slots::LibraryEntryId, SceneId>) -> UiGraph {
+fn transition_graph(resolved: &BTreeMap<LibraryEntryId, SceneId>) -> UiGraph {
     let ui_nodes: Vec<UiNode> = (crate::GraphTemplate::ImageTransition.ui_nodes().into_iter())
         .map(|kind| {
             let label = kind.archetype_part().map_or("?", |part| part.label());
             ui_node_of(kind, label)
         })
         .collect();
-    let part_at = |part: slots::ArchetypePart| {
+    let part_at = |part: ArchetypePart| {
         (ui_nodes.iter())
             .position(|node| node.kind.archetype_part() == Some(part))
             .unwrap()
     };
-    let from = part_at(slots::ArchetypePart::TransitionFrom);
-    let output = part_at(slots::ArchetypePart::TransitionOutput);
+    let from = part_at(ArchetypePart::TransitionFrom);
+    let output = part_at(ArchetypePart::TransitionOutput);
     let wire = connection(from, GRAPH_UI_NODE_PIN, output, GRAPH_UI_NODE_PIN);
     UiGraph {
-        default_functions: resolved.clone(),
+        default_function_copies: resolved.clone(),
         ..UiGraph::new(TRANSITION_ID, ui_nodes, vec![wire])
     }
 }
@@ -1555,14 +1558,14 @@ fn transition_graph(resolved: &BTreeMap<slots::LibraryEntryId, SceneId>) -> UiGr
 #[test]
 fn a_graph_transition_placed_unwired_places_a_checkerboard_and_a_radial_gradient() {
     let (mut scenes, resolved) = transition_defaults();
-    let transition = crate::GraphScene::new(transition_graph(&resolved), scenes.clone());
+    let transition = GraphScene::new(transition_graph(&resolved), scenes.clone());
     let transition = Scene::from_source(
         TRANSITION_ID,
         "transition",
         SceneHashes::of_whole_source(0),
         transition,
     );
-    scenes.insert_keeping_compiles(transition.with_resolved_entries(resolved));
+    scenes.insert_keeping_compiles(transition.with_default_function_copies(resolved));
     let placed = defaults_to_place(&scenes, TRANSITION_ID, |_| false).unwrap();
     let placed: BTreeMap<&str, SceneId> = (placed.iter())
         .map(|default| (default.input.as_str(), default.scene))
@@ -1604,4 +1607,32 @@ fn a_graph_transition_s_image_inputs_shown_alone_read_their_stand_ins() {
         shown: UiNodeIndex(output),
     };
     compile_against(&previewed, &scenes).unwrap();
+}
+
+/// An Input UiNode whose defaults cannot be planned, of a Bundle, is the plan's error alone: the
+/// image Inputs beside it still own their stand-ins.
+#[test]
+fn an_input_of_a_bundle_fails_alone_its_neighbours_planned() {
+    let (scenes, resolved) = transition_defaults();
+    let mut graph = transition_graph(&resolved);
+    let member = Member {
+        id: SlotId::new("x").unwrap(),
+        slot_type: SlotType::single(slots::ValueType::Number),
+        role: None,
+    };
+    let pair = InputDeclaration {
+        id: SlotId::new("pair").unwrap(),
+        label: "pair".to_owned(),
+        slot_type: SlotType::bundle(Bundle::new(vec![member], false).unwrap()),
+        editing_spec: slots::EditingSpec::default(),
+        archetype_part: None,
+    };
+    let pair = ui_node_of(UiNodeKind::Input(pair), "pair");
+    let pair_id = pair.id;
+    graph.nodes.push(pair);
+    let plan = plan_owned_nodes(&graph, &resolved, &scenes, None).unwrap();
+    let failed: Vec<NodeId> = plan.errors.iter().map(|(node, _)| *node).collect();
+    assert_eq!(failed, vec![pair_id]);
+    let placed: Vec<SceneId> = plan.placed.iter().map(|owned| owned.scene).collect();
+    assert!(placed.contains(&CHECKERBOARD_ID) && placed.contains(&RADIAL_GRADIENT_ID));
 }

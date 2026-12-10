@@ -291,12 +291,13 @@ impl Document {
         let mut plan = DependencyPlan::new(library, Vec::new());
         let mut resolving = Vec::new();
         for (scene, entry, source) in self.authored_scenes() {
-            // The rule placing them names the same in the scene's interface
-            // (`coollab_formats::graph_interface`): read here even where that does not load.
             let mut named = Vec::new();
             for (_, node) in source.graph().nodes() {
-                if let UiNodeKind::Input(input) = node.payload.kind() {
-                    named.extend(default_functions_of(&input.own_interface()?));
+                // One that cannot be an input (of a Bundle) names none: its UiNode says why.
+                if let UiNodeKind::Input(input) = node.payload.kind()
+                    && let Ok(Some(function)) = input.stand_in_function()
+                {
+                    named.extend(function.entries().cloned());
                 }
             }
             let held = &entry.dependencies.default_functions;

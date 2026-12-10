@@ -163,10 +163,11 @@ impl<'a> PlugTo<'a> {
         dimension: Dimension,
         size_inputs: &'a [SlotId],
     ) -> Self {
-        let feeding = if contract.is_none_or(InputSlotContract::takes_a_wire) {
-            Feeding::WireOrValue
-        } else {
-            Feeding::ValueOnly
+        let feeding = match contract {
+            // Its value is baked into the code: a wire's is known only as it runs.
+            Some(contract) if contract.compile_time => Feeding::ValueOnly,
+            Some(contract) => contract.feeding,
+            None => Feeding::WireOrValue,
         };
         let Some(leaf) = contract.and_then(|contract| contract.leaf_in(dimension)) else {
             return Self {

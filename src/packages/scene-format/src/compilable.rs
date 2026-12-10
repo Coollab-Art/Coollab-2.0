@@ -40,7 +40,7 @@ pub struct Scene {
     /// The scene each library entry its default functions name - those of its function inputs
     /// and the functions nested in them (`slots::DefaultFunction::entries`) - resolves to: what
     /// its holder resolved them to.
-    resolved_entries: BTreeMap<LibraryEntryId, SceneId>,
+    default_function_copies: BTreeMap<LibraryEntryId, SceneId>,
 }
 
 /// The compiles of a scene.
@@ -123,7 +123,7 @@ impl Scene {
             interface_warnings: warnings,
             hashes,
             callees,
-            resolved_entries: BTreeMap::new(),
+            default_function_copies: BTreeMap::new(),
         }
     }
 
@@ -229,17 +229,17 @@ impl Scene {
                 by_bound_slots: Arc::default(),
                 new_callee: Arc::new(new_callee),
             },
-            resolved_entries: BTreeMap::new(),
+            default_function_copies: BTreeMap::new(),
         }
     }
 
     /// It, each library entry its default functions name resolving to the scene
-    /// `resolved_entries` gives it: what its holder resolved them to.
-    pub fn with_resolved_entries(
+    /// `default_function_copies` gives it: what its holder resolved them to.
+    pub fn with_default_function_copies(
         mut self,
-        resolved_entries: BTreeMap<LibraryEntryId, SceneId>,
+        default_function_copies: BTreeMap<LibraryEntryId, SceneId>,
     ) -> Self {
-        self.resolved_entries = resolved_entries;
+        self.default_function_copies = default_function_copies;
         self
     }
 
@@ -247,18 +247,18 @@ impl Scene {
     /// its holder resolved none.
     pub fn default_function(&self, input: &SlotId) -> Option<SceneId> {
         let interface = self.interface.ready()?;
-        self.resolved_entry(interface.input(input.as_str())?.default_entry()?)
+        self.default_function_copy(interface.input(input.as_str())?.default_entry()?)
     }
 
     /// The scene `entry`, which one of its default functions names, resolves to; `None` when its
     /// holder resolved none.
-    pub fn resolved_entry(&self, entry: &LibraryEntryId) -> Option<SceneId> {
-        self.resolved_entries.get(entry).copied()
+    pub fn default_function_copy(&self, entry: &LibraryEntryId) -> Option<SceneId> {
+        self.default_function_copies.get(entry).copied()
     }
 
     /// The scene each library entry its default functions name resolves to.
-    pub fn resolved_entries(&self) -> &BTreeMap<LibraryEntryId, SceneId> {
-        &self.resolved_entries
+    pub fn default_function_copies(&self) -> &BTreeMap<LibraryEntryId, SceneId> {
+        &self.default_function_copies
     }
 
     pub fn id(&self) -> SceneId {

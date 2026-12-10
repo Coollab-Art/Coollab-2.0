@@ -514,8 +514,8 @@ pub type StandIn = dyn Fn(Option<&Role>, &LeafType) -> Result<Option<LibraryEntr
 /// widget [`DeclaredInput::widget`] decides, `stand_in` the function the file kind places for an
 /// input playing a role, of a type (`None` where none does); a picker's default function the one
 /// it declares, else its stand-in; a user error on a picker of a single value with neither. Each
-/// leaf is `read_by` what the file kind says: [`Carrier::Code`] for a Brick's, whose code reads it in the
-/// encoding it declares (`LeafInput::code_encoding`).
+/// leaf is `read_by` what the file kind says: [`Carrier::Code`] for a Brick's, whose code reads it
+/// in the encoding it declares (`LeafInput::code_encoding`).
 pub fn declared_input_slots(
     declared: &[DeclaredInput],
     read_by: Carrier,
@@ -590,8 +590,9 @@ impl DeclaredInput {
     /// input's picker; else a picker for an input playing a subject part
     /// ([`crate::ArchetypePart::is_subject`]) a function stands in for, by its role and its type
     /// (`stand_in`, the format's table); else its type's value widget, a Sine's `x` and a
-    /// transition's progress included. With the stand-in it asked `stand_in` for, where it did: the function a subject's
-    /// picker places. A user error on a function input writing a value widget.
+    /// transition's progress included. With the stand-in it asked `stand_in` for, where it did:
+    /// the function a subject's picker places. A user error on a function input writing a value
+    /// widget.
     pub fn widget(&self, stand_in: &StandIn) -> Result<(Widget, Option<LibraryEntryId>)> {
         let is_function = matches!(self.declared_type, DeclaredType::Function(_));
         match (self.widget, is_function) {

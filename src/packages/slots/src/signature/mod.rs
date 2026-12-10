@@ -44,13 +44,17 @@ pub enum Feeding {
     /// (`Interface::placement`, `plug`). A Value UiNode's value, an Input
     /// UiNode's default.
     ValueOnly,
+    /// Only the UiNode its UiNode owns for it, placed by its graph: a user's wire into it is
+    /// refused, as into a [`Self::ValueOnly`] one, and no value is set on it. An Input UiNode's
+    /// image shown on its own.
+    Owned,
 }
 
 impl Feeding {
     pub fn takes_a_wire(&self) -> bool {
         match self {
             Feeding::WireOrValue => true,
-            Feeding::ValueOnly => false,
+            Feeding::ValueOnly | Feeding::Owned => false,
         }
     }
 }
@@ -334,6 +338,14 @@ impl InputSlotContract {
     pub fn value_only(self) -> Self {
         Self {
             feeding: Feeding::ValueOnly,
+            ..self
+        }
+    }
+
+    /// Fed only by the UiNode its UiNode owns for it ([`Feeding::Owned`]).
+    pub fn owned(self) -> Self {
+        Self {
+            feeding: Feeding::Owned,
             ..self
         }
     }
