@@ -233,6 +233,7 @@ pub fn placed_output(declared: &LeafType, applied: &[AppliedInput]) -> Result<Le
     }) = domain
     else {
         let form = point_form(declared.form(), &lifted)?;
+        verify_not_a_color_of_3d_points(declared, &form, &lifted)?;
         return Ok(declared.clone().in_form(form));
     };
     let computes_its_parameter = fits_the_domain_of(declared, function);
@@ -246,6 +247,29 @@ pub fn placed_output(declared: &LeafType, applied: &[AppliedInput]) -> Result<Le
     // Only its error matters: the UiNode becomes the function its domain input is called as.
     point_form(function.form(), &lifted)?;
     Ok(function.clone())
+}
+
+/// Errs as the user's where lifting `lifted` makes an output declared `declared` a colour at each
+/// point of 3D space, `form` a function of a `Position3D`: nothing reads one yet, a renderer of 3D
+/// shapes taking the shape itself (a Laser Renderer's glow reads one distance, a 3D shape's
+/// giving it no image).
+fn verify_not_a_color_of_3d_points(
+    declared: &LeafType,
+    form: &Form,
+    lifted: &[(&SlotId, &Form)],
+) -> Result<()> {
+    if !declared.value_type().is_color() || !form.is_function_of_a_position_3d() {
+        return Ok(());
+    }
+    let inputs = (lifted.iter())
+        .filter(|(_, lifted_form)| lifted_form.is_function_of_a_position_3d())
+        .map(|(input, _)| format!("'{input}'"))
+        .collect::<Vec<_>>()
+        .join(" and ");
+    Err(user_error!(
+        "a function of a Position 3D is wired into {inputs}, which would make a colour at each point of 3D space: we do not support that yet"
+    )
+    .fix(format!("wire a 2D one into {inputs}, or draw the 3D shape with a renderer of 3D shapes")))
 }
 
 /// The parameters of `form`, for a user: a point form is always a function.
