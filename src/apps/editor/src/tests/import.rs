@@ -564,7 +564,8 @@ fn relinking_one_file_finds_its_neighbours() {
 }
 
 /// Cleanup offers what nothing uses: an image imported and never placed, a
-/// library scene whose last UiNode was deleted - and nothing in use.
+/// library scene whose last UiNode was deleted, with the default function its
+/// unwired input placed (the post's Checkerboard) - and nothing in use.
 #[test]
 fn cleanup_offers_what_nothing_uses() {
     let mut editor = TestEditor::new();
@@ -583,7 +584,7 @@ fn cleanup_offers_what_nothing_uses() {
 
     let unused = editor.document().unused();
     assert_eq!(unused.imported.len(), 1);
-    assert_eq!(unused.library.len(), 1);
+    assert_eq!(unused.library.len(), 2);
     assert_eq!(unused.assets.len(), 1);
 
     editor

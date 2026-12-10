@@ -35,8 +35,10 @@ fn each_scene_keeps_its_nodes_across_a_restart() {
     place(&mut editor, "generator.fs", Pos2::ZERO);
     let second = editor.add_blank_graph_scene();
     assert_eq!(editor.shown_scene(), second, "a new scene is shown");
-    place(&mut editor, "generator.fs", Pos2::ZERO);
-    place(&mut editor, "post.fs", Pos2::ZERO);
+    let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
+    // Wired, the post's image input places no default Checkerboard.
+    connect(&mut editor, generator, post, "input_image");
     editor
         .run_command(scene::Rename {
             scene: second,
