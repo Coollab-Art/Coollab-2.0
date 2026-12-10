@@ -48,6 +48,8 @@
 # Coollab project formats
 *.coollab       text eol=lf
 *.clbcolorspace text eol=lf
+*.clbbrick      text eol=lf
+*.clbmeta       text eol=lf
 
 # Obsidian vault
 *.canvas text eol=lf
