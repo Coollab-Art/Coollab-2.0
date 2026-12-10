@@ -38,7 +38,9 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 /// rather than misread; this build reads every older one's shapes as they
 /// are, never rewriting them (`guidelines/GENERAL.md`).
 /// - 2: `WireReading::NumberToDuration`.
-pub const DOCUMENT_FORMAT: u32 = 2;
+/// - 3: a graph scene's image Input UiNode owns its stand-in, wired into its `default_function`
+///   input, which an older Input lacks.
+pub const DOCUMENT_FORMAT: u32 = 3;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
