@@ -1,6 +1,6 @@
 # Changelog
 
-Each version starts with its **Highlights**, a few lines for users on what changed for them, then **All changes**. A version's section is the description of its GitHub release.
+Each version starts with its **Highlights**, a few lines for users on what changed for them, then **All changes**, then its **Contributors**. A version's section is the description of its GitHub release.
 
 - ✨ new feature
 - 🟦 new node, or a change to a node
@@ -12,6 +12,19 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 ## Unreleased
 
 ### Highlights
+
+### All changes
+
+## 2.0.0-alpha.3 Modulation
+
+### Highlights
+
+- **Animate any ISF**: wire a Sine, a curve or an image into any of an ISF's numbers - an image varies it across the picture.
+- **Nodes that show what they do**: an unwired image input shows a Checkerboard, a transition or a blend two different images, and colours along a number a Color Ramp, instead of transparency.
+- **Up to 40 times faster** effects reading a heavy generator many times per pixel, such as Bilateral Filter on a noise.
+- **Truer particles**: a particle resting against a wall or in a pile has its true speed, and Bounce in Bounds can stop it against a side.
+- **New node Over**, to stack images as layers, and a Number wires into a Duration.
+- **Breaking**: projects opened in this version no longer open in 2.0.0-alpha.2, and a project's Bounce in Bounds, Particle Collision, Constrain to an SDF and Wrap nodes need updating from the library.
 
 ### All changes
 
@@ -40,10 +53,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 A particle resting against a wall or in a pile reads its true speed, instead of a speed pushing it into the wall, so a size or a colour by speed is right there too. Piles of particles look a little different, and piles of boxes now stand in taller columns.
 - 🟦 Bounce in Bounds' Bounciness also sets how far a particle bounces back in: at 0% it stops against the side instead of bouncing. A slow particle stops against a side rather than bouncing forever.
 - 💥 A particle rule's constraint can no longer change the velocity: the step works it out from how far the constraints moved the particle, and a rule changes it in an `evolve`. In a project made earlier, update its Bounce in Bounds, Particle Collision, Constrain to an SDF and Wrap nodes from the library: until then Bounce in Bounds and Constrain to an SDF show an error, Particle Collision pushes particles apart twice as hard, and particles wrapped by Wrap fly off.
-- 🐛 Translate's point works as Rotate's: a shape or an image wires into it instead of being refused, and while nothing is wired into it, it shows the image picker, a Checkerboard by default, instead of a value.
-- 🟦 Screen's `under` shows the image picker while nothing is wired into it, like its `over`.
-- 🤏 A transition or a blend with nothing plugged into its two images shows two different ones, a Checkerboard and a Radial Gradient, so you see what it does, instead of the same Checkerboard twice. In a project made with an earlier version, such a node says the project holds no Radial Gradient until it is placed again from the library.
-- 🤏 A scene you make from the Image transition or Image blend template does the same: placed with nothing plugged into its two images, it shows a Checkerboard and a Radial Gradient, and inside it, its two image Inputs show them too, so the transition previews in the scene itself instead of on a transparent image. Any other image Input of a scene you make shows a Checkerboard instead of transparency, inside the scene and where the scene is placed with nothing plugged into it.
+- 🐛 Translate's point works as Rotate's: a shape or an image wires into it instead of being refused, and while nothing is wired into it, it shows the image picker, a Checkerboard by default, instead of a value. Screen's `under` shows the image picker too, like its `over`.
+- 🤏 A transition or a blend with nothing plugged into its two images shows two different ones, a Checkerboard and a Radial Gradient, so you see what it does, instead of the same Checkerboard twice; so does a scene you make from the Image transition or Image blend template, and inside it, its two image Inputs show them too, so the transition previews in the scene itself instead of on a transparent image. Any other image Input of a scene you make shows a Checkerboard instead of transparency, inside the scene and where the scene is placed with nothing plugged into it. In a project made with an earlier version, a transition or a blend says the project holds no Radial Gradient until it is placed again from the library.
 - 💥 For Brick authors: the mix written for what a Brick computes is imported from `builtin::mix`, beside Coollab's other own modules, instead of `coollab::mix`. Bricks importing the old path keep working.
 - 🟦 New node Over: lays an image on top of another, as layers stack, over opaque black until something is wired below.
 - 🤏 An input taking colours along a number, such as Color Plot's, holds a Color Ramp until something is wired into it, as one taking a curve holds a Sine.
@@ -51,8 +62,12 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ⚡ An ISF is read in the background instead of freezing the window while its code is parsed: a freshly placed copy shows its pins a moment later, and one whose file you edit keeps its pins meanwhile, still taking wires.
 - ✨ Audio-reactive ISFs, those gathering texels (`textureGather`), and those passing an image to a function they define in several versions are composed like any other ISF instead of rendering an image at the preview's size. An audio-reactive one is read exactly where what reads it reads, at any resolution; what a gathering one reads is rendered at the preview's size first.
 - 🐛 In an ISF with a vertex shader of its own, reads by `textureLod`, `texelFetch`, `textureOffset` or `textureProj` are no longer upside down, and such reads of an audio input read its samples as `IMG_NORM_PIXEL` does.
-- 🐛 Colours along a number with alpha, such as a Color Ramp's, wire into a Brick's input taking colours without alpha, composited over black by default, instead of failing to compile - and such an input with nothing wired into it, which holds a Color Ramp, compiles too.
-- 🐛 A Color node wired into a Brick's input taking colours without alpha no longer fails with an internal error.
+- 🐛 Colours along a number with alpha, such as a Color Ramp's, wire into a Brick's input taking colours without alpha, composited over black by default, instead of failing to compile - and such an input with nothing wired into it, which holds a Color Ramp, compiles too. A Color node wired into such an input no longer fails with an internal error.
+
+### Contributors
+
+- Jules Fouchy
+- javelfraise
 
 ## 2.0.0-alpha.2 Colors
 
@@ -113,6 +128,11 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 A colour image with transparency wired into a greyscale input (Edges, Fractalize) is read as its lightness over black, instead of being refused.
 - 💥 A particle rule's neighbour radius is declared a `Length`, no longer a `Number`. The shipped rules' radii, softnesses, sizes and reach are lengths too, in the same unit as before.
 - ✨ A node's Bake switch, under Advanced in the Inspector: whether the nodes reading it read it from an image computed once per pixel, or compute it at each read. Auto decides by an estimate of the cost, and says why beside the switch; Always and Never override it where the estimate is wrong.
+
+### Contributors
+
+- Jules Fouchy
+- javelfraise
 
 ## 2.0.0-alpha.1
 
@@ -410,3 +430,11 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A wire carrying a shape or a pattern into an image input shows, in the Inspector, the size it is drawn at ("Baked at"): the render size, or the size another input of that node receives, where it has one
 - 🟦 An image read past its edge is transparent by default, so it composites over anything; the Image file node's Outside setting mirrors, repeats or stretches its edge instead
 - 🐛 Push by Image reads the image correctly near the frame's edge, instead of the edge's colour stretched past it
+
+### Contributors
+
+- Jules Fouchy
+- Akingram
+- Guillaume Tritsch
+- javelfraise
+- Marex-coder
