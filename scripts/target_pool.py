@@ -22,6 +22,7 @@ built are aged instead (`hand_over`), so only what differs rebuilds. In order, a
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -32,6 +33,8 @@ POOL_SIZE = 4
 IDLE_BEFORE_TAKEN_IN_SECONDS = 12 * 60 * 60
 OWNER = "owner.json"
 BUILT_FROM = "built_from.json"
+UNUSED_CRATE_DAYS = 14
+UNUSED_SHARED_DAYS = 30
 # Older than any output, so cargo takes a file aged to it as built.
 OLD_TIME = 946684800  # 2000-01-01
 
@@ -97,6 +100,72 @@ def mark_used(target_folder):
     """Records a build, so the folder is not taken from its owner while in use."""
     if owner_file(target_folder).is_file():
         owner_file(target_folder).touch()
+
+
+def sweep(main_checkout, dry_run=False, unused_crate_days=None):
+    """Deletes what no build has used for a while: in each pool folder and the main checkout's own,
+    the outputs of the crates no build read in `UNUSED_CRATE_DAYS`, and the shared builds of assimp
+    and checkouts of wgpu not used in `UNUSED_SHARED_DAYS`, but for the main checkout's current ones.
+
+    A crate's outputs are its `.fingerprint/<crate>-<hash>/`, which cargo reads at every build that
+    includes the crate, refreshing its access time, and everything else named `<...>-<hash>` in
+    `deps/`, `build/` and `incremental/`. Deleting one cargo still wanted only rebuilds it.
+    `dry_run` only reports what it would delete."""
+    now = time.time()
+    freed = 0
+    unused_crate_days = UNUSED_CRATE_DAYS if unused_crate_days is None else unused_crate_days
+
+    def delete(path):
+        if dry_run:
+            return
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+
+    for target in [*pool_folders(), Path(main_checkout) / "src" / "target"]:
+        profile = target / "debug"
+        fingerprints = profile / ".fingerprint"
+        if not fingerprints.is_dir():
+            continue
+        unused_hashes = set()
+        for crate in fingerprints.iterdir():
+            last_read = max((file.stat().st_atime for file in crate.iterdir()), default=crate.stat().st_mtime)
+            if now - last_read > unused_crate_days * 86400:
+                unused_hashes.add(crate.name.rsplit("-", 1)[-1])
+        if not unused_hashes:
+            continue
+        for folder in [fingerprints, profile / "deps", profile / "build", profile / "incremental"]:
+            if not folder.is_dir():
+                continue
+            for entry in folder.iterdir():
+                if output_hash(entry.name) in unused_hashes:
+                    freed += size_of(entry)
+                    delete(entry)
+    for submodule in ["assimp", "wgpu"]:
+        shared_root = POOL.parent / submodule
+        if not shared_root.is_dir():
+            continue
+        # Both name a shared copy by the submodule's commit first.
+        current_commit = git_lines(main_checkout, "rev-parse", f"HEAD:src-external/{submodule}")[0][:12]
+        for shared in shared_root.iterdir():
+            if not shared.name.startswith(current_commit) and now - shared.stat().st_mtime > UNUSED_SHARED_DAYS * 86400:
+                freed += size_of(shared)
+                delete(shared)
+    if freed:
+        print(f"{'Would sweep' if dry_run else 'Swept'} {freed / 1e9:.1f} GB no build used for weeks")
+
+
+def output_hash(name):
+    """The `<hash>` of a `<crate>-<hash>` output, its extensions dropped: `libnaga-51a8...rlib`."""
+    stem = name.split(".", 1)[0]
+    return stem.rsplit("-", 1)[-1] if "-" in stem else None
+
+
+def size_of(path):
+    if path.is_file():
+        return path.stat().st_size
+    return sum(file.stat().st_size for file in path.rglob("*") if file.is_file())
 
 
 def is_pooled(target_folder):

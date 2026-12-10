@@ -7,8 +7,9 @@ gitignored personal files of the main checkout (`CLAUDE.local.md`, `.claude/sett
 The submodules are checked out borrowing the main checkout's objects (`--reference`), so nothing is
 downloaded twice. Its `user-data/` is the main checkout's, so every editor built here opens the
 user's projects. Its cargo config builds into a target folder of the pool the worktrees take turns
-on (`target_pool.py`), links assimp from the build every worktree shares (`shared_assimp.py`) and,
-when sccache is installed, compiles through it. The first build then runs detached (`editor_snapshot.py`), so it is under way
+on (`target_pool.py`), builds naga from the checkout of the wgpu fork every worktree shares
+(`shared_wgpu.py`), links assimp from the build every worktree shares (`shared_assimp.py`) and,
+when sccache is installed, compiles through it. Then what no build has used for weeks is swept. The first build then runs detached (`editor_snapshot.py`), so it is under way
 before the first change is made - a build started meanwhile waits for it, then builds what changed.
 """
 
@@ -18,7 +19,8 @@ import sys
 from pathlib import Path
 
 from shared_assimp import main_checkout_root, shared_assimp_config
-from target_pool import claim
+from shared_wgpu import shared_wgpu_config
+from target_pool import claim, sweep
 
 ROOT = Path(__file__).resolve().parent.parent
 # `private-notes` is left out: a contributor has no access to it and the build does not need it.

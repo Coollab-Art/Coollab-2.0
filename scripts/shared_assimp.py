@@ -44,6 +44,8 @@ def shared_assimp_config(checkout, main_checkout):
         sources = [main_checkout, checkout] if main_checkout != checkout else [checkout]
         if not any(publish(source, cache) for source in sources):
             return None, "No build of this assimp to share yet: this checkout builds it, and the next worktree shares it."
+    # Recently used: the sweep keeps it (`target_pool.sweep`).
+    os.utime(cache)
     return (cache / "override.toml").read_text(encoding="utf-8"), f"Linking the shared assimp build in {cache}"
 
 
