@@ -30,6 +30,7 @@ use slots::{
     Interface, PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role, SlotId,
     SlotPath, SlotType, UsersWires,
 };
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -206,6 +207,16 @@ impl<'a> SceneLowering<'a> {
 
     pub(super) fn ui_node(&self, index: UiNodeIndex) -> Result<&'a UiNode> {
         node_at(self.ui_graph, index)
+    }
+
+    /// The interface of the UiNode at `index`, read to know what it reads of a wire into it;
+    /// `None` where it cannot be read, its own error, reported where it is built, never that of
+    /// what is wired into it.
+    pub(super) fn readable_interface(
+        &self,
+        index: UiNodeIndex,
+    ) -> Result<Option<Cow<'a, Interface>>> {
+        Ok(interface_of(&self.ui_node(index)?.kind, self.scenes).ok())
     }
 
     /// One UiNode into the graph, its outputs recorded, its role inputs inheriting what
@@ -574,8 +585,8 @@ impl<'a> SceneLowering<'a> {
         let mut users_wires = None;
         let wires_out = self.connections_out_of(index).iter();
         for connection in wires_out.filter(|wire| wire.from_output.member.is_root()) {
-            let reader = interface_of(&self.ui_node(connection.to)?.kind, self.scenes);
-            let Some(reads) = (reader.as_deref().ok())
+            let reader = self.readable_interface(connection.to)?;
+            let Some(reads) = (reader.as_deref())
                 .and_then(|reader| reader.input_contract_at(&connection.to_input))
             else {
                 continue;
@@ -931,14 +942,11 @@ impl SceneLowering<'_> {
         }
         for wire in wires {
             // Only a scene takes one: an Output returning a function has no interface to read.
-            let reader = &self.ui_node(wire.to)?.kind;
-            if reader.as_placed_scene().is_none() {
+            if self.ui_node(wire.to)?.kind.as_placed_scene().is_none() {
                 return Ok(false);
             }
-            // A reader whose interface fails is its own error, reported where it is built, not
-            // this UiNode's.
-            let reader = interface_of(reader, self.scenes);
-            let takes_a_scene = (reader.as_deref().ok())
+            let reader = self.readable_interface(wire.to)?;
+            let takes_a_scene = (reader.as_deref())
                 .and_then(|reader| reader.input_contract_at(&wire.to_input))
                 .is_some_and(|input| input.is_called_on_rows());
             if !takes_a_scene {

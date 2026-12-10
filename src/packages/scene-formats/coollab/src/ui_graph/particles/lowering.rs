@@ -7,7 +7,7 @@ use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
 use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of, verify_functions_wired};
 use crate::ui_graph::wiring::{NodeWires, Target, Wire, connect_and_plug, converted_producer};
-use crate::ui_graph::{InputsFrom, Owner, UiConnection, UiNodeIndex, at_node, interface_of};
+use crate::ui_graph::{InputsFrom, Owner, UiConnection, UiNodeIndex, at_node};
 use crate::ui_node_kind::{UiNodeKind, graph_ui_node_pin_id};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
@@ -436,7 +436,7 @@ fn rule_wires_of(
     // UiNodes it owns are placed from its scene (`defaults_to_place`).
     // TODO(Particles) a scene of every rule's entry, the one place its interface is read from:
     // the `.ok()` then becomes an error.
-    let reader = interface_of(&scene.ui_node(member.index)?.kind, scene.scenes).ok();
+    let reader = scene.readable_interface(member.index)?;
     // The functions placed into its inputs left unwired are UiNodes it owns, wired into it.
     let wired = scene.wires_into(graph, member.index, reader.as_deref())?;
     let UiNodeKind::Rule(call) = &scene.ui_node(member.index)?.kind else {
