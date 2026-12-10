@@ -39,7 +39,9 @@ pub(crate) fn inputs_read_by(width: Option<&str>, height: Option<&str>) -> Vec<S
 
 /// Each `$name` `expressions` reference, once, in order, but `$WIDTH`/`$HEIGHT`: the ambient render
 /// size, which no INPUT can supply.
-fn named_inputs_of<'a>(expressions: impl IntoIterator<Item = &'a DimensionExpression>) -> Vec<String> {
+fn named_inputs_of<'a>(
+    expressions: impl IntoIterator<Item = &'a DimensionExpression>,
+) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for expression in expressions {
         for name in &expression.names {

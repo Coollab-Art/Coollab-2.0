@@ -4,8 +4,8 @@
 
 use super::buffer_reads::functions_reached;
 use super::compile::{
-    InputApplication, IsfParameters, ParsedStages, WiredRead, buffer_format,
-    collect_named_buffers, determine_passes, isf_texture_read,
+    InputApplication, IsfParameters, ParsedStages, WiredRead, buffer_format, collect_named_buffers,
+    determine_passes, isf_texture_read,
 };
 use super::inputs::{
     ISF_BUILTINS, add_audio_images_read_as_colors, add_isf_variable_inputs, converted_to_stored,
@@ -27,9 +27,7 @@ use shader_utils::{
     GL_SHADER_COLOR, ImageReadFunction, InitializerScope, alias_images_as_samplers, ast,
     gl_target_color, glsl_to_naga_module, texture_2d_declarations,
 };
-use slots::{
-    Encoding, Form, InheritedRole, InputKind, SlotId, Stored,
-};
+use slots::{Encoding, Form, InheritedRole, InputKind, SlotId, Stored};
 use std::collections::{BTreeMap, HashMap};
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result};

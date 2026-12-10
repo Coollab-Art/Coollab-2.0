@@ -185,8 +185,7 @@ impl HirLoweredShaderPass {
                         read.function
                     ));
                 }
-                let mut wired =
-                    InputPin::new_typed(read.function.clone(), read.read_as.pin_type());
+                let mut wired = InputPin::new_typed(read.function.clone(), read.read_as.pin_type());
                 wired.connect(producer)?;
                 Ok(PassValueRead { read, wired })
             })
@@ -620,8 +619,8 @@ mod tests {
     use super::*;
     use crate::test_utils::{FILTERED_DISK, SHARP_DISK, compile_blocking, disk, loaded_image};
     use runtime::operations::prelude::Operation;
-    use slots::Stored;
     use shader_utils::{glsl_to_naga_module, image_read_stubs_glsl, value_read_stub_glsl};
+    use slots::Stored;
     use slots::prelude::{IntegerValue, NumberValue};
 
     const VERTEX: &str = r"
@@ -786,12 +785,7 @@ void main() {{ gl_Position = vec4(float(gl_VertexIndex) * scale(), 0.0, 0.0, 1.0
 layout(location = 0) out vec4 color;
 {}
 void main() {{ color = vec4(shade(gl_FragCoord.xy, vec2(8.0))); }}",
-                value_read_stub_glsl(
-                    "shade",
-                    "float",
-                    &Form::FUNCTION_OF_A_POSITION_2D
-                )
-                .unwrap()
+                value_read_stub_glsl("shade", "float", &Form::FUNCTION_OF_A_POSITION_2D).unwrap()
             ),
             naga::ShaderStage::Fragment,
         );
@@ -843,12 +837,7 @@ void main() {{ color = vec4(shade(gl_FragCoord.xy, vec2(8.0))); }}",
                 r"#version 450
 {}
 void main() {{ gl_Position = vec4(shade(vec2(0.0), vec2(1.0))); }}",
-                value_read_stub_glsl(
-                    "shade",
-                    "float",
-                    &Form::FUNCTION_OF_A_POSITION_2D
-                )
-                .unwrap()
+                value_read_stub_glsl("shade", "float", &Form::FUNCTION_OF_A_POSITION_2D).unwrap()
             ),
             naga::ShaderStage::Vertex,
         );

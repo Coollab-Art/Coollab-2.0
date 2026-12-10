@@ -5,9 +5,9 @@ use crate::{
     AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, CodeEncoding,
     ColorAccepts, ColorSpaceId, Condition, CoordinateFrame, DeclaredType, Dimension,
     DirectionRemap, Domain, EditingSpec, Encoding, Form, GenericName, InputFields, InputPart,
-    InputSlot, InputSlotContract, Interface, LeafInput, LeafType, OptionId, RadianceUnit, ReadPoint, Role,
-    SlotId, SlotType, TimeEncodingUnit, ValueType, ValueTypeFamily, read_by_dimension,
-    read_optional_by_dimension,
+    InputSlot, InputSlotContract, Interface, LeafInput, LeafType, OptionId, RadianceUnit,
+    ReadPoint, Role, SlotId, SlotType, TimeEncodingUnit, ValueType, ValueTypeFamily,
+    read_by_dimension, read_optional_by_dimension,
 };
 use crate::{
     DeclaredLeaf, DeclaredValueType, DefaultFunction, DefaultInput, LibraryEntryId, NamedTable,

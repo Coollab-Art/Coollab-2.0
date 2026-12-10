@@ -2,8 +2,7 @@
 
 use super::{
     add_intrinsic, all_nodes, all_wires, connect, load_library_file_after_opening, node_pos, nodes,
-    place, redo,
-    selection, undo, wires,
+    place, redo, selection, undo, wires,
 };
 use crate::command::commands;
 use crate::command::{Command, CommandOutput};

@@ -913,17 +913,9 @@ mod tests {
     fn the_table_operations_are_modifiers_and_sprites_a_renderer() {
         let archetype = |scene: &BuiltInScene| scene.interface().unwrap().signature().archetype();
         for scene in [&KEEP_FIRST_ROWS, &SORT, &FILTER, &ADD_COLUMNS] {
-            assert_eq!(
-                archetype(scene),
-                Some(Archetype::Modifier),
-                "{}",
-                scene.id
-            );
+            assert_eq!(archetype(scene), Some(Archetype::Modifier), "{}", scene.id);
         }
-        assert_eq!(
-            archetype(&PARTICLE_SPRITES),
-            Some(Archetype::Renderer)
-        );
+        assert_eq!(archetype(&PARTICLE_SPRITES), Some(Archetype::Renderer));
     }
 
     /// Keep First Rows reads its `count` on the CPU, sizing the Table: an Integer computed by code

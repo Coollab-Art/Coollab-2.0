@@ -211,9 +211,7 @@ fn a_conversion_of_other_types_is_refused() {
     let mut editor = TestEditor::new();
     let wire = number_into_integer(&mut editor);
     let tonemap = Conversion {
-        wire_reading: Some(WireReading::RadianceToColor(
-            RadianceToColor::Tonemap,
-        )),
+        wire_reading: Some(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
         ..Conversion::default()
     };
     let answer = editor

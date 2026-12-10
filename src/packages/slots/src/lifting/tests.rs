@@ -1,8 +1,8 @@
 use super::*;
 use crate::test_support::{code_input, id};
 use crate::{
-    ArchetypePart, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract, PlugInto, QuickFix,
-    SlotPath, UnplugSourceInput, ValueType, refusal_error,
+    ArchetypePart, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract, PlugInto,
+    QuickFix, SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 
 fn function_of(parameters: &[ValueType], value_type: ValueType) -> LeafType {

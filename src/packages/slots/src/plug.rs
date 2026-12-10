@@ -2,8 +2,8 @@ use crate::conversion::WireValueTypes;
 use crate::{
     AlphaRemoval, Application, Blocked, Carrier, ConvertedInto, Dimension, Domain, Feeding,
     FitTarget, Form, InputKind, InputSlotContract, LeafType, Offer, OptionId, OutputSlotContract,
-    RadianceToColor, ReadPoint, ResolutionOffer, ResolutionSource, SlotId, SlotType, StorageRequirement,
-    ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
+    RadianceToColor, ReadPoint, ResolutionOffer, ResolutionSource, SlotId, SlotType,
+    StorageRequirement, ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
     refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};

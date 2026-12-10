@@ -2,8 +2,8 @@
 //! the declarations of the shared UBO and the ShaderCodeBuilder.
 
 use super::compile::{
-    InputApplication, IsfParameters, ParsedStages, SHARED_BIND_GROUP, SharedImageEntry,
-    WiredRead, WiredValueRead,
+    InputApplication, IsfParameters, ParsedStages, SHARED_BIND_GROUP, SharedImageEntry, WiredRead,
+    WiredValueRead,
 };
 use super::interface::value_encoding;
 use super::parse as isf;

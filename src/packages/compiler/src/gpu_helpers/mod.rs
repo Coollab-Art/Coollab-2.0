@@ -17,9 +17,9 @@ mod hir_depth_to_image;
 mod hir_fullscreen_pass;
 mod hir_initial_color_attachment;
 mod hir_initial_depth_stencil_attachment;
+mod hir_lowered_shader_pass;
 mod hir_mesh_pass;
 mod hir_plot;
-mod hir_lowered_shader_pass;
 mod texture_reading;
 mod uniform_fields;
 
@@ -45,10 +45,10 @@ pub use hir_depth_to_image::*;
 pub use hir_fullscreen_pass::*;
 pub use hir_initial_color_attachment::*;
 pub use hir_initial_depth_stencil_attachment::*;
+pub use hir_lowered_shader_pass::{HirLoweredShaderPass, ValueRead};
 pub use hir_mesh_pass::*;
 pub(crate) use hir_plot::is_shown_as_a_plot;
 pub use hir_plot::{DRAWN_FUNCTION_INPUT, HirPlot, PREVIEW_ENCODING};
-pub use hir_lowered_shader_pass::{HirLoweredShaderPass, ValueRead};
 pub use texture_reading::texture_read_size_type;
 pub(crate) use texture_reading::{
     CapturedTexture, ReadAdapters, add_texture_reading_part, texture_read_size,

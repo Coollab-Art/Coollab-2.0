@@ -50,8 +50,8 @@ pub(crate) fn interface_of(
             image_inputs.push(id.clone());
         }
         let role = part_played_by(archetype, &input.NAME).map(Role::Archetype);
-        let slot = input_slot(input, id, role, read)
-            .with_context(|| format!("input '{}'", input.NAME))?;
+        let slot =
+            input_slot(input, id, role, read).with_context(|| format!("input '{}'", input.NAME))?;
         if let Some(slot) = slot {
             input_slots.push(slot);
             isf_names.push(input.NAME.clone());
@@ -223,8 +223,9 @@ fn input_slot(
             // it is passed as, its shader called per point as a Brick's code is: read by code, it
             // could be one, but no reader needs it yet. A pass's never can be: it renders an image.
             if read != InputRead::AsData {
-                slot.argument_use_override =
-                    Some(ArgumentUse::Refused(NotAnArgument::NotYetSupportedByItsFormat));
+                slot.argument_use_override = Some(ArgumentUse::Refused(
+                    NotAnArgument::NotYetSupportedByItsFormat,
+                ));
             }
             slot
         }
