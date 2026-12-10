@@ -828,7 +828,10 @@ mod tests {
     use compiler::table::HirLoadCsv;
     use scene_format::{Scene, SceneHashes, SceneId};
     use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};
-    use slots::{Arriving, Dimension, Member, SlotType};
+    use slots::{
+        Archetype, Arriving, Carrier, Dimension, Member, PlugEnd, PlugInto, SlotId, SlotPath,
+        SlotType, ValueType,
+    };
     use std::collections::BTreeSet;
     use tasks::{Config, Tasks};
 
@@ -912,14 +915,14 @@ mod tests {
         for scene in [&KEEP_FIRST_ROWS, &SORT, &FILTER, &ADD_COLUMNS] {
             assert_eq!(
                 archetype(scene),
-                Some(slots::Archetype::Modifier),
+                Some(Archetype::Modifier),
                 "{}",
                 scene.id
             );
         }
         assert_eq!(
             archetype(&PARTICLE_SPRITES),
-            Some(slots::Archetype::Renderer)
+            Some(Archetype::Renderer)
         );
     }
 
@@ -928,17 +931,17 @@ mod tests {
     #[test]
     fn a_single_value_of_code_into_an_input_read_on_the_cpu_is_refused() {
         let interface = KEEP_FIRST_ROWS.interface().unwrap();
-        let integer = SlotType::single(slots::ValueType::Integer);
-        let of_code = slots::PlugEnd {
-            carrier: slots::Carrier::Code,
-            ..slots::PlugEnd::new(&integer)
+        let integer = SlotType::single(ValueType::Integer);
+        let of_code = PlugEnd {
+            carrier: Carrier::Code,
+            ..PlugEnd::new(&integer)
         };
-        let count = slots::SlotPath::of_slot(slots::SlotId::new("count").unwrap());
+        let count = SlotPath::of_slot(SlotId::new("count").unwrap());
         let plugged = interface.plug_into(&count, "Count", of_code, None, |_| None);
-        assert!(matches!(plugged, slots::PlugInto::Refused { .. }));
-        let of_data = slots::PlugEnd::new(&integer);
+        assert!(matches!(plugged, PlugInto::Refused { .. }));
+        let of_data = PlugEnd::new(&integer);
         let plugged = interface.plug_into(&count, "Count", of_data, None, |_| None);
-        assert!(matches!(plugged, slots::PlugInto::Allowed(_)));
+        assert!(matches!(plugged, PlugInto::Allowed(_)));
     }
 
     #[test]
@@ -988,7 +991,7 @@ mod tests {
             let table_type = Table::new(
                 vec![Member {
                     id: SlotId::new("x").unwrap(),
-                    slot_type: SlotType::column_of(slots::ValueType::Number),
+                    slot_type: SlotType::column_of(ValueType::Number),
                     role: None,
                 }],
                 vec![],

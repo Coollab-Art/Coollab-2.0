@@ -237,14 +237,18 @@ mod tests {
     use compiler::ir::{HirStored, HirValueFunction, UpdateRate, ValueFunctionType};
     use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
     use compiler::{
-        CodeEnvironment, CompileDebugOptions, plug_unwired_value_inputs_with_stored_reads,
+        CodeEnvironment, CompileDebugOptions, compile_unit,
+        plug_unwired_value_inputs_with_stored_reads,
     };
     use runtime::operations::Executable;
     use runtime::operations::prelude::{DataType, Operation};
     use runtime::{NodeId, ValueKey};
     use scene_format::{Scene, SceneHashes, SceneId};
     use shader_utils::NAGA_STACK_SIZE;
-    use slots::{Arriving, Form, PlugEnd, PlugInto, SlotId, SlotPath, SlotType, ValueType};
+    use slots::{
+        Application, Arriving, Carrier, Dimension, Encoding, Form, PlugEnd, PlugInto, SlotId,
+        SlotPath, SlotType, ValueType,
+    };
     use std::sync::Arc;
     use tasks::{Config, Tasks};
 
@@ -327,7 +331,7 @@ void main() { gl_FragColor = vec4(1.0); }"#
             let image = graph.add_node(image);
             graph.set_output(image);
             let executable =
-                compiler::compile_unit(Box::new(graph), CompileDebugOptions::current(), &task)
+                compile_unit(Box::new(graph), CompileDebugOptions::current(), &task)
                     .await?
                     .executable;
             Ok((Arc::unwrap_or_clone(executable), warnings))
@@ -551,7 +555,7 @@ void main() { gl_FragColor = vec4(isf_FragNormCoord, offset, 1.0); }"#;
         form: Form,
     ) -> OutputPin<TypedAtConstruction> {
         let computed = ValueFunctionType {
-            encoding: slots::Encoding::Number.into(),
+            encoding: Encoding::Number.into(),
             form,
         };
         let function =
@@ -567,7 +571,7 @@ void main() { gl_FragColor = vec4(isf_FragNormCoord, offset, 1.0); }"#;
         let isf = offset_isf();
         let (interface, _) = isf.interface().unwrap();
         let offset = &interface.inputs[0].contract;
-        assert_eq!(offset.leaf().unwrap().carrier(), slots::Carrier::Code);
+        assert_eq!(offset.leaf().unwrap().carrier(), Carrier::Code);
         compile_wired(&isf, Some(("offset", sine))).unwrap();
     }
 
@@ -599,8 +603,8 @@ void main() { gl_FragColor = vec4(isf_FragNormCoord, offset, 1.0); }"#;
         assert_eq!(
             interface.inputs[0]
                 .contract
-                .application_of(&noise, slots::Dimension::Two),
-            slots::Application::Lifted
+                .application_of(&noise, Dimension::Two),
+            Application::Lifted
         );
         compile_wired(&isf, Some(("offset", self::noise))).unwrap();
     }

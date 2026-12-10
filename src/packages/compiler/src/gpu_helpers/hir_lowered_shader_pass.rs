@@ -621,7 +621,8 @@ mod tests {
     use crate::test_utils::{FILTERED_DISK, SHARP_DISK, compile_blocking, disk, loaded_image};
     use runtime::operations::prelude::Operation;
     use slots::Stored;
-    use slots::prelude::IntegerValue;
+    use shader_utils::{glsl_to_naga_module, image_read_stubs_glsl, value_read_stub_glsl};
+    use slots::prelude::{IntegerValue, NumberValue};
 
     const VERTEX: &str = r"
 @vertex
@@ -644,9 +645,9 @@ void main() {{
     color = _coollab_read_img(gl_FragCoord.xy / size)
         + _coollab_read_at_img(vec2(0.5), vec2(0.25));
 }}",
-            shader_utils::image_read_stubs_glsl("img")
+            image_read_stubs_glsl("img")
         );
-        shader_utils::glsl_to_naga_module(
+        glsl_to_naga_module(
             &glsl,
             naga::ShaderStage::Fragment,
             naga::FastHashMap::default(),
@@ -720,10 +721,10 @@ void main() {{
     vec2 uv = gl_FragCoord.xy / vec2(_coollab_size_a());
     color = _coollab_read_a(uv) + _coollab_read_b(uv / vec2(_coollab_size_b()));
 }}",
-            shader_utils::image_read_stubs_glsl("a"),
-            shader_utils::image_read_stubs_glsl("b"),
+            image_read_stubs_glsl("a"),
+            image_read_stubs_glsl("b"),
         );
-        let fragment = shader_utils::glsl_to_naga_module(
+        let fragment = glsl_to_naga_module(
             &glsl,
             naga::ShaderStage::Fragment,
             naga::FastHashMap::default(),
@@ -752,7 +753,7 @@ void main() {{
 
     /// `glsl` lowered as the stage `stage`.
     fn lowered(glsl: &str, stage: naga::ShaderStage) -> naga::Module {
-        shader_utils::glsl_to_naga_module(glsl, stage, naga::FastHashMap::default()).unwrap()
+        glsl_to_naga_module(glsl, stage, naga::FastHashMap::default()).unwrap()
     }
 
     /// The read of a Number through the stub `function`, as `form`.
@@ -775,7 +776,7 @@ void main() {{
                 r"#version 450
 {}
 void main() {{ gl_Position = vec4(float(gl_VertexIndex) * scale(), 0.0, 0.0, 1.0); }}",
-                shader_utils::value_read_stub_glsl("scale", "float", &Form::Value).unwrap()
+                value_read_stub_glsl("scale", "float", &Form::Value).unwrap()
             ),
             naga::ShaderStage::Vertex,
         );
@@ -785,7 +786,7 @@ void main() {{ gl_Position = vec4(float(gl_VertexIndex) * scale(), 0.0, 0.0, 1.0
 layout(location = 0) out vec4 color;
 {}
 void main() {{ color = vec4(shade(gl_FragCoord.xy, vec2(8.0))); }}",
-                shader_utils::value_read_stub_glsl(
+                value_read_stub_glsl(
                     "shade",
                     "float",
                     &Form::FUNCTION_OF_A_POSITION_2D
@@ -797,7 +798,7 @@ void main() {{ color = vec4(shade(gl_FragCoord.xy, vec2(8.0))); }}",
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
         let scale = graph
-            .add_node(HirConstant::new(slots::prelude::NumberValue(0.5)))
+            .add_node(HirConstant::new(NumberValue(0.5)))
             .into_output_pin();
         let shade = {
             let function = HirValueFunction::new(
@@ -842,7 +843,7 @@ void main() {{ color = vec4(shade(gl_FragCoord.xy, vec2(8.0))); }}",
                 r"#version 450
 {}
 void main() {{ gl_Position = vec4(shade(vec2(0.0), vec2(1.0))); }}",
-                shader_utils::value_read_stub_glsl(
+                value_read_stub_glsl(
                     "shade",
                     "float",
                     &Form::FUNCTION_OF_A_POSITION_2D
@@ -853,7 +854,7 @@ void main() {{ gl_Position = vec4(shade(vec2(0.0), vec2(1.0))); }}",
         );
         let mut graph = HirGraph::new();
         let shade = graph
-            .add_node(HirConstant::new(slots::prelude::NumberValue(0.5)))
+            .add_node(HirConstant::new(NumberValue(0.5)))
             .into_output_pin();
         assert!(
             HirLoweredShaderPass::new(

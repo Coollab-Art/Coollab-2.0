@@ -19,7 +19,10 @@ use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin, Wire};
-use slots::{Conversion, QuickFix, Rounding, TruthThreshold, ValueTypeStep, WireReading};
+use slots::{
+    Application, Conversion, QuickFix, RadianceToColor, Rounding, TruthThreshold, ValueTypeStep,
+    WireReading,
+};
 use utils::ErrorKind;
 use utils::FloatBits;
 
@@ -209,7 +212,7 @@ fn a_conversion_of_other_types_is_refused() {
     let wire = number_into_integer(&mut editor);
     let tonemap = Conversion {
         wire_reading: Some(WireReading::RadianceToColor(
-            slots::RadianceToColor::Tonemap,
+            RadianceToColor::Tonemap,
         )),
         ..Conversion::default()
     };
@@ -235,7 +238,7 @@ fn an_image_into_an_isf_s_number_is_lifted() {
     let WirePlug::Allowed(offer) = &plug else {
         panic!("an image plugs into an ISF's number, but {plug:?}");
     };
-    assert_eq!(offer.application(), slots::Application::Lifted);
+    assert_eq!(offer.application(), Application::Lifted);
 }
 
 /// An image into a number read on the CPU - an ISF's sizing a buffer - does not plug:
