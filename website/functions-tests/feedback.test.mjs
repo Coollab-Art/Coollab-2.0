@@ -49,7 +49,7 @@ function post(body) {
   })
 }
 
-test("a report is stored, and Discord hears only its id, kind and message", async () => {
+test("a report is stored, and Discord hears only its id, kind, error and message", async () => {
   const fake = fakeEnv()
   globalThis.fetch = fake.fetch
   const response = await handle(post({ ...report, email: "someone@example.com" }), fake.env)
@@ -68,6 +68,17 @@ test("a report is stored, and Discord hears only its id, kind and message", asyn
   assert.ok(message.content.includes(id))
   assert.ok(!message.content.includes("someone@example.com"))
   assert.deepEqual(message.allowed_mentions, { parse: [] })
+})
+
+test("a report about an error tells Discord the error's first line, not its details", async () => {
+  const fake = fakeEnv()
+  globalThis.fetch = fake.fetch
+  const about = "exporting the image: the texture is gone\n  (internal error: this is a bug)\n  backtrace:\n    0: secret_frame"
+  const response = await handle(post({ ...report, message: "", about }), fake.env)
+  assert.equal(response.status, 200)
+  const [message] = fake.notified
+  assert.ok(message.content.includes("exporting the image: the texture is gone"))
+  assert.ok(!message.content.includes("secret_frame"))
 })
 
 test("what the editor does not send is refused", () => {

@@ -28,7 +28,7 @@ Like any website, the server that receives a report also sees the IP address it 
 
 We read reports to fix bugs and to decide what to work on next. If you gave your email address, we use it only about your report: to ask you a question about it, or to tell you when the bug is fixed or the feature added.
 
-Reports are stored with Cloudflare R2, a storage service. A private channel of our Discord server is told when one arrives, with its number, its kind and the beginning of its message - never your email address, your log, your project or your performance report.
+Reports are stored with Cloudflare R2, a storage service. A private channel of our Discord server is told when one arrives, with its number, its kind, the first line of the error it is about and the beginning of its message - never your email address, your log, your project or your performance report.
 
 We keep a report for **2 months**, after which it is deleted automatically.
 

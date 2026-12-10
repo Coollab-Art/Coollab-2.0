@@ -6,8 +6,9 @@
 //   FEEDBACK                  R2 bucket the reports are stored in
 //   DISCORD_FEEDBACK_WEBHOOK  secret: the private channel's webhook URL
 // What we receive and for how long: the privacy page (content/Privacy.md).
-// Discord only ever gets the id, the kind and the start of the message -
-// never the email, the log, the project or the performance report.
+// Discord only ever gets the id, the kind, the first line of the error the
+// report is about and the start of the message - never the email, the log,
+// the project or the performance report.
 
 /** The editor sends at most 25 MB: a log, a performance report with its trace, and the project. The editor's `MAX_BODY_BYTES` (`src/apps/editor/src/feedback/send.rs`) is the same: `scripts/check_feedback_limits.py` checks it. */
 const MAX_BODY_BYTES = 25 * 1024 * 1024
@@ -16,7 +17,7 @@ const MAX_MESSAGE_CHARS = 20_000
 const MAX_ABOUT_CHARS = 100_000
 const MAX_EMAIL_CHARS = 320
 const MAX_VERSION_CHARS = 100
-/** How much of the message the Discord notification shows. */
+/** How much of the message, and of the error's headline, the Discord notification shows. */
 const EXCERPT_CHARS = 300
 const KINDS = ["bug", "feedback"]
 /** Reports accepted per day, all senders together: what a flood can cost. */
@@ -189,9 +190,16 @@ export function reportId(now) {
 }
 
 function discordMessage(id, report) {
-  const excerpt = report.message.length > EXCERPT_CHARS ? `${report.message.slice(0, EXCERPT_CHARS)}...` : report.message
   const kind = report.kind === "bug" ? "Bug report" : "Feedback"
-  return `**${kind}** \`${id}\` (${report.version})\n${excerpt || "_no message_"}`
+  // An error's details start with its one-line headline; the rest (fixes, children, backtrace) stays in the stored report.
+  const headline = report.about?.split("\n", 1)[0].trim()
+  const error = headline ? `> ${excerpt(headline)}\n` : ""
+  return `**${kind}** \`${id}\` (${report.version})\n${error}${excerpt(report.message) || "_no message_"}`
+}
+
+/** The start of `text`, as much as the Discord notification shows. */
+function excerpt(text) {
+  return text.length > EXCERPT_CHARS ? `${text.slice(0, EXCERPT_CHARS)}...` : text
 }
 
 /** A plain loop: a callback per byte costs a Worker's CPU time on a 25 MB report. */
