@@ -1706,3 +1706,78 @@ fn a_colour_wired_into_a_function_of_a_colour_without_alpha_is_converted() {
     );
     compile_against(&previewed, &glowing_scenes()).unwrap();
 }
+
+const SPACED_ID: SceneId = SceneId::from_raw(72);
+
+/// [`GLOWING`] reading its colours without alpha in the space its input `space` picks, known only
+/// at runtime: what is wired into its `color` is converted into that space by its flags.
+const SPACED: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "color", type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: {input: "space"}}}},
+        {id: "space", type: "ColorSpace", default: "oklab"},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    return vec4f(color(length(p)).rgb, 1.0);
+}
+```
+"#;
+
+/// A colour read without alpha in a space picked at runtime - converted by the flags of that
+/// space, from the Color Ramp its unwired input places - codegens: a colour is a `vec4<f32>`
+/// with alpha or not.
+#[test]
+fn a_colour_read_without_alpha_in_a_runtime_space_codegens() {
+    let previewed = shown_last(vec![ui_node(SPACED_ID, "spaced")], vec![]);
+    let mut scenes = glowing_scenes();
+    let defaults = BTreeMap::from([("coollab::Color Ramp".parse().unwrap(), COLOR_RAMP_ID)]);
+    scenes.insert_keeping_compiles(
+        brick_scene(SPACED_ID, "Spaced", SPACED).with_default_function_copies(defaults),
+    );
+    compile_against(&previewed, &scenes).unwrap();
+}
+
+const TINTED_ID: SceneId = SceneId::from_raw(73);
+
+/// A disk tinted by one sRGB colour without alpha.
+const TINTED: &str = r#"
+```json5
+{
+    inputs: [{id: "tint", type: "Color", space: "srgb"}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    return tint() * step(length(p), 0.5);
+}
+```
+"#;
+
+/// A colour, with alpha, wired into an input of a single colour without alpha is converted as a
+/// value, into exactly that type: its alpha removed.
+#[test]
+fn a_colour_wired_into_a_colour_without_alpha_is_converted() {
+    let colour = crate::ValueDeclaration {
+        label: "colour".to_owned(),
+        slot_type: SlotType::Leaf(slots::LeafType::single(slots::ValueType::Color).with_alpha()),
+        editing_spec: slots::EditingSpec::default(),
+    };
+    let previewed = shown_last(
+        vec![
+            ui_node_of(UiNodeKind::Value(colour), "colour"),
+            ui_node(TINTED_ID, "tinted"),
+        ],
+        vec![connection(0, GRAPH_UI_NODE_PIN, 1, "tint")],
+    );
+    let mut scenes = scenes();
+    scenes.insert_keeping_compiles(brick_scene(TINTED_ID, "Tinted", TINTED));
+    compile_against(&previewed, &scenes).unwrap();
+}
