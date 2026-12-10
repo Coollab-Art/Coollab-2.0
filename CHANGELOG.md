@@ -51,6 +51,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ⚡ An ISF is read in the background instead of freezing the window while its code is parsed: a freshly placed copy shows its pins a moment later, and one whose file you edit keeps its pins meanwhile, still taking wires.
 - ✨ Audio-reactive ISFs, those gathering texels (`textureGather`), and those passing an image to a function they define in several versions are composed like any other ISF instead of rendering an image at the preview's size. An audio-reactive one is read exactly where what reads it reads, at any resolution; what a gathering one reads is rendered at the preview's size first.
 - 🐛 In an ISF with a vertex shader of its own, reads by `textureLod`, `texelFetch`, `textureOffset` or `textureProj` are no longer upside down, and such reads of an audio input read its samples as `IMG_NORM_PIXEL` does.
+- 🐛 Colours along a number with alpha, such as a Color Ramp's, wire into a Brick's input taking colours without alpha, composited over black by default, instead of failing to compile - and such an input with nothing wired into it, which holds a Color Ramp, compiles too.
 
 ## 2.0.0-alpha.2 Colors
 

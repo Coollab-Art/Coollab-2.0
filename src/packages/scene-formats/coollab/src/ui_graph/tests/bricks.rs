@@ -1636,3 +1636,54 @@ fn an_input_of_a_bundle_fails_alone_its_neighbours_planned() {
     let placed: Vec<SceneId> = plan.placed.iter().map(|owned| owned.scene).collect();
     assert!(placed.contains(&CHECKERBOARD_ID) && placed.contains(&RADIAL_GRADIENT_ID));
 }
+
+const COLOR_RAMP_ID: SceneId = SceneId::from_raw(70);
+const GLOWING_ID: SceneId = SceneId::from_raw(71);
+
+/// Glows by a function of a number computing an sRGB colour without alpha, as a raymarcher reads
+/// its palette: what its input reads differs from what the Color Ramp it defaults to computes,
+/// premultiplied in a space its own input picks at runtime.
+const GLOWING: &str = r#"
+```json5
+{
+    inputs: [{id: "color", type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: "srgb"}}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    return vec4f(color(length(p)).rgb, 1.0);
+}
+```
+"#;
+
+/// The Glowing Brick, its unwired `color` placing the shipped Color Ramp.
+fn glowing_scenes() -> Scenes {
+    let mut scenes = scenes();
+    let color_ramp = BrickText::new(
+        include_str!("../../../../../../apps/editor/res/Library/Bricks/Color Ramp.clbbrick")
+            .to_owned(),
+    )
+    .with_modules(shipped_modules());
+    scenes.insert_keeping_compiles(Scene::from_source(
+        COLOR_RAMP_ID,
+        "Color Ramp",
+        SceneHashes::of_whole_source(0),
+        color_ramp,
+    ));
+    let defaults = BTreeMap::from([("coollab::Color Ramp".parse().unwrap(), COLOR_RAMP_ID)]);
+    scenes.insert_keeping_compiles(
+        brick_scene(GLOWING_ID, "Glowing", GLOWING).with_default_function_copies(defaults),
+    );
+    scenes
+}
+
+/// A function computing a colour in a space picked at runtime - the Color Ramp an unwired
+/// function of a number computing a colour places - converted on its wire into a colour of
+/// another encoding reads that space at runtime, as a value's conversion does.
+#[test]
+fn a_function_computing_a_colour_in_a_runtime_space_is_converted_on_its_wire() {
+    let previewed = shown_last(vec![ui_node(GLOWING_ID, "glowing")], vec![]);
+    compile_against(&previewed, &glowing_scenes()).unwrap();
+}

@@ -32,6 +32,16 @@ impl CodeEncoding {
         }
     }
 
+    /// The encoding when fixed, else linear sRGB at its alpha: a known encoding to convert a
+    /// colour in a space known only at runtime into, before what is written for known encodings
+    /// reads it.
+    pub fn fixed_or_linear(&self) -> Encoding {
+        match self {
+            CodeEncoding::Fixed(encoding) => *encoding,
+            CodeEncoding::ColorSpaceAtRuntime { alpha } => Encoding::linear_color(*alpha),
+        }
+    }
+
     pub fn alpha(&self) -> Option<AlphaEncoding> {
         match self {
             CodeEncoding::Fixed(encoding) => encoding.alpha(),

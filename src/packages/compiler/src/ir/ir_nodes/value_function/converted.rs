@@ -6,7 +6,7 @@
 
 use super::{HirValueFunction, ValueFunctionType, parameter_wgsl_type};
 use crate::gpu_helpers::subtype_read_as_colour;
-use crate::uniform_field::{shader_type_of, shader_type_of_code};
+use crate::uniform_field::shader_type_of;
 use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::gpu::texel_conversion::{TexelConversion, affine_wgsl, fit_wgsl, wgsl_float_literal};
@@ -23,8 +23,11 @@ impl HirValueFunction {
     /// A function of `to` computing what a function of `from` computes, converted value by value
     /// as `conversion` says: its ValueType step, then its fit. `from` takes `to`'s arguments as
     /// they are (`Form::calls_unconverted_as`: a percentage its Number reads as is). Its input
-    /// [`CONVERTED_INPUT`] takes the function converted. An unsupported error on a conversion no
-    /// shader applies yet: of a colour, of a unit, of a vector's domain.
+    /// [`CONVERTED_INPUT`] takes the function converted. A colour in a space known only at runtime
+    /// is converted in linear sRGB (`CodeEncoding::fixed_or_linear`): its reader converts what it
+    /// reads, or what it gives, from or into that space by the space's flags, as it converts a
+    /// function it calls directly. An unsupported error on a conversion no shader applies yet: of
+    /// a unit, of a vector's domain.
     pub fn converting(
         from: ValueFunctionType,
         to: ValueFunctionType,
@@ -37,22 +40,31 @@ impl HirValueFunction {
                 to.form
             ));
         }
-        let to_type = shader_type_of_code(&to.encoding)?;
+        let (from_encoding, to_encoding) = (
+            from.encoding.fixed_or_linear(),
+            to.encoding.fixed_or_linear(),
+        );
+        let (from, to) = (
+            ValueFunctionType {
+                encoding: from_encoding.into(),
+                ..from
+            },
+            ValueFunctionType {
+                encoding: to_encoding.into(),
+                ..to
+            },
+        );
+        let to_type = shader_type_of(&to_encoding)?;
         let parameters = to.parameters();
         let arguments = (parameters.iter())
             .map(|(id, value_type)| Ok(format!("{id}: {}", parameter_wgsl_type(*value_type)?)))
             .collect::<Result<Vec<_>>>()?;
         let ids: Vec<&str> = parameters.iter().map(|(id, _)| *id).collect();
-        let fixed = |function: &ValueFunctionType| {
-            function.encoding.fixed().ok_or_else(|| {
-                unsupported_error!("converting a function computing a colour in a space chosen at runtime on its wire")
-            })
-        };
         let stepped = value_type_step_wgsl(
             conversion.value.value_type_step,
             conversion.alpha,
-            &fixed(&from)?,
-            &fixed(&to)?,
+            &from_encoding,
+            &to_encoding,
             "computed",
         )?;
         let fitted = match conversion.value.fit {
@@ -76,8 +88,8 @@ impl HirValueFunction {
 }
 
 /// `value`, a value of `from_encoding`, as `step` reads it, in `to_encoding`'s shader type, a
-/// colour's alpha removed as `alpha` says where it is read as a number. An unsupported error on
-/// an alpha removed anywhere else.
+/// colour's alpha removed as `alpha` says where it is read as another colour or as a number. An
+/// unsupported error on an alpha removed anywhere else.
 fn value_type_step_wgsl(
     step: Option<ValueTypeStep>,
     alpha: Option<AlphaRemoval>,
@@ -98,17 +110,29 @@ fn value_type_step_wgsl(
             ))
         }
     };
+    let colours = from_encoding.value_type().is_color() && to_encoding.value_type().is_color();
     if alpha.is_some()
-        && !matches!(
-            step,
-            Some(ValueTypeStep::Reading(WireReading::ColorToNumber(_)))
-        )
+        && !(step.is_none() && colours
+            || matches!(
+                step,
+                Some(ValueTypeStep::Reading(WireReading::ColorToNumber(_)))
+            ))
     {
         return Err(unsupported_error!(
-            "removing the alpha of what a function computes on its wire, but to read it as a number"
+            "removing the alpha of what a function computes on its wire, but to read it as a colour or a number"
         ));
     }
     let reading = match step {
+        // A colour of another encoding, its alpha removed as the wire chose where it has one no
+        // longer.
+        None if colours => {
+            let losses = ColorLosses {
+                alpha: alpha.unwrap_or_default(),
+                ..ColorLosses::default()
+            };
+            return TexelConversion::between(from_encoding, to_encoding, losses)?
+                .wgsl_applied_to(value);
+        }
         None | Some(ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength) => {
             return the_same_number();
         }

@@ -1,0 +1,12 @@
+```json5
+{
+    inputs: [{id: "color", type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: "srgb"}}}],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    return color(length(p));
+}
+```

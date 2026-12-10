@@ -5,7 +5,7 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::uniform_field::wgsl_type_of;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyVector2};
-use slots::{CodeEncoding, Encoding};
+use slots::Encoding;
 use slots::{Form, InheritedRole, LeafType, SlotType, Stored};
 use utils::{Result, internal_error};
 
@@ -43,10 +43,7 @@ impl HirColorPlot {
         let pin_type = function_type.pin_type();
         // A colour in a space known only at runtime is drawn converted into linear sRGB, which
         // the preview shows without converting it.
-        let encoding = match function_type.encoding {
-            CodeEncoding::Fixed(encoding) => encoding,
-            CodeEncoding::ColorSpaceAtRuntime { alpha } => Encoding::linear_color(alpha),
-        };
+        let encoding = function_type.encoding.fixed_or_linear();
         Ok(hir_color_plot_with_pins!({
             label: None,
             function: InputPin::new_typed(DRAWN_FUNCTION_INPUT, pin_type),

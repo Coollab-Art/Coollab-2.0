@@ -43,6 +43,7 @@ coollab_tests!(
     over_of_two_images,
     png_mixed_toward_transparent,
     radial_gradient,
+    ramp_into_a_colour_without_alpha,
     ring_of_diamonds,
     rotated_twice,
     screen_of_two_images,

@@ -172,23 +172,12 @@ pub(crate) fn flags_table_wgsl(
             ));
         }
     };
-    // A colour without alpha is a `vec3<f32>`, whose alpha is 1.
-    let as_texel = if from.has_alpha() {
-        computed.to_owned()
-    } else {
-        format!("vec4<f32>({computed}, 1.0)")
-    };
-    // The options are generated, so no number is past the last.
-    let texel = format!("converted_by_flags({as_texel}, flags[{index}])");
-    let converted = if to.has_alpha() {
-        texel
-    } else {
-        format!("{texel}.rgb")
-    };
+    // A colour is a `vec4<f32>`, with alpha or not (`ShaderType::of_stored`): its alpha is 1 where
+    // it has none. The options are generated, so no number is past the last.
     let (count, entries) = (entries.len(), entries.join(", "));
     Ok(format!(
         r"var flags = array<vec2<u32>, {count}>({entries});
-    return {converted};"
+    return converted_by_flags({computed}, flags[{index}]);"
     ))
 }
 
