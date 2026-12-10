@@ -168,10 +168,9 @@ impl HirGraph {
         self.declare_parameter(InputPin::new_typed(name, pin_type))
     }
 
-    /// A parameter declared as `pin` is - a single value its code reads, as that value -, into
-    /// which `pin` is plugged: an input of a HirNode of the graph made an input of the graph
-    /// itself. A
-    /// pin playing an inherited role is forwarded already
+    /// Makes `pin`, an input of a HirNode of the graph, an input of the graph itself: a parameter
+    /// declared as it is, plugged into it - but a ValueFunction of a single value, which the
+    /// parameter takes as that value. A pin playing an inherited role is forwarded already
     /// ([`Self::add_node`]): an internal error.
     pub fn forward_input(&mut self, pin: &mut dyn InputPinView) -> Result<()> {
         if pin.is_inherited() {
@@ -180,8 +179,10 @@ impl HirGraph {
                 pin.name()
             ));
         }
-        // A driver passes a value: a ValueFunction input of a single value reads it as a constant
-        // function of it.
+        // What a forwarded input receives is a value - a driver's, or data crossing a call - which
+        // the ValueFunction input reads as a constant function of it. Only forwarding: a
+        // parameter declared otherwise (`declare_parameters`) is a callee's, which code crosses
+        // into as a ValueFunction (`329-Functions Across Calls.md`).
         let pin_type = match pin.pin_type().single_value_data() {
             Some(data_type) => data_type.into(),
             None => pin.pin_type(),
