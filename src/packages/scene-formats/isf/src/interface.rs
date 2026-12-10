@@ -3,7 +3,7 @@
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
 use super::compile::{ParsedStages, PassTarget, determine_passes, output_target};
-use super::hir_isf_render_size_expression::HirIsfRenderSizeExpression;
+use super::hir_isf_render_size_expression::inputs_read_by;
 use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
@@ -101,14 +101,7 @@ pub(crate) fn interface_of(
 /// which no code computes.
 fn inputs_read_by_render_sizes(isf: &isf::ParsedIsf) -> HashSet<String> {
     (determine_passes(isf).iter())
-        .flat_map(|pass| {
-            let expression =
-                HirIsfRenderSizeExpression::new(pass.WIDTH.as_deref(), pass.HEIGHT.as_deref());
-            expression
-                .named_inputs()
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|pass| inputs_read_by(pass.WIDTH.as_deref(), pass.HEIGHT.as_deref()))
         .collect()
 }
 

@@ -26,6 +26,31 @@ pub struct HirIsfRenderSizeExpression {
     pub render_size: InputPin<DtyImageSize>,
 }
 
+/// The INPUTS a `WIDTH`/`HEIGHT` expression pair reads, each once, in order: a `None` dimension
+/// reads none.
+pub(crate) fn inputs_read_by(width: Option<&str>, height: Option<&str>) -> Vec<String> {
+    let expressions: Vec<DimensionExpression> = [width, height]
+        .into_iter()
+        .flatten()
+        .map(DimensionExpression::new)
+        .collect();
+    named_inputs_of(&expressions)
+}
+
+/// Each `$name` `expressions` reference, once, in order, but `$WIDTH`/`$HEIGHT`: the ambient render
+/// size, which no INPUT can supply.
+fn named_inputs_of<'a>(expressions: impl IntoIterator<Item = &'a DimensionExpression>) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for expression in expressions {
+        for name in &expression.names {
+            if render_size_dimension(name).is_none() && !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+    }
+    names
+}
+
 /// One dimension's expression, translated out of the ISF spelling once at
 /// construction. Both the pin derivation and the expansion read it, so neither
 /// re-runs the translation nor re-parses the placeholders.
@@ -49,17 +74,7 @@ impl HirIsfRenderSizeExpression {
     pub fn new(width: Option<&str>, height: Option<&str>) -> Self {
         let width = width.map(DimensionExpression::new);
         let height = height.map(DimensionExpression::new);
-
-        let mut names: Vec<String> = Vec::new();
-        for expression in [&width, &height].into_iter().flatten() {
-            for name in &expression.names {
-                // `$WIDTH`/`$HEIGHT` get no pin: they are the ambient render
-                // size, so no INPUT can supply them.
-                if render_size_dimension(name).is_none() && !names.contains(name) {
-                    names.push(name.clone());
-                }
-            }
-        }
+        let names = named_inputs_of([&width, &height].into_iter().flatten());
         hir_isf_render_size_expression_with_pins!({
             label: None,
             width,
