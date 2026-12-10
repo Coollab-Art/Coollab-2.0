@@ -96,10 +96,12 @@ function normalizeIsfSource(source, isfJson) {
 
 // GLSL ES 1.00 (WebGL1, what the reference JS implementation targets) has no
 // uint / bit operations; several of our test shaders use integer hashes for
-// cross-platform determinism and can't run there. texture2DRect is desktop-only.
+// cross-platform determinism and can't run there. texture2DRect is desktop-only, and
+// so are texelFetch and textureGather (GLSL 1.30 and 4.00).
 function webgl1Incompatible(source) {
   if (/\buint\b|\buvec2\b|floatBitsToUint/.test(source)) return 'uses uint (GLSL ES 1.00 cannot)';
   if (/texture2DRect/.test(source)) return 'uses texture2DRect (desktop-only)';
+  if (/\btexelFetch|\btextureGather/.test(source)) return 'uses texelFetch or textureGather (desktop-only)';
   return null;
 }
 

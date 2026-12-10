@@ -37,6 +37,6 @@ The web implementation is **not** authoritative. Known bugs are documented in `g
 
 So a divergence means "look into this", not "we are wrong". When the two disagree and the cause isn't obvious, check the desktop implementation's source ([VVISF-GL](https://github.com/mrRay/vvisf-gl)) - it is the canonical one, and reading `ISFDoc.cpp` / `ISFScene.cpp` has settled every question so far without building anything.
 
-**Not comparable here** (skipped with a reason printed): shaders using `uint`/bit operations, which GLSL ES 1.00 has none of - that includes our integer-hash determinism shaders - plus audio inputs, TIFF imports, and `texture2DRect`. Only a desktop VVISF harness could cover those.
+**Not comparable here** (skipped with a reason printed): shaders using `uint`/bit operations, which GLSL ES 1.00 has none of - that includes our integer-hash determinism shaders - plus audio inputs, TIFF imports, `texture2DRect`, `texelFetch` and `textureGather`. Only a desktop VVISF harness could cover those.
 
 A shader can also fail to *compile* in the harness while being perfectly valid for us, and that is reported as a failure rather than a skip because it isn't detectable up front. GLSL ES 1.00 does no implicit int-to-float conversion, so a mixed-type expression on a float uniform (`bars - 1`, in `transition/doom_screen`) is an error there and fine everywhere else. Read a `GLSL: ERROR` line as "not comparable", not as a defect on our side.
