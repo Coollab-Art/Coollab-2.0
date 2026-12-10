@@ -139,10 +139,6 @@ impl ToLand for SceneToDerive {
         self.id
     }
 
-    fn source_hash(&self) -> u64 {
-        self.source_hash
-    }
-
     fn name(&self) -> &str {
         &self.name
     }
@@ -172,9 +168,6 @@ pub trait ToLand: Send + Sized + 'static {
 
     /// The entry it works out.
     fn id(&self) -> SceneId;
-
-    /// The hash of what it is worked out from: what is worked out of anything else is stale.
-    fn source_hash(&self) -> u64;
 
     /// What the entry is called.
     fn name(&self) -> &str;
@@ -294,10 +287,6 @@ impl ToLand for RuleToReflect {
 
     fn id(&self) -> SceneId {
         self.id.entry()
-    }
-
-    fn source_hash(&self) -> u64 {
-        self.source_hash
     }
 
     fn name(&self) -> &str {
