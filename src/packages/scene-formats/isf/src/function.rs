@@ -191,7 +191,7 @@ async fn compile_pass_modules(
     Ok(modules)
 }
 
-//// What the images an ISF reads are, by ISF name: its INPUTS, its IMPORTED images, its audio
+/// What the images an ISF reads are, by ISF name: its INPUTS, its IMPORTED images, its audio
 /// INPUTS, its buffers; and those of them some read of which reads their own texture.
 struct ImageSources<'i, 'b> {
     inputs: &'i HashMap<String, OutputPin<TypedAtConstruction>>,

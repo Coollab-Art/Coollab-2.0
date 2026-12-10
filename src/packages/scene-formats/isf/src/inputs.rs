@@ -104,7 +104,7 @@ fn producer_of_input(
         })
 }
 
-//// Each audio input gets its own `HirAudioInput`, then an FFT per channel
+/// Each audio input gets its own `HirAudioInput`, then an FFT per channel
 /// for an audioFFT input, or a volume per channel for an audio input whose
 /// MAX is 1. They bind as textures just like image inputs. See
 /// `56-ISF Audio.md`.

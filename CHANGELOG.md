@@ -42,6 +42,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🟦 New node Over: lays an image on top of another, as layers stack, over opaque black until something is wired below.
 - 🤏 An input taking colours along a number, such as Color Plot's, holds a Color Ramp until something is wired into it, as one taking a curve holds a Sine.
 - 🤏 An ISF's image input holds a Checkerboard until something is wired into it, as a Brick's does, instead of reading transparent: an unwired ISF effect now shows what it does. An ISF a project placed before, its image input left unwired, asks to be placed from the library again.
+- ✨ Audio-reactive ISFs, and those gathering texels (`textureGather`), are composed like any other ISF, read exactly where what reads them reads, at any resolution, instead of rendering an image at the preview's size.
 
 ## 2.0.0-alpha.2 Colors
 
