@@ -1,10 +1,13 @@
 //! UBO and per-pass HirNode construction for an ISF shader.
 
 use super::buffer_reads::textures_reached;
-use super::compile::{NamedBuffer, PassTarget, SharedImages, pass_target, size_field_name};
+use super::compile::{
+    NamedBuffer, PassTarget, SharedImages, WiredValueRead, pass_target, size_field_name,
+};
 use super::hir_isf_render_size_expression::HirIsfRenderSizeExpression;
 use super::parse as isf;
-use super::pass_shaders::{CompiledPasses, VertexShaders};
+use super::pass_shaders::CompiledPasses;
+use super::shader_code::VERTEX_COUNT;
 use compiler::gpu_helpers::{
     HirConstantSampler, HirLoweredShaderPass, NO_ANISOTROPY, TextureReads,
 };
@@ -15,8 +18,7 @@ use compiler::pin::*;
 use compiler::{GlslUniformBlock, RoleProducers, connect_role_inputs, convert_implicitly};
 use runtime::operations::prelude::*;
 use shader_utils::{
-    gl_target_color, gl_texture_accepts, naga_module_to_wgsl, sampler_binding_name,
-    texture_binding_name,
+    gl_target_color, gl_texture_accepts, sampler_binding_name, texture_binding_name,
 };
 use slots::prelude::*;
 use slots::{AcceptedEncodings, Encoding, InheritedRole};
@@ -235,13 +237,13 @@ impl IsfExpansion<'_> {
     /// The image of the last pass, and a warning for each pass reading a
     /// buffer no pass wrote yet this frame. Each pass is a `HirLoweredShaderPass` binding
     /// `uniforms`, the images bound as textures and the named buffers, and reading the
-    /// image inputs read as functions.
+    /// image inputs read as functions and the single values of `value_reads`.
     pub(super) fn add_pass_nodes(
         self,
         compiled_passes: CompiledPasses,
-        vertex_count: u32,
         named_buffers: &[NamedBuffer],
         uniforms: GlslUniformBlock,
+        value_reads: Vec<WiredValueRead>,
     ) -> Result<(OutputPin<DtyColorImage>, Vec<Error>)> {
         let Self {
             scene_name,
@@ -273,17 +275,16 @@ impl IsfExpansion<'_> {
             shared_images,
             sampler: shared_sampler,
         };
-        // Bufferless fullscreen passes: every pass draws the same vertex count
-        // (a triangle, or the custom-vertex quad), shared as one `HirConstant`.
-        let vertex_end = graph.add_node(HirConstant::new(IntegerValue(vertex_count.into())));
-        let vertex_shaders = vertex_shaders_wgsl(compiled_passes.vertex, passes.len())?;
+        // Bufferless passes: every pass draws the same quad, its vertex count shared as one
+        // `HirConstant`.
+        let vertex_end = graph.add_node(HirConstant::new(IntegerValue(VERTEX_COUNT.into())));
         // Shared by every pass rendering in it.
         let mut joined_target: Option<ColorTarget> = None;
         let mut output: Option<OutputPin<DtyColorImage>> = None;
-        for (pass_index, ((pass, fragment_module), (vertex_wgsl, vertex_reads))) in passes
+        for (pass_index, ((pass, fragment_module), vertex_module)) in passes
             .iter()
             .zip(compiled_passes.fragment)
-            .zip(vertex_shaders)
+            .zip(compiled_passes.vertex)
             .enumerate()
         {
             let target = pass_target(isf, reads_functions, passes, pass)
@@ -298,15 +299,16 @@ impl IsfExpansion<'_> {
                 },
             };
             let mut reads = textures_reached(&fragment_module);
-            reads.extend(vertex_reads);
+            reads.extend(textures_reached(&vertex_module));
             // A buffer's producer depends on which passes ran before this one.
             let buffer_bindings =
                 buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings)?;
             let mut lowered_shader_pass = HirLoweredShaderPass::new(
-                &vertex_wgsl,
+                vertex_module,
                 fragment_module,
                 TextureReads::ByName(texture_reads.clone()),
                 shared_images.function_reads.clone(),
+                value_reads.clone(),
                 target,
             )?;
             lowered_shader_pass.label = Some(pass_label(scene_name, passes, pass_index));
@@ -579,21 +581,6 @@ fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) ->
     };
     user_error!("{headline}")
         .fix("make the buffer PERSISTENT to read its last frame, or reorder the PASSES")
-}
-
-/// Each pass's vertex shader, in WGSL, with the textures it reads: one every
-/// pass shares for the default vertex shader.
-fn vertex_shaders_wgsl(
-    modules: VertexShaders<naga::Module>,
-    pass_count: usize,
-) -> Result<Vec<(String, HashSet<String>)>> {
-    let wgsl = |module: &naga::Module| -> Result<_> {
-        Ok((naga_module_to_wgsl(module)?, textures_reached(module)))
-    };
-    match modules {
-        VertexShaders::Shared(module) => Ok(vec![wgsl(&module)?; pass_count]),
-        VertexShaders::PerPass(modules) => modules.iter().map(wgsl).collect(),
-    }
 }
 
 /// A sampler filtering both ways with `filter` and never reading the mip chain -

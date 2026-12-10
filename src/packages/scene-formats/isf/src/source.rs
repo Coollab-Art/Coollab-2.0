@@ -11,7 +11,7 @@ use compiler::hir_graph::HirGraph;
 use runtime::operations::image_file_extensions;
 use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::Interface;
+use slots::{Carrier, Interface};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use tasks::TaskContext;
@@ -192,10 +192,17 @@ impl SceneFormat for IsfSource<FileOnDisk> {
                 (name.clone(), (contract.input_kind(), applied))
             })
             .collect();
+        let read_by_code = (isf_names.iter().zip(&interface.inputs))
+            .filter(|(_, slot)| {
+                (slot.contract.leaf()).is_some_and(|leaf| leaf.carrier() == Carrier::Code)
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
         let parameters = IsfParameters {
             inputs: isf_names.into_iter().zip(inputs).collect(),
             roles,
             applications,
+            read_by_code,
         };
         if stages.is_a_function() {
             let (output, warnings) = add_isf_functions(
@@ -565,14 +572,25 @@ void main() { gl_FragColor = vec4(isf_FragNormCoord, offset, 1.0); }"#;
         let (interface, _) = isf.interface().unwrap();
         let offset = &interface.inputs[0].contract;
         assert_eq!(offset.leaf().unwrap().carrier(), slots::Carrier::Code);
-        let sine: Wire = |graph| {
-            number_function(
-                graph,
-                "fn main() -> f32 { return 0.5 + 0.5 * sin(2.0); }",
-                Form::Value,
-            )
-        };
         compile_wired(&isf, Some(("offset", sine))).unwrap();
+    }
+
+    /// A Sine: a number computed by code, of no point.
+    fn sine(graph: &mut HirGraph) -> OutputPin<TypedAtConstruction> {
+        number_function(
+            graph,
+            "fn main() -> f32 { return 0.5 + 0.5 * sin(2.0); }",
+            Form::Value,
+        )
+    }
+
+    /// A noise: a number computed by code, a function of a 2D position.
+    fn noise(graph: &mut HirGraph) -> OutputPin<TypedAtConstruction> {
+        number_function(
+            graph,
+            "fn main(position: vec2f) -> f32 { return fract(sin(dot(position, vec2f(12.9, 78.2))) * 43758.5); }",
+            Form::FUNCTION_OF_A_POSITION_2D,
+        )
     }
 
     /// A noise, a function of a 2D position, wired into an ISF's float is lifted: read at the
@@ -588,14 +606,7 @@ void main() { gl_FragColor = vec4(isf_FragNormCoord, offset, 1.0); }"#;
                 .application_of(&noise, slots::Dimension::Two),
             slots::Application::Lifted
         );
-        let noise: Wire = |graph| {
-            number_function(
-                graph,
-                "fn main(position: vec2f) -> f32 { return fract(sin(dot(position, vec2f(12.9, 78.2))) * 43758.5); }",
-                Form::FUNCTION_OF_A_POSITION_2D,
-            )
-        };
-        compile_wired(&isf, Some(("offset", noise))).unwrap();
+        compile_wired(&isf, Some(("offset", self::noise))).unwrap();
     }
 
     /// Unwired, an ISF's float reads its value from the store, as a uniform: it is edited
@@ -606,6 +617,51 @@ void main() { gl_FragColor = vec4(isf_FragNormCoord, offset, 1.0); }"#;
         let reads = executable.stored_reads().unwrap();
         assert!(reads.iter().any(|read| matches!(&read.key,
             ValueKey::UnwiredNodeInput { slot, .. } if *slot == SlotPath::of_slot(SlotId::new("offset").unwrap()))));
+    }
+
+    /// A generator with a vertex shader of its own: its vertex stage scales the quad by `scale`,
+    /// its fragment stage shades with `offset`.
+    fn with_a_vertex_shader() -> IsfSource<FileOnDisk> {
+        const FRAGMENT: &str = r#"/*{ "INPUTS": [
+    { "NAME": "offset", "TYPE": "float", "DEFAULT": 0.25 },
+    { "NAME": "scale", "TYPE": "float", "DEFAULT": 1.0 }
+] }*/
+void main() { gl_FragColor = vec4(isf_FragNormCoord, offset, 1.0); }"#;
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(
+            folder.path().join("a.vs"),
+            "void main() { isf_vertShaderInit(); gl_Position.xy *= scale; }",
+        )
+        .unwrap();
+        IsfSource::read_beside(folder.path(), "a.fs", FRAGMENT).unwrap()
+    }
+
+    /// A Sine into a float the fragment stage of an ISF's own pass reads is called there; the
+    /// vertex stage reads its unwired float from the store.
+    #[test]
+    fn a_sine_into_a_float_a_pass_s_fragment_stage_reads_is_called() {
+        compile_wired(&with_a_vertex_shader(), Some(("offset", sine))).unwrap();
+    }
+
+    /// A Sine into a float the vertex stage of an ISF's own pass reads is called there; the
+    /// fragment stage reads its unwired float from the store.
+    #[test]
+    fn a_sine_into_a_float_a_pass_s_vertex_stage_reads_is_called() {
+        compile_wired(&with_a_vertex_shader(), Some(("scale", sine))).unwrap();
+    }
+
+    /// A noise into a float the fragment stage of an ISF's own pass reads is lifted: read at each
+    /// pixel.
+    #[test]
+    fn a_noise_into_a_float_a_pass_s_fragment_stage_reads_is_lifted() {
+        compile_wired(&with_a_vertex_shader(), Some(("offset", noise))).unwrap();
+    }
+
+    /// A noise into a float the vertex stage of an ISF's own pass reads is refused: a vertex is at
+    /// no point of it.
+    #[test]
+    fn a_noise_into_a_float_a_pass_s_vertex_stage_reads_is_refused() {
+        assert!(compile_wired(&with_a_vertex_shader(), Some(("scale", noise))).is_err());
     }
 
     #[test]

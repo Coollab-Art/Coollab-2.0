@@ -50,7 +50,7 @@ pub(crate) fn interface_of(
             image_inputs.push(id.clone());
         }
         let role = part_played_by(archetype, &input.NAME).map(Role::Archetype);
-        let read_by_code = stages.is_a_function() && !read_on_the_cpu.contains(&input.NAME);
+        let read_by_code = !read_on_the_cpu.contains(&input.NAME);
         let slot = input_slot(input, id, role, read_as_function, read_by_code)
             .with_context(|| format!("input '{}'", input.NAME))?;
         if let Some(slot) = slot {
@@ -266,8 +266,6 @@ mod tests {
         );
     }
 
-    /// No ISF input can take the argument of a function it is passed as: its value inputs are read
-    /// by code, but its shader is called with their values.
     /// A value input is read by code, but one a pass's WIDTH or HEIGHT reads, which the CPU
     /// evaluates: no code computes it there.
     #[test]
@@ -282,6 +280,8 @@ void main() { gl_FragColor = vec4(amount); }"#,
         assert_eq!(carrier(1), slots::Carrier::Code);
     }
 
+    /// No ISF input can take the argument of a function it is passed as: its value inputs are read
+    /// by code, but its shader is called with their values.
     #[test]
     fn no_input_of_an_isf_can_be_an_argument() {
         let (interface, _) = interface(

@@ -6,12 +6,13 @@
 use super::glsl_transforms::{expand_image_macros_into_reads, isf_v1_to_v2};
 use super::inputs::{
     ISF_BUILTINS, add_imported_images, add_isf_audio_inputs, add_isf_image_inputs,
-    add_isf_variable_inputs,
+    add_pass_value_inputs,
 };
 use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, RenderSizeKey, compute_render_size_fields, render_size_key};
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
+use compiler::gpu_helpers::ValueRead;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
@@ -29,7 +30,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use tasks::TaskContext;
 use tracing::instrument;
-use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, contains_keyword, unsupported_error, user_error};
 
 /// Bind group index for the shared group (the single UBO + input images/audio).
 pub(super) const SHARED_BIND_GROUP: u32 = 0;
@@ -63,6 +64,9 @@ pub(crate) struct IsfParameters {
     /// How the code of each ISF input reads what is wired into it, by its ISF name: whether it
     /// plays an archetype's input part, and the function it applies by type, if any.
     pub applications: HashMap<String, (InputKind, Option<AppliedInput>)>,
+    /// The value INPUTS its code reads as a Brick's are read, data or code, by their ISF names:
+    /// all but those the CPU reads, a pass's WIDTH or HEIGHT.
+    pub read_by_code: HashSet<String>,
 }
 
 /// An ISF's stages, parsed and adapted once, the variables they read
@@ -72,6 +76,8 @@ pub(crate) struct ParsedStages {
     pub fragment: ast::TranslationUnit,
     pub vertex: Option<ast::TranslationUnit>,
     pub variables_read: HashSet<String>,
+    /// The variables its vertex stage reads that it does not declare: none without one.
+    pub read_by_the_vertex_stage: HashSet<String>,
     /// The images the fragment stage reads through their read functions
     /// (`shader_utils::rewrite_image_reads`), by ISF name, each a function of a position: its
     /// image INPUTS, in INPUTS order, then for a function of a position ([`Self::is_a_function`])
@@ -95,6 +101,15 @@ impl ParsedStages {
     pub fn parse(isf: &isf::ParsedIsf, vertex: Option<&str>) -> Result<Self> {
         utils::debug_assert_off_ui_thread("parsing an ISF's GLSL");
         let Some(vertex) = vertex else {
+            let fragment = parse_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
+            // Varyings (both old `varying` and modern `in type name;` declarations) require a
+            // vertex shader.
+            if has_varying_declarations(&fragment) {
+                return Err(user_error!(
+                    "this ISF shader uses varying variables, but has no vertex shader"
+                )
+                .fix("add a vertex shader named after the .fs file, with the .vs extension, beside it, then update the scene"));
+            }
             let inputs = |is_wanted: fn(&isf::InputType) -> bool| {
                 (isf.header.INPUTS.iter())
                     .filter(move |input| is_wanted(&input.input_type))
@@ -114,7 +129,7 @@ impl ParsedStages {
                     rewritable.push(image);
                 }
             }
-            return Self::parse_rewriting(isf, None, rewritable);
+            return Self::parse_rewriting(fragment, None, rewritable);
         };
         tracing::debug!(
             "an ISF renders an image instead of being a function: it has a vertex shader of its own"
@@ -127,17 +142,18 @@ impl ParsedStages {
             .map(|input| input.NAME.clone())
             .filter(|name| !read_by_the_vertex_stage.contains(name))
             .collect();
-        Self::parse_rewriting(isf, Some(vertex), rewritable)
+        let fragment = parse_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
+        Self::parse_rewriting(fragment, Some(vertex), rewritable)
     }
 
-    /// The stages of `isf`, its vertex stage `vertex` parsed, the fragment stage's reads of the
-    /// images `rewritable` rewritten into their read functions where they express them.
+    /// The stages of an ISF, its fragment stage `fragment` and its vertex stage `vertex` parsed,
+    /// the fragment stage's reads of the images `rewritable` rewritten into their read functions
+    /// where they express them.
     fn parse_rewriting(
-        isf: &isf::ParsedIsf,
+        mut fragment: ast::TranslationUnit,
         vertex: Option<ast::TranslationUnit>,
         rewritable: Vec<String>,
     ) -> Result<Self> {
-        let mut fragment = parse_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
         // Before the Y-flip and the `texture2D` rename of `adapt_isf_glsl`: a read rewritten keeps
         // the coordinates the shader wrote.
         expand_image_macros_into_reads(&mut fragment, &rewritable);
@@ -159,15 +175,18 @@ impl ParsedStages {
             }
         }
         adapt_isf_glsl(&mut fragment, naga::ShaderStage::Fragment)?;
-        let variables_read = [Some(&fragment), vertex.as_ref()]
-            .into_iter()
-            .flatten()
-            .flat_map(unshadowed_variables_read)
+        let read_by_the_vertex_stage: HashSet<String> = vertex
+            .as_ref()
+            .map(unshadowed_variables_read)
+            .unwrap_or_default();
+        let variables_read = (unshadowed_variables_read(&fragment).into_iter())
+            .chain(read_by_the_vertex_stage.iter().cloned())
             .collect();
         Ok(Self {
             fragment,
             vertex,
             variables_read,
+            read_by_the_vertex_stage,
             images_read_as_functions: rewritable,
             images_reading_their_texture,
         })
@@ -323,6 +342,9 @@ pub(super) struct SharedImages {
 /// An image read through its read functions, and what is wired into it.
 pub(super) type WiredRead = (TextureRead, OutputPin<TypedAtConstruction>);
 
+/// A single value read through its stub, and what is wired into it.
+pub(super) type WiredValueRead = (ValueRead, OutputPin<TypedAtConstruction>);
+
 fn has_custom_size((width, height): &RenderSizeKey) -> bool {
     width.as_ref().is_some_and(|width| width.trim() != "$WIDTH")
         || height
@@ -422,8 +444,8 @@ pub(super) fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
 }
 
 /// The shader's declarations, but for the shared UBO's; the shared UBO's
-/// fields fed by the builtins and the INPUTS; and the images bound in the
-/// shared group.
+/// fields fed by the builtins and the INPUTS; the images bound in the
+/// shared group; and the single values its stages read through stubs.
 fn build_shader_code(
     isf: &isf::ParsedIsf,
     stages: &ParsedStages,
@@ -431,17 +453,24 @@ fn build_shader_code(
     named_buffers: &[NamedBuffer],
     parameters: &IsfParameters,
     graph: &mut HirGraph,
-) -> Result<(ShaderCodeBuilder, GlslUniformBlock, SharedImages)> {
+) -> Result<(
+    ShaderCodeBuilder,
+    GlslUniformBlock,
+    SharedImages,
+    Vec<WiredValueRead>,
+)> {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniform_block = GlslUniformBlock::new();
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
 
     uniform_block.add_builtins(&stages.variables_read, ISF_BUILTINS, &parameters.roles)?;
-    add_isf_variable_inputs(
+    let value_reads = add_pass_value_inputs(
         isf,
-        &parameters.inputs,
+        stages,
+        parameters,
         &mut code_builder,
         &mut uniform_block,
+        graph,
     )?;
 
     let (texture_inputs, function_reads) = add_isf_image_inputs(
@@ -469,7 +498,7 @@ fn build_shader_code(
         texture_inputs,
         function_reads,
     };
-    Ok((code_builder, uniform_block, shared_images))
+    Ok((code_builder, uniform_block, shared_images, value_reads))
 }
 
 /// Appends the whole compiled ISF `isf`, with its `stages` and the `files`
@@ -489,14 +518,6 @@ pub(crate) async fn add_isf_nodes(
     scene_name: &str,
     parameters: &IsfParameters,
 ) -> Result<(OutputPin<DtyColorImage>, Vec<Error>)> {
-    // Varyings (both old `varying` and modern `in type name;` declarations) require a vertex shader.
-    if stages.vertex.is_none() && has_varying_declarations(&stages.fragment) {
-        return Err(user_error!(
-            "this ISF shader uses varying variables, but has no vertex shader"
-        )
-        .fix("add a vertex shader named after the .fs file, with the .vs extension, beside it, then update the scene"));
-    }
-
     let reads_functions = stages.reads_some_image_as_function();
     let passes = determine_passes(isf);
     let named_buffers = collect_named_buffers(&passes);
@@ -509,19 +530,23 @@ pub(crate) async fn add_isf_nodes(
         .map(|(name, _)| name.clone())
         .collect();
 
-    let (code_builder, mut uniform_block, shared_images) =
+    let (code_builder, mut uniform_block, shared_images, value_reads) =
         build_shader_code(isf, &stages, files, &named_buffers, parameters, graph)?;
 
     // The image-dependent passes (image-call expansion, sampler aliasing) run
     // in `ShaderCodeBuilder::build`, once the image names are known.
     let ParsedStages {
-        fragment: fragment_unit,
-        vertex: custom_vertex_unit,
+        fragment,
+        vertex,
+        read_by_the_vertex_stage,
         ..
     } = stages;
+    let vertex =
+        vertex.internal_context("only an ISF with a vertex shader of its own renders passes")?;
     let shader_code = code_builder.build(
-        fragment_unit,
-        custom_vertex_unit,
+        fragment,
+        vertex,
+        &read_by_the_vertex_stage,
         &uniform_block.declarations,
         &output_render_size_field_names,
     )?;
@@ -554,12 +579,7 @@ pub(crate) async fn add_isf_nodes(
 
     // TODO(ISF) debug option to print the graph and surface the output
 
-    expansion.add_pass_nodes(
-        compiled_passes,
-        shader_code.vertex_count,
-        &named_buffers,
-        uniform_block,
-    )
+    expansion.add_pass_nodes(compiled_passes, &named_buffers, uniform_block, value_reads)
 }
 
 #[cfg(test)]

@@ -325,15 +325,24 @@ impl WgslComposer {
 
     /// The composed shader whose entry is `entry`, a whole shader of lowered code - its entry
     /// points, its bindings, which must leave the prelude's free - each function of `bound_items`
-    /// it declares a stub, whose calls are calls of the item bound to its name; compacted.
+    /// it declares a stub, whose calls are calls of the item bound to its name; compacted. Its
+    /// names ([`ComposedShader::names`]) hold the entry's own bindings beside the prelude's.
     pub fn finish_with_entry(
         mut self,
         entry: &Module,
         bound_items: &[(String, PartItem)],
     ) -> Result<ComposedShader> {
         copy_shader(entry, &mut self.composed, &bound_map(bound_items)?, "")?;
-        // Nothing is written yet: the module holds them by the names the prelude declares.
-        let names_in_module = self.names_in_module(|name, _| Ok(name.to_owned()))?;
+        // Nothing is written yet: the module holds them by the names the prelude declares, and the
+        // entry's by its own.
+        let mut names_in_module = self.names_in_module(|name, _| Ok(name.to_owned()))?;
+        for (_, global) in entry.global_variables.iter() {
+            if global.binding.is_some()
+                && let Some(name) = &global.name
+            {
+                (names_in_module.bindings).insert(name.clone(), name.clone());
+            }
+        }
         let mut module = self.composed;
         compact(&mut module, KeepUnused::No);
         Ok(ComposedShader {
@@ -467,11 +476,13 @@ impl NamesInModule {
     }
 }
 
-/// The names a shader gives the prelude's bindings and structs' members, which a pass dispatching
-/// it names its pins by.
+/// The names a shader gives the prelude's bindings - and those of the lowered shader it composes
+/// as its entry (`WgslComposer::finish_with_entry`) - and structs' members, which a pass
+/// dispatching it names its pins by.
 #[derive(Clone, Debug)]
 pub struct BindingNames {
-    /// By the name the prelude declares each with; those compacted away are left out.
+    /// By the name the prelude (or the entry) declares each with; those compacted away are left
+    /// out.
     bindings: HashMap<String, String>,
     /// By the prelude's names of the struct and the member.
     members: HashMap<(String, String), String>,

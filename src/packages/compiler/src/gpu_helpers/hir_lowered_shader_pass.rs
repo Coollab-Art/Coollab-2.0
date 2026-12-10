@@ -4,11 +4,14 @@
 //! (`texture_reading.rs`), in the one shader the code is the entry of, so a shape wired into it is
 //! read as code, never baked, at any resolution the code asks for - but where the code also reads
 //! it as a texture of its own (`TextureAccess::ReadFunctionsAndTexture`), baked at the resolution
-//! the code reads it over, as a function reading it bakes it.
+//! the code reads it over, as a function reading it bakes it. Each single value input it reads
+//! through a stub (`shader_utils::value_read_stub_glsl`) is composed into each stage calling it
+//! the same way: data as a uniform field, code called there.
 
 use super::function_shader::{
-    BakeReader, FunctionShader, ImageFilter, ImageReading, LeafNames, ReaderPoints, UNIFORM_STRUCT,
-    UNIFORM_VARIABLE, prelude_wgsl_of,
+    BakeReader, FOOTPRINT_MODULE, FOOTPRINT_VARIABLE, FunctionShader, ImageFilter, ImageReading,
+    LeafNames, ReaderPoints, UNIFORM_STRUCT, UNIFORM_VARIABLE, needs_the_fragment_stage_error,
+    prelude_wgsl_of,
 };
 use super::texture_reading::{
     CapturedTexture, ReadAdapters, SampledRegion, add_read_bindings, texture_read_size,
@@ -19,18 +22,35 @@ use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, entry_calls_per_evaluation};
-use crate::wgsl_composer::{CodeEnvironment, ComposedShader, WgslComposer};
+use crate::uniform_field::wgsl_type_of_code;
+use crate::wgsl_composer::{BindingNames, CodeEnvironment, ComposedShader, PartItem, WgslComposer};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use shader_utils::{ImageReadFunction, naga_module_to_wgsl};
-use slots::{AcceptedEncodings, Encoding, Role, ValueType};
-use utils::{OptionExt, Result, ResultExt};
+use slots::{AcceptedEncodings, Encoding, Form, Role, ValueType};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// A [`TextureRead`] of the pass, and its pin, named after the image.
 #[derive(Debug, Clone)]
 struct PassRead {
     read: TextureRead,
     function: InputPin<TypedAtConstruction>,
+}
+
+/// A single value a shader lowered by naga reads through the function `function`, which it
+/// declares as a stub (`shader_utils::value_read_stub_glsl`), read as `read`: a single value, or
+/// a function of a 2D position, which the fragment stage reads at the pixel it shades - lifted.
+#[derive(Debug, Clone)]
+pub struct ValueRead {
+    pub function: String,
+    pub read: ValueFunctionType,
+}
+
+/// A [`ValueRead`] of the pass, and its pin, named after its function.
+#[derive(Debug, Clone)]
+struct PassValueRead {
+    read: ValueRead,
+    value: InputPin<TypedAtConstruction>,
 }
 
 /// A uniform field of the fragment shader, as its caller declared it.
@@ -42,13 +62,13 @@ struct DeclaredField {
     role: Option<Role>,
 }
 
-/// One render pass of a lowered fragment shader into an image of `size`, through the vertex stage
-/// given, which reads none of the images read as functions. Its pins are the shader's own bindings
-/// and uniform fields, reflected - but the texture and sampler of an image it reads as a texture
-/// of its own, bound to the image's -, then one per image it reads as a function, named after the
-/// image, read over its resolution (`texture_read_size`). Code read with no
-/// resolution of its own reads the unit's render size, which the unit then takes
-/// (`IrGraph::render_size`).
+/// One render pass of a lowered fragment shader into an image of `size`, through the lowered
+/// vertex stage given, which reads none of the images read as functions. Its pins are the
+/// shaders' own bindings and uniform fields, reflected - but the texture and sampler of an image
+/// it reads as a texture of its own, bound to the image's -, then one per image it reads as a
+/// function, named after the image, read over its resolution (`texture_read_size`), then one per
+/// single value it reads through a stub, named after the stub. Code read with no resolution of its
+/// own reads the unit's render size, which the unit then takes (`IrGraph::render_size`).
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirLoweredShaderPass {
@@ -56,7 +76,7 @@ pub struct HirLoweredShaderPass {
     /// The size of the image it renders, in pixels.
     pub size: InputPin<DtyImageSize>,
     pub vertex_end: InputPin<DtyCount>,
-    vertex_wgsl: String,
+    vertex: naga::Module,
     fragment: naga::Module,
     /// The first bind group neither stage binds, which the functions it reads are bound in.
     free_group: u32,
@@ -67,6 +87,8 @@ pub struct HirLoweredShaderPass {
     declared_fields: Vec<DeclaredField>,
     #[hir_node(pin_in = "function")]
     reads: Vec<PassRead>,
+    #[hir_node(pin_in = "value")]
+    value_reads: Vec<PassValueRead>,
     #[hir_node(pin_group)]
     target: ColorTarget,
 }
@@ -79,28 +101,40 @@ struct ResolvedRead {
     size: OutputPin<DtyImageSize>,
 }
 
+/// A single value read's function, resolved in the graph, and how the shaders name its leaves.
+struct ResolvedValueRead {
+    function: FunctionShader,
+    leaf_names: LeafNames,
+}
+
 impl HirLoweredShaderPass {
-    /// `fragment` is a shader lowered by naga, declaring the read functions of the images it reads
-    /// as functions as stubs, which reads each image of `reads` through them from what is given
-    /// with it, a function of a position or an image; it renders into `target`. `texture_reads`
-    /// says what its own textures accept, none of those `reads` binds. Errs where the shaders'
-    /// interface cannot be reflected.
+    /// `vertex` and `fragment` are the stages of a shader lowered by naga. `fragment` declares the
+    /// read functions of the images it reads as functions as stubs, which reads each image of
+    /// `reads` through them from what is given with it, a function of a position or an image; it
+    /// renders into `target`. Each stage declares as a stub the function of each of `value_reads`
+    /// it reads, from what is given with it: only the fragment stage reads one at a pixel.
+    /// `texture_reads` says what their own textures accept, none of those `reads` binds. Errs
+    /// where the shaders' interface cannot be reflected.
     pub fn new(
-        vertex_wgsl: &str,
+        vertex: naga::Module,
         fragment: naga::Module,
         texture_reads: TextureReads,
         reads: Vec<(TextureRead, OutputPin<TypedAtConstruction>)>,
+        value_reads: Vec<(ValueRead, OutputPin<TypedAtConstruction>)>,
         target: ColorTarget,
     ) -> Result<Self> {
-        let vertex = crate::parse_wgsl::parse_wgsl_we_wrote(vertex_wgsl, "the vertex shader")?;
-        // Reflected as the WGSL its expansion writes, which names what the lowered code leaves
-        // unnamed (a uniform block with no instance name) as the vertex stage's WGSL does: the
-        // pins are those of the pass it expands into.
-        let fragment_as_written = crate::parse_wgsl::parse_wgsl_we_wrote(
-            &naga_module_to_wgsl(&fragment)
-                .internal_context("writing a lowered fragment shader")?,
-            "the fragment shader",
-        )?;
+        // Reflected as the WGSL their expansion writes, which names what the lowered code leaves
+        // unnamed (a uniform block with no instance name): the pins are those of the pass it
+        // expands into.
+        let as_written = |module: &naga::Module, stage: &str| {
+            crate::parse_wgsl::parse_wgsl_we_wrote(
+                &naga_module_to_wgsl(module)
+                    .with_internal_context(|| format!("writing a lowered {stage}"))?,
+                stage,
+            )
+        };
+        let vertex_as_written = as_written(&vertex, "vertex shader")?;
+        let fragment_as_written = as_written(&fragment, "fragment shader")?;
         // The texture and sampler of an image it reads as a texture of its own are bound to the
         // image's when it expands: reflected, but no pins of the pass.
         let bound_by_reads: Vec<&str> = (reads.iter())
@@ -124,7 +158,7 @@ impl HirLoweredShaderPass {
         ))?;
         let (interface, mut inputs) = ShaderInterface::reflect(
             &[
-                (&vertex, wgpu::ShaderStages::VERTEX),
+                (&vertex_as_written, wgpu::ShaderStages::VERTEX),
                 (&fragment_as_written, wgpu::ShaderStages::FRAGMENT),
             ],
             Self::DECLARED_PIN_NAMES,
@@ -140,6 +174,26 @@ impl HirLoweredShaderPass {
                 Ok(PassRead { read, function })
             })
             .collect::<Result<_>>()?;
+        let value_reads = (value_reads.into_iter())
+            .map(|(read, producer)| {
+                if !read.read.form.is_function_of_a_position_2d() && read.read.form != Form::Value {
+                    return Err(internal_error!(
+                        "a lowered shader reads '{}' as a {:?}, which no stage calls",
+                        read.function,
+                        read.read.form
+                    ));
+                }
+                if read.read.form != Form::Value && declares_function(&vertex, &read.function) {
+                    return Err(internal_error!(
+                        "the vertex stage reads '{}', a function of a position, at no pixel",
+                        read.function
+                    ));
+                }
+                let mut value = InputPin::new_typed(read.function.clone(), read.read.pin_type());
+                value.connect(producer)?;
+                Ok(PassValueRead { read, value })
+            })
+            .collect::<Result<_>>()?;
         let free_group = [&vertex, &fragment]
             .iter()
             .flat_map(|module| module.global_variables.iter())
@@ -148,7 +202,7 @@ impl HirLoweredShaderPass {
             .unwrap_or(0);
         Ok(hir_lowered_shader_pass_with_pins!({
             label: None,
-            vertex_wgsl: vertex_wgsl.to_owned(),
+            vertex,
             fragment,
             free_group,
             texture_reads,
@@ -156,6 +210,7 @@ impl HirLoweredShaderPass {
             inputs,
             declared_fields: Vec::new(),
             reads,
+            value_reads,
             target,
         }))
     }
@@ -219,9 +274,10 @@ impl TypedHirNode for HirLoweredShaderPass {
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let pass_size = self.size.require_producer()?;
         let reads = self.resolved_reads(graph)?;
-        let fragment = self.composed_fragment(&reads)?;
+        let values = self.resolved_value_reads(graph)?;
+        let stages = self.composed_stages(&reads, &values)?;
         let target = self.target.clone();
-        let mut pass = self.mesh_pass(graph, &reads, &fragment)?;
+        let mut pass = self.mesh_pass(graph, &reads, &values, &stages)?;
         let attachment = {
             let attachment =
                 HirInitialColorAttachment::transparent(graph, target.clone(), pass_size);
@@ -285,6 +341,42 @@ impl HirLoweredShaderPass {
         Ok(resolved)
     }
 
+    /// Each single value read, its function resolved in `graph`, its leaves named apart from the
+    /// other reads'. A function of a position is read once per pixel of the pass; one the vertex
+    /// stage calls must not need the fragment stage (a user error).
+    fn resolved_value_reads(&self, graph: &mut IrGraph) -> Result<Vec<ResolvedValueRead>> {
+        let pass_size = self.size.require_producer()?;
+        let mut resolved = Vec::with_capacity(self.value_reads.len());
+        for (index, PassValueRead { read, value }) in self.value_reads.iter().enumerate() {
+            let read_by_the_vertex_stage = declares_function(&self.vertex, &read.function);
+            let points = match read.read.form {
+                Form::Value => ReaderPoints::Unknown,
+                _ => ReaderPoints::Grid(pass_size),
+            };
+            let reader = BakeReader {
+                points,
+                evaluations_per_point: 1.,
+                has_fragment_stage: !read_by_the_vertex_stage,
+            };
+            let function =
+                FunctionShader::of(graph, value, &read.read, ImageFilter::default(), &reader)?;
+            if read_by_the_vertex_stage {
+                let uses = function.fragment_stage_uses()?;
+                if !uses.is_empty() {
+                    return Err(needs_the_fragment_stage_error(&uses, "the vertex shader"));
+                }
+            }
+            resolved.push(ResolvedValueRead {
+                function,
+                leaf_names: LeafNames {
+                    uniform_variable: UNIFORM_VARIABLE,
+                    prefix: format!("value{index}_"),
+                },
+            });
+        }
+        Ok(resolved)
+    }
+
     /// How many times its fragment shader calls the read functions of `read` per pixel, loops
     /// counted (`entry_calls_per_evaluation`).
     fn evaluations_per_point(&self, read: &TextureRead) -> f64 {
@@ -303,19 +395,31 @@ impl HirLoweredShaderPass {
             .fold(0., f64::max)
     }
 
-    /// The fragment shader composed with what it reads: each read's stubs implemented by
-    /// the read functions of its function, whose leaves - and its size field ([`size_field`]) -
-    /// the prelude binds in the free bind group, and the texture and sampler of an image it reads
-    /// as a texture of its own bound to that image's.
-    fn composed_fragment(&self, reads: &[ResolvedRead]) -> Result<ComposedShader> {
+    /// Both stages composed with what they read, over one prelude, so a binding both read agrees
+    /// in each. The fragment stage: each read's stubs implemented by the read functions of its
+    /// function, whose leaves - and its size field ([`size_field`]) - the prelude binds in the
+    /// free bind group, and the texture and sampler of an image it reads as a texture of its own
+    /// bound to that image's. In each stage, the stub of each single value it reads implemented
+    /// by its function ([`value_read_wgsl`]), whose leaves the prelude binds too.
+    fn composed_stages(
+        &self,
+        reads: &[ResolvedRead],
+        values: &[ResolvedValueRead],
+    ) -> Result<ComposedStages> {
         let size_fields: Vec<String> = (0..reads.len()).map(size_field).collect();
         let consumer_fields: Vec<(&str, &str)> = (size_fields.iter())
             .map(|field| (field.as_str(), "vec2f"))
             .collect();
         let shaders: Vec<(&FunctionShader, &LeafNames)> = (reads.iter())
             .map(|read| (&read.function, &read.leaf_names))
+            .chain((values.iter()).map(|value| (&value.function, &value.leaf_names)))
             .collect();
         let prelude = prelude_wgsl_of(&shaders, &consumer_fields, &[], self.free_group)?;
+        let vertex = {
+            let mut composer = WgslComposer::new(&prelude)?;
+            let implementations = self.add_value_reads(&mut composer, values, &self.vertex)?;
+            composer.finish_with_entry(&self.vertex, &implementations)?
+        };
         let mut composer = WgslComposer::new(&prelude)?;
         let mut implementations = Vec::new();
         for ((PassRead { read, .. }, resolved), field) in
@@ -356,24 +460,82 @@ impl HirLoweredShaderPass {
                 },
             )?);
         }
-        composer.finish_with_entry(&self.fragment, &implementations)
+        implementations.extend(self.add_value_reads(&mut composer, values, &self.fragment)?);
+        let fragment = composer.finish_with_entry(&self.fragment, &implementations)?;
+        Ok(ComposedStages { vertex, fragment })
     }
 
-    /// The mesh pass running the vertex stage and `fragment`, its own pins plugged as they are
-    /// here, and each read's bindings as `fragment` names them, its resolution in its size field.
+    /// Adds to `composer` the function implementing the stub of each single value read `stage`
+    /// declares: its function called, at the scene's point of the pixel it is given where it is a
+    /// function of a position. Returns the items binding the stubs.
+    fn add_value_reads(
+        &self,
+        composer: &mut WgslComposer,
+        values: &[ResolvedValueRead],
+        stage: &naga::Module,
+    ) -> Result<Vec<(String, PartItem)>> {
+        let mut implementations = Vec::new();
+        for (PassValueRead { read, .. }, resolved) in self.value_reads.iter().zip(values) {
+            if !declares_function(stage, &read.function) {
+                continue;
+            }
+            let root = resolved.function.add_to(composer, &resolved.leaf_names)?;
+            let part = composer.add_part(
+                &value_read_wgsl(&read.read)?,
+                &[(VALUE_ROOT.to_owned(), root.into())],
+                &CodeEnvironment::none(),
+            )?;
+            implementations.push((read.function.clone(), part.bindable_item(VALUE_READ)?));
+        }
+        Ok(implementations)
+    }
+
+    /// The mesh pass running `stages`, its own pins plugged as they are here, each read's
+    /// bindings as the fragment stage names them, its resolution in its size field, and each
+    /// single value read's as a stage calling it does - the fragment stage where both do, since
+    /// one prelude declares them alike.
     fn mesh_pass(
         self,
         graph: &mut IrGraph,
         reads: &[ResolvedRead],
-        fragment: &ComposedShader,
+        values: &[ResolvedValueRead],
+        stages: &ComposedStages,
     ) -> Result<HirMeshPass> {
-        let names = fragment.names();
-        let mut texture_reads = self.texture_reads;
+        let names = stages.fragment.names();
+        let value_names: Vec<&BindingNames> = (self.value_reads.iter())
+            .map(|value| {
+                if declares_function(&self.fragment, &value.read.function) {
+                    names
+                } else {
+                    stages.vertex.names()
+                }
+            })
+            .collect();
+        // Composing drops the textures neither stage samples: none of its reads.
+        let mut texture_reads = match self.texture_reads {
+            TextureReads::ByName(own) => TextureReads::ByName(
+                (own.into_iter())
+                    .filter(|(texture, _)| {
+                        [&stages.vertex, &stages.fragment]
+                            .iter()
+                            .any(|stage| stage.names().binding_if_kept(texture).is_some())
+                    })
+                    .collect(),
+            ),
+            all @ TextureReads::All(_) => all,
+        };
         for read in reads {
             texture_reads =
                 texture_reads.joined(read.function.texture_reads(&read.leaf_names, names)?)?;
         }
-        let mut pass = HirMeshPass::new(&self.vertex_wgsl, &fragment.wgsl, texture_reads)?;
+        for (value, value_names) in values.iter().zip(&value_names) {
+            texture_reads = texture_reads.joined(
+                value
+                    .function
+                    .texture_reads(&value.leaf_names, value_names)?,
+            )?;
+        }
+        let mut pass = HirMeshPass::new(&stages.vertex.wgsl, &stages.fragment.wgsl, texture_reads)?;
         pass.label = self.label;
         // Composing drops what the composed shader reads none of - the size field of an image it
         // reads as a texture, whose size `textureSize` gives -: no pin of the pass.
@@ -403,14 +565,57 @@ impl HirLoweredShaderPass {
             pass.input_pin(field)?
                 .connect(read.size.into_output_pin())?;
         }
+        for (value, value_names) in values.iter().zip(value_names) {
+            (value.function).plug_bindings(
+                &mut pass,
+                graph,
+                &value.leaf_names,
+                value_names,
+                value_names,
+            )?;
+        }
         pass.set_vertex_end(self.vertex_end.require_producer()?);
         Ok(pass)
     }
 }
 
+/// The two stages of a [`HirLoweredShaderPass`], composed with what they read.
+struct ComposedStages {
+    vertex: ComposedShader,
+    fragment: ComposedShader,
+}
+
 /// The uniform field holding the resolution the read of `read_index` reads, in pixels.
 fn size_field(read_index: usize) -> String {
     format!("read{read_index}_size")
+}
+
+/// Whether `module` declares the function `name`.
+fn declares_function(module: &naga::Module, name: &str) -> bool {
+    (module.functions.iter()).any(|(_, function)| function.name.as_deref() == Some(name))
+}
+
+/// The function of [`value_read_wgsl`] implementing a single value read's stub.
+const VALUE_READ: &str = "value_read";
+/// The name it calls what is wired into the read by.
+const VALUE_ROOT: &str = "root";
+
+/// [`VALUE_READ`], implementing the stub of a single value read as `read`
+/// (`shader_utils::value_read_stub_glsl`) by calling [`VALUE_ROOT`]: of nothing, or of the scene's
+/// point at the pixel it is given, over a footprint of that pixel.
+fn value_read_wgsl(read: &ValueFunctionType) -> Result<String> {
+    let value_type = wgsl_type_of_code(&read.encoding)?;
+    Ok(match read.form {
+        Form::Value => format!("fn {VALUE_READ}() -> {value_type} {{ return {VALUE_ROOT}(); }}"),
+        _ => format!(
+            r"import builtin::{FOOTPRINT_MODULE}::{FOOTPRINT_VARIABLE};
+
+fn {VALUE_READ}(pixel: vec2f, size: vec2f) -> {value_type} {{
+    {FOOTPRINT_VARIABLE} = vec2f(1.0 / pixels_per_scene_unit(size));
+    return {VALUE_ROOT}(scene_from_pixel(pixel, size));
+}}"
+        ),
+    })
 }
 
 #[cfg(test)]
@@ -426,6 +631,10 @@ mod tests {
 fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     return vec4f(f32(index), 0.0, 0.0, 1.0);
 }";
+
+    fn vertex() -> naga::Module {
+        crate::parse_wgsl::parse_wgsl_we_wrote(VERTEX, "the vertex shader").unwrap()
+    }
 
     /// A shader reading the image `img` through each of its read functions.
     fn reading_img() -> naga::Module {
@@ -461,10 +670,11 @@ void main() {{
         let render_size = graph.render_size();
         let wired = wired(&mut graph);
         let mut pass = HirLoweredShaderPass::new(
-            VERTEX,
+            vertex(),
             reading_img(),
             TextureReads::NONE,
             vec![(read("img"), wired)],
+            Vec::new(),
             Stored::SRGB_U8_STRAIGHT.into(),
         )
         .unwrap();
@@ -527,10 +737,11 @@ void main() {{
         let a = disk(&mut graph, SHARP_DISK);
         let b = loaded_image(&mut graph);
         let mut pass = HirLoweredShaderPass::new(
-            VERTEX,
+            vertex(),
             fragment,
             TextureReads::NONE,
             vec![(read("a"), a), (read("b"), b)],
+            Vec::new(),
             Stored::SRGB_U8_STRAIGHT.into(),
         )
         .unwrap();
@@ -540,5 +751,123 @@ void main() {{
         let output = graph.add_node(pass);
         graph.set_output(output);
         compile_blocking(Box::new(graph)).unwrap();
+    }
+
+    /// `glsl` lowered as the stage `stage`.
+    fn lowered(glsl: &str, stage: naga::ShaderStage) -> naga::Module {
+        shader_utils::glsl_to_naga_module(glsl, stage, naga::FastHashMap::default()).unwrap()
+    }
+
+    /// The read of a Number through the stub `function`, as `form`.
+    fn number_read(function: &str, form: Form) -> ValueRead {
+        ValueRead {
+            function: function.to_owned(),
+            read: ValueFunctionType {
+                encoding: Encoding::Number.into(),
+                form,
+            },
+        }
+    }
+
+    /// Each stage reads a single value through its stub: data in the vertex stage, bound there
+    /// alone, and in the fragment stage a function of a position, read at each pixel.
+    #[test]
+    fn a_lowered_shader_pass_reads_single_values_in_each_stage() {
+        let vertex = lowered(
+            &format!(
+                r"#version 450
+{}
+void main() {{ gl_Position = vec4(float(gl_VertexIndex) * scale(), 0.0, 0.0, 1.0); }}",
+                shader_utils::value_read_stub_glsl("scale", "float", &Form::Value).unwrap()
+            ),
+            naga::ShaderStage::Vertex,
+        );
+        let fragment = lowered(
+            &format!(
+                r"#version 450
+layout(location = 0) out vec4 color;
+{}
+void main() {{ color = vec4(shade(gl_FragCoord.xy, vec2(8.0))); }}",
+                shader_utils::value_read_stub_glsl(
+                    "shade",
+                    "float",
+                    &Form::FUNCTION_OF_A_POSITION_2D
+                )
+                .unwrap()
+            ),
+            naga::ShaderStage::Fragment,
+        );
+        let mut graph = HirGraph::new();
+        let render_size = graph.render_size();
+        let scale = graph
+            .add_node(HirConstant::new(slots::prelude::NumberValue(0.5)))
+            .into_output_pin();
+        let shade = {
+            let function = HirValueFunction::new(
+                "fn main(position: vec2f) -> f32 { return length(position); }",
+                "main",
+                ValueFunctionType {
+                    encoding: Encoding::Number.into(),
+                    form: Form::FUNCTION_OF_A_POSITION_2D,
+                },
+                Vec::new(),
+                CodeEnvironment::none(),
+            )
+            .unwrap();
+            graph.add_node(function).into_output_pin()
+        };
+        let mut pass = HirLoweredShaderPass::new(
+            vertex,
+            fragment,
+            TextureReads::NONE,
+            Vec::new(),
+            vec![
+                (number_read("scale", Form::Value), scale),
+                (number_read("shade", Form::FUNCTION_OF_A_POSITION_2D), shade),
+            ],
+            Stored::SRGB_U8_STRAIGHT.into(),
+        )
+        .unwrap();
+        pass.size.connect(render_size);
+        pass.vertex_end
+            .connect(graph.add_node(HirConstant::new(IntegerValue(3))));
+        let output = graph.add_node(pass);
+        graph.set_output(output);
+        compile_blocking(Box::new(graph)).unwrap();
+    }
+
+    /// The vertex stage reads at no pixel: a function of a position it reads is a bug of its
+    /// caller.
+    #[test]
+    fn the_vertex_stage_reads_no_function_of_a_position() {
+        let vertex = lowered(
+            &format!(
+                r"#version 450
+{}
+void main() {{ gl_Position = vec4(shade(vec2(0.0), vec2(1.0))); }}",
+                shader_utils::value_read_stub_glsl(
+                    "shade",
+                    "float",
+                    &Form::FUNCTION_OF_A_POSITION_2D
+                )
+                .unwrap()
+            ),
+            naga::ShaderStage::Vertex,
+        );
+        let mut graph = HirGraph::new();
+        let shade = graph
+            .add_node(HirConstant::new(slots::prelude::NumberValue(0.5)))
+            .into_output_pin();
+        assert!(
+            HirLoweredShaderPass::new(
+                vertex,
+                reading_img(),
+                TextureReads::NONE,
+                Vec::new(),
+                vec![(number_read("shade", Form::FUNCTION_OF_A_POSITION_2D), shade)],
+                Stored::SRGB_U8_STRAIGHT.into(),
+            )
+            .is_err()
+        );
     }
 }

@@ -23,14 +23,9 @@ static FULLSCREEN_VERTEX_WGSL: LazyLock<String> =
 
 const FULLSCREEN_VERTEX_MAIN_WGSL: &str = include_str!("fullscreen_vertex.wgsl");
 
-/// The vertex stage of a fullscreen pass, for a pass built otherwise (`HirLoweredShaderPass`):
-/// draws [`FULLSCREEN_VERTEX_COUNT`] vertices, from no vertex or index buffer.
-pub fn fullscreen_vertex_wgsl() -> &'static str {
-    FULLSCREEN_VERTEX_WGSL.as_str()
-}
-
-/// How many vertices [`fullscreen_vertex_wgsl`] draws: one triangle.
-pub const FULLSCREEN_VERTEX_COUNT: u32 = 3;
+/// How many vertices [`FULLSCREEN_VERTEX_WGSL`] draws, from no vertex or index buffer: one
+/// triangle.
+const FULLSCREEN_VERTEX_COUNT: u32 = 3;
 
 /// [`FULLSCREEN_VERTEX_WGSL`] parsed once for the process rather than once per
 /// pass - the source never changes, so every parse would produce the same module

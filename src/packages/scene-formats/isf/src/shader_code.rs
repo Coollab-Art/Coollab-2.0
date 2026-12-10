@@ -8,22 +8,8 @@ use shader_utils::{
     InitializerScope, alias_images_as_samplers, ast, image_read_stubs_glsl, sampler_binding_name,
     texture_2d_declarations, texture_binding_name,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use utils::Result;
-
-// We use a trick explained here https://stackoverflow.com/a/59739538
-// to draw fullscreen with a single triangle.
-// This is supposed to be more efficient than two triangles
-const DEFAULT_VERTEX_SHADER: &str = r"
-layout(location = 0) out vec2 isf_FragNormCoord;
-
-void main() {
-    const vec2 _isf_positions[3] = vec2[3](vec2(-1., -1.), vec2(3., -1.), vec2(-1., 3.));
-    vec2 _isf_pos = _isf_positions[gl_VertexIndex];
-    gl_Position = vec4(_isf_pos, 0.0, 1.0);
-    isf_FragNormCoord = 0.5 * _isf_pos + vec2(0.5); // wgpu clip space is Y-up (like OpenGL), so this directly gives OpenGL convention (Y=0 at bottom).
-}
-";
 
 const CUSTOM_VERTEX_HEADER: &str = r"
 layout(location = 0) out vec2 isf_FragNormCoord;
@@ -52,9 +38,10 @@ const FRAGMENT_OUTPUT: &str = "isf_frag_color";
 pub(super) struct BuiltShaderCode {
     pub fragment: String,
     pub vertex: String,
-    pub vertex_count: u32,
-    pub has_custom_vertex_shader: bool,
 }
+
+/// How many vertices the vertex stage of a pass draws: the quad of `CUSTOM_VERTEX_HEADER`.
+pub(super) const VERTEX_COUNT: u32 = 6;
 
 /// The per-image sample, norm-pixel and pixel functions' names.
 fn per_image_function_names(image: &str) -> [String; 3] {
@@ -71,11 +58,20 @@ pub(super) struct ValueGlobal {
     pub glsl_type: String,
     /// The INPUT's name, which the shader reads.
     pub name: String,
-    /// The expression reading it from its uniform field.
+    /// The expression reading it from its uniform field, or from its stub.
     pub read_expression: String,
+    /// The declaration of the stub of the function it is read through, which its pass implements
+    /// with what is wired into it (`shader_utils::value_read_stub_glsl`); `None` for a uniform
+    /// field.
+    pub stub: Option<String>,
 }
 
 impl ValueGlobal {
+    /// Its stub, if any, then its declaration, initialized.
+    fn declared_with_its_stub(&self) -> String {
+        self.stub.clone().unwrap_or_default() + &self.initialized_declaration()
+    }
+
     /// Its declaration, initialized from its uniform field.
     pub fn initialized_declaration(&self) -> String {
         format!(
@@ -215,17 +211,20 @@ vec4 {pixel}(vec2 coord, float bias) {{
         );
     }
 
-    /// `variable_fields` are the shared UBO's fields declared by the builtins
-    /// and the INPUTS.
+    /// The fragment and the vertex stages, `variable_fields` the shared UBO's fields declared by
+    /// the builtins and the INPUTS. The vertex stage declares the globals of only the value
+    /// INPUTS it reads, `read_by_the_vertex_stage`: one read at a pixel ([`ValueGlobal::stub`])
+    /// reads `gl_FragCoord`, which it has not.
     pub(super) fn build(
         mut self,
         mut fragment_unit: ast::TranslationUnit,
-        custom_vertex_unit: Option<ast::TranslationUnit>,
+        mut vertex_unit: ast::TranslationUnit,
+        read_by_the_vertex_stage: &HashSet<String>,
         variable_fields: &str,
         output_render_size_fields: &[String],
     ) -> Result<BuiltShaderCode> {
         // Shared preamble: the single UBO, texture bindings, per-image functions.
-        // Used by both fragment and custom vertex shaders.
+        // Used by both stages.
         // Group 0 (shared): the UBO (variables + texture sizes + RENDERSIZE) + imported/input images
         // Group 1 (per-pass): named buffer textures only (no UBO)
         //
@@ -260,21 +259,23 @@ layout (set = {SHARED_BIND_GROUP}, binding = {binding}) uniform {SHARED_UBO_NAME
         };
         let texture_declarations = &self.texture_declarations;
         let image_functions = &self.image_functions;
-        let value_global_declarations: String = (self.value_globals.iter())
-            .map(ValueGlobal::initialized_declaration)
-            .collect();
         let shared_preamble = format!(
             r"
 {shared_ubo_declaration}
 {texture_declarations}
 {image_functions}
-{value_global_declarations}
 "
         );
+        let fragment_values: String = (self.value_globals.iter())
+            .map(ValueGlobal::declared_with_its_stub)
+            .collect();
+        let vertex_values: String = (self.value_globals.iter())
+            .filter(|global| read_by_the_vertex_stage.contains(&global.name))
+            .map(ValueGlobal::declared_with_its_stub)
+            .collect();
 
         // The image-dependent ISF passes (the generic fixes already ran in
-        // `parse_and_adapt_isf_glsl`).
-        let has_custom_vertex_shader = custom_vertex_unit.is_some();
+        // `adapt_isf_glsl`).
         apply_image_passes(&mut fragment_unit, &self.image_names)?;
         alias_images_as_samplers(
             &mut fragment_unit,
@@ -283,31 +284,24 @@ layout (set = {SHARED_BIND_GROUP}, binding = {binding}) uniform {SHARED_UBO_NAME
         );
         let fragment_code = ast::emit(&fragment_unit);
 
-        let (vertex_code, vertex_count) = match custom_vertex_unit {
-            Some(mut vertex_unit) => {
-                apply_image_passes(&mut vertex_unit, &self.image_names)?;
-                // gl_Position is write-only in Vulkan/WGSL, but ISF vertex shaders read
-                // it back after isf_vertShaderInit() sets it. Redirect to a readable
-                // variable, then copy to gl_Position via the wrapper main() below.
-                rename_vertex_main(&mut vertex_unit);
-                let vertex_code = ast::emit(&vertex_unit);
-                (
-                    format!(
-                        "\
+        apply_image_passes(&mut vertex_unit, &self.image_names)?;
+        // gl_Position is write-only in Vulkan/WGSL, but ISF vertex shaders read
+        // it back after isf_vertShaderInit() sets it. Redirect to a readable
+        // variable, then copy to gl_Position via the wrapper main() below.
+        rename_vertex_main(&mut vertex_unit);
+        let vertex_code = ast::emit(&vertex_unit);
+        let vertex = format!(
+            "\
 {CUSTOM_VERTEX_HEADER}
 {shared_preamble}
+{vertex_values}
 {vertex_code}
 void main() {{
     _isf_user_main();
     gl_Position = _isf_gl_Position;
 }}
 "
-                    ),
-                    6,
-                )
-            }
-            None => (DEFAULT_VERTEX_SHADER.to_owned(), 3),
-        };
+        );
 
         // HACK(ISF) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that ISF shaders expect
         let read_function_stubs = &self.read_function_stubs;
@@ -319,16 +313,12 @@ layout(location = 0) out vec4 {FRAGMENT_OUTPUT};
 #define gl_FragColor {FRAGMENT_OUTPUT}
 #define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw)
 {shared_preamble}
+{fragment_values}
 {textures_read_by_the_code}
 {read_function_stubs}
 {fragment_code}"
         );
 
-        Ok(BuiltShaderCode {
-            fragment,
-            vertex: vertex_code,
-            vertex_count,
-            has_custom_vertex_shader,
-        })
+        Ok(BuiltShaderCode { fragment, vertex })
     }
 }

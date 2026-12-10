@@ -48,7 +48,7 @@ pub use hir_initial_depth_stencil_attachment::*;
 pub use hir_mesh_pass::*;
 pub(crate) use hir_plot::is_shown_as_a_plot;
 pub use hir_plot::{DRAWN_FUNCTION_INPUT, HirPlot, PREVIEW_ENCODING};
-pub use hir_lowered_shader_pass::HirLoweredShaderPass;
+pub use hir_lowered_shader_pass::{HirLoweredShaderPass, ValueRead};
 pub use texture_reading::texture_read_size_type;
 pub(crate) use texture_reading::{
     CapturedTexture, ReadAdapters, add_texture_reading_part, texture_read_size,

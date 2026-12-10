@@ -4,39 +4,14 @@ use std::sync::Arc;
 use tasks::TaskContext;
 use utils::Result;
 
-/// What each of an ISF's passes needs compiled - its compile, its module:
-/// a fragment shader per pass, and a vertex shader per pass or one they
-/// share.
+/// What each of an ISF's passes needs compiled - its compile, its module: a fragment and a vertex
+/// shader per pass, since either may read PASSINDEX or RENDERSIZE.
 pub(super) struct Passes<T> {
     pub fragment: Vec<T>,
-    pub vertex: VertexShaders<T>,
-}
-
-pub(super) enum VertexShaders<T> {
-    /// The default vertex shader, the same for every pass.
-    Shared(Box<T>),
-    /// A custom vertex shader, compiled per pass: it may read PASSINDEX or
-    /// RENDERSIZE.
-    PerPass(Vec<T>),
+    pub vertex: Vec<T>,
 }
 
 pub(super) type CompiledPasses = Passes<naga::Module>;
-
-impl<T> Passes<T> {
-    fn map<U>(self, mut transform: impl FnMut(T) -> U) -> Passes<U> {
-        Passes {
-            fragment: self.fragment.into_iter().map(&mut transform).collect(),
-            vertex: match self.vertex {
-                VertexShaders::Shared(shader) => {
-                    VertexShaders::Shared(Box::new(transform(*shader)))
-                }
-                VertexShaders::PerPass(shaders) => {
-                    VertexShaders::PerPass(shaders.into_iter().map(transform).collect())
-                }
-            },
-        }
-    }
-}
 
 /// One GLSL -> naga compile of a pass's shader.
 pub(super) struct ShaderCompile {
@@ -70,37 +45,31 @@ impl Passes<ShaderCompile> {
 
         Passes {
             fragment: per_pass(&shader_code.fragment, naga::ShaderStage::Fragment),
-            vertex: if shader_code.has_custom_vertex_shader {
-                VertexShaders::PerPass(per_pass(&shader_code.vertex, naga::ShaderStage::Vertex))
-            } else {
-                VertexShaders::Shared(Box::new(ShaderCompile {
-                    code: shader_code.vertex.as_str().into(),
-                    stage: naga::ShaderStage::Vertex,
-                    defines: naga::FastHashMap::default(),
-                }))
-            },
+            vertex: per_pass(&shader_code.vertex, naga::ShaderStage::Vertex),
         }
     }
 
     /// Each on a Cpu slice of `task`, all started at once, then awaited in
     /// pass order: the first to fail, in that order, is the error.
     pub(super) async fn run_in_slices(self, task: &TaskContext) -> Result<CompiledPasses> {
-        let started = self.map(|compile| task.cpu(move || compile.run()));
-        let mut fragment = Vec::with_capacity(started.fragment.len());
-        for slice in started.fragment {
-            fragment.push(slice.await??);
-        }
-        let vertex = match started.vertex {
-            VertexShaders::Shared(slice) => VertexShaders::Shared(Box::new(slice.await??)),
-            VertexShaders::PerPass(slices) => {
-                let mut modules = Vec::with_capacity(slices.len());
-                for slice in slices {
-                    modules.push(slice.await??);
-                }
-                VertexShaders::PerPass(modules)
-            }
+        let start = |compiles: Vec<ShaderCompile>| {
+            (compiles.into_iter())
+                .map(|compile| task.cpu(move || compile.run()))
+                .collect::<Vec<_>>()
         };
-        Ok(Passes { fragment, vertex })
+        let (fragment, vertex) = (start(self.fragment), start(self.vertex));
+        let mut fragment_modules = Vec::with_capacity(fragment.len());
+        for slice in fragment {
+            fragment_modules.push(slice.await??);
+        }
+        let mut vertex_modules = Vec::with_capacity(vertex.len());
+        for slice in vertex {
+            vertex_modules.push(slice.await??);
+        }
+        Ok(Passes {
+            fragment: fragment_modules,
+            vertex: vertex_modules,
+        })
     }
 }
 
