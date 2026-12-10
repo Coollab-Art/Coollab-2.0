@@ -3,9 +3,12 @@
 
 use crate::command::CommandCompletion;
 use crate::command::commands::{machine_settings, user_settings};
-use crate::settings::{MACHINE_ID_MIGRATIONS, MachineSettings, SettingsFile, UserSettings};
+use crate::settings::{
+    MACHINE_ID_MIGRATIONS, MachineSettings, SettingsFile, UserSettings, WINDOW_PLACEMENT_MIGRATIONS,
+};
 use crate::test_harness::TestEditor;
 use crate::theme::Theme;
+use crate::window_placement::WindowPlacement;
 use serde_json::json;
 use std::path::Path;
 
@@ -99,6 +102,14 @@ fn the_first_versions_files_still_load() {
             .unwrap()
             .unwrap();
     assert_eq!(id, "0123456789abcdef");
+    let placement: WindowPlacement = persistence::read_versioned(
+        &fixtures.join("window_placement.v1.json5"),
+        WINDOW_PLACEMENT_MIGRATIONS,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(placement.maximized);
+    assert_eq!(placement.monitor.area.x, 1920);
 }
 
 /// The theme switches back and forth, and the editor draws in it.

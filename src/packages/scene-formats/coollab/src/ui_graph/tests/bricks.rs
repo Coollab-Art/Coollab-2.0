@@ -910,9 +910,9 @@ fn disk_scenes() -> Scenes {
     scenes
 }
 
-/// A number a function computes - a constant, a noise lifted, a Sine of the time - read as a
-/// percentage of a range or as a length is converted in the shader reading it, never as data,
-/// which holds no ValueFunction.
+/// A number a function computes - a constant, a noise lifted, a Sine of the time, a shape's
+/// signed distance - read as a percentage of a range or as a length is converted in the shader
+/// reading it, never as data, which holds no ValueFunction.
 #[test]
 fn a_number_function_read_as_another_type_is_converted_in_its_shader() {
     for (producer, input, consumer) in [
@@ -921,6 +921,7 @@ fn a_number_function_read_as_another_type_is_converted_in_its_shader() {
         (HALF_ID, "radius", ROUND_ID),
         (NOISE_ID, "radius", ROUND_ID),
         (SINE_ID, "radius", ROUND_ID),
+        (DISK_ID, "radius", ROUND_ID),
     ] {
         let previewed = shown_last(
             vec![ui_node(producer, "number"), ui_node(consumer, "disk")],

@@ -89,6 +89,7 @@ mod ui_tree;
 mod watching;
 mod whos_here;
 mod widgets;
+mod window_placement;
 mod wire_conversion;
 
 use egui_winit::accesskit_winit;
@@ -274,8 +275,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
             self.accesskit_proxy.clone(),
         );
         if self.window_mode == WindowMode::Visible {
-            state.window.set_maximized(true);
-            state.window.set_visible(true);
+            state.show();
         }
         self.state = Some(state);
     }
@@ -379,8 +379,10 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
             }
             WindowEvent::Resized(size) => {
                 state.resize(size);
+                state.remember_placement();
                 state.request_frame();
             }
+            WindowEvent::Moved(_) => state.remember_placement(),
             WindowEvent::RedrawRequested => {
                 // Off screen, `about_to_wait` paces the frames: one asked for
                 // before the window left the screen is not drawn.
@@ -441,7 +443,8 @@ fn window_icon() -> Result<Icon> {
 /// `--hidden`: run without showing the window, for a client driving the
 /// editor over HTTP. It still renders, and `window.screenshot` still
 /// captures the UI - at 1280x720 points, since a hidden window is never
-/// maximized.
+/// maximized. It neither opens where the last window was nor remembers
+/// where it is.
 fn window_mode_argument() -> WindowMode {
     if std::env::args_os()
         .skip(1)

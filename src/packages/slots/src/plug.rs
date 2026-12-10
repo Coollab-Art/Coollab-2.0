@@ -257,8 +257,10 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     else {
         return connect_as_is(from.slot_type, to.end.slot_type);
     };
+    // Into a function stored as data - an image - it is a constant function, baked filling it.
     if (from.carrier, to.end.carrier) == (Carrier::Code, Carrier::Data)
         && *from_type.form() == Form::Value
+        && *to_type.form() == Form::Value
     {
         return Plug::Refused(Refusal::SingleValueOfCode);
     }
@@ -1016,8 +1018,8 @@ mod tests {
     }
 
     /// A single colour computed by code (a Brick computing a single value) plugs into an input of
-    /// code, which calls it, not into one of data, where no shader computes it; a function of a
-    /// position does, baked into an image.
+    /// code, which calls it, and into an image, baked filling it, not into a single value of data,
+    /// where no shader computes it; a function of a position does, baked into an image.
     #[test]
     fn a_single_value_of_code_plugs_only_into_code() {
         let color = single(ValueType::Color);
@@ -1037,6 +1039,7 @@ mod tests {
         allowed(plug(of(&color, Carrier::Data), into(&color, Carrier::Code)));
         let image = SlotType::function_of_a_position_2d(ValueType::Color);
         allowed(plug(of(&image, Carrier::Code), into(&image, Carrier::Data)));
+        allowed(plug(of(&color, Carrier::Code), into(&image, Carrier::Data)));
     }
 
     /// A function into stored data at its producer's own size, which a function has none of, may

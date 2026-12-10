@@ -1,6 +1,7 @@
 pub(in crate::command) mod add_node;
 pub(in crate::command) mod collapse_into_input;
 pub(in crate::command) mod connect;
+pub(in crate::command) mod connect_to_output;
 pub(in crate::command) mod convert_to_input;
 pub(in crate::command) mod convert_to_local_value;
 pub(in crate::command) mod copy;
@@ -32,6 +33,7 @@ pub(in crate::command) mod update_only_node;
 pub use add_node::AddNode;
 pub use collapse_into_input::CollapseIntoInput;
 pub use connect::Connect;
+pub use connect_to_output::ConnectToOutput;
 pub use convert_to_input::ConvertToInput;
 pub use convert_to_local_value::ConvertToLocalValue;
 pub use copy::Copy;

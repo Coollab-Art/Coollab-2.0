@@ -1,0 +1,14 @@
+{
+  version: 1,
+  data: {
+    monitor: {
+      name: "\\\\.\\DISPLAY2",
+      area: { x: 1920, y: 0, width: 2560, height: 1440 },
+    },
+    normal: {
+      outer: { x: 2000, y: 100, width: 1000, height: 800 },
+      inner: { width: 984, height: 762 },
+    },
+    maximized: true,
+  },
+}

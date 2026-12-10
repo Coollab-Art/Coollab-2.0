@@ -11,6 +11,7 @@ use crate::cursor;
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::StatusKey;
 use crate::frame_times::WindowPresence;
+use crate::window_placement;
 use runtime::{Runtime, configure_default_surface, new_instance, request_gpu};
 
 /// Whether the window is on screen. A hidden one draws nothing to its
@@ -131,6 +132,33 @@ impl EditorWindow {
             self.surface_config.width = size.width;
             self.surface_config.height = size.height;
             self.surface.configure(&self.device, &self.surface_config);
+        }
+    }
+
+    /// Shows the window where it was when the editor last ran
+    /// (`window_placement`).
+    pub fn show(&self) {
+        window_placement::place(
+            &self.window,
+            self.editor.settings().window_placement.as_ref(),
+        );
+        self.window.set_visible(true);
+    }
+
+    /// Keeps where the window is now, for the next start - only a window the
+    /// user sees: a hidden editor, or one quitting, leaves what was kept.
+    pub fn remember_placement(&mut self) {
+        if self.window_mode != WindowMode::Visible
+            || self.editor.is_quitting()
+            || self.window.is_visible() == Some(false)
+        {
+            return;
+        }
+        if let Some(placement) = window_placement::current(
+            &self.window,
+            self.editor.settings().window_placement.as_ref(),
+        ) {
+            self.editor.remember_window_placement(placement);
         }
     }
 

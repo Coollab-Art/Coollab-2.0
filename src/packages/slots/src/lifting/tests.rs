@@ -267,6 +267,35 @@ fn only_a_function_of_the_reader_s_point_is_lifted() {
     assert_eq!(placed.unwrap(), SlotType::Leaf(of_two));
 }
 
+/// A 3D shape lifted into a glow reading one distance would give a colour at each 3D point, which
+/// nothing reads: refused. Into a shape, it stays a 3D shape; a 2D one gives an image.
+#[test]
+fn a_color_of_3d_points_is_refused() {
+    let glow = brick(
+        vec![brick_input(
+            "shape",
+            LeafType::single(ValueType::SignedDistance),
+            Some(ArchetypePart::RendererInput),
+        )],
+        LeafType::single(ValueType::Color),
+    );
+    let shape_3d = function_of(&[ValueType::Position3D], ValueType::SignedDistance);
+    assert!(placed_output_of(&glow, &[("shape", shape_3d.clone())]).is_err());
+    assert_eq!(
+        placed_output_of(&glow, &[("shape", shape())]).unwrap(),
+        SlotType::Leaf(function_of(&[ValueType::Position2D], ValueType::Color))
+    );
+    let outline = brick(
+        vec![brick_input(
+            "shape",
+            LeafType::single(ValueType::SignedDistance),
+            Some(ArchetypePart::ModifierInput),
+        )],
+        LeafType::single(ValueType::SignedDistance),
+    );
+    placed_output_of(&outline, &[("shape", shape_3d)]).unwrap();
+}
+
 /// A Sine wired into a Disk's radius gives its value, at the `x` its widget or its wire sets: a
 /// reader of one value reads no function.
 #[test]

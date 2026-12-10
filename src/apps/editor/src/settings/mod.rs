@@ -17,6 +17,7 @@ pub use save::{SaveSettingsFile, settings_saver};
 use crate::directories::Directories;
 use crate::random::random_id;
 use crate::theme::Theme;
+use crate::window_placement::WindowPlacement;
 use persistence::Migration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -113,6 +114,11 @@ const RECENT_PROJECTS_FILE: &str = "recent_projects.json5";
 pub const RECENT_PROJECTS_MIGRATIONS: &[Migration] = &[];
 const RECENT_PROJECTS_KEPT: usize = 10;
 
+/// Where the window was when the editor last ran, to open it there again.
+/// Not a setting either.
+const WINDOW_PLACEMENT_FILE: &str = "window_placement.json5";
+pub const WINDOW_PLACEMENT_MIGRATIONS: &[Migration] = &[];
+
 /// Both settings files, the machine's id, and what saves each when it
 /// changes.
 pub struct Settings {
@@ -120,6 +126,8 @@ pub struct Settings {
     pub machine: MachineSettings,
     pub machine_id: String,
     pub recent_projects: Vec<PathBuf>,
+    /// `None` until a visible window has been placed once.
+    pub window_placement: Option<WindowPlacement>,
     /// The operating system's names for the person and the machine, asked
     /// once: on a machine in a company domain, asking can take a while.
     os_user_name: String,
@@ -128,6 +136,7 @@ pub struct Settings {
     machine_saver: Trigger<SaveSettingsFile>,
     machine_id_saver: Trigger<SaveSettingsFile>,
     recent_projects_saver: Trigger<SaveSettingsFile>,
+    window_placement_saver: Trigger<SaveSettingsFile>,
 }
 
 impl Settings {
@@ -148,7 +157,13 @@ impl Settings {
                 None => (new_machine_id()?, true),
             };
         let recent_projects_path = directories.machine.join(RECENT_PROJECTS_FILE);
+        let window_placement_path = directories.machine.join(WINDOW_PLACEMENT_FILE);
         let settings = Self {
+            window_placement: read(
+                &window_placement_path,
+                WINDOW_PLACEMENT_MIGRATIONS,
+                problems,
+            ),
             recent_projects: read(&recent_projects_path, RECENT_PROJECTS_MIGRATIONS, problems)
                 .unwrap_or_default(),
             user: read_file::<UserSettings>(directories, problems),
@@ -187,6 +202,19 @@ impl Settings {
                     )
                 },
             ),
+            // Not at every pixel of a drag.
+            window_placement_saver: settings_saver(
+                tasks,
+                "window placement",
+                window_placement_path,
+                Duration::from_millis(500),
+                |editor| {
+                    persistence::encode_versioned(
+                        WINDOW_PLACEMENT_MIGRATIONS,
+                        &editor.settings().window_placement,
+                    )
+                },
+            ),
         };
         if machine_is_new {
             // At once: it is what every later session must find.
@@ -219,6 +247,17 @@ impl Settings {
             .internal_context("the recent projects could not be scheduled for saving")
     }
 
+    /// Keeps where the window is now, for the next start.
+    pub fn remember_window_placement(&mut self, placement: WindowPlacement) -> Result<()> {
+        if self.window_placement.as_ref() == Some(&placement) {
+            return Ok(());
+        }
+        self.window_placement = Some(placement);
+        self.window_placement_saver
+            .arm()
+            .internal_context("the window placement could not be scheduled for saving")
+    }
+
     /// Whether a change is waiting to be saved.
     #[cfg(any(test, feature = "test-support"))]
     pub fn is_saving(&self) -> bool {
@@ -226,6 +265,7 @@ impl Settings {
             || self.machine_saver.is_armed()
             || self.machine_id_saver.is_armed()
             || self.recent_projects_saver.is_armed()
+            || self.window_placement_saver.is_armed()
     }
 
     pub fn user_name(&self) -> &str {
