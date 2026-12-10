@@ -664,8 +664,10 @@ pub(super) fn wired_slot_type(
 }
 
 /// The encoding of what is wired whole into the input `input`, where it is known before it runs: a
-/// function's, which its type says, else what the output it comes from declares it produces;
-/// `None` for one known only as it runs, or produced as an input of its UiNode received it.
+/// function's, which its type says, else what the output it comes from declares it produces - in
+/// the dimension it was placed in, for one following the dimension, its leaf of the ValueType it
+/// produced; `None` for one known only as it runs, or produced as an input of its UiNode received
+/// it.
 pub(super) fn wired_encoding(
     wired: &BTreeMap<SlotPath, Wire>,
     input: &SlotId,
@@ -674,7 +676,15 @@ pub(super) fn wired_encoding(
     if let PinType::ValueFunction(function) = wire.producer.pin_type() {
         return Some(function.encoding);
     }
-    let produced = wire.from_contract.as_ref()?.leaf()?;
+    let from = wire.from_contract.as_ref()?;
+    let produced = match from.leaf() {
+        Some(leaf) => leaf,
+        None => {
+            let produced_type = produced_slot_type(&wire.producer)?;
+            let produced_type = produced_type.as_leaf()?.value_type();
+            (from.leaves()).find(|leaf| leaf.slot_type.value_type() == produced_type)?
+        }
+    };
     Some(produced.encoding.fixed_encoding()?.into())
 }
 

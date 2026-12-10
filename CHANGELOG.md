@@ -41,6 +41,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 💥 For Brick authors: the mix written for what a Brick computes is imported from `builtin::mix`, beside Coollab's other own modules, instead of `coollab::mix`. Bricks importing the old path keep working.
 - 🟦 New node Over: lays an image on top of another, as layers stack, over opaque black until something is wired below.
 - 🤏 An input taking colours along a number, such as Color Plot's, holds a Color Ramp until something is wired into it, as one taking a curve holds a Sine.
+- 🐛 Translate's point shows the image picker while nothing is wired into it, a Checkerboard by default, as Rotate's does, instead of a value.
 - 🤏 An ISF's image input holds a Checkerboard until something is wired into it, as a Brick's does, instead of reading transparent: an unwired ISF effect now shows what it does. An ISF a project placed before, its image input left unwired, asks to be placed from the library again.
 
 ## 2.0.0-alpha.2 Colors

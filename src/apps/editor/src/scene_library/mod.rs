@@ -355,7 +355,8 @@ void main() { gl_FragColor = vec4(1.0); }
                     if scenes.interface(scene).is_some_and(|interface| {
                         interface.is_generic()
                             || interface.inputs_called_on_rows().next().is_some()
-                            || (interface.inputs.iter()).any(has_no_function_unwired)
+                            || (interface.inputs.iter())
+                                .any(|input| has_no_function_unwired(input, Dimension::default()))
                     }) {
                         continue;
                     }

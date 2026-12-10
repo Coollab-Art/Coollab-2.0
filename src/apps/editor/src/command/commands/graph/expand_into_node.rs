@@ -10,7 +10,7 @@ use coollab_formats::ui_graph::Owner;
 use egui::Vec2;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::{Interface, SlotPath};
+use slots::{Dimension, Interface, SlotPath};
 use utils::{OptionExt, Result};
 
 /// Turn a node shown inside the input of another - the scene picked for it, or its default - into
@@ -36,12 +36,13 @@ impl Command for ExpandIntoNode {
             .with_internal_context(|| format!("node {} is owned by a node gone", self.node))?
             .pos;
         let interface = ctx.document.entry_interface(self.node).cloned();
+        let dimension = node.payload.dimension();
         // Minted: the id derived from its owner is for what the input places once it is gone.
         let id = ctx.node_ids.mint();
         add_again_under_id(ctx, self.node, id, |node| {
             node.owner = None;
             node.pos = owner_pos + EXPANDED_OFFSET;
-            write_values_set_by_owner_onto_pins(node, interface.as_deref());
+            write_values_set_by_owner_onto_pins(node, interface.as_deref(), dimension);
         })?;
         Ok(CommandOutput::Nothing.into())
     }
@@ -77,12 +78,16 @@ impl StaticRisk for ExpandIntoNode {
     const RISK: Risk = Risk::Undoable;
 }
 
-/// `node`, of `interface`, with the values its owner's default set on it written onto its pins
+/// `node`, of `interface`, placed in `dimension`, with the values its owner's default set on it written onto its pins
 /// where none is set, so a UiNode of its own carries no value the canvas does not show. Kept only
 /// what a pin value cannot stand for: a value on an input placing a function, which keeps its
 /// default function from being placed, and the rows of a Table it holds no table for yet. All of
 /// them while its interface is not ready.
-fn write_values_set_by_owner_onto_pins(node: &mut PortableNode, interface: Option<&Interface>) {
+fn write_values_set_by_owner_onto_pins(
+    node: &mut PortableNode,
+    interface: Option<&Interface>,
+    dimension: Dimension,
+) {
     let Some(interface) = interface else {
         return;
     };
@@ -98,7 +103,7 @@ fn write_values_set_by_owner_onto_pins(node: &mut PortableNode, interface: Optio
             }
             continue;
         }
-        if places_a_function(input) {
+        if places_a_function(input, dimension) {
             node.values_set_by_owner.insert(slot, written);
             continue;
         }

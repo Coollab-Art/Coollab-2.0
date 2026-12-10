@@ -553,6 +553,57 @@ fn a_disk_into_a_point_following_the_dimension_is_read_by_the_domain_rule() {
     compile_against(&previewed, &scenes).unwrap();
 }
 
+/// The shipped Translate, its point following the dimension, places the function standing in for
+/// it while nothing is wired into it, as Rotate does, and turns it.
+#[test]
+fn an_unwired_point_following_the_dimension_places_its_default() {
+    let translate =
+        include_str!("../../../../../../apps/editor/res/Library/Bricks/Translate.clbbrick");
+    // Any shape does for the Checkerboard it names.
+    let defaults = BTreeMap::from([("coollab::Checkerboard".parse().unwrap(), DISK_ID)]);
+    let mut scenes = lifting_scenes();
+    scenes.insert_keeping_compiles(
+        brick_scene(TRANSLATE_ID, "Translate", translate).with_resolved_entries(defaults),
+    );
+    let placed = defaults_to_place(&scenes, TRANSLATE_ID, |_| false).unwrap();
+    let placed: Vec<&str> = placed
+        .iter()
+        .map(|default| default.input.as_str())
+        .collect();
+    assert_eq!(placed, ["point"]);
+    let previewed = shown_last(vec![ui_node(TRANSLATE_ID, "translate")], vec![]);
+    compile_against(&previewed, &scenes).unwrap();
+}
+
+/// What a producer following the dimension declares it computes is read in the dimension of what
+/// it produced: a `Position2D`'s encoding from Translate placed in 2D.
+#[test]
+fn a_wire_from_an_output_following_the_dimension_carries_its_encoding_in_its_dimension() {
+    let translate =
+        include_str!("../../../../../../apps/editor/res/Library/Bricks/Translate.clbbrick");
+    let output = brick_scene(TRANSLATE_ID, "Translate", translate);
+    let output = output.interface().ready().unwrap().outputs[0]
+        .contract
+        .clone();
+    use crate::ui_graph::wiring::{Wire, wired_encoding};
+    use compiler::hir_graph::GraphBuilder;
+    use compiler::ir::HirConstantDyn;
+    use runtime::operations::prelude::DataType;
+    use slots::{Encoding, ValueType};
+    let position = DataType::Slot(SlotType::single(ValueType::Position2D)).default_value();
+    let mut graph = HirGraph::new();
+    let producer = graph.add_dyn_node(HirConstantDyn::new(position.unwrap()));
+    let input = SlotId::new("point").unwrap();
+    let wired = BTreeMap::from([(
+        SlotPath::of_slot(input.clone()),
+        Wire::of_default(producer, Some(output)),
+    )]);
+    assert_eq!(
+        wired_encoding(&wired, &input),
+        Some(Encoding::Position2D.into())
+    );
+}
+
 /// A Rotate whose point nothing is wired into turns its default, an image.
 #[test]
 fn an_unwired_point_places_its_default_read_by_the_domain_rule() {

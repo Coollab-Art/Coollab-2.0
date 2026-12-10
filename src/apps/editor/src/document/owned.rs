@@ -88,16 +88,14 @@ impl Document {
             })
             .collect();
         if let Some(holder) = self.entry_interface(node) {
+            let dimension = placed.bound_types().dimension();
             let placing: Vec<FunctionInput> = (holder.positional_inputs())
-                .filter(|slot| places_a_function(slot))
+                .filter(|slot| places_a_function(slot, dimension))
                 .filter(|slot| !inputs.iter().any(|it| it.id() == &slot.contract.id))
                 .map(|slot| FunctionInput {
                     node,
                     slot,
-                    takes: TakesAFunction::InPlaceOfDefault {
-                        holder,
-                        dimension: placed.bound_types().dimension(),
-                    },
+                    takes: TakesAFunction::InPlaceOfDefault { holder, dimension },
                 })
                 .collect();
             inputs.extend(placing);

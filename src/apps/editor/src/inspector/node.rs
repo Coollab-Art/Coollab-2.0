@@ -243,7 +243,7 @@ fn value_grid(
                 // below as the table it holds.
                 if wired.contains(&input_id(slot.contract.id.as_str()))
                     || toggles.contains(&slot.contract.id)
-                    || places_a_function(slot)
+                    || places_a_function(slot, node.dimension())
                     || slot.contract.slot_type().named_table().is_some()
                 {
                     continue;

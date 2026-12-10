@@ -487,6 +487,18 @@ fn a_brick_following_the_dimension_is_bound_to_what_is_wired_into_it() {
     assert_eq!(unwired.dimension(), Dimension::Two);
 }
 
+/// Translate's `point`, of the `Position` family, is a picker in 2D as Rotate's is, placing the
+/// Checkerboard while nothing is wired into it; in 3D, where no function stands in for a
+/// `Position3D`, it keeps its value.
+#[test]
+fn a_subject_following_the_dimension_is_a_picker_where_a_function_stands_in_for_it() {
+    let brick = read(TRANSLATE).unwrap();
+    let point = &brick.inputs[0];
+    assert!(crate::places_a_function(point, Dimension::Two));
+    assert_eq!(default_of(point).as_deref(), Some("coollab::Checkerboard"));
+    assert!(!crate::places_a_function(point, Dimension::Three));
+}
+
 /// Translate placed in 3D composes its code with the 3D `Position`, which naga validates, and its
 /// graph's output computes a 3D position.
 #[test]

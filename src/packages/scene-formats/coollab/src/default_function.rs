@@ -41,31 +41,31 @@ const STAND_IN_FUNCTIONS: [(ValueType, &str); 4] = [
     (ValueType::Position2D, "Checkerboard"),
 ];
 
-/// The function an unwired input of `leaf` places when it declares none; `None` for a single
-/// value, and a type no function stands in for.
-pub fn type_default_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> {
+/// The function an unwired input of `leaf` places when it declares none, by its id in the package
+/// `coollab` ([`DEFAULT_FUNCTIONS`]); `None` for a single value, and a type no function stands in
+/// for.
+fn type_default_name(leaf: &LeafType) -> Option<&'static str> {
     let computed = leaf.value_type();
-    let Some((_, _, id)) = (DEFAULT_FUNCTIONS.iter())
+    (DEFAULT_FUNCTIONS.iter())
         .find(|(parameter, of, _)| of == computed && leaf.form().is_function_of(*parameter))
-    else {
-        return Ok(None);
-    };
-    coollab_entry(id).map(Some)
+        .map(|(_, _, id)| *id)
 }
 
 /// The function an unwired picker of `leaf` places when it declares none: a function
-/// input's type's ([`type_default_function`]), a single value's by its ValueType
+/// input's type's ([`DEFAULT_FUNCTIONS`]), a single value's by its ValueType
 /// ([`STAND_IN_FUNCTIONS`]); `None` for a ValueType no function stands in for.
 pub fn stand_in_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> {
+    stand_in_name(leaf).map(coollab_entry).transpose()
+}
+
+/// [`stand_in_function`]'s entry, by its id in the package `coollab`.
+fn stand_in_name(leaf: &LeafType) -> Option<&'static str> {
     if *leaf.form() != Form::Value {
-        return type_default_function(leaf);
+        return type_default_name(leaf);
     }
-    let Some((_, id)) =
-        (STAND_IN_FUNCTIONS.iter()).find(|(value_type, _)| value_type == leaf.value_type())
-    else {
-        return Ok(None);
-    };
-    coollab_entry(id).map(Some)
+    (STAND_IN_FUNCTIONS.iter())
+        .find(|(value_type, _)| value_type == leaf.value_type())
+        .map(|(_, id)| *id)
 }
 
 /// `interface`, each input placing a function ([`places_a_function`]) and declaring none taking
@@ -73,45 +73,61 @@ pub fn stand_in_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> {
 /// ISF's image input places the Checkerboard as a Brick's does.
 pub fn with_type_default_functions(mut interface: Interface) -> Result<Interface> {
     for slot in &mut interface.inputs {
-        if slot.default_function.is_some() || !places_a_function(slot) {
-            continue;
-        }
+        // One following the dimension is a Brick's, which declares its own.
         let Some(leaf) = slot.contract.leaf() else {
             continue;
         };
+        if slot.default_function.is_some() || !places_a_function(slot, Dimension::default()) {
+            continue;
+        }
         slot.default_function = stand_in_function(&leaf.slot_type)?.map(DefaultFunction::of_entry);
     }
     Ok(interface)
 }
 
-/// Whether the input `slot`, nothing wired into it, places a function, which a UiNode may pick
-/// in place of its default: an input of a function read by code, or a picker of a single value,
-/// whose function its code lifts, or reads by the domain rule (an Outline's shape). A value
-/// widget (a Sine's `x`) keeps its value.
-pub fn places_a_function(slot: &InputSlot) -> bool {
-    is_value_picker(slot) || matches!(form_read_by_code(slot), Some(Form::Function { .. }))
+/// Whether the input `slot`, placed in `dimension` with nothing wired into it, places a function,
+/// which a UiNode may pick in place of its default: an input of a function read by code, or a
+/// picker of a single value, whose function its code lifts, or reads by the domain rule (an
+/// Outline's shape). A value widget (a Sine's `x`) keeps its value.
+pub fn places_a_function(slot: &InputSlot, dimension: Dimension) -> bool {
+    is_value_picker(slot, dimension)
+        || matches!(
+            form_read_by_code(slot, dimension),
+            Some(Form::Function { .. })
+        )
 }
 
-/// Whether the input `slot` is a picker of a single value read by code: the function it places
-/// lifted into it, or read by the domain rule. Its widget decides it, which a function input's
-/// is always a picker.
-fn is_value_picker(slot: &InputSlot) -> bool {
-    form_read_by_code(slot) == Some(&Form::Value) && slot.widget == Widget::Function
+/// Whether the input `slot`, placed in `dimension`, is a picker of a single value read by code: the
+/// function it places lifted into it, or read by the domain rule. Its widget decides it, which a
+/// function input's is always a picker.
+fn is_value_picker(slot: &InputSlot, dimension: Dimension) -> bool {
+    form_read_by_code(slot, dimension) == Some(&Form::Value) && slot.widget == Widget::Function
 }
 
-/// Whether the input `slot`, nothing wired into it, has no function to read: a function read by
-/// code declaring no default function, unless an image, which reads transparent where no function
-/// stands in for its type (a `Radiance` image's). Its scene does not compile until one is wired (a
-/// function of a number computing a shape).
-pub fn has_no_function_unwired(slot: &InputSlot) -> bool {
+/// Whether the input `slot`, placed in `dimension` with nothing wired into it, has no function to
+/// read: a function read by code declaring no default function, unless an image, which reads
+/// transparent where no function stands in for its type (a `Radiance` image's). Its scene does not
+/// compile until one is wired (a function of a number computing a shape).
+pub fn has_no_function_unwired(slot: &InputSlot, dimension: Dimension) -> bool {
     slot.default_function.is_none()
-        && matches!(form_read_by_code(slot), Some(Form::Function { .. }))
-        && (slot.contract.leaf()).is_some_and(|leaf| !leaf.slot_type.is_image_function())
+        && matches!(
+            form_read_by_code(slot, dimension),
+            Some(Form::Function { .. })
+        )
+        && (slot.contract.leaf_in(dimension))
+            .is_some_and(|leaf| !leaf.slot_type.is_image_function())
 }
 
-/// The form of what `slot`'s code reads; `None` for an input of data.
-fn form_read_by_code(slot: &InputSlot) -> Option<&Form> {
-    let leaf = slot.contract.leaf()?;
+/// The form of what `slot`'s code reads, placed in `dimension`; `None` for an input of data, and for
+/// one following the dimension where no function stands in for its leaf in `dimension`: the
+/// function its reader places is the one standing in for its leaf in 2D.
+// TODO(3D) stand-ins for the 3D subjects make a `Position` subject a picker in 3D too.
+fn form_read_by_code(slot: &InputSlot, dimension: Dimension) -> Option<&Form> {
+    let leaf = slot.contract.leaf_in(dimension)?;
+    let follows_the_dimension = slot.contract.leaf().is_none();
+    if follows_the_dimension && stand_in_name(&leaf.slot_type).is_none() {
+        return None;
+    }
     (leaf.carrier() == Carrier::Code).then(|| leaf.slot_type.form())
 }
 
@@ -154,7 +170,10 @@ pub fn picker_defaults_arriving<D: DefaultFunctions>(
 ) -> Result<BTreeMap<SlotId, Arriving>> {
     let interface = defaults.interface_of(holder)?;
     let mut arriving = BTreeMap::new();
-    for slot in (interface.inputs.iter()).filter(|slot| is_value_picker(slot)) {
+    // Nothing wired binds no dimension: the functions standing in place it in 2D.
+    let pickers =
+        (interface.inputs.iter()).filter(|slot| is_value_picker(slot, Dimension::default()));
+    for slot in pickers {
         let id = &slot.contract.id;
         let Some(default) = defaults.default_of(holder, slot) else {
             continue;
@@ -262,32 +281,23 @@ mod tests {
 
     #[test]
     fn each_type_defaults_to_its_function_and_a_single_value_to_nothing() {
-        let shape = LeafType::of(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D);
-        let default = type_default_function(&shape)
-            .unwrap()
-            .map(|id| id.to_string());
-        assert_eq!(default.as_deref(), Some("coollab::Disk"));
+        let default_of = |value_type, form| type_default_name(&LeafType::of(value_type, form));
+        const OF_A_POSITION: Form = Form::FUNCTION_OF_A_POSITION_2D;
+        assert_eq!(
+            default_of(ValueType::SignedDistance, OF_A_POSITION),
+            Some("Disk")
+        );
         for image in [ValueType::Color, ValueType::Percentage] {
-            let image = LeafType::of(image, Form::FUNCTION_OF_A_POSITION_2D);
-            let default = type_default_function(&image)
-                .unwrap()
-                .map(|id| id.to_string());
-            assert_eq!(default.as_deref(), Some("coollab::Checkerboard"));
+            assert_eq!(default_of(image, OF_A_POSITION), Some("Checkerboard"));
         }
-        let distance = LeafType::single(ValueType::SignedDistance);
-        assert_eq!(type_default_function(&distance).unwrap(), None);
-        let curve = LeafType::of(ValueType::SignedDistance, Form::FUNCTION_OF_A_NUMBER);
-        assert_eq!(type_default_function(&curve).unwrap(), None);
-        let curve = LeafType::of(ValueType::Number, Form::FUNCTION_OF_A_NUMBER);
-        let default = type_default_function(&curve)
-            .unwrap()
-            .map(|id| id.to_string());
-        assert_eq!(default.as_deref(), Some("coollab::Sine"));
-        let colours = LeafType::of(ValueType::Color, Form::FUNCTION_OF_A_NUMBER);
-        let default = type_default_function(&colours)
-            .unwrap()
-            .map(|id| id.to_string());
-        assert_eq!(default.as_deref(), Some("coollab::Color Ramp"));
+        assert_eq!(default_of(ValueType::SignedDistance, Form::Value), None);
+        const OF_A_NUMBER: Form = Form::FUNCTION_OF_A_NUMBER;
+        assert_eq!(default_of(ValueType::SignedDistance, OF_A_NUMBER), None);
+        assert_eq!(default_of(ValueType::Number, OF_A_NUMBER), Some("Sine"));
+        assert_eq!(
+            default_of(ValueType::Color, OF_A_NUMBER),
+            Some("Color Ramp")
+        );
     }
 
     /// An image read by code places the Checkerboard whatever format declares it, as an ISF's does;
@@ -403,9 +413,12 @@ mod tests {
     #[test]
     fn a_picker_places_a_function() {
         let outline = outline();
-        assert!(places_a_function(input(&outline, "shape")));
-        assert!(!places_a_function(input(&outline, "thickness")));
-        assert!(!places_a_function(input(&sine(), "x")));
+        assert!(places_a_function(input(&outline, "shape"), Dimension::Two));
+        assert!(!places_a_function(
+            input(&outline, "thickness"),
+            Dimension::Two
+        ));
+        assert!(!places_a_function(input(&sine(), "x"), Dimension::Two));
     }
 
     /// A picker declaring no default places its type's default function; a value widget, though
@@ -423,11 +436,11 @@ mod tests {
             }"#,
             "fn main() -> vec4f { return mix(a(), b(), t()); }",
         );
-        assert!(!places_a_function(input(&mix, "a")));
+        assert!(!places_a_function(input(&mix, "a"), Dimension::Two));
         assert!(input(&mix, "a").fields(Dimension::Two).default.is_some());
         let picked = input(&mix, "b").default_entry().map(ToString::to_string);
         assert_eq!(picked.as_deref(), Some("coollab::Checkerboard"));
-        assert!(!places_a_function(input(&mix, "t")));
+        assert!(!places_a_function(input(&mix, "t"), Dimension::Two));
         // A picker of a Number, which no function stands in for, names the one it places.
         let text = "```json5\n{inputs: [{id: \"x\", type: \"Number\", widget: \"function\"}], outputs: [{id: \"main\", type: \"Number\"}]}\n```\n\n```wgsl\nfn main() -> f32 { return x(); }\n```\n";
         assert!(read_brick(text, &SharedModuleResolver::none()).is_err());

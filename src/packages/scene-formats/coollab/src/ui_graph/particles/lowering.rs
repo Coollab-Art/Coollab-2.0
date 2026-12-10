@@ -445,7 +445,7 @@ fn rule_wires_of(
     if let Ok(entry) = scene.scenes.get(call.entry.entry())
         && let Some(interface) = entry.interface().ready()
     {
-        verify_functions_wired((interface, entry), &wired)?;
+        verify_functions_wired((interface, entry), &wired, reflected.dimension)?;
     }
     let mut wires = Vec::new();
     for (path, wire) in wired {

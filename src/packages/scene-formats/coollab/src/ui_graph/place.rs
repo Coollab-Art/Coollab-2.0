@@ -26,9 +26,9 @@ use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    Arriving, BoundTypes, Dimension, GridShape, InheritedRole, InputSlotContract, Interface,
-    PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role, SlotId, SlotPath,
-    SlotType, UsersWires,
+    Arriving, BoundTypes, Dimension, GridShape, InheritedRole, InputSlot, InputSlotContract,
+    Interface, PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role, SlotId,
+    SlotPath, SlotType, UsersWires,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -485,9 +485,14 @@ impl<'a> SceneLowering<'a> {
             }
         };
         // No UiNode name in these errors: `lower` adds it.
-        verify_functions_wired((interface, scene), &wired).map_err(pointing_to_a_particle_scene)?;
-        let placement = placement_of(interface, &wired, implicit.as_ref())
+        let placement = placement_of(interface, &wired, implicit.as_ref());
+        // An input with nothing to read says so before a placement refusing it does.
+        let dimension = (placement.as_ref()).map_or(Dimension::default(), |placement| {
+            placement.bound_types.dimension()
+        });
+        verify_functions_wired((interface, scene), &wired, dimension)
             .map_err(pointing_to_a_particle_scene)?;
+        let placement = placement.map_err(pointing_to_a_particle_scene)?;
         let bound = self.bound_slots_of(index, interface, &placement)?;
         let update_rate = ui_node
             .update_rate
@@ -723,14 +728,17 @@ fn particle_shapes(
         .collect())
 }
 
-/// A user error where an input of `interface`, `scene`'s, that `wired` - its default functions
-/// placed included - wires nothing into has no function to read ([`has_no_function_unwired`]).
-/// Also, whatever its type, one whose default function the project holds no copy of.
+/// A user error where an input of `interface`, `scene`'s, placed in `dimension`, that `wired` -
+/// its default functions placed included - wires nothing into has no function to read
+/// ([`has_no_function_unwired`]). Also, whatever its type, one whose default function the project
+/// holds no copy of.
 pub(super) fn verify_functions_wired(
     (interface, scene): (&Interface, &Scene),
     wired: &BTreeMap<SlotPath, Wire>,
+    dimension: Dimension,
 ) -> Result<()> {
-    for slot in (interface.inputs.iter()).filter(|slot| places_a_function(slot)) {
+    let placing_a_function = |slot: &&InputSlot| places_a_function(slot, dimension);
+    for slot in (interface.inputs.iter()).filter(placing_a_function) {
         let path = SlotPath::of_slot(slot.contract.id.clone());
         if wired.keys().any(|wired| wired.is_at_or_within(&path)) {
             continue;
@@ -741,16 +749,16 @@ pub(super) fn verify_functions_wired(
             return Err(user_error!(
                 "the project holds no copy of '{}', the default function of '{}'",
                 default.entry,
-                slot.label(Dimension::Two)
+                slot.label(dimension)
             )
             .fix("wire a function into it, or place it from the library again"));
         }
-        if !has_no_function_unwired(slot) {
+        if !has_no_function_unwired(slot, dimension) {
             continue;
         }
         return Err(user_error!(
             "nothing is wired into '{}', which reads a {}",
-            slot.label(Dimension::Two),
+            slot.label(dimension),
             slot.contract.slot_type()
         )
         .fix("wire a function into it, or pick one for it in the Inspector"));

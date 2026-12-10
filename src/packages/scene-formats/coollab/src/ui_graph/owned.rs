@@ -11,7 +11,7 @@ use crate::default_function::places_a_function;
 use crate::{PlacedAs, PlacedScene, UiNodeKind};
 use runtime::NodeId;
 use scene_format::{Scene, SceneId, Scenes};
-use slots::{DefaultFunction, InputSlot, Interface, SlotId, SlotPath, TableRows};
+use slots::{DefaultFunction, Dimension, InputSlot, Interface, SlotId, SlotPath, TableRows};
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
 use utils::{Error, Result, ResultExt, internal_error, user_error};
@@ -295,7 +295,10 @@ fn defaults_of(
     for slot in &interface.inputs {
         let id = &slot.contract.id;
         let set_here = set.and_then(|(set, resolver)| Some((set.function_set_on(id)?, resolver)));
-        if !places_a_function(slot) {
+        // Planned before it is placed: what its wires bind is not known yet.
+        // TODO(3D) the dimension its other wires bind, so a `Position` subject of a UiNode placed in
+        // 3D by them is not given the 2D function standing in for it.
+        if !places_a_function(slot, Dimension::default()) {
             if set_here.is_some() {
                 return Err(user_error!(
                     "a default sets a function on '{id}' of '{}', which places none",
