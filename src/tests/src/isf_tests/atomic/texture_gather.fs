@@ -1,5 +1,5 @@
 /*{
-    "DESCRIPTION": "textureGather checked against texelFetch: each pixel gathers the 2x2 texels of the cell it falls in, from its red then its green channel, by GL's order (counter-clockwise from the upper left: (i0, j1), (i1, j1), (i1, j0), (i0, j0), j up), and compares them with the four texels fetched. Where all agree it shows the cell's lower-left texel, where one does not magenta. The uv sits on the corner the four texels share, which no rounding moves off the cell.",
+    "DESCRIPTION": "textureGather checked against texelFetch: each pixel gathers the 2x2 texels of the cell it falls in, from its red then its green channel, by GL's order (clockwise from the upper left, j up: (i0, j1), (i1, j1), (i1, j0), (i0, j0)), and compares them with the four texels fetched. Where all agree it shows the cell's lower-left texel, where one does not magenta. The uv sits on the corner the four texels share, which no rounding moves off the cell.",
     "ISFVSN": "2",
     "CATEGORIES": [
         "TEST-GLSL FX"
