@@ -109,6 +109,7 @@ registry! {
     entry!(graph::update_all_nodes::UpdateAllNodes),
     entry!(graph::update_only_node::UpdateOnlyNode),
     entry!(graph::connect::Connect),
+    entry!(graph::connect_to_output::ConnectToOutput),
     entry!(graph::set_wire_conversion::SetWireConversion),
     entry!(graph::reset_wire_conversion::ResetWireConversion),
     entry!(graph::delete::Delete),

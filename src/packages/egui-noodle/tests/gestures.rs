@@ -712,6 +712,17 @@ fn a_right_click_on_a_node_asks_for_its_menu() {
 }
 
 #[test]
+fn double_clicking_a_node_tells_the_application() {
+    let mut harness = harness();
+    let header = header(&harness, LEFT);
+    send(&mut harness, testing::double_click(header));
+    assert!(emitted(&harness, |event| matches!(
+        event,
+        CanvasEvent::NodeDoubleClicked { node: LEFT }
+    )));
+}
+
+#[test]
 fn double_clicking_a_wire_asks_for_a_node_to_insert() {
     let mut harness = harness_with_wire();
     let on_the_wire = on_wire(&harness, wire(LEFT, RIGHT));

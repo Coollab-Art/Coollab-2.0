@@ -426,6 +426,9 @@ impl NodeGraphState {
                         opening: true,
                     });
                 }
+                CanvasEvent::NodeDoubleClicked { node } => {
+                    commands.push(commands::graph::ConnectToOutput { node: Some(node) });
+                }
                 // Selection is view state, read below.
                 CanvasEvent::SelectionChanged { .. } => {}
             }

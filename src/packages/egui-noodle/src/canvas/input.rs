@@ -151,6 +151,9 @@ impl<I: NodeIdentifier> Canvas<I> {
                 }
                 self.raise(*id);
             }
+            if response.double_clicked() {
+                events.push(CanvasEvent::NodeDoubleClicked { node: *id });
+            }
             if response.secondary_clicked() {
                 events.push(CanvasEvent::NodeContextMenuRequested { node: *id });
             }

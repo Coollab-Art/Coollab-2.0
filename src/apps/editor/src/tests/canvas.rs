@@ -8,6 +8,7 @@ use super::{
 use crate::command::commands::canvas::Select;
 use crate::document::NodeId;
 use crate::document::test_support::wire;
+use crate::node_graph::output_ui_nodes;
 use crate::test_harness::TestEditor;
 use egui::accesskit::Role;
 use egui::{Key, Modifiers, PointerButton, Pos2, Vec2};
@@ -109,6 +110,33 @@ fn a_node_inserted_by_double_clicking_a_wire_goes_with_one_undo() {
     undo(&mut editor);
     assert_eq!(nodes(&editor), [generator, post].into());
     assert_eq!(wires(&editor), [wire_before].into());
+}
+
+/// Double-clicking a UiNode wires it into the scene's output, replacing
+/// what fed it, in one undo entry.
+#[test]
+fn a_double_clicked_node_is_wired_into_the_scene_output() {
+    let mut editor = TestEditor::new();
+    let [output] = output_ui_nodes(editor.shown_graph())
+        .into_iter()
+        .map(|output| output.node)
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("the new project's scene has one Output node");
+    let generator = place(&mut editor, "generator.fs", Pos2::new(-400.0, 200.0));
+    let wires_before = wires(&editor);
+
+    let header = editor.header_on_screen(generator);
+    double_click_at(&mut editor, header);
+    let into_output = wires(&editor)
+        .into_iter()
+        .filter(|wire| wire.to.node == output)
+        .collect::<Vec<_>>();
+    assert_eq!(into_output.len(), 1);
+    assert_eq!(into_output[0].from.node, generator);
+
+    undo(&mut editor);
+    assert_eq!(wires(&editor), wires_before);
 }
 
 /// Cutting the middle of a chain bridges its ends, and undo restores it.
