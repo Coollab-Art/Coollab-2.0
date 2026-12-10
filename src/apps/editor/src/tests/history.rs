@@ -176,12 +176,15 @@ fn a_command_that_changes_nothing_records_no_entry() {
     let mut editor = TestEditor::new();
     let a = add(&mut editor, "generator.fs");
     let x = add(&mut editor, "post.fs");
+    // The wire from the image `x` places while nothing is wired into it.
+    let before = wires(&editor);
     connect(&mut editor, a, x, "input_image");
     connect(&mut editor, a, x, "input_image");
 
     undo(&mut editor);
-    assert!(
-        wires(&editor).is_empty(),
+    assert_eq!(
+        wires(&editor),
+        before,
         "the undo reached the connect itself"
     );
 }
@@ -260,7 +263,7 @@ fn a_batch_of_batches_is_one_undo_entry() {
                     label: "inner".to_owned(),
                     commands: vec![
                         add_command(&editor, "generator.fs"),
-                        add_command(&editor, "post.fs"),
+                        add_command(&editor, "generator.fs"),
                     ],
                 }),
             ],

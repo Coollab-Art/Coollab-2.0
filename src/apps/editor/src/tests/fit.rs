@@ -69,7 +69,11 @@ fn completing_on_a_transition_s_to_connects_to() {
         },
         input: Some(SlotId::new("end_image").unwrap()),
     });
-    let into: Vec<InPin<NodeId>> = wires(&editor).into_iter().map(|wire| wire.to).collect();
+    // Not the wire from the image its other input places while nothing is wired into it.
+    let into: Vec<InPin<NodeId>> = (wires(&editor).into_iter())
+        .filter(|wire| wire.from.node == generator)
+        .map(|wire| wire.to)
+        .collect();
     assert_eq!(
         into,
         [InPin {

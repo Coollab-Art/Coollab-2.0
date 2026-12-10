@@ -4,7 +4,7 @@
 //! checked by every editor test, through `isf::ParsedStages::parse`'s guard.
 
 use super::particles::input_names;
-use super::{place, reload_library_file};
+use super::{nodes, place, redo, reload_library_file, undo};
 use crate::document::test_support::POST_PROCESS_REORDERED;
 use crate::document::{NodeId, UiNodeKind};
 use crate::test_harness::TestEditor;
@@ -70,4 +70,42 @@ fn a_compile_starts_only_once_the_isf_it_places_is_derived() {
         editor.last_compiled_scene_key(),
         editor.document().compiled_scene_key(graph).ok()
     );
+}
+
+/// [`FLOAT_THEN_IMAGE`] after an edit adding a second image, which places its own default.
+const WITH_A_SECOND_IMAGE: &str = r#"/*{ "INPUTS": [
+    { "NAME": "amount", "TYPE": "float" },
+    { "NAME": "inputImage", "TYPE": "image" },
+    { "NAME": "secondImage", "TYPE": "image" }
+] }*/
+void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage) + IMG_THIS_PIXEL(secondImage); }"#;
+
+/// The defaults a landed interface places are off the history, yet undoing and redoing the
+/// placement of their UiNode takes them back and brings them back with it.
+#[test]
+fn the_defaults_placed_when_an_isf_lands_follow_the_undo_and_redo_of_their_owner() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let node = place(&mut editor, FLOAT_THEN_IMAGE, Pos2::ZERO);
+    reload_library_file(&mut editor, FLOAT_THEN_IMAGE, WITH_A_SECOND_IMAGE);
+    editor.settle();
+    let placed = nodes(&editor);
+    let owned_by_node = |editor: &TestEditor| {
+        (editor.shown_graph().nodes())
+            .filter(|(_, ui_node)| {
+                (ui_node.payload.owner()).is_some_and(|owner| owner.node() == Some(node))
+            })
+            .count()
+    };
+    assert_eq!(owned_by_node(&editor), 2, "each image places its default");
+
+    undo(&mut editor);
+    editor.settle();
+    assert!(nodes(&editor).is_empty());
+    redo(&mut editor);
+    editor.settle();
+    assert_eq!(nodes(&editor), placed);
+    undo(&mut editor);
+    editor.settle();
+    assert!(nodes(&editor).is_empty());
 }

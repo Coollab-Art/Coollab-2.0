@@ -231,6 +231,8 @@ fn connecting_an_image_into_a_number_is_refused_with_its_fixes() {
     let generator = place(&mut editor, "generator.fs", Pos2::new(-300.0, 0.0));
     let post = place(&mut editor, "float_then_image.fs", Pos2::new(0.0, 0.0));
     let (from, to) = (image_output(generator), input(post, "amount"));
+    // The wire from the image `post` places while nothing is wired into it.
+    let before = wires(&editor);
 
     let plug = editor.document().compute_plug(from, to);
     let WirePlug::Refused { fixes, .. } = &plug else {
@@ -250,7 +252,7 @@ fn connecting_an_image_into_a_number_is_refused_with_its_fixes() {
         panic!("connected a refused wire");
     };
     assert!(reason.contains("sample_image"));
-    assert!(wires(&editor).is_empty());
+    assert_eq!(wires(&editor), before);
 }
 
 /// With a quick fix, the UiNode bridging the wire is placed and wired on
@@ -260,7 +262,7 @@ fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
     let mut editor = TestEditor::new();
     let generator = place(&mut editor, "generator.fs", Pos2::new(-300.0, 0.0));
     let post = place(&mut editor, "float_then_image.fs", Pos2::new(0.0, 0.0));
-    let before = super::nodes(&editor);
+    let before = (super::nodes(&editor), wires(&editor));
 
     editor
         .run_command(Connect {
@@ -273,7 +275,9 @@ fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
         &mut editor,
         "the stand-in for Sample Image in the tests does not compile",
     );
-    let added: Vec<NodeId> = super::nodes(&editor).difference(&before).copied().collect();
+    let added: Vec<NodeId> = (super::nodes(&editor).difference(&before.0))
+        .copied()
+        .collect();
     let [bridge] = added[..] else {
         panic!("placed {added:?}");
     };
@@ -291,8 +295,7 @@ fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
 
     undo(&mut editor);
     take_user_errors(&mut editor, "the stand-in, gone, still reported");
-    assert_eq!(super::nodes(&editor), before);
-    assert!(wires(&editor).is_empty());
+    assert_eq!((super::nodes(&editor), wires(&editor)), before);
 }
 
 /// A Table wired into an input taking one value is refused: no UiNode is applied to every row.
