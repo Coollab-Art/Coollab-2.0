@@ -65,10 +65,12 @@ For audioFFT, the `AudioInput` node passes the full input window to the FFT (no 
 
 ## ISF-Specific Transforms in Shader Code, Not Runtime
 
-Raw audio samples (in [-1, 1]) need to be centered around 0.5 and replicated across RGBA for ISF shaders. This is **not** done in the runtime - ~~`MultiChannelBufferData`~~ `OpColumnsToImage` (`255-Bundles Erased at Codegen.md`) uploads raw `R32Float` values. Instead, the ISF compiler generates audio-specific sampling functions:
+Raw audio samples (in [-1, 1]) need to be centered around 0.5 and replicated across RGBA for ISF shaders. This is **not** done in the runtime - ~~`MultiChannelBufferData`~~ `OpColumnsToImage` (`255-Bundles Erased at Codegen.md`) uploads raw `R32Float` values. ~~Instead, the ISF compiler generates audio-specific sampling functions:~~
 
-- **Waveform** (`add_texture_2d_audio_waveform`): reads `.r`, applies `* 0.5 + 0.5`, returns `vec4(v, v, v, 1.0)`
-- **FFT** (`add_texture_2d_audio_fft`): reads `.r`, returns `vec4(v, v, v, 1.0)` (no centering)
+- ~~**Waveform** (`add_texture_2d_audio_waveform`): reads `.r`, applies `* 0.5 + 0.5`, returns `vec4(v, v, v, 1.0)`~~
+- ~~**FFT** (`add_texture_2d_audio_fft`): reads `.r`, returns `vec4(v, v, v, 1.0)` (no centering)~~
+
+Instead, the ISF importer converts the samples once, in its graph: a function of them (`* 0.5 + 0.5` for a waveform, FFT and volume as they are, replicated to an opaque grey) stored at the audio's sample count, which every read of the shader reads, raw reads included (`add_audio_images_read_as_colors`, `343-ISF Captured Textures.md`).
 
 This keeps the runtime generic and ISF-free.
 

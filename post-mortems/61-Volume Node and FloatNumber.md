@@ -26,7 +26,7 @@ Volume is a scalar, not a buffer. We added `FloatNumber` as a new `RuntimeData` 
 
 ### Shader sampling: no centering for volume
 
-Audio waveform sampling centers values around 0.5 (`* 0.5 + 0.5`) because raw waveforms oscillate in [-1, 1]. Volume (RMS) is already in [0, 1], so it uses the same raw sampling function as FFT (renamed from `add_texture_2d_audio_fft` to `add_texture_2d_audio_raw`).
+Audio waveform sampling centers values around 0.5 (`* 0.5 + 0.5`) because raw waveforms oscillate in [-1, 1]. Volume (RMS) is already in [0, 1], so it uses the same raw sampling ~~function as FFT (renamed from `add_texture_2d_audio_fft` to `add_texture_2d_audio_raw`)~~ as FFT, now in the conversion the ISF importer stores once (`AudioNodeKind::to_unit_range_wgsl`, `343-ISF Captured Textures.md`).
 
 ### RMS formula
 

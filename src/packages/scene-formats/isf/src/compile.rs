@@ -87,7 +87,8 @@ impl ParsedStages {
     /// `adapt_isf_glsl`), after rewriting the fragment stage's reads of its images: every image of
     /// a shader that can be a function ([`Self::is_a_function`]), else the image INPUTS of `isf`
     /// the vertex stage does not read. Why it cannot be a function is a diagnostic, not a
-    /// warning: the pass renders it as its host does, and the user has nothing to change.
+    /// warning: the pass renders it as its host does, and the user has nothing to change. See
+    /// `343-ISF Captured Textures.md`.
     pub fn parse(isf: &isf::ParsedIsf, vertex: Option<&str>) -> Result<Self> {
         let Some(vertex) = vertex else {
             let inputs = |is_wanted: fn(&isf::InputType) -> bool| {
@@ -296,7 +297,7 @@ impl NamedBuffer {
 
 /// A shared-group texture binding: the name it binds under in the shader and the
 /// HirNode producing the image (a `HirParameterDyn` for an ISF INPUT, a `LoadImage` for
-/// an IMPORTED image, a `ColumnsToImage` for audio). `create_pass_nodes`
+/// an IMPORTED image, a `HirStored` of the converted samples for audio). `add_pass_nodes`
 /// turns each into a render-pass input pin + `Connection`, which converts it to
 /// what `accepts` lists.
 pub(super) struct SharedImageEntry {

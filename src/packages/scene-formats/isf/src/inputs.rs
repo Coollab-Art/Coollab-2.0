@@ -123,7 +123,7 @@ pub(super) fn add_isf_audio_inputs(
 /// FFT per channel for an audioFFT input, or a volume per channel for an audio input whose MAX
 /// is 1, its numbers brought into 0..1 replicated to RGB, opaque, as its host's shader reads them,
 /// stored at the size of its samples, which the shader's size reads ask for. See
-/// `56-ISF Audio.md`.
+/// `56-ISF Audio.md` and `343-ISF Captured Textures.md`.
 pub(super) fn add_audio_images_read_as_colors(
     isf: &isf::ParsedIsf,
     graph: &mut HirGraph,

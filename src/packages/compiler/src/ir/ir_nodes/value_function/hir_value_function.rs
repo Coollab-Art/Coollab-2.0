@@ -183,7 +183,7 @@ pub struct TextureRead {
     pub access: TextureAccess,
 }
 
-/// How code reads an image of a [`TextureRead`].
+/// How code reads an image of a [`TextureRead`]. See `343-ISF Captured Textures.md`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TextureAccess {
     /// Through its read functions only, what is wired in composed where they are called.

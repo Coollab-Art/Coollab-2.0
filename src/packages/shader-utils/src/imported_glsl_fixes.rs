@@ -224,7 +224,8 @@ fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
 /// query, so pixel-coordinate sampling must be Y-flipped by the caller (in ISF, by the per-image
 /// pixel helper).
 ///
-/// See `41-Sampler Alias and Inline Y-Flip.md` and `18-ISF Y-Flip Fix for Ping-Pong Textures.md`.
+/// See `41-Sampler Alias and Inline Y-Flip.md`, `18-ISF Y-Flip Fix for Ping-Pong Textures.md` and
+/// `343-ISF Captured Textures.md`.
 fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
     struct FlipY {
         wrapped_any: bool,
