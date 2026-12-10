@@ -86,6 +86,11 @@ impl Form {
         self.is_function_of(ValueType::Position3D)
     }
 
+    /// A function of one position, 2D or 3D: of the point its reader is evaluated at, once lifted.
+    pub fn is_function_of_a_point(&self) -> bool {
+        self.is_function_of_a_position_2d() || self.is_function_of_a_position_3d()
+    }
+
     /// A function of exactly one parameter, of `parameter`.
     pub fn is_function_of(&self, parameter: ValueType) -> bool {
         match self {

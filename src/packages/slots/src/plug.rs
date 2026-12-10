@@ -2,9 +2,9 @@ use crate::conversion::WireValueTypes;
 use crate::{
     AlphaRemoval, Application, Blocked, Carrier, ConvertedInto, Dimension, Domain, Feeding,
     FitTarget, Form, InputKind, InputSlotContract, LeafType, Offer, OptionId, OutputSlotContract,
-    RadianceToColor, ReadPoint, ResolutionOffer, ResolutionSource, SlotId, SlotType,
+    Parameter, RadianceToColor, ReadPoint, ResolutionOffer, ResolutionSource, SlotId, SlotType,
     StorageRequirement, ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
-    refused_wire_into_value_only,
+    parameters_besides_the_point, refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -37,6 +37,12 @@ pub enum Refusal {
     /// A function into an input of code reading one value of it at no point
     /// ([`ReadPoint::NoPoint`]): the operations that could take one, possibly none.
     ReadAtNoPoint(Vec<QuickFix>),
+    /// A function into an input of code taking a function it does not fit as it is, which
+    /// would read it at its reader's point but for these parameters, none of them the point.
+    // TODO(Functions) bind them to the input's own parameters, by 11b3's ranked matching (role,
+    // then type), as a scene passed as a function has its arguments chosen: a graph scene passed
+    // as a function of several arguments could produce such a function.
+    ParametersBesidesThePoint(Vec<Parameter>),
     /// The scene `scene_label` wired where a function is read, which it cannot be passed as
     /// (`Interface::read_as_function_by`).
     NotPassedAs {
@@ -49,7 +55,10 @@ impl Refusal {
     /// What could be inserted to bridge it.
     pub fn fixes(&self) -> &[QuickFix] {
         match self {
-            Refusal::NoWire | Refusal::SingleValueOfCode | Refusal::NotPassedAs { .. } => &[],
+            Refusal::NoWire
+            | Refusal::SingleValueOfCode
+            | Refusal::ParametersBesidesThePoint(_)
+            | Refusal::NotPassedAs { .. } => &[],
             Refusal::Types(fixes) | Refusal::ReadAtNoPoint(fixes) => fixes,
         }
     }
@@ -281,20 +290,25 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         return applied;
     }
     if *from_type.form() != Form::Value && *to_type.form() == Form::Value {
-        let fixes = match (
-            from_type.is_function_of_a_position_2d(),
-            from_type.value_type(),
-        ) {
-            (true, ValueType::Color | ValueType::Radiance) => {
-                vec![QuickFix::SampleImage, QuickFix::AverageColor]
-            }
-            (true, _) => vec![QuickFix::SampleImage],
-            (false, _) => vec![],
-        };
+        let fixes = sampling_fixes(from_type);
         return Plug::Refused(match to.read_point {
             ReadPoint::ItsPoint => Refusal::Types(fixes),
             ReadPoint::NoPoint => Refusal::ReadAtNoPoint(fixes),
         });
+    }
+    // Into a function its code calls, a function it does not fit as it is is read at its
+    // reader's point, or not at all.
+    if to.end.carrier == Carrier::Code {
+        if to.read_point == ReadPoint::NoPoint
+            && from_type.form().is_function_of_a_point()
+            && !from_type.form().fits_into(to_type.form())
+        {
+            return Plug::Refused(Refusal::ReadAtNoPoint(sampling_fixes(from_type)));
+        }
+        let besides_the_point = parameters_besides_the_point(to_type, from_type);
+        if !besides_the_point.is_empty() {
+            return Plug::Refused(Refusal::ParametersBesidesThePoint(besides_the_point));
+        }
     }
     // TODO(Slots) a column whose values need a conversion, value by value.
     let Some(converted_into) = ConvertedInto::of(to_type.form()) else {
@@ -316,6 +330,21 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
             into: converted_into,
         },
     ))
+}
+
+/// What could be inserted to read one value of `from_type`, a function: a sample of it, or the
+/// average colour of an ImageFunction.
+fn sampling_fixes(from_type: &LeafType) -> Vec<QuickFix> {
+    match (
+        from_type.is_function_of_a_position_2d(),
+        from_type.value_type(),
+    ) {
+        (true, ValueType::Color | ValueType::Radiance) => {
+            vec![QuickFix::SampleImage, QuickFix::AverageColor]
+        }
+        (true, _) => vec![QuickFix::SampleImage],
+        (false, _) => vec![],
+    }
 }
 
 /// What a wire from a function takes into `to`, an input of code reading a single value of
@@ -362,6 +391,18 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
         } => {
             return blocked.error().context(format!(
                 "'{scene_label}' does not plug into '{input}', which takes a {to}"
+            ));
+        }
+        Refusal::ParametersBesidesThePoint(parameters) => {
+            let named = (parameters.iter())
+                .map(|parameter| format!("'{}', a {}", parameter.id, parameter.value_type.label()))
+                .collect::<Vec<_>>()
+                .join(" and ");
+            return user_error!(
+                "the {from} wired into '{input}' takes {named}, which nothing passes: '{input}' reads a function wired into it only at the point its node is evaluated at"
+            )
+            .fix(format!(
+                "wire into '{input}' a function of the point alone, such as an image, or a {to}"
             ));
         }
         Refusal::ReadAtNoPoint(fixes) => {

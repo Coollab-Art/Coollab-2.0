@@ -3,7 +3,7 @@ use crate::ir::{
 };
 use crate::uniform_field::shader_type_of_code;
 use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, PartNames, WgslComposer};
-use slots::{Application, Form, ValueType};
+use slots::{Application, ValueType};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, unsupported_error};
 
@@ -98,9 +98,11 @@ fn add_lifted_part(
     let names: Vec<String> = (0..indices.len())
         .map(|index| format!("lifted_argument_{index}"))
         .collect();
+    // Of the parameters its code calls it with, which it ignores: an image lifted into a
+    // `Number -> Color` is read at the point, whatever number its code passes.
     let lifted = ValueFunctionType {
         encoding: read.encoding,
-        form: Form::Value,
+        form: input.reads.form.clone(),
     }
     .wgsl_function_returning(
         "lifted",

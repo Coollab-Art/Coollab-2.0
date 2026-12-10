@@ -15,6 +15,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- ✨ An image wired into a node's curve input, such as a colour picked for each number, is read at each pixel, whatever number the node asks it for.
+
 ## 2.0.0-alpha.3 Modulation
 
 ### Highlights

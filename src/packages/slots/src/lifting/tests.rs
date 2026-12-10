@@ -421,3 +421,93 @@ fn an_input_read_at_no_point_lifts_no_function() {
     let plugged = vertex_shader.plug_into(&path, "scale", from_code, None, |_| None);
     assert!(matches!(plugged, PlugInto::Allowed(_)));
 }
+
+/// A Glowing Brick: its `color` a function of a number, called at numbers its code computes.
+fn glowing() -> Interface {
+    brick(
+        vec![brick_input(
+            "color",
+            function_of(&[ValueType::Number], ValueType::Color),
+            None,
+        )],
+        LeafType::single(ValueType::Color),
+    )
+}
+
+fn image() -> LeafType {
+    function_of(&[ValueType::Position2D], ValueType::Color)
+}
+
+/// An image wired into a function of a number is read at the point the Brick is evaluated at,
+/// whatever numbers its code calls it at: lifted, the Brick an image. A function of a number
+/// keeps being called as it is.
+#[test]
+fn an_image_into_a_function_input_is_read_at_the_reader_s_point() {
+    assert_eq!(
+        application(&glowing(), "color", image()),
+        Application::Lifted
+    );
+    assert_eq!(
+        placed_output_of(&glowing(), &[("color", image())]).unwrap(),
+        SlotType::Leaf(image())
+    );
+    let ramp = function_of(&[ValueType::Number], ValueType::Color);
+    assert_eq!(application(&glowing(), "color", ramp), Application::Direct);
+    let path = SlotPath::of_slot(id("color"));
+    let image = SlotType::Leaf(image());
+    let plugged = glowing().plug_into(&path, "color", PlugEnd::new(&image), None, |_| None);
+    let PlugInto::Allowed(offer) = plugged else {
+        panic!("an image does not plug into a function of a number");
+    };
+    assert_eq!(offer.application(), Application::Lifted);
+}
+
+/// A function of anything besides the point is refused, the error naming that parameter: a
+/// function input binds no parameter to its own arguments yet.
+#[test]
+fn a_function_of_the_point_and_a_number_into_a_function_input_is_refused() {
+    let of_two = SlotType::Leaf(function_of(
+        &[ValueType::Position2D, ValueType::Number],
+        ValueType::Color,
+    ));
+    let path = SlotPath::of_slot(id("color"));
+    let plugged = glowing().plug_into(&path, "color", PlugEnd::new(&of_two), None, |_| None);
+    let PlugInto::Refused { error, .. } = plugged else {
+        panic!("a function of a point and a number plugs into a function of a number");
+    };
+    let error = error.to_string();
+    assert!(error.contains("'x1'"), "{error}");
+}
+
+/// An image into a function input read at no point - a vertex shader's - is refused, offering to
+/// sample it.
+#[test]
+fn an_image_into_a_function_input_read_at_no_point_is_refused() {
+    let color = InputSlot::new(InputSlotContract::read_by_code_at_no_point(
+        id("color"),
+        function_of(&[ValueType::Number], ValueType::Color),
+        Encoding::Number,
+    ));
+    let vertex_shader = brick(vec![color], LeafType::single(ValueType::Number));
+    let path = SlotPath::of_slot(id("color"));
+    let image = SlotType::Leaf(image());
+    let plugged = vertex_shader.plug_into(&path, "color", PlugEnd::new(&image), None, |_| None);
+    let PlugInto::Refused { fixes, .. } = plugged else {
+        panic!("an image plugs into a function input read at no point");
+    };
+    assert!(fixes.contains(&QuickFix::SampleImage), "{fixes:?}");
+}
+
+/// An image lifted into a function input makes what the scene computes an image already, which a
+/// wire reads as it is: never passed as a function of its other inputs.
+#[test]
+fn a_scene_lifting_an_image_into_a_function_input_is_read_as_its_value() {
+    let mut glowing = glowing();
+    glowing.inputs.push(InputSlot::new(code_input(
+        "x",
+        LeafType::single(ValueType::Number),
+    )));
+    let users_wires = UsersWires::new([(id("color"), SlotType::Leaf(image()))]);
+    let read = glowing.read_as_function_by(&curve_reader().contract, Dimension::Two, &users_wires);
+    assert_eq!(read.unwrap(), ReadAs::Value);
+}

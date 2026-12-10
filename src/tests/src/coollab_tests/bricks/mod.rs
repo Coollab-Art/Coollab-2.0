@@ -1,7 +1,8 @@
 //! Bricks, the WGSL scene files: each called like any scene, the code of the functions wired into
 //! it spliced into its own, what it returns into the shader of what reads it, a shape drawn where a
-//! colour is read, baked where stored data is. A function
-//! wired where a Brick reads one value is lifted, or read by the domain rule.
+//! colour is read, baked where stored data is. A function wired where a Brick reads one value is
+//! lifted, or read by the domain rule; an image wired where it reads a function of something else
+//! is lifted too, read at the Brick's point.
 
 use crate::Result;
 use crate::coollab_tests;
@@ -33,6 +34,7 @@ coollab_tests!(
     edges_of_a_checkerboard,
     fractalized_colors,
     fractalized_noise,
+    image_into_a_function_of_a_number,
     gradient_mapped_distances,
     isf_read_by_a_brick,
     linear_gradient,

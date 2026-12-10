@@ -2,7 +2,9 @@
 //! lifted when what it computes fits the input (a noise into a Disk's radius, read at the Disk's
 //! point), or - into an input playing an archetype part - called at the value the input would
 //! hold when its parameter fits it (a Disk into a Rotate's point: the Disk read at the rotated
-//! point), lifting first when both fit. And a scene computing a single value passed as a function
+//! point), lifting first when both fit. A function of the point wired where the code reads a
+//! function it does not fit is lifted too, read at the point whatever arguments the code passes
+//! (an image into a `Number -> Color`). And a scene computing a single value passed as a function
 //! of some of its inputs where a consumer reads a function: a wire then reads that function in
 //! place of its value ([`Interface::read_as_function_by`]). See
 //! `307-ValueFunctions in the Compiler.md` and `315-Lifting and the Domain Rule.md`.
@@ -10,7 +12,8 @@
 use crate::{
     AcceptedEncodings, Blocked, BoundTypes, Carrier, CodeEncoding, Dimension, Form,
     InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters,
-    Plug, PlugEnd, PlugTo, ReadPoint, Refusal, Role, Side, Signature, SlotId, SlotType, plug,
+    Plug, PlugEnd, PlugTo, ReadPoint, Refusal, Role, Side, Signature, SlotId, SlotType, ValueType,
+    plug,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, user_error};
@@ -23,7 +26,8 @@ pub enum Application {
     #[default]
     Direct,
     /// A function whose values fit the input, which reads it at the point its own UiNode is
-    /// evaluated at: its parameters become the UiNode's.
+    /// evaluated at: its parameters become the UiNode's. Into an input of a function, whatever
+    /// arguments its code calls it with.
     Lifted,
     /// A function whose parameter the values of an input playing an archetype part fit, called at
     /// the value the UiNode computes: the UiNode becomes that function, of what it computes at.
@@ -128,14 +132,47 @@ pub fn application_of_types(declared: &LeafType, kind: InputKind, wired: &LeafTy
 }
 
 /// The type a function is lifted into an input of `declared`, its own value type, at: the input
-/// in the function's form. `None` when `wired` is no function, or `declared` no single value.
+/// in the function's form. Into a single value, any function; into a function, a function of a
+/// point it does not fit as it is - an image into a `Number -> Color`, read at the point its
+/// reader is evaluated at, whatever arguments the reader's code calls it with. `None` otherwise.
 pub(crate) fn lifted_type(declared: &LeafType, wired: &LeafType) -> Option<LeafType> {
-    match (declared.form(), wired.form()) {
-        (Form::Value, Form::Function { .. }) => {
-            Some(declared.clone().in_form(wired.form().clone()))
+    let lifts = match (declared.form(), wired.form()) {
+        (Form::Value, Form::Function { .. }) => true,
+        (Form::Function { .. }, wired_form @ Form::Function { .. }) => {
+            wired_form.is_function_of_a_point() && !wired_form.fits_into(declared.form())
         }
-        _ => None,
+        _ => false,
+    };
+    lifts.then(|| declared.clone().in_form(wired.form().clone()))
+}
+
+/// The parameters of `wired`, a function into an input taking a function of `declared`, which no
+/// lifting binds: all but one point, where `wired` does not fit `declared` as it is; none where
+/// it does, or where either is no function.
+pub(crate) fn parameters_besides_the_point(
+    declared: &LeafType,
+    wired: &LeafType,
+) -> Vec<Parameter> {
+    let (Some(parameters), Some(_)) = (wired.form().parameters(), declared.form().parameters())
+    else {
+        return Vec::new();
+    };
+    if wired.form().fits_into(declared.form()) {
+        return Vec::new();
     }
+    let mut point_seen = false;
+    (parameters.as_slice().iter())
+        .filter(|parameter| {
+            let is_the_point = !point_seen
+                && matches!(
+                    parameter.value_type,
+                    ValueType::Position2D | ValueType::Position3D
+                );
+            point_seen |= is_the_point;
+            !is_the_point
+        })
+        .cloned()
+        .collect()
 }
 
 /// Whether the values of an input of `declared` fit the one parameter of `wired`, a function
@@ -454,15 +491,18 @@ impl Interface {
         let Some(computed) = self.computed_single_value_in(dimension) else {
             return Ok(ReadAs::Value);
         };
-        // A function wired into an input taking one value makes what it computes a function
-        // already.
+        // A function wired into an input taking one value, or lifted into one taking a function,
+        // makes what it computes a function already.
         let applies_a_function = (self.inputs.iter()).any(|input| {
+            let Some(wired) = users_wires.get(&input.contract.id) else {
+                return false;
+            };
             let takes_one_value = (input.contract.leaf_in(dimension))
                 .is_some_and(|leaf| *leaf.slot_type.form() == Form::Value);
-            let wires_a_function = (users_wires.get(&input.contract.id))
-                .and_then(SlotType::as_leaf)
-                .is_some_and(|wired| *wired.form() != Form::Value);
-            takes_one_value && wires_a_function
+            let wires_a_function =
+                (wired.as_leaf()).is_some_and(|wired| *wired.form() != Form::Value);
+            (takes_one_value && wires_a_function)
+                || input.contract.application_of(wired, dimension) == Application::Lifted
         });
         if applies_a_function {
             return Ok(ReadAs::Value);

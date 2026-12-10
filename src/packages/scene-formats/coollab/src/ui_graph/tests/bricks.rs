@@ -1782,3 +1782,74 @@ fn a_colour_wired_into_a_colour_without_alpha_is_converted() {
     scenes.insert_keeping_compiles(brick_scene(TINTED_ID, "Tinted", TINTED));
     compile_against(&previewed, &scenes).unwrap();
 }
+
+const CHECKS_ID: SceneId = SceneId::from_raw(74);
+const FLICKERING_ID: SceneId = SceneId::from_raw(75);
+
+/// An image: white and black squares.
+const CHECKS: &str = r#"
+```json5
+{
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    let cell = floor(p * 4.0);
+    let white = abs(cell.x + cell.y) % 2.0;
+    return vec4f(vec3f(white), 1.0);
+}
+```
+"#;
+
+/// A function of a point and a time, which no function input reads at its point alone.
+const FLICKERING: &str = r#"
+```json5
+{
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}, {id: "t", type: "Number"}], returns: {type: "Color", space: "srgb"}}}],
+}
+```
+
+```wgsl
+fn main(p: vec2f, t: f32) -> vec4f {
+    return vec4f(vec3f(fract(p.x + t)), 1.0);
+}
+```
+"#;
+
+/// [`glowing_scenes`], with the Checks and the Flickering.
+fn glowing_and_images_scenes() -> Scenes {
+    let mut scenes = glowing_scenes();
+    scenes.insert_keeping_compiles(brick_scene(CHECKS_ID, "Checks", CHECKS));
+    scenes.insert_keeping_compiles(brick_scene(FLICKERING_ID, "Flickering", FLICKERING));
+    scenes
+}
+
+/// An image wired into a function of a number is read at the point the reader is evaluated at,
+/// whatever numbers its code calls it at.
+#[test]
+fn an_image_into_a_function_of_a_number_is_read_at_the_reader_s_point() {
+    let previewed = shown_last(
+        vec![ui_node(CHECKS_ID, "checks"), ui_node(GLOWING_ID, "glowing")],
+        vec![connection(0, "main", 1, "color")],
+    );
+    compile_against(&previewed, &glowing_and_images_scenes()).unwrap();
+}
+
+/// A function of a point and a number wired into a function of a number is refused at its wire,
+/// naming the number: nothing binds it.
+#[test]
+fn a_function_of_the_point_and_a_number_into_a_function_input_is_refused() {
+    let previewed = shown_last(
+        vec![
+            ui_node(FLICKERING_ID, "flickering"),
+            ui_node(GLOWING_ID, "glowing"),
+        ],
+        vec![connection(0, "main", 1, "color")],
+    );
+    let error = compile_against(&previewed, &glowing_and_images_scenes())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("'t'"), "{error}");
+}
