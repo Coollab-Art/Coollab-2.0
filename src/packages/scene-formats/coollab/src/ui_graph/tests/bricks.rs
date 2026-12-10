@@ -1492,3 +1492,116 @@ fn a_graph_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
         "the wire into the volume is read, not its value: {read:?}"
     );
 }
+
+const CHECKERBOARD_ID: SceneId = SceneId::from_raw(60);
+const RADIAL_GRADIENT_ID: SceneId = SceneId::from_raw(61);
+const TRANSITION_ID: SceneId = SceneId::from_raw(62);
+
+/// The shipped Checkerboard and Radial Gradient, and what a transition's two images default to
+/// resolving to them.
+fn transition_defaults() -> (Scenes, BTreeMap<slots::LibraryEntryId, SceneId>) {
+    let mut scenes = scenes();
+    for (id, name, text) in [
+        (
+            CHECKERBOARD_ID,
+            "Checkerboard",
+            include_str!("../../../../../../apps/editor/res/Library/Bricks/Checkerboard.clbbrick"),
+        ),
+        (
+            RADIAL_GRADIENT_ID,
+            "Radial Gradient",
+            include_str!(
+                "../../../../../../apps/editor/res/Library/Bricks/Radial Gradient.clbbrick"
+            ),
+        ),
+    ] {
+        scenes.insert_keeping_compiles(brick_scene(id, name, text));
+    }
+    let resolved = BTreeMap::from([
+        ("coollab::Checkerboard".parse().unwrap(), CHECKERBOARD_ID),
+        (
+            "coollab::Radial Gradient".parse().unwrap(),
+            RADIAL_GRADIENT_ID,
+        ),
+    ]);
+    (scenes, resolved)
+}
+
+/// A graph made from the Image transition template, its From wired into its Output, its default
+/// functions resolving as `resolved` says.
+fn transition_graph(resolved: &BTreeMap<slots::LibraryEntryId, SceneId>) -> UiGraph {
+    let ui_nodes: Vec<UiNode> = (crate::GraphTemplate::ImageTransition.ui_nodes().into_iter())
+        .map(|kind| {
+            let label = kind.archetype_part().map_or("?", |part| part.label());
+            ui_node_of(kind, label)
+        })
+        .collect();
+    let part_at = |part: slots::ArchetypePart| {
+        (ui_nodes.iter())
+            .position(|node| node.kind.archetype_part() == Some(part))
+            .unwrap()
+    };
+    let from = part_at(slots::ArchetypePart::TransitionFrom);
+    let output = part_at(slots::ArchetypePart::TransitionOutput);
+    let wire = connection(from, GRAPH_UI_NODE_PIN, output, GRAPH_UI_NODE_PIN);
+    UiGraph {
+        default_functions: resolved.clone(),
+        ..UiGraph::new(TRANSITION_ID, ui_nodes, vec![wire])
+    }
+}
+
+/// A graph Transition placed with its From and To unwired places the two images standing in for
+/// them, as a Brick transition's do: a Checkerboard and a Radial Gradient.
+#[test]
+fn a_graph_transition_placed_unwired_places_a_checkerboard_and_a_radial_gradient() {
+    let (mut scenes, resolved) = transition_defaults();
+    let transition = crate::GraphScene::new(transition_graph(&resolved), scenes.clone());
+    let transition = Scene::from_source(
+        TRANSITION_ID,
+        "transition",
+        SceneHashes::of_whole_source(0),
+        transition,
+    );
+    scenes.insert_keeping_compiles(transition.with_resolved_entries(resolved));
+    let placed = defaults_to_place(&scenes, TRANSITION_ID, |_| false).unwrap();
+    let placed: BTreeMap<&str, SceneId> = (placed.iter())
+        .map(|default| (default.input.as_str(), default.scene))
+        .collect();
+    assert_eq!(
+        placed,
+        BTreeMap::from([("from", CHECKERBOARD_ID), ("to", RADIAL_GRADIENT_ID)])
+    );
+    let previewed = shown_last(vec![ui_node(TRANSITION_ID, "transition")], vec![]);
+    compile_against(&previewed, &scenes).unwrap();
+}
+
+/// A graph Transition shown on its own: each image Input owns the function its input places, so
+/// its From reads a Checkerboard and its To a Radial Gradient, never transparent.
+#[test]
+fn a_graph_transition_s_image_inputs_shown_alone_read_their_stand_ins() {
+    let (scenes, resolved) = transition_defaults();
+    let mut graph = transition_graph(&resolved);
+    place_owned_defaults(&mut graph, &scenes, None).unwrap();
+    let owned: BTreeMap<String, SceneId> = (graph.nodes.iter())
+        .filter_map(|node| {
+            let (owner, _) = node.owner.as_ref()?.fed()?;
+            let owner = (graph.nodes.iter()).find(|candidate| candidate.id == owner)?;
+            Some((owner.instance_label.clone(), node.kind.scene()?))
+        })
+        .collect();
+    assert_eq!(
+        owned,
+        BTreeMap::from([
+            ("Transition: From".to_owned(), CHECKERBOARD_ID),
+            ("Transition: To".to_owned(), RADIAL_GRADIENT_ID),
+        ])
+    );
+    let output = (graph.nodes.iter())
+        .position(|node| matches!(node.kind, UiNodeKind::Output(_)))
+        .unwrap();
+    let previewed = Previewed {
+        graph,
+        shown: UiNodeIndex(output),
+    };
+    compile_against(&previewed, &scenes).unwrap();
+}

@@ -215,7 +215,9 @@ impl Document {
         // A scene placing one pending is pending too: its interface waits for theirs, and the
         // UiNodes placing it keep its last one meanwhile.
         let last = self.entries.scenes.latest_interface(id).cloned();
-        Ok(Some(match &entry.source {
+        // What its Inputs' default functions resolve to, which the UiNodes placing it place.
+        let resolved = ui_graph.default_functions.clone();
+        let derived = match &entry.source {
             EntrySource::Graph(_) if scenes.any_pending() => {
                 (Scene::pending(id, name, hashes, last), None)
             }
@@ -243,7 +245,9 @@ impl Document {
                     "deriving scene {id} as an authored scene, which it is not"
                 ));
             }
-        }))
+        };
+        let (scene, particles) = derived;
+        Ok(Some((scene.with_resolved_entries(resolved), particles)))
     }
 
     /// Why the authored scene `id`, in `cycle` ([`placement_path`] from `id`

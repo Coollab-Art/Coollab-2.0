@@ -10,7 +10,7 @@
 use super::scene::default_functions_of;
 use super::{
     Asset, AssetFile, AssetId, Dependencies, Document, Edit, NewVersion, NodeId, Origin,
-    PortableScene, SceneId, new_scene_id,
+    PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use compiler::ModulePath;
 use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
@@ -281,6 +281,49 @@ impl Document {
             }
         }
         Ok(dependencies)
+    }
+
+    /// The edits giving each authored scene the copies the default functions of its image Inputs
+    /// resolve to - those the UiNodes placing it place, and each Input shown on its own: each it
+    /// resolves already kept, the others copied from `library` ([`Self::dependencies_of`]), one
+    /// it no longer names dropped. None for a scene resolving them already.
+    pub(super) fn default_function_copy_edits(&self, library: &SceneLibrary) -> Result<Vec<Edit>> {
+        let mut plan = DependencyPlan::new(library, Vec::new());
+        let mut resolving = Vec::new();
+        for (scene, entry, source) in self.authored_scenes() {
+            // The rule placing them names the same in the scene's interface
+            // (`coollab_formats::graph_interface`): read here even where that does not load.
+            let mut named = Vec::new();
+            for (_, node) in source.graph().nodes() {
+                if let UiNodeKind::Input(input) = node.payload.kind() {
+                    named.extend(default_functions_of(&input.own_interface()?));
+                }
+            }
+            let held = &entry.dependencies.default_functions;
+            let mut default_functions: BTreeMap<LibraryEntryId, SceneId> = (named.iter())
+                .filter_map(|named| Some((named.clone(), *held.get(named)?)))
+                .filter(|(_, copy)| self.scenes.contains_key(copy))
+                .collect();
+            let missing: Vec<LibraryEntryId> = (named.into_iter())
+                .filter(|named| !default_functions.contains_key(named))
+                .collect();
+            let copied = self.dependencies_of(&missing, &[], &mut plan)?;
+            default_functions.extend(copied.default_functions);
+            if default_functions == *held {
+                continue;
+            }
+            resolving.push(Edit::SetDependencies {
+                scene,
+                dependencies: Dependencies {
+                    default_functions,
+                    modules: entry.dependencies.modules.clone(),
+                },
+            });
+        }
+        // After the copies they name.
+        let mut edits = plan.into_edits(Vec::new());
+        edits.extend(resolving);
+        Ok(edits)
     }
 
     /// The project's copy of the library entry `entry` at its current version, hidden as every

@@ -33,8 +33,9 @@ pub struct EntryInProject<G = GraphSource> {
     /// `None` for what the user authored, moved in or linked: nothing to
     /// update it from.
     pub(super) origin: Option<Origin>,
-    /// For a copy: the copies its default functions and imports resolve to. Empty for what the
-    /// user authored.
+    /// For a copy: the copies its default functions and imports resolve to. For an authored
+    /// graph or particle scene, those its Inputs' default functions resolve to
+    /// (`Document::default_function_copy_edits`). Empty for an authored table.
     pub(super) dependencies: Dependencies,
     pub(super) source: EntrySource<G>,
 }

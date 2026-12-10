@@ -119,7 +119,7 @@ const METADATA: &str = "metadata";
 const CATEGORIES: &str = "categories";
 const KEYWORDS: &str = "keywords";
 const DESCRIPTION: &str = "description";
-/// A copy's `Dependencies`.
+/// A copy's `Dependencies`, or an authored scene's.
 const DEPENDENCIES: &str = "dependencies";
 /// The kind of an authored table.
 const TABLE_SCENE: &str = "table";
@@ -164,7 +164,8 @@ struct SceneFields {
     metadata: MetadataFields,
     /// Never written for an authored graph or particle scene.
     origin: Option<Origin>,
-    /// Written for a copy only.
+    /// Written for a copy, and for an authored graph or particle scene once its Inputs' default
+    /// functions resolve to copies.
     dependencies: Option<Dependencies>,
     #[serde(flatten)]
     source: SourceFields,
@@ -282,6 +283,18 @@ pub(super) fn set_folder(doc: &LoroDoc, id: SceneId, folder: Option<&str>) -> Re
         None => scene.delete(FOLDER),
     }
     .internal_context("could not file a scene")
+}
+
+/// What the authored scene `id` depends on: the copies its Inputs' default functions resolve to.
+/// Written whole, as a copy's are.
+pub(super) fn set_dependencies(
+    doc: &LoroDoc,
+    id: SceneId,
+    dependencies: &Dependencies,
+) -> Result<()> {
+    scene(doc, id)?
+        .insert(DEPENDENCIES, to_loro(dependencies)?)
+        .internal_context("could not write a scene")
 }
 
 pub(super) fn set_metadata(doc: &LoroDoc, id: SceneId, metadata: &EntryMetadata) -> Result<()> {
@@ -534,13 +547,11 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 )
                 .fix("remove it, and place it again from where it came from"));
             }
-            // Authored: it depends on nothing.
-            (
-                EntrySource::Graph(_)
-                | EntrySource::Particles { .. }
-                | EntrySource::AuthoredTable(_),
-                _,
-            ) => Dependencies::default(),
+            // Authored: the copies its Inputs' default functions resolve to, once written.
+            (EntrySource::Graph(_) | EntrySource::Particles { .. }, dependencies) => {
+                dependencies.unwrap_or_default()
+            }
+            (EntrySource::AuthoredTable(_), _) => Dependencies::default(),
         };
         let scene = EntryInProject {
             name: fields.name,

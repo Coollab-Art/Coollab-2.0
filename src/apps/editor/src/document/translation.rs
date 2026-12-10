@@ -26,10 +26,11 @@ impl Document {
     pub fn to_ui_graph(&self, scene: SceneId) -> Result<UiGraph> {
         #[cfg(any(test, feature = "test-support"))]
         (self.ui_graphs_built).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let source = self
-            .scene(scene)
-            .and_then(|scene| scene.graph_source())
+        let entry = self.scene(scene);
+        let source = (entry.and_then(|scene| scene.graph_source()))
             .with_internal_context(|| format!("compiling scene {scene}, which is no graph"))?;
+        let default_functions =
+            (entry.map(|entry| entry.dependencies().default_functions.clone())).unwrap_or_default();
         let graph = source.graph();
         // UiNode ids are sparse; `UiGraph` wants dense indices. `ids[index]` is
         // the UiNode at `UiNodeIndex(index)`, whatever order `nodes()` yields.
@@ -76,6 +77,7 @@ impl Document {
             nodes: ui_nodes,
             connections,
             resolution_scale: source.resolution_scale(),
+            default_functions,
         })
     }
 

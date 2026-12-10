@@ -146,6 +146,12 @@ pub enum Edit {
         scene: SceneId,
         folder: Option<String>,
     },
+    /// What the authored graph or particle scene depends on: the copies its Inputs' default
+    /// functions resolve to (`Document::default_function_copy_edits`).
+    SetDependencies {
+        scene: SceneId,
+        dependencies: Dependencies,
+    },
     /// Replaces what tells the user what the scene, of any kind, is for.
     SetMetadata {
         scene: SceneId,
@@ -485,6 +491,20 @@ impl Edit {
             Edit::SetFolder { scene, folder } => {
                 verify_scene(scene, "filing")?;
                 store::set_folder(loro, scene, folder.as_deref())?;
+            }
+            Edit::SetDependencies {
+                scene,
+                dependencies,
+            } => {
+                if verify_scene(scene, "resolving the defaults of")?
+                    .graph_source()
+                    .is_none()
+                {
+                    return Err(internal_error!(
+                        "resolving the defaults of scene {scene}, which is no graph"
+                    ));
+                }
+                store::set_dependencies(loro, scene, &dependencies)?;
             }
             Edit::SetMetadata { scene, metadata } => {
                 verify_scene(scene, "describing")?;

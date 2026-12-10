@@ -120,31 +120,75 @@ fn type_stand_in_name(leaf: &LeafType) -> Option<&'static str> {
 /// the one standing in for its role and its type ([`stand_in_function`]): the one rule every
 /// format's interface goes through, so an ISF's image input places the Checkerboard as a Brick's
 /// does, and an ISF transition's two images differ as a Brick's do.
-pub fn with_stand_in_functions(mut interface: Interface) -> Result<Interface> {
+pub fn with_stand_in_functions(interface: Interface) -> Result<Interface> {
+    with_stand_ins(interface, |slot| {
+        places_a_function(slot, Dimension::default())
+    })
+}
+
+/// [`with_stand_in_functions`], each input of a function read as data taking one too, baked where
+/// it is read: a graph's, whose image Input crosses its call as data
+/// (`InputSlot::argument_use_override`), and its Input UiNode's own ([`crate::DEFAULT_FUNCTION_INPUT`]).
+pub(crate) fn with_stand_in_functions_baked(interface: Interface) -> Result<Interface> {
+    with_stand_ins(interface, |slot| {
+        places_a_function(slot, Dimension::default())
+            || is_function_read_as_data(slot, Dimension::default())
+    })
+}
+
+/// `interface`, each input `takes_one` takes declaring none taking the one standing in for its
+/// role and its type ([`stand_in_function`]).
+fn with_stand_ins(
+    mut interface: Interface,
+    takes_one: impl Fn(&InputSlot) -> bool,
+) -> Result<Interface> {
     for slot in &mut interface.inputs {
         // One following the dimension is a Brick's, which declares its own.
         let Some(leaf) = slot.contract.leaf() else {
             continue;
         };
-        if slot.default_function.is_some() || !places_a_function(slot, Dimension::default()) {
+        if slot.default_function.is_some() || !takes_one(slot) {
             continue;
         }
-        slot.default_function = stand_in_function(slot.contract.role.as_ref(), &leaf.slot_type)?
+        let stood_in = stood_in_leaf(slot, &leaf.slot_type)?;
+        slot.default_function = stand_in_function(slot.contract.role.as_ref(), &stood_in)?
             .map(DefaultFunction::of_entry);
     }
     Ok(interface)
 }
 
+/// The leaf of `slot`, of type `leaf`, a function stands in for: a `Color` one for an input of
+/// any colour (a graph's image Input, of `Radiance` until a placement binds it), which a
+/// `Color` function binds.
+fn stood_in_leaf(slot: &InputSlot, leaf: &LeafType) -> Result<LeafType> {
+    let of_any_colour =
+        (slot.contract.parameter()).is_some_and(|generic| generic.bound.admits(ValueType::Color));
+    if !of_any_colour {
+        return Ok(leaf.clone());
+    }
+    LeafType::new(ValueType::Color, leaf.form().clone(), leaf.wrappers())
+}
+
 /// Whether the input `slot`, placed in `dimension` with nothing wired into it, places a function,
 /// which a UiNode may pick in place of its default: an input of a function read by code, or a
 /// picker of a single value, whose function its code lifts, or reads by the domain rule (an
-/// Outline's shape). A value widget (a Sine's `x`) keeps its value.
+/// Outline's shape), or an input of a function read as data declaring the function it places,
+/// baked (a graph's image Input, [`with_stand_in_functions_baked`]). A value widget (a Sine's
+/// `x`) keeps its value.
 pub fn places_a_function(slot: &InputSlot, dimension: Dimension) -> bool {
     is_value_picker(slot, dimension)
         || matches!(
             form_read_by_code(slot, dimension),
             Some(Form::Function { .. })
         )
+        || (slot.default_function.is_some() && is_function_read_as_data(slot, dimension))
+}
+
+/// Whether the input `slot`, placed in `dimension`, reads a function as data: baked.
+fn is_function_read_as_data(slot: &InputSlot, dimension: Dimension) -> bool {
+    (slot.contract.leaf_in(dimension)).is_some_and(|leaf| {
+        leaf.carrier() == Carrier::Data && matches!(leaf.slot_type.form(), Form::Function { .. })
+    })
 }
 
 /// Whether the input `slot`, placed in `dimension`, is a picker of a single value read by code: the

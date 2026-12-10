@@ -10,8 +10,8 @@ use crate::default_function::{has_no_function_unwired, places_a_function};
 use crate::graph_scene::returned_code_type;
 use crate::ui_node_kind::{function_of_a_position_2d_accepts, graph_ui_node_pin_id};
 use crate::{
-    AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, UiNodeKind,
-    VALUE_INPUT, own_ui_node_value_key,
+    AuthoredSceneKind, DEFAULT_FUNCTION_INPUT, GRAPH_UI_NODE_PIN, InputDeclaration,
+    OutputDeclaration, UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirScaledImageSize;
@@ -224,13 +224,14 @@ impl<'a> SceneLowering<'a> {
         let (placed, warnings) = match &ui_node.kind {
             UiNodeKind::Scene(_) => self.place_scene(graph, index, None, inherited)?,
             UiNodeKind::Input(input) => {
-                let producer = match &self.inputs {
-                    InputsFrom::Parameters(parameters) => parameters
-                        .get(&input.id)
-                        .cloned()
-                        .with_internal_context(|| {
+                let (producer, warnings) = match &self.inputs {
+                    InputsFrom::Parameters(parameters) => {
+                        let parameter = parameters.get(&input.id).cloned();
+                        let parameter = parameter.with_internal_context(|| {
                             format!("the input '{}' has no parameter", input.id)
-                        })?,
+                        })?;
+                        (parameter, Vec::new())
+                    }
                     InputsFrom::Defaults => self.input_default(graph, index, input)?,
                 };
                 (
@@ -238,7 +239,7 @@ impl<'a> SceneLowering<'a> {
                         GRAPH_UI_NODE_PIN.to_owned(),
                         producer,
                     )])),
-                    Vec::new(),
+                    warnings,
                 )
             }
             // The graph's parameter playing it: what its caller passes, or for
@@ -272,18 +273,31 @@ impl<'a> SceneLowering<'a> {
     }
 
     /// What the Input UiNode at `index`, declaring `input`, gives with nothing to feed it, its graph
-    /// shown on its own: a function of a `Position2D` the transparent ImageData, a value the default
-    /// set on it ([`Self::read_own_value_slot`]).
+    /// shown on its own: a function of a `Position2D` the function it owns for its input
+    /// [`DEFAULT_FUNCTION_INPUT`] - the one standing in for its graph's input - else, where its
+    /// project holds none, the transparent ImageData; a value the default set on it
+    /// ([`Self::read_own_value_slot`]). With the warnings of what it owns.
     fn input_default(
-        &self,
+        &mut self,
         graph: &mut HirGraph,
         index: UiNodeIndex,
         input: &InputDeclaration,
-    ) -> Result<OutputPin<TypedAtConstruction>> {
-        if input.slot_type.is_function_of_a_position_2d() {
-            return Ok(unwired_image_data(graph).into_output_pin());
+    ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
+        if !input.slot_type.is_function_of_a_position_2d() {
+            let value = self.read_own_value_slot(graph, index, &input.label)?;
+            return Ok((value, Vec::new()));
         }
-        self.read_own_value_slot(graph, index, &input.label)
+        let ui_node = self.ui_node(index)?;
+        let owned = (self.index.owned_by.get(&ui_node.id).cloned()).unwrap_or_default();
+        let is_owned = |from: UiNodeIndex| owned.iter().any(|(index, _)| *index == from);
+        let warnings = self.place_owned(graph, &owned, &Inherited { particles: None })?;
+        let mut wired = self.wires_into_from(graph, index, None, is_owned)?;
+        let default = wired.remove(&SlotPath::of_slot(SlotId::new(DEFAULT_FUNCTION_INPUT)?));
+        let producer = match default {
+            Some(wire) => wire.producer,
+            None => unwired_image_data(graph).into_output_pin(),
+        };
+        Ok((producer, warnings))
     }
 
     /// Adds to `graph` a read of the value set on the input [`VALUE_INPUT`]

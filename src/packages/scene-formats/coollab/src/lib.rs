@@ -37,8 +37,8 @@ pub use built_in::{
     scene_for_quick_fix,
 };
 pub use default_function::{
-    DefaultFunctions, fits_in_place_of_default, has_no_function_unwired, places_a_function,
-    picker_defaults_arriving, with_stand_in_functions,
+    DefaultFunctions, fits_in_place_of_default, has_no_function_unwired, picker_defaults_arriving,
+    places_a_function, with_stand_in_functions,
 };
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;
@@ -49,9 +49,10 @@ pub use particle_scene::{
     HeldRule, ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes, RuleReflection,
 };
 pub use ui_node_kind::{
-    AuthoredSceneKind, EntryToPlace, GRAPH_UI_NODE_PIN, InheritedInputDeclaration,
-    InputDeclaration, IntrinsicUiNodeEntry, OutputDeclaration, PinsFrom, PlacedAs, PlacedScene,
-    PlacementTarget, RuleCall, ShownValueType, TableOfParticlesDeclaration, TableUse, UiNodeKind,
-    VALUE_INPUT, ValueDeclaration, inherited_input_name, intrinsic_ui_node_entries,
-    intrinsic_ui_node_entry, own_ui_node_value_key, rule_wired_by_no_graph_error, value_input_id,
+    AuthoredSceneKind, DEFAULT_FUNCTION_INPUT, EntryToPlace, GRAPH_UI_NODE_PIN,
+    InheritedInputDeclaration, InputDeclaration, IntrinsicUiNodeEntry, OutputDeclaration, PinsFrom,
+    PlacedAs, PlacedScene, PlacementTarget, RuleCall, ShownValueType, TableOfParticlesDeclaration,
+    TableUse, UiNodeKind, VALUE_INPUT, ValueDeclaration, inherited_input_name,
+    intrinsic_ui_node_entries, intrinsic_ui_node_entry, own_ui_node_value_key,
+    rule_wired_by_no_graph_error, value_input_id,
 };

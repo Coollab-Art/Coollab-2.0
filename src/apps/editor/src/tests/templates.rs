@@ -5,15 +5,19 @@
 use super::{on_screen, place};
 use crate::command::CommandCompletion;
 use crate::command::commands::canvas::Select;
-use crate::command::commands::graph::{Connect, ConvertToLocalValue, Cut, Delete, Duplicate};
+use crate::command::commands::graph::{
+    AddNode, Connect, ConvertToLocalValue, Cut, Delete, Duplicate,
+};
 use crate::command::commands::scene::{self, NewScene};
-use crate::document::{NodeId, SceneId, input_id, output_id};
+use crate::command::commands::{Placing, SceneToRun};
+use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
+use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
-use coollab_formats::{GRAPH_UI_NODE_PIN, GraphTemplate};
+use coollab_formats::{DEFAULT_FUNCTION_INPUT, GRAPH_UI_NODE_PIN, GraphTemplate};
 use egui::{Key, Pos2, vec2};
 use egui_noodle::{InPin, OutPin, Wire};
 use slots::ArchetypePart;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn add_scene(editor: &mut TestEditor, template: GraphTemplate) -> SceneId {
     let answer = editor.run_command_json(scene::Add {
@@ -146,11 +150,9 @@ fn a_copy_of_a_node_playing_a_part_plays_none() {
         })
         .unwrap();
     assert_eq!(played_parts(&editor, scene).len(), 2);
-    let node_count = editor
-        .document()
-        .scene_graph(scene)
-        .unwrap()
-        .nodes()
+    // Not the image each Input owns, what it shows on its own.
+    let node_count = (editor.document().scene_graph(scene).unwrap().nodes())
+        .filter(|(_, node)| node.payload.owner().is_none())
         .count();
     assert_eq!(node_count, 4);
 }
@@ -169,4 +171,61 @@ fn converting_an_input_playing_a_part_is_unavailable() {
         Ok(CommandCompletion::Unavailable { .. })
     ));
     assert_eq!(played_parts(&editor, scene).len(), 4);
+}
+
+/// The scene each input of `owner` places while nothing is wired into it, by input: the UiNodes it
+/// owns.
+fn owned_scenes(editor: &TestEditor, owner: NodeId) -> BTreeMap<String, SceneId> {
+    let graph = editor.document().graph_of(owner).unwrap();
+    (graph.nodes())
+        .filter_map(|(_, node)| {
+            let (owned_by, input) = node.payload.owner()?.fed()?;
+            let UiNodeKind::Scene(placed) = node.payload.kind() else {
+                return None;
+            };
+            (owned_by == owner).then(|| (input.to_string(), placed.scene))
+        })
+        .collect()
+}
+
+/// A Transition scene's From and To place a Checkerboard and a Radial Gradient while nothing is
+/// wired into them, as a Brick transition's do: the project holds their copies, each Input shown
+/// on its own reads its own, and the scene placed unwired places them.
+#[test]
+fn a_transition_scene_s_images_default_to_a_checkerboard_and_a_radial_gradient() {
+    let mut editor = TestEditor::new();
+    let parent = editor.shown_scene();
+    let scene = add_scene(&mut editor, GraphTemplate::ImageTransition);
+    editor.settle();
+    let copies = &editor
+        .document()
+        .dependencies(scene)
+        .unwrap()
+        .default_functions;
+    let checkerboard = copies[&"coollab::Checkerboard".parse().unwrap()];
+    let radial_gradient = copies[&"coollab::Radial Gradient".parse().unwrap()];
+
+    for (part, copy) in [
+        (ArchetypePart::TransitionFrom, checkerboard),
+        (ArchetypePart::TransitionTo, radial_gradient),
+    ] {
+        let input = playing(&editor, scene, part);
+        let default = BTreeMap::from([(DEFAULT_FUNCTION_INPUT.to_owned(), copy)]);
+        assert_eq!(owned_scenes(&editor, input), default, "{part:?}");
+    }
+
+    editor.run_command(scene::Show { scene: parent }).unwrap();
+    let placed = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(scene)),
+        place_at: PlaceAt::Free {
+            scene: parent,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
+    });
+    let from_and_to = BTreeMap::from([
+        ("from".to_owned(), checkerboard),
+        ("to".to_owned(), radial_gradient),
+    ]);
+    assert_eq!(owned_scenes(&editor, placed), from_and_to);
 }

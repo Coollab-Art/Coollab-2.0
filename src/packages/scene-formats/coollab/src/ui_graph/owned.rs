@@ -11,7 +11,9 @@ use crate::default_function::places_a_function;
 use crate::{PlacedAs, PlacedScene, UiNodeKind};
 use runtime::NodeId;
 use scene_format::{Scene, SceneId, Scenes};
-use slots::{DefaultFunction, Dimension, InputSlot, Interface, SlotId, SlotPath, TableRows};
+use slots::{
+    DefaultFunction, Dimension, InputSlot, Interface, LibraryEntryId, SlotId, SlotPath, TableRows,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
 use utils::{Error, Result, ResultExt, internal_error, user_error};
@@ -94,14 +96,16 @@ pub struct DefaultToPlace {
 
 /// What `graph` should hold of the UiNodes it owns: first each owned UiNode to remove, with
 /// those it owns, then, on the graph without them, the defaults of each input of a UiNode placing
-/// a scene or a rule nothing feeds ([`defaults_to_place`]), and with `implicit` the renderer of a
-/// particle scene placing none, with its own defaults; and the table each Table input holding
-/// none holds as placed. A UiNode whose interface is not ready yet gets its own once it is.
-/// Applied, a second plan of the same graph changes nothing.
+/// a scene or a rule nothing feeds ([`defaults_to_place`]), and of an Input UiNode of an image -
+/// what it gives shown on its own, through `own_default_functions` (`UiGraph::default_functions`)
+/// -, and with `implicit` the renderer of a particle scene placing none, with its own defaults;
+/// and the table each Table input holding none holds as placed. A UiNode whose interface is not
+/// ready yet gets its own once it is. Applied, a second plan of the same graph changes nothing.
 // TODO(Performance) plans the whole graph after every command; scope it to the UiNodes a command
 // changed once projects grow enough to measure it.
 pub fn plan_owned_nodes(
     graph: &impl OwnedNodesView,
+    own_default_functions: &BTreeMap<LibraryEntryId, SceneId>,
     scenes: &Scenes,
     implicit: Option<ImplicitRenderer>,
 ) -> Result<OwnedPlan> {
@@ -163,15 +167,28 @@ pub fn plan_owned_nodes(
         }
     }
     for node in kept() {
+        let is_fed = |input: &SlotId| {
+            node.values_set_by_owner.contains_key(input)
+                || (graph.wired_into(node.id, input)).is_some_and(|from| !removed.contains(&from))
+        };
+        if let UiNodeKind::Input(input) = node.kind {
+            let own = input.own_interface()?;
+            let holder = Holder {
+                name: &input.label,
+                interface: &own,
+                resolved: own_default_functions,
+            };
+            match defaults_of(scenes, holder, None, &is_fed, &mut Vec::new()) {
+                Ok(defaults) => push_owned_tree(&mut plan, scenes, node.id, &defaults)?,
+                Err(error) => plan.errors.push((node.id, error)),
+            }
+            continue;
+        }
         let Some(entry) = node.kind.scene_or_rule_entry() else {
             continue;
         };
         let Some(interface) = scenes.interface(entry) else {
             continue;
-        };
-        let is_fed = |input: &SlotId| {
-            node.values_set_by_owner.contains_key(input)
-                || (graph.wired_into(node.id, input)).is_some_and(|from| !removed.contains(&from))
         };
         match defaults_to_place(scenes, entry, is_fed) {
             Ok(defaults) => push_owned_tree(&mut plan, scenes, node.id, &defaults)?,
@@ -277,20 +294,40 @@ pub fn defaults_to_place(
     holder: SceneId,
     is_fed: impl Fn(&SlotId) -> bool,
 ) -> Result<Vec<DefaultToPlace>> {
-    defaults_of(scenes, scenes.get(holder)?, None, &is_fed, &mut Vec::new())
+    let holder = Holder::of_scene(scenes.get(holder)?)?;
+    defaults_of(scenes, holder, None, &is_fed, &mut Vec::new())
 }
 
-/// [`defaults_to_place`] of `holder`, the functions `set` sets - with the scene resolving their
-/// entries - placed in place of its own defaults. `placing` are the defaults being placed, the
+/// What holds the inputs whose defaults are placed: a scene, or an Input UiNode of an image.
+#[derive(Clone, Copy)]
+struct Holder<'a> {
+    name: &'a str,
+    interface: &'a Interface,
+    /// The scene each library entry its default functions name resolves to.
+    resolved: &'a BTreeMap<LibraryEntryId, SceneId>,
+}
+
+impl<'a> Holder<'a> {
+    fn of_scene(scene: &'a Scene) -> Result<Self> {
+        Ok(Self {
+            name: scene.name(),
+            interface: scene.interface().ready_or_error()?,
+            resolved: scene.resolved_entries(),
+        })
+    }
+}
+
+/// [`defaults_to_place`] of `holder`, the functions `set` sets - with the scenes their entries
+/// resolve to - placed in place of its own defaults. `placing` are the defaults being placed, the
 /// outermost first.
 fn defaults_of(
     scenes: &Scenes,
-    holder: &Scene,
-    set: Option<(&DefaultFunction, &Scene)>,
+    holder: Holder,
+    set: Option<(&DefaultFunction, &BTreeMap<LibraryEntryId, SceneId>)>,
     is_fed: &dyn Fn(&SlotId) -> bool,
     placing: &mut Vec<SceneId>,
 ) -> Result<Vec<DefaultToPlace>> {
-    let interface = holder.interface().ready_or_error()?;
+    let interface = holder.interface;
     let mut placed = Vec::new();
     for slot in &interface.inputs {
         let id = &slot.contract.id;
@@ -302,7 +339,7 @@ fn defaults_of(
             if set_here.is_some() {
                 return Err(user_error!(
                     "a default sets a function on '{id}' of '{}', which places none",
-                    holder.name()
+                    holder.name
                 )
                 .fix(format!("set a value on '{id}', or nothing")));
             }
@@ -311,13 +348,13 @@ fn defaults_of(
         if is_fed(id) {
             continue;
         }
-        let (function, resolver) = match (set_here, &slot.default_function) {
+        let (function, resolved) = match (set_here, &slot.default_function) {
             (Some(set), _) => set,
-            (None, Some(declared)) => (declared, holder),
+            (None, Some(declared)) => (declared, holder.resolved),
             (None, None) => continue,
         };
         let in_its_default = || format!("placing the default of the input '{id}'");
-        let Some(default) = resolver.resolved_entry(&function.entry) else {
+        let Some(&default) = resolved.get(&function.entry) else {
             continue;
         };
         let scene = scenes.get(default)?;
@@ -353,8 +390,8 @@ fn defaults_of(
         placing.push(default);
         let nested = defaults_of(
             scenes,
-            scene,
-            Some((function, resolver)),
+            Holder::of_scene(scene)?,
+            Some((function, resolved)),
             &is_set_to_a_value,
             placing,
         );
@@ -407,7 +444,7 @@ pub fn place_owned_defaults(
         placed,
         tables,
         errors,
-    } = plan_owned_nodes(ui_graph, scenes, implicit)?;
+    } = plan_owned_nodes(ui_graph, &ui_graph.default_functions, scenes, implicit)?;
     if let Some((node, error)) = errors.into_iter().next() {
         let label = (ui_graph.nodes.iter())
             .find(|ui_node| ui_node.id == node)

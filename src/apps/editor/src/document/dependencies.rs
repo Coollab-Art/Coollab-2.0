@@ -1,6 +1,6 @@
 //! What a copy depends on: the copies of the project its unwired function inputs place (its
 //! default functions) and its code imports (its modules), stored on the copy as the `SceneId`s
-//! they resolve to. The project resolves both through them, never through the library, so two
+//! they resolve to - and an authored scene, those its image Inputs place. The project resolves both through them, never through the library, so two
 //! copies of one entry may resolve one reference to two copies - which "Update only this one"
 //! makes, splitting the copy its UiNode places from the others. See `309-Default Functions.md`
 //! and `312-Project Copy Dependencies.md`.
@@ -145,10 +145,10 @@ pub(super) fn resolver_of(
 }
 
 impl Document {
-    /// What the copy `id` depends on; `None` for an entry that is no copy, or not there.
+    /// What the entry `id` depends on - a copy, or an authored scene whose Inputs place default
+    /// functions -; `None` for one not there.
     pub fn dependencies(&self, id: SceneId) -> Option<&Dependencies> {
-        let entry = self.scenes.get(&id)?;
-        entry.copy_source().map(|_| &entry.dependencies)
+        Some(&self.scenes.get(&id)?.dependencies)
     }
 
     /// The project's entries the pins of `node` are read from: those it places, and every copy

@@ -5,6 +5,7 @@
 //! population, or a spawner of a particle per row.
 //! What the document stores of it, and what the lowering matches on.
 
+use crate::default_function::with_stand_in_functions_baked;
 use crate::{HeldRule, RuleId};
 use compiler::ir::ValueFunctionType;
 use compiler::particles::Dimension;
@@ -85,6 +86,11 @@ pub const GRAPH_UI_NODE_PIN: &str = "value";
 /// Inspector sets it. The same for both, so converting one into the other
 /// keeps it.
 pub const VALUE_INPUT: &str = "own_value";
+
+/// The id of the input of an Input UiNode of an image: the function it gives while its graph is
+/// shown on its own, a UiNode it owns, placed as its graph's input places one while nothing is
+/// wired into it. No wire feeds it.
+pub const DEFAULT_FUNCTION_INPUT: &str = "default_function";
 
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
 pub struct PlacedScene {
@@ -477,8 +483,7 @@ impl UiNodeKind {
                 inputs: vec![input],
                 outputs: Vec::new(),
             }),
-            UiNodeKind::Input(input) => holding("Default", &input.slot_type, &input.editing_spec)
-                .and_then(|value| giving(value, input.ui_node_pin())),
+            UiNodeKind::Input(input) => input.own_interface(),
             UiNodeKind::InheritedInput(input) => giving(None, Ok(input.ui_node_pin())),
             UiNodeKind::Value(value) => holding("Value", &value.slot_type, &value.editing_spec)
                 .and_then(|held| giving(held, value.ui_node_pin())),
@@ -704,6 +709,40 @@ impl PlacedScene {
 }
 
 impl InputDeclaration {
+    /// Its pins: its one output pin, and the input no wire feeds of an Input of a value, its
+    /// default ([`VALUE_INPUT`]), or of an image, the function it gives shown on its own
+    /// ([`DEFAULT_FUNCTION_INPUT`]) - the one standing in for its graph's input, a UiNode it owns.
+    pub fn own_interface(&self) -> Result<Interface> {
+        let own_input = match own_value_slot("Default", &self.slot_type, &self.editing_spec) {
+            Some(held) => Some(held?),
+            None if self.slot_type.is_function_of_a_position_2d() => {
+                Some(self.default_function_slot()?)
+            }
+            None => None,
+        };
+        Ok(Interface {
+            inputs: own_input.into_iter().collect(),
+            outputs: vec![self.ui_node_pin()?],
+        })
+    }
+
+    /// The input [`DEFAULT_FUNCTION_INPUT`] of an Input of an image: the slot its graph's
+    /// interface declares, placing the function standing in for it, fed by no wire.
+    fn default_function_slot(&self) -> Result<InputSlot> {
+        let id = SlotId::new(DEFAULT_FUNCTION_INPUT)?;
+        let mut slot = input_slot(id, "Default", &self.slot_type)?;
+        slot.contract = slot.contract.value_only();
+        if let Some(part) = self.archetype_part {
+            slot.contract.role = Some(Role::Archetype(part));
+        }
+        let interface = with_stand_in_functions_baked(Interface {
+            inputs: vec![slot],
+            outputs: Vec::new(),
+        })?;
+        (interface.inputs.into_iter().next())
+            .internal_context("the stand-in of an Input's default kept its slot")
+    }
+
     /// The input it declares in its graph's interface, at `default`, the
     /// default set on it, or its type's where it holds none of its type:
     /// what an input of the UiNodes placing the graph is reset to, which

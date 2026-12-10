@@ -142,6 +142,7 @@ impl Document {
             | Edit::SetMissing { .. }
             | Edit::SetFolder { .. }
             | Edit::SetMetadata { .. }
+            | Edit::SetDependencies { .. }
             | Edit::SetParticleShape { .. }
             | Edit::SetOwner { .. }
             | Edit::MoveNode { .. } => {}

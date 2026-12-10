@@ -21,7 +21,7 @@ pub struct InputSlot {
     pub fields: ByDimension<InputFields>,
     /// What a function input, or a picker, places while nothing is wired into it: a library
     /// entry (`coollab::Disk`), the function it declares, else its type's. `None` for a value
-    /// widget, and a function input placing nothing (an ISF's image, transparent). Outside the
+    /// widget, and a function input placing nothing (an image no function stands in for, transparent). Outside the
     /// contract for the reason `default` is: a project resolves an entry against the copies it
     /// holds.
     pub default_function: Option<DefaultFunction>,

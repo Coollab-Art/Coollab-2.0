@@ -75,8 +75,8 @@ use runtime::NodeId;
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{
-    BoundTypes, Conversion, InheritedRole, InputSlot, Interface, LeafType, OutputSlot,
-    ResolutionScale, Role, SlotId, SlotPath, SlotType,
+    BoundTypes, Conversion, InheritedRole, InputSlot, Interface, LeafType, LibraryEntryId,
+    OutputSlot, ResolutionScale, Role, SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -280,16 +280,22 @@ pub struct UiGraph {
     /// [`QualityTrade::resolution_scale`]), and its image Outputs, and the preview of any of its
     /// UiNodes, are stored at the render size times this, read at full size.
     pub resolution_scale: ResolutionScale,
+    /// The scene each library entry its own default functions name resolves to - those its image
+    /// Inputs place while nothing is wired into them -, as its project resolves them: what its
+    /// Input UiNodes give shown on their own (`plan_owned_nodes`), and its scene resolves them
+    /// to (`scene_format::Scene::with_resolved_entries`).
+    pub default_functions: BTreeMap<LibraryEntryId, SceneId>,
 }
 
 impl UiGraph {
-    /// The graph of `scene`, at its render size's resolution.
+    /// The graph of `scene`, at its render size's resolution, resolving no default function.
     pub fn new(scene: SceneId, nodes: Vec<UiNode>, connections: Vec<UiConnection>) -> Self {
         Self {
             scene,
             nodes,
             connections,
             resolution_scale: ResolutionScale::ONE,
+            default_functions: BTreeMap::new(),
         }
     }
 }
@@ -333,9 +339,12 @@ impl UiGraph {
             nodes,
             connections,
             resolution_scale,
+            default_functions,
         } = self;
         split_hashes(|compiled, interface_only| {
             (scene, connections, resolution_scale).hash(compiled);
+            // What its scene resolves them to: the UiNodes placing it place them.
+            default_functions.hash(interface_only);
             for node in nodes {
                 node.hash_split(compiled, interface_only);
             }

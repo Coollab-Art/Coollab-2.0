@@ -1,7 +1,7 @@
 //! The node graph format: a graph scene's own UiNodes, a graph scene placed in
 //! another, what a wire between two scenes does to the colours it carries, the
 //! encoding an ISF filter renders in, and what an image input nothing is
-//! wired into reads; and a UiNode, or a scene, at a resolution scale.
+//! wired into reads, a scene inside or placed; and a UiNode, or a scene, at a resolution scale.
 
 use crate::coollab_tests;
 
@@ -20,6 +20,7 @@ coollab_tests!(
         test_scene_at_half
     },
     time_from_the_placing_graph,
+    transition_scene_shown_alone,
     unwired_image_input,
     unwired_isf_image_input,
     unwired_isf_transition
