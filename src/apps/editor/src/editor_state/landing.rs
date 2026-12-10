@@ -2,7 +2,7 @@
 //! interface read (an ISF's, its GLSL parsed), a particle rule reflected: each edit of such an
 //! entry leaves it pending in the document, keeping its last, and a task works it out, its result
 //! landing on the Main lane - dropped when the entry changed again meanwhile
-//! (`319-Rule Reflection on a Task.md`).
+//! (`319-Rule Reflection on a Task.md`, `344-ISF Interface on a Task.md`).
 
 use super::EditorState;
 use crate::document::{Landed, RuleToReflect, SceneId, SceneToDerive, ToLand};

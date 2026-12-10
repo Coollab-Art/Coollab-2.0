@@ -227,7 +227,8 @@ impl SceneToRun {
     }
 
     /// Whether its pins are not known yet: still being read ([`Self::is_pending`]) and never read
-    /// before - else a UiNode placing it shows the pins it last had meanwhile.
+    /// before - else a UiNode placing it shows the pins it last had meanwhile, and is wired by them
+    /// (`344-ISF Interface on a Task.md`).
     pub(crate) fn has_no_pins_yet(&self, ctx: &CommandContext) -> bool {
         match self {
             SceneToRun::Library(_) => false,

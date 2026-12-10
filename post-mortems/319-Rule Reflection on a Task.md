@@ -2,7 +2,7 @@
 
 *2026 December 4*
 
-Step 4b3 of the functions plan. A project's particle rule was reflected on the UI thread that applied the edit (`refresh_rule`, its `TODO(Tasks)`), naga validating its code once per dimension since 4b (`317-Dimension Generic.md`), and a Rule UiNode whose rule did not load showed no pins and no reason until a particle scene placing it compiled. Now a rule's reflection runs on a task (`ReflectRule`, since become the `LandingTask` of `editor_state/landing.rs`, which reads an ISF's interface too), and what waits on it says so: a scene's interface is pending, a UiNode's failure is a status. Decided with the user while planning 4b3 (2026-12-04), the rest at its reviews.
+Step 4b3 of the functions plan. A project's particle rule was reflected on the UI thread that applied the edit (`refresh_rule`, its `TODO(Tasks)`), naga validating its code once per dimension since 4b (`317-Dimension Generic.md`), and a Rule UiNode whose rule did not load showed no pins and no reason until a particle scene placing it compiled. Now a rule's reflection runs on a task (`ReflectRule`, since become the `LandingTask` of `editor_state/landing.rs`, which reads an ISF's interface too, `344-ISF Interface on a Task.md`), and what waits on it says so: a scene's interface is pending, a UiNode's failure is a status. Decided with the user while planning 4b3 (2026-12-04), the rest at its reviews.
 
 ## Alternatives considered
 

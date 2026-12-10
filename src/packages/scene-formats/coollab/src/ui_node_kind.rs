@@ -90,7 +90,7 @@ pub const VALUE_INPUT: &str = "own_value";
 
 /// The id of the input of an Input UiNode of an image: the function it gives while its graph is
 /// shown on its own, a UiNode it owns, placed as its graph's input places one while nothing is
-/// wired into it. Only that UiNode feeds it (`Feeding::Owned`).
+/// wired into it. Only that UiNode feeds it (`Feeding::Owned`). See `309-Default Functions.md`.
 pub const DEFAULT_FUNCTION_INPUT: &str = "default_function";
 
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]

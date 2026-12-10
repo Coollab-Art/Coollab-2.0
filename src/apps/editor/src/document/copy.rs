@@ -286,7 +286,8 @@ impl Document {
     /// The edits giving each authored scene the copies the default functions of its image Inputs
     /// resolve to - those the UiNodes placing it place, and each Input shown on its own: each it
     /// resolves already kept, the others copied from `library` ([`Self::dependencies_of`]), one
-    /// it no longer names dropped. None for a scene resolving them already.
+    /// it no longer names dropped. None for a scene resolving them already. See
+    /// `309-Default Functions.md`.
     pub(super) fn default_function_copy_edits(&self, library: &SceneLibrary) -> Result<Vec<Edit>> {
         let mut plan = DependencyPlan::new(library, Vec::new());
         let mut resolving = Vec::new();

@@ -288,7 +288,7 @@ impl Scene {
     }
 
     /// Its interface, or while pending the last one it had: what the UiNodes placing it draw, so
-    /// their pins do not flicker while it is worked out again.
+    /// their pins do not flicker while it is worked out again (`344-ISF Interface on a Task.md`).
     pub fn latest_interface(&self) -> InterfaceState<&Arc<Interface>, &Error> {
         match (&self.interface, &self.last_interface) {
             (InterfaceState::Pending, Some(last)) => InterfaceState::Ready(last),
