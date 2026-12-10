@@ -45,6 +45,7 @@ coollab_tests!(
     ring_of_diamonds,
     rotated_twice,
     screen_of_two_images,
+    screen_unwired,
     sine_of_time_as_radius,
     soft_shape_aligned,
     outlined_disk {

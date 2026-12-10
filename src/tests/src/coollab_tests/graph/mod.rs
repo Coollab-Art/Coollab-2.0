@@ -21,5 +21,6 @@ coollab_tests!(
     },
     time_from_the_placing_graph,
     unwired_image_input,
-    unwired_isf_image_input
+    unwired_isf_image_input,
+    unwired_isf_transition
 );
