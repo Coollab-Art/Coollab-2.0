@@ -1,0 +1,46 @@
+
+
+```json5
+{
+    inputs: [
+        {id: "position", type: "Position", role: "modifier.input"},
+        
+        {id: "normalized", type: "Bool", default: true},
+        {id: "scale", type: "Size2D", default: [1.,1.]},
+        {id: "logarithmic", type: "Bool", default: false},
+        
+    ],
+    outputs: [{id: "main", type: "Position", role: "modifier.output"}],
+    keywords: ["radial"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+
+fn main() -> Position {
+    // Each copy turned by 2.4 radians from the last and shifted, so their grids never line up.
+    
+    var pos = position();
+    if(normalized()==1u){
+    pos.x=atan2(position().y,position().x)/TAU;
+    }
+    else{
+    pos.x=atan2(position().y,position().x);
+    }
+    pos.x*=scale().x;
+    pos.y*=scale().y;
+
+    if(logarithmic()==1u){
+        pos.y=log(length(position().xy));
+
+    }
+    else{
+        pos.y=length(position().xy);
+    }
+    
+
+
+    return pos;
+}
+```
