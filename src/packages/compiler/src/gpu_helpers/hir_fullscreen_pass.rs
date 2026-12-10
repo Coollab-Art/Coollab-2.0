@@ -23,7 +23,7 @@ static FULLSCREEN_VERTEX_WGSL: LazyLock<String> =
 
 const FULLSCREEN_VERTEX_MAIN_WGSL: &str = include_str!("fullscreen_vertex.wgsl");
 
-/// The vertex stage of a fullscreen pass, for a pass built otherwise (`HirTextureReadingPass`):
+/// The vertex stage of a fullscreen pass, for a pass built otherwise (`HirLoweredShaderPass`):
 /// draws [`FULLSCREEN_VERTEX_COUNT`] vertices, from no vertex or index buffer.
 pub fn fullscreen_vertex_wgsl() -> &'static str {
     FULLSCREEN_VERTEX_WGSL.as_str()

@@ -6,7 +6,7 @@ use super::hir_isf_render_size_expression::HirIsfRenderSizeExpression;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
 use compiler::gpu_helpers::{
-    HirConstantSampler, HirTextureReadingPass, NO_ANISOTROPY, TextureReads,
+    HirConstantSampler, HirLoweredShaderPass, NO_ANISOTROPY, TextureReads,
 };
 use compiler::hir_graph::*;
 use compiler::image::flat_color_image;
@@ -233,7 +233,7 @@ impl IsfExpansion<'_> {
     }
 
     /// The image of the last pass, and a warning for each pass reading a
-    /// buffer no pass wrote yet this frame. Each pass is a `HirTextureReadingPass` binding
+    /// buffer no pass wrote yet this frame. Each pass is a `HirLoweredShaderPass` binding
     /// `uniforms`, the images bound as textures and the named buffers, and reading the
     /// image inputs read as functions.
     pub(super) fn add_pass_nodes(
@@ -302,18 +302,18 @@ impl IsfExpansion<'_> {
             // A buffer's producer depends on which passes ran before this one.
             let buffer_bindings =
                 buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings)?;
-            let mut texture_reading_pass = HirTextureReadingPass::new(
+            let mut lowered_shader_pass = HirLoweredShaderPass::new(
                 &vertex_wgsl,
                 fragment_module,
                 TextureReads::ByName(texture_reads.clone()),
                 target,
             )?;
-            texture_reading_pass.label = Some(pass_label(scene_name, passes, pass_index));
-            texture_reading_pass
+            lowered_shader_pass.label = Some(pass_label(scene_name, passes, pass_index));
+            lowered_shader_pass
                 .size
                 .connect(render_size_expressions[&render_size_key(pass)]);
-            texture_reading_pass.vertex_end.connect(vertex_end);
-            let node = add_pass(graph, texture_reading_pass, &shared, buffer_bindings)?;
+            lowered_shader_pass.vertex_end.connect(vertex_end);
+            let node = add_pass(graph, lowered_shader_pass, &shared, buffer_bindings)?;
             buffers.written(graph, passes, pass_index, node)?;
             output = Some(node);
         }
@@ -338,7 +338,7 @@ struct SharedPassBindings<'a> {
 /// the image inputs read as functions.
 fn add_pass(
     graph: &mut HirGraph,
-    mut pass: HirTextureReadingPass,
+    mut pass: HirLoweredShaderPass,
     shared: &SharedPassBindings,
     buffer_bindings: Vec<(String, OutputPin<TypedAtConstruction>)>,
 ) -> Result<OutputPin<DtyColorImage>> {

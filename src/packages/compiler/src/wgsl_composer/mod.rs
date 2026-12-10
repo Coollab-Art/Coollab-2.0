@@ -224,8 +224,10 @@ impl WgslComposer {
 
     /// A part of lowered code, `module` - a shader written in another language, lowered by naga -
     /// which declares every function of `bound_items` itself, as a stub: each call of one is a call
-    /// of the item bound to its name. It names nothing of the prelude, and declares no binding or
-    /// entry point. Never shared with another part: lowered code keeps its globals.
+    /// of the item bound to its name; and each binding of `bound_items`, which is then the
+    /// prelude's binding bound to its name ([`Self::prelude_binding`]). It names nothing else of
+    /// the prelude, and declares no other binding, nor an entry point. Never shared with another
+    /// part: lowered code keeps its globals.
     pub fn add_module_part(
         &mut self,
         module: &Module,
@@ -236,6 +238,16 @@ impl WgslComposer {
         let prefix = self.next_part_prefix();
         let items = copy_items(module, &mut self.composed, &bound, &prefix)?;
         Ok(PartNames { items, prefix })
+    }
+
+    /// The binding `name` the prelude declares, to bind a binding of lowered code to
+    /// ([`Self::add_module_part`]).
+    pub fn prelude_binding(&self, name: &str) -> Result<PartItem> {
+        match self.prelude_items.item(name) {
+            Some(item @ Item::Global(_)) => Ok(PartItem(item)),
+            Some(Item::Type(_) | Item::Constant(_) | Item::Override(_) | Item::Function(_))
+            | None => Err(internal_error!("the prelude declares no binding `{name}`")),
+        }
     }
 
     /// The prefix naming the items of the next part apart from the others'.
@@ -709,9 +721,11 @@ fn verify_declares_no_interface(
                 .fix("remove it: the shader's entry point is generated"),
         );
     }
+    // A binding bound to anything but the prelude's binding would be copied as its own.
     let own_binding = parsed.global_variables.iter().find_map(|(_, global)| {
         let name = global.name.as_deref()?;
-        (global.binding.is_some() && !bound.contains_key(name)).then_some(name)
+        let bound_to_a_binding = matches!(bound.get(name), Some(Item::Global(_)));
+        (global.binding.is_some() && !bound_to_a_binding).then_some(name)
     });
     if let Some(name) = own_binding {
         return Err(user_error!("{what} declares the binding `{name}`")
