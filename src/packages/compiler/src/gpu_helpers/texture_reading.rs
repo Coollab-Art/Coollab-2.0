@@ -25,6 +25,9 @@ pub fn texture_read_size_type() -> ValueFunctionType {
 /// The resolution code reads what is wired into `pin` over as a texture - what `IMG_SIZE`,
 /// `textureSize` and `texelFetch`'s grid read: an image's own, else the render size. Run as the
 /// reader expands, before anything composes it.
+// TODO(ISF) a function read raw (a gather, the vertex stage of an ISF's own pass) is baked at the
+// render size with no way to pick another: offer the wire inspector's "Baked at" control on such a
+// wire, as on a function wired into data (`slots::ResolutionOffer`). See `ISF.md`.
 pub(crate) fn texture_read_size(
     graph: &mut IrGraph,
     pin: &InputPin<TypedAtConstruction>,
