@@ -232,7 +232,7 @@ pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
 }
 
 /// The attachment of the error refusing to render a function of a value no image shows yet (a
-/// vector field, a position): a gap of the root, not of what it computes.
+/// vector field, a position), or of a 3D position: a gap of the root, not of what it computes.
 #[derive(Debug)]
 pub struct NotShownAsAnImage;
 
@@ -297,6 +297,17 @@ impl Rendered {
             PinType::ValueFunction(function_type) if is_shown_as_a_color_plot(function_type) => {
                 let ramp = HirColorPlot::new(function_type.clone())?;
                 Ok(Rendered::Drawn(Drawing::of(ramp, |ramp| &mut ramp.function)))
+            }
+            // TODO(Editor) show a 3D shape through a default renderer, as Base Renderer draws it.
+            PinType::ValueFunction(function_type)
+                if function_type.form.is_function_of_a_position_3d() =>
+            {
+                Err(unsupported_error!(
+                    "showing the output `{name}`, a {} of a 3D position: it is shown through a renderer only yet",
+                    function_type.pin_type()
+                )
+                .fix("wire it into a renderer")
+                .attach(NotShownAsAnImage))
             }
             PinType::ValueFunction(function_type)
                 if !is_read_as_an_image_function(&function_type.encoding) =>
