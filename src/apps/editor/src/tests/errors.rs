@@ -214,9 +214,10 @@ fn a_build_error_shows_its_cause_and_where_it_is() {
         Pos2::new(5000.0, 5000.0),
     );
     connect(&mut editor, image, orphan, "input_image");
-    // Its image input is a float now, the wire into it kept: the UiNode
-    // can't be built.
-    let image_now_a_float = r#"/*{ "INPUTS": [{ "NAME": "inputImage", "TYPE": "float" }] }*/
+    // Its image input is a float now, sizing a pass, which no image can
+    // drive, the wire into it kept: the UiNode can't be built.
+    let image_now_a_float = r#"/*{ "INPUTS": [{ "NAME": "inputImage", "TYPE": "float" }],
+"PASSES": [{ "TARGET": "small", "WIDTH": "$inputImage", "HEIGHT": "$inputImage" }, {}] }*/
 void main() { gl_FragColor = vec4(inputImage); }"#;
     load_library_file_after_opening(&mut editor, "float_then_image.fs", image_now_a_float);
     editor
