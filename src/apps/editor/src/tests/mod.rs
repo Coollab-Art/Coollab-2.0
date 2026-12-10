@@ -233,21 +233,32 @@ fn previewed_ui_node(editor: &TestEditor) -> Option<NodeId> {
     editor.node_graph().previewed_ui_node(editor.document())
 }
 
-/// The UiNodes of the shown scene.
+/// The UiNodes the canvas shows of the shown scene: not those another owns, the functions
+/// placed into its inputs.
 fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
-    editor.shown_graph().nodes().map(|(id, _)| id).collect()
+    (editor.shown_graph().nodes())
+        .filter(|(_, node)| node.payload.owner().is_none())
+        .map(|(id, _)| id)
+        .collect()
 }
 
 fn selection(editor: &TestEditor) -> BTreeSet<NodeId> {
     editor.node_graph().canvas.selection().nodes.clone()
 }
 
-/// The wires of every scene.
+/// The wires the canvas shows of every scene: not those of a UiNode another owns.
 fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
     editor
         .document()
         .authored_scenes()
-        .flat_map(|(_, _, scene)| scene.graph().wires().iter().copied())
+        .flat_map(|(_, _, scene)| {
+            let graph = scene.graph();
+            let is_shown = move |node: NodeId| {
+                (graph.node(node)).is_some_and(|node| node.payload.owner().is_none())
+            };
+            (graph.wires().iter().copied())
+                .filter(move |wire| is_shown(wire.from.node) && is_shown(wire.to.node))
+        })
         .collect()
 }
 
