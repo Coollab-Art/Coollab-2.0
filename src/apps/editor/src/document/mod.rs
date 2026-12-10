@@ -42,7 +42,7 @@ mod translation;
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
 pub(crate) use authored_scenes::Placements;
 pub use compilable::{
-    DerivedEntries, Landed, RuleToReflect, SceneToDerive, derive_entries, table_id,
+    DerivedEntries, Landed, RuleToReflect, SceneToDerive, ToLand, derive_entries, table_id,
 };
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;

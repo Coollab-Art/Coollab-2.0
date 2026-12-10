@@ -112,25 +112,105 @@ fn unloadable(id: SceneId, name: &str, source_hash: u64, error: Error) -> Scene 
 #[derive(Clone, Derivative)]
 #[derivative(Debug)]
 pub struct SceneToDerive {
-    pub id: SceneId,
+    id: SceneId,
     name: String,
     /// The hash of what it is derived from: a scene derived from anything else is stale.
-    pub source_hash: u64,
+    source_hash: u64,
     #[derivative(Debug = "ignore")]
     source: LoadableScene,
     default_functions: BTreeMap<LibraryEntryId, SceneId>,
 }
 
 impl SceneToDerive {
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
     /// Its scene, its interface read: slow for an ISF, so then never on the UI thread.
-    pub fn derive(&self) -> Scene {
+    fn derive(&self) -> Scene {
         let hashes = SceneHashes::of_whole_source(self.source_hash);
         let scene = Scene::from_source(self.id, &self.name, hashes, self.source.clone());
         scene.with_default_function_copies(self.default_functions.clone())
+    }
+}
+
+impl ToLand for SceneToDerive {
+    type Worked = Scene;
+    const WHAT: &str = "scene";
+
+    fn id(&self) -> SceneId {
+        self.id
+    }
+
+    fn source_hash(&self) -> u64 {
+        self.source_hash
+    }
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn work(&self) -> Scene {
+        self.derive()
+    }
+
+    fn land(&self, document: &mut Document, scene: Scene) -> Result<Landed> {
+        document.land_scene(self.source_hash, scene)
+    }
+
+    fn wanted(entries: &mut DerivedEntries) -> &mut Wanted<Self> {
+        &mut entries.to_derive
+    }
+}
+
+/// What a task works out of an entry off the UI thread, then lands in the document: a copied
+/// scene's interface read ([`SceneToDerive`]), a rule reflected ([`RuleToReflect`]). A newer one
+/// of its entry supersedes it (`319-Rule Reflection on a Task.md`).
+pub trait ToLand: Send + Sized + 'static {
+    /// What the task works out.
+    type Worked: Send + 'static;
+
+    /// What it works out of the entry, in a task's name and an error: "scene", "rule".
+    const WHAT: &str;
+
+    /// The entry it works out.
+    fn id(&self) -> SceneId;
+
+    /// The hash of what it is worked out from: what is worked out of anything else is stale.
+    fn source_hash(&self) -> u64;
+
+    /// What the entry is called.
+    fn name(&self) -> &str;
+
+    /// Works it out: slow, so never on the UI thread.
+    fn work(&self) -> Self::Worked;
+
+    /// Lands `worked` in `document` - dropped when the entry changed since -, then the UiNodes
+    /// placing the entry read their pins anew.
+    fn land(&self, document: &mut Document, worked: Self::Worked) -> Result<Landed>;
+
+    /// Those wanted, of `entries`.
+    fn wanted(entries: &mut DerivedEntries) -> &mut Wanted<Self>;
+}
+
+/// The entries whose work is wanted, for tasks to run: a newer one of an entry replaces the one
+/// before.
+#[derive(Clone, Debug)]
+pub struct Wanted<T>(BTreeMap<SceneId, T>);
+
+impl<T> Default for Wanted<T> {
+    fn default() -> Self {
+        Self(BTreeMap::new())
+    }
+}
+
+impl<T: ToLand> Wanted<T> {
+    fn insert(&mut self, to_land: T) {
+        self.0.insert(to_land.id(), to_land);
+    }
+
+    fn remove(&mut self, entry: SceneId) {
+        self.0.remove(&entry);
+    }
+
+    fn take(&mut self) -> Vec<T> {
+        std::mem::take(&mut self.0).into_values().collect()
     }
 }
 
@@ -164,12 +244,10 @@ pub struct DerivedEntries {
     /// worked out again after every projection ([`Document::refresh_spots`]),
     /// never per frame.
     pub spots: BTreeMap<SceneId, Vec<EntrySpot>>,
-    /// The rules whose reflection is wanted, for a task to run: a newer one of a rule replaces
-    /// the one before.
-    to_reflect: BTreeMap<RuleId, RuleToReflect>,
-    /// The copied scenes whose interface is wanted, pending in `scenes`, for a task to derive: a
-    /// newer one of a scene replaces the one before.
-    to_derive: BTreeMap<SceneId, SceneToDerive>,
+    /// The rules whose reflection is wanted.
+    to_reflect: Wanted<RuleToReflect>,
+    /// The copied scenes whose interface is wanted, pending in `scenes`.
+    to_derive: Wanted<SceneToDerive>,
 }
 
 /// A particle rule of the project: what a particle scene compiles, and the pins of the Rule
@@ -201,24 +279,43 @@ impl DerivedRule {
 #[derive(Clone, Derivative)]
 #[derivative(Debug)]
 pub struct RuleToReflect {
-    pub id: RuleId,
+    id: RuleId,
     name: String,
     /// [`DerivedRule::source_hash`].
-    pub source_hash: u64,
+    source_hash: u64,
     #[derivative(Debug = "ignore")]
     declaration: Arc<RuleDeclaration>,
 }
 
-impl RuleToReflect {
-    pub fn name(&self) -> &str {
+impl ToLand for RuleToReflect {
+    type Worked = Result<Arc<ParticleRule>>;
+    const WHAT: &str = "rule";
+
+    fn id(&self) -> SceneId {
+        self.id.entry()
+    }
+
+    fn source_hash(&self) -> u64 {
+        self.source_hash
+    }
+
+    fn name(&self) -> &str {
         &self.name
     }
 
-    /// Its rule reflected (`ParticleRule::reflect`): slow, so never on the UI thread.
-    pub fn reflect(&self) -> Result<Arc<ParticleRule>> {
+    /// Its rule reflected (`ParticleRule::reflect`).
+    fn work(&self) -> Result<Arc<ParticleRule>> {
         (ParticleRule::reflect(self.declaration.clone()))
             .map(Arc::new)
             .map_err(|error| does_not_load(&self.name, error))
+    }
+
+    fn land(&self, document: &mut Document, reflection: Self::Worked) -> Result<Landed> {
+        document.land_rule_reflection(self.id, self.source_hash, reflection)
+    }
+
+    fn wanted(entries: &mut DerivedEntries) -> &mut Wanted<Self> {
+        &mut entries.to_reflect
     }
 }
 
@@ -260,18 +357,16 @@ impl Document {
 }
 
 impl Document {
-    /// The rules whose reflection is wanted since the last call, for tasks to run, each landing
-    /// with [`Self::land_rule_reflection`].
-    pub fn take_rules_to_reflect(&mut self) -> Vec<RuleToReflect> {
-        std::mem::take(&mut self.entries.to_reflect)
-            .into_values()
-            .collect()
+    /// What is wanted of `T` since the last call, for tasks to work out, each landing with
+    /// [`ToLand::land`].
+    pub fn take_wanted<T: ToLand>(&mut self) -> Vec<T> {
+        T::wanted(&mut self.entries).take()
     }
 
     /// Lands `reflection`, of the rule `id` as it was when `source_hash` hashed it - dropped when
     /// the rule changed since - then the UiNodes placing it read their pins anew. It settles no
     /// particle conflict: those are read from what the rule declares, settled when it changed.
-    pub fn land_rule_reflection(
+    fn land_rule_reflection(
         &mut self,
         id: RuleId,
         source_hash: u64,
@@ -283,17 +378,9 @@ impl Document {
         self.after_landing(id.entry())
     }
 
-    /// The copied scenes whose interface is wanted since the last call, for tasks to derive, each
-    /// landing with [`Self::land_scene`].
-    pub fn take_scenes_to_derive(&mut self) -> Vec<SceneToDerive> {
-        std::mem::take(&mut self.entries.to_derive)
-            .into_values()
-            .collect()
-    }
-
     /// Lands `scene`, derived as it was when `source_hash` hashed it - dropped when the copy
     /// changed since - then the UiNodes placing it read their pins anew.
-    pub fn land_scene(&mut self, source_hash: u64, scene: Scene) -> Result<Landed> {
+    fn land_scene(&mut self, source_hash: u64, scene: Scene) -> Result<Landed> {
         let id = scene.id();
         let is_awaited = (self.entries.scenes.get(id)).is_ok_and(|pending| {
             pending.interface().is_pending() && pending.source_hash() == source_hash
@@ -329,18 +416,19 @@ impl Document {
     /// task would: for a test of the document, which has no tasks.
     #[cfg(any(test, feature = "test-support"))]
     pub fn land_wanted_on_this_thread(&mut self) -> Result<()> {
-        let stale = |name: &str| internal_error!("'{name}' is stale as soon as it is worked out");
-        for to_derive in self.take_scenes_to_derive() {
-            if let Landed::Stale = self.land_scene(to_derive.source_hash, to_derive.derive())? {
-                return Err(stale(to_derive.name()));
-            }
-        }
-        for to_reflect in self.take_rules_to_reflect() {
-            let reflection = to_reflect.reflect();
-            let landed =
-                self.land_rule_reflection(to_reflect.id, to_reflect.source_hash, reflection)?;
-            if let Landed::Stale = landed {
-                return Err(stale(to_reflect.name()));
+        self.land_on_this_thread::<SceneToDerive>()?;
+        self.land_on_this_thread::<RuleToReflect>()
+    }
+
+    /// Each `T` wanted, worked out and landed on this thread.
+    #[cfg(any(test, feature = "test-support"))]
+    fn land_on_this_thread<T: ToLand>(&mut self) -> Result<()> {
+        for to_land in self.take_wanted::<T>() {
+            if let Landed::Stale = to_land.land(self, to_land.work())? {
+                let name = to_land.name();
+                return Err(internal_error!(
+                    "'{name}' is stale as soon as it is worked out"
+                ));
             }
         }
         Ok(())
@@ -449,9 +537,9 @@ pub(super) fn refresh_derived_entries(
         );
         derived.scenes.insert_keeping_compiles(derived_scene);
         match to_derive {
-            Some(to_derive) => derived.to_derive.insert(id, to_derive),
-            None => derived.to_derive.remove(&id),
-        };
+            Some(to_derive) => derived.to_derive.insert(to_derive),
+            None => derived.to_derive.remove(id),
+        }
         changed.insert(id);
     }
     changed
@@ -476,7 +564,7 @@ fn want_rule_reflected<Location>(
         | SceneCopySource::Table(_)
         | SceneCopySource::BuiltIn(_) => None,
     };
-    derived.to_reflect.remove(&id);
+    derived.to_reflect.remove(id.entry());
     let last = (derived.rules.remove(&id))
         .and_then(|derived| derived.rule.ok()?.reflection.latest().cloned());
     let Some(parsed) = parsed else {
@@ -492,7 +580,7 @@ fn want_rule_reflected<Location>(
                 source_hash,
                 declaration: declaration.clone(),
             };
-            derived.to_reflect.insert(id, to_reflect);
+            derived.to_reflect.insert(to_reflect);
             HeldRule {
                 declaration,
                 reflection: RuleReflection::Pending { last },
@@ -536,14 +624,14 @@ fn remove_gone_entries(
     for id in &gone_scenes {
         derived.scenes.remove(*id);
         derived.particle_scenes.remove(id);
-        derived.to_derive.remove(id);
+        derived.to_derive.remove(*id);
     }
     let gone_rules: Vec<RuleId> = (derived.rules.keys().copied())
         .filter(|id| !is_rule(id.entry()))
         .collect();
     for id in &gone_rules {
         derived.rules.remove(id);
-        derived.to_reflect.remove(id);
+        derived.to_reflect.remove(id.entry());
     }
     (gone_scenes.into_iter())
         .chain(gone_rules.iter().map(|id| id.entry()))
@@ -604,7 +692,7 @@ mod tests {
         use super::super::test_support::{
             SPRAY_POSITIONED, SPRAY_SIZED, copy, library, rule_entry,
         };
-        use super::{Landed, RuleReflection};
+        use super::{Landed, RuleReflection, RuleToReflect, ToLand};
         use crate::document::NewVersion;
         use coollab_formats::RuleId;
 
@@ -619,7 +707,7 @@ mod tests {
             {
                 edit.apply(document).unwrap();
             }
-            let mut wanted = document.take_rules_to_reflect();
+            let mut wanted = document.take_wanted::<RuleToReflect>();
             assert_eq!(wanted.len(), 1);
             wanted.remove(0)
         };
@@ -631,13 +719,13 @@ mod tests {
         }
 
         let landed = document
-            .land_rule_reflection(first.id, first.source_hash, first.reflect())
+            .land_rule_reflection(first.id, first.source_hash, first.work())
             .unwrap();
         assert!(matches!(landed, Landed::Stale));
         assert!(reflection(&document, spray).is_pending());
 
         let landed = document
-            .land_rule_reflection(second.id, second.source_hash, second.reflect())
+            .land_rule_reflection(second.id, second.source_hash, second.work())
             .unwrap();
         assert!(matches!(landed, Landed::Current));
         let RuleReflection::Done(Ok(rule)) = reflection(&document, spray) else {

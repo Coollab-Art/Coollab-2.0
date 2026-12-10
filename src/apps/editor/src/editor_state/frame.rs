@@ -654,8 +654,7 @@ impl EditorState {
         // the hot reloads and merges its Main slices applied. Once a frame, as for saving: the
         // document has no tasks to start them itself, and the preview's compile waits for them
         // anyway, through the scene's pending interface.
-        self.derive_wanted_scenes();
-        self.reflect_wanted_rules();
+        self.land_wanted();
         if let Err(error) = self.projects.save_soon(&self.document) {
             self.errors.report(error, None);
         }
