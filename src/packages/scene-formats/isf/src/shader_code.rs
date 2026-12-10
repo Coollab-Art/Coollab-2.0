@@ -345,11 +345,13 @@ mod tests {
     /// evaluated at each pixel.
     #[test]
     fn each_stage_declares_only_the_value_inputs_it_reads() {
-        let mut builder = ShaderCodeBuilder::default();
-        builder.value_globals = vec![
-            read_through("offset", "offset_stub"),
-            read_through("scale", "scale_stub"),
-        ];
+        let builder = ShaderCodeBuilder {
+            value_globals: vec![
+                read_through("offset", "offset_stub"),
+                read_through("scale", "scale_stub"),
+            ],
+            ..ShaderCodeBuilder::default()
+        };
         let fragment = ast::parse("void main() { gl_FragColor = vec4(offset); }").unwrap();
         let vertex = ast::parse("void main() { gl_Position = vec4(scale); }").unwrap();
         let built = builder.build(fragment, vertex, "", &[]).unwrap();

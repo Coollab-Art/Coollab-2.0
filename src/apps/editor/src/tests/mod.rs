@@ -271,7 +271,7 @@ fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
 /// whole.
 fn all_wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
     (editor.document().authored_scenes())
-        .flat_map(|(_, _, scene)| scene.graph().wires().iter().copied().collect::<Vec<_>>())
+        .flat_map(|(_, _, scene)| scene.graph().wires().to_vec())
         .collect()
 }
 
