@@ -242,7 +242,7 @@ A rule reads a function input as any Brick does, at points of its own choosing: 
 
 - **A function computed in a shader** (a shape, a noise, a chain of Bricks) is pasted into the rule's code, exact at every point.
 - **Stored data** (an image file, an ISF's output) is read from its pixels, filtered between them, placed as Image pixels places them: its height spanning the scene from bottom to top, and past its edge what its producer says (transparent by default). A function only a fragment shader can compute (one calling `fwidth` or `dpdx`, or sampling a texture at its implicit level) is first baked into such an image, one texel per footprint, over the visible frame grown by the input's `bounds` (see *Reading an image elsewhere: bounds*): Push by Image declares `bounds: {dilate: "{reach}"}`, so particles near the edge still compare the image on both sides. One that nothing can bake is refused, the error naming what it calls.
-- **Nothing wired**: a transparent colour, or the type's zero value.
+- **Nothing wired**: its default function, placed as for any Brick (see *Default functions*).
 
 A function wired into a value input of a rule is lifted, read at each particle's position: a noise into Gravity's `strength` makes it vary over the scene. Only functions of the position lift into a rule for now.
 
@@ -291,7 +291,7 @@ Write `widget: "value"` where an effect's subject reads better as a value to set
 A picker places:
 
 - the function its `default` names, in full - its **package**, then its **id** - as an import names a module: `default: "coollab::Disk"` for the Disk Coollab ships, `default: "user::Star"` for a Brick of your own library (the package `user`). A default naming no package (`"Disk"`), or a value under a picker, is an error;
-- else its type's, so most pickers write no `default`: a `Position2D -> SignedDistance` and a `SignedDistance` place `coollab::Disk`, a `Position2D -> Color` (an image), a `Color` and a `Position2D` `coollab::Checkerboard`, a `Number -> Number` (a curve) `coollab::Sine`. Write a `default` only to place another function than its type's. A function input of a type no function stands in for (a `Number -> Color`) places nothing: its Brick shows nothing until one is wired.
+- else its type's, so most pickers write no `default`: a `Position2D -> SignedDistance` and a `SignedDistance` place `coollab::Disk`, a `Position2D -> Color` (an image), a `Color` and a `Position2D` `coollab::Checkerboard`, a `Number -> Number` (a curve) `coollab::Sine`, a `Number -> Color` (colours along a number) `coollab::Color Ramp`. Every format follows the same rule: an ISF's image input left unwired places a Checkerboard too. Write a `default` only to place another function than its type's. A function input of a type no function stands in for (a `Number -> SignedDistance`) places nothing: its Brick shows nothing until one is wired.
 
 A value widget's `default` is a value (`default: 0`, `{r: 1, g: 1, b: 1, a: 1}`).
 
