@@ -15,6 +15,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- ✨ Double-click a node to wire it into its scene's output, such as a generator scene's Image.
 - 🐛 A Brick giving a single colour, such as Combine Color, plugs into an image Output node, filling the image.
 - 🤏 A 3D shape can no longer be wired into a Brick that would turn it into a colour at each 3D point, such as the Laser Renderer, which nothing could show: the wire is refused, saying why.
 
