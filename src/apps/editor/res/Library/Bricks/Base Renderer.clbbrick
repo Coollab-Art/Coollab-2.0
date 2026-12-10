@@ -1,0 +1,35 @@
+```json5
+{
+    inputs: [
+        {id: "shape", 
+        type: {parameters: [{id: "position", type: "Position3D"}],
+        returns: "SignedDistance"},
+        role: "renderer.input"
+        }],
+    outputs: [{id: "main",
+                type: {parameters: [{id: "p", type: "Position2D"}],
+                returns: {type: "Color",space: "srgb"}},
+                role: "renderer.output"
+            }],
+
+    keywords: ["raymarching","sdf","3d"],
+}
+```
+
+```wgsl
+fn main(p:vec2f) -> vec4f {
+    var ray_origin = vec3f(0.,0.,-5.);
+    var ray_direction = normalize(vec3f(p,1.));
+    var total_distance =0.;
+    var sample_pos = ray_origin;
+    for(var i =0; i<128; i++){
+        var distance = shape(sample_pos);
+        if(distance<0.01){
+            break;
+        }
+        sample_pos+=ray_direction*distance;
+    }
+
+    return vec4f(sample_pos,1.);
+}
+```
