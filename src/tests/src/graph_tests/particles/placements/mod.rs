@@ -6,7 +6,7 @@
 //! placement coming from the UiNodes' ids alone.
 
 use crate::Result;
-use crate::graph_tests::particles::{rule_instance, ui_node_path};
+use crate::graph_tests::particles::{embedded_csv, rule_instance, ui_node_path};
 use compiler::Callee;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -17,7 +17,6 @@ use slots::{
     BoundTypes, Bundle, ElementRole, InputSlot, Interface, Member, SlotId, SlotType, Table,
     ValueType,
 };
-use std::sync::Arc;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     placements()
@@ -144,11 +143,7 @@ fn points(
         )],
         vec![],
     )?;
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), table))
+    embedded_csv(graph, table, CSV)
 }
 
 const CSV: &str = r"position_x,position_y

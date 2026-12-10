@@ -46,7 +46,7 @@ fn fireworks() -> Result<Box<dyn ErasedHirNode>> {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: rules.clone(),
+                rules,
                 table_spawners: vec![ParticleTableSpawner {
                     id: spawner.clone(),
                     table: deaths_table,
@@ -87,7 +87,7 @@ fn rockets_deaths(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction
     let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
-            rules: rules.clone(),
+            rules,
             ..ParticleSources::default()
         },
         MinRateFrom::Input,

@@ -5,11 +5,13 @@
 
 use crate::graph_tests;
 use crate::graph_tests::add_shape_drawing;
+use crate::particle_properties::Particles;
+use crate::run_tests::CheckRun;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSprites, HirParticleSystem, ParticleRule, ParticleRuleInstance,
-    ParticleShape,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
+    ParticleRule, ParticleRuleInstance, ParticleShape, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -19,8 +21,9 @@ use glam::DVec2;
 use runtime::operations::prelude::{DataType, DtyColorImage};
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{Bundle, SlotId, Table};
+use slots::{Bundle, Member, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
+use utils::{internal_error, user_error};
 
 /// The rule file `text`, its imports resolved through the shipped modules, placed by the UiNode
 /// `counter` in a 2D system, driving every role and filtering nothing.
@@ -213,7 +216,7 @@ fn no_rows(table: &Table) -> crate::Result<HirGraph> {
     for member in table_wide {
         assert_eq!(
             member.slot_type.single_value_type(),
-            Some(&slots::ValueType::Enum),
+            Some(&ValueType::Enum),
             "a particle Table's one table-wide member is its shape"
         );
         let options = ParticleShape::dropdown_options();
@@ -225,6 +228,129 @@ fn no_rows(table: &Table) -> crate::Result<HirGraph> {
     let empty = graph.add_node(bundle);
     graph.set_output(empty);
     Ok(graph)
+}
+
+/// The Table of type `table` parsed from `csv`, embedded in the graph, and its type.
+pub(crate) fn embedded_csv(
+    graph: &mut HirGraph,
+    table: Table,
+    csv: impl Into<Vec<u8>>,
+) -> crate::Result<(OutputPin<TypedAtConstruction>, Table)> {
+    let mut parse = HirParseCsv::new(table.clone())?;
+    parse
+        .bytes
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(csv.into()))));
+    Ok((graph.add_node(parse), table))
+}
+
+/// A system of `rules`, placed as the UiNodes 1 to n, stepping `population` - a Table and its
+/// type - placed as the UiNode after them, its particles of `shape`, each of `values` fed to its
+/// rule's input ([`set_rule_inputs`]); its particle Table, and its type.
+pub(crate) fn particle_system(
+    graph: &mut HirGraph,
+    shape: ParticleShape,
+    rules: Vec<ParticleRuleInstance>,
+    (population, table): (OutputPin<TypedAtConstruction>, Table),
+    values: Vec<(u64, &str, Value)>,
+) -> crate::Result<(OutputPin<TypedAtConstruction>, Table)> {
+    let population_counter = u64::try_from(rules.len())? + 1;
+    let mut system = HirParticleSystem::new(
+        Dimension::Two,
+        ParticleSources {
+            shape,
+            rules,
+            populations: vec![ParticlePopulation {
+                id: ui_node_path(population_counter),
+                table,
+            }],
+            ..ParticleSources::default()
+        },
+        MinRateFrom::Rules,
+    )?;
+    system.population()?.connect(population)?;
+    set_rule_inputs(graph, &mut system, values)?;
+    plug_unwired_value_inputs_with_constants(graph, &mut system)?;
+    let particle_table = system.output_table().clone();
+    let particles = graph.add_node(system).output_pin_named("particles")?;
+    Ok((particles, particle_table))
+}
+
+/// Where `falling_ball` starts, above the floor of the box.
+const DROPPED_FROM: f64 = 0.5;
+
+/// The height of the box's floor.
+const FLOOR: f64 = -0.5 * BOX_SIZE.1;
+
+/// One ball in the box of the piles, falling under Gravity onto the floor of a Bounce in Bounds of
+/// `bounciness`; its system's particle Table, and its type.
+fn falling_ball(
+    graph: &mut HirGraph,
+    bounciness: f64,
+) -> crate::Result<(OutputPin<TypedAtConstruction>, Table)> {
+    let table = Table::new(
+        vec![
+            Member::deducing_role(
+                SlotId::new("position")?,
+                SlotType::column_of(ValueType::Vector2),
+            ),
+            Member::deducing_role(
+                SlotId::new("size")?,
+                SlotType::column_of(ValueType::Vector2),
+            ),
+        ],
+        vec![],
+    )?;
+    let csv = format!("position_x,position_y,size_x,size_y\n0,{DROPPED_FROM},0.1,0.1\n");
+    let ball = embedded_csv(graph, table, csv)?;
+    particle_system(
+        graph,
+        ParticleShape::Disk,
+        vec![
+            rule_instance(1, shipped!("Gravity"))?,
+            rule_instance(2, shipped!("Bounce in Bounds"))?,
+        ],
+        ball,
+        vec![
+            (1, "strength", number(3.0)),
+            (2, "size", vector(BOX_SIZE.0, BOX_SIZE.1)),
+            (2, "bounciness", percentage(bounciness)),
+        ],
+    )
+}
+
+/// `falling_ball`'s height on each frame from 0 to `last`.
+fn heights_until(run: &mut CheckRun, last: u32) -> crate::Result<Vec<f64>> {
+    (0..=last)
+        .map(|frame| {
+            let particles = Particles::of(&run.advance_to(frame)?)?;
+            let [ball] = particles.0.as_slice() else {
+                return Err(internal_error!("{} balls, expected one", particles.0.len()));
+            };
+            Ok(ball.position.y)
+        })
+        .collect()
+}
+
+/// The highest the ball of `heights` rises from its first landing on.
+fn highest_after_landing(heights: &[f64]) -> crate::Result<f64> {
+    let landing = first_landing(heights)?;
+    Ok((heights[landing..].iter())
+        .copied()
+        .fold(f64::MIN, f64::max))
+}
+
+/// The frame the ball of `heights` stops falling on, at the floor: the last before it bounces,
+/// or the first it rests on.
+fn first_landing(heights: &[f64]) -> crate::Result<usize> {
+    let landing = (heights.windows(2)).position(|pair| pair[1] >= pair[0]);
+    // Within a frame's fall of the floor: 0.07 when it lands.
+    let Some(landed) = landing.filter(|frame| heights[*frame] <= FLOOR + 0.1) else {
+        return Err(user_error!(
+            "the ball stopped falling at {:?}, not at the floor, at {FLOOR}",
+            landing.map(|frame| heights[frame])
+        ));
+    };
+    Ok(landed)
 }
 
 graph_tests!(

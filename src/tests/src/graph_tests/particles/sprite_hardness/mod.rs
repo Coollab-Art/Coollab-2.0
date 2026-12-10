@@ -6,6 +6,7 @@
 //! smallest and the largest show the difference; the two overlapping ones add up their light.
 
 use crate::Result;
+use crate::graph_tests::particles::embedded_csv;
 use crate::graph_tests::{SOFT_SHAPE_HARDNESS, soft_shape_sprite};
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -14,7 +15,6 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::*;
 use slots::{EditingSpec, ElementRole, Member, Role, SlotType, Table, ValueType};
-use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -52,11 +52,7 @@ fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         ],
         vec![],
     )?;
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), table))
+    embedded_csv(graph, table, CSV)
 }
 
 // The image spans -1 to 1 vertically, and wider horizontally. Every value is exact in 32 bits.

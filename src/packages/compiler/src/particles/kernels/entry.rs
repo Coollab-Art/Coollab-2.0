@@ -23,6 +23,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use strum::IntoEnumIterator;
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
+/// The local holding where the integration put the particle, which the velocity is derived from
+/// in an update not cut.
+const PREDICTED_POSITION: &str = "predicted_position";
+
 pub(super) struct Entry<'a> {
     pub(super) dimension: Dimension,
     /// What a stage's parameter playing `frame_delta` is passed.
@@ -76,8 +80,7 @@ impl Entry<'_> {
     }
 
     /// What the update's `part` runs on the locals of the particle whose slot the variable
-    /// `slot_variable` holds - every rule's forces summed, then the integration; the constraints
-    /// in order; then `evolve` - and the attributes it changes.
+    /// `slot_variable` holds, in the order `UpdatePart` says, and the attributes it changes.
     pub(super) fn update_stages(
         &self,
         part: UpdatePart,
@@ -93,10 +96,7 @@ impl Entry<'_> {
             };
             // Where the grid sorted the particle, which a pass before may have moved it from.
             let walked_from = if part.is_after_the_cut() {
-                format!(
-                    "{}[index]",
-                    self.written.prelude_item(GRID_SORTED_POSITIONS)?
-                )
+                self.grid_sorted_position()?
             } else {
                 "position".to_owned()
             };
@@ -107,22 +107,15 @@ impl Entry<'_> {
             body += &self.traversal(&grid.rules, SimulationRole::Interact, &neighbors, &walk)?;
         }
         if part.predicts() {
-            // In a block of its own: the constraints below bind their results by the same names.
-            let mut pre_stabilization = String::new();
-            for id in &self.plan.pre_stabilizing {
-                let output = self.call(id, SimulationRole::Constraint, &mut pre_stabilization)?;
-                let (assigned, written) = self.assign_position(id, &output)?;
-                pre_stabilization += &assigned;
-                changed.extend(written);
-            }
-            if !pre_stabilization.is_empty() {
-                body += &format!("    {{\n{pre_stabilization}    }}\n");
-            }
+            let (start_constraints, moved) = self.start_constraints()?;
+            body += &start_constraints;
+            changed.extend(moved);
             let (prediction, predicted) = self.prediction()?;
             body += &prediction;
             changed.extend(predicted);
-            if self.plan.derive_velocity && part.constrains() {
-                body += "    let predicted_position = position;\n";
+            // Cut, the grid's copy stands in for it (`velocity_derivation`).
+            if self.plan.derive_velocity && part == UpdatePart::Whole {
+                body += &format!("    let {PREDICTED_POSITION} = position;\n");
             }
         }
         if part.constrains() {
@@ -143,8 +136,8 @@ impl Entry<'_> {
             }
             body += &constraints;
         }
-        if self.plan.derive_velocity && part.constrains() && part.ends_the_update() {
-            body += &self.derived_velocity(part)?;
+        if self.plan.derive_velocity && part.ends_the_update() {
+            body += &self.velocity_derivation(part)?;
             changed.insert(AttributeKey::Role(ElementRole::Velocity));
         }
         if part.ends_the_update() {
@@ -162,22 +155,51 @@ impl Entry<'_> {
         Ok((body, changed))
     }
 
-    /// The velocity changed by how far the constraints moved the particle from where the
-    /// integration predicted it, over the step, as position-based dynamics derives it: the grid's
-    /// copy of the predicted positions after the cut, which the passes leave as it is.
-    fn derived_velocity(&self, part: UpdatePart) -> Result<String> {
+    /// The statement changing the velocity by how far the constraints moved the particle from
+    /// where the integration predicted it, over the step, as position-based dynamics derives it.
+    fn velocity_derivation(&self, part: UpdatePart) -> Result<String> {
         let predicted = if part.is_after_the_cut() {
-            format!(
-                "{}[index]",
-                self.written.prelude_item(GRID_SORTED_POSITIONS)?
-            )
+            // The passes leave the grid's copy as the prediction wrote it.
+            self.grid_sorted_position()?
         } else {
-            "predicted_position".to_owned()
+            PREDICTED_POSITION.to_owned()
         };
         // A step of no duration moves nothing it could take a speed from.
         Ok(format!(
             "    if parameters.dt > 0.0 {{ velocity += (position - {predicted}) / parameters.dt; }}\n"
         ))
+    }
+
+    /// The position the grid sorted the particle at: where the prediction put it, after the cut.
+    fn grid_sorted_position(&self) -> Result<String> {
+        Ok(format!(
+            "{}[index]",
+            self.written.prelude_item(GRID_SORTED_POSITIONS)?
+        ))
+    }
+
+    /// The hard constraints reading no neighbour, on the position the step starts from, and the
+    /// attributes they change: only the position (`ParticleSystemPlan::start_constraints`), their
+    /// other writes applied once, after the integration.
+    fn start_constraints(&self) -> Result<(String, Vec<AttributeKey>)> {
+        let position = AttributeKey::Role(ElementRole::Position);
+        let mut body = String::new();
+        let mut changed = Vec::new();
+        for id in &self.plan.start_constraints {
+            let output = self.call(id, SimulationRole::Constraint, &mut body)?;
+            let (assigned, written) =
+                self.assign_outputs_where(id, SimulationRole::Constraint, &output, |key| {
+                    *key == position
+                })?;
+            body += &assigned;
+            changed.extend(written);
+        }
+        if body.is_empty() {
+            return Ok((body, changed));
+        }
+        // In a block of its own: the constraints after the integration bind their results by the
+        // same names.
+        Ok((format!("    {{\n{body}    }}\n"), changed))
     }
 
     /// Every rule's forces summed, then the integration and the aging, and the attributes they
@@ -689,31 +711,19 @@ impl Entry<'_> {
         Ok((stored != view).then_some((stored, view)))
     }
 
-    /// A constraint's writes, each composed in sequence onto the previous constraints', and the
-    /// attributes they write.
+    /// A stage's writes, each composed in sequence onto the previous ones', and the attributes
+    /// they write.
     pub(super) fn assign_outputs(
         &self,
         id: &UiNodePath,
         kind: SimulationRole,
         output: &Called,
     ) -> Result<(String, Vec<AttributeKey>)> {
-        self.assign_outputs_kept(id, kind, output, |_| true)
+        self.assign_outputs_where(id, kind, output, |_| true)
     }
 
-    /// The position a constraint puts its particle back at, alone: run on the positions a step
-    /// starts from, its other writes would apply twice a step.
-    fn assign_position(
-        &self,
-        id: &UiNodePath,
-        output: &Called,
-    ) -> Result<(String, Vec<AttributeKey>)> {
-        let position = AttributeKey::Role(ElementRole::Position);
-        self.assign_outputs_kept(id, SimulationRole::Constraint, output, |key| {
-            *key == position
-        })
-    }
-
-    fn assign_outputs_kept(
+    /// A stage's writes of the attributes `keep` accepts, as `assign_outputs`.
+    fn assign_outputs_where(
         &self,
         id: &UiNodePath,
         kind: SimulationRole,

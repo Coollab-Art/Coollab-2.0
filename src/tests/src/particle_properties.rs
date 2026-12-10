@@ -71,12 +71,12 @@ impl Particles {
     /// No two particles overlapping by more than `fraction` of the smaller one's size: disks by
     /// their largest side, squares upright, as Particle Collision pushes them apart.
     pub fn verify_overlap_at_most(&self, shape: ParticleShape, fraction: f64) -> Result<()> {
-        let worst = self.worst_overlap(shape);
-        verify!(
-            worst.is_none_or(|(overlap, _, _)| overlap <= fraction),
-            "two particles overlap by {:.3} of the smaller one's size, expected at most {fraction}: {worst:?}",
-            worst.map_or(0.0, |(overlap, _, _)| overlap)
-        );
+        if let Some((overlap, a, b)) = self.worst_overlap(shape) {
+            verify!(
+                overlap <= fraction,
+                "two particles overlap by {overlap:.3} of the smaller one's size, expected at most {fraction}: {a:?} and {b:?}"
+            );
+        }
         Ok(())
     }
 
@@ -129,44 +129,51 @@ impl Particles {
         frame_duration_in_seconds: f64,
         tolerance: f64,
     ) -> Result<()> {
-        let before: HashMap<u64, DVec2> = (before.0.iter())
-            .map(|particle| (particle.element_id, particle.position))
-            .collect();
-        let worst = (self.0.iter())
-            .filter_map(|particle| {
-                let motion = (particle.position - *before.get(&particle.element_id)?)
-                    / frame_duration_in_seconds;
-                Some((particle.velocity.distance(motion), motion, particle))
-            })
-            .max_by(|(a, ..), (b, ..)| a.total_cmp(b));
-        verify!(
-            worst.is_none_or(|(difference, ..)| difference <= tolerance),
-            "a particle's velocity is {:.4} a second off its motion, expected at most {tolerance}: {worst:?}",
-            worst.map_or(0.0, |(difference, ..)| difference)
-        );
+        let worst = self.worst_against(before, |particle, was| {
+            let motion = (particle.position - was.position) / frame_duration_in_seconds;
+            particle.velocity.distance(motion)
+        });
+        if let Some((difference, particle, was)) = worst {
+            verify!(
+                difference <= tolerance,
+                "a particle's velocity is {difference:.4} a second off its motion, expected at most {tolerance}: {particle:?}, the frame before {was:?}"
+            );
+        }
         Ok(())
     }
 
     /// No particle moved more than `distance` since `before`, the frame before: at rest. A
     /// particle born since is not compared.
     pub fn verify_moved_at_most(&self, before: &Particles, distance: f64) -> Result<()> {
-        let before: HashMap<u64, DVec2> = (before.0.iter())
-            .map(|particle| (particle.element_id, particle.position))
-            .collect();
-        let farthest = (self.0.iter())
-            .filter_map(|particle| {
-                let moved = particle
-                    .position
-                    .distance(*before.get(&particle.element_id)?);
-                Some((moved, particle))
-            })
-            .max_by(|(a, _), (b, _)| a.total_cmp(b));
-        verify!(
-            farthest.is_none_or(|(moved, _)| moved <= distance),
-            "a particle moved {:.5} in a frame, expected at most {distance}: {farthest:?}",
-            farthest.map_or(0.0, |(moved, _)| moved)
-        );
+        let farthest = self.worst_against(before, |particle, was| {
+            particle.position.distance(was.position)
+        });
+        if let Some((moved, particle, was)) = farthest {
+            verify!(
+                moved <= distance,
+                "a particle moved {moved:.5} in a frame, expected at most {distance}: {particle:?}, the frame before {was:?}"
+            );
+        }
         Ok(())
+    }
+
+    /// The particle `measure` gives the most for, against itself in `before`, and what it gave;
+    /// `measure` takes a particle and the same particle in `before`. A particle born since is not
+    /// measured.
+    fn worst_against(
+        &self,
+        before: &Particles,
+        measure: impl Fn(&Particle, &Particle) -> f64,
+    ) -> Option<(f64, Particle, Particle)> {
+        let before: HashMap<u64, &Particle> = (before.0.iter())
+            .map(|particle| (particle.element_id, particle))
+            .collect();
+        (self.0.iter())
+            .filter_map(|particle| {
+                let was = before.get(&particle.element_id)?;
+                Some((measure(particle, was), *particle, **was))
+            })
+            .max_by(|(a, ..), (b, ..)| a.total_cmp(b))
     }
 }
 

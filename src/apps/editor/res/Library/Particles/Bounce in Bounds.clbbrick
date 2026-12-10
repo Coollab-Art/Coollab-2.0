@@ -4,7 +4,7 @@ Tip: with Gravity, balls bouncing on a floor.
 
 ```json5
 {
-    attributes: [{id: "incoming", type: "Vector"}],
+    attributes: [{id: "hit_velocity", type: "Vector"}],
     inputs: [
         {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
         // TODO(Particles) as big as the image whatever its aspect, once a default can read the
@@ -12,44 +12,45 @@ Tip: with Gravity, balls bouncing on a floor.
         {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2], description: "As big as a 16:9 image by default."},
         {id: "bounciness", label: "Bounciness", type: {value_type: "Percentage"}, default: 0.8, description: "How much of its speed a particle keeps as it bounces: at 0% it stops against the side."},
     ],
-    // The constraint keeps a particle in; the bounce is the evolve's, on the velocity the step
-    // derived from it.
+    // The constraint keeps a particle in; the bounce is the evolve's, applied to the velocity the
+    // step derived from the constraint's move.
     outputs: [
-        {role: "constraint", type: {parameters: [{role: "position"}, {role: "velocity"}, {attribute: "incoming"}], returns: {members: [{role: "position"}, {attribute: "incoming"}]}}, constraint: {hard: true}},
-        {role: "evolve", type: {parameters: [{role: "velocity"}, {attribute: "incoming"}], returns: {members: [{role: "velocity", compose: "add"}, {attribute: "incoming"}]}}},
+        {role: "constraint", type: {parameters: [{role: "position"}, {role: "velocity"}, {attribute: "hit_velocity"}], returns: {members: [{role: "position"}, {attribute: "hit_velocity"}]}}, constraint: {hard: true}},
+        {role: "evolve", type: {parameters: [{role: "velocity"}, {attribute: "hit_velocity"}], returns: {members: [{role: "velocity", compose: "add"}, {attribute: "hit_velocity"}]}}},
     ],
 }
 ```
 
 ```wgsl
 // Slower than this into a side, a particle stops against it instead of bouncing: one resting on
-// the floor, pulled into it a little every step, would otherwise never stop jittering.
+// the floor, pulled into it a little every step, would otherwise never stop hopping.
 const RESTING_SPEED: f32 = 0.1;
 
-struct ConstraintOut { position: Vector, incoming: Vector }
+struct ConstraintOut { position: Vector, hit_velocity: Vector }
 
-fn constraint(position: Vector, velocity: Vector, incoming: Vector) -> ConstraintOut {
+fn constraint(position: Vector, velocity: Vector, hit_velocity: Vector) -> ConstraintOut {
     let low = center() - 0.5 * size();
     let high = center() + 0.5 * size();
     let below = position < low;
     let above = position > high;
+    let bounces = ((below & (velocity < Vector())) | (above & (velocity > Vector())))
+        & (abs(velocity) > Vector(RESTING_SPEED));
     // Brought back in by `bounciness` of how far it went out, as far as it would have come back
     // had it bounced at the side, then kept in, should it have gone out further than the box is
-    // wide.
-    var kept = select(position, low + bounciness() * (low - position), below);
-    kept = clamp(select(kept, high + bounciness() * (high - kept), above), low, high);
-    // The speed it hit a side with, along that side's axis, for the evolve to bounce it.
-    let outward = (below & (velocity < Vector())) | (above & (velocity > Vector()));
-    return ConstraintOut(kept, select(incoming, velocity, outward));
+    // wide; put on the side where it does not bounce, so the step derives no speed out of it.
+    let back = select(Vector(), Vector(bounciness()), bounces);
+    var kept = select(position, low + back * (low - position), below);
+    kept = clamp(select(kept, high + back * (high - kept), above), low, high);
+    // The velocity it hit a side with, kept through the passes of the step, for the evolve.
+    return ConstraintOut(kept, select(hit_velocity, velocity, bounces));
 }
 
-struct EvolveOut { velocity: Vector, incoming: Vector }
+struct EvolveOut { velocity: Vector, hit_velocity: Vector }
 
-// Along each axis it hit a side on, its velocity becomes the speed it hit it with, turned back and
+// Along each axis it bounced on, its velocity becomes the one it hit the side with, turned back and
 // scaled by `bounciness`, instead of what the step derived from being kept in.
-fn evolve(velocity: Vector, incoming: Vector) -> EvolveOut {
-    let bounced = (incoming != Vector()) & (abs(incoming) > Vector(RESTING_SPEED));
-    let wanted = select(velocity, -bounciness() * incoming, bounced);
-    return EvolveOut(wanted - velocity, Vector());
+fn evolve(velocity: Vector, hit_velocity: Vector) -> EvolveOut {
+    let bounced = select(velocity, -bounciness() * hit_velocity, hit_velocity != Vector());
+    return EvolveOut(bounced - velocity, Vector());
 }
 ```

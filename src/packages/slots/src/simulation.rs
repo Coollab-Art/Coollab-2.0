@@ -42,9 +42,10 @@ pub enum SimulationRole {
     Interact,
     /// A push, summed over every force, then integrated.
     Force,
-    /// A correction of the integrated state.
+    /// A correction of the integrated state. Never of the velocity, which the step derives from
+    /// how far the constraints moved the element.
     Constraint,
-    /// A change once the step moved the elements.
+    /// A change once the step moved the elements and derived their velocity.
     Evolve,
     /// Whether an element dies.
     Kill,
@@ -208,7 +209,8 @@ impl ValueRole {
     }
 
     /// A user error when an output playing `output` cannot write it: a derived or read-only role,
-    /// what its simulation passes, a force from anything but a force.
+    /// what its simulation passes, a force from anything but a force, a velocity from a
+    /// constraint.
     pub fn verify_written_by(&self, output: SimulationRole) -> Result<()> {
         let name = self.name();
         let refused = |why: String, fix: &str| Err(user_error!("{why}").fix(fix));
@@ -234,8 +236,10 @@ impl ValueRole {
             ),
             ValueRole::Element(ElementRole::Velocity) if output == SimulationRole::Constraint => {
                 refused(
-                    format!("the output `{output}` writes `velocity`"),
-                    "return only where the constraint keeps the particle: the step derives its velocity from how far the constraints moved it, and an `evolve` changes it after that",
+                    format!(
+                        "the output `{output}` writes `velocity`, which the step derives from how far the constraints moved the particle"
+                    ),
+                    "change it in an `evolve`",
                 )
             }
             ValueRole::Simulation(SimulationValue::Force) if output != SimulationRole::Force => {
@@ -630,11 +634,13 @@ mod tests {
     /// would count the move twice.
     #[test]
     fn a_constraint_writes_no_velocity() {
-        let moving = function(r#"{"returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}"#);
-        assert!(moving.verify(SimulationRole::Constraint).is_err());
-        assert!(moving.verify(SimulationRole::Evolve).is_ok());
-        let keeping = function(r#"{"parameters": [{"role": "velocity"}], "returns": {"role": "position"}}"#);
-        assert!(keeping.verify(SimulationRole::Constraint).is_ok());
+        let writes_velocity =
+            function(r#"{"returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}"#);
+        assert!(writes_velocity.verify(SimulationRole::Constraint).is_err());
+        assert!(writes_velocity.verify(SimulationRole::Evolve).is_ok());
+        let reads_velocity =
+            function(r#"{"parameters": [{"role": "velocity"}], "returns": {"role": "position"}}"#);
+        assert!(reads_velocity.verify(SimulationRole::Constraint).is_ok());
     }
 
     #[test]

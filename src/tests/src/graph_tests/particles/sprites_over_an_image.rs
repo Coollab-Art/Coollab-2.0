@@ -4,6 +4,7 @@
 //! under their light, and where they overlap their light adds up, brighter, the pattern dimmed
 //! again.
 
+use super::embedded_csv;
 use crate::Result;
 use crate::graph_tests::add_shape_drawing;
 use crate::graph_tests::load_horizontal_pattern;
@@ -15,7 +16,6 @@ use compiler::particles::{HirParticleSprites, ParticleShape};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::{AcceptedEncodings, ElementRole, Member, Role, SlotType, Table, ValueType};
-use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -78,11 +78,7 @@ fn disks(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
         ],
         vec![],
     )?;
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), table))
+    embedded_csv(graph, table, CSV)
 }
 
 // The image spans -1 to 1 vertically, and wider horizontally. Every value is exact in 32 bits.

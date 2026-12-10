@@ -6,17 +6,15 @@
 
 use crate::Result;
 use crate::graph_tests::particles::{
-    direction, draw, number, rule_instance, set_rule_inputs, ui_node_path,
+    direction, draw, embedded_csv, number, rule_instance, set_rule_inputs, ui_node_path,
 };
 use compiler::hir_graph::*;
-use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use slots::{Member, SlotId, SlotType, Table, ValueType};
-use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -71,11 +69,7 @@ fn words(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
         ],
         vec![],
     )?;
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), table))
+    embedded_csv(graph, table, CSV)
 }
 
 // The image spans -1 to 1 vertically, and wider horizontally.

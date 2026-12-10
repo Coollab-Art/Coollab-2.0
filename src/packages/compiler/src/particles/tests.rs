@@ -800,15 +800,21 @@ fn force() -> Vector { return Vector(); }
 
 #[test]
 fn hard_is_a_constraint_s_option() {
-    let mut wrap = test_rule_source(
+    let mut bound = test_rule_source(
         TestRule {
-            wgsl: "fn constraint(position: Vector) -> Vector { return fract(position); }",
+            wgsl: "fn constraint(position: Vector) -> Vector { return clamp(position, Vector(-1.0), Vector(1.0)); }",
             declaration: r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
         },
         &[],
     );
-    wrap.constraint_options_mut().hard = true;
-    assert!(ParticleRule::new(wrap).unwrap().declaration.constraint.hard);
+    bound.constraint_options_mut().hard = true;
+    assert!(
+        ParticleRule::new(bound)
+            .unwrap()
+            .declaration
+            .constraint
+            .hard
+    );
 }
 
 #[test]

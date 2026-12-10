@@ -295,23 +295,10 @@ fn two_constraints_compose_in_sequence() {
         source.constraint_options_mut().hard = true
     });
     let kernel = update_kernel_of(vec![hard.instance(1), soft.instance(2)]);
-    // Each also puts back the position the step starts from, before the integration.
-    assert_eq!(writes_of(&kernel, "position").len(), 4, "{}", kernel.wgsl);
-    // Its other writes only once, after it.
+    // The hard one also puts back the position the step starts from, its other writes made once,
+    // after the integration; the soft one runs once, or it would pull twice as hard.
+    assert_eq!(writes_of(&kernel, "position").len(), 3, "{}", kernel.wgsl);
     assert_eq!(writes_of(&kernel, "opacity").len(), 2, "{}", kernel.wgsl);
-}
-
-/// A constraint moving the position gives the particle the velocity of that move, even with no
-/// force to integrate.
-#[test]
-fn a_constraint_moving_the_position_stores_the_velocity_it_derives() {
-    let kernel = update_kernel_of(vec![rule(BOX, "size").instance(1)]);
-    let velocity = AttributeKey::Role(ElementRole::Velocity);
-    assert!(
-        (kernel.attribute_bindings.iter()).any(|(key, _)| *key == velocity),
-        "{}",
-        kernel.wgsl
-    );
 }
 
 /// A constraint's role whose `drive_<role>` toggle is off keeps the value it had.
@@ -322,8 +309,7 @@ fn an_undriven_role_of_a_constraint_is_not_assigned() {
     constraint.undriven = HashSet::from([ElementRole::Opacity]);
     let kernel = update_kernel_of(vec![constraint]);
     assert!(writes_of(&kernel, "opacity").is_empty(), "{}", kernel.wgsl);
-    // Once on the position the step starts from, once on the integrated one.
-    assert_eq!(writes_of(&kernel, "position").len(), 2, "{}", kernel.wgsl);
+    assert_eq!(writes_of(&kernel, "position").len(), 1, "{}", kernel.wgsl);
 }
 
 /// A custom attribute named like a stage's result still has a local of its own.
@@ -783,11 +769,7 @@ fn a_neighbor_constraint_cuts_the_update_into_valid_kernels() {
             functions: Vec::new(),
         };
         let fixed = system(
-            vec![
-                gravity.instance(1),
-                collide.instance(2),
-                bounds.instance(4),
-            ],
+            vec![gravity.instance(1), collide.instance(2), bounds.instance(4)],
             vec![Population {
                 id: ui_node_path(0, 9),
                 seeded: vec![position.clone()],

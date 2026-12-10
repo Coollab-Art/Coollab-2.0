@@ -53,7 +53,9 @@ const GRID_ELEMENT_IDS: &str = "grid_element_ids";
 
 /// Each particle's position as the grid sorted it, in its order: the cell a kernel after the
 /// cut walks the cells around, whatever the passes before it moved the particle since
-/// (`UpdatePart::is_after_the_cut`), so that two particles see each other or neither does.
+/// (`UpdatePart::is_after_the_cut`), so that two particles see each other or neither does. The
+/// last pass also derives the velocity from it, as where the integration put the particle: no
+/// pass may write it.
 pub const GRID_SORTED_POSITIONS: &str = "grid_sorted_positions";
 
 /// The largest extent alive, one element: the bits of an `f32`, which the pass computing it takes

@@ -6,9 +6,8 @@
 //! the same on every run, so every sum over neighbours is the same.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{draw, embedded_csv, rule_instance, ui_node_path};
 use compiler::hir_graph::*;
-use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
@@ -17,7 +16,6 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::fmt::Write;
-use std::sync::Arc;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     boids()
@@ -40,7 +38,7 @@ fn boids() -> Result<Box<dyn ErasedHirNode>> {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: rules.clone(),
+                rules,
                 populations: vec![ParticlePopulation {
                     id: ui_node_path(4),
                     table,
@@ -86,9 +84,5 @@ fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
             writeln!(csv, "{x:.4},{y:.4},0.04,0.04").expect("writing to a String");
         }
     }
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(csv.into_bytes()))));
-    Ok((graph.add_node(parse), table))
+    embedded_csv(graph, table, csv)
 }

@@ -10,7 +10,7 @@
 
 use super::columns_of;
 use crate::Result;
-use crate::graph_tests::particles::{rule_instance, ui_node_path};
+use crate::graph_tests::particles::{embedded_csv, rule_instance, ui_node_path};
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
@@ -20,7 +20,6 @@ use compiler::particles::{
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
-use std::sync::Arc;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     random_streams()
@@ -126,11 +125,7 @@ fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         )],
         vec![],
     )?;
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), table))
+    embedded_csv(graph, table, CSV)
 }
 
 const CSV: &str = r"position_x,position_y

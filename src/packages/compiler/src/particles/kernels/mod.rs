@@ -287,11 +287,13 @@ impl Kernel {
 /// what it changed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UpdatePart {
-    /// Every rule's forces summed, the integration, the constraints in order - looped as many
-    /// times as the system iterates them - then `evolve`, each attribute's writes composed as the
-    /// plan says. A pool's then kills.
+    /// The hard constraints on the start positions (`start_constraints`), every rule's forces
+    /// summed, the integration, the constraints in order - looped as many times as the system
+    /// iterates them - the velocity derived from what they moved, then `evolve`, each attribute's
+    /// writes composed as the plan says. A pool's then kills.
     Whole,
-    /// The forces and the integration: the positions the constraint grid is built on.
+    /// The hard constraints on the start positions, the forces and the integration: the
+    /// positions the constraint grid is built on.
     Prediction,
     /// A pass of the constraints before the last, over the particles in the grid's order: it
     /// reads its neighbours from the grid's copies as the previous pass left them, and writes what
@@ -299,7 +301,8 @@ pub enum UpdatePart {
     /// so every pass reads every neighbour as one state (Jacobi), whatever order the particles run
     /// in.
     IntermediateConstraints,
-    /// The last pass of the constraints, then `evolve`, then a pool's kills.
+    /// The last pass of the constraints, the velocity derived from where they left the particle
+    /// against where the prediction put it, then `evolve`, then a pool's kills.
     LastConstraints,
 }
 
@@ -325,7 +328,7 @@ impl UpdatePart {
         }
     }
 
-    /// Whether it runs the forces and the integration.
+    /// Whether it runs the constraints on the start positions, the forces and the integration.
     fn predicts(self) -> bool {
         !self.is_after_the_cut()
     }
@@ -505,8 +508,8 @@ pub(super) fn stages(
     ids.iter().map(move |id| (id.clone(), kind))
 }
 
-/// The stages the update's `part` calls, of the neighbour rules' `interact`, the forces, the
-/// constraints and `evolve`.
+/// The stages the update's `part` calls, as `UpdatePart` lists them: the neighbour rules'
+/// `interact`, the constraints on the start positions, the forces, the constraints and `evolve`.
 pub(super) fn update_stages(
     plan: &ParticleSystemPlan,
     part: UpdatePart,
@@ -515,12 +518,12 @@ pub(super) fn update_stages(
         if runs { rules } else { &[] }
     }
     let neighbor_rules = part.grid(plan).map_or(&[][..], |(_, grid)| &grid.rules);
-    let pre_stabilizing = only_if(part.predicts(), &plan.pre_stabilizing);
+    let start_constraints = only_if(part.predicts(), &plan.start_constraints);
     let forces = only_if(part.predicts(), &plan.forces);
     let constraints = only_if(part.constrains(), &plan.constraints);
     let evolve_order = only_if(part.ends_the_update(), &plan.evolve_order);
     stages(neighbor_rules, SimulationRole::Interact)
-        .chain(stages(pre_stabilizing, SimulationRole::Constraint))
+        .chain(stages(start_constraints, SimulationRole::Constraint))
         .chain(stages(forces, SimulationRole::Force))
         .chain(stages(constraints, SimulationRole::Constraint))
         .chain(stages(evolve_order, SimulationRole::Evolve))

@@ -9,17 +9,15 @@
 //! 10 at frame 3. Resolving the weight through the row a particle was born of, in the Table's
 //! current frame, would pair a weight with another row's position.
 
-use super::{columns_of, read_back_sorted};
+use super::{columns_of, embedded_csv, read_back_sorted};
 use crate::Result;
 use crate::graph_tests::particles::ui_node_path;
 use compiler::hir_graph::*;
-use compiler::ir::*;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticleSources, ParticleTableSpawner,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use slots::{ElementRole, Member, Role, SlotId, SlotType, Table, ValueType};
-use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -81,11 +79,7 @@ fn rows(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)>
         ],
         vec![],
     )?;
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), table))
+    embedded_csv(graph, table, CSV)
 }
 
 fn column(id: &str, value_type: ValueType, role: Option<ElementRole>) -> Result<Member> {

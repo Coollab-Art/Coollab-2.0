@@ -6,10 +6,9 @@
 
 use crate::Result;
 use crate::graph_tests::particles::{
-    draw, number, percentage, rule_instance, set_rule_inputs, ui_node_path, vector,
+    draw, embedded_csv, number, percentage, rule_instance, set_rule_inputs, ui_node_path, vector,
 };
 use compiler::hir_graph::*;
-use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleSources,
@@ -17,7 +16,6 @@ use compiler::particles::{
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
-use std::sync::Arc;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     wrapping()
@@ -38,7 +36,7 @@ fn wrapping() -> Result<Box<dyn ErasedHirNode>> {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: rules.clone(),
+                rules,
                 populations: vec![ParticlePopulation {
                     id: ui_node_path(3),
                     table,
@@ -82,11 +80,7 @@ fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         ],
         vec![],
     )?;
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), table))
+    embedded_csv(graph, table, CSV)
 }
 
 const CSV: &str = r"position_x,position_y,size_x,size_y

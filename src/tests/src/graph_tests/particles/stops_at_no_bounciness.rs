@@ -2,8 +2,7 @@
 //! rising again. Brought back by the whole depth it went past the floor, as a mirror, it would
 //! bounce whatever the bounciness.
 
-use super::bounce_keeps_its_bounciness::{falling_ball, first_landing, heights_until};
-use super::{BOX_SIZE, read_back_particles};
+use super::{FLOOR, falling_ball, heights_until, highest_after_landing, read_back_particles};
 use crate::run_tests::CheckRun;
 use crate::{Result, verify};
 use compiler::hir_graph::*;
@@ -13,14 +12,13 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 }
 
 pub fn check(run: &mut CheckRun) -> Result<()> {
-    let heights = heights_until(run, 120)?;
-    let landing = first_landing(&heights)?;
-    let floor = -0.5 * BOX_SIZE.1;
-    let highest = (heights[landing..].iter()).copied().fold(f64::MIN, f64::max);
+    // It lands around frame 58.
+    let heights = heights_until(run, 90)?;
+    let highest = highest_after_landing(&heights)?;
     // A float's rounding at the floor.
     verify!(
-        highest <= floor + 1e-4,
-        "the ball rose to {highest:.5} after landing on the floor, at {floor}"
+        highest <= FLOOR + 1e-4,
+        "the ball rose to {highest:.5} after landing on the floor, at {FLOOR}"
     );
     Ok(())
 }

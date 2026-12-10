@@ -1031,7 +1031,7 @@ mod tests {
             advance_age: false,
             dies_of_age: true,
             constraints: Vec::new(),
-            pre_stabilizing: Vec::new(),
+            start_constraints: Vec::new(),
             evolve_order: Vec::new(),
             evolve_compositions: BTreeMap::new(),
             kills: Vec::new(),

@@ -348,8 +348,9 @@ pub struct ParticleSystemPlan {
     /// constraint writes `position`.
     pub integrate: bool,
     /// Whether the step derives the velocity from what the constraints moved, as position-based
-    /// dynamics does: a constraint writes `position`. Never a constraint's own write, which
-    /// would count a push twice (`300-Particle Constraints and Collision.md`).
+    /// dynamics does: a constraint writes `position`. A constraint never writes `velocity` itself
+    /// (`ValueRole::verify_written_by` refuses it): that would count a push twice
+    /// (`346-Particle Velocity Derived from Constraints.md`).
     pub derive_velocity: bool,
     /// Whether the built-in aging runs, after the integration: `age` grows by the step's
     /// duration. Something reads `age`: a rule - its `normalized_age` included - the output Table
@@ -364,11 +365,12 @@ pub struct ParticleSystemPlan {
     /// so a boundary has the last word whatever the order the rules were placed in - each
     /// composing on the previous one's result.
     pub constraints: Vec<UiNodePath>,
-    /// The constraints reading no neighbour, in the order of `constraints`, run once on the
-    /// positions a step starts from when it derives the velocity, for the position they put back
-    /// alone: a particle out of bounds then is put back without being thrown, as a constraint run
-    /// after the integration would throw it.
-    pub pre_stabilizing: Vec<UiNodePath>,
+    /// The hard constraints reading no neighbour and moving the position, in the order of
+    /// `constraints`, also run on the positions a step starts from, before the integration,
+    /// writing only the position: a particle starting out of bounds is put back without the move
+    /// becoming a speed (pre-stabilization, in position-based dynamics). A soft one is not: run
+    /// twice, it would pull twice as hard.
+    pub start_constraints: Vec<UiNodePath>,
     pub evolve_order: Vec<UiNodePath>,
     pub evolve_compositions: BTreeMap<AttributeKey, Composition>,
     /// By instance id.
@@ -675,8 +677,8 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         ));
     }
     let forces = ids_defining(source, SimulationRole::Force);
-    let derive_velocity = (rules_defining(source, SimulationRole::Constraint).into_iter())
-        .any(|rule| {
+    let derive_velocity =
+        (rules_defining(source, SimulationRole::Constraint).into_iter()).any(|rule| {
             stage_writes(rule, SimulationRole::Constraint)
                 .contains(&AttributeKey::Role(ElementRole::Position))
         });
@@ -745,38 +747,33 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let (constraints, pre_stabilizing) = {
-        let constraining = rules_defining(source, SimulationRole::Constraint);
-        let reads_neighbors = |rule: &RuleInstance| {
-            (rule.reflected.neighbors.as_ref())
-                .is_some_and(|neighbors| neighbors.sum_taker == SimulationRole::Constraint)
-        };
-        let on_neighbor_ids: HashSet<UiNodePath> = (constraining.iter())
-            .filter(|rule| reads_neighbors(rule))
-            .map(|rule| rule.id.clone())
-            .collect();
-        let (hard, soft): (Vec<_>, Vec<_>) = constraining
+    let (constraints, start_constraints) = {
+        let (hard, soft): (Vec<_>, Vec<_>) = rules_defining(source, SimulationRole::Constraint)
             .into_iter()
             .partition(|rule| rule.declaration.constraint.hard);
-        let (on_neighbors, boundaries): (Vec<_>, Vec<_>) =
-            hard.into_iter().partition(|rule| reads_neighbors(rule));
-        let mut constraints = Vec::new();
-        for group in [soft, on_neighbors, boundaries] {
-            constraints.extend(order_by_reads_and_writes(&accesses(
-                source,
-                &group,
-                SimulationRole::Constraint,
-            )?)?);
-        }
-        let pre_stabilizing = if derive_velocity {
-            (constraints.iter())
-                .filter(|id| !on_neighbor_ids.contains(*id))
-                .cloned()
-                .collect()
-        } else {
-            Vec::new()
+        let (on_neighbors, boundaries): (Vec<_>, Vec<_>) = hard.into_iter().partition(|rule| {
+            (rule.reflected.neighbors.as_ref())
+                .is_some_and(|neighbors| neighbors.sum_taker == SimulationRole::Constraint)
+        });
+        let order = |group: &[&RuleInstance]| {
+            order_by_reads_and_writes(&accesses(source, group, SimulationRole::Constraint)?)
         };
-        (constraints, pre_stabilizing)
+        let moving_position: HashSet<&UiNodePath> = (boundaries.iter())
+            .filter(|rule| {
+                stage_writes(rule, SimulationRole::Constraint)
+                    .contains(&AttributeKey::Role(ElementRole::Position))
+            })
+            .map(|rule| &rule.id)
+            .collect();
+        let boundaries = order(&boundaries)?;
+        let start_constraints = (boundaries.iter())
+            .filter(|id| moving_position.contains(id))
+            .cloned()
+            .collect();
+        let mut constraints = order(&soft)?;
+        constraints.extend(order(&on_neighbors)?);
+        constraints.extend(boundaries);
+        (constraints, start_constraints)
     };
     let evolving = rules_defining(source, SimulationRole::Evolve);
     let plan = ParticleSystemPlan {
@@ -789,7 +786,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         advance_age,
         dies_of_age,
         constraints,
-        pre_stabilizing,
+        start_constraints,
         evolve_order: order_by_reads_and_writes(&accesses(
             source,
             &evolving,
@@ -827,7 +824,7 @@ fn attributes(
     source: &SystemSource,
     mode: Mode,
     integrate: bool,
-    updates_velocity: bool,
+    step_writes_velocity: bool,
 ) -> Result<(Vec<Attribute>, PerGrid<Vec<AttributeKey>>)> {
     let dies_of_age = mode == Mode::Pool;
     let mut born: HashSet<AttributeKey> = HashSet::from([AttributeKey::Role(ElementRole::Id)]);
@@ -884,7 +881,7 @@ fn attributes(
         updated.insert(AttributeKey::Role(ElementRole::Position));
         read.insert(AttributeKey::Role(ElementRole::Position));
         read.insert(AttributeKey::Role(ElementRole::Velocity));
-        if updates_velocity {
+        if step_writes_velocity {
             updated.insert(AttributeKey::Role(ElementRole::Velocity));
         }
     }

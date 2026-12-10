@@ -250,7 +250,8 @@ impl RoleOptions {
 /// What a `constraint` declares of itself.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConstraintOptions {
-    /// It must hold at the end of a step (a wrap, a bound): it runs after the soft ones.
+    /// It must hold at the end of a step (a bound, a collision): it runs after the soft ones, and
+    /// one reading no neighbour also on the positions a step starts from.
     pub hard: bool,
     /// How many times a step runs the constraints of a system holding it, for physics converging
     /// only over several passes (a pile of colliding particles): the system takes the highest

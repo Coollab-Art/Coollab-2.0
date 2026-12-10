@@ -50,7 +50,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: rules.clone(),
+                rules,
                 populations: vec![ParticlePopulation {
                     id: ui_node_path(4),
                     table,

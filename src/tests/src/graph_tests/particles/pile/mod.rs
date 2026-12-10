@@ -10,19 +10,17 @@
 //! The other piles are this one with one thing changed ([`Pile`]).
 
 use crate::graph_tests::particles::{
-    BOX_SIZE, drawn, number, percentage, rule_instance, set_rule_inputs, ui_node_path, vector,
+    BOX_SIZE, drawn, embedded_csv, number, particle_system, percentage, rule_instance,
+    ui_node_path, vector,
 };
 use crate::particle_properties::Particles;
 use crate::run_tests::CheckRun;
 use crate::{Result, verify};
 use compiler::hir_graph::*;
-use compiler::ir::*;
 use compiler::particles::{
-    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRule,
-    ParticleRuleInstance, ParticleShape, ParticleSources, RoleOptions,
+    Dimension, ParticleRule, ParticleRuleInstance, ParticleShape, RoleOptions,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::{read_rule_source, shipped_modules};
 use runtime::Counter;
 use slots::{Member, SlotId, SlotType, Table, ValueType};
@@ -99,7 +97,6 @@ pub(crate) fn particles(
     graph: &mut HirGraph,
     pile: &Pile,
 ) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
-    let (points, table) = points(graph)?;
     let collision = {
         let mut source = read_rule_source(shipped!("Particle Collision"), &shipped_modules())?;
         match pile.collision_passes {
@@ -119,20 +116,6 @@ pub(crate) fn particles(
         rule_instance(2, shipped!("Bounce in Bounds"))?,
         ParticleRuleInstance::new(ui_node_path(3), collision, Dimension::Two)?,
     ];
-    let mut system = HirParticleSystem::new(
-        Dimension::Two,
-        ParticleSources {
-            shape: pile.shape,
-            rules: rules.clone(),
-            populations: vec![ParticlePopulation {
-                id: ui_node_path(4),
-                table,
-            }],
-            ..ParticleSources::default()
-        },
-        MinRateFrom::Rules,
-    )?;
-    system.population()?.connect(points)?;
     let mut values = vec![
         (1, "strength", number(3.0)),
         (2, "size", vector(BOX_SIZE.0, BOX_SIZE.1)),
@@ -140,11 +123,8 @@ pub(crate) fn particles(
     if let Some(bounciness) = pile.bounciness {
         values.push((2, "bounciness", percentage(bounciness)));
     }
-    set_rule_inputs(graph, &mut system, values)?;
-    plug_unwired_value_inputs_with_constants(graph, &mut system)?;
-    let particle_table = system.output_table().clone();
-    let particles = graph.add_node(system).output_pin_named("particles")?;
-    Ok((particles, particle_table))
+    let points = points(graph)?;
+    particle_system(graph, pile.shape, rules, points, values)
 }
 
 const ROWS: i32 = 10;
@@ -179,9 +159,5 @@ fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
             writeln!(csv, "{x:.4},{y:.4},{side:.4},{side:.4}").expect("writing to a String");
         }
     }
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(csv.into_bytes()))));
-    Ok((graph.add_node(parse), table))
+    embedded_csv(graph, table, csv)
 }

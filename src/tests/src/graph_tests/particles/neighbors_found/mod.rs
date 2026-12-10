@@ -8,7 +8,7 @@
 //! numbers. In a fixed population, and in a pool - a Table spawner giving birth to the rows -
 //! whose grid sorts by `element_id` too.
 
-use super::columns_of;
+use super::{columns_of, embedded_csv};
 use crate::Result;
 use crate::graph_tests::particles::{length, rule_instance, set_rule_inputs, ui_node_path};
 use compiler::hir_graph::*;
@@ -19,7 +19,6 @@ use compiler::particles::{
 };
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::fmt::Write;
-use std::sync::Arc;
 
 const PARTICLES: usize = 1000;
 const REACH: f32 = 1.0 / 16.0;
@@ -41,18 +40,12 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedHirNode>> {
         ],
         vec![],
     )?;
-    let points = {
-        let mut parse = HirParseCsv::new(table.clone())?;
-        parse
-            .bytes
-            .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(csv().into_bytes()))));
-        graph.add_node(parse)
-    };
+    let (points, table) = embedded_csv(&mut graph, table, csv())?;
     let counter = rule_instance(1, COUNTER)?;
     let rows = ui_node_path(2);
     let particles = {
         let mut sources = ParticleSources {
-            rules: vec![counter.clone()],
+            rules: vec![counter],
             ..ParticleSources::default()
         };
         if in_a_pool {

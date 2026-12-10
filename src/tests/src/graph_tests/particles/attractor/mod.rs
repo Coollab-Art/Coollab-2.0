@@ -44,7 +44,7 @@ fn attractor() -> Result<Box<dyn ErasedHirNode>> {
         let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: rules.clone(),
+                rules,
                 ..ParticleSources::default()
             },
             MinRateFrom::Rules,

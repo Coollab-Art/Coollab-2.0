@@ -50,7 +50,10 @@ pub use utils::{Error, Result};
 #[macro_export]
 macro_rules! verify {
     ($condition:expr, $($message:tt)+) => {
-        if !$condition {
+        // Bound first: `!` straight on a float comparison reads as its opposite, which it isn't
+        // for a NaN (`clippy::neg_cmp_op_on_partial_ord`).
+        let holds: bool = $condition;
+        if !holds {
             return Err(::utils::user_error!($($message)+));
         }
     };

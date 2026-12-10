@@ -185,9 +185,7 @@ fn init() -> f32 { return 0.5; }
     });
     let spawner_storage = |rules: Vec<RuleInstance>, populations| {
         let plan = plan_particle_system(&system(rules, populations)).unwrap();
-        (plan.attributes.iter())
-            .find(|attribute| attribute.key == AttributeKey::Source)
-            .map(|attribute| attribute.storage)
+        storage_of(&plan, &AttributeKey::Source)
     };
     let filtered = |counter, rule| RuleInstance {
         filter: ParticleFilter {
@@ -275,11 +273,7 @@ fn attributes_are_folded_read_only_or_read_write_by_who_writes_them() {
         vec![],
     ))
     .unwrap();
-    let storage = |role: ElementRole| {
-        (plan.attributes.iter())
-            .find(|attribute| attribute.key == AttributeKey::Role(role))
-            .map(|attribute| attribute.storage)
-    };
+    let storage = |role: ElementRole| storage_of(&plan, &AttributeKey::Role(role));
     // Read by the built-in death, written by no one.
     assert_eq!(storage(ElementRole::Lifetime), Some(Storage::Folded));
     // Advanced by the built-in aging.
@@ -312,11 +306,6 @@ fn evolve(size: Vector) -> f32 { return size.x; }
 /// none of the three.
 #[test]
 fn size_is_stored_with_its_parts() {
-    let storage_in = |plan: &ParticleSystemPlan, key: AttributeKey| {
-        (plan.attributes.iter())
-            .find(|attribute| attribute.key == key)
-            .map(|attribute| attribute.storage)
-    };
     let size = AttributeKey::Derived(Derived::Size);
     let (base_size, scale) = (
         AttributeKey::SizePart(SizePart::BaseSize),
@@ -325,26 +314,17 @@ fn size_is_stored_with_its_parts() {
     let reads_size = rule(READS_SIZE);
     let reading =
         plan_particle_system(&system(vec![instance(1, &reads_size)], vec![unseeded()])).unwrap();
-    assert_eq!(
-        storage_in(&reading, base_size.clone()),
-        Some(Storage::Folded)
-    );
-    assert_eq!(storage_in(&reading, scale.clone()), Some(Storage::Folded));
+    assert_eq!(storage_of(&reading, &base_size), Some(Storage::Folded));
+    assert_eq!(storage_of(&reading, &scale), Some(Storage::Folded));
     let shrink = rule(SIZE_OVER_LIFE);
     let shrinking =
         plan_particle_system(&system(vec![instance(1, &shrink)], vec![unseeded()])).unwrap();
-    assert_eq!(
-        storage_in(&shrinking, scale.clone()),
-        Some(Storage::ReadWrite)
-    );
-    assert_eq!(
-        storage_in(&shrinking, size.clone()),
-        Some(Storage::ReadWrite)
-    );
+    assert_eq!(storage_of(&shrinking, &scale), Some(Storage::ReadWrite));
+    assert_eq!(storage_of(&shrinking, &size), Some(Storage::ReadWrite));
     let fade = rule(FADE);
     let fading = plan_particle_system(&system(vec![instance(1, &fade)], vec![unseeded()])).unwrap();
     for key in [size, base_size, scale] {
-        assert_eq!(storage_in(&fading, key), None);
+        assert_eq!(storage_of(&fading, &key), None);
     }
 }
 
@@ -470,10 +450,10 @@ fn constraint(position: Vector) -> Vector { return position; }
         plan_particle_system(&system(vec![instance(1, &constrain)], vec![unseeded()])).unwrap();
     assert!(plan.derive_velocity);
     assert!(plan.integrate);
-    let velocity = (plan.attributes.iter())
-        .find(|attribute| attribute.key == AttributeKey::Role(ElementRole::Velocity))
-        .map(|attribute| attribute.storage);
-    assert_eq!(velocity, Some(Storage::ReadWrite));
+    assert_eq!(
+        storage_of(&plan, &AttributeKey::Role(ElementRole::Velocity)),
+        Some(Storage::ReadWrite)
+    );
     let fade = rule(FADE);
     let still = plan_particle_system(&system(vec![instance(1, &fade)], vec![unseeded()])).unwrap();
     assert!(!still.derive_velocity);
@@ -587,6 +567,8 @@ fn constraint(position: Vector) -> Vector { return position; }
     ))
     .unwrap();
     assert_eq!(plan.constraints, vec![id(2), id(1)]);
+    // A soft one pulls part of the way: run on the start positions too, it would pull twice.
+    assert_eq!(plan.start_constraints, vec![id(1)]);
 }
 
 /// Particles pushed apart, then kept in bounds: a boundary has the last word, whichever UiNode
@@ -615,7 +597,7 @@ fn constraint(position: Vector) -> Vector { return clamp(position, Vector(-1.0),
     .unwrap();
     assert_eq!(plan.constraints, vec![id(2), id(1)]);
     // Only the bound runs on the start positions: a collision would need a grid built on them.
-    assert_eq!(plan.pre_stabilizing, vec![id(1)]);
+    assert_eq!(plan.start_constraints, vec![id(1)]);
 }
 
 #[test]
@@ -789,10 +771,10 @@ fn evolve(opacity: f32) -> f32 { return opacity * 0.5; }
     let mut undriven = instance(1, &fade);
     undriven.undriven = HashSet::from([ElementRole::Opacity]);
     let plan = plan_particle_system(&system(vec![undriven], vec![unseeded()])).unwrap();
-    let opacity = (plan.attributes.iter())
-        .find(|attribute| attribute.key == AttributeKey::Role(ElementRole::Opacity))
-        .unwrap();
-    assert_eq!(opacity.storage, Storage::Folded);
+    assert_eq!(
+        storage_of(&plan, &AttributeKey::Role(ElementRole::Opacity)),
+        Some(Storage::Folded)
+    );
 }
 
 const COLOR_OVER_LIFE: TestRule = TestRule {
@@ -807,11 +789,6 @@ fn evolve(normalized_age: f32) -> f32 { return 1.0 - normalized_age; }
 #[test]
 fn age_advances_only_when_read() {
     let age = AttributeKey::Role(ElementRole::Age);
-    let storage_of = |plan: &ParticleSystemPlan, key: &AttributeKey| {
-        (plan.attributes.iter())
-            .find(|attribute| attribute.key == *key)
-            .map(|attribute| attribute.storage)
-    };
     let gravity = rule(GRAVITY);
     let unaging =
         plan_particle_system(&system(vec![instance(1, &gravity)], vec![population(9)])).unwrap();
@@ -981,6 +958,11 @@ fn a_system_iterates_its_constraints_as_much_as_its_rules_ask() {
         iterations(vec![instance(1, &twice), instance(2, &four_times)]),
         4
     );
+}
+
+/// How `plan` stores the attribute `key`, if it keeps it.
+fn storage_of(plan: &ParticleSystemPlan, key: &AttributeKey) -> Option<Storage> {
+    plan.attribute(key).ok().map(|attribute| attribute.storage)
 }
 
 fn rule(rule: TestRule) -> PlacedRule {

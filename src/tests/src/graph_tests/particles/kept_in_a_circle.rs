@@ -6,7 +6,7 @@
 //! add disks at the centre of the image, where no point is.
 
 use crate::Result;
-use crate::graph_tests::particles::draw;
+use crate::graph_tests::particles::{draw, embedded_csv};
 use compiler::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -16,7 +16,6 @@ use compiler::table::HirRowCount;
 use slots::prelude::*;
 use slots::{Bundle, ElementRole, Member, Role, SlotId, SlotType, Stored};
 use slots::{Table, ValueType};
-use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
@@ -96,11 +95,7 @@ pub(super) fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruct
         ],
         vec![],
     )?;
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), table))
+    embedded_csv(graph, table, CSV)
 }
 
 // The image spans -1 to 1 vertically, and wider horizontally. Every value is exact in 32 bits.

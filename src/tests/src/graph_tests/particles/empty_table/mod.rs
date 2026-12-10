@@ -5,9 +5,8 @@
 //! is bound with was read as a row.
 
 use crate::Result;
-use crate::graph_tests::particles::{draw, rule_instance, ui_node_path};
+use crate::graph_tests::particles::{draw, embedded_csv, rule_instance, ui_node_path};
 use compiler::hir_graph::*;
-use compiler::ir::*;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
     Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
@@ -16,7 +15,6 @@ use compiler::particles::{
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Table, ValueType};
-use std::sync::Arc;
 
 /// A pool spawning a particle per row of the empty Table at each frame.
 pub fn test_spawned_from_it() -> Result<Box<dyn ErasedHirNode>> {
@@ -93,11 +91,7 @@ fn empty_table(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, 
         ],
         vec![],
     )?;
-    let mut parse = HirParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), table))
+    embedded_csv(graph, table, CSV)
 }
 
 const CSV: &str = "at_x,at_y,tint_r,tint_g,tint_b,tint_a\n";

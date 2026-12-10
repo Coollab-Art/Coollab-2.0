@@ -42,7 +42,7 @@ pub(crate) fn particles(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstr
         Dimension::Two,
         ParticleSources {
             shape: ParticleShape::Disk,
-            rules: rules.clone(),
+            rules,
             ..ParticleSources::default()
         },
         MinRateFrom::Rules,
