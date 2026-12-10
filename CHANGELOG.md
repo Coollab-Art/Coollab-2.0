@@ -15,9 +15,6 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
-- ✨ An image wired into a node's curve input, such as a colour picked for each number, is read at each pixel, whatever number the node asks it for.
-- 🐛 A Brick whose file does not parse shows its error on its own node, instead of on the node wired into it.
-
 ## 2.0.0-alpha.3 Modulation
 
 ### Highlights
@@ -71,6 +68,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 A Brick giving a single colour, such as Combine Color, plugs into an image Output node, filling the image.
 - 🤏 A 3D shape can no longer be wired into a Brick that would turn it into a colour at each 3D point, such as the Laser Renderer, which nothing could show: the wire is refused, saying why.
 - 🤏 The window reopens where it was last: on the same monitor, at the same position and size, maximized if it was.
+- ✨ An image wired into a node's curve input, such as a colour picked for each number, is read at each pixel, whatever number the node asks it for.
+- 🐛 A Brick whose file does not parse shows its error on its own node, instead of on the node wired into it.
 
 ### Contributors
 
