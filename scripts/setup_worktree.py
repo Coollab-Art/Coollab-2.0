@@ -44,6 +44,7 @@ def main():
                 shutil.copy2(source, ROOT / personal_file)
         share_user_data(main_checkout)
         write_cargo_config()
+    sweep(main_checkout)
     start_detached_build()
 
 
@@ -74,7 +75,13 @@ def write_cargo_config():
         # What another pool folder already compiled is reused instead of compiled again.
         build.append(f'rustc-wrapper = "{Path(sccache).as_posix()}"')
         print("Compiling through sccache")
-    parts = ["[build]\n" + "\n".join(build) + "\n"]
+    parts = []
+    wgpu_config, message = shared_wgpu_config(ROOT)
+    print(message)
+    if wgpu_config is not None:
+        # A key outside any table: before the first one.
+        parts.append(wgpu_config)
+    parts.append("[build]\n" + "\n".join(build) + "\n")
     assimp_config, message = shared_assimp_config(ROOT, main_checkout_root(ROOT))
     print(message)
     if assimp_config is not None:
@@ -96,16 +103,20 @@ def exclude_from_git(pattern):
 
 def start_detached_build():
     flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    snapshots = ROOT / "src" / "target" / "editor-snapshots"
+    snapshots.mkdir(parents=True, exist_ok=True)
+    # cargo's output goes to `build.log`; this is the script's own, a crash's traceback included.
+    script_output = (snapshots / "build-script.log").open("w", encoding="utf-8")
     subprocess.Popen(
         [sys.executable, str(ROOT / "scripts" / "editor_snapshot.py"), "build"],
         cwd=ROOT,
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=script_output,
+        stderr=subprocess.STDOUT,
         creationflags=flags,
         start_new_session=sys.platform != "win32",
     )
-    print("Building the editor in the background: see src/target/editor-snapshots/build.log")
+    print("Building the editor in the background: see src/target/editor-snapshots/build.log and build-script.log")
 
 
 if __name__ == "__main__":
