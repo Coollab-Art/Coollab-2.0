@@ -3,11 +3,12 @@
 //! point), or - into an input playing an archetype part - called at the value the input would
 //! hold when its parameter fits it (a Disk into a Rotate's point: the Disk read at the rotated
 //! point), lifting first when both fit. A function of the point wired where the code reads a
-//! function it does not fit is lifted too, read at the point whatever arguments the code passes
-//! (an image into a `Number -> Color`). And a scene computing a single value passed as a function
-//! of some of its inputs where a consumer reads a function: a wire then reads that function in
-//! place of its value ([`Interface::read_as_function_by`]). See
-//! `307-ValueFunctions in the Compiler.md` and `315-Lifting and the Domain Rule.md`.
+//! function of no position it does not fit is lifted too, read at the point whatever arguments
+//! the code passes (an image into a `Number -> Color`, [`Form::lifts_into_function`]). And a scene
+//! computing a single value passed as a function of some of its inputs where a consumer reads a
+//! function: a wire then reads that function in place of its value
+//! ([`Interface::read_as_function_by`]). See `307-ValueFunctions in the Compiler.md`,
+//! `315-Lifting and the Domain Rule.md` and `347-Lifting into Function Inputs.md`.
 
 use crate::{
     AcceptedEncodings, Blocked, BoundTypes, Carrier, CodeEncoding, Dimension, Form,

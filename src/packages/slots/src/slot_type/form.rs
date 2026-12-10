@@ -99,7 +99,8 @@ impl Form {
     /// Whether a function of it, wired into an input taking a function of `declared`, is read at
     /// the point its reader is evaluated at rather than called as it is: it takes a position,
     /// `declared` takes none - a point its code chooses, a raymarcher's, is no reader's point -
-    /// and it does not fit `declared` as it is. An image into a `Number -> Color`.
+    /// and it does not fit `declared` as it is. An image into a `Number -> Color`. See
+    /// `347-Lifting into Function Inputs.md`.
     pub fn lifts_into_function(&self, declared: &Form) -> bool {
         let takes_a_position = |form: &Form| {
             (form.parameters()).is_some_and(|parameters| {
