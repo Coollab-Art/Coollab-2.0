@@ -216,8 +216,8 @@ impl Document {
         // UiNodes placing it keep its last one meanwhile.
         let last = self.entries.scenes.latest_interface(id).cloned();
         // What its Inputs' default functions resolve to, which the UiNodes placing it place.
-        let resolved = ui_graph.default_function_copies.clone();
-        let derived = match &entry.source {
+        let copies = ui_graph.default_function_copies.clone();
+        let (scene, particles) = match &entry.source {
             EntrySource::Graph(_) if scenes.any_pending() => {
                 (Scene::pending(id, name, hashes, last), None)
             }
@@ -246,9 +246,8 @@ impl Document {
                 ));
             }
         };
-        let (scene, particles) = derived;
         Ok(Some((
-            scene.with_default_function_copies(resolved),
+            scene.with_default_function_copies(copies),
             particles,
         )))
     }

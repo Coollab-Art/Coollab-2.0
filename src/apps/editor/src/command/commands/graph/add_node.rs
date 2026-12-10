@@ -49,6 +49,16 @@ impl Command for AddNode {
                 return Availability::Available;
             };
             require_placeable_in(&self.placing, ctx, scene).and_then(|| {
+                let is_wired = !matches!(self.place_at, PlaceAt::Free { .. });
+                if let Placing::Scene(to_run) = &self.placing
+                    && is_wired
+                    && to_run.has_no_pins_yet(ctx)
+                {
+                    return Availability::unavailable(format!(
+                        "{} is still being read: wire it in a moment",
+                        self.placing.name()
+                    ));
+                }
                 Availability::from(&wired_pins(
                     ctx,
                     &self.placing,
@@ -248,10 +258,13 @@ fn wired_pins(
     let into = (place_at.scene(ctx.document))
         .internal_context("placing a node where nothing is, which availability refuses")?;
     if let Placing::Scene(to_run) = placing
-        && to_run.is_pending(ctx)
+        && to_run.has_no_pins_yet(ctx)
     {
-        return Err(user_error!("{} is still being read", placing.name())
-            .fix("place it unwired, or wire it once its node shows its pins"));
+        return Err(user_error!(
+            "{} is still being read: its pins are not known yet",
+            placing.name()
+        )
+        .fix("wire it in a moment, or place it unwired now"));
     }
     let interface =
         (placing.interface(ctx, into)).with_context(|| format!("{} is gone", placing.name()))?;

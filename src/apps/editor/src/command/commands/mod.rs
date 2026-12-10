@@ -226,6 +226,18 @@ impl SceneToRun {
         }
     }
 
+    /// Whether its pins are not known yet: still being read ([`Self::is_pending`]) and never read
+    /// before - else a UiNode placing it shows the pins it last had meanwhile.
+    pub(crate) fn has_no_pins_yet(&self, ctx: &CommandContext) -> bool {
+        match self {
+            SceneToRun::Library(_) => false,
+            SceneToRun::Scene(scene) => {
+                self.is_pending(ctx)
+                    && (ctx.document.entries().scenes.latest_interface(*scene)).is_none()
+            }
+        }
+    }
+
     /// Whether it may be placed: it loads, or it is still being read ([`Self::is_pending`]).
     fn is_placeable(&self, ctx: &CommandContext) -> bool {
         self.scene_interface(ctx).is_some() || self.is_pending(ctx)
@@ -278,6 +290,10 @@ impl Placing {
             }
             Placing::Scene(SceneToRun::Scene(scene)) => {
                 let interface = ctx.document.interface_placing(*scene, into).ok()?;
+                if interface.is_pending() {
+                    // Still being read: its UiNode shows the pins it last had meanwhile.
+                    return ctx.document.entries().scenes.latest_interface(*scene).cloned();
+                }
                 interface.ready().cloned()
             }
             Placing::Pack(scene) => ctx.document.pack_pins(*scene).cloned(),

@@ -1,9 +1,10 @@
 //! What a copy depends on: the copies of the project its unwired function inputs place (its
 //! default functions) and its code imports (its modules), stored on the copy as the `SceneId`s
-//! they resolve to - and an authored scene, those its image Inputs place. The project resolves both through them, never through the library, so two
-//! copies of one entry may resolve one reference to two copies - which "Update only this one"
-//! makes, splitting the copy its UiNode places from the others. See `309-Default Functions.md`
-//! and `312-Project Copy Dependencies.md`.
+//! they resolve to - and what an authored scene depends on, the copies its image Inputs place.
+//! The project resolves both through them, never through the library, so two copies of one entry
+//! may resolve one reference to two copies - which "Update only this one" makes, splitting the
+//! copy its UiNode places from the others. See `309-Default Functions.md` and
+//! `312-Project Copy Dependencies.md`.
 
 use super::{Document, EntryInProject, NodeId, SceneId, UiNode, input_id};
 use compiler::{
@@ -18,14 +19,16 @@ use std::hash::Hash;
 use std::sync::Arc;
 use utils::{Result, session_hash_with};
 
-/// The copies a copy resolves its default functions and its imports to.
+/// The copies a copy resolves its default functions and its imports to, and an authored scene
+/// the default functions of its image Inputs
+/// (`coollab_formats::InputDeclaration::stand_in_function`).
 #[derive(
     Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields)]
 pub struct Dependencies {
-    /// The copy each default function its inputs name places, by the library entry they name
-    /// (`slots::InputSlot::default_function`): `"coollab::Disk"`.
+    /// The copy each default function its inputs - or its image Inputs - name places, by the
+    /// library entry they name (`slots::InputSlot::default_function`): `"coollab::Disk"`.
     pub default_functions: BTreeMap<LibraryEntryId, SceneId>,
     /// The copies of each module its code imports, by its path: `"user::shapes"` - one, or the
     /// two files of a module written once per dimension.

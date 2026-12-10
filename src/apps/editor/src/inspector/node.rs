@@ -88,7 +88,18 @@ pub(super) fn show_node(
                 "An input of the scene: the nodes placing the scene show a pin for it, starting at its default.",
             );
             if !input.takes_a_value() {
-                return hint(ui, "Only a wire gives it: it has no default to set.");
+                let stand_in = (input.stand_in_function().ok().flatten())
+                    .and_then(|function| Some(function.entry.path().last()?.to_string()));
+                let shown = match stand_in {
+                    Some(stand_in) => format!("a {stand_in}"),
+                    None => "nothing (transparent)".to_owned(),
+                };
+                return hint(
+                    ui,
+                    &format!(
+                        "While nothing is wired into it, it shows {shown}, here and where the scene is placed. Only a wire changes it: it has no default to set."
+                    ),
+                );
             }
             value_grid(ui, document, id, node, wired, commands);
             return editing_spec_editor(ui, id, node, &input.editing_spec, commands);
