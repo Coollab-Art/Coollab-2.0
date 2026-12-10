@@ -104,7 +104,8 @@ impl GlslUniformBlock {
     /// feeding it a value of its own ValueType: the compiler converts it to what
     /// the field stores when that is another ValueType (a date into a `vec4`, an
     /// enum into an `int`). A ValueFunction feeds a field only code capturing it reads (an ISF's
-    /// function): only data feeds a uniform block a pass binds.
+    /// function), which converts what it captures itself: only data feeds a uniform block a pass
+    /// binds.
     pub fn add_field(
         &mut self,
         encoding: Encoding,
