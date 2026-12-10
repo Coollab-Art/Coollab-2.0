@@ -11,7 +11,9 @@
 //! buffer it renders into. It reads each image - an input, audio, an IMPORTED
 //! one, a buffer - through its read functions, and a read none expresses
 //! (`textureGather`), or every read of a sampler the rewrite cannot follow,
-//! from the texture of what is wired in.
+//! from the texture of what is wired in. Its numbers read code as a Brick's
+//! inputs do: a pass's stages call stubs, the vertex stage refusing a function
+//! of a position; one a WIDTH or HEIGHT reads stays data.
 
 mod buffer_reads;
 mod compile;
