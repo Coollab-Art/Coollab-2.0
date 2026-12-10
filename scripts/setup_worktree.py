@@ -25,7 +25,9 @@ def main():
     for submodule in BUILD_SUBMODULES:
         reference = main_checkout / submodule
         borrow = ["--reference", str(reference)] if main_checkout != ROOT and (reference / ".git").exists() else []
-        subprocess.run(["git", "submodule", "update", "--init", "--recursive", *borrow, submodule], cwd=ROOT, check=True)
+        # Draco's sources in assimp pass Windows' 260-character limit in a worktree folder deeper
+        # than the main checkout. Given on the command line, the setting reaches the submodule's clone.
+        subprocess.run(["git", "-c", "core.longpaths=true", "submodule", "update", "--init", "--recursive", *borrow, submodule], cwd=ROOT, check=True)
     if main_checkout != ROOT:
         for personal_file in PERSONAL_FILES:
             source = main_checkout / personal_file
