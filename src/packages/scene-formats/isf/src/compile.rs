@@ -24,7 +24,7 @@ use shader_utils::{
     rewrite_image_reads, sampler_binding_name, texture_binding_name, unshadowed_variables_read,
 };
 use slots::prelude::ColorValue;
-use slots::{AcceptedEncodings, Format, InheritedRole};
+use slots::{AcceptedEncodings, AppliedInput, Format, InheritedRole, InputKind};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use tasks::TaskContext;
@@ -60,6 +60,9 @@ pub(crate) struct IsfParameters {
     pub inputs: HashMap<String, OutputPin<TypedAtConstruction>>,
     /// The render size always, the date when the code reads `DATE`.
     pub roles: RoleProducers,
+    /// How the code of each ISF input reads what is wired into it, by its ISF name: whether it
+    /// plays an archetype's input part, and the function it applies by type, if any.
+    pub applications: HashMap<String, (InputKind, Option<AppliedInput>)>,
 }
 
 /// An ISF's stages, parsed and adapted once, the variables they read

@@ -923,6 +923,24 @@ mod tests {
         );
     }
 
+    /// Keep First Rows reads its `count` on the CPU, sizing the Table: an Integer computed by code
+    /// does not plug into it, where only a readback would get it.
+    #[test]
+    fn a_single_value_of_code_into_an_input_read_on_the_cpu_is_refused() {
+        let interface = KEEP_FIRST_ROWS.interface().unwrap();
+        let integer = SlotType::single(slots::ValueType::Integer);
+        let of_code = slots::PlugEnd {
+            carrier: slots::Carrier::Code,
+            ..slots::PlugEnd::new(&integer)
+        };
+        let count = slots::SlotPath::of_slot(slots::SlotId::new("count").unwrap());
+        let plugged = interface.plug_into(&count, "Count", of_code, None, |_| None);
+        assert!(matches!(plugged, slots::PlugInto::Refused { .. }));
+        let of_data = slots::PlugEnd::new(&integer);
+        let plugged = interface.plug_into(&count, "Count", of_data, None, |_| None);
+        assert!(matches!(plugged, slots::PlugInto::Allowed(_)));
+    }
+
     #[test]
     fn an_id_this_build_does_not_know_does_not_load() {
         let unknown = BuiltInSource {

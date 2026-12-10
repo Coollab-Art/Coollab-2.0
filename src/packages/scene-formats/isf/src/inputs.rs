@@ -337,7 +337,7 @@ fn add_value_input(
         Encoding::Enum => Encoding::Integer,
         encoding => encoding,
     };
-    let ubo_field_name = format!("_coollab_input{index}_value");
+    let ubo_field_name = value_field_name(index);
     // See `40-Bool Input Global Variable.md`
     let (glsl_type, read) = match logical_override(&encoding) {
         Some((logical_glsl_type, conversion_code)) => (
@@ -352,6 +352,11 @@ fn add_value_input(
         read_expression: read,
     });
     uniform_block.add_field(encoding, &ubo_field_name, producer, None)
+}
+
+/// The uniform field of the value INPUT of `index` in INPUTS ([`add_value_input`]).
+pub(super) fn value_field_name(index: usize) -> String {
+    format!("_coollab_input{index}_value")
 }
 
 /// What an ISF value input declares: its `DEFAULT`, its `IDENTITY` - the

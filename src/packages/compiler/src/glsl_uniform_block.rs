@@ -4,7 +4,7 @@
 //! unit playing its role.
 
 use crate::RoleProducers;
-use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
+use crate::pin::{IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
 use crate::uniform_field::glsl_type_of;
 use slots::{
     ClockRole, Encoding, InheritedRole, Role, SlotType, Stored, TimeEncodingUnit, ValueType,
@@ -103,7 +103,8 @@ impl GlslUniformBlock {
     /// Declares the field `name`, storing `encoding`, and records `producer`
     /// feeding it a value of its own ValueType: the compiler converts it to what
     /// the field stores when that is another ValueType (a date into a `vec4`, an
-    /// enum into an `int`).
+    /// enum into an `int`). A ValueFunction feeds a field only code capturing it reads (an ISF's
+    /// function): only data feeds a uniform block a pass binds.
     pub fn add_field(
         &mut self,
         encoding: Encoding,
@@ -113,14 +114,17 @@ impl GlslUniformBlock {
     ) -> Result<()> {
         let producer = producer.into_output_pin();
         let data_type = producer.pin_type();
-        let taken_value_type = *data_type
-            .as_data_slot()
-            .and_then(SlotType::single_value_type)
-            .with_internal_context(|| {
-                format!(
-                    "the uniform field '{name}' is fed a {data_type:?}, which is no single value"
-                )
-            })?;
+        let taken_value_type = match &data_type {
+            PinType::ValueFunction(function) => function.encoding.value_type(),
+            PinType::Data(_) => *data_type
+                .as_data_slot()
+                .and_then(SlotType::single_value_type)
+                .with_internal_context(|| {
+                    format!(
+                        "the uniform field '{name}' is fed a {data_type:?}, which is no single value"
+                    )
+                })?,
+        };
         self.declarations += &format!("{} {name};\n", glsl_type_of_encoding(encoding)?);
         self.fields.push(GlslUniformField {
             name: name.to_owned(),

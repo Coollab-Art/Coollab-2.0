@@ -185,9 +185,17 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         // its `i`th argument; the shader reads an ISF input by its ISF name, the
         // passes and the builtins a role by its role.
         let (inputs, roles) = graph.declare_parameters(&interface.inputs, &bound.types)?;
+        let applications = (isf_names.iter().zip(&interface.inputs))
+            .map(|(name, slot)| {
+                let contract = &slot.contract;
+                let applied = contract.applied_at(&bound.types);
+                (name.clone(), (contract.input_kind(), applied))
+            })
+            .collect();
         let parameters = IsfParameters {
             inputs: isf_names.into_iter().zip(inputs).collect(),
             roles,
+            applications,
         };
         if stages.is_a_function() {
             let (output, warnings) = add_isf_functions(
@@ -223,12 +231,17 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler::CompileDebugOptions;
-    use compiler::ir::{HirStored, UpdateRate};
+    use compiler::ir::{HirStored, HirValueFunction, UpdateRate, ValueFunctionType};
+    use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
+    use compiler::{
+        CodeEnvironment, CompileDebugOptions, plug_unwired_value_inputs_with_stored_reads,
+    };
     use runtime::operations::Executable;
     use runtime::operations::prelude::{DataType, Operation};
+    use runtime::{NodeId, ValueKey};
     use scene_format::{Scene, SceneHashes, SceneId};
     use shader_utils::NAGA_STACK_SIZE;
+    use slots::{Arriving, Form, SlotId, SlotPath, SlotType, ValueType};
     use std::sync::Arc;
     use tasks::{Config, Tasks};
 
@@ -254,23 +267,57 @@ void main() { gl_FragColor = vec4(1.0); }"#
     /// a task, on workers with the stack naga needs, then compiled by the compiler. With what
     /// building its graph warned about.
     fn compile(isf: &IsfSource<FileOnDisk>) -> Result<(Executable, Vec<Error>)> {
+        compile_wired(isf, None)
+    }
+
+    /// What adds to a graph the producer wired into an input.
+    type Wire = fn(&mut HirGraph) -> OutputPin<TypedAtConstruction>;
+
+    /// [`compile`], what `wired` adds wired into the input of its id, the placement bound to it.
+    fn compile_wired(
+        isf: &IsfSource<FileOnDisk>,
+        wired: Option<(&'static str, Wire)>,
+    ) -> Result<(Executable, Vec<Error>)> {
         let tasks = Tasks::new(Config {
             worker_stack_size: Some(NAGA_STACK_SIZE),
             ..Config::default()
         })?;
         let isf = isf.clone();
-        let compiled = tasks.run_and_wait("compile", |task| async move {
-            let (_, warnings) = isf
-                .build_graph("a.fs", &BoundSlots::default(), &task)
-                .await?;
+        let compiled = tasks.run_and_wait("compile", move |task| async move {
+            let mut graph = HirGraph::new();
+            let wired = wired.map(|(input, wire)| (SlotId::new(input).unwrap(), wire(&mut graph)));
+            let arriving = |id: &SlotId| {
+                let (input, producer) = wired.as_ref()?;
+                let PinType::ValueFunction(function) = producer.pin_type() else {
+                    panic!("a function is wired");
+                };
+                (input == id).then(|| Arriving {
+                    slot_type: SlotType::Leaf(function.leaf_type()),
+                    encoding: Some(function.encoding),
+                })
+            };
+            let (interface, _) = isf.interface()?;
+            let bound = BoundSlots::of_types(interface.placement(None, arriving)?.bound_types);
+            let (_, warnings) = isf.build_graph("a.fs", &bound, &task).await?;
             let scene = Scene::from_source(
                 SceneId::from_raw(1),
                 "a.fs",
                 SceneHashes::of_whole_source(1),
                 isf,
             );
-            let (placed, _) = scene.place("a", &BoundSlots::default(), UpdateRate::EveryFrame)?;
-            let mut graph = HirGraph::new();
+            let (mut placed, _) = scene.place("a", &bound, UpdateRate::EveryFrame)?;
+            if let Some((input, producer)) = wired {
+                placed.input_pin(input.as_str())?.connect(producer)?;
+            }
+            // Each input nothing is wired into reads its value from the store.
+            plug_unwired_value_inputs_with_stored_reads(&mut graph, &mut placed, |pin| {
+                let key = ValueKey::UnwiredNodeInput {
+                    scene: SceneId::from_raw(1),
+                    node: NodeId::new(0, 1),
+                    slot: SlotPath::of_slot(SlotId::new(pin)?),
+                };
+                Ok((key, None))
+            })?;
             let placed = graph.add_node(placed).output_pin()?;
             let mut image = HirStored::at_render_size(DataType::COLOR_IMAGE)?;
             image.image.connect(placed)?;
@@ -483,6 +530,82 @@ void main() {
                 .iter()
                 .any(|operation| matches!(operation, Operation::ConvertImage(_)))
         );
+    }
+
+    /// A generator reading its `offset` into the colour it shades.
+    const OFFSET: &str = r#"/*{ "INPUTS": [{ "NAME": "offset", "TYPE": "float", "DEFAULT": 0.25 }] }*/
+void main() { gl_FragColor = vec4(isf_FragNormCoord, offset, 1.0); }"#;
+
+    fn offset_isf() -> IsfSource<FileOnDisk> {
+        let folder = tempfile::tempdir().unwrap();
+        IsfSource::read_beside(folder.path(), "a.fs", OFFSET).unwrap()
+    }
+
+    /// A HirValueFunction of `wgsl`'s `main`, of no input, computing a Number in `form`.
+    fn number_function(
+        graph: &mut HirGraph,
+        wgsl: &str,
+        form: Form,
+    ) -> OutputPin<TypedAtConstruction> {
+        let computed = ValueFunctionType {
+            encoding: slots::Encoding::Number.into(),
+            form,
+        };
+        let function =
+            HirValueFunction::new(wgsl, "main", computed, Vec::new(), CodeEnvironment::none())
+                .unwrap();
+        graph.add_node(function).into_output_pin()
+    }
+
+    /// A number computed by code, of no point - a Sine - wired into an ISF's float is called by
+    /// the function the ISF is, which reads its value.
+    #[test]
+    fn a_single_value_of_code_into_an_isf_s_float_is_called() {
+        let isf = offset_isf();
+        let (interface, _) = isf.interface().unwrap();
+        let offset = &interface.inputs[0].contract;
+        assert_eq!(offset.leaf().unwrap().carrier(), slots::Carrier::Code);
+        let sine: Wire = |graph| {
+            number_function(
+                graph,
+                "fn main() -> f32 { return 0.5 + 0.5 * sin(2.0); }",
+                Form::Value,
+            )
+        };
+        compile_wired(&isf, Some(("offset", sine))).unwrap();
+    }
+
+    /// A noise, a function of a 2D position, wired into an ISF's float is lifted: read at the
+    /// point the ISF is evaluated at.
+    #[test]
+    fn a_noise_into_an_isf_s_float_is_lifted() {
+        let isf = offset_isf();
+        let (interface, _) = isf.interface().unwrap();
+        let noise = SlotType::function_of_a_position_2d(ValueType::Number);
+        assert_eq!(
+            interface.inputs[0]
+                .contract
+                .application_of(&noise, slots::Dimension::Two),
+            slots::Application::Lifted
+        );
+        let noise: Wire = |graph| {
+            number_function(
+                graph,
+                "fn main(position: vec2f) -> f32 { return fract(sin(dot(position, vec2f(12.9, 78.2))) * 43758.5); }",
+                Form::FUNCTION_OF_A_POSITION_2D,
+            )
+        };
+        compile_wired(&isf, Some(("offset", noise))).unwrap();
+    }
+
+    /// Unwired, an ISF's float reads its value from the store, as a uniform: it is edited
+    /// without a recompile.
+    #[test]
+    fn an_unwired_isf_float_reads_its_uniform() {
+        let (executable, _) = compile(&offset_isf()).unwrap();
+        let reads = executable.stored_reads().unwrap();
+        assert!(reads.iter().any(|read| matches!(&read.key,
+            ValueKey::UnwiredNodeInput { slot, .. } if *slot == SlotPath::of_slot(SlotId::new("offset").unwrap()))));
     }
 
     #[test]

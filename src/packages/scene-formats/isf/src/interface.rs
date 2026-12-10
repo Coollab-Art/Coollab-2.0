@@ -10,9 +10,9 @@ use compiler::ir::ValueFunctionType;
 use shader_utils::{GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, gl_target_color, gl_texture_input};
 use slots::prelude::ColorValue;
 use slots::{
-    AcceptedEncodings, Archetype, ArchetypePart, Encoding, Form, InheritedRole, InputSlot,
-    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, Role,
-    SlotId,
+    AcceptedEncodings, Archetype, ArchetypePart, ArgumentUse, Encoding, Form, InheritedRole,
+    InputSlot, InputSlotContract, Interface, LeafType, NotAnArgument, OutputSlot,
+    OutputSlotContract, ProducedEncoding, Role, SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -48,7 +48,7 @@ pub(crate) fn interface_of(
             image_inputs.push(id.clone());
         }
         let role = part_played_by(archetype, &input.NAME).map(Role::Archetype);
-        let slot = input_slot(input, id, role, read_as_function)
+        let slot = input_slot(input, id, role, read_as_function, stages.is_a_function())
             .with_context(|| format!("input '{}'", input.NAME))?;
         if let Some(slot) = slot {
             input_slots.push(slot);
@@ -136,12 +136,14 @@ fn part_played_by(archetype: Archetype, input_name: &str) -> Option<ArchetypePar
 /// The slot an ISF input declares, carrying its label, its default and how
 /// it is edited (its range, its options). Audio inputs
 /// declare none: they become `HirAudioInput`s. An image input `read_as_function` takes a
-/// function of a position.
+/// function of a position. A value input of an ISF that `is_a_function` is read as a Brick's is:
+/// its uniform where data is wired, else the code wired into it, called where the ISF runs.
 fn input_slot(
     input: &isf::VariableBlueprint,
     id: SlotId,
     role: Option<Role>,
     read_as_function: bool,
+    is_a_function: bool,
 ) -> Result<Option<InputSlot>> {
     let mut slot = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
@@ -152,20 +154,26 @@ fn input_slot(
         // for display-referred values): `Radiance` wired in is shown as a
         // `Color` first, tonemapped by default.
         isf::InputType::Image {} => InputSlot::new(gl_texture_input(id)),
-        // TODO(ISF) a single-pass ISF's value input as the argument of a function it is passed as,
-        // its shader called per point as a Brick's code is (`slots::InputSlot::argument_use`):
-        // read as data, it can be none, and no reader needs it yet.
         input_type => {
             let encoding = value_encoding(input_type)?;
             let (default, identity, editing_spec) = value_input_of_type(input_type)?;
-            let contract = InputSlotContract::new(
-                id,
-                LeafType::holding(&encoding, Form::Value),
-                AcceptedEncodings::only(encoding),
-            );
-            InputSlot::new(contract)
+            let slot_type = LeafType::holding(&encoding, Form::Value);
+            let contract = if is_a_function {
+                InputSlotContract::read_by_code(id, slot_type, encoding)
+            } else {
+                InputSlotContract::new(id, slot_type, AcceptedEncodings::only(encoding))
+            };
+            let mut slot = InputSlot::new(contract)
                 .with_default(default, editing_spec)
-                .with_identity(identity)
+                .with_identity(identity);
+            // TODO(ISF) a single-pass ISF's value input as the argument of a function it is passed
+            // as, its shader called per point as a Brick's code is: read by code, it could be one,
+            // but no reader needs it yet.
+            if is_a_function {
+                slot.argument_use_override =
+                    Some(ArgumentUse::Refused(NotAnArgument::NotYetByItsFormat));
+            }
+            slot
         }
     };
     slot.contract.role = role;
@@ -240,8 +248,8 @@ mod tests {
         );
     }
 
-    /// An ISF's inputs are read as data, each a uniform of its passes: none can take the argument of
-    /// a function it is passed as.
+    /// No ISF input can take the argument of a function it is passed as: its value inputs are read
+    /// by code, but its shader is called with their values.
     #[test]
     fn no_input_of_an_isf_can_be_an_argument() {
         let (interface, _) = interface(

@@ -9,6 +9,7 @@ use super::compile::{
 };
 use super::inputs::{
     ISF_BUILTINS, add_audio_images_read_as_colors, add_isf_variable_inputs, load_imported_images,
+    value_field_name,
 };
 use super::parse as isf;
 use super::pass_nodes::{
@@ -26,7 +27,9 @@ use shader_utils::{
     GL_SHADER_COLOR, ImageReadFunction, InitializerScope, alias_images_as_samplers, ast,
     gl_target_color, glsl_to_naga_module, texture_2d_declarations,
 };
-use slots::{Encoding, Form, InheritedRole, InputKind, LeafType, SlotId, SlotType, Stored};
+use slots::{
+    AppliedInput, Encoding, Form, InheritedRole, InputKind, LeafType, SlotId, SlotType, Stored,
+};
 use std::collections::{BTreeMap, HashMap};
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result};
@@ -77,6 +80,14 @@ pub(crate) async fn add_isf_functions(
     for image in &stages.images_read_as_functions {
         code_builder.add_function_read(image);
     }
+    // How the code reads what is wired into each value INPUT, by its uniform field.
+    let applications: HashMap<String, (InputKind, Option<AppliedInput>)> =
+        (isf.header.INPUTS.iter().enumerate())
+            .filter_map(|(index, input)| {
+                let application = parameters.applications.get(&input.NAME)?;
+                Some((value_field_name(index), application.clone()))
+            })
+            .collect();
 
     let mut fragment = stages.fragment;
     // The reads no read function expresses sample the image's own texture, which the function
@@ -146,6 +157,7 @@ pub(crate) async fn add_isf_functions(
             render_size: size,
             reads,
             stored: buffer.map(|(_, stored)| stored),
+            applications: &applications,
         }
         .add_to(graph)?;
         output = Some(match buffer {
@@ -253,16 +265,19 @@ impl ImageSources<'_, '_> {
 
 /// The function of a position of one pass: `module`, its shader, reading `uniforms`' fields as
 /// its captures, `RENDERSIZE`'s fed by `render_size`, and each of `reads` through its read
-/// functions; what it computes stored as `stored` says, where it renders into a buffer.
-struct PassFunction {
+/// functions; what it computes stored as `stored` says, where it renders into a buffer. A field
+/// of a value INPUT reads what is wired into it as a Brick's input does, as its `applications`
+/// say: data as its uniform, code called where the function runs, a function of its point lifted.
+struct PassFunction<'a> {
     module: naga::Module,
     uniforms: GlslUniformBlock,
     render_size: OutputPin<DtyImageSize>,
     reads: Vec<WiredRead>,
     stored: Option<Stored>,
+    applications: &'a HashMap<String, (InputKind, Option<AppliedInput>)>,
 }
 
-impl PassFunction {
+impl PassFunction<'_> {
     /// Adds it to `graph`. Rendering into a buffer that holds no overshoot, it clamps what it
     /// computes, as its host's attachment does.
     fn add_to(self, graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
@@ -272,6 +287,7 @@ impl PassFunction {
             render_size,
             reads,
             stored,
+            applications,
         } = self;
         // Each uniform field a capture, read as a single value of what it stores.
         let captures: Vec<(SlotId, Encoding)> = (uniforms.fields.iter().enumerate())
@@ -312,18 +328,26 @@ impl PassFunction {
     return {returned};
 }}"
         );
-        let inputs = (captures.iter())
-            .map(|(id, encoding)| {
+        let application_of = |field: &str| applications.get(field);
+        let inputs = (captures.iter().zip(&uniforms.fields))
+            .map(|((id, encoding), field)| {
                 let read = ValueFunctionType {
                     encoding: (*encoding).into(),
                     form: Form::Value,
                 };
-                (id.clone(), read, InputKind::Ordinary)
+                let kind =
+                    application_of(&field.name).map_or(InputKind::Ordinary, |(kind, _)| *kind);
+                (id.clone(), read, kind)
             })
             .collect();
         let mut function =
             HirValueFunction::new(wgsl, FUNCTION, computed, inputs, CodeEnvironment::none())?;
         function.set_texture_reading_code(module, SHADE_FUNCTION, reads)?;
+        for (field, (id, _)) in uniforms.fields.iter().zip(&captures) {
+            if let Some((_, Some(applied))) = application_of(&field.name) {
+                function.apply_wired(id.as_str(), &applied.wired, applied.wired_encoding)?;
+            }
+        }
         for (field, (id, encoding)) in uniforms.fields.into_iter().zip(&captures) {
             // What a uniform would convert (a date into a `vec4`, an enum into an `int`) is
             // converted before the function reads it.

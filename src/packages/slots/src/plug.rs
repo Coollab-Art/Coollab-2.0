@@ -31,7 +31,8 @@ pub enum Refusal {
     /// none.
     Types(Vec<QuickFix>),
     /// A single value computed by code ([`Carrier::Code`]: a Brick computing a single value)
-    /// into an input of data, where no shader computes it.
+    /// into an input of data, read on the CPU (a Table's row count), where only a readback
+    /// would get it.
     SingleValueOfCode,
     /// The scene `scene_label` wired where a function is read, which it cannot be passed as
     /// (`Interface::read_as_function_by`).
@@ -339,7 +340,7 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
                 "a {from} computed by code does not plug into '{input}', which takes a {to} stored as data"
             )
             .fix(format!(
-                "wire it into the input of a Brick, whose code calls it, or set the value of '{input}' in the Inspector"
+                "wire it into an input whose code calls it (a Brick's, an ISF's), or set the value of '{input}' in the Inspector"
             ));
         }
         Refusal::NotPassedAs {
