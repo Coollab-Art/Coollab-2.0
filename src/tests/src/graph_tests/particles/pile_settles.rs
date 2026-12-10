@@ -17,12 +17,12 @@ pub fn check(run: &mut CheckRun) -> Result<()> {
 
 /// How `pile` settles.
 pub(crate) const PILE_SETTLED: SettledBounds = SettledBounds {
-    // 0.19 measured: four passes a step leave a pile a few particles high a little sunk into
-    // itself.
-    max_overlap_fraction: 0.3,
-    // -0.70 measured: three rows or so above the floor's -0.9. Compare
+    // 0.28 to 0.31 measured, on the floor, where the pile weighs most: four passes a step leave
+    // a pile a few particles high a little sunk into itself.
+    max_overlap_fraction: 0.4,
+    // -0.72 measured: three rows or so above the floor's -0.9. Compare
     // `pile_in_one_pass_settles`, which sinks lower.
-    mean_height_range: (-0.73, -0.67),
+    mean_height_range: (-0.75, -0.68),
     // 0.003 measured: only the pushes between neighbours still move them.
     max_distance_per_frame: 0.006,
 };

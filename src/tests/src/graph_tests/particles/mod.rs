@@ -237,6 +237,7 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    bounce_keeps_its_bounciness(check),
     bouncing {
         test_first_run,
         test_second_run
@@ -338,6 +339,7 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    stops_at_no_bounciness(check),
     substepped_words,
     thrown_words,
     two_sprays,

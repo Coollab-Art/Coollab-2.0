@@ -8,15 +8,13 @@ Tip: add Gravity and Bounce in Bounds to pile particles up at the bottom of a bo
 
 ```json5
 {
-    attributes: [{id: "pushed", type: "Vector"}],
     // `iterations`: a particle in a pile is pushed by those above and below it at once: each pass resolves
     // part of it, so a pile a few particles high needs a few passes to stop sinking into itself.
     // `min_rate_hz`: how deep a pile sinks into itself in a step grows with the step's duration squared, against
     // a fixed number of passes.
     outputs: [
         {role: "interact", type: {parameters: [{role: "position"}, {role: "size"}, {role: "element_id"}, {id: "other_position", role: "position", of: "other"}, {id: "other_size", role: "size", of: "other"}, {id: "other_element_id", role: "element_id", of: "other"}, {id: "shape", role: "particle_shape"}]}, interact: {needs: {neighbors: {reach: "touching"}}}},
-        {role: "constraint", type: {parameters: [{role: "position"}, {attribute: "pushed"}, {id: "neighbors", role: "interact"}], returns: {members: [{role: "position"}, {attribute: "pushed"}]}}, constraint: {hard: true, iterations: 4, min_rate_hz: 60}},
-        {role: "evolve", type: {parameters: [{attribute: "pushed"}, {id: "dt", role: "frame_delta"}], returns: {members: [{role: "velocity", compose: "add"}, {attribute: "pushed"}]}}},
+        {role: "constraint", type: {parameters: [{role: "position"}, {id: "neighbors", role: "interact"}], returns: {role: "position"}}, constraint: {hard: true, iterations: 4, min_rate_hz: 60}},
     ],
     keywords: ["overlap", "stack", "solid", "separate", "pile"],
 }
@@ -59,24 +57,12 @@ fn interact(position: Vector, size: Vector, element_id: u32, other_position: Vec
     return Contacts(0.5 * overlap * direction, 1.0);
 }
 
-struct ConstraintOut { position: Vector, pushed: Vector }
-
 // Moved by the average of its pushes, so a particle squeezed among many is not pushed by all of
-// them at once; how far every pass of the step pushed it summed in `pushed`.
-fn constraint(position: Vector, pushed: Vector, neighbors: Contacts) -> ConstraintOut {
+// them at once. The step derives its velocity from where the constraints left it.
+fn constraint(position: Vector, neighbors: Contacts) -> Vector {
     if neighbors.count == 0.0 {
-        return ConstraintOut(position, pushed);
+        return position;
     }
-    let push = neighbors.push / neighbors.count;
-    return ConstraintOut(position + push, pushed + push);
-}
-
-struct EvolveOut { velocity: Vector, pushed: Vector }
-
-// Once every pass ran, its velocity changed (`add`) by how far they pushed it over the step, so
-// it stops moving into the others, whatever the frame rate - once, so that another hard
-// constraint (a bounce off a wall) never takes a push for the particle's own speed.
-fn evolve(pushed: Vector, dt: f32) -> EvolveOut {
-    return EvolveOut(select(Vector(), pushed / dt, dt > 0.0), Vector());
+    return position + neighbors.push / neighbors.count;
 }
 ```

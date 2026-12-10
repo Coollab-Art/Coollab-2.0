@@ -455,6 +455,30 @@ fn integration_runs_only_with_a_force_or_velocity_writer() {
     assert_eq!(falling.forces, vec![id(1)]);
 }
 
+/// A constraint moving the position gives the particle the velocity of that move, so the system
+/// stores and integrates it with no force.
+#[test]
+fn a_constraint_moving_the_position_derives_the_velocity() {
+    const CONSTRAIN: TestRule = TestRule {
+        wgsl: r"
+fn constraint(position: Vector) -> Vector { return position; }
+",
+        declaration: r#"{"outputs": [{"role": "constraint", "type": {"parameters": [{"role": "position"}], "returns": {"role": "position"}}}]}"#,
+    };
+    let constrain = rule(CONSTRAIN);
+    let plan =
+        plan_particle_system(&system(vec![instance(1, &constrain)], vec![unseeded()])).unwrap();
+    assert!(plan.derive_velocity);
+    assert!(plan.integrate);
+    let velocity = (plan.attributes.iter())
+        .find(|attribute| attribute.key == AttributeKey::Role(ElementRole::Velocity))
+        .map(|attribute| attribute.storage);
+    assert_eq!(velocity, Some(Storage::ReadWrite));
+    let fade = rule(FADE);
+    let still = plan_particle_system(&system(vec![instance(1, &fade)], vec![unseeded()])).unwrap();
+    assert!(!still.derive_velocity);
+}
+
 #[test]
 fn an_undriven_role_is_no_write() {
     let spray = rule(SPRAY);
@@ -590,6 +614,8 @@ fn constraint(position: Vector) -> Vector { return clamp(position, Vector(-1.0),
     ))
     .unwrap();
     assert_eq!(plan.constraints, vec![id(2), id(1)]);
+    // Only the bound runs on the start positions: a collision would need a grid built on them.
+    assert_eq!(plan.pre_stabilizing, vec![id(1)]);
 }
 
 #[test]

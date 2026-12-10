@@ -18,11 +18,12 @@ pub fn check(run: &mut CheckRun) -> Result<()> {
         run,
         PILE_IN_ONE_PASS.shape,
         &SettledBounds {
-            // 0.63 measured, over three times `pile_settles`'.
-            max_overlap_fraction: 0.8,
-            // -0.77 measured: below `pile_settles`' bounds.
-            mean_height_range: (-0.80, -0.74),
-            // 0.016 measured: the pushes it never resolves keep it jittering.
+            // 0.86 to 0.91 measured, three times `pile_settles`': on the floor, by its corner,
+            // the wall pushing back what the one pass pushed apart.
+            max_overlap_fraction: 1.0,
+            // -0.79 measured: below `pile_settles`' bounds.
+            mean_height_range: (-0.83, -0.76),
+            // 0.0085 measured: the pushes it never resolves keep it jittering.
             max_distance_per_frame: 0.03,
         },
     )

@@ -107,9 +107,23 @@ impl Entry<'_> {
             body += &self.traversal(&grid.rules, SimulationRole::Interact, &neighbors, &walk)?;
         }
         if part.predicts() {
+            // In a block of its own: the constraints below bind their results by the same names.
+            let mut pre_stabilization = String::new();
+            for id in &self.plan.pre_stabilizing {
+                let output = self.call(id, SimulationRole::Constraint, &mut pre_stabilization)?;
+                let (assigned, written) = self.assign_position(id, &output)?;
+                pre_stabilization += &assigned;
+                changed.extend(written);
+            }
+            if !pre_stabilization.is_empty() {
+                body += &format!("    {{\n{pre_stabilization}    }}\n");
+            }
             let (prediction, predicted) = self.prediction()?;
             body += &prediction;
             changed.extend(predicted);
+            if self.plan.derive_velocity && part.constrains() {
+                body += "    let predicted_position = position;\n";
+            }
         }
         if part.constrains() {
             let mut constraints = String::new();
@@ -129,6 +143,10 @@ impl Entry<'_> {
             }
             body += &constraints;
         }
+        if self.plan.derive_velocity && part.constrains() && part.ends_the_update() {
+            body += &self.derived_velocity(part)?;
+            changed.insert(AttributeKey::Role(ElementRole::Velocity));
+        }
         if part.ends_the_update() {
             body += &self.evolve()?;
             changed.extend(self.plan.evolve_compositions.keys().cloned());
@@ -142,6 +160,24 @@ impl Entry<'_> {
             | UpdatePart::LastConstraints => Changed::Only(changed),
         };
         Ok((body, changed))
+    }
+
+    /// The velocity changed by how far the constraints moved the particle from where the
+    /// integration predicted it, over the step, as position-based dynamics derives it: the grid's
+    /// copy of the predicted positions after the cut, which the passes leave as it is.
+    fn derived_velocity(&self, part: UpdatePart) -> Result<String> {
+        let predicted = if part.is_after_the_cut() {
+            format!(
+                "{}[index]",
+                self.written.prelude_item(GRID_SORTED_POSITIONS)?
+            )
+        } else {
+            "predicted_position".to_owned()
+        };
+        // A step of no duration moves nothing it could take a speed from.
+        Ok(format!(
+            "    if parameters.dt > 0.0 {{ velocity += (position - {predicted}) / parameters.dt; }}\n"
+        ))
     }
 
     /// Every rule's forces summed, then the integration and the aging, and the attributes they
@@ -661,11 +697,34 @@ impl Entry<'_> {
         kind: SimulationRole,
         output: &Called,
     ) -> Result<(String, Vec<AttributeKey>)> {
+        self.assign_outputs_kept(id, kind, output, |_| true)
+    }
+
+    /// The position a constraint puts its particle back at, alone: run on the positions a step
+    /// starts from, its other writes would apply twice a step.
+    fn assign_position(
+        &self,
+        id: &UiNodePath,
+        output: &Called,
+    ) -> Result<(String, Vec<AttributeKey>)> {
+        let position = AttributeKey::Role(ElementRole::Position);
+        self.assign_outputs_kept(id, SimulationRole::Constraint, output, |key| {
+            *key == position
+        })
+    }
+
+    fn assign_outputs_kept(
+        &self,
+        id: &UiNodePath,
+        kind: SimulationRole,
+        output: &Called,
+        keep: impl Fn(&AttributeKey) -> bool,
+    ) -> Result<(String, Vec<AttributeKey>)> {
         let rule = self.rule(id)?;
         let mut body = String::new();
         let mut written = Vec::new();
         for (key, member) in stage_written_members(rule.declared(), kind) {
-            if self.plan.attribute(&key).is_err() {
+            if !keep(&key) || self.plan.attribute(&key).is_err() {
                 continue;
             }
             let value = self.written_value(id, kind, &member, output)?;

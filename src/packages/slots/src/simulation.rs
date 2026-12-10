@@ -232,6 +232,12 @@ impl ValueRole {
                 format!("the output `{output}` returns `{name}`, which its simulation passes it"),
                 "take it as a parameter",
             ),
+            ValueRole::Element(ElementRole::Velocity) if output == SimulationRole::Constraint => {
+                refused(
+                    format!("the output `{output}` writes `velocity`"),
+                    "return only where the constraint keeps the particle: the step derives its velocity from how far the constraints moved it, and an `evolve` changes it after that",
+                )
+            }
             ValueRole::Simulation(SimulationValue::Force) if output != SimulationRole::Force => {
                 refused(
                     format!("the output `{output}` returns a `force`"),
@@ -618,6 +624,17 @@ mod tests {
         assert!(pushing.verify(SimulationRole::Evolve).is_err());
         let read = function(r#"{"parameters": [{"role": "force"}]}"#);
         assert!(read.verify(SimulationRole::Force).is_err());
+    }
+
+    /// The step derives the velocity from what the constraints moved: one written there too
+    /// would count the move twice.
+    #[test]
+    fn a_constraint_writes_no_velocity() {
+        let moving = function(r#"{"returns": {"members": [{"role": "position"}, {"role": "velocity"}]}}"#);
+        assert!(moving.verify(SimulationRole::Constraint).is_err());
+        assert!(moving.verify(SimulationRole::Evolve).is_ok());
+        let keeping = function(r#"{"parameters": [{"role": "velocity"}], "returns": {"role": "position"}}"#);
+        assert!(keeping.verify(SimulationRole::Constraint).is_ok());
     }
 
     #[test]

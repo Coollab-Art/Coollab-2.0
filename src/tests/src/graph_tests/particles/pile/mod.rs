@@ -88,7 +88,10 @@ pub(crate) fn verify_settled(
     particles.verify_overlap_at_most(shape, bounds.max_overlap_fraction)?;
     let (low, high) = bounds.mean_height_range;
     particles.verify_mean_height_between(low, high)?;
-    particles.verify_moved_at_most(&before, bounds.max_distance_per_frame)
+    particles.verify_moved_at_most(&before, bounds.max_distance_per_frame)?;
+    // One step a frame at 60 frames a second, so the velocity the step derived is the frame's
+    // motion, a particle against a wall's included.
+    particles.verify_velocity_is_motion(&before, 1.0 / 60.0, 0.01)
 }
 
 /// The system's particle Table, and its type.

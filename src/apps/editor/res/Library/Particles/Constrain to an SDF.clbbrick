@@ -10,14 +10,12 @@ Tip: with Gravity, particles pile up at the bottom of the shape.
         {id: "shape", label: "Shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, bounds: {dilate: "{footprint}"}},
         {id: "keep_inside", label: "Keep Inside", type: {value_type: "Bool"}, default: true, description: "Off, particles are kept out of the shape, as an obstacle."},
     ],
-    outputs: [{role: "constraint", type: {parameters: [{role: "position"}, {role: "velocity"}], returns: {members: [{role: "position"}, {role: "velocity"}]}}, constraint: {hard: true}}],
+    outputs: [{role: "constraint", type: {parameters: [{role: "position"}], returns: {role: "position"}}, constraint: {hard: true}}],
     keywords: ["contain", "stay inside", "obstacle", "collide"],
 }
 ```
 
 ```wgsl
-struct ConstraintOut { position: Vector, velocity: Vector }
-
 // Which way the distance grows fastest, by central differences one footprint apart: out of the
 // shape, across its edge.
 // TODO(Particles) a copy of Attractor to an SDF's: one module both import, once a module can
@@ -32,26 +30,20 @@ fn outward_at(at: vec2<f32>) -> vec2<f32> {
     return select(vec2<f32>(0.0), gradient / size, size > 1e-12);
 }
 
-fn constraint(position: Vector, velocity: Vector) -> ConstraintOut {
+// Put back on the edge: the velocity the step derives from it carries it along the edge, none
+// across it, so it slides.
+fn constraint(position: Vector) -> Vector {
     let at = position.xy;
     let distance = shape(at);
     // Positive on the side a particle must not be.
     let side = select(-1.0, 1.0, keep_inside());
     if side * distance <= 0.0 {
-        return ConstraintOut(position, velocity);
+        return position;
     }
     let outward = outward_at(at);
     var kept = position;
     kept.x -= distance * outward.x;
     kept.y -= distance * outward.y;
-    // What of its velocity carries it across the edge again is dropped: it slides along it.
-    let across = side * outward;
-    let speed_across = velocity.x * across.x + velocity.y * across.y;
-    var slid = velocity;
-    if speed_across > 0.0 {
-        slid.x -= speed_across * across.x;
-        slid.y -= speed_across * across.y;
-    }
-    return ConstraintOut(kept, slid);
+    return kept;
 }
 ```

@@ -17,11 +17,12 @@ use utils::{OptionExt, internal_error};
 pub struct Particle {
     pub element_id: u64,
     pub position: DVec2,
+    pub velocity: DVec2,
     pub size: DVec2,
 }
 
-/// The particles of a read-back particle Table: its `position`, `size` and `element_id`
-/// columns.
+/// The particles of a read-back particle Table: its `position`, `velocity`, `size` and
+/// `element_id` columns.
 #[derive(Debug)]
 pub struct Particles(pub Vec<Particle>);
 
@@ -29,13 +30,15 @@ impl Particles {
     pub fn of(outputs: &Outputs) -> Result<Self> {
         let column = |role: ElementRole| rows_as_numbers(outputs.column(role.slot_id().as_str())?);
         let positions = column(ElementRole::Position)?;
+        let velocities = column(ElementRole::Velocity)?;
         let sizes = column(ElementRole::Size)?;
         let ids = column(ElementRole::Id)?;
-        let particles = (positions.into_iter().zip(sizes).zip(ids))
-            .map(|((position, size), id)| {
+        let particles = (positions.into_iter().zip(velocities).zip(sizes).zip(ids))
+            .map(|(((position, velocity), size), id)| {
                 Ok(Particle {
                     element_id: id[0] as u64,
                     position: vector_of(&position)?,
+                    velocity: vector_of(&velocity)?,
                     size: vector_of(&size)?,
                 })
             })
@@ -117,6 +120,33 @@ impl Particles {
         Ok(())
     }
 
+    /// Each particle's `velocity` within `tolerance`, in units a second, of how far it moved since
+    /// `before`, a frame of `frame_duration_in_seconds` earlier, over that frame: the Table's
+    /// velocity is the particle's motion. A particle born since is not compared.
+    pub fn verify_velocity_is_motion(
+        &self,
+        before: &Particles,
+        frame_duration_in_seconds: f64,
+        tolerance: f64,
+    ) -> Result<()> {
+        let before: HashMap<u64, DVec2> = (before.0.iter())
+            .map(|particle| (particle.element_id, particle.position))
+            .collect();
+        let worst = (self.0.iter())
+            .filter_map(|particle| {
+                let motion = (particle.position - *before.get(&particle.element_id)?)
+                    / frame_duration_in_seconds;
+                Some((particle.velocity.distance(motion), motion, particle))
+            })
+            .max_by(|(a, ..), (b, ..)| a.total_cmp(b));
+        verify!(
+            worst.is_none_or(|(difference, ..)| difference <= tolerance),
+            "a particle's velocity is {:.4} a second off its motion, expected at most {tolerance}: {worst:?}",
+            worst.map_or(0.0, |(difference, ..)| difference)
+        );
+        Ok(())
+    }
+
     /// No particle moved more than `distance` since `before`, the frame before: at rest. A
     /// particle born since is not compared.
     pub fn verify_moved_at_most(&self, before: &Particles, distance: f64) -> Result<()> {
@@ -172,6 +202,7 @@ mod tests {
         Particle {
             element_id,
             position: DVec2::new(x, y),
+            velocity: DVec2::ZERO,
             size: DVec2::splat(side),
         }
     }

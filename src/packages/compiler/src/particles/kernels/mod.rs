@@ -515,10 +515,12 @@ pub(super) fn update_stages(
         if runs { rules } else { &[] }
     }
     let neighbor_rules = part.grid(plan).map_or(&[][..], |(_, grid)| &grid.rules);
+    let pre_stabilizing = only_if(part.predicts(), &plan.pre_stabilizing);
     let forces = only_if(part.predicts(), &plan.forces);
     let constraints = only_if(part.constrains(), &plan.constraints);
     let evolve_order = only_if(part.ends_the_update(), &plan.evolve_order);
     stages(neighbor_rules, SimulationRole::Interact)
+        .chain(stages(pre_stabilizing, SimulationRole::Constraint))
         .chain(stages(forces, SimulationRole::Force))
         .chain(stages(constraints, SimulationRole::Constraint))
         .chain(stages(evolve_order, SimulationRole::Evolve))

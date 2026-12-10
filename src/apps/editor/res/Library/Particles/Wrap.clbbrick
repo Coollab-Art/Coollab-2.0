@@ -12,12 +12,14 @@ Tip: at its default size, a field of particles that never runs out.
         // render size.
         {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2], description: "As big as a 16:9 image by default."},
     ],
-    outputs: [{role: "constraint", type: {parameters: [{role: "position"}], returns: {role: "position"}}, constraint: {hard: true}}],
+    // `evolve`, after the step derived the velocity from what its constraints moved: a jump across
+    // the box is no motion.
+    outputs: [{role: "evolve", type: {parameters: [{role: "position"}], returns: {role: "position"}}}],
 }
 ```
 
 ```wgsl
-fn constraint(position: Vector) -> Vector {
+fn evolve(position: Vector) -> Vector {
     let size = max(size(), Vector(1e-6));
     let across = (position - center()) / size + 0.5;
     return center() + (across - floor(across) - 0.5) * size;

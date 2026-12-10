@@ -19,9 +19,10 @@ pub fn check(run: &mut CheckRun) -> Result<()> {
         &SettledBounds {
             // 0.094 measured: boxes resting flat on each other sink less than disks do.
             max_overlap_fraction: 0.2,
-            // -0.57 measured, above `pile_settles`' bounds.
-            mean_height_range: (-0.61, -0.53),
-            // 0.012 measured: the tall columns still sway.
+            // -0.44 measured, far above `pile_settles`' bounds: a box resting flat on another is
+            // pushed straight up, never off it, so they stand in columns.
+            mean_height_range: (-0.48, -0.40),
+            // 0.0081 measured: the tall columns still sway.
             max_distance_per_frame: 0.025,
         },
     )

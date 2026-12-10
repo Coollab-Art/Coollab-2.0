@@ -17,8 +17,8 @@ pub fn check(run: &mut CheckRun) -> Result<()> {
     verify_settled(
         run,
         PILE_AT_DEFAULT_BOUNCINESS.shape,
-        // `pile_settles`' bounds: the bounces change nothing once it settled. Measured: 0.15
-        // overlap, -0.70 mean height, 0.0025 moved in a frame.
+        // `pile_settles`' bounds: the bounces change nothing once it settled. Measured: 0.13 to
+        // 0.17 overlap, -0.70 mean height, 0.0026 moved in a frame.
         &PILE_SETTLED,
     )
 }
