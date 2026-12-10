@@ -21,7 +21,7 @@ import sys
 import time
 from pathlib import Path
 
-from target_pool import mark_used, target_folder
+from target_pool import is_pooled, mark_used, record_build, source_state, target_folder
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 SNAPSHOTS = SRC / "target" / "editor-snapshots"
@@ -71,7 +71,10 @@ def build(as_hook):
 
 
 def build_and_snapshot(as_hook):
-    mark_used(target_folder(SRC.parent))
+    target = target_folder(SRC.parent)
+    mark_used(target)
+    # Only a pool folder hands its build over (`target_pool.py`).
+    sources_before = source_state(SRC.parent) if is_pooled(target) else None
     with LOG.open("w", encoding="utf-8") as log:
         result = subprocess.run(
             [cargo(), "build", "-p", "editor", "--color", "never"],
@@ -82,13 +85,17 @@ def build_and_snapshot(as_hook):
             stdout=log,
             stderr=subprocess.STDOUT,
         )
+    if sources_before is not None:
+        # Sources edited during the build may or may not be in it: nothing is known of what it compiled.
+        unchanged_during_build = source_state(SRC.parent) == sources_before
+        record_build(target, SRC.parent, succeeded=result.returncode == 0 and unchanged_during_build)
     if result.returncode != 0:
         output = LOG.read_text(encoding="utf-8", errors="replace")
         errors = [line for line in output.splitlines() if not line.lstrip().startswith(("Compiling", "Checking"))]
         message = "Building the editor failed, so the Run editor button still opens the previous build:\n" + "\n".join(errors[-MAX_ERROR_LINES:])
         print(message, file=sys.stderr)
         sys.exit(2 if as_hook else 1)
-    built = target_folder(SRC.parent) / "debug" / EXECUTABLE
+    built = target / "debug" / EXECUTABLE
     if latest_snapshot_matches(built):
         return
     snapshot = SNAPSHOTS / time.strftime("%Y-%m-%d_%H-%M-%S")

@@ -9,8 +9,9 @@ conversation, and a new one only recompiles the crates of this repository.
 
 A folder has one owner at a time, recorded in it: two worktrees building into one would each find
 the other's outputs newer than their own sources, and cargo would take the other's binary as up to
-date. A handover is safe because the new owner's files were just checked out, so are newer than
-every output in the folder: cargo rebuilds them. In order, a worktree takes:
+date. A new owner's files were just checked out, so are newer than every output in the folder,
+which would rebuild every crate of this repository: the files identical to what the folder last
+built are aged instead (`hand_over`), so only what differs rebuilds. In order, a worktree takes:
 1. a folder whose owner was deleted (its conversation is over),
 2. a new folder, while the pool has fewer than `POOL_SIZE`,
 3. the folder idle the longest, if longer than `IDLE_BEFORE_TAKEN`: its owner is sent back to a
@@ -21,6 +22,7 @@ every output in the folder: cargo rebuilds them. In order, a worktree takes:
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -29,6 +31,9 @@ POOL = (Path(os.environ["LOCALAPPDATA"]) if sys.platform == "win32" else Path.ho
 POOL_SIZE = 4
 IDLE_BEFORE_TAKEN_IN_SECONDS = 12 * 60 * 60
 OWNER = "owner.json"
+BUILT_FROM = "built_from.json"
+# Older than any output, so cargo takes a file aged to it as built.
+OLD_TIME = 946684800  # 2000-01-01
 
 
 def main():
@@ -94,9 +99,115 @@ def mark_used(target_folder):
         owner_file(target_folder).touch()
 
 
+def is_pooled(target_folder):
+    return owner_file(target_folder).is_file()
+
+
+def record_build(target_folder, checkout, succeeded):
+    """Records the sources a build of `target_folder` compiled, for the next owner to skip what it
+    shares with them. A failed build forgets it instead: crates it did not get to are older than the
+    sources now in the checkout, which a handover would take as built."""
+    record = target_folder / BUILT_FROM
+    if not owner_file(target_folder).is_file():
+        return
+    if not succeeded:
+        record.unlink(missing_ok=True)
+        return
+    record.write_text(json.dumps(source_state(checkout)), encoding="utf-8")
+
+
 def take(folder, worktree):
+    previous_owner = read_owner(folder)
     owner_file(folder).write_text(json.dumps({"owner": str(worktree)}), encoding="utf-8")
+    if previous_owner is not None and Path(previous_owner) != worktree:
+        hand_over(folder, worktree)
     return folder
+
+
+def hand_over(folder, worktree):
+    """Gives the files of `worktree` that are the same as what the folder was last built from an old
+    modification time, so cargo takes their crates as built, as they are.
+
+    cargo decides a crate is stale by comparing modification times, never contents, and every file
+    of a fresh worktree was just checked out, so is newer than every output. Only the files known to
+    be identical are aged: those that differ, and any we cannot compare, stay newer than the outputs,
+    and rebuild. So do the crates that bake their checkout's path in (`env!("CARGO_MANIFEST_DIR")`),
+    always: kept, they would still point into the previous owner's folder."""
+    record = folder / BUILT_FROM
+    if not record.is_file():
+        return
+    built_from = json.loads(record.read_text(encoding="utf-8"))
+    record.unlink()
+    path_baking_crates = crates_baking_their_path(worktree)
+    aged = 0
+    for repository, state in built_from["repositories"].items():
+        repository_root = worktree / repository
+        unchanged = unchanged_files(repository_root, state)
+        for relative in unchanged:
+            file = repository_root / relative
+            if any(crate in file.parents for crate in path_baking_crates):
+                continue
+            try:
+                os.utime(file, (OLD_TIME, OLD_TIME))
+                aged += 1
+            except OSError:
+                pass
+    print(f"Handed over: {aged} files kept as built")
+
+
+def source_state(checkout):
+    """The commit and the uncommitted files of the repository and each submodule cargo compiles (a
+    crate at its root: not assimp, built apart), by path."""
+    repositories = {".": repository_state(checkout)}
+    # Submodules are the index's gitlinks (mode 160000): `git submodule status` would also scan each
+    # for changes, seconds for assimp.
+    for line in git_lines(checkout, "ls-files", "--stage"):
+        mode, _, _, path = line.split(maxsplit=3)
+        if mode != "160000":
+            continue
+        if (checkout / path / ".git").exists() and (checkout / path / "Cargo.toml").is_file():
+            repositories[path] = repository_state(checkout / path)
+    return {"repositories": repositories}
+
+
+def repository_state(root):
+    dirty = [line[3:].strip('"') for line in git_lines(root, "status", "--porcelain=v1", "-uall", "--ignore-submodules=all")]
+    return {"commit": git_lines(root, "rev-parse", "HEAD")[0], "dirty": [path.split(" -> ")[-1] for path in dirty]}
+
+
+def unchanged_files(root, state):
+    """The tracked files of `root` the same as in `state`: none if `root` is not a repository, or
+    cannot compare with `state`'s commit."""
+    if not (root / ".git").exists():
+        return []
+    try:
+        changed = set(git_lines(root, "diff", "--name-only", state["commit"], "HEAD"))
+        changed |= set(state["dirty"])
+        changed |= set(repository_state(root)["dirty"])
+        return [path for path in git_lines(root, "ls-files") if path not in changed]
+    except subprocess.CalledProcessError:
+        return []
+
+
+def crates_baking_their_path(worktree):
+    """The folders of the crates whose code reads `CARGO_MANIFEST_DIR` at compile time."""
+    crates = set()
+    try:
+        files = git_lines(worktree, "grep", "-l", "CARGO_MANIFEST_DIR", "--", "src")
+    except subprocess.CalledProcessError:
+        # `git grep` fails when nothing matches.
+        files = []
+    for relative in files:
+        folder = (worktree / relative).parent
+        while folder != worktree and not (folder / "Cargo.toml").is_file():
+            folder = folder.parent
+        crates.add(folder)
+    return crates
+
+
+def git_lines(root, *arguments):
+    output = subprocess.run(["git", "-c", "core.quotepath=false", *arguments], cwd=root, check=True, capture_output=True, text=True, encoding="utf-8").stdout
+    return [line for line in output.splitlines() if line]
 
 
 def send_back_to_own_target(worktree):
