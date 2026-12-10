@@ -8,8 +8,7 @@
         type: {parameters: [{id: "p", type: "Position3D"}], returns: "SignedDistance"},
         role: "generator.output",
     }],
-    categories: ["Shapes"],
-    keywords: ["ball","sdf", "3d"],
+    keywords: ["tube", "cylinder", "sdf", "3d"],
 }
 ```
 
