@@ -87,21 +87,18 @@ const POST_PROCESS: &str = r#"/*
 void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 "#;
 
-/// [`POST_PROCESS`] passing its image to an overloaded function, which leaves which image it reads
-/// unknown: it reads a stored image.
-const POST_PROCESS_BY_TEXTURE: &str = r#"/*
-{
-  "DESCRIPTION": "post process, by texture",
-  "CATEGORIES": [],
-  "INPUTS": [
-    { "NAME": "inputImage", "TYPE": "image" }
-  ]
-}
-*/
-vec4 read(sampler2D image, vec2 uv) { return texture2D(image, uv); }
-vec4 read(sampler2D image, vec3 uv) { return texture2D(image, uv.xy); }
-void main() { gl_FragColor = read(inputImage, isf_FragNormCoord); }
-"#;
+/// [`POST_PROCESS`] with a vertex shader of its own ([`VERTEX_READING_THE_IMAGE`]): a pass, it
+/// reads a stored image.
+const POST_PROCESS_BY_TEXTURE: &str = POST_PROCESS;
+
+/// A vertex shader reading `inputImage`'s size, which keeps it a texture of its pass.
+const VERTEX_READING_THE_IMAGE: &str = r"void main() {
+    isf_vertShaderInit();
+    gl_Position.x += IMG_SIZE(inputImage).x * 0.0;
+}";
+
+/// A vertex shader reading no image.
+const VERTEX: &str = "void main() { isf_vertShaderInit(); }";
 
 /// [`POST_PROCESS`] gathering texels, which no read function expresses: it reads the texture of
 /// what is wired in, beside its read functions.
@@ -178,28 +175,38 @@ const BROKEN_ID: SceneId = SceneId::from_raw(5);
 const READS_EARLY_ID: SceneId = SceneId::from_raw(6);
 const POST_BY_TEXTURE_ID: SceneId = SceneId::from_raw(8);
 const POST_GATHERING_ID: SceneId = SceneId::from_raw(9);
+const POST_GATHERING_PASS_ID: SceneId = SceneId::from_raw(10);
 
 /// What a project derives its scenes to, here ISFs.
 fn scenes() -> Scenes {
     let mut scenes = Scenes::new();
-    for (id, name, fragment) in [
-        (GENERATOR_ID, "generator.fs", GENERATOR),
-        (POST_ID, "post.fs", POST_PROCESS),
-        (TRAIL_ID, "trail.fs", TRAIL),
-        (BROKEN_ID, "broken.fs", BROKEN),
-        (READS_EARLY_ID, "reads_early.fs", READS_EARLY),
+    for (id, name, fragment, vertex) in [
+        (GENERATOR_ID, "generator.fs", GENERATOR, None),
+        (POST_ID, "post.fs", POST_PROCESS, None),
+        (TRAIL_ID, "trail.fs", TRAIL, None),
+        (BROKEN_ID, "broken.fs", BROKEN, None),
+        (READS_EARLY_ID, "reads_early.fs", READS_EARLY, None),
         (
             POST_BY_TEXTURE_ID,
             "post_by_texture.fs",
             POST_PROCESS_BY_TEXTURE,
+            Some(VERTEX_READING_THE_IMAGE),
         ),
         (
             POST_GATHERING_ID,
             "post_gathering.fs",
             POST_PROCESS_GATHERING,
+            None,
+        ),
+        (
+            POST_GATHERING_PASS_ID,
+            "post_gathering_pass.fs",
+            POST_PROCESS_GATHERING,
+            Some(VERTEX),
         ),
     ] {
-        let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
+        let mut isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
+        isf.vertex = vertex.map(str::to_owned);
         scenes.insert_keeping_compiles(Scene::from_source(
             id,
             name,

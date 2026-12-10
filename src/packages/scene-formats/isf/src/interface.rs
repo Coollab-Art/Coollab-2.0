@@ -214,8 +214,16 @@ mod tests {
     }
 
     fn interface_of_source(source: &str) -> (Interface, Vec<String>) {
+        interface_with_vertex_shader(source, None)
+    }
+
+    /// [`interface_of_source`], with `vertex` as its vertex shader, if any.
+    fn interface_with_vertex_shader(
+        source: &str,
+        vertex: Option<&str>,
+    ) -> (Interface, Vec<String>) {
         let isf = parse_isf(source).unwrap();
-        let stages = ParsedStages::parse(&isf, None).unwrap();
+        let stages = ParsedStages::parse(&isf, vertex).unwrap();
         interface_of(&isf, &stages).unwrap()
     }
 
@@ -320,13 +328,18 @@ mod tests {
     /// What the ISF of `inputs` and `passes` outputs, its code reading none of its images:
     /// always a `Color`.
     fn output(inputs: &str, passes: &str) -> LeafOutput {
-        output_of_code(inputs, passes, "void main() { gl_FragColor = vec4(0.0); }")
+        output_of_code(
+            inputs,
+            passes,
+            "void main() { gl_FragColor = vec4(0.0); }",
+            None,
+        )
     }
 
-    /// [`output`], with `code` as its GLSL.
-    fn output_of_code(inputs: &str, passes: &str, code: &str) -> LeafOutput {
+    /// [`output`], with `code` as its GLSL and `vertex` as its vertex shader, if any.
+    fn output_of_code(inputs: &str, passes: &str, code: &str, vertex: Option<&str>) -> LeafOutput {
         let source = format!(r#"/*{{ "INPUTS": [{inputs}], "PASSES": [{passes}] }}*/ {code}"#);
-        let (interface, _) = interface_of_source(&source);
+        let (interface, _) = interface_with_vertex_shader(&source, vertex);
         let output = interface.outputs[0].contract.leaf().unwrap().clone();
         assert_eq!(output.slot_type, LeafType::IMAGE);
         output
@@ -337,15 +350,19 @@ mod tests {
         output(inputs, passes).encoding
     }
 
-    /// [`produced`], by code passing `inputImage` and `mask` to an overloaded function, which
-    /// leaves which image it reads unknown: they stay textures.
+    /// [`produced`], by a pass whose vertex shader reads `inputImage` and `mask`: they stay
+    /// textures.
     fn produced_reading_textures(inputs: &str, passes: &str) -> ProducedEncoding {
         output_of_code(
             inputs,
             passes,
-            r"vec4 read(sampler2D image, vec3 uv) { return texture2D(image, uv.xy); }
-              vec4 read(sampler2D image, vec2 uv) { return texture2D(image, uv); }
-              void main() { gl_FragColor = read(inputImage, vec2(0.)) + read(mask, vec2(0.)); }",
+            "void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage) + IMG_THIS_PIXEL(mask); }",
+            Some(
+                r"void main() {
+                    isf_vertShaderInit();
+                    gl_Position.x += IMG_SIZE(inputImage).x * IMG_SIZE(mask).x * 0.0;
+                }",
+            ),
         )
         .encoding
     }
@@ -364,11 +381,12 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
     }
 
     /// A user function taking a sampler is specialized for the image passed to it, its reads
-    /// rewritten, and a read no read function stands for (`textureGather`) samples the image's
-    /// own texture: the ISF stays a function, taking one. A sampler the rewrite cannot follow
-    /// (passed to an overloaded function), or a vertex shader of its own, renders an image.
+    /// rewritten; a read no read function stands for (`textureGather`), and every read of a
+    /// sampler the rewrite cannot follow (passed to an overloaded function), samples the image's
+    /// own texture: the ISF stays a function, taking one. Only a vertex shader of its own renders
+    /// an image.
     #[test]
-    fn only_an_untraceable_sampler_or_a_vertex_shader_makes_an_isf_render_an_image() {
+    fn only_a_vertex_shader_makes_an_isf_render_an_image() {
         let input = r#"{ "NAME": "inputImage", "TYPE": "image" }"#;
         let carriers = |main: &str| {
             let source = format!(r#"/*{{ "INPUTS": [{input}], "PASSES": [{{}}] }}*/ {main}"#);
@@ -397,7 +415,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }"#;
                   vec4 read(sampler2D image, vec2 uv) { return texture2D(image, uv); }
                   void main() { gl_FragColor = read(inputImage, isf_FragNormCoord); }"
             ),
-            (slots::Carrier::Data, slots::Carrier::Data)
+            code
         );
         let source = format!(
             r#"/*{{ "INPUTS": [{input}] }}*/ void main() {{ gl_FragColor = IMG_THIS_PIXEL(inputImage); }}"#

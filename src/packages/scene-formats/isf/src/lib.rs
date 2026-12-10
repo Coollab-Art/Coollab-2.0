@@ -6,12 +6,12 @@
 //! header and code once parsed, derived and never stored. See
 //! `214-Scene Formats.md` and `224-Scenes as Called Functions.md`. What each
 //! pass renders into is `compile::pass_target`'s. An ISF with no vertex shader
-//! of its own, nor a sampler the rewrite of its reads cannot follow, is a
-//! function of a position instead, every pass of it (`function`): its last
-//! pass's function, which its reader composes, or the buffer it renders into.
-//! It reads each image - an input, audio, an IMPORTED one, a buffer - through
-//! its read functions, and a read none expresses (`textureGather`) from the
-//! texture of what is wired in.
+//! of its own is a function of a position instead, every pass of it
+//! (`function`): its last pass's function, which its reader composes, or the
+//! buffer it renders into. It reads each image - an input, audio, an IMPORTED
+//! one, a buffer - through its read functions, and a read none expresses
+//! (`textureGather`), or every read of a sampler the rewrite cannot follow,
+//! from the texture of what is wired in.
 
 mod buffer_reads;
 mod compile;

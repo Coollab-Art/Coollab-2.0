@@ -71,6 +71,15 @@ struct ComposedAlone {
     stubs: HashMap<naga::Handle<naga::Function>, String>,
 }
 
+/// The names of the texture and the sampler the prelude of code composed alone declares for its
+/// `index`th read of a texture of its own.
+fn stub_texture_and_sampler(index: usize) -> (String, String) {
+    (
+        format!("stub_texture_{index}"),
+        format!("stub_sampler_{index}"),
+    )
+}
+
 /// A ValueFunction: WGSL defining a function, `fn main` by convention, whose signature is the type
 /// it declares it computes - one argument per parameter - and that returns what it computes. Its
 /// code reads each input by calling it by its id - `radius()` for a single value, `shape(p)` for a
@@ -180,13 +189,25 @@ pub enum TextureAccess {
     /// Through its read functions only, what is wired in composed where they are called.
     ReadFunctions,
     /// Also through the texture and the sampler the code declares as these globals, by the reads
-    /// no read function expresses (`textureGather`, an offset): what is wired in is baked into
-    /// an image at the resolution it is read over, which the globals bind, sampled through
-    /// `filter`, clamped to its edge. Its read functions then read that image too.
+    /// no read function expresses (`textureGather`), or by every read where which call reads the
+    /// image is unknown to its rewrite: what is wired in is baked into an image at the resolution
+    /// it is read over, which the globals bind, sampled through `filter`, clamped to its edge. Its
+    /// read functions then read that image too.
     ReadFunctionsAndTexture { texture: String, sampler: String },
 }
 
 impl TextureRead {
+    /// The read of `image` through `filter`, as `access` says, by GL's convention: a read of code
+    /// written for a GL host (an ISF).
+    pub fn gl(image: &str, filter: SamplerFilter, access: TextureAccess) -> Self {
+        Self {
+            image: image.to_owned(),
+            filter,
+            convention: shader_utils::GL_TEXTURE_CONVENTION,
+            access,
+        }
+    }
+
     /// What the code reads: an image in its convention's encoding, whatever is wired in converted
     /// into it.
     pub fn function_type(&self) -> ValueFunctionType {
@@ -869,8 +890,11 @@ impl HirValueFunction {
             .count();
         let stub_bindings: String = (0..captured_reads)
             .map(|index| {
+                let (texture, sampler) = stub_texture_and_sampler(index);
                 format!(
-                    "@group(0) @binding({}) var stub_texture_{index}: texture_2d<f32>;\n@group(0) @binding({}) var stub_sampler_{index}: sampler;\n",
+                    r"@group(0) @binding({}) var {texture}: texture_2d<f32>;
+@group(0) @binding({}) var {sampler}: sampler;
+",
                     2 * index,
                     2 * index + 1
                 )
@@ -910,25 +934,25 @@ impl HirValueFunction {
                     .with_internal_context(|| format!("no stub of the input `{id}`"))
             };
             let mut captured_index = 0;
-            let function = add_texture_reading_part(&mut composer, code, |composer, read| {
-                let texture = match read.texture_read.access {
-                    TextureAccess::ReadFunctions => None,
-                    TextureAccess::ReadFunctionsAndTexture { .. } => {
-                        let index = captured_index;
-                        captured_index += 1;
-                        Some(CapturedTexture {
-                            texture: composer.prelude_binding(&format!("stub_texture_{index}"))?,
-                            sampler: composer.prelude_binding(&format!("stub_sampler_{index}"))?,
-                        })
-                    }
-                };
-                Ok(ReadAdapters {
-                    root: stub(&read.function_input)?,
-                    size: stub(&read.size_input)?,
-                    sampled_region: None,
-                    texture,
-                })
-            })
+            let function = add_texture_reading_part(
+                &mut composer,
+                code,
+                |_, read| {
+                    Ok(ReadAdapters {
+                        root: stub(&read.function_input)?,
+                        size: stub(&read.size_input)?,
+                        sampled_region: None,
+                    })
+                },
+                |composer, _| {
+                    let (texture, sampler) = stub_texture_and_sampler(captured_index);
+                    captured_index += 1;
+                    Ok(CapturedTexture {
+                        texture: composer.prelude_binding(&texture)?,
+                        sampler: composer.prelude_binding(&sampler)?,
+                    })
+                },
+            )
             .context("checking the lowered code")?;
             stubs.push((code.function.clone(), function));
         }

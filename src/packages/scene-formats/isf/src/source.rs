@@ -329,7 +329,7 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(trail) + vec4(0.1); }"#;
     }
 
     /// Whether the ISF `fragment` is a function of a position, once it compiled.
-    fn compiles_as_a_function(fragment: &str) -> bool {
+    fn is_a_function_and_compiles(fragment: &str) -> bool {
         let folder = tempfile::tempdir().unwrap();
         let isf = IsfSource::read_beside(folder.path(), "a.fs", fragment).unwrap();
         compile(&isf).unwrap();
@@ -351,7 +351,7 @@ void main() {
             + textureGatherOffset(first, isf_FragNormCoord, ivec2(1, 0));
     }
 }"#;
-        assert!(compiles_as_a_function(GATHERING));
+        assert!(is_a_function_and_compiles(GATHERING));
     }
 
     /// An audio input is read through its read functions as an image input is, its size too.
@@ -365,20 +365,46 @@ void main() {
     vec2 size = IMG_SIZE(wave);
     gl_FragColor = IMG_NORM_PIXEL(wave, isf_FragNormCoord) + IMG_PIXEL(spectrum, size * 0.5);
 }"#;
-        assert!(compiles_as_a_function(AUDIO));
+        assert!(is_a_function_and_compiles(AUDIO));
     }
 
-    /// A sampler the rewrite cannot follow - passed to an overloaded function - leaves which image
-    /// it reads unknown: the ISF renders an image.
+    /// A sampler the rewrite cannot follow - passed to an overloaded function - still names one
+    /// image: every read of it reads that image's texture, bound to what is wired in - here a
+    /// buffer.
     #[test]
-    fn an_isf_whose_sampler_cannot_be_followed_is_a_pass() {
+    fn an_isf_whose_sampler_cannot_be_followed_is_a_function() {
         const OVERLOADED: &str = r#"/*{ "PASSES": [{ "TARGET": "first" }, {}] }*/
 vec4 read(sampler2D image, vec2 uv) { return texture2D(image, uv); }
 vec4 read(sampler2D image, vec3 uv) { return texture2D(image, uv.xy); }
 void main() {
     gl_FragColor = PASSINDEX == 0 ? vec4(1.) : read(first, isf_FragNormCoord);
 }"#;
-        assert!(!compiles_as_a_function(OVERLOADED));
+        assert!(is_a_function_and_compiles(OVERLOADED));
+    }
+
+    /// An ISF with a vertex shader of its own renders an image, its gather reading the texture of
+    /// the buffer it reads, bound beside its read functions.
+    #[test]
+    fn an_isf_with_a_vertex_shader_is_a_pass() {
+        const GATHERING: &str = r#"/*{ "PASSES": [{ "TARGET": "first" }, {}] }*/
+void main() {
+    if (PASSINDEX == 0) {
+        gl_FragColor = vec4(isf_FragNormCoord, 0., 1.);
+    } else {
+        gl_FragColor = IMG_THIS_PIXEL(first) + textureGather(first, isf_FragNormCoord, 1);
+    }
+}"#;
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(
+            folder.path().join("a.vs"),
+            "void main() { isf_vertShaderInit(); }",
+        )
+        .unwrap();
+        let isf = IsfSource::read_beside(folder.path(), "a.fs", GATHERING).unwrap();
+        compile(&isf).unwrap();
+        let parsed = parse_isf(GATHERING).unwrap();
+        let stages = ParsedStages::parse(&parsed, isf.vertex.as_deref()).unwrap();
+        assert!(!stages.is_a_function());
     }
 
     fn compile_warnings(fragment: &str) -> Vec<Error> {

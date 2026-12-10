@@ -4,7 +4,7 @@
 use super::compile::{ParsedStages, SHARED_BIND_GROUP, SharedImageEntry, WiredRead};
 use super::interface::value_encoding;
 use super::parse as isf;
-use super::shader_code::{AudioRange, ShaderCodeBuilder, ValueGlobal};
+use super::shader_code::{ShaderCodeBuilder, ValueGlobal};
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirLoadImage;
 use compiler::ir::*;
@@ -14,12 +14,9 @@ use compiler::{BuiltinUniform, CodeEnvironment, GlslUniformBlock, glsl_type_of_e
 use runtime::operations::prelude::SamplerFilter;
 use scene_format::FileOnDisk;
 use shader_utils::logical_override;
-use shader_utils::{GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, gl_target_color, gl_texture_accepts};
+use shader_utils::{GL_SHADER_COLOR, gl_target_color, gl_texture_accepts};
 use slots::prelude::*;
-use slots::{
-    AcceptedEncodings, ChannelRole, EditingSpec, Encoding, Form, Format, InputKind, SlotId,
-    SoftRange,
-};
+use slots::{ChannelRole, EditingSpec, Encoding, Form, Format, InputKind, SlotId, SoftRange};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -52,8 +49,9 @@ pub(super) fn add_isf_variable_inputs(
 
 /// Every ISF image input is one of the scene's interface inputs: one the shader reads through
 /// its read functions (`ParsedStages::reads_image_as_function`) is a function every pass composes,
-/// the others a texture every pass binds directly, in the shared group. Returns the producers
-/// of the textures, then the function reads, each in INPUTS order.
+/// its texture declared where the shader reads it too (`ParsedStages::texture_read`), bound to
+/// what is wired in; the others a texture every pass binds directly, in the shared group. Returns
+/// the producers of the textures, then the function reads, each in INPUTS order.
 pub(super) fn add_isf_image_inputs(
     isf: &isf::ParsedIsf,
     stages: &ParsedStages,
@@ -70,12 +68,10 @@ pub(super) fn add_isf_image_inputs(
         let producer = producer_of_input(input_producers, &input.NAME)?;
         if stages.reads_image_as_function(&input.NAME) {
             code_builder.add_function_read(&input.NAME);
-            let read = TextureRead {
-                image: input.NAME.clone(),
-                filter: SamplerFilter::Linear,
-                convention: GL_TEXTURE_CONVENTION,
-                access: TextureAccess::ReadFunctions,
-            };
+            let read = stages.texture_read(&input.NAME, SamplerFilter::Linear);
+            if read.access != TextureAccess::ReadFunctions {
+                code_builder.add_texture_read_by_the_code(&input.NAME, SHARED_BIND_GROUP);
+            }
             function_reads.push((read, producer));
             continue;
         }
@@ -104,32 +100,30 @@ fn producer_of_input(
         })
 }
 
-/// Each audio input gets its own `HirAudioInput`, then an FFT per channel
-/// for an audioFFT input, or a volume per channel for an audio input whose
-/// MAX is 1. They bind as textures just like image inputs. See
-/// `56-ISF Audio.md`.
+/// Each audio input of `isf` ([`add_audio_images_read_as_colors`]), as a pass binds it: a texture,
+/// in the shared group, as an image input it does not read as a function.
 pub(super) fn add_isf_audio_inputs(
     isf: &isf::ParsedIsf,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
     graph: &mut HirGraph,
 ) -> Result<()> {
-    for (name, kind) in audio_inputs(isf) {
+    for (name, image) in add_audio_images_read_as_colors(isf, graph)? {
+        code_builder.add_texture_2d(&name, SHARED_BIND_GROUP);
         shared_image_entries.push(SharedImageEntry {
-            name: name.to_owned(),
-            producer: add_audio_image(graph, name, kind)?,
-            // An audio spectrum or waveform is numbers, not a colour.
-            accepts: AcceptedEncodings::only(Encoding::Number),
+            name,
+            producer: image,
+            accepts: gl_texture_accepts(),
         });
-        code_builder.add_texture_2d_audio(name, SHARED_BIND_GROUP, kind.range());
     }
     Ok(())
 }
 
-/// Each audio input of `isf`, by name, as a function reads it through its read functions: its
-/// samples ([`add_isf_audio_inputs`]) as a colour, its numbers brought into 0..1 replicated to
-/// RGB, opaque, as its host's shader reads them, stored at the size of its samples, which the
-/// shader's size reads ask for.
+/// Each audio input of `isf`, by name, as its shader reads it: its own `HirAudioInput`, then an
+/// FFT per channel for an audioFFT input, or a volume per channel for an audio input whose MAX
+/// is 1, its numbers brought into 0..1 replicated to RGB, opaque, as its host's shader reads them,
+/// stored at the size of its samples, which the shader's size reads ask for. See
+/// `56-ISF Audio.md`.
 pub(super) fn add_audio_images_read_as_colors(
     isf: &isf::ParsedIsf,
     graph: &mut HirGraph,
@@ -137,10 +131,7 @@ pub(super) fn add_audio_images_read_as_colors(
     audio_inputs(isf)
         .map(|(name, kind)| {
             let samples = add_audio_image(graph, name, kind)?;
-            let to_unit_range = match kind.range() {
-                AudioRange::MinusOneToOne => " * 0.5 + 0.5",
-                AudioRange::ZeroToOne => "",
-            };
+            let to_unit_range = kind.to_unit_range_wgsl();
             let audio = SlotId::new("audio")?;
             let read = ValueFunctionType {
                 encoding: Encoding::Number.into(),
@@ -254,11 +245,12 @@ enum AudioNodeKind {
 }
 
 impl AudioNodeKind {
-    /// The range its samples come in.
-    fn range(self) -> AudioRange {
+    /// The WGSL bringing one of its samples into 0..1, appended to it: a waveform's come in
+    /// -1..1, centered on 0.5 once read; FFT magnitudes and an RMS volume are read as they are.
+    fn to_unit_range_wgsl(self) -> &'static str {
         match self {
-            AudioNodeKind::Fft { .. } | AudioNodeKind::Volume => AudioRange::ZeroToOne,
-            AudioNodeKind::Waveform { .. } => AudioRange::MinusOneToOne,
+            AudioNodeKind::Fft { .. } | AudioNodeKind::Volume => "",
+            AudioNodeKind::Waveform { .. } => " * 0.5 + 0.5",
         }
     }
 }

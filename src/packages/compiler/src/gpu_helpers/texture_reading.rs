@@ -12,7 +12,7 @@ use crate::wgsl_composer::{CodeEnvironment, PartFunction, PartItem, WgslComposer
 use runtime::operations::prelude::*;
 use shader_utils::ImageReadFunction;
 use slots::{Encoding, Form};
-use utils::{Result, internal_error};
+use utils::Result;
 
 /// The resolution code reads an image over as a texture, in pixels ([`texture_read_size`]).
 pub fn texture_read_size_type() -> ValueFunctionType {
@@ -56,58 +56,80 @@ impl SampledRegion {
 
 /// What the read functions of one image call: what is wired into it, a function of a 2D position,
 /// a function returning the resolution it is read over, and the region the image it samples
-/// spans, where it is one; and what the code's own texture and sampler of it are bound to, where
-/// its code reads it as a texture too (`TextureAccess::ReadFunctionsAndTexture`).
+/// spans, where it is one.
 pub(crate) struct ReadAdapters {
     pub(crate) root: PartFunction,
     pub(crate) size: PartFunction,
     pub(crate) sampled_region: Option<SampledRegion>,
-    pub(crate) texture: Option<CapturedTexture>,
 }
 
-/// The globals of the prelude the texture and the sampler code declares for an image are bound
-/// to: the image's texture, and a sampler clamping to its edge.
+/// The bindings of the prelude the texture and the sampler code declares for an image are bound
+/// to, where its code reads it as a texture of its own (`TextureAccess::ReadFunctionsAndTexture`):
+/// the image's texture, and a sampler clamping to its edge.
 pub(crate) struct CapturedTexture {
     pub(crate) texture: PartItem,
     pub(crate) sampler: PartItem,
 }
 
-/// `code`'s module added to `composer` as a part, each of its reads' functions implemented
-/// over what `adapters_of` gives it ([`add_read_functions`]): its function, which the
-/// ValueFunction's WGSL calls.
+impl CapturedTexture {
+    /// The prelude's `texture`, an ImageData's, sampled through its sampler clamping to its edge
+    /// filtering as `filter` says (`ImageSpanNames::edge_sampler`).
+    pub(crate) fn of(
+        composer: &WgslComposer,
+        texture: &str,
+        filter: SamplerFilter,
+    ) -> Result<Self> {
+        Ok(Self {
+            texture: composer.prelude_binding(texture)?,
+            sampler: composer.prelude_binding(&ImageSpanNames::edge_sampler(texture, filter))?,
+        })
+    }
+}
+
+/// `code`'s module added to `composer` as a part, each of its reads bound as
+/// [`add_read_bindings`] says, over what `adapters_of` and `captured_texture_of` give it: its
+/// function, which the ValueFunction's WGSL calls.
 pub(crate) fn add_texture_reading_part(
     composer: &mut WgslComposer,
     code: &TextureReadingCode,
     mut adapters_of: impl FnMut(&mut WgslComposer, &TextureReadInputs) -> Result<ReadAdapters>,
+    mut captured_texture_of: impl FnMut(&WgslComposer, &TextureReadInputs) -> Result<CapturedTexture>,
 ) -> Result<PartItem> {
     let mut bound = Vec::new();
     for inputs in code.reads() {
-        let mut adapters = adapters_of(composer, inputs)?;
-        let read = &inputs.texture_read;
-        match (&read.access, adapters.texture.take()) {
-            (TextureAccess::ReadFunctions, None) => {}
-            (TextureAccess::ReadFunctionsAndTexture { texture, sampler }, Some(captured)) => {
-                bound.push((texture.clone(), captured.texture));
-                bound.push((sampler.clone(), captured.sampler));
-            }
-            (TextureAccess::ReadFunctions, Some(_)) => {
-                return Err(internal_error!(
-                    "the image `{}` is bound as a texture its code never reads",
-                    read.image
-                ));
-            }
-            (TextureAccess::ReadFunctionsAndTexture { .. }, None) => {
-                return Err(internal_error!(
-                    "the image `{}`, read as a texture, is bound to none",
-                    read.image
-                ));
-            }
-        }
-        bound.extend(add_read_functions(composer, read, adapters)?);
+        let adapters = adapters_of(composer, inputs)?;
+        bound.extend(add_read_bindings(
+            composer,
+            &inputs.texture_read,
+            adapters,
+            |composer| captured_texture_of(composer, inputs),
+        )?);
     }
     composer
         .add_module_part(code.module(), &bound)?
         .bindable_item(code.function())
+}
+
+/// The items binding what code declares to read the image `read` reads: its read functions,
+/// implemented over `adapters` ([`add_read_functions`]), and, where it reads the image as a
+/// texture of its own too, its texture and sampler, bound to what `captured_texture` gives -
+/// called only then.
+pub(crate) fn add_read_bindings(
+    composer: &mut WgslComposer,
+    read: &TextureRead,
+    adapters: ReadAdapters,
+    captured_texture: impl FnOnce(&WgslComposer) -> Result<CapturedTexture>,
+) -> Result<Vec<(String, PartItem)>> {
+    let mut bound = add_read_functions(composer, read, adapters)?;
+    match &read.access {
+        TextureAccess::ReadFunctions => {}
+        TextureAccess::ReadFunctionsAndTexture { texture, sampler } => {
+            let captured = captured_texture(composer)?;
+            bound.push((texture.clone(), captured.texture));
+            bound.push((sampler.clone(), captured.sampler));
+        }
+    }
+    Ok(bound)
 }
 
 /// The name the read functions of an image call what is wired into it by.
@@ -124,7 +146,7 @@ const SIZE: &str = "size";
 /// `read`'s filter: `Nearest` reads each texel of its size whole. The functions import
 /// [`FOOTPRINT_VARIABLE`], and the prelude declares the frame's functions. Returns the items
 /// binding the stubs.
-pub(crate) fn add_read_functions(
+fn add_read_functions(
     composer: &mut WgslComposer,
     read: &TextureRead,
     adapters: ReadAdapters,
@@ -210,7 +232,7 @@ mod tests {
     use crate::hir_graph::HirGraph;
     use crate::test_utils::{FILTERED_DISK, SHARP_DISK, compile_blocking, disk, loaded_image};
     use runtime::operations::prelude::Operation;
-    use shader_utils::{GL_SHADER_COLOR, GL_TEXTURE_CONVENTION};
+    use shader_utils::GL_SHADER_COLOR;
 
     /// Code lowered by naga from GLSL: `shade`, a function of a GL uv reading each of `images`
     /// there through the read function each says: `Read`, over the fragment's footprint, or
@@ -260,12 +282,7 @@ void main() {{ color = shade(vec2(0.5)); }}"
 
     /// The read of `image`, filtered linearly, by GL's convention, as `access` says.
     fn linear_read(image: &str, access: TextureAccess) -> TextureRead {
-        TextureRead {
-            image: image.to_owned(),
-            filter: SamplerFilter::Linear,
-            convention: GL_TEXTURE_CONVENTION,
-            access,
-        }
+        TextureRead::gl(image, SamplerFilter::Linear, access)
     }
 
     /// The ValueFunction calling `shade` of `module`, reading each of `reads` from what is given

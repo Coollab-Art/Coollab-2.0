@@ -7,7 +7,7 @@ use super::preview::export;
 use super::reload_rule_file;
 use super::rule_reflection::reflection_of;
 use super::tables::keys_of;
-use super::{node_pos, place, preview, reload_entries, reload_library_file};
+use super::{node_pos, place, preview, reload_entries, reload_library_file_with_vertex_shader};
 use crate::command::commands::canvas::Select;
 use crate::command::commands::{graph, table};
 use crate::document::test_support::{SPRAY_SIZED, location};
@@ -162,7 +162,12 @@ fn editing_a_keyframes_key_recompiles_nothing() {
 #[test]
 fn editing_a_module_recompiles_only_the_shaders_importing_it() {
     let mut editor = TestEditor::new();
-    reload_library_file(&mut editor, "three_images.fs", THREE_IMAGES);
+    reload_library_file_with_vertex_shader(
+        &mut editor,
+        "three_images.fs",
+        THREE_IMAGES,
+        THREE_IMAGES_VERTEX,
+    );
     let fixtures = fixture_entries(&editor, &[GEOMETRY, SHAPES], &[DIAMOND, RING_OF_COPIES]);
     reload_entries(&mut editor, fixtures);
     let isf = place(&mut editor, "three_images.fs", Pos2::new(400.0, 0.0));
@@ -199,9 +204,9 @@ fn editing_a_module_recompiles_only_the_shaders_importing_it() {
     );
 }
 
-/// An ISF reading three images, which each Brick wired into it is baked into: passed to an
-/// overloaded function, which no function of a position stands for - read through
-/// `IMG_THIS_PIXEL`, the ISF would be a function composing the three Bricks into its one shader.
+/// An ISF reading three images, which each Brick wired into it is baked into: its vertex shader
+/// ([`THREE_IMAGES_VERTEX`]) reads them, which no function of a position can - without it, the
+/// ISF would be a function composing the three Bricks into its one shader.
 const THREE_IMAGES: &str = r#"/*
 {
   "DESCRIPTION": "three images added",
@@ -212,13 +217,14 @@ const THREE_IMAGES: &str = r#"/*
   ]
 }
 */
-vec4 read(sampler2D image, vec2 uv) { return texture(image, uv); }
-vec4 read(sampler2D image, vec3 uv) { return texture(image, uv.xy); }
 void main() {
-    gl_FragColor = read(a, isf_FragNormCoord) + read(b, isf_FragNormCoord)
-        + read(c, isf_FragNormCoord);
+    gl_FragColor = IMG_THIS_PIXEL(a) + IMG_THIS_PIXEL(b) + IMG_THIS_PIXEL(c);
 }
 "#;
+const THREE_IMAGES_VERTEX: &str = r"void main() {
+    isf_vertShaderInit();
+    gl_Position.x += (IMG_SIZE(a).x + IMG_SIZE(b).x + IMG_SIZE(c).x) * 0.0;
+}";
 
 const GEOMETRY: &str = "Modules/geometry.wgsl";
 const SHAPES: &str = "Modules/shapes.wgsl";

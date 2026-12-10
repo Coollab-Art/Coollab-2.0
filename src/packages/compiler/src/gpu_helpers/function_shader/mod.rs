@@ -174,6 +174,9 @@ pub(crate) struct FunctionShader {
     /// IrNode drawing it serves (`IrGraph::placing_for`), the code it composes from other
     /// UiNodes counted there.
     returned_by: Option<NodeId>,
+    /// The filter of the sampler clamping to its edge through which code reading the root, an
+    /// ImageData, as a texture of its own samples it ([`Self::read_as_its_texture`]).
+    root_edge_sampler: Option<SamplerFilter>,
 }
 
 /// The code of a [`FunctionShader`] apart from what feeds its leaves - its captures: what crosses a
@@ -316,11 +319,13 @@ pub(crate) enum LeafBindingKind<'a> {
 }
 
 /// The names a shader reading an ImageData as a function gives what it reads of how the ImageData
-/// spans the frame (`HirReadImageSpan`): the uniform fields of its region's corners, `vec2f`s, and
-/// of what it is outside it, the `i32` position of its [`Outside`] option, and, where the hardware
-/// filters it, its sampler, wrapping as that says; and the samplers clamping to its edge which
-/// code reading it as a texture of its own samples it through
-/// (`TextureAccess::ReadFunctionsAndTexture`), each filtering as it says.
+/// spans the frame (`HirReadImageSpan`):
+/// - the uniform fields of its region's corners, `vec2f`s;
+/// - the uniform field of what it is outside that region, the `i32` position of its [`Outside`]
+///   option;
+/// - where the hardware filters it, its sampler, wrapping as that option says;
+/// - where code reads it as a texture of its own (`TextureAccess::ReadFunctionsAndTexture`), the
+///   samplers that code samples it through, clamping to its edge, one per filter it reads with.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ImageSpanNames {
     pub(crate) region_min: String,
@@ -693,19 +698,37 @@ impl FunctionShader {
             calls.read_baked_where_decided(&Reading::Root, pin, read, "a function read baked")?;
         let pin = baked_root.as_ref().unwrap_or(pin);
         let root = calls.call(pin, read, reading, None)?;
-        let Calls {
-            calls,
-            leaves,
-            returned_by,
-            ..
-        } = calls;
-        Ok(Self {
-            calls,
-            root,
-            leaves,
+        Ok(calls.into_function_shader(root, None))
+    }
+
+    /// [`Self::read_as`], read by code reading what is wired into `pin` as a texture of its own
+    /// too (`TextureAccess::ReadFunctionsAndTexture`): an ImageData, what is wired baked into one
+    /// where it is none ([`Calls::baked_as_a_texture`]), sampled as a texture is, and through a
+    /// sampler clamping to its edge filtering as `texture_filter` says
+    /// ([`Self::sampled_texture_binding`]).
+    pub(crate) fn read_as_its_texture(
+        graph: &mut IrGraph,
+        pin: &InputPin<TypedAtConstruction>,
+        read: &ValueFunctionType,
+        filter: ImageFilter,
+        texture_filter: SamplerFilter,
+        reader: &BakeReader,
+    ) -> Result<Self> {
+        let plan = BakePlan::of(graph, reader, filter, pin, read)?;
+        let mut calls = Calls {
+            graph,
             filter,
-            returned_by,
-        })
+            reader,
+            plan,
+            calls: Vec::new(),
+            resolved: HashMap::new(),
+            leaves: Vec::new(),
+            returned_by: None,
+        };
+        let baked_root = calls.baked_as_a_texture(pin, read, "a function read as a texture")?;
+        let pin = baked_root.as_ref().unwrap_or(pin);
+        let root = calls.call(pin, read, ImageReading::AsATexture, None)?;
+        Ok(calls.into_function_shader(root, Some(texture_filter)))
     }
 
     /// What its root is read in, where it is a colour in a space known only at runtime: the
@@ -833,11 +856,17 @@ impl FunctionShader {
         bindings
     }
 
-    /// The filters of the samplers clamping to its edge which code reading the ImageData of the
-    /// leaf `leaf` as a texture of its own samples it through
-    /// (`TextureAccess::ReadFunctionsAndTexture`).
+    /// The filters of the samplers clamping to its edge through which code reading the ImageData
+    /// of the leaf `leaf` as a texture of its own samples it
+    /// (`TextureAccess::ReadFunctionsAndTexture`): code it calls, or the code reading it, where
+    /// it is that ImageData ([`Self::read_as_its_texture`]).
     fn edge_sampler_filters(&self, leaf: usize) -> Vec<SamplerFilter> {
         let mut filters = Vec::new();
+        if let Some(filter) = self.root_edge_sampler
+            && matches!(self.calls.get(self.root), Some(Called::Sample { leaf: sampled, .. }) if *sampled == leaf)
+        {
+            filters.push(filter);
+        }
         for called in &self.calls {
             let Called::Code {
                 function,
@@ -1526,15 +1555,8 @@ impl Calls<'_> {
                 let read_as_its_texture = texture_read.is_some_and(|texture_read| {
                     texture_read.access != TextureAccess::ReadFunctions
                 });
-                let baked = if read_as_its_texture
-                    && sampled_image_data_wired_into(self.graph, &input.pin)?.is_none()
-                {
-                    // Its code's own reads sample a texture: what is wired in is one, baked at
-                    // the resolution its code reads it over, whatever the plan says.
-                    let size = texture_read_size(self.graph, &input.pin)?;
-                    let producer = input.pin.require_producer()?;
-                    let reach = BakeReach::AtItsPoints;
-                    Some(self.read_baked(producer, &read, Some(size), &reach, &label)?)
+                let baked = if read_as_its_texture {
+                    self.baked_as_a_texture(&input.pin, &read, &label)?
                 } else {
                     self.read_baked_where_decided(&reading, &input.pin, &read, &label)?
                 };
@@ -1579,6 +1601,41 @@ impl Calls<'_> {
             label,
         )?;
         Ok(Some(baked))
+    }
+
+    /// What is wired into `pin`, read as `read` by code reading it as a texture of its own, read
+    /// through a bake labelled `label` where it is no ImageData: baked at the resolution the code
+    /// reads it over (`texture_read_size`), whatever the plan says. `None` where it is one.
+    fn baked_as_a_texture(
+        &mut self,
+        pin: &InputPin<TypedAtConstruction>,
+        read: &ValueFunctionType,
+        label: &str,
+    ) -> Result<Option<InputPin<TypedAtConstruction>>> {
+        if sampled_image_data_wired_into(self.graph, pin)?.is_some() {
+            return Ok(None);
+        }
+        let size = texture_read_size(self.graph, pin)?;
+        let producer = pin.require_producer()?;
+        let baked = self.read_baked(producer, read, Some(size), &BakeReach::AtItsPoints, label)?;
+        Ok(Some(baked))
+    }
+
+    /// The function shader of these calls, whose root is the call `root`, read by code sampling
+    /// it, an ImageData, as a texture of its own through a sampler of `root_edge_sampler`.
+    fn into_function_shader(
+        self,
+        root: usize,
+        root_edge_sampler: Option<SamplerFilter>,
+    ) -> FunctionShader {
+        FunctionShader {
+            calls: self.calls,
+            root,
+            leaves: self.leaves,
+            filter: self.filter,
+            returned_by: self.returned_by,
+            root_edge_sampler,
+        }
     }
 
     /// A pin reading `producer`, a function read as `read`, through a `HirStored` of it baked at
@@ -1923,37 +1980,35 @@ fn add_part(
                         .with_internal_context(|| format!("nothing is bound to the input `{id}`"))
                         .and_then(|(_, index)| Ok((*index, part_of(parts, *index)?)))
                 };
-                let item = add_texture_reading_part(composer, code, |composer, inputs| {
-                    let (wired, root) = part_bound_to(&inputs.function_input)?;
-                    let (_, size) = part_bound_to(&inputs.size_input)?;
-                    let sampled = shader.sampled_binding_of(wired, names);
-                    let read = &inputs.texture_read;
-                    let texture = match (&read.access, &sampled) {
-                        (TextureAccess::ReadFunctions, _) => None,
-                        (TextureAccess::ReadFunctionsAndTexture { .. }, Some(texture)) => {
-                            let sampler = ImageSpanNames::edge_sampler(texture, read.filter);
-                            Some(CapturedTexture {
-                                texture: composer.prelude_binding(texture)?,
-                                sampler: composer.prelude_binding(&sampler)?,
-                            })
-                        }
-                        (TextureAccess::ReadFunctionsAndTexture { .. }, None) => {
-                            return Err(internal_error!(
-                                "the image `{}`, read as a texture, is wired no ImageData",
-                                read.image
-                            ));
-                        }
-                    };
-                    let sampled_region = sampled.map(|texture| {
-                        SampledRegion::of(&texture, names.uniform_variable, shader.filter)
-                    });
-                    Ok(ReadAdapters {
-                        root,
-                        size,
-                        sampled_region,
-                        texture,
-                    })
-                })?;
+                let item = add_texture_reading_part(
+                    composer,
+                    code,
+                    |_, inputs| {
+                        let (wired, root) = part_bound_to(&inputs.function_input)?;
+                        let (_, size) = part_bound_to(&inputs.size_input)?;
+                        let sampled_region =
+                            (shader.sampled_binding_of(wired, names)).map(|texture| {
+                                SampledRegion::of(&texture, names.uniform_variable, shader.filter)
+                            });
+                        Ok(ReadAdapters {
+                            root,
+                            size,
+                            sampled_region,
+                        })
+                    },
+                    |composer, inputs| {
+                        let (wired, _) = part_bound_to(&inputs.function_input)?;
+                        let read = &inputs.texture_read;
+                        let texture = (shader.sampled_binding_of(wired, names))
+                            .with_internal_context(|| {
+                                format!(
+                                    "the image `{}`, read as a texture, is wired no ImageData",
+                                    read.image
+                                )
+                            })?;
+                        CapturedTexture::of(composer, &texture, read.filter)
+                    },
+                )?;
                 accessors.push((code.function().to_owned(), item));
             }
             let main = add_placed_function(composer, function, &bound, &accessors)?;

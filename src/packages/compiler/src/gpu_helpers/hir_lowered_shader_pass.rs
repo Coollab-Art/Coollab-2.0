@@ -1,15 +1,18 @@
 //! A pass of a shader lowered by naga that no function can be - an ISF with a vertex shader of
-//! its own, or one using a sampler in a way no rewrite can follow (in an array, passed to an
-//! overloaded function) - which reads each image input it can as a function read as a texture is:
-//! what is wired into the input is composed where the code calls the input's read functions
+//! its own - which reads each image input it can as a function reading a texture does: what is
+//! wired into the input is composed where the code calls the input's read functions
 //! (`texture_reading.rs`), in the one shader the code is the entry of, so a shape wired into it is
-//! read as code, never baked, at any resolution the code asks for.
+//! read as code, never baked, at any resolution the code asks for - but where the code also reads
+//! it as a texture of its own (`TextureAccess::ReadFunctionsAndTexture`), baked at the resolution
+//! the code reads it over, as a function reading it bakes it.
 
 use super::function_shader::{
     BakeReader, FunctionShader, ImageFilter, ImageReading, LeafNames, ReaderPoints, UNIFORM_STRUCT,
     UNIFORM_VARIABLE, prelude_wgsl_of,
 };
-use super::texture_reading::{ReadAdapters, SampledRegion, add_read_functions, texture_read_size};
+use super::texture_reading::{
+    CapturedTexture, ReadAdapters, SampledRegion, add_read_bindings, texture_read_size,
+};
 use super::{HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields};
 use crate::glsl_uniform_block::GlslUniformBlock;
 use crate::hir_graph::*;
@@ -20,8 +23,8 @@ use crate::wgsl_composer::{CodeEnvironment, ComposedShader, WgslComposer};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use shader_utils::{ImageReadFunction, naga_module_to_wgsl};
-use slots::{Encoding, Role, ValueType};
-use utils::{Result, ResultExt, internal_error};
+use slots::{AcceptedEncodings, Encoding, Role, ValueType};
+use utils::{OptionExt, Result, ResultExt};
 
 /// A [`TextureRead`] of the pass, and its pin, named after the image.
 #[derive(Debug, Clone)]
@@ -41,8 +44,9 @@ struct DeclaredField {
 
 /// One render pass of a lowered fragment shader into an image of `size`, through the vertex stage
 /// given, which reads none of the images read as functions. Its pins are the shader's own bindings
-/// and uniform fields, reflected, then one per image it reads as a function ([`Self::add_read`]),
-/// named after the image, read over its resolution (`texture_read_size`). Code read with no
+/// and uniform fields, reflected - but the texture and sampler of an image it reads as a texture
+/// of its own, bound to the image's -, then one per image it reads as a function, named after the
+/// image, read over its resolution (`texture_read_size`). Code read with no
 /// resolution of its own reads the unit's render size, which the unit then takes
 /// (`IrGraph::render_size`).
 #[derive(Debug, Clone, HirNode)]
@@ -77,12 +81,15 @@ struct ResolvedRead {
 
 impl HirLoweredShaderPass {
     /// `fragment` is a shader lowered by naga, declaring the read functions of the images it reads
-    /// as functions as stubs; it renders into `target`. Errs where the shaders' interface cannot be
-    /// reflected.
+    /// as functions as stubs, which reads each image of `reads` through them from what is given
+    /// with it, a function of a position or an image; it renders into `target`. `texture_reads`
+    /// says what its own textures accept, none of those `reads` binds. Errs where the shaders'
+    /// interface cannot be reflected.
     pub fn new(
         vertex_wgsl: &str,
         fragment: naga::Module,
         texture_reads: TextureReads,
+        reads: Vec<(TextureRead, OutputPin<TypedAtConstruction>)>,
         target: ColorTarget,
     ) -> Result<Self> {
         let vertex = crate::parse_wgsl::parse_wgsl_we_wrote(vertex_wgsl, "the vertex shader")?;
@@ -94,15 +101,45 @@ impl HirLoweredShaderPass {
                 .internal_context("writing a lowered fragment shader")?,
             "the fragment shader",
         )?;
-        let (interface, inputs) = ShaderInterface::reflect(
+        // The texture and sampler of an image it reads as a texture of its own are bound to the
+        // image's when it expands: reflected, but no pins of the pass.
+        let bound_by_reads: Vec<&str> = (reads.iter())
+            .flat_map(|(read, _)| match &read.access {
+                TextureAccess::ReadFunctions => Vec::new(),
+                TextureAccess::ReadFunctionsAndTexture { texture, sampler } => {
+                    vec![texture.as_str(), sampler.as_str()]
+                }
+            })
+            .collect();
+        let reflected_texture_reads = texture_reads.clone().joined(TextureReads::ByName(
+            (reads.iter())
+                .filter_map(|(read, _)| match &read.access {
+                    TextureAccess::ReadFunctions => None,
+                    TextureAccess::ReadFunctionsAndTexture { texture, .. } => Some((
+                        texture.clone(),
+                        AcceptedEncodings::only(read.convention.encoding),
+                    )),
+                })
+                .collect(),
+        ))?;
+        let (interface, mut inputs) = ShaderInterface::reflect(
             &[
                 (&vertex, wgpu::ShaderStages::VERTEX),
                 (&fragment_as_written, wgpu::ShaderStages::FRAGMENT),
             ],
             Self::DECLARED_PIN_NAMES,
-            texture_reads.clone(),
+            reflected_texture_reads,
             &[],
         )?;
+        inputs.retain(|input| !bound_by_reads.contains(&input.name.as_str()));
+        let reads = (reads.into_iter())
+            .map(|(read, producer)| {
+                let mut function =
+                    InputPin::new_typed(read.image.clone(), read.function_type().pin_type());
+                function.connect(producer)?;
+                Ok(PassRead { read, function })
+            })
+            .collect::<Result<_>>()?;
         let free_group = [&vertex, &fragment]
             .iter()
             .flat_map(|module| module.global_variables.iter())
@@ -118,29 +155,9 @@ impl HirLoweredShaderPass {
             interface,
             inputs,
             declared_fields: Vec::new(),
-            reads: Vec::new(),
+            reads,
             target,
         }))
-    }
-
-    /// Reads the image `read` names through its read functions from `producer`, a function of a
-    /// position or an image: adds its pin, named after it. An image its code also reads as a
-    /// texture is one of the pass's own bindings instead, never read through its read functions.
-    pub fn add_read(
-        &mut self,
-        read: TextureRead,
-        producer: OutputPin<TypedAtConstruction>,
-    ) -> Result<()> {
-        if read.access != TextureAccess::ReadFunctions {
-            return Err(internal_error!(
-                "a pass reads the image `{}` both as a texture of its own and through its read functions",
-                read.image
-            ));
-        }
-        let mut function = InputPin::new_typed(read.image.clone(), read.function_type().pin_type());
-        function.connect(producer)?;
-        self.reads.push(PassRead { read, function });
-        Ok(())
     }
 
     /// Declares each field of `block`, the uniform block of the fragment shader's own fields - the
@@ -236,14 +253,26 @@ impl HirLoweredShaderPass {
                 evaluations_per_point: self.evaluations_per_point(read),
                 has_fragment_stage: true,
             };
-            let function = FunctionShader::read_as(
-                graph,
-                function,
-                &read.function_type(),
-                ImageFilter::Hardware,
-                ImageReading::AsATexture,
-                &reader,
-            )?;
+            let function = match read.access {
+                TextureAccess::ReadFunctions => FunctionShader::read_as(
+                    graph,
+                    function,
+                    &read.function_type(),
+                    ImageFilter::Hardware,
+                    ImageReading::AsATexture,
+                    &reader,
+                )?,
+                TextureAccess::ReadFunctionsAndTexture { .. } => {
+                    FunctionShader::read_as_its_texture(
+                        graph,
+                        function,
+                        &read.function_type(),
+                        ImageFilter::Hardware,
+                        read.filter,
+                        &reader,
+                    )?
+                }
+            };
             resolved.push(ResolvedRead {
                 function,
                 leaf_names: LeafNames {
@@ -276,7 +305,8 @@ impl HirLoweredShaderPass {
 
     /// The fragment shader composed with what it reads: each read's stubs implemented by
     /// the read functions of its function, whose leaves - and its size field ([`size_field`]) -
-    /// the prelude binds in the free bind group.
+    /// the prelude binds in the free bind group, and the texture and sampler of an image it reads
+    /// as a texture of its own bound to that image's.
     fn composed_fragment(&self, reads: &[ResolvedRead]) -> Result<ComposedShader> {
         let size_fields: Vec<String> = (0..reads.len()).map(size_field).collect();
         let consumer_fields: Vec<(&str, &str)> = (size_fields.iter())
@@ -308,10 +338,23 @@ impl HirLoweredShaderPass {
                 .map(|texture| {
                     SampledRegion::of(&texture, UNIFORM_VARIABLE, ImageFilter::Hardware)
                 }),
-                // The pass binds a texture its code reads of its own ([`Self::add_read`]).
-                texture: None,
             };
-            implementations.extend(add_read_functions(&mut composer, read, adapters)?);
+            implementations.extend(add_read_bindings(
+                &mut composer,
+                read,
+                adapters,
+                |composer| {
+                    let texture = (resolved.function)
+                        .sampled_texture_binding(&resolved.leaf_names)
+                        .with_internal_context(|| {
+                            format!(
+                                "the image `{}`, read as a texture, is read as no ImageData",
+                                read.image
+                            )
+                        })?;
+                    CapturedTexture::of(composer, &texture, read.filter)
+                },
+            )?);
         }
         composer.finish_with_entry(&self.fragment, &implementations)
     }
@@ -405,14 +448,9 @@ void main() {{
         .expect("test fixture should compile")
     }
 
-    /// The read of `image`, filtered linearly, by GL's convention.
+    /// The read of `image`, filtered linearly, through its read functions only.
     fn read(image: &str) -> TextureRead {
-        TextureRead {
-            image: image.to_owned(),
-            filter: SamplerFilter::Linear,
-            convention: shader_utils::GL_TEXTURE_CONVENTION,
-            access: TextureAccess::ReadFunctions,
-        }
+        TextureRead::gl(image, SamplerFilter::Linear, TextureAccess::ReadFunctions)
     }
 
     /// The pass reading `wired` through `img`, codegened: its render passes and its mip chains.
@@ -421,15 +459,15 @@ void main() {{
     ) -> (usize, usize) {
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
+        let wired = wired(&mut graph);
         let mut pass = HirLoweredShaderPass::new(
             VERTEX,
             reading_img(),
             TextureReads::NONE,
+            vec![(read("img"), wired)],
             Stored::SRGB_U8_STRAIGHT.into(),
         )
         .unwrap();
-        let wired = wired(&mut graph);
-        pass.add_read(read("img"), wired).unwrap();
         pass.size.connect(render_size);
         pass.vertex_end
             .connect(graph.add_node(HirConstant::new(IntegerValue(3))));
@@ -486,17 +524,16 @@ void main() {{
         .unwrap();
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
+        let a = disk(&mut graph, SHARP_DISK);
+        let b = loaded_image(&mut graph);
         let mut pass = HirLoweredShaderPass::new(
             VERTEX,
             fragment,
             TextureReads::NONE,
+            vec![(read("a"), a), (read("b"), b)],
             Stored::SRGB_U8_STRAIGHT.into(),
         )
         .unwrap();
-        let a = disk(&mut graph, SHARP_DISK);
-        let b = loaded_image(&mut graph);
-        pass.add_read(read("a"), a).unwrap();
-        pass.add_read(read("b"), b).unwrap();
         pass.size.connect(render_size);
         pass.vertex_end
             .connect(graph.add_node(HirConstant::new(IntegerValue(3))));

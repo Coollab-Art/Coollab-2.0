@@ -5,6 +5,7 @@
 use super::buffer_reads::functions_reached;
 use super::compile::{
     IsfParameters, ParsedStages, WiredRead, buffer_format, collect_named_buffers, determine_passes,
+    isf_texture_read,
 };
 use super::inputs::{
     ISF_BUILTINS, add_audio_images_read_as_colors, add_isf_variable_inputs, load_imported_images,
@@ -16,15 +17,14 @@ use super::pass_nodes::{
 use super::pass_shaders::isf_defines;
 use super::shader_code::ShaderCodeBuilder;
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirStored, HirValueFunction, TextureAccess, TextureRead, ValueFunctionType};
+use compiler::ir::{HirStored, HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use compiler::{CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize, SamplerFilter};
 use scene_format::FileOnDisk;
 use shader_utils::{
-    GL_SHADER_COLOR, GL_TEXTURE_CONVENTION, ImageReadFunction, InitializerScope,
-    alias_images_as_samplers, ast, gl_target_color, glsl_to_naga_module, sampler_binding_name,
-    texture_2d_declarations, texture_binding_name,
+    GL_SHADER_COLOR, ImageReadFunction, InitializerScope, alias_images_as_samplers, ast,
+    gl_target_color, glsl_to_naga_module, texture_2d_declarations,
 };
 use slots::{Encoding, Form, InheritedRole, InputKind, LeafType, SlotId, SlotType, Stored};
 use std::collections::{BTreeMap, HashMap};
@@ -227,6 +227,10 @@ impl ImageSources<'_, '_> {
                 Some(producer) => (producer.clone(), SamplerFilter::Linear),
                 None => {
                     // A read of its texture counted whether or not this pass makes it.
+                    // TODO(ISF) count it only where `shade` reaches the texture: an image op on
+                    // its global, or a call it is passed to (an untraceable sampler, whose texture
+                    // naga passes as an argument), so a pass not reading it warns of no unwritten
+                    // buffer.
                     let is_read = reads_its_texture
                         || (ImageReadFunction::ALL.iter())
                             .any(|function| reached.contains(&function.name(image)));
@@ -241,21 +245,7 @@ impl ImageSources<'_, '_> {
                     (source.into_output_pin(), self.buffers.filter_of(image)?)
                 }
             };
-            let access = if reads_its_texture {
-                TextureAccess::ReadFunctionsAndTexture {
-                    texture: texture_binding_name(image),
-                    sampler: sampler_binding_name(image),
-                }
-            } else {
-                TextureAccess::ReadFunctions
-            };
-            let read = TextureRead {
-                image: image.clone(),
-                filter,
-                convention: GL_TEXTURE_CONVENTION,
-                access,
-            };
-            reads.push((read, producer));
+            reads.push((isf_texture_read(image, filter, reads_its_texture), producer));
         }
         Ok(reads)
     }

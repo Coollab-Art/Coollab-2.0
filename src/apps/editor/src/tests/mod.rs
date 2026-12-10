@@ -47,7 +47,7 @@ use crate::command::commands::Placing;
 use crate::command::commands::graph::{AddNode, Connect};
 use crate::command::commands::preview::ShowNode;
 use crate::document::test_support::{
-    entry_id, image_output, input, isf_entry, location, rule_entry,
+    entry_id, image_output, input, isf_entry, isf_entry_with_vertex_shader, location, rule_entry,
 };
 use crate::document::{NodeId, SceneId};
 use crate::placeable::{PlaceAt, WireToFit};
@@ -141,6 +141,16 @@ fn reload_entry(editor: &mut TestEditor, (entry, warnings): (LibraryEntry, Vec<E
 /// The ISF `content` loaded as the library file `name`, hot reloaded ([`reload_entry`]).
 fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
     reload_entry(editor, isf_entry(name, content));
+}
+
+/// [`reload_library_file`], with the vertex shader `vertex` beside it.
+fn reload_library_file_with_vertex_shader(
+    editor: &mut TestEditor,
+    name: &str,
+    content: &str,
+    vertex: &str,
+) {
+    reload_entry(editor, isf_entry_with_vertex_shader(name, content, vertex));
 }
 
 /// The library file `name` edited to hold the rule `text`, hot reloaded ([`reload_entry`]).

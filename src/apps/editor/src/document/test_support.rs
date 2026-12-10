@@ -515,6 +515,22 @@ pub fn isf_entry(path: &str, source: &str) -> (LibraryEntry, Vec<Error>) {
     LibraryEntry::read_isf_beside(std::path::Path::new("nodes"), &location(path), source).unwrap()
 }
 
+/// [`isf_entry`], with the vertex shader `vertex` beside it.
+pub fn isf_entry_with_vertex_shader(
+    path: &str,
+    source: &str,
+    vertex: &str,
+) -> (LibraryEntry, Vec<Error>) {
+    let root = tempfile::tempdir().unwrap();
+    let vertex_file = location(path)
+        .path_in(root.path())
+        .unwrap()
+        .with_extension("vs");
+    std::fs::create_dir_all(vertex_file.parent().unwrap()).unwrap();
+    std::fs::write(vertex_file, vertex).unwrap();
+    LibraryEntry::read_isf_beside(root.path(), &location(path), source).unwrap()
+}
+
 pub fn library() -> SceneLibrary {
     let mut library = SceneLibrary::new("nodes").unwrap();
     library

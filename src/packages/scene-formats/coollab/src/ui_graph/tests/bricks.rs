@@ -169,6 +169,28 @@ fn a_shape_into_an_isf_gathering_texels_composes() {
     compile_against(&previewed, &scenes).unwrap();
 }
 
+/// An ISF with a vertex shader of its own gathering texels is a pass, reading the texture of the
+/// shape wired into it, baked, beside its read functions.
+#[test]
+fn a_shape_into_an_isf_pass_gathering_texels_compiles() {
+    let previewed = Previewed {
+        graph: UiGraph::new(
+            GRAPH_ID,
+            vec![
+                ui_node(DISK_ID, "disk"),
+                ui_node(POST_GATHERING_PASS_ID, "post"),
+            ],
+            vec![connection(0, "main", 1, "input_image")],
+        ),
+        shown: UiNodeIndex(1),
+    };
+    let scenes = brick_scenes();
+    let interface = scenes.interface(POST_GATHERING_PASS_ID).unwrap();
+    let output = interface.outputs[0].contract.leaf().unwrap();
+    assert_eq!(output.carrier(), slots::Carrier::Data);
+    compile_against(&previewed, &scenes).unwrap();
+}
+
 /// A shape into an ISF's image input it reads as a stored image is baked where the wire chose,
 /// which the ISF's call takes in place of its own source: the producer's size, which a function has none of. A choice no
 /// longer offered is a warning, and bakes where the input says.

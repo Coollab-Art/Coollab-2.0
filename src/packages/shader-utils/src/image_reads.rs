@@ -22,25 +22,14 @@ use utils::{Error, OptionExt as _, Result, ResultExt as _};
 pub enum ImageReads {
     /// Every read now calls the input's read functions. An input never read is rewritten too.
     Rewritten,
-    /// Some reads left reading its texture, the image named as the shader wrote it: those the
-    /// read functions cannot express, `reason` naming the first (`textureGather`), and, as
-    /// [`UnexpressedReads`] says, every other one.
+    /// The reads the read functions cannot express left reading its texture, the image named as
+    /// the shader wrote it, `reason` naming the first (`textureGather`); every other read
+    /// rewritten.
     ReadsItsTexture { reason: String },
-    /// Every read left as it was: which image the shader reads there is unknown - the sampler
-    /// put in an array, passed to an overloaded function, used as a value -, so its host binds
-    /// the image itself, never a function of it.
+    /// Every read left reading its texture, as it was: which call reads the image is unknown to
+    /// the rewrite - the sampler put in an array, passed to an overloaded function, used as a
+    /// value -, though the image it names is not, so its host binds that image's texture.
     Untraceable { reason: String },
-}
-
-/// What [`rewrite_image_reads`] does with the other reads of an image some read of which its read
-/// functions cannot express.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnexpressedReads {
-    /// Rewritten all the same: only the reads they cannot express read the image's texture,
-    /// which its host binds beside them.
-    BesideTheReadFunctions,
-    /// Every read of the image left reading its texture, as its host binds one.
-    KeepEveryRead,
 }
 
 /// One of the three functions each image input's reads are rewritten into calls of.
@@ -98,8 +87,8 @@ pub fn image_read_stubs_glsl(image: &str) -> String {
 /// specialized to it - `blur(img, uv)` becomes `_coollab_blur_of_img(uv)`, a copy of `blur` whose
 /// sampler parameter is `img` - so its reads are the input's too. A read those functions cannot
 /// express (`textureGather`) is left reading the input's texture, the input's other reads
-/// rewritten or not as `unexpressed` says; an input whose sampler is untraceable (in an array,
-/// passed to an overloaded or a builtin function, assigned, ...) keeps all its reads untouched.
+/// rewritten; an input whose sampler is untraceable (in an array, passed to an overloaded or a
+/// builtin function, assigned, ...) keeps all its reads untouched.
 /// Runs before the Y-flip of the reads left (`apply_imported_glsl_fixes`): the coordinates it
 /// passes on are as the shader wrote them.
 ///
@@ -110,7 +99,6 @@ pub fn rewrite_image_reads(
     translation_unit: &mut ast::TranslationUnit,
     image_names: &[String],
     initializer_scope: InitializerScope,
-    unexpressed: UnexpressedReads,
 ) -> Result<Vec<ImageReads>> {
     if image_names.is_empty() {
         return Ok(Vec::new());
@@ -147,21 +135,10 @@ pub fn rewrite_image_reads(
         .into_iter()
         .map(Usage::into_image_reads)
         .collect();
-    let rewritten: Vec<bool> = (reads.iter())
-        .map(|reads| match (reads, unexpressed) {
-            (ImageReads::Rewritten, _)
-            | (ImageReads::ReadsItsTexture { .. }, UnexpressedReads::BesideTheReadFunctions) => {
-                true
-            }
-            (ImageReads::ReadsItsTexture { .. }, UnexpressedReads::KeepEveryRead)
-            | (ImageReads::Untraceable { .. }, _) => false,
-        })
-        .collect();
-
     let mut rewrite = Rewrite {
         image_names,
         markers: &markers,
-        rewritten: &rewritten,
+        reads: &reads,
         needs_projected_uv_helper: false,
     };
     translation_unit.visit_mut(&mut rewrite);
@@ -567,15 +544,16 @@ impl Visitor for Classify<'_> {
 }
 
 /// A builtin of GLSL reading a texture or querying one, rather than a function of the shader.
-fn is_builtin_read(function: &str) -> bool {
+pub(crate) fn is_builtin_read(function: &str) -> bool {
     function.starts_with("texture") || function.starts_with("texel")
 }
 
 struct Rewrite<'a> {
     image_names: &'a [String],
     markers: &'a HashMap<String, usize>,
-    /// By image, whether its reads the read functions express are rewritten.
-    rewritten: &'a [bool],
+    /// By image, how its reads are left: all but an untraceable one's are rewritten where the
+    /// read functions express them.
+    reads: &'a [ImageReads],
     needs_projected_uv_helper: bool,
 }
 
@@ -585,7 +563,10 @@ impl VisitorMut for Rewrite<'_> {
             glsl_ast::ExprData::FunCall(fun_identifier, arguments) => arguments
                 .first()
                 .and_then(|sampler| marker_of(self.markers, sampler))
-                .filter(|image| self.rewritten.get(*image).copied().unwrap_or(false))
+                .filter(|image| {
+                    (self.reads.get(*image))
+                        .is_some_and(|reads| !matches!(reads, ImageReads::Untraceable { .. }))
+                })
                 .zip(function_name(fun_identifier))
                 .and_then(|(image, function)| {
                     let image_name = self.image_names.get(image)?;
@@ -690,21 +671,12 @@ mod tests {
     use super::*;
 
     fn rewrite(code: &str, images: &[&str]) -> (String, Vec<ImageReads>) {
-        rewrite_leaving(code, images, UnexpressedReads::BesideTheReadFunctions)
-    }
-
-    fn rewrite_leaving(
-        code: &str,
-        images: &[&str],
-        unexpressed: UnexpressedReads,
-    ) -> (String, Vec<ImageReads>) {
         let mut translation_unit = ast::parse(code).unwrap();
         let images: Vec<String> = images.iter().map(|image| (*image).to_owned()).collect();
         let reads = rewrite_image_reads(
             &mut translation_unit,
             &images,
             InitializerScope::IncludesDeclaredNames,
-            unexpressed,
         )
         .unwrap();
         (ast::emit(&translation_unit), reads)
@@ -1046,24 +1018,6 @@ mod tests {
         assert!(!code.contains("texture(img"), "{code}");
         assert!(code.contains("textureGather(img, p)"), "{code}");
         assert!(code.contains("textureGather(img, uv)"), "{code}");
-    }
-
-    /// Keeping every read of an image some read of which reads its texture, as a host binding it
-    /// as a texture does.
-    #[test]
-    fn a_read_not_expressible_may_keep_every_read_a_texture() {
-        let (code, mut reads) = rewrite_leaving(
-            "void main() { vec4 c = texture(img, uv) + textureGather(img, uv); }",
-            &["img"],
-            UnexpressedReads::KeepEveryRead,
-        );
-        let reads = reads.remove(0);
-        assert!(
-            matches!(reads, ImageReads::ReadsItsTexture { .. }),
-            "{reads:?} {code}"
-        );
-        assert!(code.contains("texture(img, uv)"), "{code}");
-        assert!(!code.contains("_coollab"), "{code}");
     }
 
     #[test]

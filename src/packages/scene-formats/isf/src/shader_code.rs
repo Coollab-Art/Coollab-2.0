@@ -5,7 +5,8 @@ use super::compile::{
 use super::glsl_transforms::{apply_image_passes, rename_vertex_main};
 use super::pass_nodes::SHARED_UBO_NAME;
 use shader_utils::{
-    ast, image_read_stubs_glsl, sampler_binding_name, texture_2d_declarations, texture_binding_name,
+    InitializerScope, alias_images_as_samplers, ast, image_read_stubs_glsl, sampler_binding_name,
+    texture_2d_declarations, texture_binding_name,
 };
 use std::collections::HashMap;
 use utils::Result;
@@ -93,15 +94,6 @@ impl ValueGlobal {
     }
 }
 
-/// The range an audio texture's samples come in.
-#[derive(Clone, Copy)]
-pub(super) enum AudioRange {
-    /// A raw waveform, centered around 0.5 when read.
-    MinusOneToOne,
-    /// FFT magnitudes, RMS volume: read as they are.
-    ZeroToOne,
-}
-
 // =====================================================================
 // ShaderCodeBuilder
 // See `22-Unnamed UBO for ISF Inputs.md`
@@ -121,6 +113,11 @@ pub(super) struct ShaderCodeBuilder {
     /// The stubs of the read functions of the images the fragment stage reads as functions
     /// (`shader_utils::image_read_stubs_glsl`), which its pass replaces.
     read_function_stubs: String,
+    /// Those of them some read of which reads their texture ([`Self::add_texture_read_by_the_code`]).
+    textures_read_by_the_code: Vec<String>,
+    /// Their textures and samplers, which only the fragment stage declares: the vertex stage
+    /// reads none of the images read as functions.
+    textures_read_by_the_code_declarations: String,
 }
 
 impl ShaderCodeBuilder {
@@ -128,6 +125,17 @@ impl ShaderCodeBuilder {
     /// fragment stage, and no texture.
     pub(super) fn add_function_read(&mut self, name: &str) {
         self.read_function_stubs += &image_read_stubs_glsl(name);
+    }
+
+    /// The image `name`, read as a function ([`Self::add_function_read`]), is also read by the
+    /// code as a texture, which its pass binds to what is wired in: declares that texture and its
+    /// sampler in the group `group_index`, the fragment stage's reads of the image reading them.
+    pub(super) fn add_texture_read_by_the_code(&mut self, name: &str, group_index: u32) {
+        let binding_texture = self.allocate_binding(group_index);
+        let binding_sampler = self.allocate_binding(group_index);
+        self.textures_read_by_the_code_declarations +=
+            &texture_2d_declarations(name, group_index, binding_texture, binding_sampler);
+        self.textures_read_by_the_code.push(name.to_owned());
     }
 
     /// The stubs of the read functions of the images read as functions
@@ -207,35 +215,6 @@ vec4 {pixel}(vec2 coord, float bias) {{
         );
     }
 
-    /// Audio: reads the R channel, brought into 0..1 as `range` says, replicated
-    /// to RGB. See `56-ISF Audio.md`.
-    pub(super) fn add_texture_2d_audio(&mut self, name: &str, group_index: u32, range: AudioRange) {
-        self.add_texture_2d_declarations(name, group_index);
-        let size_name = size_field_name(name);
-        let to_unit_range = match range {
-            AudioRange::MinusOneToOne => " * 0.5 + 0.5",
-            AudioRange::ZeroToOne => "",
-        };
-        let [sample, norm_pixel, pixel] = per_image_function_names(name);
-        self.image_functions += &format!(
-            r"
-vec4 {norm_pixel}(vec2 coord) {{
-    float v = {sample}(vec2(coord.x, 1.0 - coord.y)).r{to_unit_range};
-    return vec4(v, v, v, 1.0);
-}}
-vec4 {norm_pixel}(vec2 coord, float bias) {{
-    return {norm_pixel}(coord);
-}}
-vec4 {pixel}(vec2 coord) {{
-    return {norm_pixel}(coord / {size_name});
-}}
-vec4 {pixel}(vec2 coord, float bias) {{
-    return {pixel}(coord);
-}}
-"
-        );
-    }
-
     /// `variable_fields` are the shared UBO's fields declared by the builtins
     /// and the INPUTS.
     pub(super) fn build(
@@ -297,6 +276,11 @@ layout (set = {SHARED_BIND_GROUP}, binding = {binding}) uniform {SHARED_UBO_NAME
         // `parse_and_adapt_isf_glsl`).
         let has_custom_vertex_shader = custom_vertex_unit.is_some();
         apply_image_passes(&mut fragment_unit, &self.image_names)?;
+        alias_images_as_samplers(
+            &mut fragment_unit,
+            &self.textures_read_by_the_code,
+            InitializerScope::ExcludesDeclaredNames,
+        );
         let fragment_code = ast::emit(&fragment_unit);
 
         let (vertex_code, vertex_count) = match custom_vertex_unit {
@@ -327,6 +311,7 @@ void main() {{
 
         // HACK(ISF) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that ISF shaders expect
         let read_function_stubs = &self.read_function_stubs;
+        let textures_read_by_the_code = &self.textures_read_by_the_code_declarations;
         let fragment = format!(
             "\
 layout(location = 0) in vec2 isf_FragNormCoord;
@@ -334,6 +319,7 @@ layout(location = 0) out vec4 {FRAGMENT_OUTPUT};
 #define gl_FragColor {FRAGMENT_OUTPUT}
 #define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw)
 {shared_preamble}
+{textures_read_by_the_code}
 {read_function_stubs}
 {fragment_code}"
         );

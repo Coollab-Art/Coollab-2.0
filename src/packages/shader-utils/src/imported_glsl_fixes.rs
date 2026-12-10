@@ -4,7 +4,9 @@
 
 use crate::ast::{self, HostMut as _, Visit, VisitorMut, ast as glsl_ast};
 use crate::ast_helpers::is_varying_storage;
-use utils::{Result, ResultExt as _, internal_error};
+use crate::image_reads::is_builtin_read;
+use std::collections::HashSet;
+use utils::{Error, Result, ResultExt as _, internal_error, unsupported_error};
 
 /// Applies every fix to an already-parsed AST: OpenGL spellings made Vulkan's
 /// ([`opengl_to_vulkan`]), varyings given locations from `first_varying_location` on - a host
@@ -211,11 +213,12 @@ fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
 /// Flips every builtin read of a texture by a source using OpenGL's bottom-left Y origin into the
 /// texture's top-left one: a normalized coordinate's `y` becomes `1 - y` (a projective one's
 /// `w - y`), a texel's `height - 1 - y`, an offset's and a gradient's `y` its opposite, and the
-/// four texels a gather returns, counter-clockwise from the lower left in GL, reordered from the
+/// four texels a gather returns, clockwise from the upper left in GL (j up), reordered from the
 /// flipped rows. Run after `opengl_to_vulkan` (which renames `texture2D` -> `texture`, the only
 /// spelling this matches) and after `rewrite_image_reads`, whose read functions flip by the
 /// convention of each read: only the reads left reading a texture remain. Extra arguments (a bias,
-/// a level, a gather's component) are kept.
+/// a level, a gather's component) are kept. Errs on a builtin read it knows no flip of, which
+/// would otherwise read upside down.
 ///
 /// IMPORTANT: this does NOT flip `texture2DRect`. Its coords are in pixels of a size it cannot
 /// query, so pixel-coordinate sampling must be Y-flipped by the caller (in ISF, by the per-image
@@ -225,15 +228,30 @@ fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
 fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
     struct FlipY {
         wrapped_any: bool,
+        /// The functions the shader defines, which no builtin read is, whatever their name.
+        defined: HashSet<String>,
+        /// The first error met while visiting, which a visitor cannot return.
+        error: Option<Error>,
     }
     impl VisitorMut for FlipY {
         fn visit_expr(&mut self, expr: &mut glsl_ast::Expr) -> Visit {
             let glsl_ast::ExprData::FunCall(fun_identifier, arguments) = &mut expr.content else {
                 return Visit::Children;
             };
-            // Exact match: `texture2DRect` and friends are intentionally excluded (see doc).
-            let Some(read) = ast::function_name(fun_identifier).and_then(FlippedRead::of) else {
+            let Some(function) = ast::function_name(fun_identifier) else {
                 return Visit::Children;
+            };
+            if self.defined.contains(function) {
+                return Visit::Children;
+            }
+            // Exact match: `texture2DRect` and friends are intentionally excluded (see doc).
+            let read = match FlippedRead::of(function) {
+                Ok(Some(read)) => read,
+                Ok(None) => return Visit::Children,
+                Err(error) => {
+                    self.error.get_or_insert(error);
+                    return Visit::Children;
+                }
             };
             if arguments.len() < 2 {
                 return Visit::Children;
@@ -285,8 +303,30 @@ fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
         }
     }
 
-    let mut visitor = FlipY { wrapped_any: false };
+    let defined = (translation_unit.0.iter())
+        .filter_map(|declaration| match &declaration.content {
+            glsl_ast::ExternalDeclarationData::FunctionDefinition(function) => Some(
+                function
+                    .content
+                    .prototype
+                    .content
+                    .name
+                    .content
+                    .0
+                    .to_string(),
+            ),
+            _ => None,
+        })
+        .collect();
+    let mut visitor = FlipY {
+        wrapped_any: false,
+        defined,
+        error: None,
+    };
     translation_unit.visit_mut(&mut visitor);
+    if let Some(error) = visitor.error {
+        return Err(error);
+    }
 
     if visitor.wrapped_any {
         let helpers = ast::parse(FLIP_HELPERS_GLSL)
@@ -330,10 +370,20 @@ enum Coordinate {
     },
 }
 
+/// The builtin reads of a texture by no coordinate a flip moves: a query, or `texture2DRect`'s
+/// pixels, which its caller flips ([`flip_y`]).
+const UNFLIPPED_BUILTIN_READS: &[&str] = &[
+    "textureSize",
+    "textureQueryLevels",
+    "textureQueryLod",
+    "textureSamples",
+    "texture2DRect",
+];
+
 impl FlippedRead {
-    /// The builtin read `function`'s; `None` for no builtin read of a 2D texture by a coordinate
-    /// (`textureSize`).
-    fn of(function: &str) -> Option<Self> {
+    /// The builtin read `function`'s; `None` for one of [`UNFLIPPED_BUILTIN_READS`] or no builtin
+    /// read at all. Errs on any other builtin read ([`is_builtin_read`]): one we know no flip of.
+    fn of(function: &str) -> Result<Option<Self>> {
         let read = |coordinate, gradients, offset, gathers| Self {
             coordinate,
             gradients,
@@ -341,7 +391,7 @@ impl FlippedRead {
             gathers,
         };
         use Coordinate::{Normalized, Projective, Texel};
-        Some(match function {
+        Ok(Some(match function {
             "texture" | "textureLod" => read(Normalized, &[], None, false),
             "textureOffset" => read(Normalized, &[], Some(2), false),
             "textureLodOffset" => read(Normalized, &[], Some(3), false),
@@ -356,8 +406,14 @@ impl FlippedRead {
             "textureGatherOffset" => read(Normalized, &[], Some(2), true),
             "texelFetch" => read(Texel { level: 2 }, &[], None, false),
             "texelFetchOffset" => read(Texel { level: 2 }, &[], Some(3), false),
-            _ => return None,
-        })
+            unflipped if UNFLIPPED_BUILTIN_READS.contains(&unflipped) => return Ok(None),
+            builtin if is_builtin_read(builtin) => {
+                return Err(unsupported_error!(
+                    "the texture read `{builtin}` is not supported"
+                ));
+            }
+            _ => return Ok(None),
+        }))
     }
 }
 
@@ -444,6 +500,20 @@ mod tests {
     fn flip_y_leaves_shader_without_texture_calls_untouched() {
         let code = "void main() { gl_FragColor = vec4(1.0); }";
         assert!(!flip(code).contains("_coollab_flip_y"));
+    }
+
+    /// A builtin read it knows no flip of would read upside down: refused, rather than missed.
+    #[test]
+    fn flip_y_refuses_a_builtin_read_it_cannot_flip() {
+        let refused = |code: &str| flip_y(&mut ast::parse(code).unwrap()).is_err();
+        assert!(refused(
+            "void main() { gl_FragColor = texture2DLod(s, uv, 0.); }"
+        ));
+        assert!(!refused("void main() { ivec2 size = textureSize(s, 0); }"));
+        assert!(!refused(
+            "vec4 textureNoise(vec2 p) { return vec4(p, 0., 1.); }
+             void main() { gl_FragColor = textureNoise(uv); }"
+        ));
     }
 
     #[test]

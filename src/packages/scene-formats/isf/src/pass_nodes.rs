@@ -306,6 +306,7 @@ impl IsfExpansion<'_> {
                 &vertex_wgsl,
                 fragment_module,
                 TextureReads::ByName(texture_reads.clone()),
+                shared_images.function_reads.clone(),
                 target,
             )?;
             lowered_shader_pass.label = Some(pass_label(scene_name, passes, pass_index));
@@ -334,8 +335,7 @@ struct SharedPassBindings<'a> {
     sampler: OutputPin<DtySampler>,
 }
 
-/// Adds `pass` to `graph`, binding what it reads of `shared` and of `buffer_bindings`, and reading
-/// the image inputs read as functions.
+/// Adds `pass` to `graph`, binding what it reads of `shared` and of `buffer_bindings`.
 fn add_pass(
     graph: &mut HirGraph,
     mut pass: HirLoweredShaderPass,
@@ -362,9 +362,6 @@ fn add_pass(
         if pass.has_input_pin(&name) {
             pass.input_pin(&name)?.connect(producer)?;
         }
-    }
-    for (read, producer) in &shared.shared_images.function_reads {
-        pass.add_read(read.clone(), producer.clone())?;
     }
     graph.add_node(pass).try_typed::<DtyColorImage>()
 }
