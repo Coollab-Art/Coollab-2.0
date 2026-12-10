@@ -935,8 +935,11 @@ impl SceneLowering<'_> {
             if reader.as_placed_scene().is_none() {
                 return Ok(false);
             }
-            let reader = interface_of(reader, self.scenes)?;
-            let takes_a_scene = (reader.input_contract_at(&wire.to_input))
+            // A reader whose interface fails is its own error, reported where it is built, not
+            // this UiNode's.
+            let reader = interface_of(reader, self.scenes);
+            let takes_a_scene = (reader.as_deref().ok())
+                .and_then(|reader| reader.input_contract_at(&wire.to_input))
                 .is_some_and(|input| input.is_called_on_rows());
             if !takes_a_scene {
                 return Ok(false);

@@ -1853,3 +1853,37 @@ fn a_function_of_the_point_and_a_number_into_a_function_input_is_refused() {
         .to_string();
     assert!(error.contains("'t'"), "{error}");
 }
+
+const UNCLOSED_ID: SceneId = SceneId::from_raw(76);
+
+/// A Brick whose code block is never closed.
+const UNCLOSED: &str = r#"
+```json5
+{
+    inputs: [{id: "color", type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: "srgb"}}}],
+    outputs: [{id: "main", type: "Number"}],
+}
+```
+
+```wgsl
+fn main() -> f32 { return 0.0; }
+"#;
+
+/// A reader whose Brick does not parse is the error of its own UiNode, never of what is wired
+/// into it.
+#[test]
+fn a_reader_that_does_not_parse_is_its_own_error() {
+    let previewed = shown_last(
+        vec![
+            ui_node(CHECKS_ID, "checks"),
+            ui_node(UNCLOSED_ID, "unclosed"),
+        ],
+        vec![connection(0, "main", 1, "color")],
+    );
+    let mut scenes = glowing_and_images_scenes();
+    scenes.insert_keeping_compiles(brick_scene(UNCLOSED_ID, "Unclosed", UNCLOSED));
+    let error = compile_against(&previewed, &scenes)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("'unclosed'"), "{error}");
+}
