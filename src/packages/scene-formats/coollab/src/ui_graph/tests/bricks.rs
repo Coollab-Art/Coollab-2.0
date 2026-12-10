@@ -332,10 +332,11 @@ fn a_brick_computing_a_single_value_shown_alone_fills_the_image() {
     compile_against(&previewed, &more_brick_scenes()).unwrap();
 }
 
-/// No shader computes a Brick computing a single value where an ISF's number is read: the
-/// wire is the user's to remove, as the canvas refuses it (`slots::plug`).
+/// A Brick computing a single value wired into an ISF's number is called by the function the ISF
+/// is, as a Brick's input calls it. Into a number read on the CPU, it is refused
+/// (`built_in`'s `a_single_value_of_code_into_an_input_read_on_the_cpu_is_refused`).
 #[test]
-fn a_brick_computing_a_single_value_into_an_input_of_data_is_refused() {
+fn a_brick_computing_a_single_value_into_an_isf_s_number_is_called() {
     let previewed = Previewed {
         graph: UiGraph::new(
             GRAPH_ID,
@@ -344,8 +345,7 @@ fn a_brick_computing_a_single_value_into_an_input_of_data_is_refused() {
         ),
         shown: UiNodeIndex(1),
     };
-    let error = compile_against(&previewed, &more_brick_scenes()).unwrap_err();
-    assert_eq!(error.kind(), utils::ErrorKind::User, "{error}");
+    compile_against(&previewed, &more_brick_scenes()).unwrap();
 }
 
 /// A function input whose type no function stands in for, left unwired, is the user's to
