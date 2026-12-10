@@ -339,8 +339,13 @@ impl WgslComposer {
         for (_, global) in entry.global_variables.iter() {
             if global.binding.is_some()
                 && let Some(name) = &global.name
+                && (names_in_module.bindings)
+                    .insert(name.clone(), name.clone())
+                    .is_some()
             {
-                (names_in_module.bindings).insert(name.clone(), name.clone());
+                return Err(internal_error!(
+                    "the lowered shader's binding `{name}` takes the name of one of the prelude's"
+                ));
             }
         }
         let mut module = self.composed;
