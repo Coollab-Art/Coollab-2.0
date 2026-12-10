@@ -1,0 +1,2 @@
+// Frames 2 and 5, at 1/30 and 1/12 second: an inset of about 0.21, then 0.5.
+[{ clock: { frames: [2, 5] } }]

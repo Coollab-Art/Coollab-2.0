@@ -49,6 +49,7 @@ coollab_tests!(
     rotated_twice,
     screen_of_two_images,
     screen_unwired,
+    sine_into_a_vertex_shader,
     sine_into_dithering_offset,
     sine_of_time_as_radius,
     soft_shape_aligned,
