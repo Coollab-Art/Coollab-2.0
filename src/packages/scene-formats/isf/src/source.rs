@@ -2,7 +2,7 @@
 //! an import hold, how it is read beside its file, and the graph of its own it
 //! builds, which the compiler compiles (`208-Project Assets.md`).
 
-use crate::compile::{IsfParameters, ParsedStages, add_isf_nodes};
+use crate::compile::{InputApplication, IsfParameters, ParsedStages, add_isf_nodes};
 use crate::function::add_isf_functions;
 use crate::interface::interface_of;
 use crate::parse_isf;
@@ -11,7 +11,7 @@ use compiler::hir_graph::HirGraph;
 use runtime::operations::image_file_extensions;
 use scene_format::{EntryDeclaration, EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::{Carrier, Interface};
+use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use tasks::TaskContext;
@@ -188,21 +188,17 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         let applications = (isf_names.iter().zip(&interface.inputs))
             .map(|(name, slot)| {
                 let contract = &slot.contract;
-                let applied = contract.applied_at(&bound.types);
-                (name.clone(), (contract.input_kind(), applied))
+                let application = InputApplication {
+                    kind: contract.input_kind(),
+                    applied: contract.applied_at(&bound.types),
+                };
+                (name.clone(), application)
             })
-            .collect();
-        let read_by_code = (isf_names.iter().zip(&interface.inputs))
-            .filter(|(_, slot)| {
-                (slot.contract.leaf()).is_some_and(|leaf| leaf.carrier() == Carrier::Code)
-            })
-            .map(|(name, _)| name.clone())
             .collect();
         let parameters = IsfParameters {
             inputs: isf_names.into_iter().zip(inputs).collect(),
             roles,
             applications,
-            read_by_code,
         };
         if stages.is_a_function() {
             let (output, warnings) = add_isf_functions(
@@ -248,7 +244,7 @@ mod tests {
     use runtime::{NodeId, ValueKey};
     use scene_format::{Scene, SceneHashes, SceneId};
     use shader_utils::NAGA_STACK_SIZE;
-    use slots::{Arriving, Form, SlotId, SlotPath, SlotType, ValueType};
+    use slots::{Arriving, Form, PlugEnd, PlugInto, SlotId, SlotPath, SlotType, ValueType};
     use std::sync::Arc;
     use tasks::{Config, Tasks};
 
@@ -657,11 +653,15 @@ void main() { gl_FragColor = vec4(isf_FragNormCoord, offset, 1.0); }"#;
         compile_wired(&with_a_vertex_shader(), Some(("offset", noise))).unwrap();
     }
 
-    /// A noise into a float the vertex stage of an ISF's own pass reads is refused: a vertex is at
-    /// no point of it.
+    /// A noise into a float the vertex stage of an ISF's own pass reads does not plug: a vertex is
+    /// at no point of it.
     #[test]
-    fn a_noise_into_a_float_a_pass_s_vertex_stage_reads_is_refused() {
-        assert!(compile_wired(&with_a_vertex_shader(), Some(("scale", noise))).is_err());
+    fn a_noise_into_a_float_a_pass_s_vertex_stage_reads_does_not_plug() {
+        let (interface, _) = with_a_vertex_shader().interface().unwrap();
+        let noise = SlotType::function_of_a_position_2d(ValueType::Number);
+        let scale = SlotPath::of_slot(SlotId::new("scale").unwrap());
+        let plugged = interface.plug_into(&scale, "scale", PlugEnd::new(&noise), None, |_| None);
+        assert!(matches!(plugged, PlugInto::Refused { .. }));
     }
 
     #[test]

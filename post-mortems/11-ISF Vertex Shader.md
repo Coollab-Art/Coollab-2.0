@@ -66,7 +66,7 @@ wgpu panics on validation errors (e.g. exceeding `max_bind_groups`). We added up
 ISF vertex shaders (e.g. `3d_rotate.fs`, `vertex_manipulator.fs`) read `gl_Position` after `isf_vertShaderInit()` sets it. This works in OpenGL but not in Vulkan/WGSL where `gl_Position` is write-only.
 
 **Fix**: The compiler redirects all `gl_Position` usage in user code to a readable intermediary:
-1. `CUSTOM_VERTEX_HEADER` declares `vec4 _isf_gl_Position;` and `isf_vertShaderInit()` writes to it instead of `gl_Position`
+1. `VERTEX_HEADER` declares `vec4 _isf_gl_Position;` and `isf_vertShaderInit()` writes to it instead of `gl_Position`
 2. `replace_keyword("gl_Position", "_isf_gl_Position")` on user's vertex code
 3. `replace_keyword("main", "_isf_user_main")` renames user's entry point
 4. A wrapper `void main() { _isf_user_main(); gl_Position = _isf_gl_Position; }` is appended

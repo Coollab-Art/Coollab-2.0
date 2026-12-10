@@ -38,19 +38,20 @@ struct PassRead {
 }
 
 /// A single value a shader lowered by naga reads through the function `function`, which it
-/// declares as a stub (`shader_utils::value_read_stub_glsl`), read as `read`: a single value, or
-/// a function of a 2D position, which the fragment stage reads at the pixel it shades - lifted.
+/// declares as a stub (`shader_utils::value_read_stub_glsl`), read as `read_as`: a single value,
+/// or a function of a 2D position, which the fragment stage reads at the pixel it shades - lifted.
 #[derive(Debug, Clone)]
 pub struct ValueRead {
     pub function: String,
-    pub read: ValueFunctionType,
+    pub read_as: ValueFunctionType,
 }
 
-/// A [`ValueRead`] of the pass, and its pin, named after its function.
+/// A [`ValueRead`] of the pass, and its pin, named after its function, into which what it reads is
+/// wired.
 #[derive(Debug, Clone)]
 struct PassValueRead {
     read: ValueRead,
-    value: InputPin<TypedAtConstruction>,
+    wired: InputPin<TypedAtConstruction>,
 }
 
 /// A uniform field of the fragment shader, as its caller declared it.
@@ -87,7 +88,7 @@ pub struct HirLoweredShaderPass {
     declared_fields: Vec<DeclaredField>,
     #[hir_node(pin_in = "function")]
     reads: Vec<PassRead>,
-    #[hir_node(pin_in = "value")]
+    #[hir_node(pin_in = "wired")]
     value_reads: Vec<PassValueRead>,
     #[hir_node(pin_group)]
     target: ColorTarget,
@@ -176,22 +177,18 @@ impl HirLoweredShaderPass {
             .collect::<Result<_>>()?;
         let value_reads = (value_reads.into_iter())
             .map(|(read, producer)| {
-                if !read.read.form.is_function_of_a_position_2d() && read.read.form != Form::Value {
-                    return Err(internal_error!(
-                        "a lowered shader reads '{}' as a {:?}, which no stage calls",
-                        read.function,
-                        read.read.form
-                    ));
-                }
-                if read.read.form != Form::Value && declares_function(&vertex, &read.function) {
+                // A stub of another form is refused where it is declared
+                // (`shader_utils::value_read_stub_glsl`).
+                if read.read_as.form != Form::Value && declares_function(&vertex, &read.function) {
                     return Err(internal_error!(
                         "the vertex stage reads '{}', a function of a position, at no pixel",
                         read.function
                     ));
                 }
-                let mut value = InputPin::new_typed(read.function.clone(), read.read.pin_type());
-                value.connect(producer)?;
-                Ok(PassValueRead { read, value })
+                let mut wired =
+                    InputPin::new_typed(read.function.clone(), read.read_as.pin_type());
+                wired.connect(producer)?;
+                Ok(PassValueRead { read, wired })
             })
             .collect::<Result<_>>()?;
         let free_group = [&vertex, &fragment]
@@ -347,9 +344,9 @@ impl HirLoweredShaderPass {
     fn resolved_value_reads(&self, graph: &mut IrGraph) -> Result<Vec<ResolvedValueRead>> {
         let pass_size = self.size.require_producer()?;
         let mut resolved = Vec::with_capacity(self.value_reads.len());
-        for (index, PassValueRead { read, value }) in self.value_reads.iter().enumerate() {
+        for (index, PassValueRead { read, wired }) in self.value_reads.iter().enumerate() {
             let read_by_the_vertex_stage = declares_function(&self.vertex, &read.function);
-            let points = match read.read.form {
+            let points = match read.read_as.form {
                 Form::Value => ReaderPoints::Unknown,
                 _ => ReaderPoints::Grid(pass_size),
             };
@@ -359,7 +356,7 @@ impl HirLoweredShaderPass {
                 has_fragment_stage: !read_by_the_vertex_stage,
             };
             let function =
-                FunctionShader::of(graph, value, &read.read, ImageFilter::default(), &reader)?;
+                FunctionShader::of(graph, wired, &read.read_as, ImageFilter::default(), &reader)?;
             if read_by_the_vertex_stage {
                 let uses = function.fragment_stage_uses()?;
                 if !uses.is_empty() {
@@ -481,7 +478,7 @@ impl HirLoweredShaderPass {
             }
             let root = resolved.function.add_to(composer, &resolved.leaf_names)?;
             let part = composer.add_part(
-                &value_read_wgsl(&read.read)?,
+                &value_read_wgsl(&read.read_as)?,
                 &[(VALUE_ROOT.to_owned(), root.into())],
                 &CodeEnvironment::none(),
             )?;
@@ -762,7 +759,7 @@ void main() {{
     fn number_read(function: &str, form: Form) -> ValueRead {
         ValueRead {
             function: function.to_owned(),
-            read: ValueFunctionType {
+            read_as: ValueFunctionType {
                 encoding: Encoding::Number.into(),
                 form,
             },

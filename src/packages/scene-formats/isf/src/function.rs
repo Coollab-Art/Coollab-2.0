@@ -4,12 +4,12 @@
 
 use super::buffer_reads::functions_reached;
 use super::compile::{
-    IsfParameters, ParsedStages, WiredRead, buffer_format, collect_named_buffers, determine_passes,
-    isf_texture_read,
+    InputApplication, IsfParameters, ParsedStages, WiredRead, buffer_format,
+    collect_named_buffers, determine_passes, isf_texture_read,
 };
 use super::inputs::{
-    ISF_BUILTINS, add_audio_images_read_as_colors, add_isf_variable_inputs, load_imported_images,
-    value_field_name,
+    ISF_BUILTINS, add_audio_images_read_as_colors, add_isf_variable_inputs, converted_to_stored,
+    load_imported_images, value_input_name,
 };
 use super::parse as isf;
 use super::pass_nodes::{
@@ -20,15 +20,15 @@ use super::shader_code::ShaderCodeBuilder;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirStored, HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
-use compiler::{CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding};
-use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize, SamplerFilter};
+use compiler::{CodeEnvironment, GlslUniformBlock, glsl_type_of_encoding};
+use runtime::operations::prelude::{DtyColorImage, DtyImageSize, SamplerFilter};
 use scene_format::FileOnDisk;
 use shader_utils::{
     GL_SHADER_COLOR, ImageReadFunction, InitializerScope, alias_images_as_samplers, ast,
     gl_target_color, glsl_to_naga_module, texture_2d_declarations,
 };
 use slots::{
-    AppliedInput, Encoding, Form, InheritedRole, InputKind, LeafType, SlotId, SlotType, Stored,
+    Encoding, Form, InheritedRole, InputKind, SlotId, Stored,
 };
 use std::collections::{BTreeMap, HashMap};
 use tasks::TaskContext;
@@ -81,13 +81,12 @@ pub(crate) async fn add_isf_functions(
         code_builder.add_function_read(image);
     }
     // How the code reads what is wired into each value INPUT, by its uniform field.
-    let applications: HashMap<String, (InputKind, Option<AppliedInput>)> =
-        (isf.header.INPUTS.iter().enumerate())
-            .filter_map(|(index, input)| {
-                let application = parameters.applications.get(&input.NAME)?;
-                Some((value_field_name(index), application.clone()))
-            })
-            .collect();
+    let applications: HashMap<String, InputApplication> = (isf.header.INPUTS.iter().enumerate())
+        .filter_map(|(index, input)| {
+            let application = parameters.applications.get(&input.NAME)?;
+            Some((value_input_name(index), application.clone()))
+        })
+        .collect();
 
     let mut fragment = stages.fragment;
     // The reads no read function expresses sample the image's own texture, which the function
@@ -274,7 +273,7 @@ struct PassFunction<'a> {
     render_size: OutputPin<DtyImageSize>,
     reads: Vec<WiredRead>,
     stored: Option<Stored>,
-    applications: &'a HashMap<String, (InputKind, Option<AppliedInput>)>,
+    applications: &'a HashMap<String, InputApplication>,
 }
 
 impl PassFunction<'_> {
@@ -335,8 +334,8 @@ impl PassFunction<'_> {
                     encoding: (*encoding).into(),
                     form: Form::Value,
                 };
-                let kind =
-                    application_of(&field.name).map_or(InputKind::Ordinary, |(kind, _)| *kind);
+                let kind = application_of(&field.name)
+                    .map_or(InputKind::Ordinary, |application| application.kind);
                 (id.clone(), read, kind)
             })
             .collect();
@@ -344,20 +343,16 @@ impl PassFunction<'_> {
             HirValueFunction::new(wgsl, FUNCTION, computed, inputs, CodeEnvironment::none())?;
         function.set_texture_reading_code(module, SHADE_FUNCTION, reads)?;
         for (field, (id, _)) in uniforms.fields.iter().zip(&captures) {
-            if let Some((_, Some(applied))) = application_of(&field.name) {
+            if let Some(InputApplication {
+                applied: Some(applied),
+                ..
+            }) = application_of(&field.name)
+            {
                 function.apply_wired(id.as_str(), &applied.wired, applied.wired_encoding)?;
             }
         }
         for (field, (id, encoding)) in uniforms.fields.into_iter().zip(&captures) {
-            // What a uniform would convert (a date into a `vec4`, an enum into an `int`) is
-            // converted before the function reads it.
-            let producer = if field.taken_value_type == encoding.value_type() {
-                field.producer
-            } else {
-                let stored =
-                    DataType::Slot(SlotType::Leaf(LeafType::holding(encoding, Form::Value)));
-                convert_implicitly(graph, field.producer, stored)?
-            };
+            let producer = converted_to_stored(graph, field.producer, *encoding)?;
             function.input_pin(id.as_str())?.connect(producer)?;
         }
         Ok(graph.add_node(function).into_output_pin())

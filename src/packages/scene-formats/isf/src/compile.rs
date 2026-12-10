@@ -61,12 +61,17 @@ pub(crate) struct IsfParameters {
     pub inputs: HashMap<String, OutputPin<TypedAtConstruction>>,
     /// The render size always, the date when the code reads `DATE`.
     pub roles: RoleProducers,
-    /// How the code of each ISF input reads what is wired into it, by its ISF name: whether it
-    /// plays an archetype's input part, and the function it applies by type, if any.
-    pub applications: HashMap<String, (InputKind, Option<AppliedInput>)>,
-    /// The value INPUTS its code reads as a Brick's are read, data or code, by their ISF names:
-    /// all but those the CPU reads, a pass's WIDTH or HEIGHT.
-    pub read_by_code: HashSet<String>,
+    /// How the code of each ISF input reads what is wired into it, by its ISF name.
+    pub applications: HashMap<String, InputApplication>,
+}
+
+/// How the code of an ISF input reads what is wired into it.
+#[derive(Clone)]
+pub(crate) struct InputApplication {
+    /// Whether it plays an archetype's input part.
+    pub kind: InputKind,
+    /// The function it applies by type, if any.
+    pub applied: Option<AppliedInput>,
 }
 
 /// An ISF's stages, parsed and adapted once, the variables they read
@@ -444,8 +449,8 @@ pub(super) fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
 }
 
 /// The shader's declarations, but for the shared UBO's; the shared UBO's
-/// fields fed by the builtins and the INPUTS; the images bound in the
-/// shared group; and the single values its stages read through stubs.
+/// fields fed by the builtins; the images bound in the shared group; and
+/// the value INPUTS its stages read through stubs.
 fn build_shader_code(
     isf: &isf::ParsedIsf,
     stages: &ParsedStages,
@@ -464,14 +469,7 @@ fn build_shader_code(
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
 
     uniform_block.add_builtins(&stages.variables_read, ISF_BUILTINS, &parameters.roles)?;
-    let value_reads = add_pass_value_inputs(
-        isf,
-        stages,
-        parameters,
-        &mut code_builder,
-        &mut uniform_block,
-        graph,
-    )?;
+    let value_reads = add_pass_value_inputs(isf, stages, parameters, &mut code_builder, graph)?;
 
     let (texture_inputs, function_reads) = add_isf_image_inputs(
         isf,
@@ -536,17 +534,13 @@ pub(crate) async fn add_isf_nodes(
     // The image-dependent passes (image-call expansion, sampler aliasing) run
     // in `ShaderCodeBuilder::build`, once the image names are known.
     let ParsedStages {
-        fragment,
-        vertex,
-        read_by_the_vertex_stage,
-        ..
+        fragment, vertex, ..
     } = stages;
     let vertex =
         vertex.internal_context("only an ISF with a vertex shader of its own renders passes")?;
     let shader_code = code_builder.build(
         fragment,
         vertex,
-        &read_by_the_vertex_stage,
         &uniform_block.declarations,
         &output_render_size_field_names,
     )?;

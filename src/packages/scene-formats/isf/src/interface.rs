@@ -21,8 +21,8 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 /// One slot per ISF input but the audio ones, in INPUTS order, then one per
 /// role its code reads (`roles_read`, from the `variables_read` by its
 /// `stages`), then the image it outputs - and the ISF name each slot of an ISF
-/// input is read by, in order. A slot's id is its ISF name normalized. An image input its
-/// stages read through its read functions takes a function of a position.
+/// input is read by, in order. A slot's id is its ISF name normalized. Each input is read as
+/// [`InputRead::of`] says.
 pub(crate) fn interface_of(
     isf: &isf::ParsedIsf,
     stages: &ParsedStages,
@@ -45,13 +45,12 @@ pub(crate) fn interface_of(
     let mut isf_names = Vec::new();
     let mut image_inputs = Vec::new();
     for (input, id) in inputs.iter().zip(ids) {
-        let read_as_function = stages.reads_image_as_function(&input.NAME);
-        if input.input_type.is_image() && !read_as_function {
+        let read = InputRead::of(input, stages, &read_on_the_cpu);
+        if input.input_type.is_image() && read == InputRead::AsData {
             image_inputs.push(id.clone());
         }
         let role = part_played_by(archetype, &input.NAME).map(Role::Archetype);
-        let read_by_code = !read_on_the_cpu.contains(&input.NAME);
-        let slot = input_slot(input, id, role, read_as_function, read_by_code)
+        let slot = input_slot(input, id, role, read)
             .with_context(|| format!("input '{}'", input.NAME))?;
         if let Some(slot) = slot {
             input_slots.push(slot);
@@ -151,21 +150,60 @@ fn part_played_by(archetype: Archetype, input_name: &str) -> Option<ArchetypePar
     }
 }
 
+/// How an ISF's code reads one of its inputs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum InputRead {
+    /// As data: an image as a texture of its own, a value the CPU reads.
+    AsData,
+    /// By code calling what is wired into it: an image through its read functions, a function of
+    /// a position; a value as a Brick's input is, a function of a point lifted.
+    ByCode,
+    /// By code reading one value at no point: a value its vertex shader reads, once per corner,
+    /// where no function of a point is lifted.
+    ByCodeAtNoPoint,
+}
+
+impl InputRead {
+    /// How the code of `stages` reads `input`: an image through its read functions where they
+    /// read it so; a value as data where it is `read_on_the_cpu` (a pass's WIDTH or HEIGHT),
+    /// else by code, at no point where the vertex stage reads it.
+    fn of(
+        input: &isf::VariableBlueprint,
+        stages: &ParsedStages,
+        read_on_the_cpu: &HashSet<String>,
+    ) -> Self {
+        let name = &input.NAME;
+        if input.input_type.is_texture() {
+            return if stages.reads_image_as_function(name) {
+                InputRead::ByCode
+            } else {
+                InputRead::AsData
+            };
+        }
+        if read_on_the_cpu.contains(name) {
+            InputRead::AsData
+        } else if stages.read_by_the_vertex_stage.contains(name) {
+            InputRead::ByCodeAtNoPoint
+        } else {
+            InputRead::ByCode
+        }
+    }
+}
+
 /// The slot an ISF input declares, carrying its label, its default and how
 /// it is edited (its range, its options). Audio inputs
-/// declare none: they become `HirAudioInput`s. An image input `read_as_function` takes a
-/// function of a position. A value input `read_by_code` is read as a Brick's is: its uniform
-/// where data is wired, else the code wired into it, called where the ISF runs.
+/// declare none: they become `HirAudioInput`s. An image input read by code takes a function of a
+/// position. A value input read by code is read as a Brick's is: its uniform where data is wired,
+/// else the code wired into it, called where the ISF runs.
 fn input_slot(
     input: &isf::VariableBlueprint,
     id: SlotId,
     role: Option<Role>,
-    read_as_function: bool,
-    read_by_code: bool,
+    read: InputRead,
 ) -> Result<Option<InputSlot>> {
     let mut slot = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
-        isf::InputType::Image {} if read_as_function => {
+        isf::InputType::Image {} if read == InputRead::ByCode => {
             InputSlot::new(GL_TEXTURE_CONVENTION.function_input(id))
         }
         // A `Color` only, in any of its encodings (ISF shaders were written
@@ -176,20 +214,24 @@ fn input_slot(
             let encoding = value_encoding(input_type)?;
             let (default, identity, editing_spec) = value_input_of_type(input_type)?;
             let slot_type = LeafType::holding(&encoding, Form::Value);
-            let contract = if read_by_code {
-                InputSlotContract::read_by_code(id, slot_type, encoding)
-            } else {
-                InputSlotContract::new(id, slot_type, AcceptedEncodings::only(encoding))
+            let contract = match read {
+                InputRead::AsData => {
+                    InputSlotContract::new(id, slot_type, AcceptedEncodings::only(encoding))
+                }
+                InputRead::ByCode => InputSlotContract::read_by_code(id, slot_type, encoding),
+                InputRead::ByCodeAtNoPoint => {
+                    InputSlotContract::read_by_code_at_no_point(id, slot_type, encoding)
+                }
             };
             let mut slot = InputSlot::new(contract)
                 .with_default(default, editing_spec)
                 .with_identity(identity);
-            // TODO(ISF) a single-pass ISF's value input as the argument of a function it is passed
-            // as, its shader called per point as a Brick's code is: read by code, it could be one,
-            // but no reader needs it yet.
-            if read_by_code {
+            // TODO(ISF) the value input of an ISF that is a function as the argument of a function
+            // it is passed as, its shader called per point as a Brick's code is: read by code, it
+            // could be one, but no reader needs it yet. A pass's never can be: it renders an image.
+            if read != InputRead::AsData {
                 slot.argument_use_override =
-                    Some(ArgumentUse::Refused(NotAnArgument::NotYetByItsFormat));
+                    Some(ArgumentUse::Refused(NotAnArgument::NotYetSupportedByItsFormat));
             }
             slot
         }

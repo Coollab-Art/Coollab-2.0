@@ -1,7 +1,10 @@
 //! Turns `isf.header.INPUTS` and `isf.header.IMPORTED` into HirNodes and
 //! the declarations of the shared UBO and the ShaderCodeBuilder.
 
-use super::compile::{IsfParameters, ParsedStages, SHARED_BIND_GROUP, SharedImageEntry, WiredRead};
+use super::compile::{
+    InputApplication, IsfParameters, ParsedStages, SHARED_BIND_GROUP, SharedImageEntry,
+    WiredRead, WiredValueRead,
+};
 use super::interface::value_encoding;
 use super::parse as isf;
 use super::shader_code::{ShaderCodeBuilder, ValueGlobal};
@@ -25,7 +28,7 @@ use slots::{
 };
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// The builtins an ISF reads, by their ISF names. TIMEDELTA, DATE, FRAMEINDEX
 /// and IMG_SIZE were introduced in the ISF v2 spec, but the official
@@ -53,75 +56,96 @@ pub(super) fn add_isf_variable_inputs(
     Ok(())
 }
 
-/// The value INPUTS of `isf`, as the passes of an ISF whose `stages` render images read them:
-/// each one its code reads ([`IsfParameters::read_by_code`]) through a stub its pass implements
-/// with what is wired into it - data as a uniform, code called there, a function of a position
-/// read at the pixel the fragment stage shades -, the others ([`add_value_input`]) a field of
-/// `uniform_block`. Returns the reads of the stubs. A user error where the vertex stage reads an
-/// input a function of a position is wired into: a vertex is at no point.
+/// The value INPUTS of `isf` its `stages` read, as the passes of an ISF whose stages render images
+/// read them: each through a stub its pass implements with what is wired into it - data as a
+/// uniform, code called there, a function of a position read at the pixel the fragment stage
+/// shades. Returns the reads of the stubs.
 pub(super) fn add_pass_value_inputs(
     isf: &isf::ParsedIsf,
     stages: &ParsedStages,
     parameters: &IsfParameters,
     code_builder: &mut ShaderCodeBuilder,
-    uniform_block: &mut GlslUniformBlock,
     graph: &mut HirGraph,
-) -> Result<Vec<(ValueRead, OutputPin<TypedAtConstruction>)>> {
+) -> Result<Vec<WiredValueRead>> {
     let mut reads = Vec::new();
     for (index, input) in isf.header.INPUTS.iter().enumerate() {
-        if input.input_type.is_texture() {
-            continue;
-        }
-        let producer = producer_of_input(&parameters.inputs, &input.NAME)?;
-        if !parameters.read_by_code.contains(&input.NAME) {
-            add_value_input(code_builder, index, input, producer, uniform_block)?;
+        if input.input_type.is_texture() || !stages.variables_read.contains(&input.NAME) {
             continue;
         }
         let encoding = stored_encoding(input)?;
-        let function = value_field_name(index);
-        let declared = ValueFunctionType {
-            encoding: encoding.into(),
-            form: Form::Value,
-        };
-        let read = match parameters.applications.get(&input.NAME) {
-            Some((_, Some(applied))) => ValueFunctionType::applied(&declared, applied)?,
-            Some((_, None)) | None => declared,
-        };
-        let at_a_pixel = read.form != Form::Value;
-        if at_a_pixel && stages.read_by_the_vertex_stage.contains(&input.NAME) {
-            return Err(user_error!(
-                "the vertex shader of this ISF reads '{}', into which a function of a position, such as an image, is wired: a vertex is at no point of it",
-                input.NAME
-            )
-            .fix(format!(
-                "wire a single value into '{}', such as a Sine",
-                input.NAME
-            )));
-        }
-        let glsl_type = glsl_type_of_encoding(encoding)?;
-        // Its pixel, as the stub takes it: `gl_FragCoord`, flipped to `y` up, flipped back.
-        let call = if at_a_pixel {
-            format!("{function}(vec2(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y), RENDERSIZE)")
-        } else {
-            format!("{function}()")
+        let read = value_read_of(index, input, encoding, parameters)?;
+        // The pixel the fragment stage shades, as the stub takes it: `gl_FragCoord` as
+        // `@builtin(position)` addresses it, read before the HACK(ISF) flipping it
+        // (`ShaderCodeBuilder::build`).
+        let call = match read.read_as.form {
+            Form::Value => format!("{}()", read.function),
+            _ => format!("{}(gl_FragCoord.xy, RENDERSIZE)", read.function),
         };
         let mut global = value_global(input, encoding, &call)?;
-        global.stub = Some(value_read_stub_glsl(&function, glsl_type, &read.form)?);
+        global.stub = Some(value_read_stub_glsl(
+            &read.function,
+            glsl_type_of_encoding(encoding)?,
+            &read.read_as.form,
+        )?);
         code_builder.value_globals.push(global);
-        // What a uniform would convert (an enum into an `int`) is converted before it is read.
-        let pin_type = producer.pin_type();
-        let taken = (pin_type.as_data_slot()).and_then(SlotType::single_value_type);
-        let producer = match taken {
-            Some(taken) if *taken != encoding.value_type() => {
-                let stored =
-                    DataType::Slot(SlotType::Leaf(LeafType::holding(&encoding, Form::Value)));
-                convert_implicitly(graph, producer, stored)?
-            }
-            Some(_) | None => producer,
-        };
-        reads.push((ValueRead { function, read }, producer));
+        let producer = producer_of_input(&parameters.inputs, &input.NAME)?;
+        reads.push((read, converted_to_stored(graph, producer, encoding)?));
     }
     Ok(reads)
+}
+
+/// How a pass reads the value INPUT `input`, of `index` in INPUTS, stored as `encoding`, through
+/// its stub: as a single value, or applying the function wired into it as `parameters` say.
+fn value_read_of(
+    index: usize,
+    input: &isf::VariableBlueprint,
+    encoding: Encoding,
+    parameters: &IsfParameters,
+) -> Result<ValueRead> {
+    let declared = ValueFunctionType {
+        encoding: encoding.into(),
+        form: Form::Value,
+    };
+    let read_as = match parameters.applications.get(&input.NAME) {
+        Some(InputApplication {
+            applied: Some(applied),
+            ..
+        }) => ValueFunctionType::applied(&declared, applied)?,
+        Some(_) | None => declared,
+    };
+    Ok(ValueRead {
+        function: value_input_name(index),
+        read_as,
+    })
+}
+
+/// `producer`, what is wired into a value input, converted to the ValueType of `encoding`, what
+/// the code reading it stores (an enum into an `int`, a date into a `vec4`), before it is read. An
+/// unsupported error for code computing another ValueType: nothing converts it in its code yet.
+pub(super) fn converted_to_stored(
+    graph: &mut HirGraph,
+    producer: OutputPin<TypedAtConstruction>,
+    encoding: Encoding,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let stored = encoding.value_type();
+    match producer.pin_type() {
+        PinType::ValueFunction(function) if function.encoding.value_type() != stored => {
+            Err(unsupported_error!(
+                "code computing a {:?} cannot be read as the {stored:?} it is stored as",
+                function.encoding.value_type()
+            ))
+        }
+        PinType::ValueFunction(_) => Ok(producer),
+        PinType::Data(data_type) => {
+            match (data_type.as_slot()).and_then(SlotType::single_value_type) {
+                Some(taken) if *taken != stored => {
+                    let holding = SlotType::Leaf(LeafType::holding(&encoding, Form::Value));
+                    convert_implicitly(graph, producer, DataType::Slot(holding))
+                }
+                Some(_) | None => Ok(producer),
+            }
+        }
+    }
 }
 
 /// Every ISF image input is one of the scene's interface inputs: one the shader reads through
@@ -408,7 +432,7 @@ fn add_value_input(
     uniform_block: &mut GlslUniformBlock,
 ) -> Result<()> {
     let encoding = stored_encoding(input)?;
-    let ubo_field_name = value_field_name(index);
+    let ubo_field_name = value_input_name(index);
     code_builder
         .value_globals
         .push(value_global(input, encoding, &ubo_field_name)?);
@@ -450,8 +474,9 @@ fn value_global(
     })
 }
 
-/// The uniform field of the value INPUT of `index` in INPUTS ([`add_value_input`]).
-pub(super) fn value_field_name(index: usize) -> String {
+/// The name the code reads the value INPUT of `index` in INPUTS through: its uniform field in a
+/// function ([`add_value_input`]), its stub in a pass ([`add_pass_value_inputs`]).
+pub(super) fn value_input_name(index: usize) -> String {
     format!("_coollab_input{index}_value")
 }
 
