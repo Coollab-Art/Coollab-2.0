@@ -154,13 +154,19 @@ pub(crate) fn flags_table_wgsl(
     computed: &str,
 ) -> Result<String> {
     let (from_possible, to_possible) = (from.possible_encodings(), to.possible_encodings());
-    let mut entries = Vec::with_capacity(from_possible.len() * to_possible.len());
-    for from in &from_possible {
-        for to in &to_possible {
-            let [per_texel, after_filtering] =
-                TexelConversion::between(from, to, ColorLosses::default())?.flags_for_a_value()?;
-            entries.push(format!("vec2<u32>({per_texel}u, {after_filtering}u)"));
-        }
+    // A `switch`, not an array declared in the function and indexed by the number: WARP and a
+    // hardware GPU each read such an array differently, while a `switch` renders alike on both
+    // (`fractalized_colors`, `png_mixed_toward_transparent`).
+    let mut cases = String::new();
+    for (index, (from, to)) in (from_possible.iter())
+        .flat_map(|from| to_possible.iter().map(move |to| (from, to)))
+        .enumerate()
+    {
+        let [per_texel, after_filtering] =
+            TexelConversion::between(from, to, ColorLosses::default())?.flags_for_a_value()?;
+        cases += &format!(
+            "        case {index}u: {{ flags = vec2<u32>({per_texel}u, {after_filtering}u); }}\n"
+        );
     }
     let number = |space: Option<&str>| space.map(|space| format!("u32({space})"));
     let index = match (number(from_space), number(to_space)) {
@@ -174,10 +180,12 @@ pub(crate) fn flags_table_wgsl(
     };
     // A colour is a `vec4<f32>`, with alpha or not (`ShaderType::of_stored`): its alpha is 1 where
     // it has none. The options are generated, so no number is past the last.
-    let (count, entries) = (entries.len(), entries.join(", "));
     Ok(format!(
-        r"var flags = array<vec2<u32>, {count}>({entries});
-    return converted_by_flags({computed}, flags[{index}]);"
+        r"var flags = vec2<u32>(0u);
+    switch {index} {{
+{cases}        default: {{}}
+    }}
+    return converted_by_flags({computed}, flags);"
     ))
 }
 
@@ -348,8 +356,6 @@ mod tests {
                 .wgsl("computed()")
                 .unwrap();
             declarations += &format!("fn fixed_{index}() -> vec4f {{ return {fixed}; }}\n");
-            // Each called once: WARP returned garbage for `by_flags(0u)[1]`, called once per
-            // component.
             body += &format!(
                 "    let by_flags_{index} = by_flags({index}u);\n    let fixed_{index} = fixed_{index}();\n"
             );
