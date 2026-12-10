@@ -9,14 +9,16 @@
 use compiler::hir_graph::HirGraph;
 use compiler::particles::ParticleRule;
 use compiler::{BoundSlots, ModulePath, SharedModuleResolver};
-use coollab_formats::{BrickSource, BrickText, BuiltInSource, ModuleText, ParsedBrick};
+use coollab_formats::{
+    BrickSource, BrickText, BuiltInSource, ModuleText, ParsedBrick, with_type_default_functions,
+};
 use image_file::ImageSource;
 use isf::IsfSource;
 use scene_format::{
     EntryDeclaration, FileFormat, FileOnDisk, ReadBy, SceneFormat, has_one_of_extensions,
 };
 use serde::{Deserialize, Serialize};
-use slots::{Interface, LibraryEntryId};
+use slots::{DefaultFunction, Interface, LibraryEntryId};
 use std::convert::Infallible;
 use std::path::Path;
 use std::sync::Arc;
@@ -195,16 +197,25 @@ impl ParsedSource<'_> {
     }
 
     /// The entries its inputs place as their default functions
-    /// (`slots::InputSlot::default_function`), without loading it: a Brick's; none for a format of
-    /// no function input.
+    /// (`slots::InputSlot::default_function`): a Brick's without loading it, another scene's read
+    /// off its interface; none for a module.
     pub fn default_functions(&self) -> Result<Vec<LibraryEntryId>> {
         match self {
             ParsedSource::Brick(brick) => brick.default_functions(),
-            ParsedSource::Unparsed(_) => Ok(Vec::new()),
+            ParsedSource::Unparsed(CopySource::Scene(_)) => {
+                let (interface, _, _) = self.interface_and_rule(&SharedModuleResolver::none())?;
+                Ok((interface.inputs.iter())
+                    .filter_map(|input| input.default_function.as_ref())
+                    .flat_map(DefaultFunction::entries)
+                    .cloned()
+                    .collect())
+            }
+            ParsedSource::Unparsed(CopySource::Module(_)) => Ok(Vec::new()),
         }
     }
 
-    /// The pins of a UiNode placing it as a scene - none for a module - and what loaded
+    /// The pins of a UiNode placing it as a scene - none for a module -, each input placing a
+    /// function and declaring none taking its type's (`with_type_default_functions`), and what loaded
     /// differently from what the source asked for, a Brick's imports resolved through `modules`,
     /// its holder's; and the rule of a Brick playing simulation roles, reflected while verifying
     /// it: naga validates its WGSL in each dimension.
@@ -229,7 +240,7 @@ impl ParsedSource<'_> {
             )),
             CopySource::Module(_) => Ok((Interface::default(), Vec::new())),
         }?;
-        Ok((interface, warnings, None))
+        Ok((with_type_default_functions(interface)?, warnings, None))
     }
 }
 
@@ -416,14 +427,17 @@ fn read_scene(
 }
 
 impl SceneFormat for LoadableScene {
+    /// Its format's, each input placing a function and declaring none taking its type's
+    /// (`with_type_default_functions`), as its library entry's does.
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        match self {
+        let (interface, warnings) = match self {
             LoadableScene::Isf(isf) => isf.interface(),
             LoadableScene::Image(image) => image.interface(),
             LoadableScene::Table(table) => table.interface(),
             LoadableScene::Brick(brick) => brick.interface(),
             LoadableScene::BuiltIn(built_in) => built_in.interface(),
-        }
+        }?;
+        Ok((with_type_default_functions(interface)?, warnings))
     }
 
     async fn build_graph(

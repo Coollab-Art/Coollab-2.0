@@ -38,7 +38,7 @@ pub use built_in::{
 };
 pub use default_function::{
     DefaultFunctions, fits_in_place_of_default, has_no_function_unwired, places_a_function,
-    picker_defaults_arriving, type_default_function,
+    picker_defaults_arriving, with_type_default_functions,
 };
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;

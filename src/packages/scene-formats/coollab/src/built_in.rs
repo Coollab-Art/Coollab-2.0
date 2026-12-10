@@ -18,7 +18,6 @@
 
 mod events;
 
-use crate::default_function::type_default_function;
 use compiler::BoundSlots;
 use compiler::gpu_helpers::{DRAWN_FUNCTION_INPUT, HirColorPlot, HirPlot, PREVIEW_ENCODING};
 use compiler::hir_graph::{ErasedHirNode, HirGraph, HirNode};
@@ -538,24 +537,21 @@ fn function_of_a_number(computed: Encoding) -> ValueFunctionType {
     }
 }
 
-/// A function of a number computing values of `computed`, read by code, its type's default
-/// function placed while nothing is wired into it ([`type_default_function`]); the image drawing
-/// it out, in `drawn`, at the render size, over what the driver views of it, `viewed`.
+/// A function of a number computing values of `computed`, read by code, placing its type's
+/// default function while nothing is wired into it, as every format's interface does
+/// (`with_type_default_functions`); the image drawing it out, in `drawn`, at the render size, over
+/// what the driver views of it, `viewed`.
 fn drawing_interface(
     computed: Encoding,
     drawn: Encoding,
     viewed: &[InheritedRole],
 ) -> Result<Interface> {
     let function = function_of_a_number(computed);
-    let leaf = function.encoding.leaf_type(function.form);
-    let input = InputSlot {
-        default_function: type_default_function(&leaf)?.map(DefaultFunction::of_entry),
-        ..InputSlot::new(InputSlotContract::read_by_code(
-            SlotId::new(DRAWN_FUNCTION_INPUT)?,
-            leaf,
-            computed,
-        ))
-    };
+    let input = InputSlot::new(InputSlotContract::read_by_code(
+        SlotId::new(DRAWN_FUNCTION_INPUT)?,
+        function.encoding.leaf_type(function.form),
+        computed,
+    ));
     let image = OutputSlotContract::stored(
         SlotId::new("image")?,
         LeafType::holding(&drawn, Form::FUNCTION_OF_A_POSITION_2D),

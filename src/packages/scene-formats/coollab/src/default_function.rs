@@ -6,8 +6,8 @@
 
 use scene_format::{SceneId, Scenes};
 use slots::{
-    Arriving, Carrier, Dimension, EntryId, Form, InputSlot, Interface, LeafType, LibraryEntryId,
-    PlugEnd, PlugInto, ReadAs, SlotId, SlotPath, UsersWires, ValueType, Widget,
+    Arriving, Carrier, DefaultFunction, Dimension, EntryId, Form, InputSlot, Interface, LeafType,
+    LibraryEntryId, PlugEnd, PlugInto, ReadAs, SlotId, SlotPath, UsersWires, ValueType, Widget,
 };
 use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
@@ -68,6 +68,22 @@ pub fn stand_in_function(leaf: &LeafType) -> Result<Option<LibraryEntryId>> {
     coollab_entry(id).map(Some)
 }
 
+/// `interface`, each input placing a function ([`places_a_function`]) and declaring none taking
+/// its type's ([`stand_in_function`]): the one rule every format's interface goes through, so an
+/// ISF's image input places the Checkerboard as a Brick's does.
+pub fn with_type_default_functions(mut interface: Interface) -> Result<Interface> {
+    for slot in &mut interface.inputs {
+        if slot.default_function.is_some() || !places_a_function(slot) {
+            continue;
+        }
+        let Some(leaf) = slot.contract.leaf() else {
+            continue;
+        };
+        slot.default_function = stand_in_function(&leaf.slot_type)?.map(DefaultFunction::of_entry);
+    }
+    Ok(interface)
+}
+
 /// Whether the input `slot`, nothing wired into it, places a function, which a UiNode may pick
 /// in place of its default: an input of a function read by code, or a picker of a single value,
 /// whose function its code lifts, or reads by the domain rule (an Outline's shape). A value
@@ -84,8 +100,9 @@ fn is_value_picker(slot: &InputSlot) -> bool {
 }
 
 /// Whether the input `slot`, nothing wired into it, has no function to read: a function read by
-/// code declaring no default function, unless an image of colours, which reads transparent. Its
-/// scene does not compile until one is wired (a function of a number computing a shape).
+/// code declaring no default function, unless an image, which reads transparent where no function
+/// stands in for its type (a `Radiance` image's). Its scene does not compile until one is wired (a
+/// function of a number computing a shape).
 pub fn has_no_function_unwired(slot: &InputSlot) -> bool {
     slot.default_function.is_none()
         && matches!(form_read_by_code(slot), Some(Form::Function { .. }))
@@ -271,6 +288,43 @@ mod tests {
             .unwrap()
             .map(|id| id.to_string());
         assert_eq!(default.as_deref(), Some("coollab::Color Ramp"));
+    }
+
+    /// An image read by code places the Checkerboard whatever format declares it, as an ISF's does;
+    /// a default declared is kept, and an image read as data places nothing.
+    #[test]
+    fn every_format_s_function_input_takes_its_type_s_default() {
+        use slots::prelude::ColorValue;
+        use slots::{AcceptedEncodings, InputSlotContract, SlotId};
+        let image = |id: &str| {
+            InputSlot::new(InputSlotContract::read_by_code(
+                SlotId::new(id).unwrap(),
+                LeafType::IMAGE,
+                ColorValue::ENCODING,
+            ))
+        };
+        let declared = InputSlot {
+            default_function: Some(DefaultFunction::of_entry(coollab_entry("Disk").unwrap())),
+            ..image("declared")
+        };
+        let data = InputSlot::new(InputSlotContract::new(
+            SlotId::new("data").unwrap(),
+            LeafType::IMAGE,
+            AcceptedEncodings::only(ColorValue::ENCODING),
+        ));
+        let interface = Interface {
+            inputs: vec![image("image"), declared, data],
+            outputs: Vec::new(),
+        };
+        let interface = with_type_default_functions(interface).unwrap();
+        let default_of = |id: &str| interface.input(id).unwrap().default_entry().cloned();
+        let default_of = |id: &str| default_of(id).map(|entry| entry.to_string());
+        assert_eq!(
+            default_of("image").as_deref(),
+            Some("coollab::Checkerboard")
+        );
+        assert_eq!(default_of("declared").as_deref(), Some("coollab::Disk"));
+        assert_eq!(default_of("data"), None);
     }
 
     /// A shape outlined while nothing is wired is a disk's outline; a number keeps its widget.

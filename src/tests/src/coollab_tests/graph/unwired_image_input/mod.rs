@@ -1,8 +1,7 @@
-//! An ISF showing its image over red, its image input left unwired: an
-//! unwired image input reads transparent, so the picture is all red - black,
-//! opaque, would hide the red. Whether the input is a placed scene's pin
-//! nothing is wired into or an Input UiNode of a graph shown on its own,
-//! nothing feeding it.
+//! An ISF showing its image over red, its image input wired from an Input UiNode of a graph shown
+//! on its own, nothing feeding it: such an Input reads transparent, so the picture is all red -
+//! black, opaque, would hide the red. An ISF's image input left unwired places the Checkerboard
+//! instead (`unwired_isf_image_input`).
 
 use crate::Result;
 use crate::coollab_tests::Project;
@@ -19,29 +18,7 @@ use std::path::Path;
 const ROOT: SceneId = SceneId::from_raw(0);
 const OVER_RED: SceneId = SceneId::from_raw(1);
 
-/// The ISF's image input wired nothing.
-pub fn test_unwired_scene_input() -> Result<Project> {
-    let over_red = ui_node("over red", UiNodeKind::Scene(PlacedScene::new(OVER_RED)));
-    let image = ui_node(
-        "image",
-        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
-    );
-    let graph = UiGraph::new(
-        ROOT,
-        vec![over_red, image],
-        vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
-    );
-    Ok(Project {
-        graph,
-        shown: UiNodeIndex(1),
-        scenes: scenes()?,
-        authored: Authored::default(),
-    })
-}
-
-/// The ISF's image input wired from an Input UiNode, which the graph shown
-/// on its own feeds nothing.
-pub fn test_input_ui_node() -> Result<Project> {
+pub fn test() -> Result<Project> {
     let source = ui_node("source", UiNodeKind::Input(image_input()?));
     let over_red = ui_node("over red", UiNodeKind::Scene(PlacedScene::new(OVER_RED)));
     let image = ui_node(

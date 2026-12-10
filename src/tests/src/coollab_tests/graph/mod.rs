@@ -20,8 +20,6 @@ coollab_tests!(
         test_scene_at_half
     },
     time_from_the_placing_graph,
-    unwired_image_input {
-        test_unwired_scene_input,
-        test_input_ui_node
-    }
+    unwired_image_input,
+    unwired_isf_image_input
 );
