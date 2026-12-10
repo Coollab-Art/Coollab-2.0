@@ -29,6 +29,7 @@ mod painting;
 mod project;
 mod project_files;
 mod rule_reflection;
+mod scene_derivation;
 mod sessions;
 mod shared_files;
 #[cfg(any(test, feature = "test-support"))]

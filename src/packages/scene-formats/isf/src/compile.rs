@@ -90,6 +90,7 @@ impl ParsedStages {
     /// warning: the pass renders it as its host does, and the user has nothing to change. See
     /// `343-ISF Captured Textures.md`.
     pub fn parse(isf: &isf::ParsedIsf, vertex: Option<&str>) -> Result<Self> {
+        utils::debug_assert_off_ui_thread("parsing an ISF's GLSL");
         let Some(vertex) = vertex else {
             let inputs = |is_wanted: fn(&isf::InputType) -> bool| {
                 (isf.header.INPUTS.iter())

@@ -650,10 +650,11 @@ impl EditorState {
         let began = Instant::now();
         self.apply_debug_option_changes();
         self.answer_ui_tree_requests();
-        // Start reflecting the rules this frame edited: its commands, and the hot reloads and
-        // merges its Main slices applied. Once a frame, as for saving: the document has no
-        // tasks to start them itself, and the preview's compile waits for them anyway, through
-        // the scene's pending interface.
+        // Start deriving the scenes and reflecting the rules this frame edited: its commands, and
+        // the hot reloads and merges its Main slices applied. Once a frame, as for saving: the
+        // document has no tasks to start them itself, and the preview's compile waits for them
+        // anyway, through the scene's pending interface.
+        self.derive_wanted_scenes();
         self.reflect_wanted_rules();
         if let Err(error) = self.projects.save_soon(&self.document) {
             self.errors.report(error, None);

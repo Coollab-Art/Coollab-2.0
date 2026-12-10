@@ -1,7 +1,8 @@
 //! What is derived of each entry of the project, never stored: the `Scene` of each scene, which
 //! the UiNodes placing it call, and the rule of each Brick playing simulation roles - declared at
 //! once, reflected on a task, landing later - which a particle scene compiles and whose pins the
-//! Rule UiNodes placing it draw.
+//! Rule UiNodes placing it draw. A scene whose interface is slow to read, an ISF's, is pending
+//! likewise until a task derives it, keeping its last interface meanwhile.
 //!
 //! An entry read from a file, built in, or an authored table is derived from its source and the
 //! assets it reads (a table's columns, never its cells), again when either changes, so an image
@@ -19,10 +20,11 @@ use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
     HeldRule, ParticleRules, ParticleScene, ParticleScenes, RuleId, RuleReflection, UiNodeKind,
 };
-use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
+use coollab_scenes::{CopySource, EntrySpot, LoadableScene, SceneCopySource, entry_spots};
 use derivative::Derivative;
 use runtime::TableId;
 use scene_format::{FileOnDisk, Scene, SceneHashes, Scenes};
+use slots::{Interface, LibraryEntryId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
@@ -51,34 +53,85 @@ fn source_hash<Source: Hash>(
     })
 }
 
-/// The scene a UiNode calls, its files located on disk from the project's
-/// `assets` - none read here, so it is cheap for an image, and only parses
-/// for an ISF or a Brick: its compile waits for a graph placing it. A Brick's
-/// imports resolve through `modules`, and each of its function inputs places
-/// the copy `dependencies` resolve its default to. A scene that does
-/// not load says so on the UiNodes placing it.
+/// The scene a UiNode calls, its files located on disk from the project's `assets` - none read
+/// here - or, when reading its interface is slow work ([`interface_is_slow`]), the scene pending,
+/// keeping `last`, its last interface, and what a task derives it from. Its compile waits for a
+/// graph placing it. A Brick's imports resolve through `modules`, and each of its function inputs
+/// places the copy `dependencies` resolve its default to. A scene that does not load says so on
+/// the UiNodes placing it.
 fn derive_scene(
     (id, name): (SceneId, &str),
     source: &SceneCopySource<AssetId>,
     (dependencies, modules): (&Dependencies, &Arc<CopiedModules>),
     assets: &BTreeMap<AssetId, Asset>,
-    source_hash: u64,
-) -> Scene {
-    let loaded = locate_on_disk(name, source, assets).map(|on_disk| {
-        let on_disk = on_disk.with_modules(resolver_of(modules, &dependencies.modules));
-        // TODO(Tasks) the interface derived on a task, as a rule's reflection is: an ISF's parses
-        // its GLSL, here on the UI thread at each projection deriving it, which is why
-        // `isf::ParsedStages::parse` cannot call `utils::debug_assert_off_ui_thread`.
-        let scene =
-            Scene::from_source(id, name, SceneHashes::of_whole_source(source_hash), on_disk);
-        scene.with_resolved_entries(dependencies.default_functions.clone())
-    });
-    loaded.unwrap_or_else(|error| {
-        let error = error
-            .context(format!("the scene '{name}' does not load"))
-            .fix("update it from where it came from, if that has a version that loads");
-        Scene::unloadable(id, name, source_hash, error)
-    })
+    (source_hash, last): (u64, Option<Arc<Interface>>),
+) -> (Scene, Option<SceneToDerive>) {
+    let on_disk = match locate_on_disk(name, source, assets) {
+        Ok(on_disk) => on_disk,
+        Err(error) => return (unloadable(id, name, source_hash, error), None),
+    };
+    let is_slow = interface_is_slow(&on_disk);
+    let to_derive = SceneToDerive {
+        id,
+        name: name.to_owned(),
+        source_hash,
+        source: on_disk.with_modules(resolver_of(modules, &dependencies.modules)),
+        default_functions: dependencies.default_functions.clone(),
+    };
+    if !is_slow {
+        return (to_derive.derive(), None);
+    }
+    let hashes = SceneHashes::of_whole_source(source_hash);
+    let pending = Scene::pending(id, name, hashes, last)
+        .with_resolved_entries(dependencies.default_functions.clone());
+    (pending, Some(to_derive))
+}
+
+/// Whether reading the interface of `source` is slow work, never done on the UI thread
+/// (`GENERAL.md`): an ISF's parses its GLSL. The others' are read at once - a Brick's parses no
+/// WGSL (`BrickSource`), an image's reads no pixel - so they are never pending.
+fn interface_is_slow<Location>(source: &SceneCopySource<Location>) -> bool {
+    match source {
+        SceneCopySource::Isf(_) => true,
+        SceneCopySource::Image(_)
+        | SceneCopySource::Table(_)
+        | SceneCopySource::Brick(_)
+        | SceneCopySource::BuiltIn(_) => false,
+    }
+}
+
+/// `error`, of the scene `id` named `name`, as the scene that does not load.
+fn unloadable(id: SceneId, name: &str, source_hash: u64, error: Error) -> Scene {
+    let error = error
+        .context(format!("the scene '{name}' does not load"))
+        .fix("update it from where it came from, if that has a version that loads");
+    Scene::unloadable(id, name, source_hash, error)
+}
+
+/// A copied scene whose interface is wanted: what the task deriving it takes, its files located.
+#[derive(Clone, Derivative)]
+#[derivative(Debug)]
+pub struct SceneToDerive {
+    pub id: SceneId,
+    name: String,
+    /// The hash of what it is derived from: a scene derived from anything else is stale.
+    pub source_hash: u64,
+    #[derivative(Debug = "ignore")]
+    source: LoadableScene,
+    default_functions: BTreeMap<LibraryEntryId, SceneId>,
+}
+
+impl SceneToDerive {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Its scene, its interface read: slow for an ISF, so then never on the UI thread.
+    pub fn derive(&self) -> Scene {
+        let hashes = SceneHashes::of_whole_source(self.source_hash);
+        let scene = Scene::from_source(self.id, &self.name, hashes, self.source.clone());
+        scene.with_resolved_entries(self.default_functions.clone())
+    }
 }
 
 /// `source`, each of its files located at the project's asset.
@@ -114,6 +167,9 @@ pub struct DerivedEntries {
     /// The rules whose reflection is wanted, for a task to run: a newer one of a rule replaces
     /// the one before.
     to_reflect: BTreeMap<RuleId, RuleToReflect>,
+    /// The copied scenes whose interface is wanted, pending in `scenes`, for a task to derive: a
+    /// newer one of a scene replaces the one before.
+    to_derive: BTreeMap<SceneId, SceneToDerive>,
 }
 
 /// A particle rule of the project: what a particle scene compiles, and the pins of the Rule
@@ -166,11 +222,12 @@ impl RuleToReflect {
     }
 }
 
-/// Whether a reflection landing was still what its rule is.
-pub enum ReflectionLanded {
-    /// The rule holds it, and its UiNodes read their pins anew.
+/// Whether what a task worked out - a rule's reflection, a scene's interface - was still what its
+/// entry is when it landed.
+pub enum Landed {
+    /// The entry holds it, and its UiNodes read their pins anew.
     Current,
-    /// What it was reflected from is no longer what the rule is: dropped.
+    /// What it was worked out from is no longer what the entry is: dropped.
     Stale,
 }
 
@@ -194,7 +251,7 @@ impl Document {
                 .and_then(|rule| Some(rule.rule.as_ref().ok()?.declaration.as_ref()));
             // A rule's scene interface, as a library entry's: a particle scene's tabs come from
             // what it declares.
-            let spots = (self.entries.scenes.interface(id))
+            let spots = (self.entries.scenes.latest_interface(id))
                 .map(|interface| entry_spots(rule, interface, &scene.metadata))
                 .unwrap_or_default();
             self.entries.spots.insert(id, spots);
@@ -219,21 +276,40 @@ impl Document {
         id: RuleId,
         source_hash: u64,
         reflection: Result<Arc<ParticleRule>>,
-    ) -> Result<ReflectionLanded> {
+    ) -> Result<Landed> {
         if !self.entries.land_reflection(id, source_hash, reflection) {
-            return Ok(ReflectionLanded::Stale);
+            return Ok(Landed::Stale);
         }
-        self.revision += 1;
-        self.refresh_ui_nodes_placing_rule(id)?;
-        // Its UiNodes' Table inputs are known from now on.
-        self.converge_owned_nodes_and_tables_unrecorded(None)?;
-        Ok(ReflectionLanded::Current)
+        self.after_landing(id.entry())
     }
 
-    /// The UiNodes placing the rule `id` read their pins anew, and the scenes holding them are
-    /// derived again.
-    fn refresh_ui_nodes_placing_rule(&mut self, id: RuleId) -> Result<()> {
-        let placing = BTreeSet::from([id.entry()]);
+    /// The copied scenes whose interface is wanted since the last call, for tasks to derive, each
+    /// landing with [`Self::land_scene`].
+    pub fn take_scenes_to_derive(&mut self) -> Vec<SceneToDerive> {
+        std::mem::take(&mut self.entries.to_derive)
+            .into_values()
+            .collect()
+    }
+
+    /// Lands `scene`, derived as it was when `source_hash` hashed it - dropped when the copy
+    /// changed since - then the UiNodes placing it read their pins anew.
+    pub fn land_scene(&mut self, source_hash: u64, scene: Scene) -> Result<Landed> {
+        let id = scene.id();
+        let is_awaited = (self.entries.scenes.get(id)).is_ok_and(|pending| {
+            pending.interface().is_pending() && pending.source_hash() == source_hash
+        });
+        if !is_awaited {
+            return Ok(Landed::Stale);
+        }
+        self.entries.scenes.insert_keeping_compiles(scene);
+        self.after_landing(id)
+    }
+
+    /// Once what a task worked out of the entry `entry` landed: the UiNodes placing it read their
+    /// pins anew, and the scenes holding them are derived again.
+    fn after_landing(&mut self, entry: SceneId) -> Result<Landed> {
+        self.revision += 1;
+        let placing = BTreeSet::from([entry]);
         let authored: Vec<SceneId> = self.authored_scenes().map(|(scene, ..)| scene).collect();
         let mut holding = BTreeSet::new();
         for scene in authored {
@@ -242,23 +318,29 @@ impl Document {
             }
         }
         self.refresh_authored_scenes(Some(&holding))?;
+        holding.insert(entry);
         self.refresh_spots(Some(&holding));
-        Ok(())
+        // Its UiNodes' function and Table inputs are known from now on.
+        self.converge_owned_nodes_and_tables_unrecorded(None)?;
+        Ok(Landed::Current)
     }
 
-    /// Reflects every rule whose reflection is wanted on this thread, landing each as its task
-    /// would: for a test of the document, which has no tasks.
+    /// Derives every scene and reflects every rule wanted, on this thread, landing each as its
+    /// task would: for a test of the document, which has no tasks.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn reflect_wanted_rules_on_this_thread(&mut self) -> Result<()> {
+    pub fn land_wanted_on_this_thread(&mut self) -> Result<()> {
+        let stale = |name: &str| internal_error!("'{name}' is stale as soon as it is worked out");
+        for to_derive in self.take_scenes_to_derive() {
+            if let Landed::Stale = self.land_scene(to_derive.source_hash, to_derive.derive())? {
+                return Err(stale(to_derive.name()));
+            }
+        }
         for to_reflect in self.take_rules_to_reflect() {
             let reflection = to_reflect.reflect();
             let landed =
                 self.land_rule_reflection(to_reflect.id, to_reflect.source_hash, reflection)?;
-            if let ReflectionLanded::Stale = landed {
-                return Err(internal_error!(
-                    "the reflection of the rule '{}' is stale as soon as it is made",
-                    to_reflect.name
-                ));
+            if let Landed::Stale = landed {
+                return Err(stale(to_reflect.name()));
             }
         }
         Ok(())
@@ -357,14 +439,19 @@ pub(super) fn refresh_derived_entries(
             scene,
             || resolver_of(&modules, &dependencies.modules),
         );
-        let derived_scene = derive_scene(
+        let last = derived.scenes.latest_interface(id).cloned();
+        let (derived_scene, to_derive) = derive_scene(
             (id, &entry.name),
             scene,
             (dependencies, &modules),
             assets,
-            source_hash,
+            (source_hash, last),
         );
         derived.scenes.insert_keeping_compiles(derived_scene);
+        match to_derive {
+            Some(to_derive) => derived.to_derive.insert(id, to_derive),
+            None => derived.to_derive.remove(&id),
+        };
         changed.insert(id);
     }
     changed
@@ -449,6 +536,7 @@ fn remove_gone_entries(
     for id in &gone_scenes {
         derived.scenes.remove(*id);
         derived.particle_scenes.remove(id);
+        derived.to_derive.remove(id);
     }
     let gone_rules: Vec<RuleId> = (derived.rules.keys().copied())
         .filter(|id| !is_rule(id.entry()))
@@ -463,7 +551,8 @@ fn remove_gone_entries(
 }
 
 /// Every entry read from a file, built in or an authored table `loro`
-/// holds, derived, its rules declared and pending, for tasks to reflect. The
+/// holds, derived, its rules declared and pending, for tasks to reflect, and so is each scene
+/// whose interface is slow to read, for tasks to derive. The
 /// authored scenes are derived by the projection, from their graphs: cheap,
 /// their compile left for later.
 pub fn derive_entries(loro: &loro::LoroDoc) -> Result<DerivedEntries> {
@@ -515,7 +604,7 @@ mod tests {
         use super::super::test_support::{
             SPRAY_POSITIONED, SPRAY_SIZED, copy, library, rule_entry,
         };
-        use super::{ReflectionLanded, RuleReflection};
+        use super::{Landed, RuleReflection};
         use crate::document::NewVersion;
         use coollab_formats::RuleId;
 
@@ -544,13 +633,13 @@ mod tests {
         let landed = document
             .land_rule_reflection(first.id, first.source_hash, first.reflect())
             .unwrap();
-        assert!(matches!(landed, ReflectionLanded::Stale));
+        assert!(matches!(landed, Landed::Stale));
         assert!(reflection(&document, spray).is_pending());
 
         let landed = document
             .land_rule_reflection(second.id, second.source_hash, second.reflect())
             .unwrap();
-        assert!(matches!(landed, ReflectionLanded::Current));
+        assert!(matches!(landed, Landed::Current));
         let RuleReflection::Done(Ok(rule)) = reflection(&document, spray) else {
             panic!("the second edit's reflection landed");
         };

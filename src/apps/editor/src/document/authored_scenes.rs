@@ -182,7 +182,10 @@ impl Document {
         let hash_of_runs = |hash_of: fn(&Scene) -> u64| {
             session_hash_with(|hasher| {
                 for scene in &runs {
-                    (scene, self.entries.scenes.get(*scene).ok().map(hash_of)).hash(hasher);
+                    // A scene landing keeps its hashes: what it was derived from is the same.
+                    let derived = (self.entries.scenes.get(*scene).ok())
+                        .map(|derived| (hash_of(derived), derived.interface().is_pending()));
+                    (scene, derived).hash(hasher);
                 }
                 for rule in &places {
                     // Reflected again with the scene of its entry, landing later.
@@ -209,10 +212,12 @@ impl Document {
             compile: compile_hash,
         };
         let scenes = self.entries.scenes.subset(runs.iter().copied());
-        // A scene placing one pending is pending too: its interface waits for theirs.
+        // A scene placing one pending is pending too: its interface waits for theirs, and the
+        // UiNodes placing it keep its last one meanwhile.
+        let last = self.entries.scenes.latest_interface(id).cloned();
         Ok(Some(match &entry.source {
             EntrySource::Graph(_) if scenes.any_pending() => {
-                (Scene::pending(id, name, hashes), None)
+                (Scene::pending(id, name, hashes, last), None)
             }
             EntrySource::Graph(_) => {
                 let source = GraphScene::new(ui_graph, scenes);
@@ -226,7 +231,7 @@ impl Document {
                 ));
                 // Still held while pending: the scenes packing it read its pack pins.
                 let scene = match source.interface_state() {
-                    InterfaceState::Pending => Scene::pending(id, name, hashes),
+                    InterfaceState::Pending => Scene::pending(id, name, hashes, last),
                     InterfaceState::Ready(_) | InterfaceState::Failed(_) => {
                         Scene::from_shared_source(id, name, hashes, source.clone())
                     }

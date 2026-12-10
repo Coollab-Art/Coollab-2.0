@@ -41,7 +41,9 @@ mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
 pub(crate) use authored_scenes::Placements;
-pub use compilable::{DerivedEntries, ReflectionLanded, RuleToReflect, derive_entries, table_id};
+pub use compilable::{
+    DerivedEntries, Landed, RuleToReflect, SceneToDerive, derive_entries, table_id,
+};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
@@ -237,10 +239,10 @@ impl Document {
         &self.entries
     }
 
-    /// The pins of a UiNode placing `scene`; `None` when it is not there, or
-    /// does not load.
+    /// The pins of a UiNode placing `scene`, its last while it is pending; `None` when it is not
+    /// there, or does not load.
     pub fn interface(&self, scene: SceneId) -> Option<&Interface> {
-        self.entries.scenes.interface(scene).map(Arc::as_ref)
+        self.entries.scenes.latest_interface(scene).map(Arc::as_ref)
     }
 
     /// The pins of a UiNode packing the particle scene `scene`, a rule's;
@@ -1061,18 +1063,25 @@ mod tests {
             POST_PROCESS_WITH_AUDIO,
         );
 
-        assert!(document.graph().wires().is_empty());
+        // The wires of the generator: the default function now placed into `input_image` is
+        // wired too.
+        let from_generator = |document: &Document| {
+            (document.graph().wires().iter())
+                .filter(|wire| wire.from.node == generator)
+                .count()
+        };
+        assert_eq!(from_generator(&document), 0);
         let ui_graph = document
             .to_ui_graph(document.scene_of(post).unwrap())
             .unwrap();
-        assert!(ui_graph.connections.is_empty());
+        assert_eq!(ui_graph.connections.len(), document.graph().wires().len());
 
         update_copy(
             &mut document,
             "float_then_image.fs",
             POST_PROCESS_WITH_FLOAT,
         );
-        assert_eq!(document.graph().wires().len(), 1);
+        assert_eq!(from_generator(&document), 1);
     }
 
     /// A project runs its own copies: its library file gone, the UiNodes it

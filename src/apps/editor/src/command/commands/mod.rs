@@ -216,9 +216,24 @@ impl SceneToRun {
         }
     }
 
+    /// Whether its interface is still being read, on a task (a project's ISF): a UiNode placing it
+    /// shows its pins once it lands.
+    pub(crate) fn is_pending(&self, ctx: &CommandContext) -> bool {
+        match self {
+            SceneToRun::Library(_) => false,
+            SceneToRun::Scene(scene) => (ctx.document.compilable_scenes().get(*scene))
+                .is_ok_and(|scene| scene.interface().is_pending()),
+        }
+    }
+
+    /// Whether it may be placed: it loads, or it is still being read ([`Self::is_pending`]).
+    fn is_placeable(&self, ctx: &CommandContext) -> bool {
+        self.scene_interface(ctx).is_some() || self.is_pending(ctx)
+    }
+
     /// Unavailable when it is gone.
     fn require(&self, ctx: &CommandContext) -> Availability {
-        if self.scene_interface(ctx).is_some() {
+        if self.is_placeable(ctx) {
             return Availability::Available;
         }
         match self {
@@ -393,7 +408,7 @@ fn add_copy(ctx: &mut CommandContext, scene: PortableScene) -> Result<SceneId> {
 fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> Result<UiNodeKind> {
     let kind = match placing {
         Placing::Scene(to_run) => {
-            if to_run.scene_interface(ctx).is_none() {
+            if !to_run.is_placeable(ctx) {
                 return Err(user_error!("{} is gone", to_run.name()).fix("place another scene"));
             }
             let entry = to_run.scene(ctx)?;

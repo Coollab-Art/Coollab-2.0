@@ -300,7 +300,8 @@ impl UiNode {
             // with them.
             (ParticleRole::Pack(scene), _) => scene.pack_pins().cloned().into(),
             (_, PinsFrom::Scene(call)) => match entries.scenes.get(call.scene) {
-                Ok(scene) => scene.interface().clone(),
+                // While pending, its last interface: its pins do not flicker.
+                Ok(scene) => scene.latest_interface().cloned(),
                 // Two sessions merged: one removed the scene the other placed.
                 Err(_) => InterfaceState::Failed(
                     user_error!("the scene it places is no longer in the project")

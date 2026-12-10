@@ -302,6 +302,7 @@ void main() { gl_FragColor = vec4(1.0); }
             }
             placed.push((entry.id().clone(), id));
         }
+        document.land_wanted_on_this_thread().unwrap();
         (document, placed)
     }
 

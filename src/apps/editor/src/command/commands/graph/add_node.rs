@@ -247,6 +247,12 @@ fn wired_pins(
     };
     let into = (place_at.scene(ctx.document))
         .internal_context("placing a node where nothing is, which availability refuses")?;
+    if let Placing::Scene(to_run) = placing
+        && to_run.is_pending(ctx)
+    {
+        return Err(user_error!("{} is still being read", placing.name())
+            .fix("place it unwired, or wire it once its node shows its pins"));
+    }
     let interface =
         (placing.interface(ctx, into)).with_context(|| format!("{} is gone", placing.name()))?;
     let placed_in = placing.placed_in_dimension(ctx, into);

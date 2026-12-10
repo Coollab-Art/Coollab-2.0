@@ -113,6 +113,12 @@ impl Command for PickScene {
                 self.slot
             ));
         }
+        if self.scene.is_pending(ctx) {
+            return Availability::unavailable(format!(
+                "{} is still being read: pick it in a moment",
+                self.scene.name()
+            ));
+        }
         let Some(interface) = self.scene.scene_interface(ctx) else {
             return self.scene.require(ctx);
         };

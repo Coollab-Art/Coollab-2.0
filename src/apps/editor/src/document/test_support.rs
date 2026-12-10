@@ -526,7 +526,7 @@ pub fn isf_entry_with_vertex_shader(
         .path_in(root.path())
         .unwrap()
         .with_extension("vs");
-    std::fs::create_dir_all(vertex_file.parent().unwrap()).unwrap();
+    utils::create_folder(vertex_file.parent().unwrap()).unwrap();
     std::fs::write(vertex_file, vertex).unwrap();
     LibraryEntry::read_isf_beside(root.path(), &location(path), source).unwrap()
 }
@@ -642,7 +642,7 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
     for edit in edits {
         edit.apply(document).unwrap();
     }
-    document.reflect_wanted_rules_on_this_thread().unwrap();
+    document.land_wanted_on_this_thread().unwrap();
     id
 }
 
@@ -662,7 +662,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
     {
         edit.apply(document).unwrap();
     }
-    document.reflect_wanted_rules_on_this_thread().unwrap();
+    document.land_wanted_on_this_thread().unwrap();
 }
 
 /// A UiNode running the document's copy of `name`, as a command would place.

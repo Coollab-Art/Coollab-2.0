@@ -29,6 +29,9 @@ pub struct Scene {
     name: String,
     /// Failed when the scene does not load: shown on the UiNodes placing it.
     interface: InterfaceState,
+    /// While pending, the interface it had before: what the UiNodes placing it keep drawing
+    /// meanwhile ([`Self::latest_interface`]).
+    last_interface: Option<Arc<Interface>>,
     /// What its interface loaded differently from what its source asked for
     /// (an ISF of an unsupported version read as V2).
     interface_warnings: Vec<Error>,
@@ -116,6 +119,7 @@ impl Scene {
             id,
             name,
             interface,
+            last_interface: None,
             interface_warnings: warnings,
             hashes,
             callees,
@@ -173,11 +177,20 @@ impl Scene {
         )
     }
 
-    /// A scene whose holder is still working out what it is derived from (a particle rule it
-    /// places, reflected on a task): no UiNode placing it knows its pins yet, and nothing compiles
-    /// it - its holder derives it again once that lands.
-    pub fn pending(id: SceneId, name: impl Into<String>, hashes: SceneHashes) -> Self {
-        Self::not_loaded(id, name.into(), hashes, InterfaceState::Pending)
+    /// A scene whose holder is still working out its interface (an ISF's, parsed on a task) or
+    /// what it is derived from (a particle rule it places, reflected on a task): nothing compiles
+    /// it, and the UiNodes placing it keep the pins of `last`, the interface it had before, if
+    /// any - its holder derives it again once that lands.
+    pub fn pending(
+        id: SceneId,
+        name: impl Into<String>,
+        hashes: SceneHashes,
+        last: Option<Arc<Interface>>,
+    ) -> Self {
+        Self {
+            last_interface: last,
+            ..Self::not_loaded(id, name.into(), hashes, InterfaceState::Pending)
+        }
     }
 
     /// A scene of no interface, failed or pending, whose compile fails as `interface` says.
@@ -209,6 +222,7 @@ impl Scene {
             id,
             name,
             interface,
+            last_interface: None,
             interface_warnings: Vec::new(),
             hashes,
             callees: Callees {
@@ -271,6 +285,15 @@ impl Scene {
     /// Its interface, why it does not load, or that its holder is still working it out.
     pub fn interface(&self) -> &InterfaceState {
         &self.interface
+    }
+
+    /// Its interface, or while pending the last one it had: what the UiNodes placing it draw, so
+    /// their pins do not flicker while it is worked out again.
+    pub fn latest_interface(&self) -> InterfaceState<&Arc<Interface>, &Error> {
+        match (&self.interface, &self.last_interface) {
+            (InterfaceState::Pending, Some(last)) => InterfaceState::Ready(last),
+            (interface, _) => interface.as_ref(),
+        }
     }
 
     /// Its compile for `bound`, which every UiNode placing it so shares.
@@ -368,10 +391,12 @@ impl Scenes {
 
     /// `scene`, in place of the one of its id, whose compiles it keeps when
     /// they depend on the same ([`Scene::compile_hash`]): an edit
-    /// only its interface reads compiles nothing again.
+    /// only its interface reads compiles nothing again. A pending scene's compiles are only its
+    /// error: never kept.
     pub fn insert_keeping_compiles(&mut self, mut scene: Scene) {
         if let Some(replaced) = self.scenes.get(&scene.id)
             && replaced.compile_hash() == scene.compile_hash()
+            && !replaced.interface.is_pending()
         {
             scene.callees.by_bound_slots = replaced.callees.by_bound_slots.clone();
         }
@@ -411,6 +436,13 @@ impl Scenes {
     /// does not load, or it is pending.
     pub fn interface(&self, id: SceneId) -> Option<&Arc<Interface>> {
         self.scenes.get(&id)?.interface.ready()
+    }
+
+    /// The interface of the scene `id`, or while it is pending the last one it had
+    /// ([`Scene::latest_interface`]); `None` when the project lacks it, it does not load, or it is
+    /// pending with none before.
+    pub fn latest_interface(&self, id: SceneId) -> Option<&Arc<Interface>> {
+        self.scenes.get(&id)?.latest_interface().ready().copied()
     }
 
     /// Whether one of its scenes is pending (`Scene::pending`): a scene placing it then is too.

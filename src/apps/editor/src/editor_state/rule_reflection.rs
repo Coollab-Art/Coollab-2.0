@@ -3,9 +3,8 @@
 //! when the rule changed again meanwhile.
 
 use super::EditorState;
-use crate::document::{ReflectionLanded, RuleToReflect, SceneId};
+use crate::document::{Landed, RuleToReflect, SceneId};
 use compiler::particles::ParticleRule;
-use coollab_formats::RuleId;
 use std::sync::Arc;
 use std::time::Duration;
 use tasks::{
@@ -32,7 +31,7 @@ impl Task for ReflectRule {
 
     /// Awaited when the preview's compile waits for it, Visible when the scene shown places its
     /// rule, directly or not, Background otherwise: picked when it starts
-    /// (`EditorState::reflect_wanted_rules`),
+    /// (`EditorState::family_of_work_on`),
     /// and kept, as no handle re-declares its family - it lasts a fraction of a second.
     fn family(&self) -> Family {
         self.family
@@ -87,7 +86,7 @@ impl EditorState {
     /// Starts a task reflecting each rule of the document whose reflection is wanted.
     pub(super) fn reflect_wanted_rules(&mut self) {
         for to_reflect in self.document.take_rules_to_reflect() {
-            let family = self.reflection_family(to_reflect.id);
+            let family = self.family_of_work_on(to_reflect.id.entry());
             match self.tasks.spawn(ReflectRule { to_reflect, family }) {
                 Ok(handle) => handle.detach(),
                 Err(error) => self
@@ -97,9 +96,11 @@ impl EditorState {
         }
     }
 
-    /// The family of the task reflecting the rule `rule` ([`ReflectRule::family`]).
-    fn reflection_family(&self, rule: RuleId) -> Family {
-        let placing = self.document.scenes_placing(rule.entry());
+    /// The family of a task working out what the entry `entry` is - its rule reflected
+    /// ([`ReflectRule::family`]), its scene derived: Awaited when the preview's compile waits
+    /// for it, Visible when the scene shown places it, directly or not, Background otherwise.
+    pub(super) fn family_of_work_on(&self, entry: SceneId) -> Family {
+        let placing = self.document.scenes_placing(entry);
         let places_it = |scene: SceneId| placing.contains(&scene);
         if self.previewed().scene.is_some_and(places_it) {
             Family::Awaited
@@ -119,7 +120,7 @@ impl EditorState {
         let landed =
             (self.document).land_rule_reflection(reflected.id, reflected.source_hash, reflection);
         match landed {
-            Ok(ReflectionLanded::Current | ReflectionLanded::Stale) => {}
+            Ok(Landed::Current | Landed::Stale) => {}
             Err(error) => {
                 let context = format!("could not show the rule '{}' as read", reflected.name());
                 self.errors.report(error.context(context), None);

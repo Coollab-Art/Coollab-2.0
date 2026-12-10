@@ -34,6 +34,7 @@ mod quit;
 mod role_inputs;
 mod rule_reflection;
 mod runtime;
+mod scene_derivation;
 mod scenes;
 mod settings;
 mod split_pins;
