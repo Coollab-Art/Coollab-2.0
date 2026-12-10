@@ -272,11 +272,11 @@ A Brick's output can be wired into more than what its type says, and is converte
 
 - **A shape where a colour is read is drawn**: white inside, transparent outside, its edge antialiased over one pixel of the image it is drawn into (in a particle rule, a pixel of a frame 1024 pixels high, whatever the output's resolution). So Disk wired into the image output, or into Invert Color, just works.
 - **An encoding is converted**: a colour computed in `Srgb` straight, read by an input declaring `Linear` premultiplied, is converted in the shader between the two.
-- **A function where stored data is read is baked**: an ISF's image input, or the scene's image output, reads an image stored in memory, not a function. The Brick is then rendered into pixels stored at the render size, over the scene frame, before it is read.
+- **A function where stored data is read is baked**: an ISF's image input its code reads as a raw texture (a `textureGather`), or the scene's image output, reads an image stored in memory, not a function. An ISF reading its image input through `IMG_PIXEL` and its kin reads the Brick as a function, composed into the ISF's shader. The Brick is then rendered into pixels stored at the render size, over the scene frame, before it is read.
 
 Everything stays a function until something requires stored pixels: a chain of Bricks is one shader, rendered once.
 
-A Brick computing a single value (a colour, a number) still plugs into a function input, as a value that is the same everywhere, and is shown filling the image when previewed - a number as a grey. To see a Brick computing a number as its curve, wire it into a Plot (a colour into a Color Plot). It does not plug into the input of a node that is no Brick (an ISF's colour, the scene's colour output) yet: no shader computes it there.
+A Brick computing a single value (a colour, a number) still plugs into a function input, as a value that is the same everywhere, and is shown filling the image when previewed - a number as a grey. To see a Brick computing a number as its curve, wire it into a Plot (a colour into a Color Plot). It plugs into an ISF's numbers and colours too, called where the ISF runs as a Brick's input calls it, but not into a number read on the CPU, such as one an ISF sizes one of its buffers with: no shader computes it there.
 
 ## Default functions
 
