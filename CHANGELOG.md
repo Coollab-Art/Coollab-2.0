@@ -63,6 +63,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ✨ Audio-reactive ISFs, those gathering texels (`textureGather`), and those passing an image to a function they define in several versions are composed like any other ISF instead of rendering an image at the preview's size. An audio-reactive one is read exactly where what reads it reads, at any resolution; what a gathering one reads is rendered at the preview's size first.
 - 🐛 In an ISF with a vertex shader of its own, reads by `textureLod`, `texelFetch`, `textureOffset` or `textureProj` are no longer upside down, and such reads of an audio input read its samples as `IMG_NORM_PIXEL` does.
 - 🐛 Colours along a number with alpha, such as a Color Ramp's, wire into a Brick's input taking colours without alpha, composited over black by default, instead of failing to compile - and such an input with nothing wired into it, which holds a Color Ramp, compiles too. A Color node wired into such an input no longer fails with an internal error.
+- 🐛 Fractalize Colors shows its finer and finer copies instead of blocks, and a node whose Color Space you pick, such as Mix Colors, no longer renders garbage on a computer without a graphics card.
 
 ### Contributors
 
