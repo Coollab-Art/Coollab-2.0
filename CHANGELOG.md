@@ -17,6 +17,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 - 💥 Projects made with 2.0.0-alpha.2 open in this version, but once opened here, 2.0.0-alpha.2 can't open them any more: everyone sharing a project needs to update.
 - ✨ A Number wires into a Duration, in seconds by default, or in milliseconds, minutes or beats, chosen on the wire.
+- ✨ Any number of an ISF can be driven by a Sine, a curve or an image: an image wired into one varies it across the picture, read at each pixel. ISFs with a vertex shader of their own, such as Reaction Diffusion, don't take them yet, nor a number an ISF sizes one of its buffers with.
 - 🤏 In a scene picker's dropdown, the arrow keys and Enter pick a scene, as in the nodes menu's search, and the list keeps its height while you search.
 - 🤏 When nothing is plugged into the Output node, the preview says so, with a "Show me where" button that brings you to it.
 - 🤏 The spinner shown while the preview compiles sits in its centre, on a dark backdrop.
