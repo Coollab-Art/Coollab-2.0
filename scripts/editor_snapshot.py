@@ -1,7 +1,11 @@
 """Builds the editor into a snapshot you can run while the code keeps changing, and runs the latest one.
 
     python scripts/editor_snapshot.py build   # cargo build -p editor, then snapshot it
-    python scripts/editor_snapshot.py run     # start the latest snapshot
+    python scripts/editor_snapshot.py run     # start the latest snapshot, passing it any further arguments
+
+Launch every editor this way (`run --hidden --port 1520`), never `target/debug/editor.exe` nor
+`cargo run -p editor`: an editor running from the target folder locks its executable, and every
+build of that checkout then fails until it quits.
 
 Each build - into the checkout's target folder, a pool's for a worktree (`target_pool.py`) - is
 copied into its own folder of `src/target/editor-snapshots/`, so a running snapshot never
@@ -171,7 +175,7 @@ def run():
     if snapshot is None:
         sys.exit("No editor snapshot yet: run `python scripts/editor_snapshot.py build` first.")
     print(f"Running the editor built at {snapshot.name}")
-    sys.exit(subprocess.run([str(snapshot / EXECUTABLE)], cwd=SRC).returncode)
+    sys.exit(subprocess.run([str(snapshot / EXECUTABLE), *sys.argv[2:]], cwd=SRC).returncode)
 
 
 if __name__ == "__main__":
