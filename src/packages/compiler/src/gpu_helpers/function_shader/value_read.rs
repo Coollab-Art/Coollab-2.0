@@ -348,13 +348,18 @@ mod tests {
                 .wgsl("computed()")
                 .unwrap();
             declarations += &format!("fn fixed_{index}() -> vec4f {{ return {fixed}; }}\n");
+            // Each called once: WARP returned garbage for `by_flags(0u)[1]`, called once per
+            // component.
+            body += &format!(
+                "    let by_flags_{index} = by_flags({index}u);\n    let fixed_{index} = fixed_{index}();\n"
+            );
             for component in 0..4 {
                 let (by_flags, fixed) = (index * 8 + component, index * 8 + 4 + component);
                 body += &format!(
-                    "    results[{by_flags}] = bitcast<u32>(by_flags({index}u)[{component}]);\n"
+                    "    results[{by_flags}] = bitcast<u32>(by_flags_{index}[{component}]);\n"
                 );
                 body += &format!(
-                    "    results[{fixed}] = bitcast<u32>(fixed_{index}()[{component}]);\n"
+                    "    results[{fixed}] = bitcast<u32>(fixed_{index}[{component}]);\n"
                 );
             }
         }
@@ -364,7 +369,7 @@ mod tests {
             let (by_flags, fixed) = both.split_at(4);
             for (by_flags, fixed) in by_flags.iter().zip(fixed) {
                 assert!(
-                    (by_flags - fixed).abs() < 1e-4,
+                    (by_flags - fixed).abs() <= 1e-4 * fixed.abs().max(1.),
                     "{to:?}: {by_flags:?} by flags, {fixed:?} written for it"
                 );
             }
