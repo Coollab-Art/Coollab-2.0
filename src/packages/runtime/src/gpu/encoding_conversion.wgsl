@@ -145,12 +145,17 @@ fn texel_from_oklab(texel: vec4<f32>) -> vec4<f32> {
 
 // Oklab in polar coordinates, its hue in degrees in [0, 360): `slots::oklch_from_oklab`.
 fn texel_to_oklch(texel: vec4<f32>) -> vec4<f32> {
+    let chroma = length(texel.gb);
+    // A grey's hue is 0, as on the CPU: WGSL leaves `atan2(0, 0)` undefined.
+    if (chroma == 0.0) {
+        return vec4<f32>(texel.r, 0.0, 0.0, texel.a);
+    }
     // Not `degrees`/`radians`: a shader may declare its own of those names, which shadow them.
     var hue = atan2(texel.b, texel.g) * (180.0 / 3.14159265358979);
     if (hue < 0.0) {
         hue += 360.0;
     }
-    return vec4<f32>(texel.r, length(texel.gb), hue, texel.a);
+    return vec4<f32>(texel.r, chroma, hue, texel.a);
 }
 
 fn texel_from_oklch(texel: vec4<f32>) -> vec4<f32> {
