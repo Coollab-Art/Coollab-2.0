@@ -3,7 +3,8 @@
     python scripts/editor_snapshot.py build   # cargo build -p editor, then snapshot it
     python scripts/editor_snapshot.py run     # start the latest snapshot
 
-Each build is copied into its own folder of `src/target/editor-snapshots/`, so a running snapshot never
+Each build - into the checkout's target folder, a pool's for a worktree (`target_pool.py`) - is
+copied into its own folder of `src/target/editor-snapshots/`, so a running snapshot never
 locks the file the next build writes (Windows refuses to overwrite a running executable). A debug
 editor finds its resources and `user-data/` through the sources, not beside its executable, so a
 moved copy behaves as `cargo run -p editor` would.
@@ -19,6 +20,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+from target_pool import mark_used, target_folder
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 SNAPSHOTS = SRC / "target" / "editor-snapshots"
@@ -68,6 +71,7 @@ def build(as_hook):
 
 
 def build_and_snapshot(as_hook):
+    mark_used(target_folder(SRC.parent))
     with LOG.open("w", encoding="utf-8") as log:
         result = subprocess.run(
             [cargo(), "build", "-p", "editor", "--color", "never"],
@@ -84,7 +88,7 @@ def build_and_snapshot(as_hook):
         message = "Building the editor failed, so the Run editor button still opens the previous build:\n" + "\n".join(errors[-MAX_ERROR_LINES:])
         print(message, file=sys.stderr)
         sys.exit(2 if as_hook else 1)
-    built = SRC / "target" / "debug" / EXECUTABLE
+    built = target_folder(SRC.parent) / "debug" / EXECUTABLE
     if latest_snapshot_matches(built):
         return
     snapshot = SNAPSHOTS / time.strftime("%Y-%m-%d_%H-%M-%S")

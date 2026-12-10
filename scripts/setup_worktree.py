@@ -6,9 +6,9 @@ A worktree starts without what git does not carry over: the submodules the build
 gitignored personal files of the main checkout (`CLAUDE.local.md`, `.claude/settings.local.json`).
 The submodules are checked out borrowing the main checkout's objects (`--reference`), so nothing is
 downloaded twice. Its `user-data/` is the main checkout's, so every editor built here opens the
-user's projects. Its cargo config links assimp from the build every worktree shares
-(`shared_assimp.py`) and, when sccache is installed, compiles through it, so the dependencies
-another worktree compiled are reused. The first build then runs detached (`editor_snapshot.py`), so it is under way
+user's projects. Its cargo config builds into a target folder of the pool the worktrees take turns
+on (`target_pool.py`), links assimp from the build every worktree shares (`shared_assimp.py`) and,
+when sccache is installed, compiles through it. The first build then runs detached (`editor_snapshot.py`), so it is under way
 before the first change is made - a build started meanwhile waits for it, then builds what changed.
 """
 
@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from shared_assimp import main_checkout_root, shared_assimp_config
+from target_pool import claim
 
 ROOT = Path(__file__).resolve().parent.parent
 # `private-notes` is left out: a contributor has no access to it and the build does not need it.
@@ -63,18 +64,19 @@ def share_user_data(main_checkout):
 def write_cargo_config():
     """The worktree's own cargo config, at its root: cargo reads it from `src/` too, on top of
     `src/.cargo/config.toml`. Never at the main checkout, whose build these would all invalidate."""
-    parts = []
+    target, message = claim(ROOT)
+    print(message)
+    build = [f'target-dir = "{target.as_posix()}"']
     sccache = shutil.which("sccache") or shutil.which("sccache", path=str(Path.home() / ".cargo" / "bin"))
     if sccache:
-        # The dependencies another worktree compiled are reused instead of compiled again.
-        parts.append(f'[build]\nrustc-wrapper = "{Path(sccache).as_posix()}"\n')
+        # What another pool folder already compiled is reused instead of compiled again.
+        build.append(f'rustc-wrapper = "{Path(sccache).as_posix()}"')
         print("Compiling through sccache")
+    parts = ["[build]\n" + "\n".join(build) + "\n"]
     assimp_config, message = shared_assimp_config(ROOT, main_checkout_root(ROOT))
     print(message)
     if assimp_config is not None:
         parts.append(assimp_config)
-    if not parts:
-        return
     config = ROOT / ".cargo" / "config.toml"
     config.parent.mkdir(exist_ok=True)
     config.write_text("\n".join(parts), encoding="utf-8")

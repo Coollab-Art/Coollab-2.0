@@ -23,6 +23,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from target_pool import target_folder
+
 ROOT = Path(__file__).resolve().parent.parent
 BUILD_SCRIPT_PACKAGE = "asset-importer-sys"
 
@@ -57,7 +59,7 @@ def publish(checkout, cache):
     """Copies what `checkout`'s last successful build script run produced into `cache`. False when it has none."""
     outputs = [
         output
-        for output in (checkout / "src" / "target" / "debug" / "build").glob(f"{BUILD_SCRIPT_PACKAGE}-*/output")
+        for output in (target_folder(checkout) / "debug" / "build").glob(f"{BUILD_SCRIPT_PACKAGE}-*/output")
         if "cargo:include=" in output.read_text(encoding="utf-8", errors="replace")
     ]
     if not outputs:
