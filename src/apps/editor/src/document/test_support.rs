@@ -56,6 +56,21 @@ pub const POST_PROCESS_WITH_FLOAT: &str = r#"/*
 void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 "#;
 
+/// A post-process whose `amount` sizes a buffer: a number the CPU reads, which no code computes.
+pub const POST_PROCESS_SIZED_BY_A_FLOAT: &str = r#"/*
+{
+  "DESCRIPTION": "a buffer sized by a float",
+  "CATEGORIES": [],
+  "INPUTS": [
+{ "NAME": "amount", "TYPE": "float", "DEFAULT": 64 },
+{ "NAME": "inputImage", "TYPE": "image" }
+  ],
+  "PASSES": [{ "TARGET": "small", "WIDTH": "$amount", "HEIGHT": "$amount" }, {}]
+}
+*/
+void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
+"#;
+
 /// The same post-process after an edit: the image input moved first and a
 /// new input appeared - the positions of every pin changed.
 pub const POST_PROCESS_REORDERED: &str = r#"/*
@@ -546,6 +561,12 @@ pub fn library() -> SceneLibrary {
         .add_or_replace_isf(
             &location("float_then_image.fs"),
             POST_PROCESS_WITH_FLOAT.into(),
+        )
+        .unwrap();
+    library
+        .add_or_replace_isf(
+            &location("sized_by_a_float.fs"),
+            POST_PROCESS_SIZED_BY_A_FLOAT.into(),
         )
         .unwrap();
     library

@@ -222,14 +222,30 @@ fn a_conversion_of_other_types_is_refused() {
     assert!(matches!(answer, CommandCompletion::Unavailable { .. }));
 }
 
-/// An image into a number input does not plug: `graph.connect` is
-/// unavailable and names the fixes, though the canvas lets the wire drop to
+/// An image into an ISF's number, which its code reads, is lifted: read at each point the ISF
+/// computes.
+#[test]
+fn an_image_into_an_isf_s_number_is_lifted() {
+    let mut editor = TestEditor::new();
+    let generator = place(&mut editor, "generator.fs", Pos2::new(-300.0, 0.0));
+    let post = place(&mut editor, "float_then_image.fs", Pos2::new(0.0, 0.0));
+    let plug = editor
+        .document()
+        .compute_plug(image_output(generator), input(post, "amount"));
+    let WirePlug::Allowed(offer) = &plug else {
+        panic!("an image plugs into an ISF's number, but {plug:?}");
+    };
+    assert_eq!(offer.application(), slots::Application::Lifted);
+}
+
+/// An image into a number read on the CPU - an ISF's sizing a buffer - does not plug:
+/// `graph.connect` is unavailable and names the fixes, though the canvas lets the wire drop to
 /// offer them.
 #[test]
 fn connecting_an_image_into_a_number_is_refused_with_its_fixes() {
     let mut editor = TestEditor::new();
     let generator = place(&mut editor, "generator.fs", Pos2::new(-300.0, 0.0));
-    let post = place(&mut editor, "float_then_image.fs", Pos2::new(0.0, 0.0));
+    let post = place(&mut editor, "sized_by_a_float.fs", Pos2::new(0.0, 0.0));
     let (from, to) = (image_output(generator), input(post, "amount"));
     // The wire from the image `post` places while nothing is wired into it.
     let before = wires(&editor);
@@ -261,7 +277,7 @@ fn connecting_an_image_into_a_number_is_refused_with_its_fixes() {
 fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
     let mut editor = TestEditor::new();
     let generator = place(&mut editor, "generator.fs", Pos2::new(-300.0, 0.0));
-    let post = place(&mut editor, "float_then_image.fs", Pos2::new(0.0, 0.0));
+    let post = place(&mut editor, "sized_by_a_float.fs", Pos2::new(0.0, 0.0));
     let before = (super::nodes(&editor), wires(&editor));
 
     editor
