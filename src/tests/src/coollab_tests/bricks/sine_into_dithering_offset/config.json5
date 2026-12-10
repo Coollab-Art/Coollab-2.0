@@ -1,0 +1,2 @@
+// Frames 5 and 15, at 1/12 and 1/4 second: a radius of 0.5, then 1.
+[{ clock: { frames: [5, 15] } }]

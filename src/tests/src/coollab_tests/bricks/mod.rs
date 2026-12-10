@@ -7,7 +7,9 @@ use crate::Result;
 use crate::coollab_tests;
 use crate::coollab_tests::Project;
 use crate::coollab_tests::shipped_brick;
-use crate::coollab_tests::{image_output_node, wire};
+use crate::coollab_tests::{copied_scene, image_output_node, wire};
+use coollab_formats::ui_graph::UiConnection;
+use scene_format::Scene;
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
@@ -36,6 +38,7 @@ coollab_tests!(
     isf_read_by_a_brick,
     linear_gradient,
     mixed_the_short_way,
+    noise_into_dithering_offset,
     noise_radius_disk,
     outline_of_a_picked_graph_scene,
     outline_aligned,
@@ -46,6 +49,7 @@ coollab_tests!(
     rotated_twice,
     screen_of_two_images,
     screen_unwired,
+    sine_into_dithering_offset,
     sine_of_time_as_radius,
     soft_shape_aligned,
     outlined_disk {
@@ -120,6 +124,47 @@ fn three_aligned(aligned: &str, values: &[(&str, Value)]) -> Result<Project> {
             values: authored,
             tables: Default::default(),
         },
+    })
+}
+
+/// The shipped Dithering ISF dithering the shipped Linear Gradient, its Offset wired the `main`
+/// of the scene `offset_source` makes of its id, `extra` UiNodes placed after it, wired as
+/// `extra_wires` says given the index of the Offset's source and of the first of `extra`.
+fn into_dithering_offset(
+    offset_source: impl FnOnce(SceneId) -> Result<Scene>,
+    extra: Vec<UiNode>,
+    extra_wires: impl FnOnce(usize, usize) -> Result<Vec<UiConnection>>,
+) -> Result<Project> {
+    const GRADIENT: SceneId = SceneId::from_raw(1);
+    const DITHERING: SceneId = SceneId::from_raw(2);
+    const OFFSET: SceneId = SceneId::from_raw(3);
+    let mut scenes = Scenes::new();
+    scenes.insert_keeping_compiles(shipped_brick(GRADIENT, "Linear Gradient")?);
+    scenes.insert_keeping_compiles(copied_scene(
+        DITHERING,
+        "../apps/editor/res/Library/ISF/Dithering.fs",
+    )?);
+    scenes.insert_keeping_compiles(offset_source(OFFSET)?);
+    let (gradient, dithering, offset, image) = (0, 1, 2, 3);
+    let mut nodes = vec![
+        placing("gradient", GRADIENT),
+        placing("dithering", DITHERING),
+        placing("offset", OFFSET),
+        image_output_node()?,
+    ];
+    let first_extra = nodes.len();
+    nodes.extend(extra);
+    let mut connections = vec![
+        wire(gradient, "main", dithering, "input_image")?,
+        wire(offset, "main", dithering, "offset")?,
+        wire(dithering, "image", image, GRAPH_UI_NODE_PIN)?,
+    ];
+    connections.extend(extra_wires(offset, first_extra)?);
+    Ok(Project {
+        graph: UiGraph::new(ROOT, nodes, connections),
+        shown: UiNodeIndex(image),
+        scenes,
+        authored: Authored::default(),
     })
 }
 

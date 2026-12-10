@@ -3,6 +3,7 @@
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
 use super::compile::{ParsedStages, PassTarget, determine_passes, output_target};
+use super::hir_isf_render_size_expression::HirIsfRenderSizeExpression;
 use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
@@ -39,6 +40,7 @@ pub(crate) fn interface_of(
         .chain([output_id.clone()])
         .collect();
     let ids = SlotId::normalized_distinct(inputs.iter().map(|input| input.NAME.as_str()), &taken);
+    let read_on_the_cpu = inputs_read_by_render_sizes(isf);
     let mut input_slots = Vec::new();
     let mut isf_names = Vec::new();
     let mut image_inputs = Vec::new();
@@ -48,7 +50,8 @@ pub(crate) fn interface_of(
             image_inputs.push(id.clone());
         }
         let role = part_played_by(archetype, &input.NAME).map(Role::Archetype);
-        let slot = input_slot(input, id, role, read_as_function, stages.is_a_function())
+        let read_by_code = stages.is_a_function() && !read_on_the_cpu.contains(&input.NAME);
+        let slot = input_slot(input, id, role, read_as_function, read_by_code)
             .with_context(|| format!("input '{}'", input.NAME))?;
         if let Some(slot) = slot {
             input_slots.push(slot);
@@ -95,6 +98,21 @@ pub(crate) fn interface_of(
     Ok((interface, isf_names))
 }
 
+/// The INPUTS a pass's WIDTH or HEIGHT reads, which the CPU evaluates: each a single value of data,
+/// which no code computes.
+fn inputs_read_by_render_sizes(isf: &isf::ParsedIsf) -> HashSet<String> {
+    (determine_passes(isf).iter())
+        .flat_map(|pass| {
+            let expression =
+                HirIsfRenderSizeExpression::new(pass.WIDTH.as_deref(), pass.HEIGHT.as_deref());
+            expression
+                .named_inputs()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// The inherited roles the code reads: its passes always render at the
 /// render size, and its builtins read theirs (the date through `DATE`).
 fn roles_read(variables_read: &HashSet<String>) -> Vec<InheritedRole> {
@@ -136,14 +154,14 @@ fn part_played_by(archetype: Archetype, input_name: &str) -> Option<ArchetypePar
 /// The slot an ISF input declares, carrying its label, its default and how
 /// it is edited (its range, its options). Audio inputs
 /// declare none: they become `HirAudioInput`s. An image input `read_as_function` takes a
-/// function of a position. A value input of an ISF that `is_a_function` is read as a Brick's is:
-/// its uniform where data is wired, else the code wired into it, called where the ISF runs.
+/// function of a position. A value input `read_by_code` is read as a Brick's is: its uniform
+/// where data is wired, else the code wired into it, called where the ISF runs.
 fn input_slot(
     input: &isf::VariableBlueprint,
     id: SlotId,
     role: Option<Role>,
     read_as_function: bool,
-    is_a_function: bool,
+    read_by_code: bool,
 ) -> Result<Option<InputSlot>> {
     let mut slot = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
@@ -158,7 +176,7 @@ fn input_slot(
             let encoding = value_encoding(input_type)?;
             let (default, identity, editing_spec) = value_input_of_type(input_type)?;
             let slot_type = LeafType::holding(&encoding, Form::Value);
-            let contract = if is_a_function {
+            let contract = if read_by_code {
                 InputSlotContract::read_by_code(id, slot_type, encoding)
             } else {
                 InputSlotContract::new(id, slot_type, AcceptedEncodings::only(encoding))
@@ -169,7 +187,7 @@ fn input_slot(
             // TODO(ISF) a single-pass ISF's value input as the argument of a function it is passed
             // as, its shader called per point as a Brick's code is: read by code, it could be one,
             // but no reader needs it yet.
-            if is_a_function {
+            if read_by_code {
                 slot.argument_use_override =
                     Some(ArgumentUse::Refused(NotAnArgument::NotYetByItsFormat));
             }
@@ -250,6 +268,20 @@ mod tests {
 
     /// No ISF input can take the argument of a function it is passed as: its value inputs are read
     /// by code, but its shader is called with their values.
+    /// A value input is read by code, but one a pass's WIDTH or HEIGHT reads, which the CPU
+    /// evaluates: no code computes it there.
+    #[test]
+    fn only_an_input_no_render_size_reads_is_read_by_code() {
+        let (interface, _) = interface_of_source(
+            r#"/*{ "INPUTS": [{ "NAME": "size", "TYPE": "float" }, { "NAME": "amount", "TYPE": "float" }],
+"PASSES": [{ "TARGET": "small", "WIDTH": "$size", "HEIGHT": "$size" }, {}] }*/
+void main() { gl_FragColor = vec4(amount); }"#,
+        );
+        let carrier = |index: usize| interface.inputs[index].contract.leaf().unwrap().carrier();
+        assert_eq!(carrier(0), slots::Carrier::Data);
+        assert_eq!(carrier(1), slots::Carrier::Code);
+    }
+
     #[test]
     fn no_input_of_an_isf_can_be_an_argument() {
         let (interface, _) = interface(

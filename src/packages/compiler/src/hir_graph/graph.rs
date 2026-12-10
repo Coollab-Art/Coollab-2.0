@@ -168,8 +168,9 @@ impl HirGraph {
         self.declare_parameter(InputPin::new_typed(name, pin_type))
     }
 
-    /// A parameter declared as `pin` is, into which `pin` is plugged: an
-    /// input of a HirNode of the graph made an input of the graph itself. A
+    /// A parameter declared as `pin` is - a single value its code reads, as that value -, into
+    /// which `pin` is plugged: an input of a HirNode of the graph made an input of the graph
+    /// itself. A
     /// pin playing an inherited role is forwarded already
     /// ([`Self::add_node`]): an internal error.
     pub fn forward_input(&mut self, pin: &mut dyn InputPinView) -> Result<()> {
@@ -179,7 +180,13 @@ impl HirGraph {
                 pin.name()
             ));
         }
-        let mut declared = InputPin::new_typed(pin.name(), pin.pin_type());
+        // A driver passes a value: a ValueFunction input of a single value reads it as a constant
+        // function of it.
+        let pin_type = match pin.pin_type().single_value_data() {
+            Some(data_type) => data_type.into(),
+            None => pin.pin_type(),
+        };
+        let mut declared = InputPin::new_typed(pin.name(), pin_type);
         declared.label = Some(pin.label().to_owned());
         declared.description = pin.description().map(str::to_owned);
         declared.default = pin.default_value().cloned();
