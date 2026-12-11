@@ -76,7 +76,7 @@ impl EncodingConversion {
         Ok(match self {
             EncodingConversion::Unchanged => padded,
             EncodingConversion::Texel(conversion) => conversion
-                .applied_to(padded.map(|component| component as f32))?
+                .applied_to(padded.map(|component| component as f32))
                 .map(f64::from),
             EncodingConversion::Angle { from, to } => {
                 padded.map(|component| from.converted(component, *to))
@@ -97,7 +97,7 @@ impl EncodingConversion {
     pub fn wgsl(&self, expression: &str) -> Result<String> {
         match self {
             EncodingConversion::Unchanged => Ok(expression.to_owned()),
-            EncodingConversion::Texel(conversion) => conversion.wgsl_applied_to(expression),
+            EncodingConversion::Texel(conversion) => Ok(conversion.wgsl_applied_to(expression)),
             EncodingConversion::Angle { from, to } => Ok(if from == to {
                 expression.to_owned()
             } else {

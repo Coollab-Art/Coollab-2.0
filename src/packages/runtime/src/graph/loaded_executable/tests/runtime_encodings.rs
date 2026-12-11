@@ -11,8 +11,8 @@ use crate::operations::{
     StorageSource, TargetFormat,
 };
 use slots::{
-    AlphaEncoding, ColorLosses, ColorRange, ColorSpace, Encoding, Format, ResolvedValueConversion,
-    SlotType, Stored, ValueType,
+    AlphaEncoding, ColorLosses, ColorRange, ColorSpace, Encoding, Format, SlotType, Stored,
+    ValueType,
 };
 
 fn image_storage_type() -> DataType {
@@ -208,7 +208,6 @@ fn a_clamp_known_only_at_runtime_warns_at_runtime() {
             target: InputPin::new(target),
             also_accepted: None,
             losses: ColorLosses::default(),
-            value_conversion: ResolvedValueConversion::default(),
             fitted: None,
             runtime_clamp_warning: Some(clamped_reading()),
         })

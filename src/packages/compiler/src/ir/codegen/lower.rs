@@ -570,7 +570,6 @@ impl Lower for HirConvertImage {
             target: codegen.lower_pin(&self.target)?,
             also_accepted: self.also_accepted.clone(),
             losses: self.losses,
-            value_conversion: self.value_conversion,
             fitted,
             runtime_clamp_warning: self.runtime_clamp_warning.clone(),
         };

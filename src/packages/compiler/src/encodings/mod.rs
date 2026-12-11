@@ -340,7 +340,7 @@ fn convert_uniform_fields(
 mod tests {
     use super::*;
     use crate::Callee;
-    use crate::convert_image_with;
+    use crate::convert;
     use crate::hir_graph::HirGraph;
     use crate::image::HirLoadImage;
     use crate::ir::UpdateRate;
@@ -360,8 +360,8 @@ mod tests {
         AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract,
         ClampReason, ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorSpaceId, Encoding,
         Format, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
-        Part, ProducedEncoding, RadianceToColor, ResolvedConversion, ResolvedValueConversion,
-        SlotId, SlotType, StorageFormats, StorageRequirement, Stored, ValueType, WireReading,
+        Part, ProducedEncoding, RadianceToColor, ResolvedConversion, SlotId, SlotType,
+        StorageFormats, StorageRequirement, Stored, ValueType, WireReading,
     };
 
     /// What an input reads: the encodings it accepts, and the storage it requires.
@@ -723,32 +723,23 @@ mod tests {
         let (graph, _) = converted_reading_of(
             |graph| {
                 let image = uninitialized(graph, radiance);
-                convert_image_with(
+                convert(
                     graph,
                     image,
+                    &PinType::Data(DataType::COLOR_IMAGE),
                     ResolvedConversion::of_reading(WireReading::RadianceToColor(
                         RadianceToColor::Clamp,
                     )),
-                    LeafType::IMAGE,
-                    Stored::SRGB_U8_STRAIGHT,
+                    |_| Ok(Stored::SRGB_U8_STRAIGHT),
                 )
                 .unwrap()
             },
             accepts,
         );
-        let conversions: Vec<_> = graph
-            .nodes
-            .iter()
-            .filter_map(|node| match node {
-                IrNode::ConvertImage(conversion) => Some(conversion),
-                _ => None,
-            })
-            .collect();
-        let [wire] = conversions[..] else {
-            panic!("only the wire converts: {conversions:?}");
-        };
-        assert_eq!(wire.losses.radiance, Some(RadianceToColor::Clamp));
-        assert_eq!(wire.value_conversion, ResolvedValueConversion::default());
+        let shown_by_the_reader = (graph.nodes.iter()).any(|node| {
+            matches!(node, IrNode::ConvertImage(conversion) if conversion.losses.radiance.is_some())
+        });
+        assert!(!shown_by_the_reader);
     }
 
     /// A callee's output declared the same as an input is what that input

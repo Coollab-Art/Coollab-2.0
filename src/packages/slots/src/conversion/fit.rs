@@ -42,7 +42,7 @@ pub struct Affine {
 }
 
 /// A fit resolved against the domain or the range it fits into, its numbers worked out once: what
-/// a value's conversion and an image's per pixel both apply.
+/// a value's conversion and a function's, value by value, both apply.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ResolvedFit {
     /// Into `min..=max`, an open end infinite.

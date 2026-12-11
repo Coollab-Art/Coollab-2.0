@@ -119,6 +119,10 @@ pub struct HirValueFunction {
     /// The code lowered by naga its WGSL calls, if any ([`Self::set_texture_reading_code`]).
     texture_reading_code: Option<TextureReadingCode>,
     cost_profile: CostProfileCache,
+    /// The input it computes, at each point, from what that input computes there alone - a
+    /// conversion (`Self::converting`): code reading it as a texture reads it over the resolution
+    /// and the region of what that input reads (`texture_read_size`).
+    pub(crate) pointwise_of: Option<SlotId>,
 }
 
 /// Code written in another language - an ISF's GLSL - lowered by naga, which the WGSL of a
@@ -488,6 +492,7 @@ impl HirValueFunction {
             texture_reading_code: None,
             cost_profile: CostProfileCache::default(),
             computed_space: None,
+            pointwise_of: None,
         };
         for (id, reads, kind) in inputs {
             function.add_input(id, reads, kind)?;

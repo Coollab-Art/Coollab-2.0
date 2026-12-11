@@ -3,10 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_by_pin};
 use runtime::operations::prelude::*;
 use slots::{AcceptedAsItIs, AcceptedEncodings};
-use slots::{
-    ColorLosses, LeafType, ProducedEncoding, ResolvedConversion, ResolvedValueConversion, SlotType,
-    ValueTypeStep, WireReading,
-};
+use slots::{ColorLosses, LeafType, ProducedEncoding, SlotType};
 
 /// `image` in the `target` encoding, passed through when it already is: what
 /// the compiler inserts before a reader that accepts another
@@ -24,17 +21,11 @@ pub struct HirConvertImage {
     pub also_accepted: Option<AcceptedAsItIs>,
     /// How an image loses what `target` can't hold - its alpha, its
     /// `Radiance` shown as a `Color` - as its reader declares
-    /// (`AcceptedEncodings::alpha_removal`, `AcceptedEncodings::radiance_to_color`), or as a
-    /// wire chose.
+    /// (`AcceptedEncodings::alpha_removal`, `AcceptedEncodings::radiance_to_color`). A wire's
+    /// conversion is code (`compiler::convert`), never this.
     pub losses: ColorLosses,
-    /// A wire's ValueType conversion and fit, per pixel (a remap, a
-    /// lightness): only where the user graph asks one, read with the image's
-    /// own encoding at runtime. Never `Radiance` shown as a `Color`, which
-    /// is one of its `losses`.
-    pub value_conversion: ResolvedValueConversion,
-    /// What its image is: what it received, or, through a wire's
-    /// conversion, what the input it feeds reads. Only the encoding is
-    /// converted at runtime; the type is the IR's.
+    /// What its image is: of its target's ValueType. Only the encoding is converted at runtime;
+    /// the type is the IR's.
     pub output_type: LeafType,
     /// The reader to warn of when it clamps a `Color` past 1 that only the
     /// image's data says it holds (`OpConvertImage::runtime_clamp_warning`).
@@ -69,30 +60,6 @@ impl HirConvertImage {
             ..Self::default()
         }
     }
-
-    /// Converts as a wire does: `conversion` applied per pixel, which makes
-    /// it an image of `output_type` (`convert_image_with`).
-    pub(crate) fn with_conversion(conversion: ResolvedConversion, output_type: LeafType) -> Self {
-        let radiance = conversion.radiance_to_color();
-        let value_conversion = match conversion.value.value_type_step {
-            Some(ValueTypeStep::Reading(WireReading::RadianceToColor(_))) => {
-                ResolvedValueConversion {
-                    value_type_step: None,
-                    ..conversion.value
-                }
-            }
-            _ => conversion.value,
-        };
-        Self {
-            losses: ColorLosses {
-                alpha: conversion.alpha.unwrap_or_default(),
-                radiance,
-            },
-            value_conversion,
-            output_type,
-            ..Self::default()
-        }
-    }
 }
 
 impl Default for HirConvertImage {
@@ -101,7 +68,6 @@ impl Default for HirConvertImage {
             label: None,
             also_accepted: None,
             losses: ColorLosses::default(),
-            value_conversion: ResolvedValueConversion::default(),
             output_type: LeafType::RADIANCE_IMAGE,
             runtime_clamp_warning: None,
             fitted: None,

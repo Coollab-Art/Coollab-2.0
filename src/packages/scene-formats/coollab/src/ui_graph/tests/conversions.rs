@@ -4,7 +4,6 @@
 use super::bricks::{COLOR_RAMP_ID, GLOWING_ID, brick_scene, glowing_scenes, shown_last};
 use super::*;
 use crate::{GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, ValueDeclaration};
-use runtime::operations::prelude::Operation;
 use slots::{EditingSpec, LeafType, PlugEnd, PlugInto, ResolutionScale, ValueType};
 use std::fmt::Write;
 
@@ -372,22 +371,11 @@ fn is_allowed(scenes: &Scenes, wired: &Wired, reader: SceneId) -> Option<bool> {
     Some(matches!(plugged, PlugInto::Allowed(_)))
 }
 
-/// Whether `executable` converts an ImageData from one ValueType into another by an op, per
-/// texel: what the runtime checks only as it runs (`TexelSteps::between`), where the code reading
-/// the image converts each value it reads instead.
-fn converts_image_data_between_value_types(executable: &Executable) -> bool {
-    (executable.functions())
-        .flat_map(|(_, function)| function.code.operations.iter())
-        .any(|operation| {
-            matches!(operation, Operation::ConvertImage(convert)
-                if convert.value_conversion.value_type_step.is_some())
-        })
-}
-
 /// Whether the matrix's wires from the producer labelled `wired` do not build yet: ImageData of
 /// a ValueType no code reads as a function sampling it, an integer, or none stores yet, a
 /// `Vector2`.
-// TODO(Compiler) none once 11b11's item 2 reads every ImageData as a function.
+// TODO(Compiler) an Integer ImageData read with `textureLoad` (no sampler filters integers), and
+// a format storing a `Vector2` image (none holds two 32-bit floats yet).
 fn is_not_built_yet(wired: &str) -> bool {
     matches!(wired, "DataFunction of Integer" | "DataFunction of Vector2")
 }
@@ -436,15 +424,7 @@ fn every_wire_plug_allows_compiles() {
                             compile_root(Box::new(graph), CompileDebugOptions::current(), &task)
                                 .await
                         })
-                        .and_then(|compiled| {
-                            if converts_image_data_between_value_types(&compiled.executable) {
-                                Err(internal_error!(
-                                    "an ImageData converted between ValueTypes per texel, which the runtime refuses"
-                                ))
-                            } else {
-                                Ok(())
-                            }
-                        })
+                        .map(|_| ())
                 });
                 let expected_to_fail = is_not_built_yet(&wired.label);
                 match built {

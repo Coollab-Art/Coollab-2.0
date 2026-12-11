@@ -804,6 +804,31 @@ impl FunctionShader {
         Some(names.binding(&self.leaves.get(*leaf)?.name))
     }
 
+    /// The texture of the ImageData whose region reading the call `index` as a texture follows,
+    /// as `names` names it: the one it samples, or the one the input it computes at each point
+    /// from alone samples ([`image_data_read_over`]).
+    fn region_binding_of(&self, index: usize, names: &LeafNames) -> Option<String> {
+        match self.calls.get(index)? {
+            Called::Code {
+                function,
+                bound_functions,
+                ..
+            } => {
+                let id = function.pointwise_of.as_ref()?;
+                let (_, input) =
+                    (bound_functions.iter()).find(|(bound, _)| bound == id.as_str())?;
+                self.region_binding_of(*input, names)
+            }
+            Called::Sample { .. } => self.sampled_binding_of(index, names),
+            Called::Constant { .. } => None,
+        }
+    }
+
+    /// [`Self::region_binding_of`] its root.
+    pub(crate) fn region_texture_binding(&self, names: &LeafNames) -> Option<String> {
+        self.region_binding_of(self.root, names)
+    }
+
     /// What a shader composing it declares for its leaves, named as `names` says: a field for a
     /// value, a texture for an ImageData, with how it spans the frame.
     pub(crate) fn bindings(&self, names: &LeafNames) -> Vec<LeafBinding<'_>> {
@@ -1218,6 +1243,25 @@ pub(crate) fn sampled_image_data_wired_into(
         },
         Wired::Code(_) | Wired::Value(_) => Ok(None),
     }
+}
+
+/// The ImageData whose resolution and region a reading of `pin` as a texture follows: the one
+/// [`sampled_image_data_wired_into`] it, or into the input of what is wired that the function
+/// computes at each point from alone (`HirValueFunction::pointwise_of`, a conversion), so a
+/// conversion never moves what it converts.
+pub(crate) fn image_data_read_over(
+    graph: &IrGraph,
+    pin: &InputPin<TypedAtConstruction>,
+) -> Result<Option<OutputPin<TypedAtConstruction>>> {
+    if let Wired::Code(function) = wired_into(graph, pin)?
+        && let Some(id) = &function.pointwise_of
+    {
+        let input = (function.inputs.iter())
+            .find(|input| input.id == *id)
+            .with_internal_context(|| format!("no input `{id}` it computes from"))?;
+        return image_data_read_over(graph, &input.pin);
+    }
+    sampled_image_data_wired_into(graph, pin)
 }
 
 /// The ValueFunctions, single values and ImageData called, resolved as the wiring is walked.
@@ -1987,7 +2031,7 @@ fn add_part(
                         let (wired, root) = part_bound_to(&inputs.function_input)?;
                         let (_, size) = part_bound_to(&inputs.size_input)?;
                         let sampled_region =
-                            (shader.sampled_binding_of(wired, names)).map(|texture| {
+                            (shader.region_binding_of(wired, names)).map(|texture| {
                                 SampledRegion::of(&texture, names.uniform_variable, shader.filter)
                             });
                         Ok(ReadAdapters {

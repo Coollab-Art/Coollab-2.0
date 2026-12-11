@@ -1,29 +1,26 @@
 use crate::gpu::shader_module::create_shader_module;
 use crate::operations::aces_fitted;
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorSpaceId, ColorToNumber,
-    DirectionRemap, Encoding, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
-    RadianceUnit, ResolvedFit, ResolvedValueConversion, Rounding, SubtypeReading, ValueType,
-    ValueTypeStep, WireReading, linear_srgb_from_oklab, oklab_from_linear_srgb, oklab_from_oklch,
+    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorSpaceId, DirectionRemap,
+    Encoding, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit,
+    ResolvedFit, ValueType, linear_srgb_from_oklab, oklab_from_linear_srgb, oklab_from_oklch,
     oklch_from_oklab, srgb_channel_from_linear, srgb_channel_to_linear,
 };
 use std::sync::LazyLock;
-use strum::IntoEnumIterator;
 use utils::Clamped;
 use utils::{Result, internal_error, unsupported_error, user_error};
 
 /// What a blit, or a mip level's generation, does to texels: `per_texel`
 /// to each texel it reads, then `after_filtering` to the value it filters
-/// from them, which it also converts as `value_conversion` says, in linear
-/// straight light. A texel is a colour, a direction or plain numbers, each
-/// filtered as its type wants. See `254-Encodings as Contracts.md`.
+/// from them. A texel is a colour, a direction or plain numbers, each
+/// filtered as its type wants; never read as another ValueType, which only
+/// code converts. See `254-Encodings as Contracts.md`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelConversion {
     pub per_texel: TexelSteps,
     pub after_filtering: TexelSteps,
     /// What a colour is composited over (`TexelSteps::composite`).
     pub backdrop: Backdrop,
-    pub value_conversion: TexelValueConversion,
 }
 
 /// Whether a conversion clamps a colour's channels into [0, 1], losing
@@ -72,46 +69,7 @@ impl TexelConversion {
                 AlphaRemoval::CompositeOver(backdrop) => backdrop,
                 AlphaRemoval::Drop => Backdrop::BLACK,
             },
-            value_conversion: TexelValueConversion::default(),
         })
-    }
-
-    /// [`Self::through_filtering`], each filtered texel then converted as
-    /// `value_conversion` says (a remap, a lightness), in linear straight
-    /// light: a premultiplied one is unpremultiplied around it.
-    pub fn with_value_conversion(
-        from: &Encoding,
-        to: &Encoding,
-        losses: ColorLosses,
-        value_conversion: TexelValueConversion,
-    ) -> Result<Self> {
-        // A number read as a grey is a level of Oklab lightness, which the
-        // value conversion turns into the linear light of its grey.
-        let grey_source = Encoding::linear_color(AlphaEncoding::Opaque);
-        let from = match value_conversion.value_type_step {
-            Some(PixelValueTypeStep::Grey) => &grey_source,
-            Some(
-                PixelValueTypeStep::Lightness
-                | PixelValueTypeStep::Average
-                | PixelValueTypeStep::Remap(_)
-                | PixelValueTypeStep::Round(_),
-            )
-            | None => from,
-        };
-        let mut conversion = Self::through_filtering(from, to, losses)?;
-        let filtered = filtered_in(from, to, losses.alpha);
-        if filtered.alpha() == Some(AlphaEncoding::Premultiplied)
-            && !is_composited_into(from, to, losses.alpha)
-        {
-            conversion
-                .after_filtering
-                .unpremultiply
-                .get_or_insert(Unpremultiply::Plainly);
-            conversion.after_filtering.premultiply |=
-                to.alpha() == Some(AlphaEncoding::Premultiplied);
-        }
-        conversion.value_conversion = value_conversion;
-        Ok(conversion)
     }
 
     /// `per_texel`'s flags, then `after_filtering`'s, as the shaders read them
@@ -125,43 +83,33 @@ impl TexelConversion {
         let [red, green, blue] = self.backdrop.in_linear_light();
         TexelParams {
             backdrop: [red, green, blue, 1.],
-            value_type_step: self.value_conversion.value_type_step_params(),
-            fit: self.value_conversion.fit_params(),
-            value_conversion_flags: self.value_conversion.flags(),
-            _padding: [0; 3],
         }
     }
 
     /// `texel` converted on the CPU as a copy's shader converts it, nothing
     /// filtered between its two sets of steps: one value, a buffer's
-    /// element. Unsupported with a value conversion, which only an image's
-    /// conversion has.
-    pub fn applied_to(&self, texel: [f32; 4]) -> Result<[f32; 4]> {
-        self.verify_no_value_conversion()?;
+    /// element.
+    pub fn applied_to(&self, texel: [f32; 4]) -> [f32; 4] {
         let backdrop = self.backdrop.in_linear_light();
-        Ok(self
-            .after_filtering
-            .applied_to(self.per_texel.applied_to(texel, backdrop), backdrop))
+        self.after_filtering
+            .applied_to(self.per_texel.applied_to(texel, backdrop), backdrop)
     }
 
     /// The WGSL converting the `vec4<f32>` `texel` as [`Self::applied_to`]
     /// does, calling the functions of [`encoding_conversion_wgsl`] its steps
     /// take, and nothing for a conversion taking none: for a value whose
     /// conversion is known when its shader is written.
-    pub fn wgsl_applied_to(&self, texel: &str) -> Result<String> {
-        self.verify_no_value_conversion()?;
+    pub fn wgsl_applied_to(&self, texel: &str) -> String {
         let [red, green, blue] = self.backdrop.in_linear_light();
         let backdrop = format!("vec3<f32>({red:?}, {green:?}, {blue:?})");
-        Ok(self
-            .after_filtering
-            .wgsl_applied_to(&self.per_texel.wgsl_applied_to(texel, &backdrop), &backdrop))
+        self.after_filtering
+            .wgsl_applied_to(&self.per_texel.wgsl_applied_to(texel, &backdrop), &backdrop)
     }
 
     /// Its flags, as [`converted_by_flags_wgsl`]'s function reads them: for a value whose
     /// conversion is known only at runtime, picked among several by the encoding it is in then.
-    /// Unsupported with a value conversion, or a backdrop other than black.
+    /// Unsupported with a backdrop other than black.
     pub fn flags_for_a_value(&self) -> Result<[u32; 2]> {
-        self.verify_no_value_conversion()?;
         if self.backdrop != Backdrop::BLACK {
             return Err(unsupported_error!(
                 "compositing a value known only at runtime over {:?}",
@@ -170,207 +118,14 @@ impl TexelConversion {
         }
         Ok(self.flags())
     }
-
-    fn verify_no_value_conversion(&self) -> Result<()> {
-        if self.value_conversion != TexelValueConversion::default() {
-            return Err(unsupported_error!(
-                "converting a value by {:?} outside an image's conversion",
-                self.value_conversion
-            ));
-        }
-        Ok(())
-    }
 }
 
-/// How a filtered texel's value is converted, in linear straight light,
-/// before it is encoded: a wire's resolved value conversion
-/// (`slots::ResolvedValueConversion`), per pixel.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct TexelValueConversion {
-    pub value_type_step: Option<PixelValueTypeStep>,
-    pub fit: Option<ResolvedFit>,
-}
-
-/// What a ValueType step does to a pixel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PixelValueTypeStep {
-    /// A number read as a grey: its first channel the Oklab lightness of an opaque grey.
-    Grey,
-    /// A colour read as its Oklab lightness.
-    Lightness,
-    Average,
-    Remap(Affine),
-    Round(Rounding),
-}
-
-/// The flags of a [`TexelValueConversion`], each the bit at its discriminant, which the shaders
-/// know by its name: a ValueType step's, then a fit's.
-#[derive(Clone, Copy, strum::EnumIter, strum::IntoStaticStr)]
-#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
-enum ValueConversionFlag {
-    ValueTypeGrey,
-    ValueTypeLightness,
-    ValueTypeAverage,
-    ValueTypeAffine,
-    ValueTypeRound,
-    ValueTypeFloor,
-    ValueTypeCeil,
-    FitClamp,
-    FitWrap,
-    FitAffine,
-}
-
-impl TexelValueConversion {
-    /// What an image encoded as `from` is converted by, per pixel, into one encoded as `to`. Errs
-    /// on a ValueType step no image is converted by.
-    pub fn new(
-        value_conversion: &ResolvedValueConversion,
-        from: &Encoding,
-        to: &Encoding,
-    ) -> Result<Self> {
-        let value_type_step = match &value_conversion.value_type_step {
-            Some(step) => pixel_value_type_step(step, from, to)?,
-            None => None,
-        };
-        Ok(Self {
-            value_type_step,
-            fit: value_conversion.fit,
-        })
-    }
-
-    fn flags(self) -> u32 {
-        let value_type_step = self.value_type_step.map(|step| match step {
-            PixelValueTypeStep::Grey => ValueConversionFlag::ValueTypeGrey,
-            PixelValueTypeStep::Lightness => ValueConversionFlag::ValueTypeLightness,
-            PixelValueTypeStep::Average => ValueConversionFlag::ValueTypeAverage,
-            PixelValueTypeStep::Remap(_) => ValueConversionFlag::ValueTypeAffine,
-            PixelValueTypeStep::Round(Rounding::Round) => ValueConversionFlag::ValueTypeRound,
-            PixelValueTypeStep::Round(Rounding::Floor) => ValueConversionFlag::ValueTypeFloor,
-            PixelValueTypeStep::Round(Rounding::Ceil) => ValueConversionFlag::ValueTypeCeil,
-        });
-        let fit = self.fit.map(|fit| match fit {
-            ResolvedFit::Clamp { .. } => ValueConversionFlag::FitClamp,
-            ResolvedFit::Wrap { .. } => ValueConversionFlag::FitWrap,
-            ResolvedFit::Remap(_) => ValueConversionFlag::FitAffine,
-        });
-        [value_type_step, fit]
-            .into_iter()
-            .flatten()
-            .fold(0, |flags, flag| flags | 1 << flag as u32)
-    }
-
-    /// `VALUE_TYPE_AFFINE`'s scale and offset.
-    fn value_type_step_params(self) -> [f32; 4] {
-        match self.value_type_step {
-            Some(PixelValueTypeStep::Remap(affine)) => affine_params(affine),
-            Some(
-                PixelValueTypeStep::Grey
-                | PixelValueTypeStep::Lightness
-                | PixelValueTypeStep::Average
-                | PixelValueTypeStep::Round(_),
-            )
-            | None => [0.; 4],
-        }
-    }
-
-    /// `FIT_CLAMP`'s bounds, `FIT_WRAP`'s start and period, or
-    /// `FIT_AFFINE`'s scale and offset.
-    fn fit_params(self) -> [f32; 4] {
-        match self.fit {
-            Some(ResolvedFit::Clamp { min, max }) => [min.0 as f32, max.0 as f32, 0., 0.],
-            Some(ResolvedFit::Wrap { start, period }) => [start.0 as f32, period.0 as f32, 0., 0.],
-            Some(ResolvedFit::Remap(affine)) => affine_params(affine),
-            None => [0.; 4],
-        }
-    }
-}
-
-fn affine_params(affine: Affine) -> [f32; 4] {
-    [affine.scale.0 as f32, affine.offset.0 as f32, 0., 0.]
-}
-
-/// What `step` does to each pixel of an image encoded as `from` converted into one encoded as
-/// `to`: nothing where only its type changes (a `Color` read as `Radiance` is decoded by its
-/// encoding conversion). Errs on a step no image is converted by, and on `Radiance` shown as a
-/// `Color`, which a conversion's `ColorLosses` carry.
-fn pixel_value_type_step(
-    step: &ValueTypeStep,
-    from: &Encoding,
-    to: &Encoding,
-) -> Result<Option<PixelValueTypeStep>> {
-    Ok(match step {
-        ValueTypeStep::Subtype => match from.value_type().subtype_reading(to.value_type()) {
-            Some(SubtypeReading::Kept) => None,
-            Some(SubtypeReading::Grey) => Some(PixelValueTypeStep::Grey),
-            // TODO(Conversions) an image of opacities into colours, white at each pixel's alpha:
-            // a step writing the alpha, which `apply_value_conversion` cannot yet.
-            Some(SubtypeReading::WhiteAtAlpha) => {
-                return Err(unsupported_error!(
-                    "converting an image of opacities into colours"
-                ));
-            }
-            None => {
-                return Err(internal_error!(
-                    "an image of {:?} converted as a subtype into one of {:?}",
-                    from.value_type(),
-                    to.value_type()
-                ));
-            }
-        },
-        ValueTypeStep::ShaderStorage => {
-            return Err(internal_error!(
-                "an image is never stored as another ValueType"
-            ));
-        }
-        ValueTypeStep::EnumPosition(_) => {
-            return Err(internal_error!("no image holds enums"));
-        }
-        ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength => None,
-        ValueTypeStep::Remap(affine) => Some(PixelValueTypeStep::Remap(*affine)),
-        // TODO(Functions) a stored shape drawn per texel, its antialiasing as wide as a texel.
-        ValueTypeStep::Drawn => {
-            return Err(unsupported_error!("drawing a shape stored in an image").fix(
-                "wire the shape straight into what draws it, not through a node storing it in an image",
-            ));
-        }
-        ValueTypeStep::Reading(reading) => match reading {
-            WireReading::NumberToInteger(rounding) => Some(PixelValueTypeStep::Round(*rounding)),
-            WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_) => {
-                return Err(internal_error!(
-                    "a percentage's reading left unresolved (`WireReading::resolved_step`)"
-                ));
-            }
-            WireReading::RadianceToColor(_) => {
-                return Err(internal_error!(
-                    "`Radiance` shown as a `Color` by an image's value conversion, not its `ColorLosses`"
-                ));
-            }
-            WireReading::ColorToNumber(ColorToNumber::Lightness) => Some(PixelValueTypeStep::Lightness),
-            WireReading::ColorToNumber(ColorToNumber::Average) => Some(PixelValueTypeStep::Average),
-            WireReading::DurationToNumber(_)
-            | WireReading::NumberToDuration(_)
-            | WireReading::TimePointToNumber(_)
-            | WireReading::FrequencyToNumber(_)
-            | WireReading::Size2DToImageSize(_)
-            // No image holds bools yet.
-            | WireReading::BoolToNumber
-            | WireReading::NumberToBool(_) => {
-                return Err(unsupported_error!("converting an image by {reading:?}"));
-            }
-        },
-    })
-}
-
-/// Matches `TexelParams` in `texel_conversion.wgsl` (uniform layout: three
-/// `vec4<f32>` and a `u32`, padded to a 16-byte multiple).
+/// Matches `TexelParams` in `texel_conversion.wgsl` (uniform layout: one
+/// `vec4<f32>`).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct TexelParams {
     backdrop: [f32; 4],
-    value_type_step: [f32; 4],
-    fit: [f32; 4],
-    value_conversion_flags: u32,
-    _padding: [u32; 3],
 }
 
 /// Where texels encoded as `from`, to be encoded as `to`, are filtered,
@@ -677,8 +432,7 @@ enum TexelStep {
 }
 
 impl TexelStep {
-    /// In the order a texel goes through them, a filtered texel's value
-    /// conversion (`TexelValueConversion`) between `Tonemap` and `ToNits`.
+    /// In the order a texel goes through them.
     // Premultiplying scales a space's non-periodic axes alone (`slots::Axis`): OkLCh's lightness
     // and chroma, which its polar steps carry over unchanged, so they sit outside
     // (un)premultiplying, where a colour is Cartesian.
@@ -873,10 +627,9 @@ pub(crate) fn texel_conversion_shader(
     )
 }
 
-/// `texel_conversion.wgsl`, preceded by the constants naming each of `TexelSteps`' and
-/// `TexelValueConversion`'s flags, which it reads - written once, by [`TexelSteps::flags`] and
-/// `TexelValueConversion::flags` - and by the functions it calls, its `converted` among them,
-/// written from [`TexelStep::IN_ORDER`].
+/// `texel_conversion.wgsl`, preceded by the constants naming each of `TexelSteps`' flags, which
+/// it reads - written once, by [`TexelSteps::flags`] - and by the functions it calls, its
+/// `converted` among them, written from [`TexelStep::IN_ORDER`].
 fn texel_conversion_wgsl() -> String {
     let constants = |names: &mut dyn Iterator<Item = &str>| -> String {
         names
@@ -885,26 +638,16 @@ fn texel_conversion_wgsl() -> String {
             .collect()
     };
     constants(&mut TexelStep::IN_ORDER.iter().map(|step| step.flag_name()))
-        + &constants(&mut ValueConversionFlag::iter().map(<&str>::from))
         + encoding_conversion_wgsl()
-        + value_conversion_wgsl()
         + &converted_wgsl()
         + include_str!("texel_conversion.wgsl")
 }
 
-/// `fn converted(texel, steps, params, is_after_filtering) -> vec4<f32>`:
-/// each step whose flag `steps` sets, in their order, each by the call
-/// [`TexelStep::wgsl_applied_to`] writes, and the filtered texel's value
-/// converted (`apply_value_conversion`) where [`TexelStep::IN_ORDER`] says.
+/// `fn converted(texel, steps, params) -> vec4<f32>`: each step whose flag `steps` sets, in their
+/// order, each by the call [`TexelStep::wgsl_applied_to`] writes.
 fn converted_wgsl() -> String {
     let mut steps = String::new();
     for step in TexelStep::IN_ORDER {
-        if step == TexelStep::ToNits {
-            steps += r"
-    if (is_after_filtering) {
-        texel = vec4<f32>(apply_value_conversion(texel.rgb, params), texel.a);
-    }";
-        }
         steps += &format!(
             r"
     if ((steps & {}) != 0u) {{
@@ -916,7 +659,7 @@ fn converted_wgsl() -> String {
     }
     format!(
         r"
-fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, is_after_filtering: bool) -> vec4<f32> {{
+fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams) -> vec4<f32> {{
     var texel = texel_in;{steps}
     return texel;
 }}
@@ -959,7 +702,7 @@ pub fn converted_by_flags_wgsl() -> &'static str {
 }
 
 /// The WGSL functions converting a texel between two encodings of its ValueType,
-/// one per step: `encoding_conversion.wgsl`'s, which an image's conversion
+/// one per step: `encoding_conversion.wgsl`'s, which an image's encoding conversion
 /// and [`TexelConversion::wgsl_applied_to`] call.
 pub fn encoding_conversion_wgsl() -> &'static str {
     static WGSL: LazyLock<String> = LazyLock::new(|| {
@@ -973,8 +716,8 @@ pub fn encoding_conversion_wgsl() -> &'static str {
 }
 
 /// The WGSL functions converting one number as a wire's value conversion says
-/// (`value_conversion.wgsl`, with [`luminance_wgsl`]'s), which an image's conversion applies to
-/// each channel and a ValueFunction's conversion to what it computes: [`fit_wgsl`] and
+/// (`value_conversion.wgsl`, with [`luminance_wgsl`]'s), which a ValueFunction's conversion
+/// applies to what it computes: [`fit_wgsl`] and
 /// [`affine_wgsl`] write calls of them. Written once: every ValueFunction's shader declares them.
 pub fn value_conversion_wgsl() -> &'static str {
     static WGSL: LazyLock<String> =
@@ -983,7 +726,7 @@ pub fn value_conversion_wgsl() -> &'static str {
 }
 
 /// The `f32` WGSL expression `value`, an `f32` expression, fitted as `fit` says, by the function
-/// of [`value_conversion_wgsl`] an image's conversion calls. An infinite bound of a clamp is
+/// of [`value_conversion_wgsl`] it calls. An infinite bound of a clamp is
 /// written as the largest `f32`, which no WGSL literal goes beyond. A user error on a bound
 /// beyond an `f32`'s range.
 pub fn fit_wgsl(fit: ResolvedFit, value: &str) -> Result<String> {
@@ -1003,7 +746,7 @@ pub fn fit_wgsl(fit: ResolvedFit, value: &str) -> Result<String> {
 }
 
 /// The `f32` WGSL expression `value`, an `f32` expression, mapped by `affine`, by the function of
-/// [`value_conversion_wgsl`] an image's conversion calls. A user error as [`fit_wgsl`].
+/// [`value_conversion_wgsl`] it calls. A user error as [`fit_wgsl`].
 pub fn affine_wgsl(affine: Affine, value: &str) -> Result<String> {
     Ok(format!(
         "affine_mapped({value}, {}, {})",
@@ -1043,8 +786,8 @@ mod tests {
     use super::*;
     use crate::Runtime;
     use crate::buffer_data::mapped_on_gpu;
-    use slots::prelude::ColorValue;
     use slots::{ColorRange, ColorSpace, CoordinateFrame};
+    use strum::IntoEnumIterator;
     use utils::FloatBits;
 
     /// Each fit a ValueFunction's conversion writes fits a number on the GPU as
@@ -1108,9 +851,7 @@ mod tests {
         let backdrop = [0.25, 0.5, 0.75];
         let [red, green, blue] = backdrop;
         let backdrop_wgsl = format!("vec3<f32>({red:?}, {green:?}, {blue:?})");
-        let params = format!(
-            "TexelParams(vec4<f32>({backdrop_wgsl}, 1.0), vec4<f32>(0.0), vec4<f32>(0.0), 0u)"
-        );
+        let params = format!("TexelParams(vec4<f32>({backdrop_wgsl}, 1.0))");
         let runtime = Runtime::new_headless().unwrap();
         for (bit, step) in TexelStep::IN_ORDER.into_iter().enumerate() {
             let on_the_cpu: Vec<[f32; 4]> = texels
@@ -1255,22 +996,6 @@ mod tests {
         let copy = TexelSteps::between(&radiance, &color, tonemapped(RadianceToColor::Tonemap));
         let copy = copy.unwrap();
         assert!(copy.tonemap && copy.unpremultiply.is_some() && copy.premultiply);
-    }
-
-    /// An image's value conversion never shows `Radiance` as a `Color`: a
-    /// conversion's losses do.
-    #[test]
-    fn radiance_shown_as_a_color_is_no_value_conversion() {
-        let value_conversion = ResolvedValueConversion {
-            value_type_step: Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
-                RadianceToColor::Tonemap,
-            ))),
-            fit: None,
-        };
-        let radiance = light(RadianceUnit::Relative, AlphaEncoding::Straight);
-        assert!(
-            TexelValueConversion::new(&value_conversion, &radiance, &ColorValue::ENCODING).is_err()
-        );
     }
 
     const OVER_BLACK: ColorLosses = ColorLosses {
@@ -1445,7 +1170,6 @@ mod tests {
                     .map(|texel| {
                         (TexelConversion::between(&linear, &from, OVER_BLACK).unwrap())
                             .applied_to(*texel)
-                            .unwrap()
                     })
                     .collect::<Vec<_>>();
                 for to in ColorSpaceId::iter() {
@@ -1453,12 +1177,12 @@ mod tests {
                     let there = TexelConversion::between(&from, &to, OVER_BLACK).unwrap();
                     let back = TexelConversion::between(&to, &from, OVER_BLACK).unwrap();
                     let on_the_cpu = (texels.iter())
-                        .map(|texel| there.applied_to(*texel).unwrap())
+                        .map(|texel| there.applied_to(*texel))
                         .collect::<Vec<_>>();
                     let on_the_gpu = mapped_on_gpu(
                         &runtime,
                         &texel_conversion_wgsl(),
-                        &there.wgsl_applied_to("source[index]").unwrap(),
+                        &there.wgsl_applied_to("source[index]"),
                         &texels,
                     );
                     let close = |actual: &[f32; 4], expected: &[f32; 4]| {
@@ -1471,7 +1195,7 @@ mod tests {
                             close(gpu, cpu),
                             "{from:?} to {to:?}: {gpu:?} on the GPU, {cpu:?} on the CPU"
                         );
-                        let round_trip = back.applied_to(*cpu).unwrap();
+                        let round_trip = back.applied_to(*cpu);
                         assert!(
                             close(&round_trip, texel),
                             "{from:?} to {to:?} and back: {round_trip:?}, not {texel:?}"
@@ -1491,9 +1215,8 @@ mod tests {
         let target = Encoding::SRGB_STRAIGHT_IN_RANGE;
         // Light 1.5 times white in red, at a quarter of coverage.
         let texel = [0.375, 0.175, 0.05, 0.25];
-        let expected = (TexelConversion::between(&linear, &target, OVER_BLACK).unwrap())
-            .applied_to(texel)
-            .unwrap();
+        let expected =
+            (TexelConversion::between(&linear, &target, OVER_BLACK).unwrap()).applied_to(texel);
         assert!(expected[3] > 0.3, "{expected:?}: its alpha raised");
         let close = |actual: &[f32; 4]| {
             (actual.iter().zip(&expected))
@@ -1502,11 +1225,10 @@ mod tests {
         let runtime = Runtime::new_headless().unwrap();
         for space in [ColorSpaceId::Oklab, ColorSpaceId::OkLCh] {
             let lab = in_space(space, AlphaEncoding::Premultiplied);
-            let in_lab = (TexelConversion::between(&linear, &lab, OVER_BLACK).unwrap())
-                .applied_to(texel)
-                .unwrap();
+            let in_lab =
+                (TexelConversion::between(&linear, &lab, OVER_BLACK).unwrap()).applied_to(texel);
             let there = TexelConversion::between(&lab, &target, OVER_BLACK).unwrap();
-            let on_the_cpu = there.applied_to(in_lab).unwrap();
+            let on_the_cpu = there.applied_to(in_lab);
             assert!(
                 close(&on_the_cpu),
                 "{space:?}: {on_the_cpu:?}, not {expected:?}"
@@ -1514,7 +1236,7 @@ mod tests {
             let on_the_gpu = mapped_on_gpu(
                 &runtime,
                 &texel_conversion_wgsl(),
-                &there.wgsl_applied_to("source[index]").unwrap(),
+                &there.wgsl_applied_to("source[index]"),
                 &[in_lab],
             );
             assert!(
@@ -1536,7 +1258,7 @@ mod tests {
                 OVER_BLACK,
             )
             .unwrap();
-            conversion.applied_to([0.2, 0.5, 0.9, 0.5]).unwrap()
+            conversion.applied_to([0.2, 0.5, 0.9, 0.5])
         };
         let [lightness, chroma, hue, _] = into(AlphaEncoding::Straight);
         let premultiplied = into(AlphaEncoding::Premultiplied);

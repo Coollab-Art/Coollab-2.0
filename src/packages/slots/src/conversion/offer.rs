@@ -14,7 +14,8 @@ pub struct ResolvedConversion {
 }
 
 /// What a resolved conversion does to each value once its alpha is gone, in order: its
-/// ValueType step, its fit. An image's conversion applies it per pixel.
+/// ValueType step, its fit. A function's conversion, an image's included, applies it to each
+/// value it computes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ResolvedValueConversion {
     pub value_type_step: Option<ValueTypeStep>,

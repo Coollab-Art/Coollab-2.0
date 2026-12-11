@@ -119,9 +119,7 @@ pub mod text;
 pub use bound_slots::{BoundFunction, BoundSlots, OutputsAs};
 pub use callee::{BuildFuture, Built, Callee, Compiled, WeakCallees};
 pub use compile::{NotShownAsAnImage, compile_root, compile_unit, rendered_output_type};
-pub use convert::{
-    convert, convert_function_with, convert_image_with, convert_implicitly, convert_with,
-};
+pub use convert::{convert, convert_function_with, convert_implicitly, convert_with};
 pub use debug_options::CompileDebugOptions;
 pub use frame::FRAME_WGSL;
 pub use glsl_uniform_block::{

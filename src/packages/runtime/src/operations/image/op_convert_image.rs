@@ -1,24 +1,22 @@
 use crate::operations::gpu::stored_from_pin;
 use crate::prelude::*;
 use crate::{Converted, NodeId, attached_to_ui_node};
-use slots::{AcceptedAsItIs, ColorLosses, ResolvedValueConversion};
+use slots::{AcceptedAsItIs, ColorLosses};
 use utils::{Error, user_error};
 
 /// `image` in the `target` encoding and, `fitted`, at its size, placed and
 /// filtered as it says: itself when it already is both
 /// (`ImageData::converted_to`, `ImageData::resampled`), what `target` can't
-/// hold lost as `losses` says. A wire's conversion is applied per pixel in
-/// the same blit: its alpha step is `losses`', then `value_conversion`, read with the
-/// image's own encoding (`ImageData::read_as`).
+/// hold lost as `losses` says, as its reader declares: a wire's conversion is code
+/// (`compiler::convert`), never this.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvertImage {
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageStorage>,
     /// What else passes through as it is: what its reader accepts as it is. Only when not
-    /// `fitted`, and converting no value at runtime.
+    /// `fitted`.
     pub also_accepted: Option<AcceptedAsItIs>,
     pub losses: ColorLosses,
-    pub value_conversion: ResolvedValueConversion,
     #[input_pins]
     pub fitted: Option<FitTo>,
     /// Who to warn when it clamps a `Color` past 1 into `target`: only for an
@@ -84,13 +82,7 @@ impl Execute for OpConvertImage {
             Some(fitted) => Some((ctx.resolve(&fitted.target_size)?.0, fitted.behaviour)),
             None => None,
         };
-        let value_conversion = TexelValueConversion::new(
-            &self.value_conversion,
-            &image.stored().encoding(),
-            &target.encoding(),
-        )?;
-        let passes_through = value_conversion == TexelValueConversion::default()
-            && fitted.is_none()
+        let passes_through = fitted.is_none()
             && (self.also_accepted.as_ref())
                 .is_some_and(|accepted| accepted.accepts(image.stored()));
         let converted = if passes_through {
@@ -98,15 +90,6 @@ impl Execute for OpConvertImage {
                 image,
                 clamp: ColorClamp::None,
             }
-        } else if value_conversion != TexelValueConversion::default() {
-            image.read_as(
-                &target,
-                self.losses,
-                value_conversion,
-                fitted,
-                key,
-                &mut ctx.frame_context(),
-            )?
         } else {
             match fitted {
                 Some((target_size, behaviour)) => image.resampled(

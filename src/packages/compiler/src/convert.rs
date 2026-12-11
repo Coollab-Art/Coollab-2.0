@@ -5,28 +5,28 @@
 //! HirNodes: a `connect` accepting a subtype only lets `insert_conversions`
 //! add one. See `120-Convert Redesign.md`.
 
+use crate::gpu_helpers::HirBake;
 use crate::hir_graph::GraphBuilder;
 use crate::ir::{
-    CONVERTED_INPUT, HirConstant, HirConvertDyn, HirConvertImage, HirValueFunction,
+    CONVERTED_INPUT, HirConvertDyn, HirImageSize, HirReadImageSpan, HirValueFunction,
     ValueFunctionType,
 };
 use crate::pin::image_data_leaf_type;
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::prelude::ImageStorageValue;
 use slots::{
     AlphaEncoding, CodeEncoding, Encoding, Form, LeafType, RadianceToColor, RadianceUnit,
-    ResolvedConversion, SlotType, Stored, ValueType, ValueTypeStep,
+    ResolvedConversion, SlotType, StorageFormats, Stored, ValueType, ValueTypeStep,
 };
 use utils::{Result, ResultExt, internal_error, unsupported_error};
 
 /// Inserts what converts `producer` into a pin of `to` as `conversion` says, by what each is: a
 /// ValueFunction into the function its reader calls, composed into that reader's shader
 /// ([`convert_function_with`]), or into the function of what a pin of stored data stores, which
-/// it bakes; ImageData read by code as a function sampling it, where a ValueType step reads its
-/// values as another ValueType; any other image per pixel, stored as `image_storage` gives for
-/// it ([`convert_image_with`]); else a value ([`convert_with`]). A shape drawn is left to what
-/// reads it, which draws it: its reader's code, or the bake of a pin of stored data.
+/// it bakes; ImageData read as a function sampling it, converted as code, and baked at its own
+/// texels where the pin stores data, as `image_storage` gives for it; else a value
+/// ([`convert_with`]). A shape drawn is left to what reads it, which draws it: its reader's code,
+/// or the bake of a pin of stored data.
 pub fn convert(
     graph: &mut impl GraphBuilder,
     producer: impl IntoOutputPin,
@@ -54,26 +54,30 @@ pub fn convert(
             let function = ValueFunctionType::of_code(&leaf, stored.encoding())?;
             convert_function_with(graph, producer, function, &conversion)
         }
-        // ImageData read by code, as a function sampling it, converted as code where a ValueType
-        // step reads its values as another ValueType's: no op converts one ValueType's texels
-        // into another's - but `Radiance` shown as a `Color`, which its per-pixel conversion
-        // tonemaps or clamps.
-        // TODO(Compiler) every conversion of ImageData realized so (11b11's item 2).
+        // ImageData converted is read as a function sampling it, converted as code.
         (PinType::Data(ref data), PinType::ValueFunction(function))
-            if conversion.value.value_type_step.is_some()
-                && conversion.radiance_to_color().is_none()
-                && let Some(leaf) = image_data_leaf_type(data) =>
+            if let Some(leaf) = image_data_leaf_type(data) =>
         {
-            let read = image_read_as_function(leaf)?;
-            // Read as it is, its reader drawing it.
-            let (to, conversion) = if drawn {
-                (read.clone(), ResolvedConversion::default())
-            } else {
-                (function.clone(), conversion)
-            };
-            let mut converting = HirValueFunction::converting(read, to, &conversion)?;
-            converting.input_pin(CONVERTED_INPUT)?.connect(producer)?;
-            graph.add_fallible_dyn_node(converting)
+            image_converted_as_code(graph, producer, leaf, function.clone(), &conversion)
+        }
+        // Converted as code into a function of what the pin stores, baked at the ImageData's own
+        // resolution over its own span: each texel of the bake is one of the ImageData's, never
+        // resampled.
+        (PinType::Data(ref data), PinType::Data(target))
+            if let Some(leaf) = image_data_leaf_type(data)
+                && let Some(target_leaf) = image_data_leaf_type(target) =>
+        {
+            let stored = image_storage(target_leaf)?;
+            let stored = stored.converted_to(target_showing(
+                stored.encoding(),
+                conversion.radiance_to_color(),
+            ))?;
+            let code_leaf =
+                CodeEncoding::from(stored.encoding()).leaf_type(target_leaf.form().clone());
+            let function = ValueFunctionType::of_code(&code_leaf, stored.encoding())?;
+            let converted =
+                image_converted_as_code(graph, producer.clone(), leaf, function, &conversion)?;
+            bake_at_the_texels_of(graph, converted, producer, target, stored)
         }
         // A single value wired into a function is a constant function of it: converted as a value.
         (PinType::Data(data), PinType::ValueFunction(function))
@@ -87,10 +91,6 @@ pub fn convert(
             convert_with(graph, producer, DataType::Slot(value), conversion)
         }
         (PinType::Data(_), to) => match to.slot_type() {
-            Some(SlotType::Leaf(leaf)) if leaf.is_function_of_a_position_2d() => {
-                let stored = image_storage(&leaf)?;
-                convert_image_with(graph, producer, conversion, leaf, stored)
-            }
             Some(slot_type) => convert_with(graph, producer, DataType::Slot(slot_type), conversion),
             None => Err(internal_error!("converting a value into a {to}")),
         },
@@ -169,26 +169,54 @@ pub fn convert_function_with(
     graph.add_fallible_dyn_node(converting)
 }
 
-/// Inserts a `HirConvertImage` converting the image `producer` per pixel as
-/// `conversion` says - what [`convert_with`] does for a value - into an
-/// image of `to` stored as `target`, narrowed into [0, 1] where it shows
-/// `Radiance` as a `Color` (`target_showing`).
-pub fn convert_image_with(
+/// The function `to` computing what the ImageData `producer`, of `leaf`, holds, converted as
+/// `conversion` says: read as a function sampling it, converted value by value
+/// (`HirValueFunction::converting`). A shape drawn is read as it is, its reader drawing it.
+fn image_converted_as_code(
     graph: &mut impl GraphBuilder,
-    producer: impl IntoOutputPin,
-    conversion: ResolvedConversion,
-    to: LeafType,
-    target: Stored,
+    producer: OutputPin<TypedAtConstruction>,
+    leaf: &LeafType,
+    to: ValueFunctionType,
+    conversion: &ResolvedConversion,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let target = target.converted_to(target_showing(
-        target.encoding(),
-        conversion.radiance_to_color(),
-    ))?;
-    let target = graph.add_node(HirConstant::new(ImageStorageValue(target)));
-    let mut converted = HirConvertImage::with_conversion(conversion, to);
-    converted.image.connect(producer.into_output_pin())?;
-    converted.target.connect(target);
-    Ok(graph.add_dyn_node(converted))
+    let read = image_read_as_function(leaf)?;
+    let mut converting = if conversion.value.value_type_step == Some(ValueTypeStep::Drawn) {
+        HirValueFunction::converting(read.clone(), read, &ResolvedConversion::default())?
+    } else {
+        HirValueFunction::converting(read, to, conversion)?
+    };
+    converting.input_pin(CONVERTED_INPUT)?.connect(producer)?;
+    graph.add_fallible_dyn_node(converting)
+}
+
+/// The bake of `function` into ImageData of `target` stored as `stored`, at the resolution of the
+/// ImageData `image` and over its span, so each of its texels is one of `image`'s.
+fn bake_at_the_texels_of(
+    graph: &mut impl GraphBuilder,
+    function: OutputPin<TypedAtConstruction>,
+    image: OutputPin<TypedAtConstruction>,
+    target: &DataType,
+    stored: Stored,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let PinType::ValueFunction(function_type) = function.pin_type() else {
+        return Err(internal_error!("baking a {}", function.pin_type()));
+    };
+    let mut bake = HirBake::read_by(
+        &function_type,
+        target,
+        Some(&StorageFormats::One(stored.format())),
+    )?;
+    bake.label = Some("an image converted".to_owned());
+    bake.function.connect(function)?;
+    bake.resolution
+        .connect(graph.add_node(HirImageSize::new(image.clone())));
+    let span = {
+        let mut span = HirReadImageSpan::new();
+        span.image.connect(image)?;
+        graph.add_node_with_outputs(span)
+    };
+    bake.set_region(span.region);
+    graph.add_fallible_dyn_node(bake)
 }
 
 /// The function ImageData of `leaf` is read as by the code converting it: in linear light for a

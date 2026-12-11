@@ -1,8 +1,9 @@
 //! What a ValueFunction computes, converted as the wire carrying it chose: a ValueFunction of its
 //! own, composed into the shader of what reads it as any other, never an op on data - no data
-//! carries a ValueFunction's values. Its readings and fits call the functions an image's
-//! conversion applies to each pixel (`runtime::gpu::texel_conversion::value_conversion_wgsl`),
-//! which the shader composing it declares. See `315-Lifting and the Domain Rule.md`.
+//! carries a ValueFunction's values, an ImageData's read as a function sampling it
+//! (`compiler::convert`). Its readings and fits call the functions of
+//! `runtime::gpu::texel_conversion::value_conversion_wgsl`, which the shader composing it
+//! declares. See `315-Lifting and the Domain Rule.md`.
 
 use super::{HirValueFunction, ValueFunctionType, parameter_wgsl_type};
 use crate::gpu_helpers::subtype_read_as_colour;
@@ -14,7 +15,7 @@ use slots::{
     AlphaEncoding, AlphaRemoval, ColorLosses, ColorSpace, ColorToNumber, Encoding, InputKind,
     ResolvedConversion, Rounding, SlotId, ValueTypeStep, WireReading,
 };
-use utils::{Result, internal_error, unsupported_error};
+use utils::{Error, Result, internal_error, unsupported_error};
 
 /// The input of a converting ValueFunction what it converts is wired into.
 pub(crate) const CONVERTED_INPUT: &str = "converted_function";
@@ -77,13 +78,16 @@ impl HirValueFunction {
             to_type.wgsl(),
             ids.join(", ")
         );
-        Self::new(
+        let converted = SlotId::new(CONVERTED_INPUT)?;
+        let mut function = Self::new(
             wgsl,
             "main",
             to,
-            vec![(SlotId::new(CONVERTED_INPUT)?, from, InputKind::Ordinary)],
+            vec![(converted.clone(), from, InputKind::Ordinary)],
             CodeEnvironment::none(),
-        )
+        )?;
+        function.pointwise_of = Some(converted);
+        Ok(function)
     }
 }
 
@@ -145,8 +149,10 @@ fn value_type_step_wgsl(
                 alpha: alpha.unwrap_or_default(),
                 radiance,
             };
-            return TexelConversion::between(from_encoding, to_encoding, losses)?
-                .wgsl_applied_to(value);
+            return Ok(
+                TexelConversion::between(from_encoding, to_encoding, losses)?
+                    .wgsl_applied_to(value),
+            );
         }
         None | Some(ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength) => {
             return the_same_number();
@@ -162,8 +168,10 @@ fn value_type_step_wgsl(
             // A colour, in the colour encoding it is read in.
             return match subtype_read_as_colour(reading) {
                 Some((encoding, wgsl)) => {
-                    TexelConversion::between(&encoding, to_encoding, ColorLosses::default())?
-                        .wgsl_applied_to(&wgsl(value))
+                    Ok(
+                        TexelConversion::between(&encoding, to_encoding, ColorLosses::default())?
+                            .wgsl_applied_to(&wgsl(value)),
+                    )
                 }
                 None => the_same_number(),
             };
@@ -203,8 +211,7 @@ fn value_type_step_wgsl(
             wgsl_float_literal(threshold.0.0)?
         )),
         WireReading::ColorToNumber(reading) => {
-            // As an image's conversion reads a pixel: straight, or made opaque as the wire chose
-            // where it removes the alpha; in Oklab for its lightness, in linear light for its
+            // Straight, or made opaque as the wire chose where it removes the alpha; in Oklab for its lightness, in linear light for its
             // average.
             let read_alpha = match alpha {
                 Some(_) => AlphaEncoding::Opaque,
@@ -215,7 +222,10 @@ fn value_type_step_wgsl(
                 ..ColorLosses::default()
             };
             let read = |encoding: Encoding| {
-                TexelConversion::between(from_encoding, &encoding, losses)?.wgsl_applied_to(value)
+                Ok::<_, Error>(
+                    TexelConversion::between(from_encoding, &encoding, losses)?
+                        .wgsl_applied_to(value),
+                )
             };
             let number = match reading {
                 ColorToNumber::Lightness => format!(

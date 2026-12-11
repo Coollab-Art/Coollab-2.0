@@ -321,42 +321,6 @@ impl ImageData {
         })
     }
 
-    /// The image stored as `target`, what it can't hold lost as `losses`
-    /// says, each pixel's value converted as `value_conversion` says (a
-    /// wire's remap, a lightness), at `fitted`'s size, placed and filtered as
-    /// it says, or at its own, under `key`. Never itself: even in `target`,
-    /// its pixels change.
-    pub fn read_as(
-        &self,
-        target: &Stored,
-        losses: ColorLosses,
-        value_conversion: TexelValueConversion,
-        fitted: Option<(ImageSize, ResizeBehaviour)>,
-        key: Key,
-        ctx: &mut FrameContext<'_>,
-    ) -> Result<Converted> {
-        let conversion = TexelConversion::with_value_conversion(
-            &self.stored.encoding(),
-            &target.encoding(),
-            losses,
-            value_conversion,
-        )?;
-        let (target_size, settings) = match fitted {
-            Some(fitted) => fitted,
-            None => (
-                self.size()?,
-                ResizeBehaviour {
-                    placement: ResizePlacement::Stretch,
-                    filter: InterpolationFilter::Nearest,
-                },
-            ),
-        };
-        Ok(Converted {
-            image: self.blitted(target_size, settings, target, conversion, key, ctx)?,
-            clamp: conversion.clamp(),
-        })
-    }
-
     /// The image blitted into a texture of `target_size` stored as `target`,
     /// placed and filtered as `settings` say, its texels converted
     /// as `conversion` says.

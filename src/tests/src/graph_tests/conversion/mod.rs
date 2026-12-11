@@ -4,4 +4,8 @@
 
 use crate::graph_tests;
 
-graph_tests!(remapped_level, tonemapped_hdr_image);
+graph_tests!(
+    converted_image_keeps_its_texels(check),
+    remapped_level,
+    tonemapped_hdr_image
+);
