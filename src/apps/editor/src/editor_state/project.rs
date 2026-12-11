@@ -233,7 +233,7 @@ impl EditorState {
         }
         let view = self.view();
         // Armed again once the folder is created, the view differing still.
-        if same_but_for_a_playing_time(&view, &self.saved_view)
+        if same_but_for_a_playing_time(view, self.saved_view)
             || self.projects.view_file().is_none()
         {
             return;
@@ -316,9 +316,9 @@ impl EditorState {
 }
 
 /// Whether `view` differs from `saved` only by the time of a preview playing in both.
-fn same_but_for_a_playing_time(view: &ProjectView, saved: &ProjectView) -> bool {
+fn same_but_for_a_playing_time(view: ProjectView, saved: ProjectView) -> bool {
     let playing = view.preview.playback.playing && saved.preview.playback.playing;
-    let mut at_the_saved_time = view.clone();
+    let mut at_the_saved_time = view;
     at_the_saved_time.preview.time_in_nanoseconds = saved.preview.time_in_nanoseconds;
-    view == saved || (playing && at_the_saved_time == *saved)
+    view == saved || (playing && at_the_saved_time == saved)
 }
