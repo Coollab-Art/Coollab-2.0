@@ -586,7 +586,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 .collect();
             assert_eq!(mipmapped.len(), 1);
             assert_eq!(
-                constant_stored(&executable, mipmapped[0].target.from).encoding(),
+                constant_stored(&executable, mipmapped[0].target.as_ref().unwrap().from).encoding(),
                 accepted.narrowed_into_range()
             );
             assert!(

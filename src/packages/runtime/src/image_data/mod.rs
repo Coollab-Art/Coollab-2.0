@@ -374,12 +374,12 @@ impl ImageData {
         let destination_rect = settings
             .placement
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
-        // Shrinking with a Linear filter, the blit reads the source's levels
-        // (`blit.wgsl`).
-        let shrinks = target_size.width() < source_size.width()
-            || target_size.height() < source_size.height();
+        // Shrinking to half or less with a Linear filter, the blit reads a coarser level of the
+        // source (`blit.wgsl`).
+        let shrinks_by_half = source_size.width() as f32 >= 2. * destination_rect.w
+            || source_size.height() as f32 >= 2. * destination_rect.h;
         // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
-        let source = if shrinks && settings.filter == InterpolationFilter::Linear {
+        let source = if shrinks_by_half && settings.filter == InterpolationFilter::Linear {
             self.mipmapped(
                 Key::of(&("mipmapped", self.key)),
                 &self.stored,

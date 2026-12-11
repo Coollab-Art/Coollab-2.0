@@ -216,7 +216,7 @@ fn a_clamp_known_only_at_runtime_warns_at_runtime() {
     let mipmapping = |image, target| {
         Operation::Mipmapped(OpMipmapped {
             image: InputPin::new(image),
-            target: InputPin::new(target),
+            target: Some(InputPin::new(target)),
             also_accepted: None,
             losses: ColorLosses::default(),
             runtime_clamp_warning: Some(clamped_reading()),

@@ -11,7 +11,7 @@ use crate::ir::{
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress};
 use runtime::operations::prelude::{ClampedReading, MipmapMode};
 use slots::prelude::{EnumValueBridge, ImageStorageValue, Value};
-use slots::{AcceptedEncodings, ColorLosses};
+use slots::{AcceptedEncodings, ColorLosses, SlotType};
 use utils::{Error, OptionExt, Result, internal_error};
 
 /// Gives one `HirMipmapped` to each image that some pass reads above level
@@ -34,16 +34,27 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
             continue;
         }
         let (read, runtime_clamp_warning) = read;
-        let mut mipmapped = HirMipmapped::new(&read.read_as.target);
-        mipmapped.image.connect(OutputPin::new_typed(
-            read.image,
-            output_spec(&graph.nodes, read.image)?.pin_type,
-        ))?;
+        let image_type = output_spec(&graph.nodes, read.image)?.pin_type;
+        let mut mipmapped = match &read.read_as {
+            Some(read_as) => {
+                let mut mipmapped = HirMipmapped::new(&read_as.target);
+                (mipmapped.target_mut())
+                    .internal_context("a chain built in a target has no target pin")?
+                    .connect(graph.add_atomic(HirConstant::new(ImageStorageValue(read_as.target))));
+                mipmapped.also_accepted = read_as.also_accepted.clone();
+                mipmapped.losses = read_as.losses;
+                mipmapped
+            }
+            None => HirMipmapped::as_stored(
+                (image_type.as_data_slot())
+                    .and_then(SlotType::as_leaf)
+                    .with_internal_context(|| format!("a chain of a {image_type}"))?
+                    .clone(),
+            ),
+        };
         mipmapped
-            .target
-            .connect(graph.add_atomic(HirConstant::new(ImageStorageValue(read.read_as.target))));
-        mipmapped.also_accepted = read.read_as.also_accepted.clone();
-        mipmapped.losses = read.read_as.losses;
+            .image
+            .connect(OutputPin::new_typed(read.image, image_type))?;
         mipmapped.runtime_clamp_warning = runtime_clamp_warning.clone();
         let mipmapped = graph.add_node(mipmapped).into_output_pin().address;
         mipmapped_of.push(((read, runtime_clamp_warning), mipmapped));
@@ -63,13 +74,9 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
             let read = with_runtime_clamp_warning(graph, node, &slot.name, read);
             if let Some((_, mipmapped)) = mipmapped_of.iter().find(|(of, _)| *of == read) {
                 let (read, _) = read;
-                warnings.extend(clamp_warning(
-                    graph,
-                    node,
-                    &slot.name,
-                    read.image,
-                    &read.read_as,
-                ));
+                if let Some(read_as) = &read.read_as {
+                    warnings.extend(clamp_warning(graph, node, &slot.name, read.image, read_as));
+                }
                 rewires.push((node_index, slot_index, *mipmapped));
             }
         }
@@ -91,16 +98,17 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
 
 /// An image a pass reads, and how: in its own encoding when the pass
 /// accepts it, otherwise converted to the best accepted, the others passed
-/// through as they are when the image's own is known only at runtime.
+/// through as they are when the image's own is known only at runtime;
+/// `read_as` `None` where it takes any, its texels converted by flags read at
+/// runtime.
 #[derive(Clone, PartialEq, Eq)]
 struct TextureRead {
     image: OutputPinAddress,
-    read_as: ImageConversion,
+    read_as: Option<ImageConversion>,
 }
 
 /// How `slot`'s pass reads what it binds there; `None` for a binding
-/// declaring nothing it accepts, or any encoding (no sampled texture: what
-/// it samples declares its `TextureReads`), or unplugged.
+/// declaring nothing it accepts, or unplugged.
 fn texture_read(
     graph: &IrGraph,
     known: &mut ProducedEncodings,
@@ -110,7 +118,10 @@ fn texture_read(
         return Ok(None);
     };
     if *accepts == AcceptedEncodings::Any {
-        return Ok(None);
+        return Ok(Some(TextureRead {
+            image,
+            read_as: None,
+        }));
     }
     let pin_type = output_spec(&graph.nodes, image)?.pin_type;
     let produced_value_type = pin_type
@@ -143,7 +154,10 @@ fn texture_read(
             overshoot_loss: OvershootLoss::None,
         },
     };
-    Ok(Some(TextureRead { image, read_as }))
+    Ok(Some(TextureRead {
+        image,
+        read_as: Some(read_as),
+    }))
 }
 
 /// `read`, by the input `input` of `reader`, and who its chain warns at
@@ -155,7 +169,8 @@ fn with_runtime_clamp_warning(
     input: &str,
     read: TextureRead,
 ) -> (TextureRead, Option<ClampedReading>) {
-    let warning = (read.read_as.overshoot_loss == OvershootLoss::OnlyItsDataTells)
+    let warning = (read.read_as.as_ref())
+        .is_some_and(|read_as| read_as.overshoot_loss == OvershootLoss::OnlyItsDataTells)
         .then(|| clamped_reading(graph, reader, input, read.image));
     (read, warning)
 }

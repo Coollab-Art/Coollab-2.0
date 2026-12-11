@@ -11,7 +11,9 @@ use slots::{AcceptedAsItIs, ColorLosses};
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMipmapped {
     pub image: InputPin<DtyAnyImage>,
-    pub target: InputPin<DtyImageStorage>,
+    /// `None` for the image's own storage: a reader taking it as it is, its texels converted
+    /// by flags read at runtime.
+    pub target: Option<InputPin<DtyImageStorage>>,
     /// What else its reader accepts as it is: an image already so keeps its own encoding, its
     /// chain built in it.
     pub also_accepted: Option<AcceptedAsItIs>,
@@ -27,13 +29,14 @@ pub struct OpMipmapped {
 impl Execute for OpMipmapped {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
-        let target = stored_from_pin(&self.target, ctx)?;
-        let target = if (self.also_accepted.as_ref())
-            .is_some_and(|accepted| accepted.accepts(image.stored()))
-        {
-            *image.stored()
-        } else {
-            target
+        let target = match &self.target {
+            Some(target)
+                if !(self.also_accepted.as_ref())
+                    .is_some_and(|accepted| accepted.accepts(image.stored())) =>
+            {
+                stored_from_pin(target, ctx)?
+            }
+            Some(_) | None => *image.stored(),
         };
         let key = ctx.output_key(0);
         let mipmapped = image.mipmapped(key, &target, self.losses, &mut ctx.frame_context())?;

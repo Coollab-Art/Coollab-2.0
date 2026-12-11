@@ -41,7 +41,7 @@ pub(crate) fn premultiplied(encoding: Encoding) -> Encoding {
     }
 }
 
-/// How a function reads an image it samples, always at its base level.
+/// How a function reads an image it samples.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum ImageReading {
     /// As the image is to the scene: past its region what its span says, its texels filtered
@@ -74,9 +74,10 @@ pub(crate) enum SampledTexels<'a> {
 /// says, so its edge is filtered, never cut - and returning what `texels` says; and the WGSL
 /// constants it compares what the image is outside its region with. A hardware sampler
 /// wraps as its address modes say, read from the same span, and fades out past the edge of an
-/// image transparent outside it as the hand filter does. It reads the base level, filtering its
-/// texels as `reading` says. A row of texels (`GridShape::Texture1D`, a function of one float
-/// stored) is read at its point along it, from 0 to 1, its edge texels past them.
+/// image transparent outside it as the hand filter does. Read as the scene reads it, at the
+/// level its footprint gives, else at its base level, its texels filtered as `reading` says. A
+/// row of texels (`GridShape::Texture1D`, a function of one float stored) is read at its point
+/// along it, from 0 to 1, its edge texels past them.
 pub(crate) fn sample_body_wgsl(
     texture: &str,
     span: &ImageSpanNames,
@@ -107,12 +108,38 @@ pub(crate) fn sample_body_wgsl(
         constant: &constant,
     };
     let (min, max) = (field(&span.region_min), field(&span.region_max));
-    // TODO(Compiler) a level picked from the footprint (`footprint()` against the texel size)
-    // would read here in place of level 0, which a pyramid blur may want: the level-read
-    // machinery to restore from is in commits 018ef8817 and ecf5673c4.
+    // The level, and the statements binding it. Read as the scene reads it, the finest level at
+    // most twice as fine as the footprint, read alone, as `blit.wgsl` picks one: a shrunk image
+    // neither shimmers nor blurs. Read as a texture, its base level, as a foreign host reads one.
+    // A sampler clamps the level to the texture's own, so its mode alone decides whether the
+    // texture gets levels (`place_mip_chains`); the hand filter loads one that must exist.
+    let (level_statements, level, level_float) = match (grid, reading) {
+        (GridShape::Texture2D, ImageReading::OfTheScene) => {
+            let clamped = match span.sampler {
+                Some(_) => "max(sample_finest_level, 0.0)".to_owned(),
+                None => format!(
+                    "clamp(sample_finest_level, 0.0, f32(textureNumLevels({texture}) - 1u))"
+                ),
+            };
+            (
+                format!(
+                    r"    let sample_texels_per_unit = vec2<f32>(textureDimensions({texture})) / ({max} - {min});
+    let sample_footprint_in_texels = footprint_per_axis() * abs(sample_texels_per_unit);
+    let sample_finest_level = floor(log2(max(sample_footprint_in_texels.x, sample_footprint_in_texels.y)));
+    let sample_level = {clamped};
+"
+                ),
+                "i32(sample_level)",
+                "sample_level",
+            )
+        }
+        (GridShape::Texture1D, _) | (GridShape::Texture2D, ImageReading::AsATexture) => {
+            (String::new(), "0", "0.0")
+        }
+    };
     let filtered = match &span.sampler {
         Some(sampler) => format!(
-            r"    let sampled = textureSampleLevel({texture}, {sampler}, uv, 0.0);
+            r"    let sampled = textureSampleLevel({texture}, {sampler}, uv, {level_float});
     let size = vec2<f32>(textureDimensions({texture}));
     let at = uv * size;
     let coverage = clamp(at + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * clamp(size + 0.5 - at, vec2<f32>(0.0), vec2<f32>(1.0));
@@ -121,7 +148,7 @@ pub(crate) fn sample_body_wgsl(
             constant(Outside::Transparent)
         ),
         None if is_straight_colour => {
-            bilinear_filter_wgsl(texture, "uv", "0", read_outside, |texel| {
+            bilinear_filter_wgsl(texture, "uv", level, read_outside, |texel| {
                 format!("vec4<f32>({texel}.rgb * {texel}.a, {texel}.a)")
             })
         }
@@ -130,11 +157,11 @@ pub(crate) fn sample_body_wgsl(
                 flags,
                 filtering: FlagsFiltering::ByHand,
                 ..
-            } => bilinear_filter_wgsl(texture, "uv", "0", read_outside, |texel| {
+            } => bilinear_filter_wgsl(texture, "uv", level, read_outside, |texel| {
                 format!("converted_by_flags({texel}, vec2<u32>({flags}.x, 0u))")
             }),
             SampledTexels::Encoded(_) | SampledTexels::ConvertedByFlags { .. } => {
-                bilinear_filter_wgsl(texture, "uv", "0", read_outside, str::to_owned)
+                bilinear_filter_wgsl(texture, "uv", level, read_outside, str::to_owned)
             }
         },
     };
@@ -171,7 +198,7 @@ pub(crate) fn sample_body_wgsl(
     };
     Ok((
         enum_position_constants_wgsl::<Outside>(OUTSIDE_PREFIX),
-        format!("let uv = {uv};\n{filtered}    return {result};"),
+        format!("let uv = {uv};\n{level_statements}{filtered}    return {result};"),
     ))
 }
 

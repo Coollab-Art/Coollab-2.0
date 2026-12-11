@@ -23,7 +23,8 @@ pub struct HirMipmapped {
     /// Converted into its target as its chain is built.
     #[hir_node(encodings = AcceptedEncodings::Any)]
     pub image: InputPin<DtyAnyImage>,
-    pub target: InputPin<DtyImageStorage>,
+    /// `None` for the image's own storage, for a reader taking it as it is ([`Self::as_stored`]).
+    pub(crate) target: Option<InputPin<DtyImageStorage>>,
     /// What else its readers accept as it is: an image already so keeps its
     /// own encoding and format.
     pub also_accepted: Option<AcceptedAsItIs>,
@@ -48,16 +49,39 @@ impl HirMipmapped {
             runtime_clamp_warning: None,
             image_type: image_data_type_storing(&target.encoding()),
         })
+        .with_target()
+    }
+
+    /// Its chain built in the storage of the image of `image_type` it is given, known only at
+    /// runtime: for a reader converting its texels by flags read then.
+    pub fn as_stored(image_type: LeafType) -> Self {
+        hir_mipmapped_with_pins!({
+            label: None,
+            also_accepted: None,
+            losses: ColorLosses::default(),
+            runtime_clamp_warning: None,
+            image_type,
+        })
+    }
+
+    fn with_target(mut self) -> Self {
+        self.target = Some(InputPin::new("target"));
+        self
+    }
+
+    /// Its `target` pin, wired to give the storage its chain is built in; `None` for one built in
+    /// its image's own.
+    pub fn target_mut(&mut self) -> Option<&mut InputPin<DtyImageStorage>> {
+        self.target.as_mut()
     }
 }
 
 impl HirMipmapped {
     /// Its target, unless what arrives may keep its own encoding.
     fn produces(&self) -> ProducedEncoding {
-        if self.also_accepted.is_none() {
-            named_by_pin(&self.target.name)
-        } else {
-            ProducedEncoding::AtRuntime
+        match &self.target {
+            Some(target) if self.also_accepted.is_none() => named_by_pin(&target.name),
+            Some(_) | None => ProducedEncoding::AtRuntime,
         }
     }
 }

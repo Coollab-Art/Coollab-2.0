@@ -5,11 +5,12 @@
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
-    HirColorPlot, HirPlot, encoding_read_as, is_shown_as_a_color_plot, is_shown_as_a_plot,
+    HirBake, HirColorPlot, HirPlot, encoding_read_as, is_shown_as_a_color_plot, is_shown_as_a_plot,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
-    HirConvertImage, HirStored, IrGraph, codegen, verify_value_functions_stay_in_their_unit,
+    HirConvertImage, HirStored, IrGraph, ValueFunctionType, codegen,
+    verify_value_functions_stay_in_their_unit,
 };
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
@@ -22,16 +23,17 @@ use runtime::operations::prelude::{
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, CodeEncoding,
-    ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, InheritedRole, LeafType, Part,
-    RadianceToColor, SlotType, ValueType,
+    ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, Encoding, Form, InheritedRole, LeafType,
+    Part, RadianceToColor, RadianceUnit, SlotType, ValueType,
 };
 use std::sync::Arc;
 use tasks::TaskContext;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// What a driver renders, compiled: `root` through [`compile_unit`], each of its leaf image
-/// outputs fitted, letterboxed, to the render size the driver gives and converted to the encoding
-/// it asks (`InheritedRole::OutputStorage`), in one op (`HirConvertImage::fitted`). A
+/// outputs brought to the render size the driver gives - a colour ImageData read over the frame
+/// as any reader reads it, placed where its span says and what it is outside it beyond - and
+/// converted to the encoding it asks (`InheritedRole::OutputStorage`, `HirConvertImage::fitted`). A
 /// ValueFunction it outputs is drawn first, at the render size: a function of one number plotted
 /// (`HirPlot`), or shown as a ramp where it computes a colour (`HirColorPlot`), a single value no
 /// image shows read as a colour input reads it (a number as a grey), any other baked
@@ -212,6 +214,15 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
                 };
                 fitted_and_encoded(&mut graph, baked, name)?
             }
+            Rendered::ReadOverTheFrame(function_type) => {
+                let read = {
+                    let mut bake = HirBake::new(function_type)?;
+                    bake.label = Some("The image over the frame".into());
+                    bake.function.connect(output.clone())?;
+                    graph.add_node(bake)
+                };
+                fitted_and_encoded(&mut graph, read, name)?
+            }
             Rendered::Fitted => fitted_and_encoded(&mut graph, output.clone(), name)?,
             Rendered::AsIs => output.clone(),
         };
@@ -227,6 +238,7 @@ pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
     match Rendered::of(&spec.name, &spec.pin_type)? {
         Rendered::Drawn(drawing) => Ok(drawing.data_type),
         Rendered::Baked(image_type) => Ok(image_type),
+        Rendered::ReadOverTheFrame(function_type) => Ok(HirBake::new(function_type)?.data_type()),
         Rendered::Fitted | Rendered::AsIs => spec.pin_type.data().cloned(),
     }
 }
@@ -243,7 +255,12 @@ enum Rendered {
     Drawn(Drawing),
     /// A ValueFunction baked into an image of this type at the render size, then fitted.
     Baked(DataType),
-    /// An image, fitted.
+    /// A colour ImageData read as a function of the point over the render frame, as any reader
+    /// of it reads it: placed where its span says, what it is outside it filling the rest.
+    ReadOverTheFrame(ValueFunctionType),
+    /// An ImageData of anything else, fitted.
+    // TODO(Compiler) read every ImageData over the frame, once a function of a point reads one
+    // of numbers or depths.
     Fitted,
     AsIs,
 }
@@ -329,16 +346,38 @@ impl Rendered {
             PinType::Data(data_type) if holds_image_data_in_a_bundle(data_type) => Err(
                 unsupported_error!("rendering the Bundle output `{name}`, which holds an image"),
             ),
-            PinType::Data(_)
+            PinType::Data(data_type)
                 if pin_type
                     .connection_into(&DataType::ANY_IMAGE.into())
                     .is_some() =>
             {
-                Ok(Rendered::Fitted)
+                Ok(read_over_the_frame(data_type)
+                    .map_or(Rendered::Fitted, Rendered::ReadOverTheFrame))
             }
             PinType::Data(_) => Ok(Rendered::AsIs),
         }
     }
+}
+
+/// The function a colour ImageData of `data_type` is read as over the frame: of a `Position2D`,
+/// premultiplied, as `sample.rs` filters it. `None` for an ImageData of anything else.
+fn read_over_the_frame(data_type: &DataType) -> Option<ValueFunctionType> {
+    let (value_type, form) = match data_type.as_slot().and_then(SlotType::as_leaf) {
+        Some(leaf) => (*leaf.value_type(), leaf.form().clone()),
+        None => (ValueType::Color, Form::FUNCTION_OF_A_POSITION_2D),
+    };
+    let encoding = match value_type {
+        ValueType::Color => Encoding::linear_color(AlphaEncoding::Premultiplied),
+        ValueType::Radiance => Encoding::Radiance {
+            unit: RadianceUnit::Relative,
+            alpha: AlphaEncoding::Premultiplied,
+        },
+        _ => return None,
+    };
+    Some(ValueFunctionType {
+        encoding: encoding.into(),
+        form,
+    })
 }
 
 /// Whether a function computing `computed` reads as an ImageFunction, baked as the ImageData of

@@ -34,21 +34,15 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
 }
 
 fn sample_linear(uv: vec2<f32>) -> vec4<f32> {
-    // Blits are axis-aligned scales, so the LOD is uniform over the whole rect.
-    // Magnification clamps to lod 0 and reads a single mip level; minification
-    // blends the two surrounding levels like trilinear filtering would.
+    // Blits are axis-aligned scales, so the level is uniform over the whole rect: the
+    // finest one at most twice the destination's size, read alone. Blending it with the
+    // next, as trilinear filtering does, blurs a slight shrink with a level of half the
+    // resolution (`blitted`).
     let src_size = vec2<f32>(textureDimensions(source_texture));
     let scale = src_size / params.rect.zw;
     let max_level = f32(textureNumLevels(source_texture) - 1u);
-    let lod = clamp(log2(max(scale.x, scale.y)), 0.0, max_level);
-    let level = i32(floor(lod));
-    let level_frac = lod - floor(lod);
-    let color = sample_bilinear_at_level(uv, level);
-    if (level_frac == 0.0) {
-        return color;
-    }
-    let coarser = sample_bilinear_at_level(uv, level + 1);
-    return mix(color, coarser, level_frac);
+    let level = clamp(floor(log2(max(scale.x, scale.y))), 0.0, max_level);
+    return sample_bilinear_at_level(uv, i32(level));
 }
 
 fn sample_nearest(uv: vec2<f32>) -> vec4<f32> {
