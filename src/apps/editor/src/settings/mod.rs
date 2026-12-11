@@ -12,7 +12,11 @@
 
 mod save;
 
+<<<<<<< Updated upstream
 pub use save::{SaveSettingsFile, chosen_file_saver, settings_saver};
+=======
+pub use save::{SaveSettingsFile, settings_saver, written_within};
+>>>>>>> Stashed changes
 
 use crate::directories::Directories;
 use crate::random::random_id;
@@ -23,8 +27,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tasks::{Tasks, Trigger};
-use utils::{Error, Result, ResultExt, internal_error, user_error};
+use tasks::{Coalesce, Tasks, Trigger};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// One settings file: what it holds, where it lives, how it is reached in
 /// [`Settings`]. Its fields are its settings, each `None` until chosen.
@@ -115,18 +119,18 @@ pub const RECENT_PROJECTS_MIGRATIONS: &[Migration] = &[];
 const RECENT_PROJECTS_KEPT: usize = 10;
 
 /// Where the window was when the editor last ran, to open it there again.
-/// Not a setting either.
 const WINDOW_PLACEMENT_FILE: &str = "window_placement.json5";
 pub const WINDOW_PLACEMENT_MIGRATIONS: &[Migration] = &[];
 
-/// Both settings files, the machine's id, and what saves each when it
-/// changes.
+/// Both settings files, what the editor remembers that nobody chooses - the
+/// machine's id, the recent projects, where the window was - and what saves
+/// each when it changes.
 pub struct Settings {
     pub user: UserSettings,
     pub machine: MachineSettings,
     pub machine_id: String,
     pub recent_projects: Vec<PathBuf>,
-    /// `None` until a visible window has been placed once.
+    /// `None` until a visible window's placement has been remembered once.
     pub window_placement: Option<WindowPlacement>,
     /// The operating system's names for the person and the machine, asked
     /// once: on a machine in a company domain, asking can take a while.
@@ -182,7 +186,7 @@ impl Settings {
                 tasks,
                 "machine id",
                 machine_id_path,
-                Duration::ZERO,
+                written_within(Duration::ZERO),
                 |editor| {
                     persistence::encode_versioned(
                         MACHINE_ID_MIGRATIONS,
@@ -194,7 +198,7 @@ impl Settings {
                 tasks,
                 "recent projects",
                 recent_projects_path,
-                Duration::from_millis(100),
+                written_within(Duration::from_millis(100)),
                 |editor| {
                     persistence::encode_versioned(
                         RECENT_PROJECTS_MIGRATIONS,
@@ -202,17 +206,20 @@ impl Settings {
                     )
                 },
             ),
-            // Not at every pixel of a drag.
             window_placement_saver: settings_saver(
                 tasks,
                 "window placement",
                 window_placement_path,
-                Duration::from_millis(500),
+                // Once a drag has stopped, not at each of its pixels.
+                Coalesce {
+                    settle: Duration::from_millis(500),
+                    min_interval: Duration::ZERO,
+                    max_delay: Duration::from_secs(5),
+                },
                 |editor| {
-                    persistence::encode_versioned(
-                        WINDOW_PLACEMENT_MIGRATIONS,
-                        &editor.settings().window_placement,
-                    )
+                    let placement = (editor.settings().window_placement.as_ref())
+                        .internal_context("no window placement to save")?;
+                    persistence::encode_versioned(WINDOW_PLACEMENT_MIGRATIONS, placement)
                 },
             ),
         };
@@ -374,7 +381,7 @@ fn saver<S: SettingsFile>(tasks: &Tasks, directories: &Directories) -> Trigger<S
         tasks,
         S::WHAT,
         S::folder(directories).join(S::FILE),
-        Duration::from_millis(100),
+        written_within(Duration::from_millis(100)),
         |editor| persistence::encode_versioned(S::MIGRATIONS, S::of(editor.settings())),
     )
 }

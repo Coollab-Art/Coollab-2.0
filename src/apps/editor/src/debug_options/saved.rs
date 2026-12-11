@@ -1,5 +1,5 @@
 use super::all_options;
-use crate::settings::{SaveSettingsFile, settings_saver};
+use crate::settings::{SaveSettingsFile, settings_saver, written_within};
 use persistence::Migration;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ pub fn options_saver(tasks: &Tasks, user_directory: &Path) -> Trigger<SaveSettin
         tasks,
         "debug options",
         options_file(user_directory),
-        Duration::from_millis(200),
+        written_within(Duration::from_millis(200)),
         |_| encode(&all_options().collect::<Vec<_>>()),
     )
 }

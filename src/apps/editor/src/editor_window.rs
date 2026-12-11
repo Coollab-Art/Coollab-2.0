@@ -4,6 +4,8 @@
 use egui_winit::accesskit_winit;
 use std::sync::Arc;
 use utils::{ImageSize, Result, ResultExt, UiThreadScope, internal_error};
+use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::monitor::MonitorHandle;
 use winit::window::Window;
 
 use crate::command::commands;
@@ -11,7 +13,9 @@ use crate::cursor;
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::StatusKey;
 use crate::frame_times::WindowPresence;
-use crate::window_placement;
+use crate::window_placement::{
+    Area, Monitor, NormalWindow, Observed, Size, WindowPlacement, where_to_open,
+};
 use runtime::{Runtime, configure_default_surface, new_instance, request_gpu};
 
 /// Whether the window is on screen. A hidden one draws nothing to its
@@ -135,31 +139,56 @@ impl EditorWindow {
         }
     }
 
-    /// Shows the window where it was when the editor last ran
-    /// (`window_placement`).
+    /// Shows the window where it was when the editor last ran, or maximized
+    /// on the primary monitor when its monitor is gone (`window_placement`).
+    /// Placed before it is shown, so it never appears anywhere else first.
     pub fn show(&self) {
-        window_placement::place(
-            &self.window,
-            self.editor.settings().window_placement.as_ref(),
-        );
-        self.window.set_visible(true);
+        let window = &self.window;
+        let monitors: Vec<Monitor> = window
+            .available_monitors()
+            .map(|handle| monitor_of(&handle))
+            .collect();
+        let saved = self.editor.settings().window_placement.as_ref();
+        match saved.and_then(|saved| Some((saved, where_to_open(saved, &monitors)?))) {
+            Some((saved, open_at)) => {
+                // The position first: a monitor of another scale changes the size.
+                // TODO(Editor) on macOS a physical position is converted with the window's scale,
+                // not the target monitor's: on a second monitor of another scale, it lands elsewhere.
+                window.set_outer_position(PhysicalPosition::new(open_at.outer_x, open_at.outer_y));
+                if let Some(inner) = open_at.inner {
+                    // Applied later, through a `Resized`, where it is not at once.
+                    let _ = window.request_inner_size(PhysicalSize::new(inner.width, inner.height));
+                }
+                window.set_maximized(saved.maximized);
+            }
+            None => {
+                if let Some(primary) = window.primary_monitor() {
+                    window.set_outer_position(primary.position());
+                }
+                window.set_maximized(true);
+            }
+        }
+        window.set_visible(true);
     }
 
-    /// Keeps where the window is now, for the next start - only a window the
-    /// user sees: a hidden editor, or one quitting, leaves what was kept.
+    /// Keeps where the window is now, for the next start. Only a window the
+    /// user sees: not a hidden editor's, nor one quitting, nor one not shown
+    /// yet, whose size at creation is not where the user put it. The window
+    /// mode is checked apart, since some platforms cannot tell visibility.
     pub fn remember_placement(&mut self) {
         if self.window_mode != WindowMode::Visible
             || self.editor.is_quitting()
             || self.window.is_visible() == Some(false)
+            || self.window.is_minimized() == Some(true)
         {
             return;
         }
-        if let Some(placement) = window_placement::current(
-            &self.window,
-            self.editor.settings().window_placement.as_ref(),
-        ) {
-            self.editor.remember_window_placement(placement);
-        }
+        let Some(observed) = observe(&self.window) else {
+            return;
+        };
+        let placement =
+            WindowPlacement::of(observed, self.editor.settings().window_placement.as_ref());
+        self.editor.remember_window_placement(placement);
     }
 
     /// The OS covered or minimized the window, or showed it again.
@@ -361,5 +390,51 @@ impl EditorWindow {
         if self.is_on_screen() {
             self.window.request_redraw();
         }
+    }
+}
+
+/// What `window` tells of where it is; `None` when it is on no monitor.
+fn observe(window: &Window) -> Option<Observed> {
+    let monitor = monitor_of(&window.current_monitor()?);
+    let maximized = window.is_maximized();
+    let normal = if maximized {
+        None
+    } else {
+        // Wayland gives no position.
+        window.outer_position().ok().map(|position| {
+            let outer = window.outer_size();
+            let inner = window.inner_size();
+            NormalWindow {
+                outer: Area {
+                    x: position.x,
+                    y: position.y,
+                    width: outer.width,
+                    height: outer.height,
+                },
+                inner: Size {
+                    width: inner.width,
+                    height: inner.height,
+                },
+            }
+        })
+    };
+    Some(Observed {
+        monitor,
+        maximized,
+        normal,
+    })
+}
+
+fn monitor_of(handle: &MonitorHandle) -> Monitor {
+    let position = handle.position();
+    let size = handle.size();
+    Monitor {
+        name: handle.name(),
+        area: Area {
+            x: position.x,
+            y: position.y,
+            width: size.width,
+            height: size.height,
+        },
     }
 }
