@@ -46,6 +46,9 @@ pub enum Phase {
     TaskSlices,
     Ui,
     AfterFrame,
+    /// Waiting for the window's surface to give a texture to draw on: on Metal, until the GPU
+    /// has shown an older frame, which waits behind the preview's work.
+    AcquireSurface,
     Tessellate,
     /// Uploading and encoding egui's draw, submitting and presenting it.
     Paint,
@@ -72,11 +75,17 @@ pub struct FrameWork {
     pub phases: [Duration; Phase::COUNT],
     /// The task slices it ran on the UI thread, in order.
     pub task_slices: Vec<RanEntry>,
-    /// How long the UI thread ran on a CPU from this frame's start to the
-    /// next's: `None` while under way, or when the OS does not say.
+    /// How long the UI thread ran on a CPU from this frame's start to its end
+    /// ([`EditorFrameTimes::end_frame`]), else to the next's start: `None` while under way, or
+    /// when the OS does not say.
     pub cpu: Option<Duration>,
     /// The least present the window was, at its start and at its end.
     pub window: WindowPresence,
+    /// Whether the frame before was [`WindowPresence::Unseen`]: the first back on screen.
+    pub follows_unseen: bool,
+    /// What the preview's last frame counted took, its UiNodes' GPU time where the device has
+    /// timestamps: the work the UI's draw queues behind on the GPU.
+    pub preview_time: Duration,
 }
 
 impl FrameWork {
@@ -150,23 +159,28 @@ impl EditorFrameTimes {
             watchdog.frame_began();
         }
         self.enter(Phase::BeforeFrame);
-        let started = FrameWork {
-            started: now,
-            phases: [Duration::ZERO; Phase::COUNT],
-            task_slices: Vec::new(),
-            cpu: None,
-            window,
-        };
-        if let Some(mut done) = self.current.replace(started) {
-            done.cpu = (thread_cpu_time.zip(self.cpu_at_current_start))
-                .map(|(now, at_start)| now.saturating_sub(at_start));
+        let mut follows_unseen = false;
+        if let Some(mut done) = self.current.take() {
+            if done.cpu.is_none() {
+                done.cpu = self.cpu_since_start(thread_cpu_time);
+            }
             // A window hidden halfway through counts as hidden.
             done.window = done.window.min(window);
+            follows_unseen = done.window == WindowPresence::Unseen;
             if done.froze() {
                 self.pending_freezes.push_back((done.clone(), now));
             }
             self.frames.push_back(done);
         }
+        self.current = Some(FrameWork {
+            started: now,
+            phases: [Duration::ZERO; Phase::COUNT],
+            task_slices: Vec::new(),
+            cpu: None,
+            window,
+            follows_unseen,
+            preview_time: Duration::ZERO,
+        });
         self.cpu_at_current_start = thread_cpu_time;
         while self
             .frames
@@ -196,11 +210,28 @@ impl EditorFrameTimes {
         let _ = phase;
     }
 
-    /// The frame under way painted: the last of it the watchdog watches.
-    pub fn end_frame(&self) {
+    /// The frame under way painted: the last of it the watchdog watches, and of its thread's
+    /// CPU time, `thread_cpu_time` now when the OS says.
+    pub fn end_frame(&mut self, thread_cpu_time: Option<Duration>) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(watchdog) = &self.watchdog {
             watchdog.frame_ended();
+        }
+        let cpu = self.cpu_since_start(thread_cpu_time);
+        if let Some(current) = &mut self.current {
+            current.cpu = cpu;
+        }
+    }
+
+    fn cpu_since_start(&self, thread_cpu_time: Option<Duration>) -> Option<Duration> {
+        (thread_cpu_time.zip(self.cpu_at_current_start))
+            .map(|(now, at_start)| now.saturating_sub(at_start))
+    }
+
+    /// What the preview's last frame counted took, as the frame under way runs.
+    pub fn note_preview_time(&mut self, preview_time: Duration) {
+        if let Some(current) = &mut self.current {
+            current.preview_time = preview_time;
         }
     }
 

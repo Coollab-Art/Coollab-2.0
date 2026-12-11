@@ -3,6 +3,7 @@
 
 use egui_winit::accesskit_winit;
 use std::sync::Arc;
+use web_time::Instant;
 use utils::{ImageSize, Result, ResultExt, UiThreadScope, internal_error};
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::monitor::MonitorHandle;
@@ -12,7 +13,7 @@ use crate::command::commands;
 use crate::cursor;
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::StatusKey;
-use crate::frame_times::WindowPresence;
+use crate::frame_times::{Phase, WindowPresence};
 use crate::window_placement::{
     Area, Monitor, NormalWindow, Observed, Size, WindowPlacement, where_to_open,
 };
@@ -246,7 +247,12 @@ impl EditorWindow {
             self.apply_viewport_commands(viewport.commands);
         }
         let surface_texture = if self.may_draw() {
-            self.surface_texture()
+            let began = Instant::now();
+            self.editor.enter_phase(Phase::AcquireSurface);
+            let texture = self.surface_texture();
+            self.editor
+                .add_phase_time(Phase::AcquireSurface, began.elapsed());
+            texture
         } else {
             None
         };

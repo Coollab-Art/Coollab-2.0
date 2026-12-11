@@ -61,19 +61,27 @@ impl EditorState {
     #[tracing::instrument(skip_all)]
     pub fn before_frame(&mut self, window: WindowPresence) {
         let began = Instant::now();
-        // Unknown when the OS does not say: a freeze is then judged on its
-        // wall time alone.
-        #[cfg(not(target_arch = "wasm32"))]
-        let thread_cpu_time = machine_info::thread_cpu_time().ok();
-        #[cfg(target_arch = "wasm32")]
-        let thread_cpu_time = None;
-        self.frame_times.begin_frame(began, thread_cpu_time, window);
+        self.frame_times
+            .begin_frame(began, thread_cpu_time(), window);
+        self.frame_times
+            .note_preview_time(self.preview_profile.last_counted_frame_time());
         self.report_freezes();
         let in_task_slices = self.before_frame_untimed();
         self.frame_times.add_phase_time(
             Phase::BeforeFrame,
             began.elapsed().saturating_sub(in_task_slices),
         );
+    }
+
+    /// A part of the frame its host times, outside the editor's own: the frame times' `phase`
+    /// begins.
+    pub fn enter_phase(&self, phase: Phase) {
+        self.frame_times.enter(phase);
+    }
+
+    /// The part of the frame its host timed took `took`.
+    pub fn add_phase_time(&mut self, phase: Phase, took: Duration) {
+        self.frame_times.add_phase_time(phase, took);
     }
 
     fn report_freezes(&mut self) {
@@ -109,10 +117,11 @@ impl EditorState {
             return;
         }
         let waited = match freeze.cause {
-            FreezeCause::Work => "",
+            FreezeCause::Work | FreezeCause::WakingFromBackground => "",
             FreezeCause::WaitWhileWatched
             | FreezeCause::WaitInBackground
-            | FreezeCause::WaitWhileMachineBusy(_) => ", waiting",
+            | FreezeCause::WaitWhileMachineBusy(_)
+            | FreezeCause::WaitBehindPreview => ", waiting",
         };
         let error = internal_error!(
             "the UI froze for {:.1} s, in {}{waited}: {}",
@@ -964,4 +973,13 @@ impl EditorState {
             .unwrap_or(FrameBudget::DEFAULT_REFRESH_RATE_IN_MILLIHERTZ);
         self.frame_budget = FrameBudget::new(refresh_rate_in_millihertz, Some(Instant::now()));
     }
+}
+
+/// The UI thread's CPU time now: unknown when the OS does not say, a freeze then judged on its
+/// wall time alone.
+pub(super) fn thread_cpu_time() -> Option<Duration> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return machine_info::thread_cpu_time().ok();
+    #[cfg(target_arch = "wasm32")]
+    None
 }

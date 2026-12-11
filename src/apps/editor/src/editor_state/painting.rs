@@ -2,6 +2,7 @@
 //! read back for `window.screenshot`.
 
 use super::EditorState;
+use super::frame::thread_cpu_time;
 use crate::frame_times::Phase;
 use crate::theme;
 use runtime::gpu::cache_store::{PooledTexture, TextureSpec};
@@ -128,7 +129,7 @@ impl EditorState {
         }
         self.frame_times
             .add_phase_time(Phase::Paint, tessellated.elapsed());
-        self.frame_times.end_frame();
+        self.frame_times.end_frame(thread_cpu_time());
     }
 
     fn encode_egui_pass(

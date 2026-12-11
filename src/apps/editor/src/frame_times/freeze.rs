@@ -43,7 +43,22 @@ pub enum FreezeCause {
     /// The same while other apps nearly filled the machine: most likely its
     /// memory paged out, or its CPUs taken, which is no bug of ours.
     WaitWhileMachineBusy(Bottleneck),
+    /// The same while the preview's frames take past half the threshold on the GPU: the UI's
+    /// draw queues behind up to two of them (`runtime::FramesInFlight`), the cost of the user's
+    /// scene, which the slow-preview status tells them.
+    // TODO(Profiling) Keep the UI smooth while a slow preview fills the GPU's queue (`Slow Preview Starves the UI.md`).
+    WaitBehindPreview,
+    /// The first frame back on screen after the window was unseen, whatever its thread ran: the
+    /// OS paging back in the memory of an app it throttled, which it counts as the app's time.
+    WakingFromBackground,
 }
+
+/// A preview taking past this a frame explains a freeze by itself: the UI's draw waits behind
+/// two of its frames.
+const PREVIEW_EXPLAINS_A_FREEZE_PAST: Duration = match FROZEN_AFTER.checked_div(2) {
+    Some(half) => half,
+    None => FROZEN_AFTER,
+};
 
 impl FreezeCause {
     /// What most likely froze the UI when it is no bug of ours. It is then
@@ -58,6 +73,12 @@ impl FreezeCause {
             }
             FreezeCause::WaitWhileMachineBusy(Bottleneck::Cpu) => {
                 Some("the machine's CPUs taken by other apps")
+            }
+            FreezeCause::WaitBehindPreview => {
+                Some("the UI's draw waiting behind the preview's on the GPU")
+            }
+            FreezeCause::WakingFromBackground => {
+                Some("the OS bringing a throttled background app back")
             }
         }
     }
@@ -146,10 +167,14 @@ impl FrameWork {
         if !self.froze() {
             return None;
         }
-        Some(if self.was_our_work() {
+        Some(if self.follows_unseen {
+            FreezeCause::WakingFromBackground
+        } else if self.was_our_work() {
             FreezeCause::Work
         } else if self.window != WindowPresence::Frontmost {
             FreezeCause::WaitInBackground
+        } else if self.waited_behind_preview() {
+            FreezeCause::WaitBehindPreview
         } else if let Some(bottleneck) = machine_load.and_then(|load| load.bottleneck()) {
             FreezeCause::WaitWhileMachineBusy(bottleneck)
         } else {
@@ -167,10 +192,18 @@ impl FrameWork {
         self.cpu.is_some_and(|cpu| cpu > FROZEN_AFTER)
     }
 
+    fn waited_behind_preview(&self) -> bool {
+        self.preview_time > PREVIEW_EXPLAINS_A_FREEZE_PAST
+    }
+
     /// Whether the machine's load can change why it froze: not when its own
-    /// work froze the UI, nor when the window was in the background.
+    /// work froze the UI, nor when the window was in the background, nor when the preview
+    /// explains it.
     fn verdict_depends_on_load(&self) -> bool {
-        !self.was_our_work() && self.window == WindowPresence::Frontmost
+        !self.follows_unseen
+            && !self.was_our_work()
+            && self.window == WindowPresence::Frontmost
+            && !self.waited_behind_preview()
     }
 }
 
@@ -257,6 +290,8 @@ mod tests {
             task_slices: Vec::new(),
             cpu,
             window: WindowPresence::Frontmost,
+            follows_unseen: false,
+            preview_time: Duration::ZERO,
         }
     }
 
@@ -375,6 +410,69 @@ mod tests {
         assert!(frame_times.claim_machine_notice(&felt, now));
         assert!(!frame_times.claim_machine_notice(&felt, now + MACHINE_NOTICE_EVERY / 2));
         assert!(frame_times.claim_machine_notice(&felt, now + MACHINE_NOTICE_EVERY * 2));
+    }
+
+    /// The UI's draw queues behind the preview's on the one GPU queue: a preview slower than a
+    /// frame makes the UI wait for it, the user's scene's cost, which the slow-preview status
+    /// tells them (reports 2026-12-10-f1369c77, 2026-12-10-cd97e663, 2026-12-10-2c7c1af9).
+    #[test]
+    fn a_wait_behind_a_slow_preview_is_the_preview_s() {
+        let long = FROZEN_AFTER * 2;
+        let barely = Some(milliseconds(5));
+        let mut slow = frame(long, barely);
+        slow.preview_time = FROZEN_AFTER;
+        let cause = slow.freeze_cause(None);
+        assert_eq!(cause, Some(FreezeCause::WaitBehindPreview));
+        assert!(cause.is_some_and(|cause| cause.not_ours_because().is_some()));
+        assert!(!slow.verdict_depends_on_load());
+
+        let mut light = frame(long, barely);
+        light.preview_time = milliseconds(5);
+        assert_eq!(
+            light.freeze_cause(None),
+            Some(FreezeCause::WaitWhileWatched)
+        );
+        let mut working = frame(long, Some(long));
+        working.preview_time = FROZEN_AFTER;
+        assert_eq!(working.freeze_cause(None), Some(FreezeCause::Work));
+    }
+
+    /// Back on screen after the OS throttled it, the app pages its memory back in, which the OS
+    /// counts as its thread's time (report 2026-12-11-c7e51a0f).
+    #[test]
+    fn the_frame_after_the_window_was_unseen_is_the_os_waking_us() {
+        let long = FROZEN_AFTER * 2;
+        let frontmost = WindowPresence::Frontmost;
+        let mut frame_times = EditorFrameTimes::default();
+        let start = Instant::now();
+        frame_times.begin_frame(start, Some(Duration::ZERO), WindowPresence::Unseen);
+        frame_times.begin_frame(start + milliseconds(10), Some(Duration::ZERO), frontmost);
+        frame_times.add_phase_time(Phase::Paint, long);
+        frame_times.begin_frame(start + long * 2, Some(long), frontmost);
+        let causes: Vec<_> = (frame_times.judge_pending_freezes().into_iter())
+            .map(|freeze| freeze.cause)
+            .collect();
+        assert_eq!(causes, [FreezeCause::WakingFromBackground]);
+        assert!(FreezeCause::WakingFromBackground.not_ours_because().is_some());
+    }
+
+    /// The thread's time between a frame's end and the next's start (events, the OS) is none of
+    /// the frame's: weighed against its phases, it made a 300 ms frame read as 381 ms of work
+    /// (report 2026-12-11-c7e51a0f).
+    #[test]
+    fn a_frame_s_cpu_time_ends_with_the_frame() {
+        let long = FROZEN_AFTER * 2;
+        let frontmost = WindowPresence::Frontmost;
+        let mut frame_times = EditorFrameTimes::default();
+        let start = Instant::now();
+        frame_times.begin_frame(start, Some(Duration::ZERO), frontmost);
+        frame_times.add_phase_time(Phase::Paint, long);
+        frame_times.end_frame(Some(milliseconds(5)));
+        frame_times.begin_frame(start + long * 3, Some(long * 2), frontmost);
+        let judged = frame_times.judge_pending_freezes();
+        assert_eq!(judged.len(), 1);
+        assert_eq!(judged[0].frame.cpu, Some(milliseconds(5)));
+        assert_eq!(judged[0].cause, FreezeCause::WaitWhileWatched);
     }
 
     #[test]
