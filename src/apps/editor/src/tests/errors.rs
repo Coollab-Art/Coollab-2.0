@@ -123,6 +123,30 @@ fn a_fault_option_shows_its_error_until_turned_off() {
     }
 }
 
+/// A render out of GPU memory halts the preview rather than failing again at every frame, each
+/// try dropping the whole cache: its error stays once the memory would be there, until a restart
+/// (report 2026-12-09-6cbd7d58).
+#[test]
+fn a_preview_out_of_gpu_memory_halts_until_a_restart() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let set = |value| commands::debug_options::Set {
+        id: "fault.out_of_gpu_memory".to_owned(),
+        value: DebugOptionValue::Switch(value),
+    };
+    editor.run_command(set(true)).unwrap();
+    editor.step();
+    editor.run_command(set(false)).unwrap();
+    editor.settle();
+    assert!(editor.errors.status(&StatusKey::Render).is_some());
+    while editor.take_error().is_some() {}
+
+    editor.run_command(commands::preview::Restart).unwrap();
+    editor.settle();
+    assert!(editor.errors.status(&StatusKey::Render).is_none());
+}
+
 /// `canvas.focus` moves the view to the UiNodes, over a few frames.
 #[test]
 fn focusing_brings_a_node_into_view() {

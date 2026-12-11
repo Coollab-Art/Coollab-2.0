@@ -675,10 +675,10 @@ pub(super) struct Previewed {
 impl GpuLane {
     /// Starts the preview over on the executable it runs, its values kept.
     pub(super) fn restart_preview(&mut self) {
-        let Some(simulation) = &mut self.preview.simulation else {
+        if self.preview.simulation.is_none() {
             return; // Nothing compiled yet.
-        };
-        simulation.restart();
+        }
+        self.preview.restart();
         self.clock.restart();
     }
 

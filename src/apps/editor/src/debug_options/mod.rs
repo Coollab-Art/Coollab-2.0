@@ -87,6 +87,9 @@ utils::debug_options! {
     pub CACHE_TINY_BUDGET: Toggle = "cache.tiny_budget";
     /// Pretend the GPU device is lost.
     pub FAULT_GPU_DEVICE: Toggle = "fault.gpu_device_lost";
+    /// Pretend the GPU runs out of memory at every render of a simulation: the preview and the
+    /// widget renders halt until an edit or a restart.
+    pub FAULT_OUT_OF_GPU_MEMORY: Toggle = "fault.out_of_gpu_memory";
     /// Pretend the audio input can't be opened.
     pub FAULT_AUDIO_DEVICE: Toggle = "fault.audio_device";
     /// Pretend the render is degraded by a feature we don't support: a
