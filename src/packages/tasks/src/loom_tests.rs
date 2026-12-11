@@ -1,10 +1,10 @@
-//! Model checking of the two thread handshakes, with `loom` exploring every
-//! interleaving: a worker going to sleep against a push, and a poll storing
+//! Model checking of the thread handshakes, with `loom` exploring every
+//! interleaving: a worker going to sleep against a push or the shutdown, and a poll storing
 //! its waker against a cancel. Compiled only with `--cfg loom`, which swaps
 //! the primitives in `sync` for `loom`'s; run with
 //! `RUSTFLAGS="--cfg loom" cargo test -p tasks --release`.
 
-use crate::queue::{Entry, LaneQueue};
+use crate::queue::{Entry, LaneQueue, Waited};
 use crate::record::{Policy, Record, Schedule};
 use crate::{Lane, TaskId};
 use loom::thread;
@@ -42,7 +42,9 @@ fn a_worker_never_sleeps_through_a_push() {
                 loop {
                     match queue.pop_ready(now, false) {
                         Ok(_) => return,
-                        Err(idle) => queue.wait(idle, now),
+                        Err(idle) => {
+                            queue.wait(idle, now);
+                        }
                     }
                 }
             }
@@ -57,6 +59,36 @@ fn a_worker_never_sleeps_through_a_push() {
         });
         worker.join().unwrap();
         pusher.join().unwrap();
+    });
+}
+
+/// A worker that finds the lane empty and goes to sleep, against the
+/// shutdown closing it. Missed, the worker sleeps forever and the shutdown's
+/// join of it with it, which loom reports as a deadlock: what held CI's unit
+/// tests until the job timed out (`CI Failures.md`).
+#[test]
+fn a_worker_never_sleeps_through_a_close() {
+    loom::model(|| {
+        let queue = Arc::new(LaneQueue::default());
+        let now = Instant::now();
+        let worker = thread::spawn({
+            let queue = queue.clone();
+            move || {
+                loop {
+                    match queue.pop_ready(now, false) {
+                        Ok(_) => unreachable!("nothing is pushed"),
+                        Err(idle) => {
+                            if let Waited::Closed = queue.wait(idle, now) {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let closer = thread::spawn(move || queue.close());
+        worker.join().unwrap();
+        closer.join().unwrap();
     });
 }
 

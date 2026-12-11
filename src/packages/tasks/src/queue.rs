@@ -121,6 +121,13 @@ impl Lanes {
         }
     }
 
+    /// Shutting down: every worker asleep or about to sleep wakes and stops.
+    pub fn close_all(&self) {
+        for lane in &self.0 {
+            lane.close();
+        }
+    }
+
     /// Once shutting down: an entry dropped here can wake another (a
     /// dropped slice wakes its task), which `Inner::enqueue` then discards
     /// instead of queuing.
@@ -140,6 +147,25 @@ struct Queue {
     /// push or a cancel that landed in between, and sleep until the next
     /// one - forever on a quiet lane, which also hangs `shutdown`'s join.
     generation: u64,
+    /// Set by the shutdown, under the lock `wait` reads it under, so a worker
+    /// never goes to sleep past it. A flag outside the lock, read before the
+    /// scan, let a worker read the generation the shutdown had already
+    /// bumped and sleep through it (`CI Failures.md`).
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(dead_code, reason = "only `wait` reads it")
+    )]
+    closed: bool,
+}
+
+/// Why [`LaneQueue::wait`] returned.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Waited {
+    /// Notified, timed out or woken spuriously: look at the queue again.
+    Woken,
+    /// The lane is shut down: the worker stops.
+    Closed,
 }
 
 #[derive(Default)]
@@ -240,10 +266,13 @@ impl LaneQueue {
     /// at once if the queue changed since `idle` was taken. Spurious returns
     /// are fine: the caller just looks again.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn wait(&self, idle: Idle, now: Instant) {
+    pub fn wait(&self, idle: Idle, now: Instant) -> Waited {
         let queue = lock(&self.queue);
+        if queue.closed {
+            return Waited::Closed;
+        }
         if queue.generation != idle.generation {
-            return;
+            return Waited::Woken;
         }
         // The guard the wait hands back is dropped right away: the caller
         // looks at the queue again through `pop_ready`.
@@ -254,12 +283,20 @@ impl LaneQueue {
             )),
             None => drop(ignore_poison(self.condvar.wait(queue))),
         }
+        Waited::Woken
     }
 
     /// Something that may make a queued entry runnable changed: a cancel, a
     /// resume, a moved ready time, Perform mode.
     pub fn notify(&self) {
         lock(&self.queue).generation += 1;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.condvar.notify_all();
+    }
+
+    /// For good: every later [`Self::wait`] returns [`Waited::Closed`] at once.
+    pub fn close(&self) {
+        lock(&self.queue).closed = true;
         #[cfg(not(target_arch = "wasm32"))]
         self.condvar.notify_all();
     }

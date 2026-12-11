@@ -16,7 +16,7 @@ use std::sync::atomic::Ordering;
 #[cfg(not(target_arch = "wasm32"))]
 use super::Config;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::queue::Lanes;
+use crate::queue::{Lanes, Waited};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Weak;
 #[cfg(not(target_arch = "wasm32"))]
@@ -138,7 +138,7 @@ impl Inner {
     /// the shutdown - not even one awaiting something that never fires.
     pub(super) fn shutdown(&self) {
         self.shutdown.store(true, Ordering::Relaxed);
-        self.lanes.notify_all();
+        self.lanes.close_all();
         #[cfg(not(target_arch = "wasm32"))]
         for worker in std::mem::take(&mut *lock(&self.workers)) {
             let _ = worker.join();
@@ -192,7 +192,9 @@ fn worker_loop(inner: Weak<Inner>, lanes: Arc<Lanes>, lane: Lane) {
             Ok(entry) => inner.run_entry(entry, &mut ()),
             Err(idle) => {
                 drop(inner);
-                queue.wait(idle, now);
+                if let Waited::Closed = queue.wait(idle, now) {
+                    return;
+                }
             }
         }
     }
