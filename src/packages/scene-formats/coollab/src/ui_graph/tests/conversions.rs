@@ -4,7 +4,10 @@
 use super::bricks::{COLOR_RAMP_ID, GLOWING_ID, brick_scene, glowing_scenes, shown_last};
 use super::*;
 use crate::{GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, ValueDeclaration};
-use slots::{EditingSpec, LeafType, PlugEnd, PlugInto, ResolutionScale, ValueType};
+use slots::{
+    AlphaRemoval, Backdrop, ColorToNumber, Conversion, EditingSpec, Fit, LeafType, Offer, PlugEnd,
+    PlugInto, RadianceToColor, ResolutionScale, Rounding, ValueRange, ValueType, WireReading,
+};
 use std::fmt::Write;
 
 const WRAPPED_GENERATOR_ID: SceneId = SceneId::from_raw(90);
@@ -70,6 +73,7 @@ fn an_isf_into_a_function_of_a_number_without_alpha_compiles() {
 /// A ValueType in one encoding, as a Brick declares it.
 struct Typed {
     label: &'static str,
+    value_type: ValueType,
     /// Its declaration's fields: `type: "Color", space: "srgb"`.
     declared: &'static str,
     wgsl: &'static str,
@@ -84,16 +88,18 @@ struct Typed {
 
 fn typed() -> Vec<Typed> {
     let single = |value_type| Some(SlotType::single(value_type));
-    let float = |label, declared, value_slot| Typed {
+    let float = |label, value_type, declared, value_slot| Typed {
         label,
+        value_type,
         declared,
         wgsl: "f32",
         value: "0.5",
         as_number: "{}",
         value_slot,
     };
-    let colour_typed = |label, declared, value_slot| Typed {
+    let colour_typed = |label, value_type, declared, value_slot| Typed {
         label,
+        value_type,
         declared,
         wgsl: "vec4f",
         value: "vec4f(0.5, 0.25, 0.75, 0.5)",
@@ -101,9 +107,15 @@ fn typed() -> Vec<Typed> {
         value_slot,
     };
     vec![
-        float("Number", r#"type: "Number""#, single(ValueType::Number)),
+        float(
+            "Number",
+            ValueType::Number,
+            r#"type: "Number""#,
+            single(ValueType::Number),
+        ),
         Typed {
             label: "Integer",
+            value_type: ValueType::Integer,
             declared: r#"type: "Integer""#,
             wgsl: "i32",
             value: "1",
@@ -112,23 +124,32 @@ fn typed() -> Vec<Typed> {
         },
         float(
             "Percentage",
+            ValueType::Percentage,
             r#"type: "Percentage""#,
             single(ValueType::Percentage),
         ),
-        float("Length", r#"type: "Length""#, None),
-        float("SignedDistance", r#"type: "SignedDistance""#, None),
+        float("Length", ValueType::Length, r#"type: "Length""#, None),
+        float(
+            "SignedDistance",
+            ValueType::SignedDistance,
+            r#"type: "SignedDistance""#,
+            None,
+        ),
         float(
             "Angle in radians",
+            ValueType::Angle,
             r#"type: "Angle", unit: "Radians""#,
             None,
         ),
         float(
             "Angle in degrees",
+            ValueType::Angle,
             r#"type: "Angle", unit: "Degrees""#,
             None,
         ),
         Typed {
             label: "Vector2",
+            value_type: ValueType::Vector2,
             declared: r#"type: "Vector2""#,
             wgsl: "vec2f",
             value: "vec2f(0.5, 0.25)",
@@ -137,12 +158,14 @@ fn typed() -> Vec<Typed> {
         },
         colour_typed(
             "sRGB colour without alpha",
+            ValueType::Color,
             r#"type: "Color", space: "srgb""#,
             // TODO(Formats) a Value UiNode of a colour without alpha, which holds no value input.
             None,
         ),
         colour_typed(
             "sRGB colour, premultiplied",
+            ValueType::Color,
             r#"type: "Color", space: "srgb", alpha: "Premultiplied""#,
             Some(SlotType::Leaf(
                 LeafType::single(ValueType::Color).with_alpha(),
@@ -150,11 +173,13 @@ fn typed() -> Vec<Typed> {
         ),
         colour_typed(
             "linear sRGB colour, straight",
+            ValueType::Color,
             r#"type: "Color", space: "linear_srgb", alpha: "Straight""#,
             None,
         ),
         colour_typed(
             "Radiance",
+            ValueType::Radiance,
             r#"type: "Radiance""#,
             Some(SlotType::Leaf(
                 LeafType::single(ValueType::Radiance).with_alpha(),
@@ -162,6 +187,7 @@ fn typed() -> Vec<Typed> {
         ),
         colour_typed(
             "Oklab colour without alpha",
+            ValueType::Color,
             r#"type: "Color", space: "oklab""#,
             None,
         ),
@@ -169,7 +195,7 @@ fn typed() -> Vec<Typed> {
 }
 
 /// What a wire of the matrix carries.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Producer {
     /// A Brick computing one value.
     CodeValue,
@@ -292,6 +318,9 @@ fn matrix_scenes(types: &[Typed]) -> Scenes {
 /// One wire of the matrix: its producing UiNode and the output wired.
 struct Wired {
     label: String,
+    /// How a Brick, or a Value UiNode, gives it, and its ValueType: `None` for a scene of the
+    /// matrix's own.
+    made: Option<(Producer, ValueType)>,
     producer: UiNode,
     output: &'static str,
 }
@@ -300,11 +329,13 @@ fn producers(types: &[Typed]) -> Vec<Wired> {
     let mut producers = vec![
         Wired {
             label: "an ISF".to_owned(),
+            made: None,
             producer: ui_node(GENERATOR_ID, "producer"),
             output: "image",
         },
         Wired {
             label: "a graph scene wrapping an ISF".to_owned(),
+            made: None,
             producer: ui_node(WRAPPED_GENERATOR_ID, "producer"),
             output: "image",
         },
@@ -342,6 +373,7 @@ fn producers(types: &[Typed]) -> Vec<Wired> {
             };
             producers.push(Wired {
                 label,
+                made: Some((form, typed.value_type)),
                 producer,
                 output,
             });
@@ -350,9 +382,107 @@ fn producers(types: &[Typed]) -> Vec<Wired> {
     producers
 }
 
-/// Whether `slots::plug` allows wiring `wired`'s output into `reader`'s input `x`, as the editor
-/// asks it: `None` where `wired` has no interface, a producer of a type nothing gives yet.
-fn is_allowed(scenes: &Scenes, wired: &Wired, reader: SceneId) -> Option<bool> {
+/// One input a wire of the matrix goes into: of a Brick reading one of [`typed`], or of what stores
+/// the image it reads as data - an ISF whose vertex stage reads its size, and an image Output.
+struct Read {
+    label: String,
+    reader: UiNode,
+    input: &'static str,
+}
+
+fn reads(types: &[Typed]) -> Vec<Read> {
+    let mut reads = vec![
+        Read {
+            label: "an ISF storing its image".to_owned(),
+            reader: ui_node(POST_BY_TEXTURE_ID, "reader"),
+            input: "input_image",
+        },
+        Read {
+            label: "an image Output".to_owned(),
+            reader: ui_node_of(
+                UiNodeKind::Output(OutputDeclaration {
+                    id: SlotId::new("image").unwrap(),
+                    label: "image".to_owned(),
+                    slot_type: SlotType::RADIANCE_IMAGE,
+                    archetype_part: None,
+                }),
+                "reader",
+            ),
+            input: GRAPH_UI_NODE_PIN,
+        },
+    ];
+    for (index, typed) in types.iter().enumerate() {
+        for reader in [
+            Reader::Value,
+            Reader::FunctionOfANumber,
+            Reader::FunctionOfAPosition,
+        ] {
+            reads.push(Read {
+                label: format!("{reader:?} of {}", typed.label),
+                reader: ui_node(reader_id(index, reader), "reader"),
+                input: "x",
+            });
+        }
+    }
+    reads
+}
+
+/// Each conversion a wire offering `offer` is tested with: its default, then each part's every
+/// other choice, the others at their default - a reading's, the alpha's removal, the fit.
+fn choices(offer: &Offer) -> Vec<Option<Conversion>> {
+    let mut choices = vec![None];
+    if !offer.has_choice() {
+        return choices;
+    }
+    let default = offer.default_choice();
+    let readings = match default.wire_reading {
+        Some(WireReading::RadianceToColor(_)) => [RadianceToColor::Tonemap, RadianceToColor::Clamp]
+            .map(WireReading::RadianceToColor)
+            .to_vec(),
+        Some(WireReading::ColorToNumber(_)) => [ColorToNumber::Lightness, ColorToNumber::Average]
+            .map(WireReading::ColorToNumber)
+            .to_vec(),
+        Some(WireReading::NumberToInteger(_)) => [Rounding::Round, Rounding::Floor, Rounding::Ceil]
+            .map(WireReading::NumberToInteger)
+            .to_vec(),
+        Some(_) | None => Vec::new(),
+    };
+    for reading in readings {
+        if default.wire_reading != Some(reading) {
+            choices.push(Some(Conversion {
+                wire_reading: Some(reading),
+                ..default.clone()
+            }));
+        }
+    }
+    if offer.alpha_removal().is_some() {
+        for alpha in [
+            AlphaRemoval::Drop,
+            AlphaRemoval::CompositeOver(Backdrop::BLACK),
+        ] {
+            choices.push(Some(Conversion {
+                alpha: Some(alpha),
+                ..default.clone()
+            }));
+        }
+    }
+    if let Some(target) = offer.fit_into() {
+        for fit in Fit::choices_into(target, ValueRange::new(0., 1.)) {
+            if default.fit != Some(fit) {
+                choices.push(Some(Conversion {
+                    fit: Some(fit),
+                    ..default.clone()
+                }));
+            }
+        }
+    }
+    choices
+}
+
+/// What `slots::plug` offers wiring `wired`'s output into `read`, as the editor asks it: `Some(None)`
+/// where it refuses the plug, `None` where `wired` has no interface, a producer of a type nothing
+/// gives yet.
+fn offer_of(scenes: &Scenes, wired: &Wired, read: &Read) -> Option<Option<Offer>> {
     let from_interface = interface_of(&wired.producer.kind, scenes).ok()?;
     let placement = from_interface.placement(None, |_| None).unwrap();
     let output_index = (from_interface.outputs.iter())
@@ -360,33 +490,43 @@ fn is_allowed(scenes: &Scenes, wired: &Wired, reader: SceneId) -> Option<bool> {
         .unwrap();
     let from_type = &placement.output_types[output_index];
     let from_contract = &from_interface.outputs[output_index].contract;
-    let to_interface = interface_of(&UiNodeKind::Scene(PlacedScene::new(reader)), scenes).unwrap();
+    let to_interface = interface_of(&read.reader.kind, scenes).unwrap();
     let plugged = to_interface.plug_into(
-        &path("x"),
-        "x",
+        &path(read.input),
+        read.input,
         PlugEnd::of_output(from_type, Some(from_contract)),
         None,
         |_| None,
     );
-    Some(matches!(plugged, PlugInto::Allowed(_)))
+    Some(match plugged {
+        PlugInto::Allowed(offer) => Some(offer),
+        PlugInto::Refused { .. } => None,
+    })
 }
 
-/// Whether the matrix's wires from the producer labelled `wired` do not build yet: ImageData of
-/// a ValueType no code reads as a function sampling it, an integer, or none stores yet, a
-/// `Vector2`.
+/// Whether the matrix's wires from `wired` do not build yet: ImageData of a ValueType no code reads
+/// as a function sampling it, an integer, or none stores yet, a `Vector2`.
 // TODO(Compiler) an Integer ImageData read with `textureLoad` (no sampler filters integers), and
 // a format storing a `Vector2` image (none holds two 32-bit floats yet).
-fn is_not_built_yet(wired: &str) -> bool {
-    matches!(wired, "DataFunction of Integer" | "DataFunction of Vector2")
+fn is_not_built_yet(wired: &Wired) -> bool {
+    matches!(
+        wired.made,
+        Some((
+            Producer::DataFunction,
+            ValueType::Integer | ValueType::Vector2
+        ))
+    )
 }
 
 /// Every wire `slots::plug` allows, between the ValueTypes and encodings of [`typed`] - a value
-/// or a function of a position, code or data - and an input of one value or a function of one,
-/// builds through the compiler: what `plug` offers is what the compiler realizes.
+/// or a function of a position, code or data - and an input of one value or a function of one, or
+/// one storing the image it reads, builds through the compiler with each conversion it offers to
+/// choose: what `plug` offers is what the compiler realizes.
 #[test]
 fn every_wire_plug_allows_compiles() {
     let types = typed();
     let scenes = matrix_scenes(&types);
+    let reads = reads(&types);
     let tasks = Tasks::new(Config {
         worker_stack_size: Some(NAGA_STACK_SIZE),
         ..Config::default()
@@ -397,26 +537,24 @@ fn every_wire_plug_allows_compiles() {
     let mut unexpectedly_built = Vec::new();
     let mut without_interface = BTreeSet::new();
     for wired in producers(&types) {
-        for (index, typed) in types.iter().enumerate() {
-            for reader in [
-                Reader::Value,
-                Reader::FunctionOfANumber,
-                Reader::FunctionOfAPosition,
-            ] {
-                let reader_scene = reader_id(index, reader);
-                match is_allowed(&scenes, &wired, reader_scene) {
-                    Some(true) => {}
-                    Some(false) => continue,
-                    None => {
-                        without_interface.insert(wired.label.clone());
-                        continue;
-                    }
+        for read in &reads {
+            let offer = match offer_of(&scenes, &wired, read) {
+                Some(Some(offer)) => offer,
+                Some(None) => continue,
+                None => {
+                    without_interface.insert(wired.label.clone());
+                    continue;
                 }
+            };
+            for conversion in choices(&offer) {
                 allowed += 1;
-                let case = format!("{} into {reader:?} of {}", wired.label, typed.label);
+                let case = format!("{} into {} as {conversion:?}", wired.label, read.label);
                 let previewed = shown_last(
-                    vec![wired.producer.clone(), ui_node(reader_scene, "reader")],
-                    vec![connection(0, wired.output, 1, "x")],
+                    vec![wired.producer.clone(), read.reader.clone()],
+                    vec![UiConnection {
+                        conversion,
+                        ..connection(0, wired.output, 1, read.input)
+                    }],
                 );
                 let built = build_preview(&previewed, &scenes).and_then(|(graph, _)| {
                     tasks
@@ -426,7 +564,7 @@ fn every_wire_plug_allows_compiles() {
                         })
                         .map(|_| ())
                 });
-                let expected_to_fail = is_not_built_yet(&wired.label);
+                let expected_to_fail = is_not_built_yet(&wired);
                 match built {
                     Ok(()) if expected_to_fail => unexpectedly_built.push(case),
                     Ok(()) => {}
