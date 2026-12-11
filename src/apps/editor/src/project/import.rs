@@ -53,9 +53,13 @@ pub enum ImportedContent {
         #[schemars(with = "Vec<String>")]
         imports: Vec<ModulePath>,
     },
-    /// An image already where the project reads it: moved into its assets,
-    /// or linked. Nothing to update it from.
-    Placed { asset: (AssetId, Asset) },
+    /// A file of a format reading no other - an image, a video, a table -
+    /// already where the project reads it: moved into its assets, or linked;
+    /// its source reading it as that asset. Nothing to update it from.
+    Placed {
+        asset: (AssetId, Asset),
+        source: CopySource<AssetId>,
+    },
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -69,7 +73,7 @@ pub struct Candidate {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// The files of `paths` that can be imported - images and ISFs, folders
+/// The files of `paths` that can be imported - of a format we read, folders
 /// walked - and those that can't.
 pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf>)> {
     let (mut candidates, mut skipped) = (Vec::new(), Vec::new());
@@ -123,7 +127,8 @@ pub fn large(candidates: &[Candidate], limit_in_bytes: u64) -> Vec<PathBuf> {
 #[cfg(not(target_arch = "wasm32"))]
 /// Brings each candidate into the project in `folder`: an ISF read with the
 /// files it reads, an image hashed, both copied in afterwards like a library
-/// entry's files (`BringInAssetFiles`) - or for an image bigger than
+/// entry's files (`BringInAssetFiles`) - or for a file of a format reading no
+/// other (`Format::is_one_file`: an image, a video, a table) bigger than
 /// `limit_in_bytes`, moved in now or linked, as `large_files` says. An error
 /// for each that could not be, once all were tried.
 pub fn import(
@@ -173,11 +178,32 @@ fn import_content(
     machine_id: &str,
 ) -> Result<(EntryMetadata, ImportedContent)> {
     let path = &candidate.path;
-    let file = match (candidate.format, mode) {
-        // TODO(Tables) a large CSV linked or moved in as an image is, and a
-        // linked one followed by its version (no hash) rather than copied.
-        (Format::Isf | Format::Table | Format::Brick, _) | (Format::Image, ImportMode::Copy) => {
-            let source = CopySource::read(path)?;
+    match candidate.format {
+        // A module comes in with the Bricks importing it, a hidden copy of the library's
+        // (`Document::add_edits`): one imported alone would be no entry anything uses.
+        Format::Module => {
+            return Err(
+                user_error!("'{}' is a module, which no node places", path.display()).fix(
+                    "put it in the `Modules/` folder of your library, where Bricks import it from",
+                ),
+            );
+        }
+        Format::BuiltIn => {
+            return Err(internal_error!(
+                "'{}' imported as a built-in scene, which no file holds",
+                path.display()
+            ));
+        }
+        Format::Isf | Format::Image | Format::Video | Format::Table | Format::Brick => {}
+    }
+    let source = CopySource::read(path)?;
+    // A format reading files beside its own is copied with them.
+    let file = match mode {
+        ImportMode::Link if candidate.format.is_one_file() => {
+            AssetFile::linked(path, folder, machine_id)?
+        }
+        ImportMode::Move if candidate.format.is_one_file() => AssetFile::stored_like(path),
+        ImportMode::Copy | ImportMode::Link | ImportMode::Move => {
             let (metadata, default_functions, imports) = FileContent::declarations(path, &source)?;
             let content = ImportedContent::Copied {
                 path: path.clone(),
@@ -187,26 +213,10 @@ fn import_content(
             };
             return Ok((metadata, content));
         }
-        (Format::Image, ImportMode::Link) => AssetFile::linked(path, folder, machine_id)?,
-        (Format::Image, ImportMode::Move) => AssetFile::stored_like(path),
-        // A module comes in with the Bricks importing it, a hidden copy of the library's
-        // (`Document::add_edits`): one imported alone would be no entry anything uses.
-        (Format::Module, _) => {
-            return Err(
-                user_error!("'{}' is a module, which no node places", path.display()).fix(
-                    "put it in the `Modules/` folder of your library, where Bricks import it from",
-                ),
-            );
-        }
-        (Format::BuiltIn, _) => {
-            return Err(internal_error!(
-                "'{}' imported as a built-in scene, which no file holds",
-                path.display()
-            ));
-        }
     };
-    let content_hash =
-        utils::hash_file(path)?.with_context(|| format!("'{}' is gone", path.display()))?;
+    let content_hash = (source.files_by_name().next())
+        .and_then(|(_, file)| file.content_hash)
+        .with_internal_context(|| format!("'{}' was read without its hash", path.display()))?;
     let id = AssetId::new()?;
     let asset = Asset {
         file,
@@ -215,12 +225,13 @@ fn import_content(
         revision: 0,
         refreshed_by: None,
     };
-    // An image says nothing of itself: its sidecar may.
+    // A file of one of these formats says nothing of itself: its sidecar may.
     let metadata = read_sidecar_of(path)?.unwrap_or_default().metadata;
     if mode == ImportMode::Move {
         move_file(path, &asset.path_in(folder, id))?;
     }
-    Ok((metadata, ImportedContent::Placed { asset: (id, asset) }))
+    let source = source.map_files(|_, _| id);
+    Ok((metadata, ImportedContent::Placed { asset: (id, asset), source }))
 }
 
 /// Moves the file at `from` to `to`: renamed on one volume, else copied and

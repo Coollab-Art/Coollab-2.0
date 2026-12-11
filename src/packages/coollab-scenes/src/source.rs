@@ -12,7 +12,8 @@ use compiler::{BoundSlots, ModulePath, SharedModuleResolver};
 use coollab_formats::{
     BrickSource, BrickText, BuiltInSource, ModuleText, ParsedBrick, with_stand_in_functions,
 };
-use image_file::ImageSource;
+use image_file::{ImageSource, image_interface};
+use runtime::operations::prelude::FilePixels;
 use isf::IsfSource;
 use scene_format::{
     EntryDeclaration, FileFormat, FileOnDisk, ReadBy, SceneFormat, has_one_of_extensions,
@@ -26,6 +27,7 @@ use strum::{EnumIter, IntoEnumIterator};
 use table::TableSource;
 use tasks::TaskContext;
 use utils::{Error, Result, StableHasher, internal_error, user_error};
+use video_file::{VideoSource, video_interface};
 
 /// An entry's source: a scene's, by its format, or a module's. Each serializes tagged by what its
 /// entry is, `entry`, and a scene's also by its format, `kind`.
@@ -44,6 +46,7 @@ pub enum CopySource<Location> {
 pub enum SceneCopySource<Location> {
     Isf(IsfSource<Location>),
     Image(ImageSource<Location>),
+    Video(VideoSource<Location>),
     Table(TableSource<Location>),
     Brick(BrickText),
     BuiltIn(BuiltInSource),
@@ -51,10 +54,24 @@ pub enum SceneCopySource<Location> {
 
 /// The formats of [`CopySource`], each a variant of it or of its scene's
 /// source, which `CopySource::read` dispatches on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumIter)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    EnumIter,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Format {
     Isf,
     Image,
+    Video,
     Table,
     Brick,
     BuiltIn,
@@ -115,6 +132,7 @@ impl<Location> SceneCopySource<Location> {
         Ok(match self {
             SceneCopySource::Isf(isf) => SceneCopySource::Isf(isf.try_map_files(locate)?),
             SceneCopySource::Image(image) => SceneCopySource::Image(image.try_map_files(locate)?),
+            SceneCopySource::Video(video) => SceneCopySource::Video(video.try_map_files(locate)?),
             SceneCopySource::Table(table) => SceneCopySource::Table(table.try_map_files(locate)?),
             SceneCopySource::Brick(brick) => SceneCopySource::Brick(brick.clone()),
             SceneCopySource::BuiltIn(built_in) => SceneCopySource::BuiltIn(built_in.clone()),
@@ -126,6 +144,7 @@ impl<Location> SceneCopySource<Location> {
         match self {
             SceneCopySource::Isf(isf) => Box::new(isf.files_by_name()),
             SceneCopySource::Image(image) => Box::new(image.files_by_name()),
+            SceneCopySource::Video(video) => Box::new(video.files_by_name()),
             SceneCopySource::Table(table) => Box::new(table.files_by_name()),
             SceneCopySource::Brick(_) | SceneCopySource::BuiltIn(_) => Box::new(std::iter::empty()),
         }
@@ -155,6 +174,7 @@ impl CopySource<FileOnDisk> {
             CopySource::Scene(
                 SceneCopySource::Isf(_)
                 | SceneCopySource::Image(_)
+                | SceneCopySource::Video(_)
                 | SceneCopySource::Table(_)
                 | SceneCopySource::BuiltIn(_),
             )
@@ -233,6 +253,7 @@ impl ParsedSource<'_> {
         let (interface, warnings) = match source {
             CopySource::Scene(SceneCopySource::Isf(isf)) => isf.interface(),
             CopySource::Scene(SceneCopySource::Image(image)) => image.interface(),
+            CopySource::Scene(SceneCopySource::Video(video)) => video.interface(),
             CopySource::Scene(SceneCopySource::Table(table)) => table.interface(),
             CopySource::Scene(SceneCopySource::BuiltIn(built_in)) => built_in.interface(),
             CopySource::Scene(SceneCopySource::Brick(_)) => Err(internal_error!(
@@ -251,6 +272,7 @@ impl ParsedSource<'_> {
 pub enum LoadableScene {
     Isf(IsfSource<FileOnDisk>),
     Image(ImageSource<FileOnDisk>),
+    Video(VideoSource<FileOnDisk>),
     Table(TableSource<FileOnDisk>),
     Brick(BrickSource),
     BuiltIn(BuiltInSource),
@@ -262,6 +284,7 @@ impl SceneCopySource<FileOnDisk> {
         match self {
             SceneCopySource::Isf(isf) => LoadableScene::Isf(isf),
             SceneCopySource::Image(image) => LoadableScene::Image(image),
+            SceneCopySource::Video(video) => LoadableScene::Video(video),
             SceneCopySource::Table(table) => LoadableScene::Table(table),
             SceneCopySource::Brick(brick) => LoadableScene::Brick(brick.with_modules(modules)),
             SceneCopySource::BuiltIn(built_in) => LoadableScene::BuiltIn(built_in),
@@ -297,6 +320,7 @@ impl Format {
         match self {
             Format::Isf => IsfSource::<FileOnDisk>::extensions(),
             Format::Image => ImageSource::<FileOnDisk>::extensions(),
+            Format::Video => VideoSource::<FileOnDisk>::extensions(),
             Format::Table => TableSource::<FileOnDisk>::extensions(),
             Format::Brick => BrickText::extensions(),
             Format::BuiltIn => Vec::new(),
@@ -309,6 +333,7 @@ impl Format {
         match self {
             Format::Isf => IsfSource::<FileOnDisk>::reads(),
             Format::Image => ImageSource::<FileOnDisk>::reads(),
+            Format::Video => VideoSource::<FileOnDisk>::reads(),
             Format::Table => TableSource::<FileOnDisk>::reads(),
             Format::Brick => BrickText::reads(),
             Format::BuiltIn => Vec::new(),
@@ -324,8 +349,47 @@ impl Format {
     /// Whether it is a format of scenes: all but the modules'.
     fn is_of_scenes(self) -> bool {
         match self {
-            Format::Isf | Format::Image | Format::Table | Format::Brick | Format::BuiltIn => true,
+            Format::Isf
+            | Format::Image
+            | Format::Video
+            | Format::Table
+            | Format::Brick
+            | Format::BuiltIn => true,
             Format::Module => false,
+        }
+    }
+
+    /// The interface every file of it is placed with, before which file is known: for a format
+    /// whose files all look alike from outside, which a UiNode then places by picking one (the
+    /// menu's "Import ... File"). `None` where each file declares its own - an ISF's inputs, a
+    /// table's columns -, each placed as an entry of its own.
+    pub fn placed_interface(self) -> Result<Option<Interface>> {
+        Ok(match self {
+            // A `Color`, which an HDR or EXR file makes `Radiance` once picked.
+            // TODO(Assets) a wired path holds any file: it will want `Radiance`, or a type
+            // generic over both.
+            Format::Image => Some(image_interface(FilePixels::Color)?),
+            Format::Video => Some(video_interface()?),
+            Format::Isf | Format::Table | Format::Brick | Format::BuiltIn | Format::Module => None,
+        })
+    }
+
+    /// Whether one of its files may be linked or moved into a project rather than copied: a file
+    /// that reads no other, which a copy would have to bring along.
+    pub fn is_one_file(self) -> bool {
+        !self.extensions().is_empty() && self.reads().is_empty()
+    }
+
+    /// What it is called, to the user.
+    pub fn name(self) -> &'static str {
+        match self {
+            Format::Isf => "ISF",
+            Format::Image => "Image",
+            Format::Video => "Video",
+            Format::Table => "Table",
+            Format::Brick => "Brick",
+            Format::BuiltIn => "Built-in scene",
+            Format::Module => "Module",
         }
     }
 
@@ -334,6 +398,7 @@ impl Format {
         match self {
             Format::Isf => Some("an ISF (`.fs`)"),
             Format::Image => Some("an image"),
+            Format::Video => Some("a video"),
             Format::Table => Some("a table (`.csv`)"),
             Format::Brick => Some("a Brick (`.clbbrick`)"),
             Format::BuiltIn => None,
@@ -392,6 +457,7 @@ impl FileFormat for SceneCopySource<FileOnDisk> {
         match self {
             SceneCopySource::Isf(isf) => isf.declaration(),
             SceneCopySource::Image(image) => image.declaration(),
+            SceneCopySource::Video(video) => video.declaration(),
             SceneCopySource::Table(table) => table.declaration(),
             SceneCopySource::Brick(brick) => brick.declaration(),
             SceneCopySource::BuiltIn(built_in) => built_in.scene()?.declaration(),
@@ -415,6 +481,7 @@ fn read_scene(
     Ok(match format {
         Format::Isf => SceneCopySource::Isf(IsfSource::read(path)?),
         Format::Image => SceneCopySource::Image(ImageSource::read(path)?),
+        Format::Video => SceneCopySource::Video(VideoSource::read(path)?),
         Format::Table => SceneCopySource::Table(TableSource::read(path)?),
         Format::Brick => SceneCopySource::Brick(BrickText::read(path)?),
         Format::BuiltIn | Format::Module => {
@@ -433,6 +500,7 @@ impl SceneFormat for LoadableScene {
         let (interface, warnings) = match self {
             LoadableScene::Isf(isf) => isf.interface(),
             LoadableScene::Image(image) => image.interface(),
+            LoadableScene::Video(video) => video.interface(),
             LoadableScene::Table(table) => table.interface(),
             LoadableScene::Brick(brick) => brick.interface(),
             LoadableScene::BuiltIn(built_in) => built_in.interface(),
@@ -449,6 +517,7 @@ impl SceneFormat for LoadableScene {
         match self {
             LoadableScene::Isf(isf) => isf.build_graph(scene_name, bound, task).await,
             LoadableScene::Image(image) => image.build_graph(scene_name, bound, task).await,
+            LoadableScene::Video(video) => video.build_graph(scene_name, bound, task).await,
             LoadableScene::Table(table) => table.build_graph(scene_name, bound, task).await,
             LoadableScene::Brick(brick) => brick.build_graph(scene_name, bound, task).await,
             LoadableScene::BuiltIn(built_in) => built_in.build_graph(scene_name, bound, task).await,

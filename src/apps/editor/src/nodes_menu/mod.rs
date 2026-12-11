@@ -35,11 +35,9 @@ use egui::{Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use egui_noodle::{CanvasStyle, Wire, show_node};
 use egui_phosphor::regular as icons;
-use image_file::image_interface;
 use masonry::masonry;
-use runtime::operations::prelude::FilePixels;
 use scene_format::EntryMetadata;
-use slots::{ElementRole, Package, SlotId};
+use slots::{ElementRole, Interface, Package, SlotId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
@@ -63,16 +61,14 @@ const MAIN_TABS_WIDTH: f32 = 140.0;
 /// (`311-Packages and Namesakes.md`).
 const USERS_MARKER: &str = "(yours)";
 
-/// The name of the entry importing image files.
-pub(crate) const IMPORT_IMAGE_FILES: &str = "Import Image File (png, jpeg, ...)";
-
 /// What picking an entry does.
 #[derive(Clone, PartialEq)]
 enum Pick {
     /// Places a UiNode of it, as the menu was opened for.
     Place(Placing),
-    /// Opens the file picker on images, and places a UiNode of each imported.
-    ImportImageFiles,
+    /// Opens the file picker on files of a format, and places a UiNode of
+    /// each imported.
+    ImportFiles(Format),
     /// Nothing: a library file that never loaded, listed for why it does not.
     Nothing,
 }
@@ -134,7 +130,7 @@ impl MenuEntry {
                 placing: placing.clone(),
                 input,
             }),
-            Pick::ImportImageFiles => Some(MenuAction::ImportImageFiles),
+            Pick::ImportFiles(format) => Some(MenuAction::ImportFiles(*format)),
             Pick::Nothing => None,
         }
     }
@@ -174,7 +170,7 @@ enum MenuAction {
         placing: Placing,
         input: Option<SlotId>,
     },
-    ImportImageFiles,
+    ImportFiles(Format),
     Reveal(Placing),
     CreateParticleScene(Dimension),
 }
@@ -274,8 +270,8 @@ pub fn show_nodes_menu_modal(
             place_at,
             input,
         }),
-        Some(MenuAction::ImportImageFiles) => commands.push(commands::project::ImportDialog {
-            filter: FileFilter::Images,
+        Some(MenuAction::ImportFiles(format)) => commands.push(commands::project::ImportDialog {
+            filter: FileFilter::Format(format),
             place_at: Some(place_at),
         }),
         Some(MenuAction::Reveal(placing)) => {
@@ -350,34 +346,58 @@ fn menu_entries(
             pick: Pick::Place(entry.placing),
         })
         .collect();
-    entries.push(import_image_files_entry(document, into, wire));
+    entries.extend(import_files_entries(document, into, wire));
     entries.extend(unloadable_entries(library));
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
 }
 
-/// The entry importing image files, a UiNode placed for each: listed where
-/// the image scenes are, found by every extension imported as an image. See
-/// `291-Nodes Menu.md`.
-fn import_image_files_entry(
+/// The name of the entry importing files of `format`, with the extensions it
+/// lists first.
+pub(crate) fn import_files_entry_name(format: Format) -> String {
+    let extensions = format.extensions();
+    let shown: Vec<&str> = extensions.iter().take(3).copied().collect();
+    format!("Import {} File ({}, ...)", format.name(), shown.join(", "))
+}
+
+/// An entry per format whose files are all placed with one interface
+/// (`Format::placed_interface`), importing its files, a UiNode placed for
+/// each: listed where the scenes of that interface are, found by every
+/// extension of the format. See `291-Nodes Menu.md`.
+fn import_files_entries(
     document: &Document,
     into: SceneId,
     wire: Option<WireToFit>,
+) -> Vec<MenuEntry> {
+    Format::iter()
+        .filter_map(|format| {
+            let interface = format.placed_interface().transpose()?;
+            Some(import_files_entry(document, into, wire, format, interface))
+        })
+        .collect()
+}
+
+/// The entry importing files of `format`, placed with `interface`.
+fn import_files_entry(
+    document: &Document,
+    into: SceneId,
+    wire: Option<WireToFit>,
+    format: Format,
+    interface: Result<Interface>,
 ) -> MenuEntry {
+    let name = import_files_entry_name(format);
     let metadata = EntryMetadata {
         categories: BTreeSet::new(),
-        keywords: (Format::Image.extensions().into_iter())
-            .chain(["picture", "photo", "load"])
+        keywords: (format.extensions().into_iter())
+            .chain(import_keywords(format).iter().copied())
+            .chain(["load"])
             .map(str::to_owned)
             .collect(),
-        description: Some(
-            "Pick image files to bring into the project, a node placed for each.".to_owned(),
-        ),
+        description: Some(format!(
+            "Pick {} files to bring into the project, a node placed for each.",
+            format.name().to_lowercase()
+        )),
     };
-    // A PNG's pins, to list the entry and fit the wire: an EXR's give
-    // radiance instead, listed in the same spots and fitting wherever a
-    // colour does, tonemapped on the wire.
-    let interface = image_interface(FilePixels::Color);
     let spots = (interface.as_ref())
         .map(|interface| scene_spots(interface, &metadata))
         .unwrap_or_default();
@@ -390,10 +410,10 @@ fn import_image_files_entry(
             Some(wire) => placeable::fit(document, interface, None, wire),
         });
     MenuEntry {
-        pick: Pick::ImportImageFiles,
-        name: IMPORT_IMAGE_FILES.to_owned(),
+        pick: Pick::ImportFiles(format),
         description: metadata.description.clone(),
-        search_keys: search::search_keys(IMPORT_IMAGE_FILES, &metadata, &spots),
+        search_keys: search::search_keys(&name, &metadata, &spots),
+        name,
         spots,
         fit,
         belongs_to_project: false,
@@ -401,6 +421,16 @@ fn import_image_files_entry(
         newer_file_error: None,
         input_labels: BTreeMap::new(),
         as_placed: None,
+    }
+}
+
+/// What a search for the import of `format`'s files finds it by, besides its
+/// extensions.
+fn import_keywords(format: Format) -> &'static [&'static str] {
+    match format {
+        Format::Image => &["picture", "photo"],
+        Format::Video => &["movie", "clip", "footage"],
+        Format::Isf | Format::Table | Format::Brick | Format::BuiltIn | Format::Module => &[],
     }
 }
 
@@ -856,7 +886,7 @@ impl MenuView<'_> {
         }
         let rule = match &entry.pick {
             Pick::Place(placing) => rule_of(self.library, self.document, placing),
-            Pick::ImportImageFiles | Pick::Nothing => None,
+            Pick::ImportFiles(_) | Pick::Nothing => None,
         };
         let has_something = entry.description.is_some()
             || !other_paths.is_empty()

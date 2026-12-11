@@ -89,12 +89,13 @@ fn derive_scene(
 
 /// Whether reading the interface of `source` is slow work, never done on the UI thread
 /// (`guidelines/GENERAL.md`): an ISF's parses its GLSL. The others' are read at once - a Brick's
-/// parses no WGSL (`BrickSource`), an image's reads no pixel - so they are never pending. See
-/// `344-ISF Interface on a Task.md`.
+/// parses no WGSL (`BrickSource`), an image's reads no pixel, a video's is every video's - so
+/// they are never pending. See `344-ISF Interface on a Task.md`.
 fn interface_is_slow<Location>(source: &SceneCopySource<Location>) -> bool {
     match source {
         SceneCopySource::Isf(_) => true,
         SceneCopySource::Image(_)
+        | SceneCopySource::Video(_)
         | SceneCopySource::Table(_)
         | SceneCopySource::Brick(_)
         | SceneCopySource::BuiltIn(_) => false,
@@ -551,6 +552,7 @@ fn want_rule_reflected<Location>(
         SceneCopySource::Brick(brick) => brick.parse().ok().filter(|parsed| parsed.is_rule()),
         SceneCopySource::Isf(_)
         | SceneCopySource::Image(_)
+        | SceneCopySource::Video(_)
         | SceneCopySource::Table(_)
         | SceneCopySource::BuiltIn(_) => None,
     };

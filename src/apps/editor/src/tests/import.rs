@@ -1,5 +1,5 @@
-//! The user's files brought into a project: an image becomes an image scene,
-//! an ISF an ISF scene, a folder brings its files under folders of the
+//! The user's files brought into a project: an image becomes an image scene, a video a
+//! video scene, an ISF an ISF scene, a folder brings its files under folders of the
 //! project named after its own, and a big file is moved, copied or linked as
 //! the user says.
 
@@ -279,6 +279,60 @@ fn an_image_imported_for_a_dangling_wire_feeds_its_input() {
             path.display()
         );
     }
+}
+
+/// A video comes in as a scene of the project, which a UiNode places and the
+/// preview renders: an export awaits its frame.
+#[test]
+fn an_imported_video_renders_its_frame() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("counter.webm");
+    std::fs::copy(test_video("counter.webm"), &path).unwrap();
+    let node = import_and_place(&mut editor, &path);
+    let frame = render(&mut editor, node);
+    assert!(frame.pixels().any(|pixel| pixel[3] > 0), "the frame shows");
+}
+
+/// Above the user's limit, any file of a format reading no other - a video, a
+/// table, as an image - is linked rather than copied; an ISF, reading the
+/// files beside it, is copied whatever its size.
+#[test]
+fn a_big_file_reading_no_other_is_linked() {
+    let mut editor = TestEditor::new();
+    editor
+        .run_command(user_settings::Set {
+            id: "import_ask_above_in_megabytes".to_owned(),
+            value: serde_json::json!(0),
+        })
+        .unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let video = picked.path().join("counter.webm");
+    std::fs::copy(test_video("counter.webm"), &video).unwrap();
+    let table = picked.path().join("words.csv");
+    std::fs::write(&table, "word\nhello\n").unwrap();
+    let isf = picked.path().join("plain.fs");
+    std::fs::write(
+        &isf,
+        r#"/*{ "INPUTS": [] }*/
+void main() { gl_FragColor = vec4(1.0); }"#,
+    )
+    .unwrap();
+
+    import(&mut editor, vec![video, table, isf], Some(ImportMode::Link));
+    let linked = (editor.document().assets().values())
+        .filter(|asset| matches!(asset.file, AssetFile::Linked { .. }))
+        .count();
+    assert_eq!(linked, 2);
+    assert_eq!(editor.document().isfs().count(), 1);
+}
+
+/// The test clip `name`, of the `tests` app.
+fn test_video(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/test-videos")
+        .join(name)
 }
 
 #[test]

@@ -7,7 +7,8 @@ use super::{
 use crate::command::commands::scene;
 use crate::document::output_id;
 use crate::document::test_support::{image_output, input};
-use crate::nodes_menu::IMPORT_IMAGE_FILES;
+use crate::nodes_menu::import_files_entry_name;
+use coollab_scenes::Format;
 use crate::placeable::{DanglingWire, WireToFit};
 use crate::test_harness::TestEditor;
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, UiNodeKind};
@@ -60,7 +61,17 @@ fn a_search_by_an_image_extension_finds_the_import_of_image_files() {
     let mut editor = TestEditor::new();
     open(&mut editor, None);
     search(&mut editor, "exr");
-    assert!(is_shown(&editor, IMPORT_IMAGE_FILES));
+    assert!(is_shown(&editor, &import_files_entry_name(Format::Image)));
+}
+
+/// Each format whose files all look alike from outside has its import: a
+/// video's is found by its extensions too.
+#[test]
+fn a_search_by_a_video_extension_finds_the_import_of_video_files() {
+    let mut editor = TestEditor::new();
+    open(&mut editor, None);
+    search(&mut editor, "webm");
+    assert!(is_shown(&editor, &import_files_entry_name(Format::Video)));
 }
 
 /// An imported image can feed a wire dragged out of an image input, but
@@ -76,14 +87,14 @@ fn the_import_of_image_files_is_offered_for_a_wire_an_image_can_feed() {
         "input_image",
     ))));
     open(&mut editor, into_post);
-    assert!(is_shown(&editor, IMPORT_IMAGE_FILES));
+    assert!(is_shown(&editor, &import_files_entry_name(Format::Image)));
     editor.ui().key_press(Key::Escape);
     editor.settle();
     let out_of_generator = Some(WireToFit::Dangling(DanglingWire::FromOutput(image_output(
         generator,
     ))));
     open(&mut editor, out_of_generator);
-    assert!(!is_shown(&editor, IMPORT_IMAGE_FILES));
+    assert!(!is_shown(&editor, &import_files_entry_name(Format::Image)));
 }
 
 /// Sprites is listed in three places of a particle scene's menu, but once in a search.

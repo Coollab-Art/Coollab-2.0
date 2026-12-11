@@ -23,6 +23,7 @@ members = [
   "packages/scene-format",
   "packages/scene-formats/coollab",
   "packages/scene-formats/image-file",
+  "packages/scene-formats/video-file",
   "packages/scene-formats/isf",
   "packages/scene-formats/table",
   "packages/tasks",

@@ -277,6 +277,7 @@ const OUR_TARGETS: &[&str] = &[
     "scene_format",
     "isf",
     "image_file",
+    "video_file",
     "table",
     "shader_utils",
     "egui_noodle",

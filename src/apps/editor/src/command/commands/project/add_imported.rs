@@ -7,9 +7,7 @@ use crate::command::{
 use crate::document::{Dependencies, Edit, FileContent, PortableScene, SceneId};
 use crate::placeable::PlaceAt;
 use crate::project::{Imported, ImportedContent};
-use coollab_scenes::{CopySource, SceneCopySource};
 use egui_noodle::Selection;
-use image_file::ImageSource;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{OptionExt, Result};
@@ -103,13 +101,16 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
             }
             id
         }
-        ImportedContent::Placed { asset: (id, asset) } => {
+        ImportedContent::Placed {
+            asset: (id, asset),
+            source,
+        } => {
             ctx.apply(Edit::AddAsset { id, asset })?;
             let scene = PortableScene {
                 name,
                 origin: None,
                 metadata,
-                source: CopySource::Scene(SceneCopySource::Image(ImageSource { image: id })),
+                source,
                 dependencies: Dependencies::default(),
             };
             add_copy(ctx, scene)?

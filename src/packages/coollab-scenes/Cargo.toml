@@ -9,6 +9,7 @@ publish = false
 compiler = {path = "../compiler"}
 coollab-formats = {path = "../scene-formats/coollab"}
 image-file = {path = "../scene-formats/image-file"}
+video-file = {path = "../scene-formats/video-file"}
 isf = {path = "../scene-formats/isf"}
 table = {path = "../scene-formats/table"}
 runtime = {path = "../runtime"}

@@ -8,6 +8,7 @@ mod graph;
 mod particles;
 mod plots;
 mod table;
+mod video;
 
 use crate::Result;
 use crate::graph_tests::verify_all_files_registered;
@@ -37,6 +38,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     all.extend(particles::tests());
     all.extend(plots::tests());
     all.extend(table::tests());
+    all.extend(video::tests());
     verify_all_files_registered(&all, "coollab_tests")?;
     Ok(all)
 }

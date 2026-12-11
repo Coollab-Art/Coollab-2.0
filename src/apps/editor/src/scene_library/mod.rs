@@ -329,7 +329,10 @@ void main() { gl_FragColor = vec4(1.0); }
                 }
                 CopySource::Module(_) => true,
                 CopySource::Scene(
-                    SceneCopySource::Isf(_) | SceneCopySource::Image(_) | SceneCopySource::Table(_),
+                    SceneCopySource::Isf(_)
+                    | SceneCopySource::Image(_)
+                    | SceneCopySource::Video(_)
+                    | SceneCopySource::Table(_),
                 ) => false,
             })
             .map(|entry| entry.id().clone())

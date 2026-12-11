@@ -3,13 +3,12 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
 use crate::placeable::PlaceAt;
-#[cfg(not(target_arch = "wasm32"))]
 use coollab_scenes::Format;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Pick files - images, ISFs - with the OS file picker, and import them: see `project.import`.
+/// Pick files - images, videos, ISFs - with the OS file picker, and import them: see `project.import`.
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImportDialog {
@@ -26,8 +25,8 @@ pub enum FileFilter {
     /// Every file: what it cannot import, it skips.
     #[default]
     Any,
-    /// Only the files it imports as images.
-    Images,
+    /// Only the files of a format.
+    Format(Format),
 }
 
 impl Command for ImportDialog {
@@ -35,9 +34,8 @@ impl Command for ImportDialog {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let dialog = match self.filter {
             FileFilter::Any => rfd::AsyncFileDialog::new(),
-            FileFilter::Images => {
-                rfd::AsyncFileDialog::new().add_filter("Images", &Format::Image.extensions())
-            }
+            FileFilter::Format(format) => rfd::AsyncFileDialog::new()
+                .add_filter(format!("{}s", format.name()), &format.extensions()),
         };
         let place_at = self.place_at;
         let handle = crate::file_picker::pick_paths(
@@ -69,7 +67,9 @@ impl Command for ImportDialog {
     fn display_name(&self) -> String {
         match self.filter {
             FileFilter::Any => "Import files...".to_owned(),
-            FileFilter::Images => "Import image files...".to_owned(),
+            FileFilter::Format(format) => {
+                format!("Import {} files...", format.name().to_lowercase())
+            }
         }
     }
 

@@ -40,7 +40,8 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 /// - 2: `WireReading::NumberToDuration`.
 /// - 3: a graph scene's image Input UiNode owns its stand-in, wired into its `default_function`
 ///   input, which an older Input lacks.
-pub const DOCUMENT_FORMAT: u32 = 3;
+/// - 4: `SceneCopySource::Video`, a video file as a scene.
+pub const DOCUMENT_FORMAT: u32 = 4;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
