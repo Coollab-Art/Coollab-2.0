@@ -270,6 +270,77 @@ fn live_serves_the_previous_file_under_its_old_key_while_the_next_one_loads() {
     assert_ne!(key, from_red_file);
 }
 
+/// The frame of the test clip at the time the `time` variable holds, given
+/// its span.
+fn video_frame_spanned() -> Arc<Executable> {
+    let mut pool = Pool::default();
+    let path = constant(
+        &mut pool,
+        Value::Path(PathValue::new(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/test-videos/counter.webm"),
+        )),
+    );
+    let time = stored(
+        &mut pool,
+        "time",
+        DataType::of_value(&Value::TimePoint(TimePointValue(0))),
+    );
+    let ending = constant(&mut pool, VideoEnding::Loop.to_value());
+    let outside = constant(&mut pool, Outside::Transparent.to_value());
+    executable_of(DataFunctionCode {
+        operations: vec![
+            Operation::VideoPlayer(OpVideoPlayer {
+                path: InputPin::new(path),
+                current_time: InputPin::new(time),
+                ending: InputPin::new(ending),
+                content_hash: None,
+            }),
+            Operation::SetImageSpan(OpSetImageSpan {
+                image: InputPin::new(output_of(0)),
+                outside: InputPin::new(outside),
+                region: None,
+            }),
+        ],
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+        ..DataFunctionCode::default()
+    })
+}
+
+/// A reader of an op standing in two steps in a row, each time with
+/// another done job, computes again from the second: the key it had in the
+/// first names what the first stood in with. A video playing stands in
+/// every frame with the frame before, and its readers kept what stood in
+/// for it the first time: its placeholder, every other frame.
+#[test]
+fn a_reader_follows_an_op_standing_in_with_another_done_job() {
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime.instantiate(video_frame_spanned()).unwrap();
+    let mut frame = |simulation: &mut Simulation, tenths_of_a_second: i64| {
+        set(
+            simulation,
+            "time",
+            Value::TimePoint(TimePointValue(tenths_of_a_second * 100_000_000)),
+        );
+        runtime
+            .step::<Live>(simulation, &roles_at(size()), None)
+            .unwrap();
+        let rendered = runtime
+            .render::<Live>(simulation, &roles_at(size()), None)
+            .unwrap();
+        spawner.release();
+        only_image(rendered.into_value())
+    };
+    let mut shown = Vec::new();
+    for tenths_of_a_second in 0..6 {
+        shown.push(frame(&mut simulation, tenths_of_a_second).key());
+    }
+    // Each frame shows the one before, decoded since: a new one each time.
+    shown.dedup();
+    assert!(shown.len() >= 5, "{shown:?}");
+}
+
 /// The file the `path` variable names, matched: its bytes as they are, or
 /// none - then decoded by the entry, out of the match: a decode keyed by a
 /// call's output.

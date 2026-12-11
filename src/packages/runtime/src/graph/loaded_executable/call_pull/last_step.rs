@@ -119,9 +119,12 @@ impl CallPull<'_> {
         }
         // An operand standing in for a job, or calling a scene that did,
         // takes another key once the job is done, though nothing it reads
-        // moved: its own leaves do not say it.
+        // moved: its own leaves do not say it. And one standing in has no
+        // key of its own to compare: two steps in a row, it may stand in
+        // with two different jobs.
         let operands_kept = self.function.analysis.operands[op.0].iter().all(|operand| {
-            self.ops[operand.0].status.current_key() == self.memory.keys_in_last_step[operand.0]
+            let now = self.ops[operand.0].status.current_key();
+            now.is_some() && now == self.memory.keys_in_last_step[operand.0]
         });
         operands_kept.then_some(key)
     }
