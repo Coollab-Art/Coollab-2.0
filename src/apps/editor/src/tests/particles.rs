@@ -528,22 +528,24 @@ fn a_pool_exports_and_renders() {
     assert_eq!(image::load_from_memory(&png).unwrap().dimensions(), (5, 7));
 }
 
-/// Spawn Burst on Event's `burst` left unwired is triggered by its button in
-/// the Inspector: read triggered by one step of the preview alone, it
-/// bursts its particles, where nothing was before. Pixels, against
-/// `guidelines/editor.md`'s "assert logical facts", on purpose: the
-/// particles live in a GPU buffer, only observable in what it renders.
+/// Spawn Burst on Event's `burst` left unwired bursts once at the start: its picker places On
+/// First Frame, which fires on the first step it runs. Pixels, against `guidelines/editor.md`'s
+/// "assert logical facts", on purpose: the particles live in a GPU buffer, only observable in what
+/// it renders.
 #[test]
-fn the_inspector_button_triggers_an_event_for_one_step() {
+fn spawn_burst_bursts_at_the_start_unless_an_event_is_wired_in() {
+    const SPAWN_BURST: &str = "Particles/Spawn Burst on Event.clbbrick";
     let mut editor = TestEditor::new();
-    let shipped = load_shipped_particle_rules(&mut editor);
-    let spawn_burst = (shipped.iter())
-        .find(|(name, _)| name == "Spawn Burst on Event")
-        .map(|(_, id)| id.clone())
-        .unwrap();
+    reload_entry(
+        &mut editor,
+        rule_entry(
+            SPAWN_BURST,
+            include_str!("../../res/Library/Particles/Spawn Burst on Event.clbbrick"),
+        ),
+    );
     let particles = add_particle_scene(&mut editor);
-    let burst = editor.node(AddNode {
-        placing: spawn_burst.into(),
+    editor.node(AddNode {
+        placing: entry_id(SPAWN_BURST).into(),
         place_at: PlaceAt::Free {
             scene: particles,
             top_left: Pos2::ZERO,
@@ -551,27 +553,13 @@ fn the_inspector_button_triggers_an_event_for_one_step() {
         input: None,
     });
     editor.settle();
-    let is_lit = |editor: &mut TestEditor| {
-        export(editor, 400, 300)
-            .pixels()
-            .any(|pixel| pixel.0[..3].iter().any(|channel| *channel > 0))
-    };
-    assert!(!is_lit(&mut editor), "particles before the trigger");
-
-    editor.ui().get_by_label("Trigger").click();
-    // The frame running the click, then the steps reading its trigger.
-    editor.step();
-    let mut steps_triggered = 0;
-    for _ in 0..4 {
+    for _ in 0..2 {
         editor.step();
-        if let Some(Value::Event(event)) = editor.pin_value_read(burst, "burst")
-            && event.triggered()
-        {
-            steps_triggered += 1;
-        }
     }
-    assert_eq!(steps_triggered, 1);
-    assert!(is_lit(&mut editor), "no particle after the trigger");
+    let is_lit = export(&mut editor, 400, 300)
+        .pixels()
+        .any(|pixel| pixel.0[..3].iter().any(|channel| *channel > 0));
+    assert!(is_lit, "no particle burst at the start");
 }
 
 /// A particle scene is placed in a node graph, or in another particle scene

@@ -1,11 +1,12 @@
 //! The built-in scenes of the Events tab: Every, which fires an event at a
-//! fixed period, and Flip Flop, which alternates between two events. Each
+//! fixed period, Flip Flop, which alternates between two events, and On
+//! First Frame, which fires once, the default of a spawner's event. Each
 //! keeps what it needs across steps in a state of its own. See
 //! `303-Every and Flip Flop.md`.
 
 use super::{Audience, BuiltInScene};
 use compiler::hir_graph::{ErasedHirNode, HirGraph};
-use compiler::ir::{HirConvertTo, HirEventWhen, HirMathExpression, StateSpec};
+use compiler::ir::{HirConstant, HirConvertTo, HirEventWhen, HirMathExpression, StateSpec};
 use compiler::pin::{InputPinGroup, OutputPin, PinKind};
 use runtime::operations::prelude::*;
 use slots::prelude::{BoolValue, DurationValue, EventValue, NumberValue, Value};
@@ -37,6 +38,17 @@ pub(super) const FLIP_FLOP: BuiltInScene = BuiltInScene {
     quick_fixes: &[],
     audience: Audience::Users,
     hir_node: |_| flip_flop(),
+};
+
+pub(super) const ON_FIRST_FRAME: BuiltInScene = BuiltInScene {
+    id: "events.on_first_frame",
+    label: "On First Frame",
+    categories: &[],
+    keywords: &["start", "begin", "once", "initial", "startup", "restart"],
+    interface: on_first_frame_interface,
+    quick_fixes: &[],
+    audience: Audience::Users,
+    hir_node: |_| on_first_frame(),
 };
 
 const DEFAULT_PERIOD_IN_SECONDS: f64 = 1.0;
@@ -98,6 +110,33 @@ fn every() -> Result<Box<dyn ErasedHirNode>> {
     let changed = truth_of(&mut graph, count_change)?;
     let tick = event_when(&mut graph, changed);
     graph.add_output("tick", tick);
+    Ok(Box::new(graph))
+}
+
+/// Nothing in, an event out on the first step it runs.
+fn on_first_frame_interface() -> Result<Interface> {
+    Ok(Interface {
+        inputs: Vec::new(),
+        outputs: vec![event_output("event")?],
+    })
+}
+
+/// Fires on the first step it runs, then never again: a state seeded at 1,
+/// written 0. So it fires again where its state starts over - placed anew,
+/// or after a restart - but not across a recompile, which keeps its state.
+fn on_first_frame() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
+    let state = StateSpec::<DtyNumber>::new(
+        StateId::named("is first frame"),
+        NonZeroUsize::MIN,
+        HirGraph::of_constant(Value::Number(NumberValue(1.0))),
+    );
+    let is_first = state.read(&mut graph, 1);
+    let never_again = graph.add_node(HirConstant::new(NumberValue(0.0)));
+    state.write(&mut graph, never_again);
+    let is_first = truth_of(&mut graph, is_first)?;
+    let event = event_when(&mut graph, is_first);
+    graph.add_output("event", event);
     Ok(Box::new(graph))
 }
 

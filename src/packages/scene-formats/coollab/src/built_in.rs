@@ -255,6 +255,7 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     COLOR_PLOT,
     events::EVERY,
     events::FLIP_FLOP,
+    events::ON_FIRST_FRAME,
 ];
 
 #[cfg(any(test, feature = "test-support"))]
@@ -269,6 +270,7 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     COLOR_PLOT,
     events::EVERY,
     events::FLIP_FLOP,
+    events::ON_FIRST_FRAME,
     test_scenes::ON_EACH_ROW,
     test_scenes::DOUBLE_X,
     test_scenes::DOUBLE_Z,

@@ -1,5 +1,5 @@
 ```md
-All at once, at one point, each time an event fires - another particle system finishing, for instance.
+All at once, at one point, each time an event fires: once at the start unless another event is wired in - another particle system finishing, for instance.
 
 Tip: with Init Velocity at Random, an explosion.
 ```
@@ -9,7 +9,7 @@ Tip: with Init Velocity at Random, an explosion.
     inputs: [
         {id: "count", label: "Count", type: {value_type: "Integer"}, default: 100, domain: {min: {Inclusive: 0}, max: "Unbounded"}, description: "How many particles each burst creates."},
         {id: "position", label: "Position", type: {value_type: "Vector"}, default: [0, 0]},
-        {id: "burst", label: "Burst", type: {value_type: "Event"}},
+        {id: "burst", label: "Burst", type: {value_type: "Event"}, widget: "function", default: "coollab::events.on_first_frame", description: "When it bursts: once at the start, unless another event is picked or wired in."},
     ],
     outputs: [
         {role: "emit_count"},
