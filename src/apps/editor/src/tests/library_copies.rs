@@ -5,7 +5,7 @@
 
 use super::{
     forget_library_files, load_entries_after_opening, load_library_file_after_opening, place,
-    reload_entries, reload_entry, reload_library_file, set_sidecar_declaring, undo,
+    reload_entries, reload_entry, reload_library_file, render_node, set_sidecar_declaring, undo,
 };
 use crate::command::commands::{graph, project, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
@@ -30,12 +30,6 @@ fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
         .scene_inputs()
         .map(|pin| pin.contract.id.to_string())
         .collect()
-}
-
-/// Shows the UiNode `node` in the preview, which compiles it.
-fn preview(editor: &mut TestEditor, node: NodeId) {
-    super::preview(editor, node);
-    editor.settle();
 }
 
 #[test]
@@ -132,7 +126,7 @@ fn a_node_outlives_its_library_file() {
     editor
         .scene_library_mut()
         .remove_entry(&location("float_then_image.fs"));
-    preview(&mut editor, node);
+    render_node(&mut editor, node);
     assert!(editor.take_error().is_none());
 
     let mut editor = editor.restart();
@@ -140,7 +134,7 @@ fn a_node_outlives_its_library_file() {
         .scene_library_mut()
         .remove_entry(&location("float_then_image.fs"));
     assert!(input_names(&editor, node).contains(&"amount".to_owned()));
-    preview(&mut editor, node);
+    render_node(&mut editor, node);
     assert!(editor.take_error().is_none());
 }
 
@@ -188,7 +182,7 @@ fn a_library_change_while_open_is_hot_reloaded_off_the_undo_history() {
 
 /// The 4x4 render of what the UiNode `node` shows: what the preview would.
 pub(super) fn render(editor: &mut TestEditor, node: NodeId) -> image::RgbaImage {
-    preview(editor, node);
+    render_node(editor, node);
     let CommandOutput::Image(png) = editor
         .run_command(render::Image {
             size: render::RequestedSize {

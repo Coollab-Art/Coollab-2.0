@@ -3,7 +3,8 @@
 
 use super::{
     add_intrinsic, click_at, click_label, connect, double_click_at, drag, generator_into_post,
-    node_pos, nodes, on_screen, place, previewed_ui_node, undo, wire_on_screen, wires,
+    is_shown, node_pos, nodes, on_screen, place, render_output, rendered_ui_node, undo,
+    wire_on_screen, wires,
 };
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::ConnectToOutput;
@@ -146,9 +147,7 @@ fn a_node_is_wired_into_the_output_the_preview_shows() {
         .expect("the second Output is in the scene");
     assert_ne!(output_ui_nodes(editor.shown_graph())[0].node, second);
     editor
-        .run_command(ShowOutput {
-            output: Some(picked.id.to_string()),
-        })
+        .run_command(ShowOutput { output: picked.id })
         .unwrap();
 
     editor
@@ -238,12 +237,14 @@ fn holding_an_arrow_key_nudges_in_one_undo_entry() {
 }
 
 /// The preview does not follow the selection: a click on another UiNode
-/// selects it, and the preview stays on the UiNode previewed.
+/// selects it, and the preview stays on the scene's Output.
 #[test]
 fn the_preview_does_not_follow_the_node_clicked() {
     let mut editor = TestEditor::new();
-    let (generator, post) = generator_into_post(&mut editor);
-    assert_eq!(previewed_ui_node(&editor), Some(post));
+    let (generator, _) = generator_into_post(&mut editor);
+    render_output(&mut editor);
+    let output = rendered_ui_node(&editor);
+    assert!(output.is_some(), "the scene has an Output");
 
     let header = editor.header_on_screen(generator);
     click_at(&mut editor, header, PointerButton::Primary);
@@ -255,7 +256,7 @@ fn the_preview_does_not_follow_the_node_clicked() {
             .nodes
             .contains(&generator)
     );
-    assert_eq!(previewed_ui_node(&editor), Some(post));
+    assert_eq!(rendered_ui_node(&editor), output);
 }
 
 /// Where `node`'s title is on screen. AccessKit reports a widget on the
@@ -292,11 +293,11 @@ fn a_click_on_a_node_s_title_selects_it() {
 #[test]
 fn a_right_click_on_a_node_s_title_opens_its_menu() {
     let mut editor = TestEditor::new();
-    let (generator, _) = generator_into_post(&mut editor);
-    let title = title_on_screen(&editor, generator);
+    let scene = editor.add_blank_graph_scene();
+    let value = add_intrinsic(&mut editor, scene, "value.number", Pos2::ZERO);
+    let title = title_on_screen(&editor, value);
     click_at(&mut editor, title, PointerButton::Secondary);
-    click_label(&mut editor, "Preview this node");
-    assert_eq!(previewed_ui_node(&editor), Some(generator));
+    assert!(is_shown(&editor, "Convert to input"));
 }
 
 /// A secondary click on empty canvas opens the nodes menu, and the UiNode

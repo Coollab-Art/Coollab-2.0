@@ -9,7 +9,7 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use utils::Result;
 
-/// Render the previewed node's output at `size` and save it as a PNG at
+/// Render what the preview shows at `size` and save it as a PNG at
 /// `path`, which must not exist yet - `render.export_image_and_overwrite`
 /// replaces a file, and the export fails naming it if one is there. Writes
 /// to disk, where `render.image` hands the image back. A job: answered once

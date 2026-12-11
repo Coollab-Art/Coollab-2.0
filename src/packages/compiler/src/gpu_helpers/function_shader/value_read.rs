@@ -189,7 +189,7 @@ pub(crate) fn flags_table_wgsl(
     ))
 }
 
-/// The encoding a shape drawn, or an opacity read as a colour, is computed in: white at that
+/// The encoding a shape drawn as a colour, or an opacity read as one, is computed in: white at that
 /// alpha ([`white_at_alpha_wgsl`]).
 // TODO(Conversions) told the encoding its consumer reads, a conversion could write it directly -
 // `vec4f(1.0, 1.0, 1.0, alpha)` for a straight one - instead of being followed by an encoding
@@ -229,20 +229,13 @@ pub(crate) type WgslOf = fn(&str) -> String;
 enum ValueRead {
     /// Its values as they are, in its own encoding.
     AsComputed(CodeEncoding),
-    /// A shape drawn: its coverage of each point, an opacity read as the ValueType read - white
-    /// at that alpha in [`WHITE_AT_ALPHA_ENCODING`] as a colour, else the number itself.
-    Drawn(DrawnAs),
+    /// A shape drawn into its coverage of each point, an opacity, read as an opacity is
+    /// ([`coverage_read_as`]): in this encoding, its WGSL written from the coverage's
+    /// (`350-Shapes Read as Numbers.md`).
+    Drawn(Encoding, WgslOf),
     /// A subtype of the colour read as one ([`subtype_read_as_colour`]): in this encoding, its
     /// WGSL written from the value's.
     Subtype(Encoding, WgslOf),
-}
-
-/// What a shape's coverage is read as ([`ValueRead::Drawn`]).
-#[derive(Clone, Copy)]
-enum DrawnAs {
-    Colour,
-    /// A number, an opacity's, in this encoding.
-    Number(Encoding),
 }
 
 impl ValueRead {
@@ -250,49 +243,64 @@ impl ValueRead {
     /// ValueType - or of a colour ValueType read as another, which its encoding conversion shows
     /// as one - else an opacity as white at that alpha (`SubtypeReading::WhiteAtAlpha`), a level
     /// as a grey (`SubtypeReading::Grey`), or as the step between the two ValueTypes says
-    /// (`ValueTypeStep::between`): a shape drawn. Errs on a step no shader takes by itself: a
+    /// (`ValueTypeStep::between`): a shape drawn. `None` for a step no shader takes by itself: a
     /// conversion its wire chooses is a ValueFunction of its own (`convert_function_with`).
     /// Composed here rather than by `insert_conversions`, which runs once every ValueFunction is
     /// spliced (`329-Functions Across Calls.md`).
-    fn of(computed: &CodeEncoding, value_type: ValueType) -> Result<Self> {
+    fn of(computed: &CodeEncoding, value_type: ValueType) -> Result<Option<Self>> {
         let from = computed.value_type();
         if from == value_type || (from.is_color() && value_type.is_color()) {
-            return Ok(ValueRead::AsComputed(*computed));
+            return Ok(Some(ValueRead::AsComputed(*computed)));
         }
         let colour = (from.subtype_reading(value_type)).and_then(subtype_read_as_colour);
         if let Some((encoding, wgsl)) = colour {
-            return Ok(ValueRead::Subtype(encoding, wgsl));
+            return Ok(Some(ValueRead::Subtype(encoding, wgsl)));
         }
         match ValueTypeStep::between(&from, &value_type) {
-            Some(ValueTypeStep::Drawn) if value_type.is_color() => {
-                Ok(ValueRead::Drawn(DrawnAs::Colour))
-            }
             Some(ValueTypeStep::Drawn) => {
-                let encoding =
-                    Encoding::of_shader_value(value_type).with_internal_context(|| {
-                        format!(
-                            "a shape drawn as a {}, which no shader holds",
-                            value_type.label()
-                        )
-                    })?;
-                Ok(ValueRead::Drawn(DrawnAs::Number(encoding)))
+                let (encoding, wgsl) = coverage_read_as(value_type)?;
+                Ok(Some(ValueRead::Drawn(encoding, wgsl)))
             }
-            step => Err(unsupported_error!(
-                "reading a function computing a {} as one computing a {}, through {step:?}",
-                from.label(),
-                value_type.label()
-            )),
+            _ => Ok(None),
         }
+    }
+
+    /// [`Self::of`], erring on a step no shader takes.
+    fn of_taken(computed: &CodeEncoding, value_type: ValueType) -> Result<Self> {
+        Self::of(computed, value_type)?.ok_or_else(|| {
+            unsupported_error!(
+                "reading a function computing a {} as one computing a {}, which no shader does by itself",
+                computed.value_type().label(),
+                value_type.label()
+            )
+        })
     }
 
     fn encoding(&self) -> CodeEncoding {
         match self {
             ValueRead::AsComputed(encoding) => *encoding,
-            ValueRead::Drawn(DrawnAs::Colour) => WHITE_AT_ALPHA_ENCODING.into(),
-            ValueRead::Drawn(DrawnAs::Number(encoding)) => (*encoding).into(),
-            ValueRead::Subtype(encoding, _) => (*encoding).into(),
+            ValueRead::Drawn(encoding, _) | ValueRead::Subtype(encoding, _) => (*encoding).into(),
         }
     }
+}
+
+/// How a shape's coverage, an opacity, is read as `value_type`, which `slots` draws a shape into
+/// (`ValueTypeStep::Drawn`): white at that alpha as a colour ([`subtype_read_as_colour`]), else the
+/// same number in `value_type`'s encoding - an opacity reaching it by a subtype kept, a relabel or
+/// a number read as a length, all of a float.
+fn coverage_read_as(value_type: ValueType) -> Result<(Encoding, WgslOf)> {
+    let as_colour =
+        (ValueType::Opacity.subtype_reading(value_type)).and_then(subtype_read_as_colour);
+    if let Some(as_colour) = as_colour {
+        return Ok(as_colour);
+    }
+    let encoding = Encoding::of_shader_value(value_type).with_internal_context(|| {
+        format!(
+            "a shape drawn as a {}, which no shader holds",
+            value_type.label()
+        )
+    })?;
+    Ok((encoding, str::to_owned))
 }
 
 /// The encoding a ValueFunction computing `computed` gives once read as a `value_type`
@@ -301,7 +309,13 @@ pub(crate) fn encoding_read_as(
     computed: &CodeEncoding,
     value_type: ValueType,
 ) -> Result<CodeEncoding> {
-    Ok(ValueRead::of(computed, value_type)?.encoding())
+    Ok(ValueRead::of_taken(computed, value_type)?.encoding())
+}
+
+/// Whether a ValueFunction computing `computed` is read as a `value_type` by the shader reading it
+/// ([`ValueRead::of`]).
+pub(crate) fn is_read_as(computed: &CodeEncoding, value_type: ValueType) -> Result<bool> {
+    Ok(ValueRead::of(computed, value_type)?.is_some())
 }
 
 /// `called`, computing `computed`, read as a value of `read`'s ValueType ([`ValueRead::of`]): the
@@ -313,22 +327,16 @@ fn read_as_value_type(
     computed: CodeEncoding,
     read: &ValueFunctionType,
 ) -> Result<(PartFunction, CodeEncoding)> {
-    let value_read = ValueRead::of(&computed, read.encoding.value_type())?;
+    let value_read = ValueRead::of_taken(&computed, read.encoding.value_type())?;
     let arguments = read.wgsl_argument_list()?;
     let (imports, expression) = match value_read {
         ValueRead::AsComputed(encoding) => return Ok((called, encoding)),
         // Inside where the distance is negative, its edge softened over the footprint: a true
         // distance moves by as much over it (`builtin::antialias`, composing anywhere).
-        ValueRead::Drawn(drawn_as) => {
-            let coverage = format!("antialiased_step(0.0, -computed({arguments}))");
-            (
-                "import builtin::antialias::antialiased_step;",
-                match drawn_as {
-                    DrawnAs::Colour => white_at_alpha_wgsl(&coverage),
-                    DrawnAs::Number(_) => coverage,
-                },
-            )
-        }
+        ValueRead::Drawn(_, wgsl) => (
+            "import builtin::antialias::antialiased_step;",
+            wgsl(&format!("antialiased_step(0.0, -computed({arguments}))")),
+        ),
         ValueRead::Subtype(_, wgsl) => ("", wgsl(&format!("computed({arguments})"))),
     };
     let encoding = value_read.encoding();
@@ -336,15 +344,15 @@ fn read_as_value_type(
         encoding,
         form: read.form.clone(),
     }
-    .wgsl_function_returning("as_colour", &expression)?;
-    let as_colour = composer
+    .wgsl_function_returning("read_as", &expression)?;
+    let read_as = composer
         .add_part(
             &format!("{imports}\n{wgsl}"),
             &[("computed".to_owned(), called.into())],
             &CodeEnvironment::none(),
         )?
-        .function("as_colour")?;
-    Ok((as_colour, encoding))
+        .function("read_as")?;
+    Ok((read_as, encoding))
 }
 
 #[cfg(test)]

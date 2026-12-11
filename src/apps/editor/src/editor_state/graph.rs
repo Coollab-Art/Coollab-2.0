@@ -19,7 +19,6 @@ use crate::preview_png::{GraphPng, PNG_STORAGE};
 use compiler::{BakeDecisions, CompileDebugOptions};
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
-    shows_only_with_its_particle_scene,
 };
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
@@ -281,26 +280,12 @@ impl EditorState {
         self.show_scene_warnings(Vec::new(), &[]);
     }
 
-    /// The particle scene the canvas shows, while the preview shows it
-    /// whole: no UiNode of it inspected (`preview.show_node`), or one that
-    /// shows only with the whole scene - a rule, a renderer, a UiNode
-    /// reading one (`shows_only_with_its_particle_scene`).
+    /// The particle scene the canvas shows, which the preview shows whole.
     fn shown_particle_scene(&self) -> Option<SceneId> {
         let scene = self.node_graph.shown_scene(&self.document)?;
-        let is_particles = (self.document.scene(scene))
-            .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles));
-        if !is_particles {
-            return None;
-        }
-        let inspected = (self.node_graph.previewed().node)
-            .filter(|node| self.document.scene_of(*node) == Some(scene));
-        let Some(inspected) = inspected else {
-            return Some(scene);
-        };
-        let translated = self.document.translated_particle_scene(scene).ok()??;
-        let index = (translated.ui_graph.nodes.iter()).position(|node| node.id == inspected)?;
-        let parts = translated.parts(&self.document);
-        shows_only_with_its_particle_scene(parts, UiNodeIndex(index)).then_some(scene)
+        (self.document.scene(scene))
+            .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles))
+            .then_some(scene)
     }
 
     /// Start compiling the particle scene `scene`, shown whole; nothing for
@@ -670,18 +655,12 @@ impl EditorState {
         })
     }
 
-    /// What the preview shows: the UiNode inspected, and the scene it compiles - that of the
+    /// What the preview shows: the UiNode it renders, and the scene it compiles - that of the
     /// UiNode, else the particle scene shown, whole.
     pub(super) fn previewed(&self) -> Previewed {
-        let ui_node = self.node_graph.previewed_ui_node(&self.document);
-        // A particle scene with no UiNode inspected is shown whole: its own
-        // edits recompile it.
-        let shown_particle_scene = (self.node_graph.shown_scene(&self.document)).filter(|scene| {
-            (self.document.scene(*scene))
-                .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles))
-        });
-        let scene =
-            (ui_node.and_then(|node| self.document.scene_of(node))).or(shown_particle_scene);
+        let ui_node = self.node_graph.rendered_ui_node(&self.document);
+        let scene = (ui_node.and_then(|node| self.document.scene_of(node)))
+            .or_else(|| self.shown_particle_scene());
         Previewed { ui_node, scene }
     }
 }
@@ -787,7 +766,7 @@ impl CompileKey {
             ),
             (
                 self.previewed_ui_node != previous.previewed_ui_node,
-                "the previewed node",
+                "the UiNode previewed",
             ),
             (
                 self.pretend_failure != previous.pretend_failure,

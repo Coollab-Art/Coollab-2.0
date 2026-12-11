@@ -36,12 +36,11 @@ pub enum ValueTypeStep {
     EnumPosition(&'static [&'static str]),
     /// As a wire reads it.
     Reading(WireReading),
-    /// A `SignedDistance` read as what an `Opacity` is a subtype of - a `Number`, a `Color`, a
-    /// `Radiance` - or as an `Opacity` itself: its shape drawn into its coverage, 1 inside, 0
-    /// outside, antialiased over the footprint its consumer evaluates it at (`footprint()`: a
-    /// pixel), then read as an opacity is (white at that alpha as a colour). Never asked about, as
-    /// a subtype; only from a function of a position, which a footprint is the size of an area of.
-    /// The distance itself is read through a UiNode saying so ("Distance to Shape").
+    /// A `SignedDistance` drawn into its coverage, an opacity - 1 inside, 0 outside, antialiased
+    /// over the footprint its consumer evaluates it at (`footprint()`: a pixel) - then read as an
+    /// opacity is, into what `is_drawn_into` accepts. Never asked about, as a subtype; only from
+    /// a function of a position, which a footprint is the size of an area of. Its distance is read
+    /// by a UiNode saying so (`350-Shapes Read as Numbers.md`).
     Drawn,
 }
 
@@ -61,7 +60,7 @@ impl ValueTypeStep {
         if from.is_subtype_of(to) {
             return Some(ValueTypeStep::Subtype);
         }
-        if *from == ValueType::SignedDistance && ValueType::Opacity.is_subtype_of(to) {
+        if *from == ValueType::SignedDistance && is_drawn_into(to) {
             return Some(ValueTypeStep::Drawn);
         }
         let reaches = |value_type: ValueType| from.is_subtype_of(&value_type);
@@ -167,18 +166,34 @@ impl ValueTypeStep {
     }
 }
 
+/// Whether a shape is drawn into `to` ([`ValueTypeStep::Drawn`]): what an `Opacity` reaches by a
+/// subtype (a `Number`, white at that alpha a colour), or as the same number read as another
+/// ValueType (a `Percentage`, a `Length`: a coverage in [0, 1] needs no fit into its domain) - never
+/// rounded into an `Integer` nor thresholded into a `Bool`.
+fn is_drawn_into(to: &ValueType) -> bool {
+    // Never drawn again: an `Opacity` is no `SignedDistance`.
+    matches!(
+        ValueTypeStep::between(&ValueType::Opacity, to),
+        Some(ValueTypeStep::Subtype | ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Form;
 
-    /// A signed distance is drawn into what an opacity reads as - a number, a colour - never read
-    /// as its distance: no `Length`, which would take it as is.
+    /// A signed distance is drawn into what an opacity reads as keeping its number - a number, a
+    /// length (a Disk sizing a Checkerboard), a colour - never read as its distance; not into what
+    /// an opacity reaches rounded or thresholded.
     #[test]
     fn a_signed_distance_is_drawn_into_what_an_opacity_reads_as() {
         for to in [
             ValueType::Opacity,
             ValueType::Number,
+            ValueType::Percentage,
+            ValueType::SignedPercentage,
+            ValueType::Length,
             ValueType::Color,
             ValueType::Radiance,
         ] {
@@ -188,11 +203,13 @@ mod tests {
                 "into {to:?}"
             );
         }
-        assert!(!ValueType::SignedDistance.is_subtype_of(&ValueType::Length));
-        assert_eq!(
-            ValueTypeStep::between(&ValueType::SignedDistance, &ValueType::Length),
-            None
-        );
+        for to in [ValueType::Integer, ValueType::Bool, ValueType::Angle] {
+            assert_eq!(
+                ValueTypeStep::between(&ValueType::SignedDistance, &to),
+                None,
+                "into {to:?}"
+            );
+        }
     }
 
     /// A bare number, or what reaches one by a subtype, is read as a length; a length is never

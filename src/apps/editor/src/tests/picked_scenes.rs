@@ -12,7 +12,7 @@ use crate::command::commands::SceneToRun;
 use crate::command::commands::graph::{
     self, AddNode, CollapseIntoInput, Connect, PickScene, SetPinValue,
 };
-use crate::command::commands::{canvas, preview, scene, table};
+use crate::command::commands::{canvas, scene, table};
 use crate::document::test_support::{brick_entry, entry_id, input};
 use crate::document::{NodeId, SceneId, input_id, output_id};
 use crate::placeable::PlaceAt;
@@ -78,11 +78,7 @@ fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (NodeId, Option<Sce
                 quick_fix: None,
             })
             .unwrap();
-        editor
-            .run_command(preview::ShowNode {
-                node: Some(on_each_row),
-            })
-            .unwrap();
+        super::render_node(editor, on_each_row);
         editor.settle();
     }
     (on_each_row, table)
@@ -315,9 +311,7 @@ fn a_node_wired_into_a_filter_s_predicate_is_called_on_each_row() {
             quick_fix: None,
         })
         .unwrap();
-    editor
-        .run_command(preview::ShowNode { node: Some(filter) })
-        .unwrap();
+    super::render_node(&mut editor, filter);
     editor.settle();
     assert!(editor.take_error().is_none());
     let rows = authored(&editor, table).rows.len();
@@ -346,11 +340,7 @@ fn a_pick_is_there_again_after_a_restart() {
 
     let mut editor = editor.restart();
     assert_eq!(picked(&editor, on_each_row), copy);
-    editor
-        .run_command(preview::ShowNode {
-            node: Some(on_each_row),
-        })
-        .unwrap();
+    super::render_node(&mut editor, on_each_row);
     editor.settle();
     assert_eq!(preview_values(&mut editor), values);
 }
@@ -418,7 +408,7 @@ fn what_fails_in_a_pick_is_shown_on_its_owner() {
         vec![brick_entry("Bricks/Along Path.clbbrick", ALONG_PATH_BRICK)],
     );
     let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
-    super::preview(&mut editor, outline);
+    super::render_node(&mut editor, outline);
     editor.settle();
     assert!(editor.take_error().is_none());
 

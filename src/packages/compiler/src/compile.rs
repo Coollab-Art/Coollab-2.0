@@ -5,7 +5,7 @@
 use crate::bakes::insert_bakes;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
-    HirBake, HirColorPlot, HirPlot, encoding_read_as, is_shown_as_a_color_plot, is_shown_as_a_plot,
+    HirBake, HirColorPlot, HirPlot, is_read_as, is_shown_as_a_color_plot, is_shown_as_a_plot,
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
@@ -22,9 +22,9 @@ use runtime::operations::prelude::{
     DataType, DtyImageStorage, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::{
-    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, CodeEncoding,
-    ColorAccepts, ColorLosses, ColorParts, ColorSpaceId, Encoding, Form, InheritedRole, LeafType,
-    Part, RadianceToColor, RadianceUnit, SlotType, ValueType,
+    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts,
+    ColorLosses, ColorParts, ColorSpaceId, Encoding, Form, InheritedRole, LeafType, Part,
+    RadianceToColor, RadianceUnit, SlotType, ValueType,
 };
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -326,18 +326,16 @@ impl Rendered {
                 .fix("wire it into a renderer")
                 .attach(NotShownAsAnImage))
             }
-            PinType::ValueFunction(function_type)
-                if !is_read_as_an_image_function(&function_type.encoding) =>
-            {
-                Err(unsupported_error!(
-                    "showing the output `{name}`, a {} computed by a function: only colours, shapes and functions of one number are shown yet",
-                    function_type.pin_type()
-                )
-                .attach(NotShownAsAnImage))
-            }
             // A shape is shown drawn, as a colour, a number as a grey; a constant function fills
             // the ImageData.
             PinType::ValueFunction(function_type) => {
+                if !is_read_as(&function_type.encoding, ValueType::Color)? {
+                    return Err(unsupported_error!(
+                        "showing the output `{name}`, a {} computed by a function: only colours, shapes and functions of one number are shown yet",
+                        function_type.pin_type()
+                    )
+                    .attach(NotShownAsAnImage));
+                }
                 let image_type = baked_data_type(function_type, &DataType::ANY_IMAGE)
                     .with_context(|| format!("rendering the output `{name}`"))?;
                 Ok(Rendered::Baked(image_type))
@@ -378,12 +376,6 @@ fn read_over_the_frame(data_type: &DataType) -> Option<ValueFunctionType> {
         encoding: encoding.into(),
         form,
     })
-}
-
-/// Whether a function computing `computed` reads as an ImageFunction, baked as the ImageData of
-/// the colours it reads as: a colour, a shape drawn, an opacity or a level ([`encoding_read_as`]).
-fn is_read_as_an_image_function(computed: &CodeEncoding) -> bool {
-    encoding_read_as(computed, ValueType::Color).is_ok()
 }
 
 /// A Bundle with an ImageData among its leaves.

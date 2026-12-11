@@ -13,7 +13,7 @@ use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::runtime::ReadCounters;
 use crate::command::commands::scene::NewScene;
-use crate::command::commands::{Placing, SceneToRun, debug_options, preview};
+use crate::command::commands::{Placing, SceneToRun, debug_options};
 use crate::command::commands::{canvas, history, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::output_ui_node_pin;
@@ -405,8 +405,7 @@ fn an_empty_particle_scene_compiles_nothing_and_errs_nothing() {
 
 /// Inside a particle scene, a renderer draws the scene's particles: its
 /// input of them is drawn as an inherited one, which takes no number, and
-/// previewing the renderer on its own shows the whole scene, its spray
-/// animating, with no error.
+/// the preview, the whole scene, shows its spray animating, with no error.
 #[test]
 fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
     let mut editor = TestEditor::new();
@@ -449,11 +448,7 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
     });
     assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
 
-    editor
-        .run_command(preview::ShowNode {
-            node: Some(sprites),
-        })
-        .unwrap();
+    editor.settle();
     assert!(editor.errors.status(&StatusKey::Compile).is_none());
 }
 
@@ -506,7 +501,7 @@ fn a_pool_exports_and_renders() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
-    let sprites = editor.node(AddNode {
+    editor.node(AddNode {
         placing: built_in("particles.sprites").into(),
         place_at: PlaceAt::Free {
             scene: particles,
@@ -514,11 +509,7 @@ fn a_pool_exports_and_renders() {
         },
         input: None,
     });
-    editor
-        .run_command(preview::ShowNode {
-            node: Some(sprites),
-        })
-        .unwrap();
+    editor.settle();
     for _ in 0..4 {
         editor.step();
     }
@@ -789,9 +780,7 @@ fn place_particles_previewed(
         },
         input: None,
     });
-    editor
-        .run_command(preview::ShowNode { node: Some(placed) })
-        .unwrap();
+    super::render_node(editor, placed);
     placed
 }
 
@@ -861,9 +850,7 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
         },
         input: None,
     });
-    editor
-        .run_command(preview::ShowNode { node: Some(outer) })
-        .unwrap();
+    super::render_node(&mut editor, outer);
     fail_every_call(&mut editor);
     for _ in 0..4 {
         editor.step();
@@ -949,11 +936,9 @@ fn a_particle_scene_wired_to_a_graph_output_renders() {
                 },
                 input: None,
             });
-            editor
-                .run_command(preview::ShowNode { node: Some(outer) })
-                .unwrap();
+            super::render_node(&mut editor, outer);
         } else {
-            editor.run_command(preview::ShowOutput::default()).unwrap();
+            super::render_output(&mut editor);
         }
         for _ in 0..4 {
             editor.step();
@@ -1027,14 +1012,14 @@ fn a_particle_scene_with_no_renderer_draws_its_particles_as_sprites() {
             })
             .unwrap();
     }
-    editor.run_command(preview::ShowOutput::default()).unwrap();
+    super::render_output(&mut editor);
     assert_eq!(render_passes_over_frames(&mut editor), implicit_draws);
 
     editor
         .run_command(scene::Show { scene: particles })
         .unwrap();
     place_sprites(&mut editor, particles);
-    editor.run_command(preview::ShowOutput::default()).unwrap();
+    super::render_output(&mut editor);
     assert_eq!(render_passes_over_frames(&mut editor), implicit_draws);
     for key in [StatusKey::Render, StatusKey::Compile] {
         let status = (editor.errors.status(&key)).map(|report| report.error.to_string());

@@ -345,7 +345,7 @@ pub(crate) fn returned_code_type(
 /// returns: what code computes there, unless something requires storing it - its graph at a
 /// resolution scale of its own, which stores its images at it, an encoding known only as it runs,
 /// or the colour ValueType of a generic image input, known only where its graph is placed - which
-/// bakes it (`349-One Conversion Plan.md`).
+/// bakes it (`351-One Conversion Plan.md`).
 fn returned_image_function(
     ui_graph: &UiGraph,
     scenes: &Scenes,

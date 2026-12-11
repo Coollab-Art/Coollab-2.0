@@ -56,9 +56,8 @@ macro_rules! coollab_tests {
 pub struct Project {
     /// The graph scene shown.
     pub graph: UiGraph,
-    /// Its UiNode the preview shows: an Output, as the editor shows by
-    /// default, or any other, as `preview.show_node` does - the only way to
-    /// see a Table, which no Output gives yet.
+    /// Its UiNode the preview shows: an Output, as the editor does, or any
+    /// other UiNode - the only way to see a Table, which no Output holds yet.
     pub shown: UiNodeIndex,
     /// The project's scenes, which the UiNodes run.
     pub scenes: Scenes,

@@ -70,8 +70,7 @@ fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json
         "scenes": scenes,
         "entries": entries,
         "shown_scene": node_graph.shown_scene(document),
-        "previewed_ui_node": node_graph.previewed_ui_node(document),
-        "previewed_node": node_graph.previewed().node,
+        "previewed_ui_node": node_graph.rendered_ui_node(document),
         "selection": node_graph.canvas.selection().nodes,
     })
 }

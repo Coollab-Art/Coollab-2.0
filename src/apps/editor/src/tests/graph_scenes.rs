@@ -133,9 +133,7 @@ fn a_graph_scene_runs_inside_another_with_the_value_set_on_its_input() {
         },
         input: None,
     });
-    editor
-        .run_command(preview::ShowNode { node: Some(placed) })
-        .unwrap();
+    super::render_node(&mut editor, placed);
     assert_eq!(previewed_number(&mut editor), 2.0);
 
     editor
@@ -339,9 +337,7 @@ fn editing_a_soft_range_does_not_recompile() {
     let value = add_intrinsic(&mut editor, parent, "value.number", Pos2::new(0.0, 200.0));
     wire_from_own(&mut editor, value, placed, "number");
     set_number(&mut editor, value, 1.5);
-    editor
-        .run_command(preview::ShowNode { node: Some(placed) })
-        .unwrap();
+    super::render_node(&mut editor, placed);
     assert_eq!(previewed_number(&mut editor), 3.0);
     let input = input_node(&editor, doubling);
     let keys = |editor: &TestEditor| {
@@ -420,9 +416,7 @@ fn a_percentage_is_remapped_onto_the_range_the_input_showed_when_connected() {
         })
         .unwrap();
     wire_from_own(&mut editor, level, placed, "number");
-    editor
-        .run_command(preview::ShowNode { node: Some(placed) })
-        .unwrap();
+    super::render_node(&mut editor, placed);
     let into_number = InPin {
         node: placed,
         input: input_id("number"),
@@ -483,9 +477,7 @@ fn a_placed_scene_keeps_the_default_it_was_placed_with() {
         set_on_placed(&editor),
         Some(Value::Number(NumberValue(1.0)))
     );
-    editor
-        .run_command(preview::ShowNode { node: Some(placed) })
-        .unwrap();
+    super::render_node(&mut editor, placed);
     assert_eq!(previewed_number(&mut editor), 2.0);
 
     // Reset, it takes the default set on the Input now, not its type's.
@@ -601,9 +593,7 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
         [true],
         "its time is a pin of the node placing it, on Auto"
     );
-    editor
-        .run_command(preview::ShowNode { node: Some(placed) })
-        .unwrap();
+    super::render_node(&mut editor, placed);
     editor.settle();
     let mut previewed_time = || {
         let outputs = editor.render_preview_outputs().unwrap().unwrap();
@@ -641,27 +631,6 @@ fn an_unused_input_shows_its_hint() {
     assert!(!super::is_shown(&editor, "unused"));
 }
 
-/// The preview shows the scene's output; "Preview this node" shows another
-/// UiNode until "Preview the output".
-#[test]
-fn preview_this_node_then_the_output() {
-    let mut editor = TestEditor::new();
-    editor.add_blank_graph_scene();
-    let (value, output) = doubled_value(&mut editor);
-    assert_eq!(super::previewed_ui_node(&editor), Some(output));
-    assert_eq!(previewed_number(&mut editor), 3.0);
-
-    editor
-        .run_command(preview::ShowNode { node: Some(value) })
-        .unwrap();
-    assert_eq!(super::previewed_ui_node(&editor), Some(value));
-    assert_eq!(previewed_number(&mut editor), 1.5);
-
-    editor.run_command(preview::ShowOutput::default()).unwrap();
-    assert_eq!(super::previewed_ui_node(&editor), Some(output));
-    assert_eq!(previewed_number(&mut editor), 3.0);
-}
-
 /// Of several outputs, the preview shows the first by label, or the one
 /// picked.
 #[test]
@@ -673,7 +642,7 @@ fn the_preview_shows_the_output_picked() {
     // Labelled "Number" too: after the first by its id, minted again.
     let same = add_intrinsic(&mut editor, scene, "output.number", Pos2::new(400.0, 200.0));
     wire_into_output(&mut editor, value, GRAPH_UI_NODE_PIN, same);
-    assert_eq!(super::previewed_ui_node(&editor), Some(twice));
+    assert_eq!(super::rendered_ui_node(&editor), Some(twice));
 
     let id = editor
         .document()
@@ -683,11 +652,11 @@ fn the_preview_shows_the_output_picked() {
         .kind()
         .slot_id()
         .unwrap()
-        .to_string();
+        .clone();
     editor
-        .run_command(preview::ShowOutput { output: Some(id) })
+        .run_command(preview::ShowOutput { output: id })
         .unwrap();
-    assert_eq!(super::previewed_ui_node(&editor), Some(same));
+    assert_eq!(super::rendered_ui_node(&editor), Some(same));
     assert_eq!(previewed_number(&mut editor), 1.5);
 }
 
@@ -700,7 +669,7 @@ fn a_scene_with_no_output_shows_a_hint_and_no_error() {
     let scene = editor.shown_scene();
     add_intrinsic(&mut editor, scene, "value.number", Pos2::ZERO);
     editor.settle();
-    assert_eq!(super::previewed_ui_node(&editor), None);
+    assert_eq!(super::rendered_ui_node(&editor), None);
     assert!(editor.render_preview_outputs().is_none());
     let hint = editor.ui().query_by_label_contains("Output node");
     assert!(hint.is_some(), "a hint says what to add");

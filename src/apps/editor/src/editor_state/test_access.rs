@@ -57,6 +57,16 @@ impl EditorState {
         &self.node_graph
     }
 
+    /// Shows the scene of `node` and renders `node` in place of its output,
+    /// or the output again for `None` ([`NodeGraphState::render_in_tests`]).
+    #[cfg(test)]
+    pub fn render_in_tests(&mut self, node: Option<NodeId>) {
+        if let Some(scene) = node.and_then(|node| self.document.scene_of(node)) {
+            self.node_graph.show_scene(scene);
+        }
+        self.node_graph.render_in_tests(node);
+    }
+
     pub fn tasks(&self) -> &tasks::Tasks {
         &self.tasks
     }

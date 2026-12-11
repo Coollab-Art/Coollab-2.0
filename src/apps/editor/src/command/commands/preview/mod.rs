@@ -8,7 +8,6 @@ pub(in crate::command) mod restart;
 pub(in crate::command) mod screenshot;
 pub(in crate::command) mod seek;
 pub(in crate::command) mod set_speed;
-pub(in crate::command) mod show_node;
 pub(in crate::command) mod show_output;
 pub(in crate::command) mod toggle_playback;
 pub(in crate::command) mod trigger_event;
@@ -18,7 +17,6 @@ pub use restart::Restart;
 pub use screenshot::Screenshot;
 pub use seek::{Seek, SeekBy};
 pub use set_speed::SetSpeed;
-pub use show_node::ShowNode;
 pub use show_output::ShowOutput;
 pub use toggle_playback::TogglePlayback;
 pub use trigger_event::TriggerEvent;
@@ -32,7 +30,7 @@ pub(in crate::command) fn preview_availability(ctx: &CommandContext) -> Availabi
         Availability::Available
     } else {
         Availability::unavailable(
-            "nothing has been rendered yet - add an Output node to the scene, or preview a node with `preview.show_node`",
+            "nothing has been rendered yet - add an Output node to the scene, and wire what to see into it",
         )
     }
 }

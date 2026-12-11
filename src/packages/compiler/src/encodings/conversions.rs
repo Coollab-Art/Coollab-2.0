@@ -345,7 +345,7 @@ pub(super) fn leaf_conversion(
 /// is declared. `Radiance` read where `Color` is is shown as the input
 /// declares (`radiance_shown_as`). These are the losses where no wire chose,
 /// realized by `OpConvertImage`, cheaper than code and a bake; a wire's
-/// conversion is code (`compiler::convert`, `349-One Conversion Plan.md`).
+/// conversion is code (`compiler::convert`, `351-One Conversion Plan.md`).
 pub(crate) fn image_conversion(
     produced_value_type: &ValueType,
     accepts: &AcceptedEncodings,

@@ -1,7 +1,7 @@
 //! The node-graph canvas: the view over the `Document` the user edits. The app
 //! owns one `NodeGraphState`, calls `show` each frame, and reads
-//! `previewed_ui_node` to know what to render: the shown scene's output, or
-//! the UiNode "Preview this node" picked.
+//! `rendered_ui_node` to know what to render: an Output UiNode of the shown
+//! scene.
 //!
 //! The canvas is an `egui_noodle::Canvas`; it reports what the user did as
 //! events, and this module turns each into a command - it never touches the
@@ -47,8 +47,17 @@ pub struct NodeGraphState {
     /// The last UiNode selected on its own. A multi-selection names no
     /// single UiNode, so it changes nothing.
     last_single_selection: Option<NodeId>,
-    /// What the preview shows of the shown scene.
-    previewed: Previewed,
+    /// The output of the shown scene picked in the Preview tab, of a scene
+    /// of several; `None` for its first.
+    picked_output: Option<SlotId>,
+    /// The UiNode a test renders in place of the scene's output, whatever it
+    /// gives: a Table included, which no Output UiNode holds yet
+    /// (`349-Preview This Node Removed.md`). A particle scene is rendered
+    /// whole regardless.
+    // TODO(Editor) drop it once an Output UiNode can hold a Table, the tests
+    // wiring what they read into an Output as the user does.
+    #[cfg(test)]
+    rendered_in_tests: Option<NodeId>,
     /// The scene the canvas shows. `None` until the first frame shows one.
     shown: Option<SceneId>,
     /// The other scenes' views, as they were left: switching back finds
@@ -68,24 +77,12 @@ pub struct NodeGraphState {
     quick_fix_menu: Option<QuickFixMenu>,
 }
 
-/// What the preview shows of a scene: its output, or a UiNode inspected
-/// while building it. Never what is selected: inspecting is an explicit
-/// choice (`preview.show_node`), undone by `preview.show_output`.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Previewed {
-    /// The UiNode "Preview this node" shows; `None` for the scene's output.
-    pub node: Option<NodeId>,
-    /// The output picked in the Preview tab, of a scene of several; `None`
-    /// for the first by label.
-    pub output: Option<SlotId>,
-}
-
 /// A scene's view, kept while another scene is shown.
 #[derive(Default)]
 struct SceneView {
     canvas: Canvas<NodeId>,
     last_single_selection: Option<NodeId>,
-    previewed: Previewed,
+    picked_output: Option<SlotId>,
 }
 
 /// The menu of what could make a refused wire plug: the UiNodes that could
@@ -148,7 +145,9 @@ impl NodeGraphState {
             style: canvas_style(Theme::default()),
             theme: Theme::default(),
             last_single_selection: None,
-            previewed: Previewed::default(),
+            picked_output: None,
+            #[cfg(test)]
+            rendered_in_tests: None,
             shown: None,
             stashed: BTreeMap::new(),
             renaming: None,
@@ -190,37 +189,41 @@ impl NodeGraphState {
                 &mut self.last_single_selection,
                 view.last_single_selection,
             ),
-            previewed: std::mem::replace(&mut self.previewed, view.previewed),
+            picked_output: std::mem::replace(&mut self.picked_output, view.picked_output),
         };
         if let Some(shown) = self.shown.replace(scene) {
             self.stashed.insert(shown, previous);
         }
     }
 
-    /// The UiNode the preview renders: the one "Preview this node" picked
-    /// while it is in the shown scene, else [`Self::previewed_output`].
-    /// `None` for a scene with no Output UiNode: the preview shows a hint,
-    /// never a UiNode of its own choosing. Derived, so it cannot dangle.
-    pub fn previewed_ui_node(&self, document: &Document) -> Option<NodeId> {
-        let graph = self.shown_graph(document)?;
-        if let Some(node) = self
-            .previewed
-            .node
-            .filter(|node| graph.node(*node).is_some())
-        {
+    /// The UiNode the preview renders: [`Self::previewed_output`]'s, or in a
+    /// test the one `render_in_tests` picked while it is shown.
+    pub fn rendered_ui_node(&self, document: &Document) -> Option<NodeId> {
+        #[cfg(test)]
+        if let Some(node) = (self.rendered_in_tests).filter(|node| {
+            self.shown_graph(document)
+                .is_some_and(|graph| graph.contains(*node))
+        }) {
             return Some(node);
         }
         self.previewed_output(document).map(|output| output.node)
     }
 
-    /// The Output UiNode of the shown scene the preview shows while no
-    /// UiNode is inspected: the one picked in the Preview tab, else the
-    /// scene's first output. `None` for a scene with none.
+    /// Renders `node`, of the shown scene, in place of the scene's output;
+    /// the output again for `None`.
+    #[cfg(test)]
+    pub fn render_in_tests(&mut self, node: Option<NodeId>) {
+        self.rendered_in_tests = node;
+    }
+
+    /// The Output UiNode of the shown scene the preview renders: the one
+    /// picked in the Preview tab, else the scene's first output. `None` for
+    /// a scene with none: the preview shows a hint, never a UiNode of its own
+    /// choosing. Derived, so it cannot dangle.
     pub fn previewed_output(&self, document: &Document) -> Option<OutputUiNode> {
         let outputs = output_ui_nodes(self.shown_graph(document)?);
         let picked = self
-            .previewed
-            .output
+            .picked_output
             .as_ref()
             .and_then(|picked| outputs.iter().position(|output| &output.id == picked));
         outputs.into_iter().nth(picked.unwrap_or(0))
@@ -229,12 +232,11 @@ impl NodeGraphState {
     /// The output picked in the Preview tab for `scene`, shown or not;
     /// `None` for its first.
     pub fn picked_output_of(&self, scene: SceneId) -> Option<&SlotId> {
-        let previewed = if self.shown == Some(scene) {
-            &self.previewed
+        if self.shown == Some(scene) {
+            self.picked_output.as_ref()
         } else {
-            &self.stashed.get(&scene)?.previewed
-        };
-        previewed.output.as_ref()
+            self.stashed.get(&scene)?.picked_output.as_ref()
+        }
     }
 
     /// The last UiNode selected on its own, while it is still in the
@@ -244,24 +246,9 @@ impl NodeGraphState {
             .filter(|node| document.contains(*node))
     }
 
-    /// What the preview shows of the shown scene.
-    pub fn previewed(&self) -> &Previewed {
-        &self.previewed
-    }
-
-    /// Previews `node`, which must be in the shown scene, rather than the
-    /// scene's output.
-    pub fn preview_node(&mut self, node: NodeId) {
-        self.previewed.node = Some(node);
-    }
-
-    /// Previews the shown scene's output again: `output` when one is
-    /// named, the one picked before otherwise.
-    pub fn preview_output(&mut self, output: Option<SlotId>) {
-        self.previewed.node = None;
-        if output.is_some() {
-            self.previewed.output = output;
-        }
+    /// Kept per scene while another is shown.
+    pub fn pick_output(&mut self, output: SlotId) {
+        self.picked_output = Some(output);
     }
 
     pub fn select_only(&mut self, document: &Document, id: NodeId) {
@@ -784,12 +771,9 @@ impl NodeGraphState {
     }
 }
 
-/// The menu of the UiNode `id`: previewing it, enabling or disabling a rule,
+/// The menu of the UiNode `id`: enabling or disabling a rule,
 /// a Table of particles or a pack, converting a Value into an Input or back.
 fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: NodeId, node: &UiNode) {
-    if !node.output_pins().is_empty() && ui.button("Preview this node").clicked() {
-        commands.push(commands::preview::ShowNode { node: Some(id) });
-    }
     let mut enabled = node.enabled();
     if node.may_be_disabled() && ui.checkbox(&mut enabled, "Enabled").changed() {
         commands.push(commands::graph::SetEnabled { node: id, enabled });

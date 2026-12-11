@@ -32,9 +32,7 @@ fn a_scene_that_does_not_compile_upstream_points_at_its_node() {
     let broken = place(&mut editor, "broken.fs", Pos2::new(-300.0, 0.0));
     let post = place(&mut editor, "post.fs", Pos2::ZERO);
     connect(&mut editor, broken, post, "input_image");
-    editor
-        .run_command(commands::preview::ShowNode { node: Some(post) })
-        .unwrap();
+    super::render_node(&mut editor, post);
     editor.settle();
     assert_eq!(
         editor

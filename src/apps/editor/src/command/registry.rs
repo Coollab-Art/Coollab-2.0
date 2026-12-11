@@ -161,7 +161,6 @@ registry! {
     entry!(preview::restart::Restart),
     entry!(preview::seek::Seek),
     entry!(preview::set_speed::SetSpeed),
-    entry!(preview::show_node::ShowNode),
     entry!(preview::show_output::ShowOutput),
     entry!(preview::toggle_playback::TogglePlayback),
     entry!(preview::trigger_event::TriggerEvent),

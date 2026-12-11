@@ -22,10 +22,7 @@ pub use resolution::{
     ParticleHint, TurnOff, overridden_columns, resolve_particle_conflicts, turn_off_in,
 };
 pub(crate) use role::particle_sources;
-pub use role::{
-    ParticleRole, makes_no_particles, particle_role, renderer_table_input,
-    shows_only_with_its_particle_scene,
-};
+pub use role::{ParticleRole, makes_no_particles, particle_role, renderer_table_input};
 pub(crate) use system_ui_nodes::ParticleSystemUiNodes;
 
 use crate::UiNodeKind;

@@ -17,6 +17,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- ✨ Double-click a node to wire it into its scene's output, such as a generator scene's Image.
+- 💥 "Preview this node" is gone from a node's menu: double-click the node to wire it into the scene's output and see it.
 - 💥 Projects made with 2.0.0-alpha.3 open in this version, but once opened here, 2.0.0-alpha.3 can't open them any more: everyone sharing a project needs to update.
 - ✨ Video files (mp4, mov, webm, mkv, ...) are nodes: import one, drag it into the graph, or pick Import Video File in the nodes menu. It plays with the preview's time, or at a time you wire into it, and its Ending says what it shows before its start and after its end: it loops, holds its first or last frame, or shows nothing.
 - ✨ A duration or a time, like Every's period, is edited in the Inspector: shown as `13m 41s`, dragged, or typed with units, `2m 30` for two minutes and a half or `1h`.
@@ -26,8 +28,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 💥 The preview and exports show an image as any node reading it sees it: its Outside fills what lies past it (mirrored, repeated...) instead of always transparent bars, and an image wider than the frame fills its height and is cropped at the sides instead of shrunk to fit. Projects outputting an image straight away may look different.
 - 🐛 An image shown smaller than its size is sharp, instead of blurred when shrunk a little or shimmering when shrunk a lot: in the preview, in exports, and in every node reading it.
 - 🐛 The text on a wire's badge, such as a conversion's, stays sharp when zoomed in instead of blurry.
-- ✨ A shape wired into a number, like Smoothstep's input, gives its coverage, 1 inside and 0 outside with a smooth edge: what it shows when wired into a colour.
-- 🟦 Distance to Shape: a shape's raw signed distance as a number, negative inside, for when you want the distance rather than the shape.
+- ✨ A shape wired into a number or a length, like Smoothstep's input or a Checkerboard's Size, gives its coverage, 1 inside and 0 outside with a smooth edge: what it shows when wired into a colour.
+- 🟦 New node Distance to Shape: a shape's raw signed distance as a number, negative inside, in 2D and 3D, for when you want the distance rather than the shape.
 - 🐛 A Value node wired into a node storing the image it reads, like an ISF filter, fills that image with its value, instead of failing to build.
 - 🐛 A conversion chosen on a wire carrying an image (its alpha removed, an HDR image shown as colours, colours read as numbers) works whatever node it goes into, and an image converted into a node storing it keeps every one of its pixels. An HDR image read by an effect is shown as colours after it is filtered, so a bright sun glows a little wider than before.
 - 🐛 A graph whose output is an ISF, placed in another graph, plugs into a number input, like Color Ramp's `t`, instead of failing to build.
@@ -83,7 +85,6 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 In an ISF with a vertex shader of its own, reads by `textureLod`, `texelFetch`, `textureOffset` or `textureProj` are no longer upside down, and such reads of an audio input read its samples as `IMG_NORM_PIXEL` does.
 - 🐛 Colours along a number with alpha, such as a Color Ramp's, wire into a Brick's input taking colours without alpha, composited over black by default, instead of failing to compile - and such an input with nothing wired into it, which holds a Color Ramp, compiles too. A Color node wired into such an input no longer fails with an internal error.
 - 🐛 Fractalize Colors shows its finer and finer copies instead of blocks, and a node whose Color Space you pick, such as Mix Colors, no longer renders garbage on a computer without a graphics card.
-- ✨ Double-click a node to wire it into its scene's output, such as a generator scene's Image.
 - 🐛 A Brick giving a single colour, such as Combine Color, plugs into an image Output node, filling the image.
 - 🤏 A 3D shape can no longer be wired into a Brick that would turn it into a colour at each 3D point, such as the Laser Renderer, which nothing could show: the wire is refused, saying why.
 - 🤏 The window reopens where it was last: on the same monitor, at the same position and size, maximized if it was.

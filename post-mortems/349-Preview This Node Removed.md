@@ -1,0 +1,11 @@
+# Preview This Node Removed
+
+*2026 December 11*
+
+"Preview this node" (`preview.show_node`) let the user inspect any UiNode of the shown scene in place of its Output, until "Preview the output" put the Output back (`267-Values and the Scene Output.md`). Once double-clicking a UiNode wires it into the scene's Output (`graph.connect_to_output`), seeing a UiNode takes one gesture, and the user found the per-node preview no longer useful. It is gone: the preview always renders an Output UiNode of the shown scene (`NodeGraphState::previewed_output`).
+
+## Alternatives considered
+
+**Removed entirely, vs. kept as a command only the API and the tests reach.** About 50 editor tests and the agents driving the editor over HTTP and MCP used `preview.show_node` to render one UiNode, numbers and Tables included. Keeping the command out of the UI would have kept them working unchanged. The user chose to remove it entirely: a mode the user can't reach is one more state for the preview to reason about (a particle scene showing one UiNode or the whole scene, `shows_only_with_its_particle_scene`, deleted with it), and an agent sees a UiNode the way the user does, by wiring it into an Output.
+
+**Tests render a Table through a test-only hook, vs. Table Outputs.** A test reading what a UiNode gives wires it into an Output, except a Table: no Output UiNode holds a Bundle yet. Letting an Output hold a Table is the clean answer (tests and users alike would wire a Table into one), but it is a change to the scene format and the compiler, which the user deferred. Until then a test renders any UiNode in place of the Output with `#[cfg(test)] NodeGraphState::render_in_tests`, and since the hook was there, the tests rendering a number or an image kept using it too (the test helper `place` calls it) rather than being rewritten to wire into an Output, as the user asked for the simplest thing. That hook is not in any build a user runs, and a `TODO(Editor)` on it says to drop it once an Output holds a Table, the tests then wiring what they read into an Output as the user does. A test-only built-in giving a Table's row count, wired into a Number Output, was rejected: the tests also read the Table's columns.

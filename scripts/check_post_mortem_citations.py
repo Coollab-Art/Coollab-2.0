@@ -5,7 +5,8 @@ an identifier rename seds straight through the citation string and silently
 breaks the link (`Irn*` -> `Dtn*` once turned `90-LoadImage Path Pin...` into
 `90-DtnLoadImage Path Pin...`). Run it after any sweeping rename. A citation
 wrapped across two lines is refused too: grep, and whoever looks for the
-file's name, would miss it.
+file's name, would miss it. Two post-mortems sharing a number are refused as well: parallel
+sessions each take the next free one, and a rebase lands both.
 
 From the repo root: `python scripts/check_post_mortem_citations.py`
 """
@@ -18,6 +19,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CITATION = re.compile(r"`(\d+-[^`\n]*?\.md)`")
 # A citation wrapped onto the next line: its opening half ends the line.
 WRAPPED_START = re.compile(r"`(\d+-[^`]*)$")
+# Numbers taken twice before the check existed. Renumbering them would race the sessions taking
+# the next free numbers; every citation names the full file, so they stay unambiguous.
+SHARED_BEFORE_THE_CHECK = {"298", "299"}
 
 
 def post_mortems():
@@ -50,6 +54,19 @@ def main() -> int:
                 if match.group(1) not in existing:
                     broken.append((path.relative_to(ROOT).as_posix(), number, match.group(1)))
 
+    numbers = {}
+    for path in post_mortems():
+        numbers.setdefault(path.name.split("-", 1)[0], []).append(path.name)
+    shared = {
+        number: names
+        for number, names in numbers.items()
+        if len(names) > 1 and number not in SHARED_BEFORE_THE_CHECK
+    }
+    if shared:
+        print(f"{len(shared)} post-mortem number(s) taken twice:", file=sys.stderr)
+        for names in shared.values():
+            print(f"  {' / '.join(sorted(names))}", file=sys.stderr)
+        print("\nRenumber the newer one to the next free number, and its citations.", file=sys.stderr)
     if wrapped:
         print(f"{len(wrapped)} post-mortem citation(s) wrapped across two lines:", file=sys.stderr)
         for file, number in wrapped:
@@ -65,7 +82,7 @@ def main() -> int:
             "citation string, restore it.",
             file=sys.stderr,
         )
-    if broken or wrapped:
+    if broken or wrapped or shared:
         return 1
 
     print(f"all {total} post-mortem citations resolve")

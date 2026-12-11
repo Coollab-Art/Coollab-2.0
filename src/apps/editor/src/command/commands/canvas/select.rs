@@ -16,8 +16,8 @@ use utils::Result;
 /// selects the one showing it, and a wire touching it is left out.
 /// Selection is view state, so this is not undoable; it exists
 /// so a script or an agent can drive the selection-dependent commands, the
-/// Inspector and the Table tab. The preview does not follow it:
-/// `preview.show_node` picks what it shows.
+/// Inspector and the Table tab. The preview does not follow it: it shows
+/// the scene's Output node.
 #[derive(Deserialize, JsonSchema)]
 pub struct Select {
     pub nodes: BTreeSet<NodeId>,

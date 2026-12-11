@@ -321,10 +321,23 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     if from_type.wrappers().optional && !to_type.wrappers().optional {
         return Plug::Refused(Refusal::Types(vec![QuickFix::HandleAbsence]));
     }
+    let fit_into = if kind == Some(ValueTypeStep::Drawn) {
+        // Drawn into its coverage, an opacity, already in [0, 1]: no fit to offer, which the
+        // shader drawing it would not apply.
+        let coverage = LeafType::of(ValueType::Opacity, from_type.form().clone());
+        if fit_into(&coverage, to_type, None, to.end.domain).is_some() {
+            // TODO(Slots) a coverage fitted into a domain leaving out part of [0, 1], once the
+            // shader drawing it applies a fit.
+            return Plug::Refused(Refusal::Types(vec![]));
+        }
+        None
+    } else {
+        fit_into(from_type, to_type, from.domain, to.end.domain)
+    };
     Plug::Allowed(Offer::new(
         kind,
         alpha_removal,
-        fit_into(from_type, to_type, from.domain, to.end.domain),
+        fit_into,
         WireValueTypes {
             from: *from_type.value_type(),
             to: *to_type.value_type(),
@@ -1051,20 +1064,33 @@ mod tests {
         assert!((offer.resolved(&offer.default_choice()).unwrap().value.fit).is_some());
     }
 
-    /// A shape into an ImageFunction input, or a function of numbers, is drawn, without asking; a
-    /// single distance, which no pixel spreads, is not.
+    /// A shape into an ImageFunction input, or a function of what an opacity reads as, is drawn
+    /// into its coverage, offering no choice: a coverage needs no fit. A single distance, which no
+    /// pixel spreads, is not drawn.
     #[test]
-    fn a_shape_plugs_into_an_image_drawn() {
+    fn a_shape_plugs_drawn_into_what_an_opacity_reads_as() {
         let shape = SlotType::Leaf(LeafType::of(
             ValueType::SignedDistance,
             Form::FUNCTION_OF_A_POSITION_2D,
         ));
         let image = SlotType::function_of_a_position_2d(ValueType::Color);
-        let numbers = SlotType::function_of_a_position_2d(ValueType::Number);
-        for into in [&image, &numbers] {
-            let offer = allowed(plug(PlugEnd::new(&shape), PlugTo::new(into)));
-            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Drawn));
-            assert!(!offer.has_choice());
+        for value_type in [
+            ValueType::Color,
+            ValueType::Radiance,
+            ValueType::Number,
+            ValueType::Opacity,
+            ValueType::Percentage,
+            ValueType::SignedPercentage,
+            ValueType::Length,
+        ] {
+            let into = SlotType::function_of_a_position_2d(value_type);
+            let offer = allowed(plug(PlugEnd::new(&shape), PlugTo::new(&into)));
+            assert_eq!(
+                offer.value_type_step(),
+                Some(ValueTypeStep::Drawn),
+                "into {value_type:?}"
+            );
+            assert!(!offer.has_choice(), "into {value_type:?}");
         }
         for into in [image, single(ValueType::Color)] {
             assert_eq!(

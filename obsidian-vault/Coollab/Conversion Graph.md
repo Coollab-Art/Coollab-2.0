@@ -1,2 +1,2 @@
 - TODO let users specify a weight for the conversions, so that for example no-op conversions from float to hue can have a weight of 0
-- A conversion graph searched for paths, as the one decider of what a wire converts => NO, rejected with the user in step 11b11 (`349-One Conversion Plan.md`): conversions are factored per axis (alpha, ValueType, fit, encoding), each with its own typed choices, and a path search would hide the choices a wire makes.
+- A conversion graph searched for paths, as the one decider of what a wire converts => NO, rejected with the user in step 11b11 (`351-One Conversion Plan.md`): conversions are factored per axis (alpha, ValueType, fit, encoding), each with its own typed choices, and a path search would hide the choices a wire makes.

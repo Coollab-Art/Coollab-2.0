@@ -931,23 +931,22 @@ fn a_number_function_read_as_another_type_is_converted_in_its_shader() {
     }
 }
 
-/// A shape into a number is drawn into its coverage, the Sine lifted over its position; into a
-/// length, which would read its distance as is, it is refused.
+/// A shape into a number (Sine's `x`, `amplitude`) or a length (Round's `radius`) is drawn into
+/// its coverage, the Brick reading it lifted over its position.
 #[test]
-fn a_shape_into_a_number_is_drawn() {
-    for input in ["x", "amplitude"] {
+fn a_shape_into_a_number_or_a_length_is_drawn() {
+    for (input, consumer, label) in [
+        ("x", SINE_ID, "sine"),
+        ("amplitude", SINE_ID, "sine"),
+        ("radius", ROUND_ID, "round"),
+    ] {
         let previewed = shown_last(
-            vec![ui_node(DISK_ID, "disk"), ui_node(SINE_ID, "sine")],
+            vec![ui_node(DISK_ID, "disk"), ui_node(consumer, label)],
             vec![connection(0, "main", 1, input)],
         );
         let compiled = compile_against(&previewed, &disk_scenes());
         assert!(compiled.is_ok(), "into '{input}': {:?}", compiled.err());
     }
-    let into_a_length = shown_last(
-        vec![ui_node(DISK_ID, "disk"), ui_node(ROUND_ID, "round")],
-        vec![connection(0, "main", 1, "radius")],
-    );
-    assert!(compile_against(&into_a_length, &disk_scenes()).is_err());
 }
 
 const KEYED_DISK_ID: SceneId = SceneId::from_raw(32);
