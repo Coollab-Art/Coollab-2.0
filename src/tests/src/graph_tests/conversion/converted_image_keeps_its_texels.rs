@@ -1,6 +1,8 @@
 //! A 5x3 PNG converted on its wire into an input storing opaque colours (its alpha composited
 //! over black) is baked at its own resolution over its own span: each texel of the conversion is
-//! one of the file's, never resampled at the render size.
+//! one of the file's, never resampled at the render size. The file spans more than the frame of
+//! its size, so a bake over that frame, or at another resolution, would sample it between its
+//! texels. `HirImagePixels` places a pixel by its image's size alone, so only the colours tell.
 
 use crate::run_tests::CheckRun;
 use crate::{Result, verify};
@@ -9,7 +11,8 @@ use compiler::hir_graph::*;
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::pin::PinType;
-use runtime::operations::prelude::DataType;
+use runtime::operations::prelude::{DataType, Outside};
+use slots::prelude::{NumberValue, Value};
 use slots::{
     AlphaEncoding, AlphaRemoval, Backdrop, ElementRole, Encoding, Form, Format, LeafType,
     ResolvedConversion, SlotType, Stored, ValueType,
@@ -28,7 +31,24 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(
                 include_bytes!("../../../test-images/texels_5x3.png").to_vec(),
             ))));
-        graph.add_node(decode)
+        let decoded = graph.add_node(decode);
+        // Spanning more than the frame of its size, so a bake over that frame would sample it
+        // between its texels.
+        let region = {
+            let mut region = HirBakeRegion::new();
+            region
+                .frame_size
+                .connect(graph.add_node(HirImageSize::new(decoded.clone())));
+            region.add_dilation(graph.add_node(HirConstant::new(NumberValue(1.))));
+            graph.add_node_with_outputs(region)
+        };
+        let mut spanned = HirSetImageSpan::new(DataType::COLOR_IMAGE);
+        spanned.image.connect(decoded)?;
+        spanned
+            .outside
+            .connect(graph.add_node(HirConstant::new(Outside::Transparent)));
+        spanned.set_region(region.region);
+        graph.add_node(spanned)
     };
     let opaque = DataType::Slot(SlotType::Leaf(LeafType::of(
         ValueType::Color,
@@ -81,7 +101,10 @@ pub fn check(run: &mut CheckRun) -> Result<()> {
             (y * 120) as f64 / 255.,
             if (x + y) % 2 == 1 { 1. } else { 0. },
         ];
-        let got = color.numeric_components().unwrap_or_default();
+        let Value::Color(got) = color else {
+            panic!("the pixel ({x}, {y}) is a {color:?}, no colour");
+        };
+        let got = [got.r, got.g, got.b].map(f64::from);
         let off = (got.iter().zip(expected)).any(|(got, expected)| (got - expected).abs() > 0.01);
         verify!(
             !off,
