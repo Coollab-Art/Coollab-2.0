@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use utils::format_file_size;
 
 /// Where a binding sits in a shader's interface: its `@group(N) @binding(M)`.
 /// A struct rather than two `u32`s, which a call site could silently swap.
@@ -6,6 +7,16 @@ use crate::prelude::*;
 pub struct BindingLocation {
     pub group_index: u32,
     pub binding_index: u32,
+}
+
+impl std::fmt::Display for BindingLocation {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "group {}, binding {}",
+            self.group_index, self.binding_index
+        )
+    }
 }
 
 /// One resource a pass binds, at the location its shader declares it. The
@@ -130,10 +141,7 @@ impl Binding {
             BindingAccess::Read => "binding",
             BindingAccess::Write(_) => "writing",
         };
-        format!(
-            "{verb} the {resource} at group {}, binding {}",
-            self.location.group_index, self.location.binding_index
-        )
+        format!("{verb} the {resource} at {}", self.location)
     }
 
     /// A binding the shader only reads, held as its pooled allocation: a bind
@@ -365,13 +373,10 @@ pub(crate) fn create_bind_groups(
         .find(|(location, _)| !matches!(layouts.get(location.group_index as usize), Some(Some(_))))
     {
         return Err(internal_error!(
-            "a resource is bound at group {}, binding {}, but the pipeline has no layout there",
-            location.group_index,
-            location.binding_index
+            "a resource is bound at {location}, but the pipeline has no layout there"
         ));
     }
-    verify_no_misread_length(resources)?;
-    verify_storage_buffers_fit(gpu, resources)?;
+    verify_storage_buffers_bindable(gpu, resources)?;
     let _scope = tracing::info_span!("create bind groups").entered();
     gpu.catch_errors("create a bind group", || {
         layouts
@@ -415,60 +420,46 @@ pub(crate) fn create_bind_groups(
     })
 }
 
-/// Errs when a pass binds a buffer whose `arrayLength` its shader reads wrong
-/// (`BoundResource::storage_buffer`).
-fn verify_no_misread_length(resources: &[(BindingLocation, BoundResource)]) -> Result<()> {
-    let misread = resources.iter().find(|(_, resource)| {
-        matches!(
-            resource,
-            BoundResource::StorageBuffer {
-                misread_length: true,
-                ..
-            }
-        )
-    });
-    let Some((location, _)) = misread else {
-        return Ok(());
-    };
-    // TODO(Slots) the length of an empty buffer for a shader reading it:
-    // given apart (a count binding), since `arrayLength` is never 0.
-    Err(
-        unsupported_error!("binding an empty buffer to a shader reading its length")
-            .fix("give the Table at least one row")
-            .context(format!(
-                "binding the storage buffer at group {}, binding {}",
-                location.group_index, location.binding_index
-            )),
-    )
-}
-
-/// Errs when a pass binds a storage buffer larger than the GPU binds at once
-/// (`max_storage_buffer_binding_size`, 128 MiB on some): the user's to shrink,
-/// where wgpu's validation would call it a bug.
-fn verify_storage_buffers_fit(
+/// Errs when a pass binds a storage buffer its shader can't read: one whose
+/// `arrayLength` it reads wrong (`BoundResource::storage_buffer`), or one
+/// larger than the GPU binds at once (`max_storage_buffer_binding_size`,
+/// 128 MiB on some) - a user error, which wgpu's validation would report as
+/// an internal one.
+fn verify_storage_buffers_bindable(
     gpu: &GpuDevice,
     resources: &[(BindingLocation, BoundResource)],
 ) -> Result<()> {
     let limit_in_bytes = gpu.device.limits().max_storage_buffer_binding_size;
-    let too_large = resources
-        .iter()
-        .find_map(|(location, resource)| match resource {
-            BoundResource::StorageBuffer { size_in_bytes, .. }
-                if *size_in_bytes > limit_in_bytes =>
-            {
-                Some((location, *size_in_bytes))
-            }
-            _ => None,
-        });
-    let Some((location, size_in_bytes)) = too_large else {
-        return Ok(());
-    };
-    Err(user_error!(
-        "a buffer of {size_in_bytes} bytes is larger than this GPU binds at once ({limit_in_bytes} bytes)"
-    )
-    .fix("use fewer particles or rows, or a smaller image")
-    .context(format!(
-        "binding the storage buffer at group {}, binding {}",
-        location.group_index, location.binding_index
-    )))
+    for (location, resource) in resources {
+        let BoundResource::StorageBuffer {
+            size_in_bytes,
+            misread_length,
+            ..
+        } = resource
+        else {
+            continue;
+        };
+        let context = || format!("binding the storage buffer at {location}");
+        if *misread_length {
+            // TODO(Slots) the length of an empty buffer for a shader reading it:
+            // given apart (a count binding), since `arrayLength` is never 0.
+            return Err(unsupported_error!(
+                "binding an empty buffer to a shader reading its length"
+            )
+            .fix("give the Table at least one row")
+            .context(context()));
+        }
+        // TODO(Particles) a column past the limit split across several bindings, rather than
+        // refused: 10 million particles' colours take 160 MB, past the 128 MiB some GPUs bind.
+        if *size_in_bytes > limit_in_bytes {
+            return Err(user_error!(
+                "a buffer of {} is larger than this GPU binds at once ({})",
+                format_file_size(*size_in_bytes),
+                format_file_size(limit_in_bytes)
+            )
+            .fix("use fewer particles or rows, or a smaller image")
+            .context(context()));
+        }
+    }
+    Ok(())
 }

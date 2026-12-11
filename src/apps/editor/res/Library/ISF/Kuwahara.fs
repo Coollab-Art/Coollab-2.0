@@ -93,7 +93,8 @@ vec3 generalized(float range){
             float len= length(vec2(x,y));
             if(len<range){
                 vec4 col = IMG_NORM_PIXEL(inputImage,(gl_FragCoord.xy+vec2(x,y))/RENDERSIZE);
-                int sector = int(mod(floor(atan(y,x)/(2.*PI)*8.)+4.,8.));
+                // The centre in sector 4, an angle of 0: atan(0, 0) is undefined on a GPU.
+                int sector = (x == 0 && y == 0) ? 4 : int(mod(floor(atan(y,x)/(2.*PI)*8.)+4.,8.));
                 
 
                 float weight =exp(-len*len/(range*range));

@@ -23,8 +23,8 @@ use runtime::operations::prelude::{
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts,
-    ColorLosses, ColorParts, ColorSpaceId, Encoding, Form, InheritedRole, LeafType, Part,
-    RadianceToColor, RadianceUnit, SlotType, ValueType,
+    ColorLosses, ColorParts, ColorSpaceId, Encoding, Form, GridShape, InheritedRole, LeafType,
+    Part, RadianceToColor, RadianceUnit, SlotType, ValueType,
 };
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -303,8 +303,9 @@ impl Drawing {
 impl Rendered {
     /// How the root renders an output of `pin_type`: a function of one number plotted, or shown
     /// as a ramp where it computes a colour; a single value a colour input reads - a number -
-    /// shown as the colour it reads, a grey. Errors on any other ValueFunction, of a value no
-    /// ImageFunction shows, and on a Bundle holding an ImageData.
+    /// shown as the colour it reads, a grey. Errors on any other ValueFunction - of a 3D position,
+    /// of a parameter no grid holds, of a value no ImageFunction shows - and on a Bundle holding an
+    /// ImageData.
     fn of(name: &str, pin_type: &PinType) -> Result<Self> {
         match pin_type {
             PinType::ValueFunction(function_type) if is_shown_as_a_plot(function_type) => {
@@ -320,7 +321,7 @@ impl Rendered {
                 if function_type.form.is_function_of_a_position_3d() =>
             {
                 Err(unsupported_error!(
-                    "showing the output `{name}`, a {} of a 3D position: it is shown through a renderer only yet",
+                    "showing the output `{name}`, a {} of a 3D position, on its own: for now only a renderer shows one",
                     function_type.pin_type()
                 )
                 .fix("wire it into a renderer")
@@ -332,6 +333,16 @@ impl Rendered {
                 if !is_read_as(&function_type.encoding, ValueType::Color)? {
                     return Err(unsupported_error!(
                         "showing the output `{name}`, a {} computed by a function: only colours, shapes and functions of one number are shown yet",
+                        function_type.pin_type()
+                    )
+                    .attach(NotShownAsAnImage));
+                }
+                // The question the bake asks: a function with no grid of values can't be baked.
+                if matches!(function_type.form, Form::Function { .. })
+                    && GridShape::of_function(&function_type.form).is_none()
+                {
+                    return Err(unsupported_error!(
+                        "showing the output `{name}`, a {}: only functions of a 2D position or of one number are shown yet",
                         function_type.pin_type()
                     )
                     .attach(NotShownAsAnImage));

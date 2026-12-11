@@ -66,7 +66,7 @@ enum Lent {
     Nothing,
     /// Kept aside until the reader takes it (`release_lent`), the write lands,
     /// or the step ends without either (`return_lent`).
-    Kept(StateEntry),
+    Kept(Box<StateEntry>),
     /// Taken by the reader, which holds it alone: lost if the write never
     /// lands.
     Released,
@@ -169,7 +169,7 @@ pub(crate) fn lend_state(
         .drain(..=position)
         .next_back()
         .ok_or(StateMiss::NotWrittenYet)?;
-    history.lent = Lent::Kept(lent.clone());
+    history.lent = Lent::Kept(Box::new(lent.clone()));
     Ok(lent)
 }
 
@@ -287,7 +287,7 @@ impl StateHistory {
             // Nothing newer is left: it was the newest entry when lent, and a
             // write of this step would have dropped it.
             Lent::Kept(lent) => {
-                self.entries.push(lent);
+                self.entries.push(*lent);
                 LentReturn::Settled
             }
             Lent::Released => LentReturn::Lost,

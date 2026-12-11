@@ -7,7 +7,7 @@ use crate::{Error, Result};
 /// alike - is indexed by, so the upper bound needs no checking. The only thing
 /// [`new`](Self::new) verifies is that neither side is zero. The device's
 /// `max_texture_dimension_2d` is *not* checked here: that is a capability,
-/// known only at texture creation.
+/// known only at texture creation, where the runtime's pool checks it.
 ///
 /// `#[repr(C)]` and `bytemuck::Pod` so it can be hashed as raw bytes.
 #[derive(

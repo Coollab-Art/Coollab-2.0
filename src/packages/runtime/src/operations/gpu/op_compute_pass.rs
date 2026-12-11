@@ -335,12 +335,11 @@ fn outputs_of(
                 ReadResource::Capacity(_) | ReadResource::Count(_) => None,
             })
         };
-        written_capacity.or_else(read_capacity).with_internal_context(|| {
-            format!(
-                "a written count is bounded by group {}, binding {}, where the pass binds no buffer",
-                location.group_index, location.binding_index
-            )
-        })
+        written_capacity
+            .or_else(read_capacity)
+            .with_internal_context(|| {
+                format!("a written count is bounded by {location}, where the pass binds no buffer")
+            })
     };
     let mut counts: Vec<(BindingLocation, CountData)> = Vec::new();
     for written_count in &written {
@@ -375,10 +374,7 @@ fn outputs_of(
             .find(|(at, _)| *at == location)
             .map(|(_, count)| count.clone())
             .with_internal_context(|| {
-                format!(
-                    "a written buffer is counted by group {}, binding {}, where the pass binds no count",
-                    location.group_index, location.binding_index
-                )
+                format!("a written buffer is counted by {location}, where the pass binds no count")
             })
     };
     (written.into_iter())

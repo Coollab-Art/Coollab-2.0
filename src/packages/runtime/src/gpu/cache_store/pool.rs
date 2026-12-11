@@ -9,7 +9,7 @@ use std::hash::Hash;
 use std::sync::{Mutex, Weak};
 use std::time::Duration;
 use tracing::debug;
-use utils::lock;
+use utils::{format_file_size, lock};
 
 /// What a texture is allocated for; the free list matches it exactly. Only
 /// a mipmapped image's texture has more than one level, and nothing writes
@@ -78,6 +78,7 @@ impl CacheStore {
         gpu: &GpuDevice,
         descriptor: &wgpu::BufferDescriptor,
     ) -> Result<wgpu::Buffer> {
+        verify_buffer_fits(gpu, descriptor.size)?;
         self.create_or_trim_and_retry(gpu, "create a buffer", || {
             gpu.device.create_buffer(descriptor)
         })
@@ -93,6 +94,7 @@ impl CacheStore {
         spec: &Allocation::Spec,
         generation: Generation,
     ) -> Result<Allocation> {
+        Allocation::verify_fits(gpu, spec)?;
         let allocation = self.create_or_trim_and_retry(gpu, Allocation::WHAT_FAILED, || {
             Allocation::create(gpu, spec)
         })?;
@@ -349,6 +351,9 @@ pub(super) trait PooledAllocation: std::fmt::Debug + Sized {
     type Spec: Copy + std::fmt::Debug + Hash + Eq;
     /// What failed, for the error headline, when creating one fails.
     const WHAT_FAILED: &str;
+    /// Errs when `spec` is past what the device allocates: a user error,
+    /// which wgpu's validation would report as an internal one.
+    fn verify_fits(gpu: &GpuDevice, spec: &Self::Spec) -> Result<()>;
     fn create(gpu: &GpuDevice, spec: &Self::Spec) -> Self;
     /// What one of `spec` takes on the GPU.
     fn bytes(spec: &Self::Spec) -> u64;
@@ -380,6 +385,18 @@ pub(crate) struct TextureAllocation {
 impl PooledAllocation for TextureAllocation {
     type Spec = TextureSpec;
     const WHAT_FAILED: &str = "create a texture";
+    fn verify_fits(gpu: &GpuDevice, spec: &TextureSpec) -> Result<()> {
+        let max_side = gpu.device.limits().max_texture_dimension_2d;
+        if spec.size.width() > max_side || spec.size.height() > max_side {
+            return Err(user_error!(
+                "an image of {}x{} is larger than this GPU holds ({max_side} pixels a side)",
+                spec.size.width(),
+                spec.size.height()
+            )
+            .fix("use a smaller image, or a lower resolution"));
+        }
+        Ok(())
+    }
     #[expect(
         clippy::disallowed_methods,
         reason = "the store's own allocation, scoped and counted"
@@ -434,6 +451,9 @@ impl PooledAllocation for TextureAllocation {
 impl PooledAllocation for wgpu::Buffer {
     type Spec = BufferSpec;
     const WHAT_FAILED: &str = "create a buffer";
+    fn verify_fits(gpu: &GpuDevice, spec: &BufferSpec) -> Result<()> {
+        verify_buffer_fits(gpu, spec.size)
+    }
     #[expect(
         clippy::disallowed_methods,
         reason = "the store's own allocation, scoped and counted"
@@ -455,6 +475,20 @@ impl PooledAllocation for wgpu::Buffer {
     fn released_in(frame: &mut FrameReleases) -> &mut Vec<Lent<Self>> {
         &mut frame.buffers
     }
+}
+
+/// Errs when a buffer of `size_in_bytes` is larger than the device allocates.
+fn verify_buffer_fits(gpu: &GpuDevice, size_in_bytes: u64) -> Result<()> {
+    let limit_in_bytes = gpu.device.limits().max_buffer_size;
+    if size_in_bytes > limit_in_bytes {
+        return Err(user_error!(
+            "a buffer of {} is larger than this GPU allocates ({})",
+            format_file_size(size_in_bytes),
+            format_file_size(limit_in_bytes)
+        )
+        .fix("use fewer particles or rows, or a smaller image"));
+    }
+    Ok(())
 }
 
 impl<Allocation: PooledAllocation> Drop for Pooled<Allocation> {

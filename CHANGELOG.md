@@ -35,7 +35,9 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 A graph whose output is an ISF, placed in another graph, plugs into a number input, like Color Ramp's `t`, instead of failing to build.
 - ⚡ A graph outputting an image, placed in another graph, is computed by the nodes reading it instead of first drawn into an image at the preview's size: sharper, and cheaper. It is still drawn into an image when the graph has a resolution scale of its own.
 - 🐛 An ISF wired into an input taking a colour per number without transparency, like a raymarcher's palette, builds, its transparency removed as that input says.
-- 🐛 Particles or a Table too large for the graphics card, such as one particle on each pixel of a big image, say so and ask for fewer, instead of failing with an internal error.
+- 🐛 Particles, a Table or an image too large for the graphics card, such as one particle on each pixel of a big image, say so and ask for a smaller one, instead of failing with an internal error.
+- 🐛 A grey taken into Oklch has a hue of 0 on every computer, so giving it some chroma turns it the same colour everywhere.
+- 🐛 Kuwahara gives the same image on every graphics card.
 
 ## 2.0.0-alpha.3 Modulation
 

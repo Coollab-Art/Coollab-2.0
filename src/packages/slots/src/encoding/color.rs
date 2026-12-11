@@ -258,11 +258,20 @@ pub fn linear_srgb_from_oklab(lab: [f32; 3]) -> [f32; 3] {
     times(&LMS_TO_LINEAR_SRGB, roots.map(|root| root * root * root))
 }
 
-/// The hue in degrees, in [0, 360).
+/// The hue in degrees, in [0, 360): 0 for a grey, a chroma below
+/// [`GREY_CHROMA`].
 pub fn oklch_from_oklab([lightness, a, b]: [f32; 3]) -> [f32; 3] {
-    let hue = b.atan2(a).to_degrees();
-    [lightness, a.hypot(b), hue.rem_euclid(360.)]
+    let chroma = a.hypot(b);
+    if chroma < GREY_CHROMA {
+        return [lightness, chroma, 0.];
+    }
+    [lightness, chroma, b.atan2(a).to_degrees().rem_euclid(360.)]
 }
+
+/// The chroma under which a colour is a grey, its hue 0: an sRGB grey reaches
+/// Oklab with an a and b of about 1e-7, whose angle is rounding noise, and
+/// `atan2(0, 0)` is undefined on a GPU. `texel_to_oklch`, in WGSL, mirrors it.
+pub const GREY_CHROMA: f32 = 1e-5;
 
 pub fn oklab_from_oklch([lightness, chroma, hue]: [f32; 3]) -> [f32; 3] {
     let (sine, cosine) = hue.to_radians().sin_cos();

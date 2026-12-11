@@ -172,9 +172,7 @@ fn declared_types_of_slots(
         .find(|(location, _)| !slots.iter().any(|slot| slot.location == *location))
     {
         return Err(internal_error!(
-            "the pipeline's layout declares group {}, binding {}, but the pass binds nothing there",
-            location.group_index,
-            location.binding_index
+            "the pipeline's layout declares {location}, but the pass binds nothing there"
         ));
     }
     Ok(types)

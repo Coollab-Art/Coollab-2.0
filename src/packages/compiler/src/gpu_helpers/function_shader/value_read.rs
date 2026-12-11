@@ -76,7 +76,7 @@ pub(super) fn converted(
     }
     let from_space = runtime_space(&from, spaces.from, Side::Read)?;
     let to_space = runtime_space(&read.encoding, spaces.to, Side::Given)?;
-    let converted = flags_table_wgsl(&from, &read.encoding, from_space, to_space, &computed)?;
+    let converted = flags_switch_wgsl(&from, &read.encoding, from_space, to_space, &computed)?;
     let by_flags = composer
         .add_part(converted_by_flags_wgsl(), &[], &CodeEnvironment::none())?
         .function("converted_by_flags")?;
@@ -145,8 +145,8 @@ fn add_converting_part(
 
 /// The WGSL body returning `computed`, a colour of `from`, converted into `to`, one of either known
 /// only at runtime from the number of a `ColorSpace` Enum's option, `from_space` or `to_space`: by
-/// the flags of each pair of encodings they may be in, in a table indexed by those numbers.
-pub(crate) fn flags_table_wgsl(
+/// the flags of each pair of encodings they may be in, picked by a `switch` on those numbers.
+pub(crate) fn flags_switch_wgsl(
     from: &CodeEncoding,
     to: &CodeEncoding,
     from_space: Option<&str>,
@@ -158,7 +158,8 @@ pub(crate) fn flags_table_wgsl(
     // hardware GPU each read such an array differently, while a `switch` renders alike on both
     // (`fractalized_colors`, `png_mixed_toward_transparent`).
     let mut cases = String::new();
-    for (index, (from, to)) in (from_possible.iter())
+    for (index, (from, to)) in from_possible
+        .iter()
         .flat_map(|from| to_possible.iter().map(move |to| (from, to)))
         .enumerate()
     {
@@ -179,7 +180,8 @@ pub(crate) fn flags_table_wgsl(
         }
     };
     // A colour is a `vec4<f32>`, with alpha or not (`ShaderType::of_stored`): its alpha is 1 where
-    // it has none. The options are generated, so no number is past the last.
+    // it has none. The `default` arm is never taken: the options are generated, so no number is
+    // past the last.
     Ok(format!(
         r"var flags = vec2<u32>(0u);
     switch {index} {{
@@ -371,7 +373,7 @@ mod tests {
         let from = Encoding::color(slots::ColorSpace::Oklab, AlphaEncoding::Premultiplied);
         // An orange in Oklab, premultiplied at 0.8.
         let colour = "vec4f(0.6, 0.08, 0.1, 0.8)";
-        let by_flags = flags_table_wgsl(
+        let by_flags = flags_switch_wgsl(
             &CodeEncoding::Fixed(from),
             &read,
             None,
@@ -391,16 +393,16 @@ mod tests {
                 .wgsl("computed()")
                 .unwrap();
             declarations += &format!("fn fixed_{index}() -> vec4f {{ return {fixed}; }}\n");
-            body += &format!(
-                "    let by_flags_{index} = by_flags({index}u);\n    let fixed_{index} = fixed_{index}();\n"
-            );
+            // Called once per component: WARP read garbage for `by_flags(0u)[1]` when the flags
+            // were an array indexed by the space.
             for component in 0..4 {
                 let (by_flags, fixed) = (index * 8 + component, index * 8 + 4 + component);
                 body += &format!(
-                    "    results[{by_flags}] = bitcast<u32>(by_flags_{index}[{component}]);\n"
+                    "    results[{by_flags}] = bitcast<u32>(by_flags({index}u)[{component}]);\n"
                 );
-                body +=
-                    &format!("    results[{fixed}] = bitcast<u32>(fixed_{index}[{component}]);\n");
+                body += &format!(
+                    "    results[{fixed}] = bitcast<u32>(fixed_{index}()[{component}]);\n"
+                );
             }
         }
         let words = run_on_the_gpu(&declarations, &[], &body, possible.len() * 8);
@@ -408,6 +410,7 @@ mod tests {
         for (to, both) in possible.iter().zip(floats.chunks(8)) {
             let (by_flags, fixed) = both.split_at(4);
             for (by_flags, fixed) in by_flags.iter().zip(fixed) {
+                // Relative past 1: a hue is in degrees, up to 360.
                 assert!(
                     (by_flags - fixed).abs() <= 1e-4 * fixed.abs().max(1.),
                     "{to:?}: {by_flags:?} by flags, {fixed:?} written for it"
