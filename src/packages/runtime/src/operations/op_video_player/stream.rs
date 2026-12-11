@@ -136,6 +136,9 @@ struct OpenedVideo {
     file: VideoFile,
     decoder: VideoDecoder,
     buffer: FrameBuffer<Frame>,
+    /// What it shows outside its duration, made the first time: filling a
+    /// frame-sized image every frame took longer than the frame.
+    outside: Option<ImageData>,
 }
 
 /// The file a decoder decodes: a new version of it is another file, which
@@ -180,10 +183,10 @@ impl Decoding {
             VideoTime::At(seconds) => seconds,
             VideoTime::Outside => {
                 let size = video.decoder.size;
-                return Ok(ImageData::transparent(
-                    Key::of(&("video outside its duration", size)),
-                    size,
-                ));
+                let outside = video.outside.get_or_insert_with(|| {
+                    ImageData::transparent(Key::of(&("video outside its duration", size)), size)
+                });
+                return Ok(outside.clone());
             }
         };
         let target = video.decoder.pts_at(seconds);
@@ -260,6 +263,7 @@ impl Decoding {
                 file: wanted,
                 buffer: FrameBuffer::new(decoder.start_pts),
                 decoder,
+                outside: None,
             });
         }
         self.opened
