@@ -424,10 +424,10 @@ impl<'a> SceneLowering<'a> {
             size_inputs: &[],
         };
         let (mut producer, _, warning) = converted_producer(graph, wire, &target, &path)?;
-        // A graph's output crosses into its caller, which no ValueFunction does: one wired into
-        // an image Output is given as the image it is baked into at the render size times the
-        // scene's resolution scale (`insert_bakes`), as an input requiring stored data bakes it
-        // (a shape drawn, as a colour).
+        // A ValueFunction wired into an image Output that returns no code - something requires
+        // storing it (`returned_code_type`) - is given as the image it is baked into at the
+        // render size times the scene's resolution scale (`insert_bakes`), as an input requiring
+        // stored data bakes it (a shape drawn, as a colour).
         if let PinType::ValueFunction(function) = producer.pin_type()
             && output.slot_type.is_function_of_a_position_2d()
         {

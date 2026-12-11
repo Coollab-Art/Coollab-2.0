@@ -279,10 +279,11 @@ fn shown_value_type<'a>(
 
 /// The function the Output UiNode at `index`, declaring `output`, returns: what is wired into it
 /// where code computes it - a function, or a single value as a Brick computes one - of the single
-/// value it declares, which its graph returns as code for its caller to compose, in the encoding
-/// it is computed in. `None` for an image output - a function wired into one is baked - and for
-/// anything else wired. An unsupported error for a function of another colour ValueType, or of an
-/// encoding known only as it runs.
+/// value it declares, or a function of a `Position2D` computing a colour where it declares an
+/// image, which its graph returns as code for its caller to compose, in the encoding it is
+/// computed in. `None` for anything else wired, and for an image output requiring storage, which
+/// bakes what is wired into it ([`returned_image_function`]). An unsupported error for a single
+/// value of another colour ValueType, or of an encoding known only as it runs.
 pub(crate) fn returned_code_type(
     ui_graph: &UiGraph,
     scenes: &Scenes,
@@ -292,6 +293,9 @@ pub(crate) fn returned_code_type(
     let Some(declared) = output.slot_type.as_leaf() else {
         return Ok(None);
     };
+    if declared.is_function_of_a_position_2d() {
+        return Ok(returned_image_function(ui_graph, scenes, index));
+    }
     if *declared.form() != Form::Value {
         return Ok(None);
     }
@@ -334,6 +338,39 @@ pub(crate) fn returned_code_type(
             unsupported_error!("{}, whose encoding is known only as it runs", returned())
         })?;
     ValueFunctionType::of_code(wired, encoding).map(Some)
+}
+
+/// The function of a `Position2D` computing a colour that the image Output UiNode at `index`
+/// returns: what code computes there, unless something requires storing it - its graph at a
+/// resolution scale of its own, which stores its images at it, an encoding known only as it runs,
+/// or the colour ValueType of a generic image input, known only where its graph is placed - which
+/// bakes it.
+fn returned_image_function(
+    ui_graph: &UiGraph,
+    scenes: &Scenes,
+    index: UiNodeIndex,
+) -> Option<ValueFunctionType> {
+    if !ui_graph.resolution_scale.is_one() {
+        return None;
+    }
+    let predicted_with = |value_type| wired_into_output(ui_graph, scenes, index, &|_| value_type);
+    let Predicted {
+        slot_type: wired,
+        encoding,
+        carrier,
+    } = predicted_with(ValueType::Color)?;
+    let wired = wired.as_leaf()?;
+    // TODO(Compiler) the colour of a generic image input returned as code, its ValueType bound
+    // where its graph is placed.
+    let follows_an_input = (predicted_with(ValueType::Radiance)?.slot_type.as_leaf())
+        .is_none_or(|radiance| radiance.value_type() != wired.value_type());
+    let computes_it = carrier == Carrier::Code
+        && wired.is_function_of_a_position_2d()
+        && wired.value_type().is_color();
+    if !computes_it || follows_an_input {
+        return None;
+    }
+    ValueFunctionType::of_code(wired, encoding?.fixed()?).ok()
 }
 
 /// The type of what is wired whole into the one pin of the Output UiNode at
@@ -421,10 +458,18 @@ fn wired_into_output(
                     .zip(placement.output_types)
                     .filter_map(|(output, slot_type)| {
                         let contract = &output.contract;
+                        // A UiNode at a resolution scale of its own stores the images its code
+                        // computes (`output_stored_at`).
+                        let stored = !node.quality.resolution_scale.is_one()
+                            && slot_type.is_function_of_a_position_2d();
+                        let carrier = match stored {
+                            true => Carrier::Data,
+                            false => contract.carrier().unwrap_or_default(),
+                        };
                         let wired = Predicted {
                             slot_type,
                             encoding: (interface.arriving_encoding(contract, bound_types)).ok()?,
-                            carrier: contract.carrier().unwrap_or_default(),
+                            carrier,
                         };
                         Some((contract.id.clone(), wired))
                     })
