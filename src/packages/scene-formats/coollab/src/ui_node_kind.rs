@@ -956,6 +956,9 @@ pub struct IntrinsicUiNodeEntry {
     /// What the menu shows: "Number", "Image Input", "Time Input".
     pub name: String,
     pub kind: UiNodeKind,
+    /// Whether the menu offers it. One it does not is still placed by its id,
+    /// and opens where a project placed it.
+    pub listed: bool,
 }
 
 /// The UiNodes intrinsic to a scene the user places: a Value per value type,
@@ -982,6 +985,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
                 slot_type: slot_type.clone(),
                 editing_spec: EditingSpec::default(),
             }),
+            listed: true,
         })
         .collect();
     let value_inputs = values
@@ -1002,6 +1006,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
                 editing_spec: EditingSpec::default(),
                 archetype_part: None,
             }),
+            listed: true,
         });
     }
     for role in [
@@ -1013,6 +1018,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
             id: format!("input.{}", role.slot_id()),
             name: inherited_input_name(&role),
             kind: UiNodeKind::InheritedInput(InheritedInputDeclaration { role }),
+            listed: true,
         });
     }
     let outputs = values
@@ -1030,19 +1036,26 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
                 slot_type,
                 archetype_part: None,
             }),
+            listed: true,
         });
     }
-    // Spawn from Table is no longer offered, a project placing one keeping it: spawning every row
-    // at every frame, it grew a pool without bound under a Table of an image's pixels (report
-    // 2026-12-09-6cbd7d58). Spawn from Image is the spawner to place.
-    // TODO(Particles) a placeable Table spawner again, spawning its rows once each or on an event
-    // (`Particle.md`), for a deaths Table's fireworks.
-    let population = TableUse::Population;
-    entries.push(IntrinsicUiNodeEntry {
-        id: "particles.from_table".to_owned(),
-        name: population.name().to_owned(),
-        kind: population.kind(),
-    });
+    for table_use in TableUse::iter() {
+        let id = match table_use {
+            TableUse::Population => "particles.from_table",
+            TableUse::Spawner => "particles.spawn_from_table",
+        };
+        entries.push(IntrinsicUiNodeEntry {
+            id: id.to_owned(),
+            name: table_use.name().to_owned(),
+            kind: table_use.kind(),
+            // Spawn from Table is unlisted: spawning every row at every frame, it grows a pool
+            // without bound under a Table of an image's pixels. Spawn from Image is the spawner
+            // to place (`353-On First Frame.md`).
+            // TODO(Particles) a listed Table spawner again, spawning its rows once each or on an
+            // event (`Particle.md`), for a deaths Table's fireworks.
+            listed: table_use != TableUse::Spawner,
+        });
+    }
     entries
 }
 

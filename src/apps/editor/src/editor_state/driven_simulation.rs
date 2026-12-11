@@ -2,7 +2,7 @@
 //! document says of what it reads, stepping and rendering it with the editor's role values, and
 //! handing egui its image.
 
-use crate::debug_options::FAULT_OUT_OF_GPU_MEMORY;
+use crate::debug_options::{self, FAULT_OUT_OF_GPU_MEMORY};
 use crate::document::{Document, NodeId, TableAt};
 use crate::preview::BoundTexture;
 use runtime::{
@@ -66,16 +66,15 @@ fn write_authored_values(
 #[derive(Default)]
 pub struct DrivenSimulation {
     /// `None` until a compile lands.
-    pub simulation: Option<Simulation>,
+    simulation: Option<Simulation>,
     /// The document revision whose values and tables were last written in: `None` until they
     /// are, after a simulation lands.
     projected_at: Option<u64>,
     tables_filled_at: TablesFilledAt,
-    /// The out-of-memory error its render stopped at, which it gives again instead of stepping
-    /// until a new simulation is installed or it restarts: another try would only meet it again,
-    /// at the cost of the store dropping everything it holds and a frame of hundreds of
-    /// milliseconds (report 2026-12-09-6cbd7d58).
-    halted: Option<Error>,
+    /// The out-of-memory error its render stopped at, given again instead of stepping until the
+    /// document changes, a new simulation is installed or it restarts
+    /// (`352-Pool Capped by the GPU Budget.md`).
+    halted_by: Option<Error>,
 }
 
 impl DrivenSimulation {
@@ -94,23 +93,39 @@ impl DrivenSimulation {
         };
         self.simulation = Some(simulation);
         self.projected_at = None;
-        self.halted = None;
+        self.halted_by = None;
         taken
     }
 
+    pub fn simulation(&self) -> Option<&Simulation> {
+        self.simulation.as_ref()
+    }
+
+    pub fn simulation_mut(&mut self) -> Option<&mut Simulation> {
+        self.simulation.as_mut()
+    }
+
+    /// Forgets the simulation and all it held of it, until the next one is installed.
+    pub(super) fn drop_simulation(&mut self) {
+        *self = Self::default();
+    }
+
     /// Starts the simulation over on the executable it runs, its values kept, and renders it
-    /// again if an out-of-memory error had halted it.
-    pub(super) fn restart(&mut self) {
-        if let Some(simulation) = &mut self.simulation {
-            simulation.restart();
-        }
-        self.halted = None;
+    /// again if an out-of-memory error had halted it. Whether there was a simulation to restart.
+    pub(super) fn restart(&mut self) -> bool {
+        self.halted_by = None;
+        let Some(simulation) = &mut self.simulation else {
+            return false;
+        };
+        simulation.restart();
+        true
     }
 
     /// Writes into the simulation what `document` says of what it reads: each value
     /// (`write_authored_values`) and each authored table whose cells or columns changed since it
     /// was last filled in, and none its executable no longer reads (`fill_authored_tables`). `None`
     /// when there was nothing to write - nothing compiled, or written at this revision already.
+    /// Writing lifts an out-of-memory halt: the edit may have fixed it.
     pub(super) fn project(&mut self, document: &Document) -> Option<Projected> {
         let simulation = self.simulation.as_mut()?;
         let revision = document.revision();
@@ -118,6 +133,7 @@ impl DrivenSimulation {
             return None;
         }
         self.projected_at = Some(revision);
+        self.halted_by = None;
         Some(Projected {
             misfits: write_authored_values(document, simulation),
             table_failures: fill_authored_tables(document, simulation, &mut self.tables_filled_at),
@@ -128,7 +144,7 @@ impl DrivenSimulation {
     /// compiled. Held, only the values written since are applied - and a simulation never stepped
     /// is stepped once, to have a state to show. On a lost device the simulation is dropped, built
     /// for the device gone: its owner compiles again. Out of GPU memory, it halts
-    /// ([`Self::halted`]).
+    /// ([`Self::halted_by`]).
     pub(super) fn render_image(
         &mut self,
         runtime: &mut Runtime,
@@ -137,14 +153,10 @@ impl DrivenSimulation {
         mut profiler: Option<&mut OpProfiler>,
     ) -> Option<Result<LiveEvaluation<Option<ImageData>>>> {
         let simulation = self.simulation.as_mut()?;
-        if let Some(halted) = &self.halted {
-            return Some(Err(halted.clone()));
+        if let Some(halted_by) = &self.halted_by {
+            return Some(Err(halted_by.clone()));
         }
         let stepped = match advance {
-            _ if FAULT_OUT_OF_GPU_MEMORY.is_on() => Err(user_error!(
-                "a pretend out of GPU memory, from the Debug menu"
-            )
-            .attach(OutOfGpuMemory)),
             Advance::Hold if simulation.step_count() > 0 => {
                 simulation.apply_value_edits();
                 Ok(())
@@ -153,18 +165,24 @@ impl DrivenSimulation {
                 .step::<Live>(simulation, roles, profiler.as_deref_mut())
                 .map(drop),
         };
+        // Halts it as a real one does: turning the option off leaves it halted.
+        let stepped = debug_options::or_pretend(&FAULT_OUT_OF_GPU_MEMORY, stepped, || {
+            user_error!("out of GPU memory (pretend, from the Debug menu)")
+                .attach(OutOfGpuMemory)
+                .fix("turn off Fault: Out of GPU memory in the Debug menu")
+        });
         let rendered = stepped
             .and_then(|()| runtime.render::<Live>(simulation, roles, profiler))
             .map(|rendered| rendered.map(first_image));
         let rendered = match rendered {
             Err(error) if error.find::<DeviceLost>().is_some() => {
-                self.simulation = None;
+                self.drop_simulation();
                 Err(error)
             }
             Err(error) if error.find::<OutOfGpuMemory>().is_some() => {
-                let halted = error.fix("change the graph, or restart it, to render it again");
-                self.halted = Some(halted.clone());
-                Err(halted)
+                let halted_by = error.fix("change the graph to render it again");
+                self.halted_by = Some(halted_by.clone());
+                Err(halted_by)
             }
             rendered => rendered,
         };

@@ -1,7 +1,7 @@
 ```md
 Scatters particles over an image, more where it is opaque, each born of the image's colour where it lands.
 
-Tip: an Init Color rule would colour them too, and conflict with it.
+Tip: an Init Color rule would colour them too, and conflict with the image's colour.
 ```
 
 ```json5
@@ -27,8 +27,8 @@ import coollab::random::{random, random_in_box};
 
 struct Spawned { position: Vector, color: vec4<f32> }
 
-// Draws past this many points the most opaque one: an image nearly transparent everywhere still
-// spawns its count.
+// After this many points refused, the most opaque one drawn: an image nearly transparent
+// everywhere still spawns its count.
 const TRIES = 16;
 
 fn emit_count() -> u32 {

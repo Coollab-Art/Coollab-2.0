@@ -1,8 +1,5 @@
-//! The built-in scenes of the Events tab: Every, which fires an event at a
-//! fixed period, Flip Flop, which alternates between two events, and On
-//! First Frame, which fires once, the default of a spawner's event. Each
-//! keeps what it needs across steps in a state of its own. See
-//! `303-Every and Flip Flop.md`.
+//! The built-in scenes of the Events tab. Each keeps what it needs across
+//! steps in a state of its own. See `303-Every and Flip Flop.md`.
 
 use super::{Audience, BuiltInScene};
 use compiler::hir_graph::{ErasedHirNode, HirGraph};
@@ -121,20 +118,20 @@ fn on_first_frame_interface() -> Result<Interface> {
     })
 }
 
-/// Fires on the first step it runs, then never again: a state seeded at 1,
-/// written 0. So it fires again where its state starts over - placed anew,
+/// Fires on the first step it runs, then never again: a state seeded true,
+/// written false. So it fires again where its state starts over - placed anew,
 /// or after a restart - but not across a recompile, which keeps its state.
+/// See `353-On First Frame.md`.
 fn on_first_frame() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
-    let state = StateSpec::<DtyNumber>::new(
+    let state = StateSpec::<DtyBool>::new(
         StateId::named("is first frame"),
         NonZeroUsize::MIN,
-        HirGraph::of_constant(Value::Number(NumberValue(1.0))),
+        HirGraph::of_constant(Value::Bool(BoolValue(true))),
     );
     let is_first = state.read(&mut graph, 1);
-    let never_again = graph.add_node(HirConstant::new(NumberValue(0.0)));
-    state.write(&mut graph, never_again);
-    let is_first = truth_of(&mut graph, is_first)?;
+    let false_constant = graph.add_node(HirConstant::new(BoolValue(false)));
+    state.write(&mut graph, false_constant);
     let event = event_when(&mut graph, is_first);
     graph.add_output("event", event);
     Ok(Box::new(graph))

@@ -1,5 +1,5 @@
 ```md
-All at once, at one point, each time an event fires: once at the start unless another event is wired in - another particle system finishing, for instance.
+All at once, at one point, each time an event fires - another particle system finishing, for instance.
 
 Tip: with Init Velocity at Random, an explosion.
 ```

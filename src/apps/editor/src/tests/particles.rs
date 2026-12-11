@@ -27,10 +27,12 @@ use crate::document::{
 use crate::errors::StatusKey;
 use crate::placeable;
 use crate::placeable::PlaceAt;
+use crate::scene_library::shipped_library_folder;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
+use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs};
 use coollab_scenes::{EntryLocation, LibraryEntry};
@@ -39,11 +41,13 @@ use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
 use slots::Archetype;
-use slots::{LibraryEntryId, Package};
 use slots::prelude::{FrequencyValue, Value};
 use slots::{EditingSpec, ElementRole, SlotId, SlotPath, SlotType, ValueType};
+use slots::{LibraryEntryId, Package};
 use std::collections::BTreeSet;
+use std::iter::once;
 use utils::DebugOptionValue;
+use walkdir::WalkDir;
 
 pub(super) const SPRAY: &str = "spray.clbbrick";
 
@@ -61,8 +65,13 @@ pub(super) fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
 }
 
 pub(super) fn place_spray(editor: &mut TestEditor, scene: SceneId) -> NodeId {
-    let spray = editor.node(AddNode {
-        placing: entry_id(SPRAY).into(),
+    place_rule(editor, scene, SPRAY)
+}
+
+/// The rule of the library file `file`, placed in `scene`.
+fn place_rule(editor: &mut TestEditor, scene: SceneId, file: &str) -> NodeId {
+    let rule = editor.node(AddNode {
+        placing: entry_id(file).into(),
         place_at: PlaceAt::Free {
             scene,
             top_left: Pos2::ZERO,
@@ -70,7 +79,14 @@ pub(super) fn place_spray(editor: &mut TestEditor, scene: SceneId) -> NodeId {
         input: None,
     });
     editor.settle();
-    spray
+    rule
+}
+
+/// Whether the preview, exported, shows anything but black.
+fn shows_a_particle(editor: &mut TestEditor) -> bool {
+    export(editor, 400, 300)
+        .pixels()
+        .any(|pixel| pixel.0[..3].iter().any(|channel| *channel > 0))
 }
 
 pub(super) fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
@@ -530,12 +546,50 @@ fn a_pool_exports_and_renders() {
     assert_eq!(image::load_from_memory(&png).unwrap().dimensions(), (5, 7));
 }
 
+/// An Event input read from the value store, unwired, is triggered by its button in the Inspector:
+/// read triggered by one step of the preview alone, Spawn Burst's `burst` - its default function
+/// taken out - bursts its particles where nothing was before. Pixels, as below.
+#[test]
+fn the_inspector_button_triggers_an_event_for_one_step() {
+    const SPAWN_BURST: &str = "Particles/Spawn Burst on Event.clbbrick";
+    let mut editor = TestEditor::new();
+    let text = include_str!("../../res/Library/Particles/Spawn Burst on Event.clbbrick").replace(
+        r#"widget: "function", default: "coollab::events.on_first_frame", "#,
+        "",
+    );
+    reload_entry(&mut editor, rule_entry(SPAWN_BURST, &text));
+    let particles = add_particle_scene(&mut editor);
+    let burst = place_rule(&mut editor, particles, SPAWN_BURST);
+    assert!(
+        !shows_a_particle(&mut editor),
+        "particles before the trigger"
+    );
+
+    editor.ui().get_by_label("Trigger").click();
+    // The frame running the click, then the steps reading its trigger.
+    editor.step();
+    let mut steps_triggered = 0;
+    for _ in 0..4 {
+        editor.step();
+        if let Some(Value::Event(event)) = editor.pin_value_read(burst, "burst")
+            && event.triggered()
+        {
+            steps_triggered += 1;
+        }
+    }
+    assert_eq!(steps_triggered, 1);
+    assert!(
+        shows_a_particle(&mut editor),
+        "no particle after the trigger"
+    );
+}
+
 /// Spawn Burst on Event's `burst` left unwired bursts once at the start: its picker places On
 /// First Frame, which fires on the first step it runs. Pixels, against `guidelines/editor.md`'s
 /// "assert logical facts", on purpose: the particles live in a GPU buffer, only observable in what
 /// it renders.
 #[test]
-fn spawn_burst_bursts_at_the_start_unless_an_event_is_wired_in() {
+fn spawn_burst_bursts_at_the_start() {
     const SPAWN_BURST: &str = "Particles/Spawn Burst on Event.clbbrick";
     let mut editor = TestEditor::new();
     reload_entry(
@@ -546,22 +600,14 @@ fn spawn_burst_bursts_at_the_start_unless_an_event_is_wired_in() {
         ),
     );
     let particles = add_particle_scene(&mut editor);
-    editor.node(AddNode {
-        placing: entry_id(SPAWN_BURST).into(),
-        place_at: PlaceAt::Free {
-            scene: particles,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
-    editor.settle();
+    place_rule(&mut editor, particles, SPAWN_BURST);
     for _ in 0..2 {
         editor.step();
     }
-    let is_lit = export(&mut editor, 400, 300)
-        .pixels()
-        .any(|pixel| pixel.0[..3].iter().any(|channel| *channel > 0));
-    assert!(is_lit, "no particle burst at the start");
+    assert!(
+        shows_a_particle(&mut editor),
+        "no particle burst at the start"
+    );
 }
 
 /// Spawn from Image, placed with nothing wired into it, scatters its particles over its default
@@ -570,36 +616,35 @@ fn spawn_burst_bursts_at_the_start_unless_an_event_is_wired_in() {
 fn spawn_from_image_scatters_particles_at_the_start() {
     const SPAWN_FROM_IMAGE: &str = "Particles/Spawn from Image.clbbrick";
     let mut editor = TestEditor::new();
-    // Its file and the shipped modules, rather than the whole shipped library.
-    let root = crate::scene_library::shipped_library_folder().unwrap();
-    let modules = walkdir::WalkDir::new(root.join("Modules"))
-        .into_iter()
-        .map(|file| file.unwrap().into_path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "wgsl"))
-        .map(|path| EntryLocation::from_path(&path, Package::Coollab, &root).unwrap());
-    for location in std::iter::once(location(SPAWN_FROM_IMAGE)).chain(modules) {
-        let entry =
-            LibraryEntry::read(&root, &location, &coollab_formats::shipped_modules()).unwrap();
-        reload_entry(&mut editor, entry);
-    }
+    load_shipped_entry_and_modules(&mut editor, SPAWN_FROM_IMAGE);
     let particles = add_particle_scene(&mut editor);
-    editor.node(AddNode {
-        placing: entry_id(SPAWN_FROM_IMAGE).into(),
-        place_at: PlaceAt::Free {
-            scene: particles,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
-    editor.settle();
+    place_rule(&mut editor, particles, SPAWN_FROM_IMAGE);
     for _ in 0..2 {
         editor.step();
     }
     assert!(editor.errors.status(&StatusKey::Compile).is_none());
-    let is_lit = export(&mut editor, 400, 300)
-        .pixels()
-        .any(|pixel| pixel.0[..3].iter().any(|channel| *channel > 0));
-    assert!(is_lit, "no particle scattered at the start");
+    assert!(
+        shows_a_particle(&mut editor),
+        "no particle scattered at the start"
+    );
+}
+
+/// The shipped entry of the library file `file`, read into the editor's library with every shipped
+/// module: not the whole shipped library, so that no other entry can fail it.
+fn load_shipped_entry_and_modules(editor: &mut TestEditor, file: &str) {
+    let root = shipped_library_folder().unwrap();
+    let modules = WalkDir::new(root.join("Modules"))
+        .into_iter()
+        .map(|file| file.unwrap().into_path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "wgsl")
+        })
+        .map(|path| EntryLocation::from_path(&path, Package::Coollab, &root).unwrap());
+    for location in once(location(file)).chain(modules) {
+        let entry = LibraryEntry::read(&root, &location, &shipped_modules()).unwrap();
+        reload_entry(editor, entry);
+    }
 }
 
 /// A particle scene is placed in a node graph, or in another particle scene
@@ -792,10 +837,11 @@ fn a_pool_stops_growing_at_the_gpu_budget() {
     }
     assert!(editor.errors.status(&StatusKey::Render).is_none());
     assert!(editor.errors.status(&StatusKey::RenderWarning).is_some());
-    // Around the budget's 16 MiB - what the frame being drawn uses stays over it - far under the
-    // hundred MiB the 1.2 million particles sprayed would take.
+    // The budget's 16 MiB, and the frame being drawn, which may stay over it: far under the hundred
+    // MiB the 1.2 million particles sprayed would take.
+    const MOST_IN_USE: u64 = 48 << 20;
     let in_use = editor.runtime().cache_bytes_in_use().vram;
-    assert!(in_use < 48 << 20, "{} MiB in use", in_use >> 20);
+    assert!(in_use < MOST_IN_USE, "{} MiB in use", in_use >> 20);
     while editor.take_error().is_some() {}
 }
 
@@ -1030,10 +1076,10 @@ fn a_particle_scene_with_no_renderer_draws_its_particles_as_sprites() {
     place_spray(&mut editor, particles);
     let implicit_draws = render_passes_over_frames(&mut editor);
     assert!(implicit_draws > 0);
-    let lit = export(&mut editor, 400, 300)
-        .pixels()
-        .any(|pixel| pixel.0[..3].iter().any(|channel| *channel > 0));
-    assert!(lit, "the preview shows no particle");
+    assert!(
+        shows_a_particle(&mut editor),
+        "the preview shows no particle"
+    );
 
     // The Table alone, drawn by a renderer outside the scene.
     let graph = editor.add_blank_graph_scene();

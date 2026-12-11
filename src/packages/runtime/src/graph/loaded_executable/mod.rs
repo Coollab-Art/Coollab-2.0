@@ -17,7 +17,7 @@ use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
 use crate::tables::AuthoredTables;
 use crate::value_store::ValueStore;
-use crate::{ArgumentProvider, EntryParameter, MemoryBytes};
+use crate::{ArgumentProvider, EntryParameter};
 use call_pull::{CallPull, PullScope, StoreAccess};
 use loaded_function::LoadedFunction;
 use std::collections::BTreeMap;
@@ -153,8 +153,6 @@ impl LoadedExecutable {
             values: &no_values,
             frame: &mut frame,
             store: runtime.store(),
-            // Nothing it warms sizes a pool, whose inputs a step gives.
-            memory_caps: MemoryBytes::UNBOUNDED,
             audio_capture: None,
             files: runtime.files(),
             tables: &no_tables,

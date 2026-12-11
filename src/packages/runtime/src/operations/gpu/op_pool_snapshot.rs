@@ -1,5 +1,5 @@
 use super::op_presize_pool::BIRTHS_PRESIZED_MODULUS;
-use crate::MemoryBytes;
+use crate::gpu::cache_store::CacheStore;
 use crate::prelude::*;
 use slots::prelude::{BoolValue, EventValue, IntegerValue, Value};
 use std::num::NonZeroU32;
@@ -10,10 +10,10 @@ use std::num::NonZeroU32;
 /// grows when more than half its slots are in use, or when births wait for a
 /// slot, to the smallest power of two holding twice what it needs, at least
 /// twice its capacity, so it lands back under half full instead of growing
-/// again at once, at most what the GPU has room for (`most_slots`); it
-/// never shrinks. A stale snapshot - one a `Live` pull
-/// shows again while the next readback runs - decides what it decided
-/// before rather than growing the pool again. It also gives the slots it
+/// again at once, at most what its memory budget has room for
+/// (`capacity_within_budget`); it never shrinks. A stale snapshot - one a
+/// `Live` pull shows again while the next readback runs - decides what it
+/// decided before rather than growing the pool again. It also gives the slots it
 /// needs: those its counters needed - in use, waiting, refused - and every
 /// birth presized for since they were taken, which the next frame's births
 /// known on the CPU are added to (`OpPresizePool`,
@@ -73,19 +73,38 @@ impl PoolCounter {
 /// past them.
 pub const MAX_SLOTS: u64 = (u32::MAX / 2) as u64;
 
-/// The most slots a pool of `capacity` slots of `slot_size_in_bytes` may
-/// grow to: what the GPU indexes ([`MAX_SLOTS`]), and what the store has
-/// room for under its `caps` beside everything it holds (`in_use`), the
-/// pool's own buffers included, since they are still held while the grown
-/// ones are copied. Never less than it holds: a pool never shrinks.
-pub(super) fn most_slots(
+/// The capacity a pool of `capacity` slots of `slot_size_in_bytes` grows
+/// to when it wants `wanted`: at most [`largest_capacity`], in the room the
+/// store makes for it by dropping what it holds unused
+/// ([`CacheStore::vram_room`]). The room is read off the op's key: a pool
+/// wanting to grow reads counters read back anew each frame. See
+/// `352-Pool Capped by the GPU Budget.md`.
+pub(super) fn capacity_within_budget(
+    store: &CacheStore,
     capacity: u64,
+    wanted: u64,
     slot_size_in_bytes: u64,
-    caps: MemoryBytes,
-    in_use: MemoryBytes,
 ) -> u64 {
-    let room = caps.vram.saturating_sub(in_use.vram) / slot_size_in_bytes.max(1);
-    room.min(MAX_SLOTS).max(capacity)
+    if wanted <= capacity {
+        return capacity;
+    }
+    let room_in_bytes = store.vram_room(wanted.saturating_mul(slot_size_in_bytes));
+    wanted.min(largest_capacity(
+        capacity,
+        slot_size_in_bytes,
+        room_in_bytes,
+    ))
+}
+
+/// The largest capacity a pool of `capacity` slots of `slot_size_in_bytes`
+/// may grow to with `room_in_bytes` free beside everything the store holds,
+/// its own buffers included, since they are still held while the grown ones
+/// are copied: at most what the GPU indexes ([`MAX_SLOTS`]), never less than
+/// it holds - a pool never shrinks.
+pub(super) fn largest_capacity(capacity: u64, slot_size_in_bytes: u64, room_in_bytes: u64) -> u64 {
+    (room_in_bytes / slot_size_in_bytes.max(1))
+        .min(MAX_SLOTS)
+        .max(capacity)
 }
 
 impl Execute for OpPoolSnapshot {
@@ -122,20 +141,24 @@ impl Execute for OpPoolSnapshot {
             }
         };
         let wanted = decide(self.initial_capacity, read_back.as_ref(), steps_capacity);
-        // Out of the op's key: a decision kept from a pull under another cap
-        // is a capacity its buffers already have.
-        let most = most_slots(
+        let capacity = capacity_within_budget(
+            ctx.shared.store,
             steps_capacity,
+            wanted,
             self.slot_size_in_bytes,
-            ctx.shared.memory_caps,
-            ctx.shared.store.bytes_in_use(),
         );
-        let capacity = wanted.min(most);
-        if wanted > most {
+        if wanted > capacity {
+            let limit = if capacity == MAX_SLOTS {
+                "the most a pool indexes".to_owned()
+            } else {
+                format!(
+                    "what the GPU memory budget has room for ({} MiB)",
+                    (capacity * self.slot_size_in_bytes) >> 20
+                )
+            };
             ctx.warn(
                 user_error!(
-                    "a pool needs {wanted} slots, but the GPU has room for {most} ({} MiB): its births wait, and the rows of its Tables past them are not spawned",
-                    (most * self.slot_size_in_bytes) >> 20
+                    "a pool needs {wanted} slots, but holds {capacity}, {limit}: its births wait, and the rows of its Tables past them are not spawned"
                 )
                 .fix("create fewer particles, or kill them sooner"),
             );
@@ -329,7 +352,7 @@ mod tests {
         let mut in_use = 0;
         let mut taken = Vec::new();
         for frame in 0..30_usize {
-            let (steps_capacity, _) = presized(capacity, needed, ROWS, MAX_SLOTS);
+            let (steps_capacity, _) = presized(capacity, needed, ROWS);
             births_presized += ROWS;
             assert!(
                 in_use + ROWS <= steps_capacity,
@@ -350,30 +373,22 @@ mod tests {
         }
     }
 
-    fn caps(vram: u64) -> MemoryBytes {
-        MemoryBytes { vram, ram: 0 }
-    }
-
-    /// A pool grows into the room the store has beside what it holds, its
-    /// own buffers included: they are still held while they are copied.
+    /// A pool grows only into the room the store has beside what it holds.
     #[test]
     fn a_pool_grows_only_into_the_room_the_gpu_has() {
-        assert_eq!(most_slots(64, 100, caps(100_000), caps(40_000)), 600);
+        assert_eq!(largest_capacity(64, 100, 60_000), 600);
     }
 
     /// With no room left, a pool keeps what it holds rather than shrinking.
     #[test]
     fn a_pool_with_no_room_keeps_its_capacity() {
-        assert_eq!(most_slots(64, 100, caps(1000), caps(5000)), 64);
+        assert_eq!(largest_capacity(64, 100, 0), 64);
     }
 
     /// Unbounded, only what the GPU indexes limits it.
     #[test]
     fn an_unbounded_pool_stops_at_what_the_gpu_indexes() {
-        assert_eq!(
-            most_slots(64, 4, MemoryBytes::UNBOUNDED, caps(0)),
-            MAX_SLOTS
-        );
+        assert_eq!(largest_capacity(64, 4, u64::MAX), MAX_SLOTS);
     }
 
     /// The births presized for count modulo 2^32: those since a readback

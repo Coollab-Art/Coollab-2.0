@@ -242,7 +242,10 @@ impl EditorState {
             self.update_widget_renders();
         }
         self.update_slow_preview_status();
-        let warnings = (self.gpu_lane.preview.simulation.as_ref())
+        let warnings = self
+            .gpu_lane
+            .preview
+            .simulation()
             .map(Simulation::warnings)
             .unwrap_or_default();
         let located: Vec<NodeId> = (warnings.iter())
@@ -348,12 +351,7 @@ impl EditorState {
         let mut preview_source = RuntimePreview {
             runtime: &mut self.gpu_lane.runtime,
             preview_texture,
-            values: self
-                .gpu_lane
-                .preview
-                .simulation
-                .as_ref()
-                .map(Simulation::values),
+            values: self.gpu_lane.preview.simulation().map(Simulation::values),
             clock: &mut self.gpu_lane.clock,
         };
         let preview_values = preview_source.values;

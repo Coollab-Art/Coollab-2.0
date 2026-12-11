@@ -239,6 +239,25 @@ fn trimming_drops_the_least_recently_used_and_never_what_this_pull_used() {
     assert_eq!(store.bytes_in_use().vram, one_texture);
 }
 
+/// A store filled up to its cap makes room for a bigger allocation by
+/// dropping what it holds unused, never what the current pull used.
+#[test]
+fn room_is_made_by_dropping_what_the_current_pull_did_not_use() {
+    let runtime = Runtime::new_headless().unwrap();
+    let gpu = runtime.gpu();
+    let store = CacheStore::default();
+    let one_texture = texture_bytes(&spec());
+    store.begin_pull(PullId(1));
+    let old = publish_texture(&store, gpu, 1);
+    store.begin_pull(PullId(2));
+    let used_now = publish_texture(&store, gpu, 2);
+    store.set_vram_cap(3 * one_texture);
+    assert_eq!(store.vram_room(2 * one_texture), 2 * one_texture);
+    assert!(store.get(old).is_none());
+    assert!(store.get(used_now).is_some());
+    assert_eq!(store.vram_room(5 * one_texture), 2 * one_texture);
+}
+
 /// Over the GPU cap, evicting an entry helps only when it returns pooled
 /// memory: a sampler counts for none, and a texture something else also
 /// holds stays allocated.

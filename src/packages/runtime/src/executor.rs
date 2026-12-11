@@ -593,9 +593,10 @@ impl Runtime {
         let mut held = HashMap::new();
         let mut op_samples = profiler.is_some().then(OpSamples::default);
         let started = profiler.is_some().then(web_time::Instant::now);
-        let memory_caps = self
+        let caps = self
             .memory_budget
             .caps(&self.wgpu.gpu.adapter, self.store.bytes_in_use());
+        self.store.set_vram_cap(caps.vram);
         let result = self.in_frame(|runtime, frame| {
             frame.start_timing(timer);
             let jobs = PullJobs::new(&runtime.jobs, &*runtime.spawner, M::KIND);
@@ -604,7 +605,6 @@ impl Runtime {
                 values,
                 frame,
                 store: &runtime.store,
-                memory_caps,
                 audio_capture: runtime.audio.capture(),
                 files: &runtime.files,
                 tables,

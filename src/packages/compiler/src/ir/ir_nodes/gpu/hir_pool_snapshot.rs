@@ -28,15 +28,11 @@ pub struct HirPoolSnapshot {
 
 impl HirPoolSnapshot {
     pub fn new(initial_capacity: NonZeroU32, slot_size_in_bytes: u64) -> Self {
-        Self {
+        hir_pool_snapshot_with_pins!({
             label: None,
-            counters: InputPin::new("counters"),
-            capacity: InputPin::new("capacity"),
-            births_presized: InputPin::new("births_presized"),
-            was_finished: InputPin::new("was_finished"),
             initial_capacity,
             slot_size_in_bytes,
-        }
+        })
     }
 }
 

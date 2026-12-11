@@ -365,20 +365,22 @@ pub fn entries<'a>(
         })
         .collect();
     entries.extend(project_entries(document, into, &target));
-    entries.extend(intrinsic_ui_node_entries().iter().map(|entry| {
-        PlaceableEntry {
-            placing: Placing::Intrinsic(entry.id.clone()),
-            name: &entry.name,
-            interface: (entry.kind.own_interface())
-                .and_then(|interface| interface.ok())
-                .map(Arc::new),
-            placed_in_dimension: None,
-            metadata: &NO_METADATA,
-            spots: Cow::Owned(intrinsic_ui_node_spot(&entry.kind).into_iter().collect()),
-            placeable_here: document.verify_may_hold(into, &entry.kind),
-            newer_file_error: None,
-        }
-    }));
+    entries.extend(
+        (intrinsic_ui_node_entries().iter())
+            .filter(|entry| entry.listed)
+            .map(|entry| PlaceableEntry {
+                placing: Placing::Intrinsic(entry.id.clone()),
+                name: &entry.name,
+                interface: (entry.kind.own_interface())
+                    .and_then(|interface| interface.ok())
+                    .map(Arc::new),
+                placed_in_dimension: None,
+                metadata: &NO_METADATA,
+                spots: Cow::Owned(intrinsic_ui_node_spot(&entry.kind).into_iter().collect()),
+                placeable_here: document.verify_may_hold(into, &entry.kind),
+                newer_file_error: None,
+            }),
+    );
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
 }

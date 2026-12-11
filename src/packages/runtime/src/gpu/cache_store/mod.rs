@@ -134,6 +134,9 @@ struct Pool {
     /// The bytes of every allocation of this generation still alive - lent,
     /// in an entry, or free - estimated from its spec.
     allocated_bytes: u64,
+    /// What its allocations may take, as the runtime last measured it:
+    /// what [`CacheStore::vram_room`] makes room under. `None`, no cap.
+    vram_cap: Option<u64>,
 }
 
 /// Moves when the store is cleared: an allocation lent before is dropped
@@ -159,11 +162,6 @@ pub struct MemoryBytes {
 
 impl MemoryBytes {
     const ZERO: Self = Self { vram: 0, ram: 0 };
-    /// No cap: for a pull outside a frame, which sizes nothing by the budget.
-    pub const UNBOUNDED: Self = Self {
-        vram: u64::MAX,
-        ram: u64::MAX,
-    };
 }
 
 /// What the store holds, by kind of output.
@@ -293,6 +291,33 @@ impl CacheStore {
     #[cfg(test)]
     pub(crate) fn holds(&self, key: Key) -> bool {
         lock(&self.keyed).entries.contains_key(&key)
+    }
+
+    /// Sets what its allocations may take on the GPU: the cap
+    /// [`Self::vram_room`] makes room under.
+    pub fn set_vram_cap(&self, vram_in_bytes: u64) {
+        lock(&self.pool).vram_cap = Some(vram_in_bytes);
+    }
+
+    /// The bytes an allocation of `wanted_in_bytes` may take on the GPU
+    /// beside everything the store holds, under its cap - once it dropped
+    /// what it holds unused, the least recently used first (`trim`), to
+    /// make room for all of it if it can.
+    pub fn vram_room(&self, wanted_in_bytes: u64) -> u64 {
+        let room = || {
+            let pool = lock(&self.pool);
+            let cap = pool.vram_cap.unwrap_or(u64::MAX);
+            (cap.saturating_sub(pool.allocated_bytes), cap)
+        };
+        let (free, cap) = room();
+        if free >= wanted_in_bytes {
+            return free;
+        }
+        self.trim(MemoryBytes {
+            vram: cap.saturating_sub(wanted_in_bytes),
+            ram: u64::MAX,
+        });
+        room().0
     }
 
     pub fn begin_pull(&self, pull: PullId) {
@@ -454,6 +479,7 @@ impl CacheStore {
         let fresh = Pool {
             since_start: pool.since_start,
             generation: Generation(pool.generation.0 + 1),
+            vram_cap: pool.vram_cap,
             ..Pool::default()
         };
         let freed = std::mem::replace(&mut *pool, fresh);

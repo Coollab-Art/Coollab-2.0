@@ -181,7 +181,6 @@ fn a_live_called_body_does_not_run_again_while_the_audio_is_unchanged() {
             values: &no_values,
             frame: &mut frame,
             store: &store,
-            memory_caps: crate::MemoryBytes::UNBOUNDED,
             audio_capture: None,
             files: &crate::files::Files::default(),
             tables: &crate::tables::AuthoredTables::default(),

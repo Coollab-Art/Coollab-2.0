@@ -1,4 +1,4 @@
-use super::op_pool_snapshot::{MAX_SLOTS, grown_capacity, most_slots};
+use super::op_pool_snapshot::{MAX_SLOTS, capacity_within_budget, grown_capacity};
 use crate::prelude::*;
 use slots::prelude::{IntegerValue, Value};
 
@@ -36,14 +36,9 @@ impl Execute for OpPresizePool {
         let needed = non_negative(ctx.resolve(&self.needed)?.0)?;
         let births_presized = non_negative(ctx.resolve(&self.births_presized)?.0)?;
         let births = u64::from(ctx.resolve(&self.births)?.known().unwrap_or(0));
-        // Out of the op's key, as `OpPoolSnapshot`'s.
-        let most = most_slots(
-            capacity,
-            self.slot_size_in_bytes,
-            ctx.shared.memory_caps,
-            ctx.shared.store.bytes_in_use(),
-        );
-        let (capacity, needed) = presized(capacity, needed, births, most);
+        let (wanted, needed) = presized(capacity, needed, births);
+        let capacity =
+            capacity_within_budget(ctx.shared.store, capacity, wanted, self.slot_size_in_bytes);
         let births_presized = (births_presized + births) % BIRTHS_PRESIZED_MODULUS;
         let integer = |value: u64| Data::Value(Value::Integer(IntegerValue(value as i64)));
         // Order must match the compiler's `PresizePoolOutputs` field order -
@@ -62,9 +57,8 @@ impl Execute for OpPresizePool {
 pub(super) const BIRTHS_PRESIZED_MODULUS: u64 = 1 << 32;
 
 /// The capacity holding `needed` slots and `births` more, from `capacity`,
-/// at most `most` (`most_slots`), and what they need together, at most
-/// `MAX_SLOTS`.
-pub(super) fn presized(capacity: u64, needed: u64, births: u64, most: u64) -> (u64, u64) {
+/// and what they need together, at most `MAX_SLOTS`.
+pub(super) fn presized(capacity: u64, needed: u64, births: u64) -> (u64, u64) {
     let needed = needed.saturating_add(births).min(MAX_SLOTS);
     let capacity = if needed <= capacity {
         capacity
@@ -72,7 +66,7 @@ pub(super) fn presized(capacity: u64, needed: u64, births: u64, most: u64) -> (u
         // Nothing waits: what it needs is all in use once born.
         grown_capacity(capacity, needed, 0)
     };
-    (capacity.min(most), needed)
+    (capacity, needed)
 }
 
 impl OpTraits for OpPresizePool {
@@ -97,31 +91,24 @@ mod tests {
     /// not: the snapshot grows it past half full, from its counters.
     #[test]
     fn births_that_fit_leave_the_capacity_as_it_is() {
-        assert_eq!(presized(1024, 100, 900, MAX_SLOTS), (1024, 1000));
-        assert_eq!(presized(1024, 0, 0, MAX_SLOTS), (1024, 0));
+        assert_eq!(presized(1024, 100, 900), (1024, 1000));
+        assert_eq!(presized(1024, 0, 0), (1024, 0));
     }
 
     /// Births past it grow it before they are born, all at once, to the
     /// smallest power of two holding twice what it then needs.
     #[test]
     fn births_past_the_capacity_grow_it_exactly_before_they_are_born() {
-        assert_eq!(presized(1024, 100, 10_000, MAX_SLOTS), (32_768, 10_100));
+        assert_eq!(presized(1024, 100, 10_000), (32_768, 10_100));
         // One past it: back under half full, not just big enough.
-        assert_eq!(presized(1024, 1000, 25, MAX_SLOTS), (4096, 1025));
+        assert_eq!(presized(1024, 1000, 25), (4096, 1025));
     }
 
     /// Two Tables' births add up: what the first needs is where the second
     /// starts from.
     #[test]
     fn births_of_two_tables_add_up() {
-        let (capacity, needed) = presized(16, 0, 10, MAX_SLOTS);
-        assert_eq!(presized(capacity, needed, 10, MAX_SLOTS), (64, 20));
-    }
-
-    /// Births past the room the GPU has grow it only that far: the rest are
-    /// refused, still counted in what it needs.
-    #[test]
-    fn births_past_the_room_grow_it_only_that_far() {
-        assert_eq!(presized(1024, 100, 10_000, 5000), (5000, 10_100));
+        let (capacity, needed) = presized(16, 0, 10);
+        assert_eq!(presized(capacity, needed, 10), (64, 20));
     }
 }

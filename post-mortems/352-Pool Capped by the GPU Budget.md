@@ -1,0 +1,17 @@
+# Pool Capped by the GPU Budget
+
+*2026 December 11*
+
+User report 2026-12-09-6cbd7d58: Checkerboard -> Image Pixels (~600k rows) wired into Spawn from Table, nothing killing particles. Spawn from Table spawned every row at every frame, so the pool doubled each frame, to 67M slots (8.4 GiB), until Grow Buffer ran out of GPU memory. Each multi-GiB grow froze the UI for ~300 ms, since the preview renders on the UI thread, and after the OOM every frame retried the failing render, trimming the whole store and failing again.
+
+## Alternatives considered
+
+**A pool's capacity bounded by the room the GPU budget leaves, vs a warning past a fixed soft cap, vs `MAX_SLOTS` alone.** `OpPoolSnapshot` used to warn past `SOFT_CAP_IN_BYTES` and keep growing up to `MAX_SLOTS`, the slots a u32 indexes - a bound no GPU has the memory for. Now both `OpPoolSnapshot` and `OpPresizePool` grow at most into the room the store has under its VRAM cap (`capacity_within_budget`), never under the current capacity, never past `MAX_SLOTS`. Past it births wait and a Table's rows are refused, with one warning ("create fewer particles, or kill them sooner").
+
+**The store makes the room, vs the ops subtracting what the store holds from the cap.** The first version computed the room in the ops as the cap minus `bytes_in_use`, with the caps carried in `SharedContext`. The review found it wrong: `bytes_in_use` counts the evictable entries and the free allocations too, and the store trims only once over its cap, so a store warmed up to its budget left a pool no room for good. The store now owns the question: `pull_in_frame` gives it its VRAM cap (`set_vram_cap`), and `CacheStore::vram_room` trims what the current pull did not use, the least recently used first, to make room for the grow before answering - only when the free room falls short, so a pool not growing costs nothing.
+
+**The room out of the ops' keys, vs keyed or non-pure.** The plan was to make a change of the room re-run both ops, through their key or a non-pure keying. Neither was done: a pool that wants to grow reads counters read back anew each frame, which moves its key, and a decision kept while the inputs hold still is one that wanted no growth. The ops are the one exception to "an operation is a pure function of its input pins" (`guidelines/ir-architecture.md`).
+
+**An out-of-GPU-memory render halts the simulation, vs retrying each frame, vs dropping it like a lost device.** `DrivenSimulation` (the preview and the widget renders) keeps the `OutOfGpuMemory` error that stopped it and returns it without stepping until the document changes (an edit may have fixed it, a count lowered, which recompiles nothing), a new simulation is installed, or - for the preview - the user restarts it; its status stays shown with its fixes, and the last image stays. Retrying every frame is what froze the UI in the report: each retry pays the store's trim-and-retry and fails again. Dropping the simulation, as `DeviceLost` does, loses its state and the image for a failure the user can fix by editing the graph. Other render errors still retry every frame, since what caused them (a missing file) may come back on its own.
+
+**Big grows still on the UI thread.** Growing under the budget still creates the bigger buffer on the UI thread, so a grow to a few GiB still hitches once per doubling. Moving GPU allocation off the UI thread is a design of its own (the Gpu lane is polled there); it is a `TODO(Particles)` on `OpGrowBuffer`.

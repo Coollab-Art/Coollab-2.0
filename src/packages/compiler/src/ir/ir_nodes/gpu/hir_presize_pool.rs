@@ -21,14 +21,10 @@ pub struct HirPresizePool {
 
 impl HirPresizePool {
     pub fn new(slot_size_in_bytes: u64) -> Self {
-        Self {
+        hir_presize_pool_with_pins!({
             label: None,
-            capacity: InputPin::new("capacity"),
-            needed: InputPin::new("needed"),
-            births_presized: InputPin::new("births_presized"),
-            births: InputPin::new("births"),
             slot_size_in_bytes,
-        }
+        })
     }
 }
 

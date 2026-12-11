@@ -22,8 +22,8 @@ use coollab_formats::ui_graph::{
 };
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
-use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
+use runtime::{DeviceLost, OutOfGpuMemory};
 use runtime::{
     LiveEvaluation, Runtime, RuntimeHandle, SetOutcome, Simulation, ValueKey, ValueStore,
     WriteOrigin,
@@ -274,7 +274,7 @@ impl EditorState {
     /// nothing is wrong with a scene being built, which compiles nothing.
     fn show_empty_preview(&mut self) {
         self.compiling = None;
-        self.gpu_lane.preview.simulation = None;
+        self.gpu_lane.preview.drop_simulation();
         self.drop_preview_texture();
         self.errors.clear_status(&StatusKey::Compile);
         self.show_scene_warnings(Vec::new(), &[]);
@@ -502,7 +502,7 @@ impl EditorState {
     /// compile still in flight, so the next frame compiles afresh and nothing
     /// of the old one lands.
     pub(super) fn drop_simulation(&mut self) {
-        self.gpu_lane.preview.simulation = None;
+        self.gpu_lane.preview.drop_simulation();
         self.last_compiled = None;
         self.compiling = None;
         self.drop_preview_texture();
@@ -562,7 +562,7 @@ impl EditorState {
             preview,
             clock,
         } = &mut self.gpu_lane;
-        if preview.simulation.is_none() {
+        if preview.simulation().is_none() {
             self.preview_captures.no_frame();
             return Ok(()); // Nothing compiled yet.
         }
@@ -612,6 +612,9 @@ impl EditorState {
             Err(error) if error.find::<DeviceLost>().is_some() => {
                 self.drop_simulation();
                 return Err(error);
+            }
+            Err(error) if error.find::<OutOfGpuMemory>().is_some() => {
+                return Err(error.fix("restart the preview"));
             }
             Err(error) => return Err(error),
         };
@@ -675,17 +678,17 @@ pub(super) struct Previewed {
 impl GpuLane {
     /// Starts the preview over on the executable it runs, its values kept.
     pub(super) fn restart_preview(&mut self) {
-        if self.preview.simulation.is_none() {
-            return; // Nothing compiled yet.
+        if self.preview.restart() {
+            self.clock.restart();
         }
-        self.preview.restart();
-        self.clock.restart();
     }
 
     /// Triggers the Event `key` of the preview's simulation for its next
     /// frame (its first step).
     pub(super) fn trigger_event(&mut self, key: ValueKey) -> Result<()> {
-        let simulation = (self.preview.simulation.as_mut())
+        let simulation = self
+            .preview
+            .simulation_mut()
             .with_internal_context(|| format!("triggering {key} with nothing compiled"))?;
         let trigger = Value::Event(EventValue::triggered_if(true));
         match simulation.values_mut().set(key, trigger, WriteOrigin::Ui)? {

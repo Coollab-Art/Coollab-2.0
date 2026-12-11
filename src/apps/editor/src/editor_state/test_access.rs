@@ -30,7 +30,7 @@ impl EditorState {
     /// compiled.
     pub fn pin_value_read(&self, node: NodeId, pin: &str) -> Option<Value> {
         let key = (self.document).unwired_input_key(node, &SlotId::new(pin).ok()?)?;
-        let simulation = self.gpu_lane.preview.simulation.as_ref()?;
+        let simulation = self.gpu_lane.preview.simulation()?;
         simulation.values().value(&key).cloned()
     }
 
@@ -38,7 +38,9 @@ impl EditorState {
     /// (`Simulation::state_runs`): what tells whether an edit seeded them
     /// again. Empty while nothing is compiled.
     pub fn state_runs(&self) -> Vec<runtime::Key> {
-        (self.gpu_lane.preview.simulation.as_ref())
+        self.gpu_lane
+            .preview
+            .simulation()
             .map(Simulation::state_runs)
             .unwrap_or_default()
     }
@@ -146,7 +148,10 @@ impl EditorState {
 
     /// How many steps the preview's simulation ran; `None` while nothing is compiled.
     pub fn preview_step_count(&self) -> Option<u64> {
-        (self.gpu_lane.preview.simulation.as_ref()).map(Simulation::step_count)
+        self.gpu_lane
+            .preview
+            .simulation()
+            .map(Simulation::step_count)
     }
 
     /// Whether the open project's view waits to be written: never part of [`Self::is_busy`],
@@ -172,7 +177,7 @@ impl EditorState {
             preview,
             clock,
         } = &mut self.gpu_lane;
-        let simulation = preview.simulation.as_mut()?;
+        let simulation = preview.simulation_mut()?;
         let roles = super::role_values(
             render_size,
             crate::preview_png::PNG_STORAGE,
