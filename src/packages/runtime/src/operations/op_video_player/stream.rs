@@ -11,6 +11,7 @@ use crate::counters::{Counter, RuntimeCounters};
 use crate::files::{FileIdentity, FileToRead};
 use crate::jobs::{Job, JobHandle, JobLane, JobWork};
 use crate::prelude::*;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, Weak};
 use utils::lock;

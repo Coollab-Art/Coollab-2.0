@@ -20,7 +20,6 @@ pub use slots::{
     Stored, ValueType, srgb_channel_from_linear, srgb_channel_to_linear,
 };
 pub use std::collections::HashMap;
-pub use std::path::PathBuf;
 pub use std::sync::Arc;
 pub use tracing::instrument;
 pub use utils::ImageSize;
