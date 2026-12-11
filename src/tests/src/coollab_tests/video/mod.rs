@@ -2,16 +2,15 @@
 //! it, into an image Output - its frames at the time it inherits, what it shows past its end,
 //! and how few frames it decodes to start far into it.
 
+use super::{Project, copied_scene, image_output_node, ui_node, wire};
 use crate::Result;
 use crate::coollab_tests;
-use super::{Project, copied_scene, image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
 use runtime::ValueKey;
 use runtime::operations::prelude::VideoEnding;
 use scene_format::{SceneId, Scenes};
-use slots::prelude::{EnumValue, Value};
 use slots::{EnumValueBridge, SlotId, SlotPath};
 
 coollab_tests!(
@@ -34,12 +33,6 @@ fn video_project(file: &str, ending: VideoEnding) -> Result<Project> {
         node: video.id,
         slot: SlotPath::of_slot(SlotId::new("ending")?),
     };
-    let ending = Value::Enum(EnumValue::from_option(
-        &VideoEnding::dropdown_options()[VideoEnding::variants()
-            .iter()
-            .position(|variant| *variant == ending)
-            .unwrap()],
-    ));
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(copied_scene(VIDEO, &format!("test-videos/{file}"))?);
     Ok(Project {
@@ -51,7 +44,7 @@ fn video_project(file: &str, ending: VideoEnding) -> Result<Project> {
         shown: UiNodeIndex(1),
         scenes,
         authored: Authored {
-            values: vec![(ending_key, ending)],
+            values: vec![(ending_key, ending.to_value())],
             tables: Default::default(),
         },
     })

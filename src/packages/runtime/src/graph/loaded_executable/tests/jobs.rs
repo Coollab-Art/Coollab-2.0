@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::jobs::{
-    Await, AwaitedEvaluation, Job, JobCompleter, JobHandle, Live, LiveEvaluation, Spawn,
+    Await, AwaitedEvaluation, Job, JobCompleter, JobHandle, JobPriority, Live, LiveEvaluation,
+    Spawn,
 };
 use crate::operations::OpEmbeddedFile;
 use crate::{OpOutcome, OpProfiler};
@@ -33,7 +34,7 @@ impl std::fmt::Debug for HeldJob {
 }
 
 impl Spawn for HeldSpawn {
-    fn spawn(&self, _kind: OperationKind, job: Job) -> JobHandle {
+    fn spawn(&self, _kind: OperationKind, _priority: JobPriority, job: Job) -> JobHandle {
         let (handle, completer) = JobHandle::new();
         lock(&self.held).push(HeldJob(job, completer));
         *lock(&self.spawned) += 1;

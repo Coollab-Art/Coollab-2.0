@@ -356,12 +356,16 @@ fn menu_entries(
 /// lists first.
 pub(crate) fn import_files_entry_name(format: Format) -> String {
     let extensions = format.extensions();
-    let shown: Vec<&str> = extensions.iter().take(3).copied().collect();
-    format!("Import {} File ({}, ...)", format.name(), shown.join(", "))
+    let first_extensions: Vec<&str> = extensions.iter().take(3).copied().collect();
+    format!(
+        "Import {} File ({}, ...)",
+        format.name(),
+        first_extensions.join(", ")
+    )
 }
 
 /// An entry per format whose files are all placed with one interface
-/// (`Format::placed_interface`), importing its files, a UiNode placed for
+/// (`Format::shared_interface`), importing its files, a UiNode placed for
 /// each: listed where the scenes of that interface are, found by every
 /// extension of the format. See `291-Nodes Menu.md`.
 fn import_files_entries(
@@ -370,9 +374,18 @@ fn import_files_entries(
     wire: Option<WireToFit>,
 ) -> Vec<MenuEntry> {
     Format::iter()
-        .filter_map(|format| {
-            let interface = format.placed_interface().transpose()?;
-            Some(import_files_entry(document, into, wire, format, interface))
+        .filter_map(|format| match format.shared_interface() {
+            // Each of its files declares its own interface: no entry imports them all.
+            Ok(None) => None,
+            Ok(Some(interface)) => Some(import_files_entry(
+                document,
+                into,
+                wire,
+                format,
+                Ok(interface),
+            )),
+            // Kept, for the entry to show why it can't be placed.
+            Err(error) => Some(import_files_entry(document, into, wire, format, Err(error))),
         })
         .collect()
 }
@@ -389,13 +402,13 @@ fn import_files_entry(
     let metadata = EntryMetadata {
         categories: BTreeSet::new(),
         keywords: (format.extensions().into_iter())
-            .chain(import_keywords(format).iter().copied())
+            .chain(format.keywords().iter().copied())
             .chain(["load"])
             .map(str::to_owned)
             .collect(),
         description: Some(format!(
-            "Pick {} files to bring into the project, a node placed for each.",
-            format.name().to_lowercase()
+            "Pick files to bring into the project - {} - a node placed for each.",
+            format.plural_name()
         )),
     };
     let spots = (interface.as_ref())
@@ -421,16 +434,6 @@ fn import_files_entry(
         newer_file_error: None,
         input_labels: BTreeMap::new(),
         as_placed: None,
-    }
-}
-
-/// What a search for the import of `format`'s files finds it by, besides its
-/// extensions.
-fn import_keywords(format: Format) -> &'static [&'static str] {
-    match format {
-        Format::Image => &["picture", "photo"],
-        Format::Video => &["movie", "clip", "footage"],
-        Format::Isf | Format::Table | Format::Brick | Format::BuiltIn | Format::Module => &[],
     }
 }
 

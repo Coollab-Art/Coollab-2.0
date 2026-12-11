@@ -23,12 +23,12 @@ And so [[Lua]] can stay the small simple math operations, we completely forbid h
 
 ## Followups from [67-Python and Lua Nodes](../../post-mortems/67-Python%20and%20Lua%20Nodes.md)
 
-The PM commits to the architecture (embedded PyO3, CPU node shaped like OpVideoPlayer, RGBA8 sRGB v1) but most of the work is unshipped. Plan:
+The PM commits to the architecture (embedded PyO3, CPU node, RGBA8 sRGB v1) but most of the work is unshipped. Plan:
 
 ### Phase 2 - Python CPU nodes
 - Embed PyO3 (`auto-initialize` feature). Decide redistribution story (`python-build-standalone` ~30 MB redistributable, vs system Python).
 - `#[pyclass] ImageBuffer` exposing `__buffer__` for zero-copy NumPy views over the `Vec<u8>` payload.
-- `OpPythonScript` (`NodeKind::Cpu`), shaped like `OpVideoPlayer`. Inputs via `ImageData::to_cpu_image_rgba8`; output via `ImageData::from_cpu`.
+- `OpPythonScript`, a job op (`ExecuteJob`, as `OpDecodeImage` is), off the UI thread. Inputs via `ImageData::to_cpu_image_rgba8`; output via `ImageData::from_cpu`.
 - Compiler-side `.py` user node: parse a JSON header (analogue to ISF's header) declaring inputs/outputs. Wire into the existing user-node pipeline.
 - Pin to RGBA8 sRGB in v1 - same format as the existing readback path.
 

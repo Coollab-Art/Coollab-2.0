@@ -157,7 +157,7 @@ pub enum IrNode {
     ValueFunction(Box<HirValueFunction>),
     // Boxed: its code.
     CapturedFunction(Box<HirCapturedFunction>),
-    VideoPlayer(HirVideoPlayer),
+    VideoPlayer(Box<HirVideoPlayer>),
     // What enters the function from elsewhere, lowered to an `Operand`. The
     // varying-data-type ones pair a typed `Hir*<T>` builder with a
     // `Hir*Dyn` form that is both the erased payload stored here *and* a HirNode

@@ -11,10 +11,10 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use utils::Result;
 
-/// Bring files into the project: each image becomes an image scene, each ISF
-/// (`.fs`) an ISF scene, and a folder brings the ones it holds, filed under
-/// folders named after its own. A file is copied into the project's
-/// `assets`, except one bigger than the user's limit
+/// Bring files into the project: each file of a format we read becomes a
+/// scene of it, and a folder brings the ones it holds, filed under folders
+/// named after its own. A file is copied into the project's `assets`, except
+/// an image, a video or a table bigger than the user's limit
 /// (`import_ask_above_in_megabytes`): that one follows `large_files`, and
 /// without it the user is asked. With `place_at`, a node is placed for each:
 /// the first as `place_at` says - wired, when it names a wire - the others

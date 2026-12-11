@@ -1,6 +1,6 @@
 use super::csv_reading::{CsvRows, csv_column_ids};
 use super::parsed_cells::ParsedCells;
-use crate::jobs::{Job, JobLane, JobPriority, JobSuccession, JobWork};
+use crate::jobs::{Job, JobLane, JobSuccession, JobWork};
 use crate::prelude::*;
 use slots::SlotId;
 
@@ -52,7 +52,6 @@ impl ExecuteJob for OpParseCsv {
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
-            priority: JobPriority::Awaited,
             work: JobWork::Compute(Box::new(move || {
                 Ok(parse_csv(&bytes, &schema, keys)?
                     .into_iter()

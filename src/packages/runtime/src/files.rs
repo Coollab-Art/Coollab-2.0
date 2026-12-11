@@ -64,6 +64,25 @@ impl Files {
         lexically_normal(&joined)
     }
 
+    /// The file at `path` an op reads, identified by `content_hash` when it
+    /// knows its bytes', else by the file's version and followed: what reads
+    /// it learns it was read (`Runtime::files_read`).
+    pub(crate) fn to_read(&self, path: &Path, content_hash: Option<u64>) -> FileToRead {
+        let resolved = self.resolve(path);
+        let (identity, followed_by) = match content_hash {
+            Some(hash) => (FileIdentity::Hashed(hash), None),
+            None => (
+                FileIdentity::Version(self.version(&resolved)),
+                Some(self.clone()),
+            ),
+        };
+        FileToRead {
+            resolved,
+            identity,
+            followed_by,
+        }
+    }
+
     /// The version of the file at `resolved`, which a read keys itself on.
     pub(crate) fn version(&self, resolved: &Path) -> u64 {
         lock(&self.versions)
@@ -120,6 +139,51 @@ impl Files {
     /// Moves when [`Self::read`] gains a file.
     pub(crate) fn read_revision(&self) -> u64 {
         lock(&self.versions).read_revision
+    }
+}
+
+/// A file an op reads by path ([`Files::to_read`]).
+#[derive(Debug, Clone)]
+#[cfg_attr(
+    target_arch = "wasm32",
+    expect(dead_code, reason = "a browser reads no path")
+)]
+pub(crate) struct FileToRead {
+    /// Its path, resolved ([`Files::resolve`]).
+    pub resolved: PathBuf,
+    /// What tells its bytes from what they were: a new version of it is
+    /// another file.
+    #[cfg_attr(
+        not(all(feature = "video", not(target_arch = "wasm32"))),
+        expect(
+            dead_code,
+            reason = "only the video player, off in this build, reads it"
+        )
+    )]
+    pub identity: FileIdentity,
+    /// What its read is noted in, when it is followed by its version.
+    followed_by: Option<Files>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum FileIdentity {
+    /// The hash of its bytes.
+    Hashed(u64),
+    /// Its version ([`Files::version`]).
+    Version(u64),
+}
+
+impl FileToRead {
+    /// What `read` makes of the file, its read noted when it is followed.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn read_with<T>(&self, read: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+        // Before reading: a save during the read is newer than what was read.
+        let started = SystemTime::now();
+        let read = read(&self.resolved)?;
+        if let Some(files) = &self.followed_by {
+            files.note_read(self.resolved.clone(), started);
+        }
+        Ok(read)
     }
 }
 

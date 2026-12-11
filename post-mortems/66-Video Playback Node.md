@@ -2,6 +2,8 @@
 
 *2026 April 8*
 
+*How the player decodes (on the UI thread, sequentially from its cursor) is superseded by [348-Video Decoding as Jobs.md](348-Video%20Decoding%20as%20Jobs.md); the library and distribution choices below still hold.*
+
 ## Goal
 
 Add a Runtime node that plays back video files, decoding frames sequentially with looping.
@@ -10,7 +12,7 @@ Add a Runtime node that plays back video files, decoding frames sequentially wit
 
 **Chosen: `ffmpeg-the-third`** (Rust bindings to FFmpeg, imported as `ffmpeg` via a Cargo rename)
 
-Originally picked `ffmpeg-next`. Migrated to `ffmpeg-the-third` (the actively maintained community fork) once `ffmpeg-next` was effectively unmaintained. The migration also coincided with bumping the prebuilt FFmpeg from 7.1 to 8.1, since `ffmpeg-the-third 5.x` targets the 8.1 ABI.
+Originally picked `ffmpeg-next`. Migrated to `ffmpeg-the-third` (the actively maintained community fork) once `ffmpeg-next` was effectively unmaintained. The migration also coincided with bumping the prebuilt FFmpeg from 7.1 to 8.1, since `ffmpeg-the-third 5.x` targets the 8.1 ABI. Later bumped to `ffmpeg-the-third` 6 and FFmpeg 9.0.
 
 Alternatives considered:
 - **`video-rs`** - simpler API wrapping the same bindings, but adds an `ndarray` dependency we don't need (we just want raw pixel bytes for GPU upload)
@@ -45,14 +47,16 @@ Dynamic linking is used (shared DLLs) because FFmpeg is LGPL.
 
 ### Time synchronization
 
-Each video player has its own dedicated Time variable on the blackboard (created by the editor in `create_video_node()`). The variable ID uses `stable_hash_two_strings(video_path, "TIME")` for deterministic IDs across sessions.
+~~Each video player has its own dedicated Time variable on the blackboard (created by the editor in `create_video_node()`). The variable ID uses `stable_hash_two_strings(video_path, "TIME")` for deterministic IDs across sessions.~~
 
-This means:
-- Video pauses when time pauses (version doesn't change, node is skipped)
-- Each video has independent time control
-- The existing `update_time()` mechanism advances all Time variables automatically
+~~This means:~~
+~~- Video pauses when time pauses (version doesn't change, node is skipped)~~
+~~- Each video has independent time control~~
+~~- The existing `update_time()` mechanism advances all Time variables automatically~~
 
-Alternative considered: reuse the ISF's Time variable. Rejected because the video node lives outside any ISF context - it's a standalone scene type.
+~~Alternative considered: reuse the ISF's Time variable. Rejected because the video node lives outside any ISF context - it's a standalone scene type.~~
+
+The blackboard is gone. A video file is a scene (`video-file` crate) whose time input inherits the clock's current time (`ClockRole::CurrentTime`), as any scene's does: unwired, it plays with the preview's time; wired, it plays at whatever time the user gives it (a speed, an offset).
 
 ### Letterboxing approach
 
@@ -60,9 +64,9 @@ Alternative considered: reuse the ISF's Time variable. Rejected because the vide
 
 ~~When an image/video texture has a different aspect ratio than the render pass, the ISF sampling functions (`_coollab_img_norm_pixel_{name}`, `_coollab_img_pixel_{name}`) compute letterbox UVs using `{name}CoollabSize` and `RENDERSIZE`, returning `vec4(0.0)` outside bounds. No resize node, no CPU work.~~
 
-For standalone video scenes (no ISF shader), the render loop blit applies letterboxing via `letterbox_rect`.
+~~For standalone video scenes (no ISF shader), the render loop blit applies letterboxing via `letterbox_rect`.~~
 
-Update: the in-shader letterboxing for IMPORTED images was reverted to default 1:1 UV sampling. See `73-IMPORTED Image Sampling.md`. The `add_texture_2d_letterboxed` helper is kept in `compile_isf.rs` under `#[allow(dead_code)]` for a future opt-in but has no caller today.
+Update: the in-shader letterboxing for IMPORTED images was reverted to default 1:1 UV sampling. See `73-IMPORTED Image Sampling.md`. ~~The `add_texture_2d_letterboxed` helper is kept in `compile_isf.rs` under `#[allow(dead_code)]` for a future opt-in but has no caller today.~~ Neither `letterbox_rect` nor `add_texture_2d_letterboxed` exists any more: a video's frame spans its scene like an image file's (`HirSetImageSpan`), and the root's fit to the render size places it (`253-Root Fitted to the Render Size.md`).
 
 Alternatives considered:
 - **`ResizeToRenderSize` node** - adds a full resize pass per frame per image, very expensive for 1080p video. The CPU resize path was especially slow. Rejected.

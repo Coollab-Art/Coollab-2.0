@@ -984,9 +984,14 @@ fn call(function: DataFunctionId, argument: Operand) -> Operation {
 struct CountingSpawn(std::sync::atomic::AtomicUsize);
 
 impl crate::Spawn for CountingSpawn {
-    fn spawn(&self, kind: OperationKind, job: crate::Job) -> crate::JobHandle {
+    fn spawn(
+        &self,
+        kind: OperationKind,
+        priority: crate::JobPriority,
+        job: crate::Job,
+    ) -> crate::JobHandle {
         self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        crate::InlineSpawn.spawn(kind, job)
+        crate::InlineSpawn.spawn(kind, priority, job)
     }
 
     fn is_inline(&self) -> bool {

@@ -1,4 +1,4 @@
-use crate::jobs::{Job, JobLane, JobPriority, JobSuccession, JobWork, Placeholder};
+use crate::jobs::{Job, JobLane, JobSuccession, JobWork, Placeholder};
 use crate::prelude::*;
 use slots::{CoordinateFrame, DirectionRemap, Form, LeafType};
 
@@ -167,7 +167,6 @@ impl ExecuteJob for OpDecodeImage {
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
-            priority: JobPriority::Awaited,
             work: JobWork::Compute(Box::new(move || {
                 Ok(vec![Data::Image(decode(&bytes, pixels, key)?)])
             })),

@@ -15,7 +15,6 @@ use crate::image_data::{ImageData, ImageSpan};
 use crate::operations::default_font_system;
 use crate::operations::prelude::DataType;
 use crate::operations::prelude::OperationKind;
-use slots::prelude::ColorValue;
 use slots::{Encoding, Format, Stored};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -37,7 +36,6 @@ pub struct Job {
     /// What the job is, for whoever lists it.
     pub name: String,
     pub lane: JobLane,
-    pub priority: JobPriority,
     pub work: JobWork,
 }
 
@@ -46,8 +44,8 @@ pub struct Job {
 pub enum JobPriority {
     /// A pull waits on it: an op's outputs, the audio input opening.
     Awaited,
-    /// Work done ahead of a later pull that will want it: a video's next
-    /// frames (`PullJobs::spawn_ahead`).
+    /// Work done ahead of a later pull that will want it
+    /// (`PullJobs::spawn_ahead`).
     Ahead,
 }
 
@@ -201,7 +199,6 @@ impl std::fmt::Debug for Job {
             .debug_struct("Job")
             .field("name", &self.name)
             .field("lane", &self.lane)
-            .field("priority", &self.priority)
             .finish_non_exhaustive()
     }
 }
@@ -219,10 +216,10 @@ pub enum JobLane {
 /// scheduler: its app implements this with its own (`192-Task System.md`).
 pub trait Spawn: Send + Sync + std::fmt::Debug {
     /// Starts `job`, the work of an op of `kind` (`AudioInput` for opening
-    /// the audio input), and returns what its result arrives through.
-    /// Dropping every clone of the handle says nobody wants the job any
-    /// more.
-    fn spawn(&self, kind: OperationKind, job: Job) -> JobHandle;
+    /// the audio input), ranked by `priority`, and returns what its result
+    /// arrives through. Dropping every clone of the handle says nobody wants
+    /// the job any more.
+    fn spawn(&self, kind: OperationKind, priority: JobPriority, job: Job) -> JobHandle;
 
     /// Whether `spawn` runs the job on the spot and returns its handle done:
     /// a pull then counts on a job's result in the pull that starts it, and
@@ -236,7 +233,7 @@ pub trait Spawn: Send + Sync + std::fmt::Debug {
 pub struct InlineSpawn;
 
 impl Spawn for InlineSpawn {
-    fn spawn(&self, kind: OperationKind, job: Job) -> JobHandle {
+    fn spawn(&self, kind: OperationKind, _priority: JobPriority, job: Job) -> JobHandle {
         let (handle, completer) = JobHandle::new();
         // Its own scope: the pull starts it outside its op's `execute` scope,
         // and no task's scope times it here.
@@ -473,11 +470,9 @@ impl Placeholder {
 
     pub(crate) fn outputs(&self) -> Result<Vec<Data>> {
         Ok(match self {
-            Placeholder::TransparentImage => vec![Data::Image(ImageData::flat_color(
+            Placeholder::TransparentImage => vec![Data::Image(ImageData::transparent(
                 self.key().of_output(0),
-                ColorValue::TRANSPARENT,
                 ImageSize::ONE_PIXEL,
-                ImageSpan::default(),
             ))],
             Placeholder::BlankImage { encoding, format } => vec![Data::Image(ImageData::blank(
                 self.key().of_output(0),
@@ -698,7 +693,7 @@ impl JobTable {
     /// `job`, computing `key`'s outputs, started by `spawner`.
     fn start(&self, key: Key, kind: OperationKind, job: Job, spawner: &dyn Spawn) -> JobHandle {
         // Outside the lock: an inline spawner runs the job here.
-        let started = spawner.spawn(kind, job);
+        let started = spawner.spawn(kind, JobPriority::Awaited, job);
         lock(&self.0).insert_started(key, &started, Instant::now());
         started
     }
@@ -824,12 +819,19 @@ impl<'a> PullJobs<'a> {
         self.status(key);
     }
 
-    /// Starts `job`, work an op of `kind` does ahead of a later pull rather
-    /// than its outputs (a video's next frames), unless the spawner runs jobs
-    /// at once: this pull would then wait on what nobody asked for yet. It
-    /// runs while its handle lives.
+    /// `None` when the spawner runs jobs at once, which would make this pull
+    /// wait on what nobody asked for yet; else starts `job`, work an op of
+    /// `kind` does ahead of a later pull rather than its outputs, running
+    /// while its handle lives.
+    #[cfg_attr(
+        not(all(feature = "video", not(target_arch = "wasm32"))),
+        expect(
+            dead_code,
+            reason = "only the video player, off in this build, calls it"
+        )
+    )]
     pub fn spawn_ahead(&self, kind: OperationKind, job: Job) -> Option<JobHandle> {
-        (!self.spawner.is_inline()).then(|| self.spawner.spawn(kind, job))
+        (!self.runs_jobs_at_once()).then(|| self.spawner.spawn(kind, JobPriority::Ahead, job))
     }
 
     /// Says the pull computed something from what stands in for a pending

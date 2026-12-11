@@ -319,13 +319,25 @@ fn a_big_file_reading_no_other_is_linked() {
 void main() { gl_FragColor = vec4(1.0); }"#,
     )
     .unwrap();
+    let brick = picked.path().join("Disk.clbbrick");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Library/Bricks/Disk.clbbrick"),
+        &brick,
+    )
+    .unwrap();
 
-    import(&mut editor, vec![video, table, isf], Some(ImportMode::Link));
+    import(
+        &mut editor,
+        vec![video, table, isf, brick],
+        Some(ImportMode::Link),
+    );
     let linked = (editor.document().assets().values())
         .filter(|asset| matches!(asset.file, AssetFile::Linked { .. }))
         .count();
     assert_eq!(linked, 2);
     assert_eq!(editor.document().isfs().count(), 1);
+    // A Brick's text is copied in: it reads no file, but is no file kept as is.
+    assert_eq!(editor.document().copies_and_tables().count(), 4);
 }
 
 /// The test clip `name`, of the `tests` app.

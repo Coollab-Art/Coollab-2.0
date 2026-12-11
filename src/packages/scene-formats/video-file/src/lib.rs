@@ -5,14 +5,14 @@
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirConstant, HirSetImageSpan, HirVideoPlayer};
+use runtime::operations::VIDEO_FILE_EXTENSIONS;
 use runtime::operations::prelude::{DataType, Outside, VideoEnding};
-use runtime::operations::video_file_extensions;
 use scene_format::{EntryDeclaration, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
-    BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, LeafType, ProducedEncoding, Stored,
-    SlotType,
+    BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, LeafType, ProducedEncoding,
+    SlotType, Stored,
 };
 use std::path::Path;
 use tasks::TaskContext;
@@ -48,7 +48,7 @@ impl<Location> VideoSource<Location> {
 
 impl FileFormat for VideoSource<FileOnDisk> {
     fn extensions() -> Vec<&'static str> {
-        video_file_extensions()
+        VIDEO_FILE_EXTENSIONS.to_vec()
     }
 
     fn reads() -> Vec<(&'static str, ReadBy)> {
@@ -82,8 +82,8 @@ impl SceneFormat for VideoSource<FileOnDisk> {
         _: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
         let mut graph = HirGraph::new();
-        // Its time, playing an inherited role, is the player's own: the
-        // graph forwards it.
+        // In `video_interface`'s order. Its time, playing an inherited role,
+        // is the player's own: the graph forwards it.
         let (parameters, _) =
             graph.declare_parameters(&video_interface()?.inputs, &BoundTypes::default())?;
         let mut parameters = parameters.into_iter();
@@ -94,7 +94,7 @@ impl SceneFormat for VideoSource<FileOnDisk> {
             "a video file's scene declares no input of what it is outside its extent",
         )?;
         // TODO(Assets) a path input, which a scene whose interface does not
-        // depend on its file (`Format::placed_interface`) can take wired.
+        // depend on its file (`Format::shared_interface`) can take wired.
         let path = graph.add_node(HirConstant::new(PathValue::new(self.video.path.clone())));
         let mut player = HirVideoPlayer::new();
         player.label = Some(scene_name.to_owned());
@@ -106,8 +106,8 @@ impl SceneFormat for VideoSource<FileOnDisk> {
         spanned.label = Some(format!("{scene_name}, spanned"));
         spanned.image.connect(frame);
         spanned.outside.connect(outside)?;
-        let frame = graph.add_node(spanned);
-        graph.set_output(frame);
+        let spanned = graph.add_node(spanned);
+        graph.set_output(spanned);
         Ok((graph, Vec::new()))
     }
 }
@@ -127,28 +127,4 @@ pub fn video_interface() -> Result<Interface> {
         InputSlot::of_inherited_role(InheritedRole::Clock(ClockRole::CurrentTime)),
     ]);
     Ok(interface)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use slots::{Role, ValueType};
-
-    #[test]
-    fn a_video_plays_at_the_time_it_inherits() {
-        let interface = video_interface().unwrap();
-        assert!(interface.inputs.iter().any(|input| {
-            input.contract.role.as_ref().and_then(Role::inherited)
-                == Some(&InheritedRole::Clock(ClockRole::CurrentTime))
-        }));
-    }
-
-    /// Never `Radiance`, which the output would tonemap: every frame is
-    /// converted to sRGB.
-    #[test]
-    fn a_video_outputs_a_colour_image() {
-        let interface = video_interface().unwrap();
-        let output = interface.outputs[0].contract.slot_type();
-        assert_eq!(*output.as_leaf().unwrap().value_type(), ValueType::Color);
-    }
 }

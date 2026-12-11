@@ -30,6 +30,7 @@ CRATES = [
     "isf",
     "table",
     "image-file",
+    "video-file",
     "coollab-formats",
     "coollab-scenes",
     "tasks",

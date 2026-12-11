@@ -13,8 +13,8 @@ use coollab_formats::{
     BrickSource, BrickText, BuiltInSource, ModuleText, ParsedBrick, with_stand_in_functions,
 };
 use image_file::{ImageSource, image_interface};
-use runtime::operations::prelude::FilePixels;
 use isf::IsfSource;
+use runtime::operations::prelude::FilePixels;
 use scene_format::{
     EntryDeclaration, FileFormat, FileOnDisk, ReadBy, SceneFormat, has_one_of_extensions,
 };
@@ -359,11 +359,9 @@ impl Format {
         }
     }
 
-    /// The interface every file of it is placed with, before which file is known: for a format
-    /// whose files all look alike from outside, which a UiNode then places by picking one (the
-    /// menu's "Import ... File"). `None` where each file declares its own - an ISF's inputs, a
-    /// table's columns -, each placed as an entry of its own.
-    pub fn placed_interface(self) -> Result<Option<Interface>> {
+    /// The interface every file of it is placed with before its file is known; `None` when each
+    /// file declares its own.
+    pub fn shared_interface(self) -> Result<Option<Interface>> {
         Ok(match self {
             // A `Color`, which an HDR or EXR file makes `Radiance` once picked.
             // TODO(Assets) a wired path holds any file: it will want `Radiance`, or a type
@@ -374,10 +372,27 @@ impl Format {
         })
     }
 
-    /// Whether one of its files may be linked or moved into a project rather than copied: a file
-    /// that reads no other, which a copy would have to bring along.
-    pub fn is_one_file(self) -> bool {
-        !self.extensions().is_empty() && self.reads().is_empty()
+    /// Whether its scene is exactly its one file, kept as is: one that may be linked or moved
+    /// into a project rather than copied.
+    pub fn is_kept_as_its_file(self) -> bool {
+        match self {
+            Format::Image | Format::Video | Format::Table => true,
+            // A Brick's text is copied into the project, an ISF with the files it reads.
+            Format::Isf | Format::Brick | Format::BuiltIn | Format::Module => false,
+        }
+    }
+
+    /// An error when a file of it can't be imported as a scene.
+    pub fn verify_importable(self) -> Result<()> {
+        match self {
+            // A module comes in with the Bricks importing it, a hidden copy of the library's: one
+            // imported alone would be no entry anything uses.
+            Format::Module => Err(user_error!("a module is placed by no node").fix(
+                "put it in the `Modules/` folder of your library, where Bricks import it from",
+            )),
+            Format::BuiltIn => Err(internal_error!("a built-in scene is held by no file")),
+            Format::Isf | Format::Image | Format::Video | Format::Table | Format::Brick => Ok(()),
+        }
     }
 
     /// What it is called, to the user.
@@ -390,6 +405,28 @@ impl Format {
             Format::Brick => "Brick",
             Format::BuiltIn => "Built-in scene",
             Format::Module => "Module",
+        }
+    }
+
+    /// What several of its files are called, to the user.
+    pub fn plural_name(self) -> &'static str {
+        match self {
+            Format::Isf => "ISFs",
+            Format::Image => "Images",
+            Format::Video => "Videos",
+            Format::Table => "Tables",
+            Format::Brick => "Bricks",
+            Format::BuiltIn => "Built-in scenes",
+            Format::Module => "Modules",
+        }
+    }
+
+    /// What else a user may search for to find it, besides its name and extensions.
+    pub fn keywords(self) -> &'static [&'static str] {
+        match self {
+            Format::Image => &["picture", "photo"],
+            Format::Video => &["movie", "clip", "footage"],
+            Format::Isf | Format::Table | Format::Brick | Format::BuiltIn | Format::Module => &[],
         }
     }
 

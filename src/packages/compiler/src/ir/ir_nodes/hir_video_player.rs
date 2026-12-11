@@ -32,4 +32,4 @@ impl HirVideoPlayer {
     }
 }
 
-impl_ir_node!(HirVideoPlayer => DtyColorImage, VideoPlayer, produces Self::produces);
+impl_ir_node!(boxed HirVideoPlayer => DtyColorImage, VideoPlayer, produces Self::produces);

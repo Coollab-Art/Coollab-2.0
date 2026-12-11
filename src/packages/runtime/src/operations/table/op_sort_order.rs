@@ -1,5 +1,5 @@
 use super::row_pairing::row_index;
-use crate::jobs::{Job, JobLane, JobPriority, JobSuccession, JobWork};
+use crate::jobs::{Job, JobLane, JobSuccession, JobWork};
 use crate::prelude::*;
 use slots::prelude::{BoolValue, TextValue};
 use std::cmp::Ordering;
@@ -42,7 +42,6 @@ impl ExecuteJob for OpSortOrder {
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
-            priority: JobPriority::Awaited,
             work: JobWork::Compute(Box::new(move || {
                 let order = sort_order(&column, descending)
                     .with_context(|| format!("sorting the rows by `{key}`"))?;

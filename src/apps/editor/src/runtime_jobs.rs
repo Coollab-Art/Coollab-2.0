@@ -23,11 +23,12 @@ impl std::fmt::Debug for TaskSpawn {
 }
 
 impl Spawn for TaskSpawn {
-    fn spawn(&self, kind: OperationKind, job: Job) -> JobHandle {
+    fn spawn(&self, kind: OperationKind, priority: JobPriority, job: Job) -> JobHandle {
         let (handle, completer) = JobHandle::new();
         let run = RunJob {
             job,
             kind,
+            priority,
             completer,
         };
         // A spawn refused - the app is quitting - drops the completer, which
@@ -49,6 +50,7 @@ pub struct RunJob {
     job: Job,
     /// The kind of the op whose work it is.
     kind: OperationKind,
+    priority: JobPriority,
     completer: JobCompleter,
 }
 
@@ -74,7 +76,7 @@ impl Task for RunJob {
     /// An awaited job: the preview shows something stale until it lands, or
     /// an export awaits it. A job ahead, what the preview shows next.
     fn family(&self) -> Family {
-        match self.job.priority {
+        match self.priority {
             JobPriority::Awaited => Family::Awaited,
             JobPriority::Ahead => Family::Visible,
         }

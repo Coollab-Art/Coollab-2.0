@@ -175,6 +175,11 @@ impl ImageData {
         Self::from_cpu(key, CpuImage(Arc::new(image)), stored, span)
     }
 
+    /// A `size`-sized transparent image ([`Self::flat_color`]).
+    pub fn transparent(key: Key, size: ImageSize) -> Self {
+        Self::flat_color(key, ColorValue::TRANSPARENT, size, ImageSpan::default())
+    }
+
     /// How `flat_color` stores `color`.
     pub fn flat_color_storage(color: ColorValue) -> Stored {
         if color

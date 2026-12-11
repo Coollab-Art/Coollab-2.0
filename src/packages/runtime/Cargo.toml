@@ -59,9 +59,8 @@ ash = {workspace = true}
 objc2-metal = {workspace = true, features = ["MTLDevice"]}
 
 [features]
-# The video player node, decoded with FFmpeg. Off by default while video playback
-# waits for its dedicated pass (see [[Video Playback]]): building it needs FFmpeg
-# installed on Linux/macOS, and shipping it means bundling FFmpeg on every platform.
+# The video player node, decoded with FFmpeg. Off by default until FFmpeg is
+# bundled on every platform: building it needs FFmpeg installed on Linux/macOS.
 # See `201-Cross-Platform Release Builds.md`.
 video = ["dep:ffmpeg", "dep:ffmpeg-prebuilt"]
 # DXC, statically linked, as the DX12 shader compiler. wgpu's default

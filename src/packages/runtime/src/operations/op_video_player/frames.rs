@@ -33,8 +33,8 @@ pub(super) struct FrameBuffer<Frame> {
     first_is_earliest: bool,
     /// The decoder gave its last frame.
     at_end: bool,
-    /// The last frame shown, from which frames are decoded ahead.
-    shown: Option<i64>,
+    /// A frame was shown, which frames are decoded ahead of.
+    has_shown: bool,
 }
 
 /// What the decoder does next to show a time.
@@ -58,21 +58,17 @@ impl<Frame> FrameBuffer<Frame> {
             position,
             first_is_earliest: true,
             at_end: false,
-            shown: None,
+            has_shown: false,
         }
     }
 
-    /// Forgets every frame: the decoder was sought to `position`.
-    pub fn restart_at(&mut self, position: i64) {
-        *self = Self::new(position);
-    }
-
     /// What to do to show `target`, no earlier than the stream's start. Seeks
-    /// rather than decode more than `seek_beyond` ahead.
-    pub fn plan(&self, target: i64, seek_beyond: i64) -> DecodePlan {
+    /// rather than decode more than `max_decode_ahead` ahead.
+    pub fn plan(&self, target: i64, max_decode_ahead: i64) -> DecodePlan {
         if let Some(index) = self.covering(target) {
             DecodePlan::Use(index)
-        } else if self.at_end || target < self.position || target - self.position > seek_beyond {
+        } else if self.at_end || target < self.position || target - self.position > max_decode_ahead
+        {
             DecodePlan::Seek
         } else {
             DecodePlan::DecodeForward
@@ -87,7 +83,7 @@ impl<Frame> FrameBuffer<Frame> {
             return (self.first_is_earliest && !self.frames.is_empty() && target >= self.start)
                 .then_some(0);
         };
-        let frame = &self.frames[index];
+        let frame = self.frames.get(index)?;
         let later_one_buffered = at_or_before < self.frames.len();
         let lasts_past_target = frame
             .duration
@@ -121,18 +117,18 @@ impl<Frame> FrameBuffer<Frame> {
             self.frames.drain(..index.min(self.frames.len()));
             self.first_is_earliest = false;
         }
-        self.shown = self.frames.front().map(|frame| frame.pts);
+        self.has_shown = true;
         self.frames.front_mut()
     }
 
     /// Whether decoding one more frame ahead of the one shown is worth it.
     pub fn wants_read_ahead(&self) -> bool {
-        self.shown.is_some() && !self.at_end && self.frames.len() < CAPACITY
+        self.has_shown && !self.at_end && self.frames.len() < CAPACITY
     }
 
-    /// The buffered frames, oldest first.
-    pub fn frames_mut(&mut self) -> impl Iterator<Item = &mut BufferedFrame<Frame>> {
-        self.frames.iter_mut()
+    /// The frame the decoder gave last.
+    pub fn newest_mut(&mut self) -> Option<&mut BufferedFrame<Frame>> {
+        self.frames.back_mut()
     }
 }
 
@@ -176,7 +172,10 @@ mod tests {
     #[test]
     fn a_frame_far_ahead_is_sought() {
         let buffer = decoded(0, 3);
-        assert_eq!(buffer.plan(200 + 3 * ONE_SECOND, ONE_SECOND), DecodePlan::Seek);
+        assert_eq!(
+            buffer.plan(200 + 3 * ONE_SECOND, ONE_SECOND),
+            DecodePlan::Seek
+        );
     }
 
     #[test]
@@ -201,8 +200,7 @@ mod tests {
     #[test]
     fn a_decoder_sought_decodes_forward_from_a_distant_keyframe() {
         let target = 300 * ONE_SECOND;
-        let mut buffer = FrameBuffer::new(0);
-        buffer.restart_at(target);
+        let mut buffer = FrameBuffer::new(target);
         buffer.push(frame(target - 8 * ONE_SECOND));
         assert_eq!(buffer.plan(target, ONE_SECOND), DecodePlan::DecodeForward);
     }
@@ -211,8 +209,7 @@ mod tests {
     fn the_first_frame_shows_before_it() {
         let buffer = decoded(30, 2);
         assert_eq!(buffer.plan(30, ONE_SECOND), DecodePlan::Use(0));
-        let mut sought = FrameBuffer::new(0);
-        sought.restart_at(10);
+        let mut sought = FrameBuffer::new(10);
         sought.push(frame(30));
         assert_eq!(sought.plan(10, ONE_SECOND), DecodePlan::Use(0));
     }

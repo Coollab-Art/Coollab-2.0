@@ -150,7 +150,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
         // Its own file's version: a change to another file moves nothing.
         KeyKind::FileVersion { path } => {
             let path = ctx.inputs.resolve(&InputPin::<DtyPath>::new(path))?;
-            if path.raw().as_os_str().is_empty() {
+            if path.is_unpicked() {
                 // No file picked: nothing to read.
                 pure()?
             } else {

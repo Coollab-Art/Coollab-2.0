@@ -1,5 +1,5 @@
 use crate::jobs::{
-    Job, JobLane, JobPriority, JobSuccession, JobWork, Placeholder, ReadbackOutput, ReadbackOutputs,
+    Job, JobLane, JobSuccession, JobWork, Placeholder, ReadbackOutput, ReadbackOutputs,
 };
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
@@ -50,7 +50,6 @@ impl ExecuteJob for OpReadBack {
         Ok(Job {
             name,
             lane: JobLane::Cpu,
-            priority: JobPriority::Awaited,
             work: JobWork::Readback(Box::new(ReadbackOutputs(outputs))),
         })
     }

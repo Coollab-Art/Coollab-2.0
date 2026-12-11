@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Pick files - images, videos, ISFs - with the OS file picker, and import them: see `project.import`.
+/// Pick files - images, videos, ISFs, ... - with the OS file picker, and import them: see `project.import`.
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImportDialog {
@@ -34,8 +34,9 @@ impl Command for ImportDialog {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let dialog = match self.filter {
             FileFilter::Any => rfd::AsyncFileDialog::new(),
-            FileFilter::Format(format) => rfd::AsyncFileDialog::new()
-                .add_filter(format!("{}s", format.name()), &format.extensions()),
+            FileFilter::Format(format) => {
+                rfd::AsyncFileDialog::new().add_filter(format.plural_name(), &format.extensions())
+            }
         };
         let place_at = self.place_at;
         let handle = crate::file_picker::pick_paths(
@@ -61,15 +62,19 @@ impl Command for ImportDialog {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        super::require_window(ctx).and_then(|| require_place_at(ctx, self.place_at))
+        let importable = match self.filter {
+            FileFilter::Any => Availability::Available,
+            FileFilter::Format(format) => Availability::from(&format.verify_importable()),
+        };
+        importable
+            .and_then(|| super::require_window(ctx))
+            .and_then(|| require_place_at(ctx, self.place_at))
     }
 
     fn display_name(&self) -> String {
         match self.filter {
             FileFilter::Any => "Import files...".to_owned(),
-            FileFilter::Format(format) => {
-                format!("Import {} files...", format.name().to_lowercase())
-            }
+            FileFilter::Format(format) => format!("Import {}...", format.plural_name()),
         }
     }
 

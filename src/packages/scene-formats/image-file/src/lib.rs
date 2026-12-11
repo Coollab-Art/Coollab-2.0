@@ -88,6 +88,8 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         let outside = parameters.into_iter().next().internal_context(
             "an image file's scene declares no input of what it is outside its extent",
         )?;
+        // TODO(Assets) a path input, which a scene whose interface does not
+        // depend on its file (`Format::shared_interface`) can take wired.
         let path = graph.add_node(HirConstant::new(PathValue::new(self.image.path.clone())));
         let mut load = HirLoadImage::new();
         load.label = Some(scene_name.to_owned());

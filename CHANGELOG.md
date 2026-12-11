@@ -13,7 +13,13 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### Highlights
 
+- **Videos are back**: import a video file, drag it in, or pick Import Video File in the nodes menu, and it plays with the preview's time, smoothly even far into a long clip.
+
 ### All changes
+
+- 💥 Projects made with 2.0.0-alpha.3 open in this version, but once opened here, 2.0.0-alpha.3 can't open them any more: everyone sharing a project needs to update.
+- ✨ Video files (mp4, mov, webm, mkv, ...) are nodes: import one, drag it into the graph, or pick Import Video File in the nodes menu. It plays with the preview's time, or at a time you wire into it, and its Ending says what it shows before its start and after its end: it loops, holds its first or last frame, or shows nothing.
+- 🤏 A big video or CSV file can be moved into the project or left where it is, instead of copied, as an image already could.
 
 ## 2.0.0-alpha.3 Modulation
 

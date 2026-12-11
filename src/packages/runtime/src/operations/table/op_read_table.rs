@@ -1,5 +1,5 @@
 use super::parsed_cells::ParsedCells;
-use crate::jobs::{Job, JobLane, JobPriority, JobSuccession, JobWork};
+use crate::jobs::{Job, JobLane, JobSuccession, JobWork};
 use crate::prelude::*;
 use crate::tables::{ColumnId, TableCells, TableCellsSource};
 
@@ -62,7 +62,6 @@ impl ExecuteJob for OpReadTable {
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
-            priority: JobPriority::Awaited,
             work: JobWork::Compute(Box::new(move || {
                 Ok(read_table(&cells, &schema, keys)?
                     .into_iter()

@@ -1,7 +1,6 @@
-use crate::files::Files;
-use crate::jobs::{Job, JobLane, JobPriority, JobSuccession, JobWork};
+use crate::files::FileToRead;
+use crate::jobs::{Job, JobLane, JobSuccession, JobWork};
 use crate::prelude::*;
-use std::path::Path;
 #[cfg(target_arch = "wasm32")]
 use utils::desktop_only;
 
@@ -27,23 +26,16 @@ pub struct OpLoadFile {
 impl ExecuteJob for OpLoadFile {
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         let path = ctx.resolve(&self.path)?;
-        let resolved = ctx.shared.files.resolve(path.raw());
-        // A file nobody hashed is followed by its version, so what reads it
-        // learns it was read (`Runtime::files_read`).
-        let follows = self
-            .content_hash
-            .is_none()
-            .then(|| ctx.shared.files.clone());
+        let file = ctx.shared.files.to_read(path.raw(), self.content_hash);
         Ok(Job {
             name: format!("Read {}", path.raw().display()),
             lane: JobLane::Io,
-            priority: JobPriority::Awaited,
             work: JobWork::Compute(Box::new(move || {
                 // No file picked yet: nothing to read.
-                let bytes = if path.raw().as_os_str().is_empty() {
+                let bytes = if path.is_unpicked() {
                     None
                 } else {
-                    let bytes = read_file(&resolved, follows.as_ref())?;
+                    let bytes = read_file(&file)?;
                     Some(Box::new(Data::Bytes(BytesData(Arc::new(bytes)))))
                 };
                 Ok(vec![Data::Option(bytes)])
@@ -73,24 +65,19 @@ impl OpTraits for OpLoadFile {
     };
 }
 
-/// The bytes of the file at `path`, resolved (`Files::resolve`), noted read
-/// in `follows` when it is followed by its version.
+/// The bytes of `file`.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_file(path: &Path, follows: Option<&Files>) -> Result<Vec<u8>> {
-    // Before reading: a save during the read is newer than what was read.
-    let started = std::time::SystemTime::now();
-    let bytes = utils::read_file(path)?
-        .with_context(|| format!("'{}' does not exist", path.display()))
-        .fix("check the path")?;
-    if let Some(files) = follows {
-        files.note_read(path.to_owned(), started);
-    }
-    Ok(bytes)
+fn read_file(file: &FileToRead) -> Result<Vec<u8>> {
+    file.read_with(|path| {
+        utils::read_file(path)?
+            .with_context(|| format!("'{}' does not exist", path.display()))
+            .fix("check the path")
+    })
 }
 
 // TODO(Web) a file the user picked, or one fetched from the page's server: a
 // different feature with its own op, since a browser has no path to read.
 #[cfg(target_arch = "wasm32")]
-fn read_file(_path: &Path, _follows: Option<&Files>) -> Result<Vec<u8>> {
+fn read_file(_file: &FileToRead) -> Result<Vec<u8>> {
     Err(desktop_only!("Loading a file by its path"))
 }

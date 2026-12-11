@@ -7,7 +7,13 @@
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 mod ffmpeg;
 #[cfg(any(test, all(feature = "video", not(target_arch = "wasm32"))))]
+#[cfg_attr(
+    not(all(feature = "video", not(target_arch = "wasm32"))),
+    expect(dead_code, reason = "only its tests use it without the decoder")
+)]
 mod frames;
+#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
+mod stream;
 #[cfg(any(test, all(feature = "video", not(target_arch = "wasm32"))))]
 mod timeline;
 
@@ -17,10 +23,8 @@ use runtime_derive::EnumDataType;
 use slots::EnumValueBridge;
 
 /// The frame of the video file at `path` showing at `current_time`, decoded
-/// by a job: the decoder is the call's, kept between frames, which seeks to
-/// the keyframe before a frame far from the last one and decodes a few frames
-/// ahead of the one shown. Its file is followed by its content hash, else by
-/// its version, as `OpLoadFile`'s is.
+/// by a job (`stream.rs`). Keyed by its file's content hash when known, else
+/// by its file's version.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpVideoPlayer {
     pub path: InputPin<DtyPath>,
@@ -46,12 +50,11 @@ pub enum VideoEnding {
 
 /// The extensions of the video files `OpVideoPlayer` reads, lowercase and
 /// without the dot: listed in every build, so a video is recognised as one
-/// wherever it cannot be played.
-pub fn video_file_extensions() -> Vec<&'static str> {
-    vec![
-        "mp4", "mov", "m4v", "mkv", "webm", "avi", "mpg", "mpeg", "ts", "ogv", "wmv", "flv",
-    ]
-}
+/// wherever it cannot be played. Not `ts` (MPEG transport streams): a folder
+/// of TypeScript files would import as videos.
+pub const VIDEO_FILE_EXTENSIONS: &[&str] = &[
+    "mp4", "mov", "m4v", "mkv", "webm", "avi", "mpg", "mpeg", "ogv", "wmv", "flv",
+];
 
 /// Why a video player cannot run in this build, if it cannot
 /// (`Traits::unsupported`).
@@ -76,7 +79,7 @@ pub(crate) fn video_player_unsupported() -> Option<Error> {
 impl ExecuteJob for OpVideoPlayer {
     #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
-        ffmpeg::job(self, ctx)
+        stream::frame_job(self, ctx)
     }
 
     #[cfg(not(all(feature = "video", not(target_arch = "wasm32"))))]

@@ -263,7 +263,6 @@ impl AudioService {
             name: "Open the audio input".to_owned(),
             // Waits on the OS and the device's driver.
             lane: JobLane::Io,
-            priority: JobPriority::Awaited,
             work: JobWork::Compute(Box::new(move || {
                 // Nobody wants it any more: the capture closes here.
                 let _ = sender.send(open_device(&device, duration, version));
@@ -274,7 +273,7 @@ impl AudioService {
             purpose,
             revision,
             opened,
-            _job: spawner.spawn(OperationKind::AudioInput, job),
+            _job: spawner.spawn(OperationKind::AudioInput, JobPriority::Awaited, job),
         });
     }
 
@@ -343,7 +342,7 @@ mod tests {
     }
 
     impl Spawn for HeldSpawn {
-        fn spawn(&self, _kind: OperationKind, job: Job) -> JobHandle {
+        fn spawn(&self, _kind: OperationKind, _priority: JobPriority, job: Job) -> JobHandle {
             let (handle, completer) = JobHandle::new();
             lock(&self.held).push(HeldJob(job, completer));
             *lock(&self.spawned) += 1;

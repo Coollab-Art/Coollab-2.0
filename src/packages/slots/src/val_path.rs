@@ -23,6 +23,11 @@ impl PathValue {
     pub fn raw(&self) -> &Path {
         &self.raw
     }
+
+    /// Whether it is empty: no file picked yet.
+    pub fn is_unpicked(&self) -> bool {
+        self.raw.as_os_str().is_empty()
+    }
 }
 
 impl From<PathBuf> for PathValue {
