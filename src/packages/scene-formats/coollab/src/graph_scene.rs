@@ -5,7 +5,7 @@
 
 use crate::ui_graph::{
     GraphIndex, UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph, interface_of,
-    node_at, upstream_of,
+    is_stored_at_a_resolution_scale, node_at, upstream_of,
 };
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownValueType, UiNodeKind};
@@ -14,9 +14,9 @@ use compiler::hir_graph::HirGraph;
 use compiler::ir::ValueFunctionType;
 use scene_format::{SceneFormat, Scenes};
 use slots::{
-    ArgumentUse, Arriving, Carrier, CodeEncoding, Dimension, Form, InheritedRole, InputSlot,
-    InputSlotContract, Interface, LeafType, NotAnArgument, OutputSlot, OutputSlotContract, SlotId,
-    SlotPath, SlotType, ValueType,
+    ArgumentUse, Arriving, Carrier, CodeEncoding, Dimension, Form, Genericity, InheritedRole,
+    InputSlot, InputSlotContract, Interface, LeafType, NotAnArgument, OutputSlot,
+    OutputSlotContract, SlotId, SlotPath, SlotType, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -294,7 +294,7 @@ pub(crate) fn returned_code_type(
         return Ok(None);
     };
     if declared.is_function_of_a_position_2d() {
-        return Ok(returned_image_function(ui_graph, scenes, index));
+        return returned_image_function(ui_graph, scenes, index);
     }
     if *declared.form() != Form::Value {
         return Ok(None);
@@ -306,6 +306,7 @@ pub(crate) fn returned_code_type(
         slot_type: wired,
         encoding,
         carrier,
+        ..
     }) = wired_into_output(ui_graph, scenes, index, &|_| ValueType::Color)
     else {
         return Ok(None);
@@ -349,28 +350,25 @@ fn returned_image_function(
     ui_graph: &UiGraph,
     scenes: &Scenes,
     index: UiNodeIndex,
-) -> Option<ValueFunctionType> {
+) -> Result<Option<ValueFunctionType>> {
     if !ui_graph.resolution_scale.is_one() {
-        return None;
+        return Ok(None);
     }
-    let predicted_with = |value_type| wired_into_output(ui_graph, scenes, index, &|_| value_type);
-    let Predicted {
-        slot_type: wired,
-        encoding,
-        carrier,
-    } = predicted_with(ValueType::Color)?;
-    let wired = wired.as_leaf()?;
-    // TODO(Compiler) the colour of a generic image input returned as code, its ValueType bound
-    // where its graph is placed.
-    let follows_an_input = (predicted_with(ValueType::Radiance)?.slot_type.as_leaf())
-        .is_none_or(|radiance| radiance.value_type() != wired.value_type());
-    let computes_it = carrier == Carrier::Code
-        && wired.is_function_of_a_position_2d()
-        && wired.value_type().is_color();
-    if !computes_it || follows_an_input {
-        return None;
+    let Some(Predicted {
+        slot_type: SlotType::Leaf(wired),
+        encoding: Some(CodeEncoding::Fixed(encoding)),
+        carrier: Carrier::Code,
+        follows_an_input: false,
+    }) = wired_into_output(ui_graph, scenes, index, &|_| ValueType::Color)
+    else {
+        // TODO(Compiler) the colour of a generic image input returned as code, its ValueType bound
+        // where its graph is placed.
+        return Ok(None);
+    };
+    if !(wired.is_function_of_a_position_2d() && wired.value_type().is_color()) {
+        return Ok(None);
     }
-    ValueFunctionType::of_code(wired, encoding?.fixed()?).ok()
+    ValueFunctionType::of_code(&wired, encoding).map(Some)
 }
 
 /// The type of what is wired whole into the one pin of the Output UiNode at
@@ -395,6 +393,10 @@ struct Predicted {
     encoding: Option<CodeEncoding>,
     /// What it travels as: code where code computes it, a Brick's single value or function.
     carrier: Carrier,
+    /// Whether its ValueType is that of an image input of its graph, generic over colour: known
+    /// only where the graph is placed. Passed on by each output its scene binds to the generic
+    /// parameter of an input it arrives into.
+    follows_an_input: bool,
 }
 
 /// The output of a UiNode, as [`wired_into_output`] predicts it: its id, and what it gives.
@@ -431,6 +433,7 @@ fn wired_into_output(
             } else {
                 Carrier::Data
             },
+            follows_an_input: wired.follows_an_input,
         })
     };
     for upstream in order {
@@ -461,16 +464,28 @@ fn wired_into_output(
                         // A UiNode at a resolution scale of its own stores the images its code
                         // computes (`output_stored_at`).
                         let stored = !node.quality.resolution_scale.is_one()
-                            && slot_type.is_function_of_a_position_2d();
+                            && (slot_type.as_leaf())
+                                .is_some_and(|leaf| is_stored_at_a_resolution_scale(leaf.form()));
                         let carrier = if stored {
                             Carrier::Data
                         } else {
                             contract.carrier().unwrap_or_default()
                         };
+                        let follows_an_input = contract.generic.as_ref().is_some_and(|generic| {
+                            interface.inputs.iter().any(|input| {
+                                matches!(
+                                    &input.contract.generic,
+                                    Some(Genericity::Parameter(parameter))
+                                        if parameter.name == generic.name
+                                ) && wired_into(&outputs, upstream, &input.contract.id)
+                                    .is_some_and(|wired| wired.follows_an_input)
+                            })
+                        });
                         let wired = Predicted {
                             slot_type,
                             encoding: (interface.arriving_encoding(contract, bound_types)).ok()?,
                             carrier,
+                            follows_an_input,
                         };
                         Some((contract.id.clone(), wired))
                     })
@@ -489,6 +504,7 @@ fn wired_into_output(
                         slot_type: SlotType::Leaf(slot_type),
                         encoding: None,
                         carrier: Carrier::Data,
+                        follows_an_input: true,
                     };
                     vec![(graph_ui_node_pin_id(), wired)]
                 }
@@ -513,6 +529,7 @@ fn own_outputs(kind: &UiNodeKind) -> Option<Vec<PredictedOutput>> {
                     slot_type: contract.slot_type(),
                     encoding: declared_encoding(contract),
                     carrier: contract.carrier().unwrap_or_default(),
+                    follows_an_input: false,
                 };
                 (contract.id.clone(), wired)
             })

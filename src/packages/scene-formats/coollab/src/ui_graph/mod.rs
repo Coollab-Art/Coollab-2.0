@@ -70,6 +70,7 @@ use compiler::particles::ParticleFilter;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use compiler::{BakeSetting, BoundSlots};
 pub(crate) use place::GraphIndex;
+pub(crate) use place::is_stored_at_a_resolution_scale;
 use place::{SceneLowering, output_stored_at};
 use runtime::NodeId;
 use scene_format::{SceneId, Scenes};

@@ -21,14 +21,14 @@ use compiler::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
     baked_data_type,
 };
-use compiler::{BoundFunction, BoundSlots, OutputsAs, convert_implicitly};
+use compiler::{BoundFunction, BoundSlots, OutputsAs};
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    Arriving, BoundTypes, Dimension, GridShape, InheritedRole, InputSlot, InputSlotContract,
-    Interface, LeafType, PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role,
-    SlotId, SlotPath, SlotType, UsersWires,
+    Arriving, BoundTypes, Dimension, Form, GridShape, InheritedRole, InputSlot, InputSlotContract,
+    Interface, PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role, SlotId,
+    SlotPath, SlotType, UsersWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -414,23 +414,14 @@ impl<'a> SceneLowering<'a> {
             }
             _ => None,
         };
-        // An image Output takes any colour, bound to the colour ValueType wired into it, which it
-        // gives as it is.
-        let bound = match (
-            output.slot_type.as_leaf(),
-            wire.producer.pin_type().slot_type(),
-        ) {
-            (Some(declared), Some(SlotType::Leaf(wired)))
-                if declared.is_function_of_a_position_2d() && wired.value_type().is_color() =>
-            {
-                SlotType::Leaf(LeafType::new(
-                    *wired.value_type(),
-                    declared.form().clone(),
-                    declared.wrappers(),
-                )?)
-            }
-            _ => output.slot_type.clone(),
-        };
+        // An image Output's pin is generic over colour (`OutputDeclaration::shown_value_type`):
+        // bound to the colour ValueType wired into it, which it gives as it is. Wired what it does
+        // not take, it reads its declared type, which the wire converts into or refuses.
+        let wired_type = wire.producer.pin_type().slot_type();
+        let bound = (interface.bind(None, |_| wired_type.clone().map(Arriving::encoding_unknown)))
+            .ok()
+            .and_then(|bound_types| bound_types.type_of(&graph_ui_node_pin_id()).cloned())
+            .unwrap_or_else(|| output.slot_type.clone());
         let target = Target {
             pin_type: DataType::Slot(bound).into(),
             contract: interface.input_contract_at(&path),
@@ -456,16 +447,6 @@ impl<'a> SceneLowering<'a> {
             };
             baked.image.connect(producer)?;
             producer = graph.add_node(baked);
-        }
-        // A value of a subtype plugs as it is, the compiler converting it where
-        // an input reads it: none reads a graph's output, so it is converted
-        // here, to the type the output declares. An image of a subtype is
-        // returned as it is: it carries its encoding.
-        let declared = DataType::Slot(output.slot_type.clone());
-        if !output.slot_type.is_function_of_a_position_2d()
-            && producer.pin_type().as_data() != Some(&declared)
-        {
-            producer = convert_implicitly(graph, producer, declared)?;
         }
         Ok((
             OutputPins::new(vec![(GRAPH_UI_NODE_PIN.to_owned(), producer)]),
@@ -1015,6 +996,12 @@ fn outputs_stored_at(
     Ok(OutputPins::new(stored))
 }
 
+/// Whether a function of `form` computed by a UiNode, or a graph, at a resolution scale of its own
+/// is stored at it ([`output_stored_at`]): a function of a 2D position.
+pub(crate) fn is_stored_at_a_resolution_scale(form: &Form) -> bool {
+    GridShape::of_function(form) == Some(GridShape::Texture2D)
+}
+
 /// `output` stored at `size` where it is a function of a 2D position, else as it is.
 pub(super) fn output_stored_at(
     graph: &mut HirGraph,
@@ -1024,7 +1011,7 @@ pub(super) fn output_stored_at(
     let PinType::ValueFunction(function) = output.pin_type() else {
         return Ok(output.clone());
     };
-    if GridShape::of_function(&function.form) != Some(GridShape::Texture2D) {
+    if !is_stored_at_a_resolution_scale(&function.form) {
         return Ok(output.clone());
     }
     let image_type = DataType::Slot(SlotType::Leaf(function.leaf_type()));
