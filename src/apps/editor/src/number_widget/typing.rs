@@ -3,7 +3,7 @@ use egui::emath::Numeric;
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{Context, Event, Id, Key, Rect, Response, Stroke, TextEdit, Ui};
-use utils::{Error, Result, ResultExt, user_error};
+use utils::{Error, Result, ResultExt, parse_duration, user_error};
 
 /// The text being typed, in the widget's memory, and why the last try did
 /// not evaluate.
@@ -103,9 +103,13 @@ fn select_all(ctx: &Context, edit_id: Id, text: &str) {
 
 /// `text` as a math expression (`1e3`, `46/3`, `pi*2`, `sqrt(2)`): the
 /// syntax of the Math expression node, read by the same evaluator. Shown in percent, the text is
-/// in percent, a trailing `%` optional: `90` and `90%` both give 0.9.
+/// in percent, a trailing `%` optional: `90` and `90%` both give 0.9. A duration is read with
+/// its units (`2m 30`), in seconds.
 fn evaluated(text: &str, shown: Shown) -> Result<f64> {
     let text = text.trim();
+    if let Shown::AsDuration(_) = shown {
+        return Ok(parse_duration(text)? as f64 / 1e9);
+    }
     let expression = text.strip_suffix(shown.suffix()).unwrap_or(text);
     let value = meval::eval_str(expression)
         .with_context(|| format!("\"{text}\" is no number nor math expression"))?;
@@ -135,5 +139,12 @@ mod tests {
         assert!((evaluated("90", Shown::InPercent).unwrap() - 0.9).abs() < 1e-12);
         assert!((evaluated(" 45*2% ", Shown::InPercent).unwrap() - 0.9).abs() < 1e-12);
         assert!(evaluated("90%", Shown::AsIs).is_err());
+    }
+
+    #[test]
+    fn a_duration_is_typed_with_its_units_in_seconds() {
+        let duration = Shown::AsDuration(utils::Milliseconds::WhenNonZero);
+        assert_eq!(evaluated("2m 30", duration).unwrap(), 150.0);
+        assert!(evaluated("2 fortnights", duration).is_err());
     }
 }

@@ -19,9 +19,10 @@ use drag::Drag;
 use egui::emath::Numeric;
 use egui::{CursorIcon, Id, Rect, Response, Sense, Stroke, Ui, Widget, WidgetInfo, vec2};
 use math::{LogMapping, fill, fill_anchor, near_zero, travel_in_position};
+use slots::prelude::DurationValue;
 use slots::{Domain, DragSpeed, EditingSpec, ResolvedFit, SoftRange, Step, ValueType};
 use typing::Typing;
-use utils::Error;
+use utils::{Error, Milliseconds, format_duration};
 
 /// A number dragged or typed. Edits stay inside `domain` (clamped, or
 /// wrapped round a cycle), and a drag inside `range` too, where a typed value
@@ -123,6 +124,9 @@ pub enum Shown {
     AsIs,
     /// In percent, 0.9 as 90%: a percentage of a range or an opacity, stored as a fraction.
     InPercent,
+    /// A duration in seconds, shown in days, hours, minutes and seconds (`13m 41s`), its
+    /// milliseconds as it says, and typed with units (`2m 30`, `utils::parse_duration`).
+    AsDuration(Milliseconds),
 }
 
 impl Shown {
@@ -139,7 +143,7 @@ impl Shown {
     pub fn shown_of(self, value: f64) -> f64 {
         match self {
             Shown::InPercent => value * 100.0,
-            Shown::AsIs => value,
+            Shown::AsIs | Shown::AsDuration(_) => value,
         }
     }
 
@@ -147,7 +151,7 @@ impl Shown {
     pub fn value_of(self, shown: f64) -> f64 {
         match self {
             Shown::InPercent => shown / 100.0,
-            Shown::AsIs => shown,
+            Shown::AsIs | Shown::AsDuration(_) => shown,
         }
     }
 
@@ -155,7 +159,7 @@ impl Shown {
     pub fn suffix(self) -> &'static str {
         match self {
             Shown::InPercent => "%",
-            Shown::AsIs => "",
+            Shown::AsIs | Shown::AsDuration(_) => "",
         }
     }
 
@@ -167,6 +171,9 @@ impl Shown {
                 egui::emath::format_with_decimals_in_range(self.shown_of(value), 0..=4)
             }
             Shown::AsIs => value.to_string(),
+            Shown::AsDuration(milliseconds) => {
+                format_duration(DurationValue::from_seconds_f64(value).0, milliseconds)
+            }
         };
         format!("{number}{}", self.suffix())
     }
@@ -215,6 +222,9 @@ impl<T: Numeric> NumberWidget<'_, T> {
     /// `value` with the input's precision, as shown and as typing starts: in percent where it
     /// is shown so, without the `%`.
     fn formatted_number(&self, value: f64) -> String {
+        if let Shown::AsDuration(milliseconds) = self.shown {
+            return format_duration(DurationValue::from_seconds_f64(value).0, milliseconds);
+        }
         let value = self.shown.shown_of(value);
         match self.precision {
             Some(decimals) => format!("{value:.0$}", usize::from(decimals)),
