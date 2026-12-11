@@ -6,7 +6,7 @@
     ],
     outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position3D"}], returns: "Number"}, role: "generator.output"}],
     categories: ["Noise"],
-    keywords: ["value noise", "random", "clouds"],
+    keywords: ["random", "clouds"],
 }
 ```
 
