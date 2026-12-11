@@ -450,12 +450,16 @@ fn verify_storage_buffers_fit(
     resources: &[(BindingLocation, BoundResource)],
 ) -> Result<()> {
     let limit_in_bytes = gpu.device.limits().max_storage_buffer_binding_size;
-    let too_large = resources.iter().find_map(|(location, resource)| match resource {
-        BoundResource::StorageBuffer { size_in_bytes, .. } if *size_in_bytes > limit_in_bytes => {
-            Some((location, *size_in_bytes))
-        }
-        _ => None,
-    });
+    let too_large = resources
+        .iter()
+        .find_map(|(location, resource)| match resource {
+            BoundResource::StorageBuffer { size_in_bytes, .. }
+                if *size_in_bytes > limit_in_bytes =>
+            {
+                Some((location, *size_in_bytes))
+            }
+            _ => None,
+        });
     let Some((location, size_in_bytes)) = too_large else {
         return Ok(());
     };
