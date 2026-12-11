@@ -1,0 +1,35 @@
+```json5
+{
+    inputs: [
+        {id: "scale", type: "Length", default: 1},
+        {id: "offset", type: "Displacement3D", default: [0, 0, 0]},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position3D"}], returns: "Number"}, role: "generator.output"}],
+    categories: ["Noise"],
+    keywords: ["value noise", "random", "clouds"],
+}
+```
+
+```wgsl
+import coollab::random::random_from_3;
+
+
+fn main(p: vec3f) -> f32 {
+    let pos = (p + offset())*scale();
+    let id = floor(pos);
+    var min_d = 1000.;
+    for(var x = -1; x<=1; x++){
+    for(var y = -1; y<=1; y++){
+    for(var z = -1; z<=1; z++){
+        let offset_p = vec3f(f32(x),f32(y),f32(z));
+        let point = id+ offset_p + random_from_3(id+offset_p);
+        let dis = dot(point-pos,point-pos);
+        if (dis<min_d){
+            min_d = dis;
+        }
+    }   
+    }
+    }
+    return 1.-sqrt(min_d);
+}
+```
