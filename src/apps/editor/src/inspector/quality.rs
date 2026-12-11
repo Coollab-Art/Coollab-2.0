@@ -68,6 +68,9 @@ pub(super) fn resolution_scale_field(
     let mut edited = scale.get();
     let response = ui
         .horizontal(|ui| {
+            // TODO(UI) a `widgets::help_icon` after the label, as "Bake" and
+            // the scene's "Shape" too: an explanation on a plain label's hover
+            // is never found.
             ui.label("Resolution").on_hover_text(hover);
             #[expect(
                 clippy::unwrap_used,

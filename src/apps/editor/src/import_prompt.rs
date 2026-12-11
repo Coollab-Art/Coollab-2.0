@@ -12,6 +12,9 @@ use std::path::PathBuf;
 use utils::format_file_size;
 
 /// An import waiting for the user's answer.
+// TODO(Assets) keep the candidates found, so the answer resumes the import
+// without walking the folders again: a file grown past the limit since gets a
+// mode nobody was asked about.
 pub struct LargeImport {
     pub paths: Vec<PathBuf>,
     /// The files bigger than the limit, which the question is about.
