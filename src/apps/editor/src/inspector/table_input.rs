@@ -4,7 +4,6 @@
 //! table commands.
 
 use super::color_ramp::color_ramp;
-use super::hint;
 use super::keyframe_editor::keyframe_editor;
 use crate::command::CommandQueue;
 use crate::command::commands::table::{AddRow, RemoveRow, RowAt, table_at};
@@ -12,7 +11,8 @@ use crate::document::{Document, NodeId, TableAt, UiNode, input_id};
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
 use crate::table_tab::show_cell;
-use egui::{RichText, Ui};
+use crate::widgets::help_icon;
+use egui::{Align, Layout, RichText, Ui};
 use egui_noodle::InputId;
 use slots::{KeyframeTable, NamedTable, SlotPath};
 use std::collections::BTreeSet;
@@ -39,7 +39,15 @@ pub(super) fn table_inputs(
         }
         shown += 1;
         ui.separator();
-        ui.label(RichText::new(slot.label(node.dimension())).strong());
+        // Its label, and in the corner how to use its widget, on hover.
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(slot.label(node.dimension())).strong());
+            if let Some(help) = help_of(named) {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    help_icon(ui, help)
+                });
+            }
+        });
         let at = TableAt::NodeInput {
             node: id,
             slot: SlotPath::of_slot(slot.contract.id.clone()),
@@ -69,22 +77,27 @@ fn table_widget(
     let NamedTable::KeyframeTable(value_type) = named;
     if KeyframeTable::has_handles(value_type) {
         keyframe_editor(ui, at, table, revision, widget_renders, commands)?;
-        hint(
-            ui,
-            "Drag a key or a handle; double-click to add a key, right-click one for its menu. Drag the background to pan, Ctrl + scroll to zoom.",
-        );
         return Ok(());
     }
     if value_type.is_color() {
         color_ramp(ui, at, table, revision, widget_renders, commands)?;
-        hint(
-            ui,
-            "Click the ramp to add a key; drag a mark, and release it well below the ramp to delete it, click one to edit its colour, right-click it for its menu.",
-        );
         return Ok(());
     }
     row_editor(ui, at, table, commands);
     Ok(())
+}
+
+/// How to use the widget editing a table of `named`, if it is not plain rows.
+fn help_of(named: NamedTable) -> Option<&'static str> {
+    let NamedTable::KeyframeTable(value_type) = named;
+    if KeyframeTable::has_handles(value_type) {
+        return Some(
+            "Drag a key or a handle; double-click to add a key, right-click one for its menu. Drag the background to pan, Ctrl + scroll to zoom.",
+        );
+    }
+    value_type.is_color().then_some(
+        "Click the ramp to add a key, or \"+\" to add one in the widest gap. Drag a mark to move its key, and release it well below the ramp to delete it. Click a mark to edit its colour, \"-\" to delete its key, right-click it for its menu.",
+    )
 }
 
 /// The rows of `table`, each cell edited as the Table tab edits it, with a button removing the

@@ -4,6 +4,8 @@
 //! A click on the ramp adds a key there, selected, and a press dragged moves it; a mark is
 //! dragged along, between 0 and 1, or well below the widget to delete its key as it is released,
 //! selected to edit its colour with the Inspector's colour widget, and right-clicked for its menu.
+//! Under it, "+" adds a key in the widest gap and "-" deletes the selected one. A key is always
+//! selected while there is one: the one nearest the last selected, once that one is gone.
 
 use super::keys::{
     AxisMapping, Key, KeyEdits, cached_keys, interpolation_before, key_menu_head, key_of, menu_key,
@@ -18,8 +20,10 @@ use crate::errors::show_error_body;
 use crate::number_widget::{NumberWidget, gesture_ended};
 use crate::preview::paint_checkerboard;
 use crate::random::random_u64;
+use crate::widgets::{Enabled, add_enabled};
 use coollab_formats::DrawnBy;
 use egui::{Color32, Pos2, Rect, Response, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui_phosphor::regular;
 use slots::prelude::glam::DVec2;
 use slots::prelude::{ColorValue, Value};
 use slots::{Domain, DragSpeed};
@@ -29,11 +33,13 @@ use utils::{Clamped, Error, Result};
 const BAR_HEIGHT: f32 = 24.0;
 const MARK_HEIGHT: f32 = 14.0;
 const MARK_HALF_WIDTH: f32 = 6.0;
+/// How far down a mark its roof, the triangle pointing at its position, goes.
+const MARK_ROOF_HEIGHT: f32 = 5.0;
 /// What a screen reader, or a test, calls the ramp and its marks.
 pub(crate) const RAMP_LABEL: &str = "Colour ramp";
 /// How far below the widget, in widget heights, a mark dragged is deleted as it is released: far
 /// enough that a mark dragged along the ramp, a little off it, never is.
-const DELETE_DISTANCE_IN_HEIGHTS: f32 = 2.0;
+const DELETE_DISTANCE_IN_HEIGHTS: f32 = 1.5;
 /// How far from a mark a press still grabs it.
 const GRAB_RADIUS: f32 = 9.0;
 
@@ -48,6 +54,8 @@ struct Memory {
     added: Option<Key>,
     /// The mark dragged is past the delete limit: hidden, its key deleted if released there.
     deleting: bool,
+    /// Where the key selected last was, whose nearest key is selected once it is gone.
+    selected_position: f64,
 }
 
 pub(super) fn color_ramp(
@@ -65,6 +73,7 @@ pub(super) fn color_ramp(
     if (memory.added.as_ref()).is_some_and(|added| key_of(&keys, added.id).is_some()) {
         memory.added = None;
     }
+    keep_a_key_selected(&keys, &mut memory);
     let span = ramp_span(&keys);
 
     // One response for the ramp and the marks under it, so a press on either is one gesture.
@@ -122,13 +131,99 @@ pub(super) fn color_ramp(
     if let Some(failure) = failure {
         ui.vertical(|ui| show_error_body(ui, &failure));
     }
-    let added = (memory.added.as_ref()).filter(|added| memory.selected == Some(added.id));
-    match (memory.selected).and_then(|selected| key_of(&keys, selected).or(added)) {
-        Some(selected) => edit_selected_key(ui, selected, &edits, commands)?,
+    let selected = selected_key(&keys, &memory).cloned();
+    add_and_delete_buttons(ui, &keys, selected.as_ref(), &edits, &mut memory, commands)?;
+    match selected {
+        Some(selected) => {
+            memory.selected_position = selected.position;
+            edit_selected_key(ui, &selected, &edits, commands)?;
+        }
         None => (memory.selected, memory.added) = (None, None),
     }
     ui.data_mut(|data| data.insert_temp(id, memory));
     Ok(())
+}
+
+/// The key selected: in `keys`, or the one just added, before its row is read.
+fn selected_key<'k>(keys: &'k [Key], memory: &'k Memory) -> Option<&'k Key> {
+    let selected = memory.selected?;
+    let added = (memory.added.as_ref()).filter(|added| added.id == selected);
+    key_of(keys, selected).or(added)
+}
+
+/// Selects the key nearest the last selected when no key is - it was deleted, or none was yet -
+/// the leftmost of two as near.
+fn keep_a_key_selected(keys: &[Key], memory: &mut Memory) {
+    if selected_key(keys, memory).is_some() {
+        return;
+    }
+    let distance = |key: &Key| (key.position - memory.selected_position).abs();
+    memory.selected = (keys.iter())
+        .min_by(|a, b| {
+            (distance(a).total_cmp(&distance(b))).then(a.position.total_cmp(&b.position))
+        })
+        .map(|key| key.id);
+}
+
+/// "-" deletes the key selected, "+" adds one in the middle of the widest gap between the marks
+/// and the ends of the ramp.
+fn add_and_delete_buttons(
+    ui: &mut Ui,
+    keys: &[Key],
+    selected: Option<&Key>,
+    edits: &KeyEdits,
+    memory: &mut Memory,
+    commands: &mut CommandQueue,
+) -> Result<()> {
+    ui.horizontal(|ui| -> Result<()> {
+        let can_delete = Enabled::when(
+            selected.is_some(),
+            "There is no key to delete: add one with \"+\" or a click on the ramp",
+        );
+        let delete = icon_button(ui, can_delete, regular::MINUS, DELETE_LABEL);
+        if delete.clicked()
+            && let Some(selected) = selected
+        {
+            commands.push(edits.remove(selected));
+        }
+        if icon_button(ui, Enabled::Yes, regular::PLUS, ADD_LABEL).clicked() {
+            add_key(keys, widest_gap_middle(keys), edits, memory, commands)?;
+        }
+        Ok(())
+    })
+    .inner
+}
+
+/// What a screen reader, a test or a tooltip calls the button deleting the key selected.
+pub(crate) const DELETE_LABEL: &str = "Delete the selected key";
+/// What a screen reader, a test or a tooltip calls the button adding a key.
+pub(crate) const ADD_LABEL: &str = "Add a key in the widest gap";
+
+/// A framed button showing `icon`, named `label` and telling it on hover.
+fn icon_button(ui: &mut Ui, enabled: Enabled, icon: &str, label: &'static str) -> Response {
+    let is_enabled = matches!(enabled, Enabled::Yes);
+    let response = add_enabled(ui, enabled, egui::Button::new(icon));
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, is_enabled, label));
+    response.on_hover_text(label)
+}
+
+/// The middle of the widest gap between the keys and the ends of the ramp, 0 and 1: the leftmost
+/// of gaps as wide.
+fn widest_gap_middle(keys: &[Key]) -> f64 {
+    let mut bounds: Vec<f64> = (keys.iter().map(|key| on_ramp(key.position)))
+        .chain([0.0, 1.0])
+        .collect();
+    bounds.sort_by(f64::total_cmp);
+    // Gaps as wide but for the rounding of their positions count as as wide.
+    const SAME_WIDTH: f64 = 1e-9;
+    let mut widest = (0.0, f64::NEG_INFINITY);
+    for pair in bounds.windows(2) {
+        let (start, width) = (pair[0], pair[1] - pair[0]);
+        if width > widest.1 + SAME_WIDTH {
+            widest = (start, width);
+        }
+    }
+    widest.0 + widest.1 / 2.0
 }
 
 /// The positions the ramp spans: 0 to 1, and any key beyond.
@@ -159,8 +254,8 @@ fn draw_bar(ui: &Ui, bar: Rect, image: WidgetImage) -> Option<Error> {
     failure
 }
 
-/// A triangle under the ramp per key but the `hidden` one, pointing at its position, filled
-/// with its colour.
+/// A mark under the ramp per key but the `hidden` one, as V1's gradient drew them: a roof pointing
+/// at its position over a body holding a swatch of its colour, the selected one outlined.
 fn draw_marks(
     ui: &Ui,
     strip: Rect,
@@ -170,23 +265,29 @@ fn draw_marks(
     hidden: Option<RowId>,
 ) {
     let painter = ui.painter_at(strip.expand(MARK_HALF_WIDTH));
+    let visuals = ui.visuals();
     for key in keys.iter().filter(|key| Some(key.id) != hidden) {
         let x = along.to_screen(key.position);
-        let is_selected = selected == Some(key.id);
-        let stroke = if is_selected {
-            Stroke::new(2.0, ui.visuals().strong_text_color())
+        let (top, bottom) = (strip.top(), strip.bottom());
+        let eaves = top + MARK_ROOF_HEIGHT;
+        let stroke = if selected == Some(key.id) {
+            Stroke::new(1.0, visuals.strong_text_color())
         } else {
-            Stroke::new(1.0, ui.visuals().weak_text_color())
+            Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color)
         };
         painter.add(egui::Shape::convex_polygon(
             vec![
-                pos2(x, strip.top()),
-                pos2(x - MARK_HALF_WIDTH, strip.bottom()),
-                pos2(x + MARK_HALF_WIDTH, strip.bottom()),
+                pos2(x, top),
+                pos2(x + MARK_HALF_WIDTH, eaves),
+                pos2(x + MARK_HALF_WIDTH, bottom),
+                pos2(x - MARK_HALF_WIDTH, bottom),
+                pos2(x - MARK_HALF_WIDTH, eaves),
             ],
-            color32_of(&key.value),
+            visuals.widgets.inactive.bg_fill,
             stroke,
         ));
+        let swatch = Rect::from_min_max(pos2(x - 2.5, eaves + 2.0), pos2(x + 2.5, bottom - 3.0));
+        painter.rect_filled(swatch, 1.0, color32_of(&key.value));
     }
 }
 
@@ -229,19 +330,40 @@ fn press(
     let Some(origin) = origin else {
         return Ok(());
     };
-    memory.selected = if bar.contains(origin) {
-        let key = new_key(keys, along.to_data(origin.x))?;
-        commands.push(edits.add(Some(key.id), key.position, &key.value, key.interpolation)?);
-        let id = key.id;
-        memory.added = Some(key);
-        Some(id)
+    // A press beside the marks keeps the selection.
+    let pressed = if bar.contains(origin) {
+        Some(add_key(
+            keys,
+            along.to_data(origin.x),
+            edits,
+            memory,
+            commands,
+        )?)
     } else {
         mark_at(along, keys, origin)
     };
+    if pressed.is_some() {
+        memory.selected = pressed;
+    }
     if response.drag_started() {
-        memory.dragged = memory.selected;
+        memory.dragged = pressed;
     }
     Ok(())
+}
+
+/// Adds a key at `position` and selects it, holding it until its row is read.
+fn add_key(
+    keys: &[Key],
+    position: f64,
+    edits: &KeyEdits,
+    memory: &mut Memory,
+    commands: &mut CommandQueue,
+) -> Result<RowId> {
+    let key = new_key(keys, position)?;
+    commands.push(edits.add(Some(key.id), key.position, &key.value, key.interpolation)?);
+    let id = key.id;
+    (memory.selected, memory.added) = (Some(id), Some(key));
+    Ok(id)
 }
 
 /// A key at `position`, held between 0 and 1, of a random opaque colour, its segment as the one
@@ -299,7 +421,6 @@ fn drag(
             commands.push(edits.end_entry(key));
             if memory.deleting {
                 commands.push(edits.remove(key));
-                memory.selected = None;
             }
         }
         (memory.dragged, memory.deleting) = (None, false);
@@ -369,4 +490,35 @@ fn edit_selected_key(
         Ok(())
     })
     .inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys_at(positions: &[f64]) -> Vec<Key> {
+        (positions.iter().enumerate())
+            .map(|(index, &position)| Key {
+                id: RowId::from_raw(index as u64),
+                position,
+                value: Value::Color(ColorValue::WHITE),
+                interpolation: slots::Interpolation::Linear,
+                left_handle: DVec2::ZERO,
+                right_handle: DVec2::ZERO,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_key_is_added_in_the_widest_gap_the_leftmost_of_gaps_as_wide() {
+        assert_eq!(widest_gap_middle(&[]), 0.5);
+        assert_eq!(widest_gap_middle(&keys_at(&[0.0, 1.0])), 0.5);
+        assert_eq!(widest_gap_middle(&keys_at(&[1.0, 0.7, 0.0])), 0.35);
+        // The gap before the first key and after the last count, and of 3 as wide, the leftmost.
+        assert_eq!(widest_gap_middle(&keys_at(&[0.25, 0.5, 0.75])), 0.125);
+        assert!(
+            (widest_gap_middle(&keys_at(&[0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0])) - 1.0 / 6.0).abs()
+                < 1e-12
+        );
+    }
 }

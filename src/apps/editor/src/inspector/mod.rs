@@ -12,7 +12,7 @@
 
 mod color_ramp;
 #[cfg(test)]
-pub(crate) use color_ramp::RAMP_LABEL;
+pub(crate) use color_ramp::{ADD_LABEL, DELETE_LABEL, RAMP_LABEL};
 mod editing_spec;
 mod keyframe_editor;
 mod keys;

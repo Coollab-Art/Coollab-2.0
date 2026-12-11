@@ -1,12 +1,13 @@
 //! The Inspector's colour ramp of a Color Ramp's keys: a click on the ramp adds a key there, the
 //! one its widgets then edit from the frame of the click, and a mark dragged stays between 0 and 1,
-//! its key deleted when released well below the widget.
+//! its key deleted when released well below the widget; "+" adds a key in the widest gap and "-"
+//! deletes the selected one, a key always selected while there is one.
 
 use super::tables::keys_of;
 use super::{click_at, place};
 use crate::command::commands::canvas::Select;
 use crate::document::NodeId;
-use crate::inspector::RAMP_LABEL;
+use crate::inspector::{ADD_LABEL, DELETE_LABEL, RAMP_LABEL};
 use crate::test_harness::{TestEditor, primary_button};
 use egui::accesskit::{Action, ActionData, ActionRequest};
 use egui::{PointerButton, Pos2, Rect, Vec2, vec2};
@@ -197,4 +198,40 @@ fn the_selected_key_s_widgets_stay_while_a_key_is_added() {
         editor.step();
         assert_eq!(editor.number_widgets().len(), shown);
     }
+}
+
+/// "+" adds a key in the middle of the widest gap, selected: "-" then deletes it.
+#[test]
+fn plus_adds_a_key_in_the_widest_gap_which_minus_then_deletes() {
+    let mut editor = TestEditor::new();
+    let node = selected_ramp(&mut editor);
+    editor.ui().get_by_label(ADD_LABEL).click();
+    editor.settle();
+    assert_eq!(positions(&editor, node), vec![0.0, 1.0, 0.5]);
+
+    editor.ui().get_by_label(DELETE_LABEL).click();
+    editor.settle();
+    assert_eq!(positions(&editor, node), vec![0.0, 1.0]);
+    editor.take_error();
+}
+
+/// "-" deletes the key selected, then selects the nearest: pressed again and again, it deletes
+/// them all, and is then disabled.
+#[test]
+fn minus_deletes_the_selected_key_then_the_nearest_until_none_is_left() {
+    let mut editor = TestEditor::new();
+    let node = selected_ramp(&mut editor);
+    editor.ui().get_by_label(ADD_LABEL).click();
+    editor.settle();
+    // Selects 0.5, then its nearest, 0 rather than 1, both as near, the leftmost, then 1.
+    for left in [vec![0.0, 1.0], vec![1.0], vec![]] {
+        editor.ui().get_by_label(DELETE_LABEL).click();
+        editor.settle();
+        assert_eq!(positions(&editor, node), left);
+        // TODO(Tables): no error once a row removed no longer races the sort of the keys (see
+        // `a_mark_released_well_below_the_widget_deletes_its_key`).
+        editor.take_error();
+    }
+    let delete = editor.ui().get_by_label(DELETE_LABEL);
+    assert!(delete.accesskit_node().is_disabled());
 }
