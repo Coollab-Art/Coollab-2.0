@@ -2,7 +2,7 @@
 
 *2026 May 7*
 
-*Superseded by [75-xtask Demoted to CI Only.md](75-xtask%20Demoted%20to%20CI%20Only.md) - describes the "run cargo xtask instead of cargo" default-build design, since demoted to CI-only use.*
+*Superseded by [75-xtask Demoted to CI Only.md](75-xtask%20Demoted%20to%20CI%20Only.md) - describes the "run cargo xtask instead of cargo" default-build design, since demoted to CI-only use. xtask itself was deleted on 2026 December 11: see below.*
 
 ## Context
 
@@ -30,7 +30,7 @@ Alternatives considered:
 - **`justfile` + `cargo install just`** - clean syntactically, but adds a per-contributor install. Real friction.
 - **`build.sh` + `build.ps1`** - no install but two scripts to maintain, and Windows users on PowerShell vs Git Bash hit different paths.
 - **`direnv` + `.envrc`** - auto-loads env when you `cd` in, requires per-contributor install (heavier than `just`).
-- **Bundle prebuilt FFmpeg for *all* platforms** in `ffmpeg-prebuilt` so one `FFMPEG_DIR` works everywhere. Rejected: BtbN doesn't ship macOS prebuilts, so we'd have to source them ourselves (build on a Mac, or extract from Homebrew bottles) and refresh them every FFmpeg version bump. Repo grows ~50 MB per macOS arch. Also on Linux it's akward and we would rather install via the package manager.
+- ~~**Bundle prebuilt FFmpeg for *all* platforms** in `ffmpeg-prebuilt` so one `FFMPEG_DIR` works everywhere. Rejected: BtbN doesn't ship macOS prebuilts, so we'd have to source them ourselves (build on a Mac, or extract from Homebrew bottles) and refresh them every FFmpeg version bump. Repo grows ~50 MB per macOS arch. Also on Linux it's akward and we would rather install via the package manager.~~ Chosen on 2026 December 11, when video came back on in every build: `build-ffmpeg.yml` builds a minimal FFmpeg for all three platforms on CI, so nobody sources one by hand, and the whole of `lib/` is 42 MB (the macOS universal build 18 MB). One `FFMPEG_DIR` in `src/.cargo/config.toml` works everywhere, because the three platforms' library files never collide in one `lib/` (`avcodec.lib`, `libavcodec.so.63`, `libavcodec.dylib`), and `xtask` was deleted. See `66-Video Playback Node.md`.
 - **Fork `ffmpeg-sys-the-third`** to read a different env var or fall back differently. Heavy ongoing maintenance burden for a Windows-specific paper cut.
 - **Document manual `FFMPEG_DIR=...` in shell** - works but bad DX; every contributor has to know the magic env name, and CI configs replicate the value.
 

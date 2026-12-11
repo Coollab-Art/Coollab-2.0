@@ -33,7 +33,7 @@ When ambiguous (a rule whose existence is justified by an external quirk), surfa
   - compiler / IR / graph (pins, ops, versioning, node creation) -> `ir-architecture.md`
   - runtime (GPU, video, execution, output, render loop) -> `runtime.md`
   - shader compilation (GLSL AST, naga reflection, Y-flip) -> `glsl.md`
-  - build tooling / CI (cargo wrappers, build scripts, GitHub Actions) -> `build-ci.md`
+  - build tooling / CI (build scripts, the native libraries we ship, GitHub Actions) -> `build-ci.md`
   - the `editor` app (widgets, docking, node graph, commands) -> `editor.md`
   - the `tests` app (TDD workflow, shaping a test, references) -> `testing.md`
   - the `tasks` package and anything that completes later -> `tasks.md`

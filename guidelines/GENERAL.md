@@ -10,7 +10,7 @@ The "how to write code in this codebase correctly" rules: code-quality philosoph
 - `guidelines/glsl.md` - shader compilation: GLSL AST, glsl-lang, naga reflection/versioning, Y-flip.
 - `guidelines/testing.md` - the `tests` app: the TDD workflow, how to shape a graph test, reference-image rules.
 - `guidelines/editor.md` - the `editor` app: where a UiNode's pins come from, dock/tab widget ids, egui layer transforms and popups, drag deltas in layer units, the `egui-noodle` canvas, texture deltas.
-- `guidelines/build-ci.md` - build tooling / CI: cargo wrappers, build scripts, GitHub Actions.
+- `guidelines/build-ci.md` - build tooling / CI: build scripts, the native libraries we ship, GitHub Actions.
 - `guidelines/tasks.md` - the `tasks` package and everything that completes later: the Task trait, families, lanes and slices, triggers, how to test the scheduler.
 - `guidelines/profiling.md` - timing scopes (where they go, what costs), recording them, sampling.
 - `guidelines/library.md` - writing the entries Coollab ships (Bricks, rules, ISFs, modules): descriptions, keywords, slot types and scales, categories, what goes in a module.

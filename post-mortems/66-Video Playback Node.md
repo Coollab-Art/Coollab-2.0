@@ -2,7 +2,7 @@
 
 *2026 April 8*
 
-*How the player decodes (on the UI thread, sequentially from its cursor) is superseded by [348-Video Decoding as Jobs.md](348-Video%20Decoding%20as%20Jobs.md); the library and distribution choices below still hold.*
+*How the player decodes (on the UI thread, sequentially from its cursor) is superseded by [348-Video Decoding as Jobs.md](348-Video%20Decoding%20as%20Jobs.md); the library choice below still holds, and the distribution was rewritten on 2026 December 11 (below).*
 
 ## Goal
 
@@ -23,7 +23,7 @@ Alternatives considered:
 
 **Chosen: pre-built shared distribution committed to the `ffmpeg-prebuilt` crate (`src/packages/ffmpeg-prebuilt/`)**
 
-The crate ships the LGPL-shared distribution from BtbN GitHub releases. We keep only what each piece of the toolchain actually reads:
+~~The crate ships the LGPL-shared distribution from BtbN GitHub releases. We keep only what each piece of the toolchain actually reads:
 
 - `bin/*.dll` - loaded at runtime; copied into `target/<profile>/` by the crate's `build.rs`. Auto-discovered via `bin/*.dll` glob, so version bumps don't need code edits.
 - `lib/*.lib` - MSVC import libraries; the linker resolves `extern "C"` symbols against these.
@@ -34,7 +34,7 @@ We deliberately drop everything else BtbN ships: `bin/ffmpeg.exe`/`ffplay.exe`/`
 
 `runtime` depends on `ffmpeg-prebuilt`, so the DLL copy happens automatically for any binary transitively depending on `runtime` (editor-dioxus, tests, etc.) - no per-binary build script needed.
 
-The bundled distribution is **Windows-only**. On Linux/macOS, `ffmpeg-sys-the-third` falls through to `pkg-config` (system FFmpeg). Cargo's `[env]` in `.cargo/config.toml` is global, so we can't set `FFMPEG_DIR` only on Windows from cargo config alone. Instead, [src/xtask](src/xtask) is a thin wrapper: `cargo xtask build` sets `FFMPEG_DIR` for Windows targets and unsets it elsewhere, then forwards to cargo. For Linux->macOS cross-compile, the user sets `FFMPEG_DIR` themselves to point at a macOS prebuilt they've sourced - bundling macOS dylibs is deferred until cross-compile becomes routine.
+The bundled distribution is **Windows-only**. On Linux/macOS, `ffmpeg-sys-the-third` falls through to `pkg-config` (system FFmpeg). Cargo's `[env]` in `.cargo/config.toml` is global, so we can't set `FFMPEG_DIR` only on Windows from cargo config alone. Instead, [src/xtask](src/xtask) is a thin wrapper: `cargo xtask build` sets `FFMPEG_DIR` for Windows targets and unsets it elsewhere, then forwards to cargo. For Linux->macOS cross-compile, the user sets `FFMPEG_DIR` themselves to point at a macOS prebuilt they've sourced - bundling macOS dylibs is deferred until cross-compile becomes routine.~~
 
 Alternatives considered:
 - **Build from source** (`ffmpeg-sys-the-third` `build` feature) - self-contained but slow first build (~10-20 min), heavy build artifacts
@@ -42,6 +42,15 @@ Alternatives considered:
 - **vcpkg** - middle ground but adds vcpkg dependency
 
 Dynamic linking is used (shared DLLs) because FFmpeg is LGPL.
+
+### Our own FFmpeg, on every platform (2026 December 11)
+
+The video player came back on by default in every build, so FFmpeg had to ship on Linux and macOS too, and work with plain `cargo` everywhere. `ffmpeg-prebuilt` now holds an FFmpeg we build ourselves: `build-ffmpeg.yml`, run only when its pinned versions change, builds FFmpeg n9.0.3 with dav1d 1.5.5 for Windows x64, Linux x64 (on ubuntu-22.04, the release runner, for its glibc) and macOS (universal, through `lipo`, deployment target 11.0, `@rpath` install names), and publishes them as the assets of a release `update.py` fetches. The configure line is minimal LGPL: `--disable-gpl --disable-everything`, then only the decoders, demuxers and parsers of the files `VIDEO_FILE_EXTENSIONS` lists, the `file` protocol, and avutil, avcodec, avformat and swscale (`ffmpeg-the-third` limited to `codec`, `format` and `software-scaling`). The three platforms' library files never collide by name, so they sit side by side in one `lib/`, and one `FFMPEG_DIR` in `src/.cargo/config.toml` serves every platform: `xtask` is gone (`68-xtask Build Wrapper.md`). Its `lib/` measured 13.7 MB on Windows, 9.9 MB on Linux and 18 MB on macOS, 42 MB in all against BtbN's 150 MB of Windows DLLs.
+
+- **BtbN's builds, vs our own.** BtbN ships no macOS build, and its LGPL build is every codec, filter and device: 150 MB of DLLs committed to git at every bump. The user chose our own build, with the same codec set on every platform, so the tests' clips test what every user gets.
+- **A system FFmpeg through pkg-config on Linux and macOS, vs bundled.** A user's FFmpeg is whatever version their distribution or Homebrew has (Ubuntu 22.04's 4.4 is too old for our bindings), so a release would link one version and run on another, and every dev would have to install it. Bundled, plain `cargo` builds video with nothing installed.
+- **dav1d for AV1, vs FFmpeg's native AV1 decoder.** FFmpeg's own AV1 decoder only decodes through a hardware accelerator; dav1d is the software one, BSD-licensed, linked statically into avcodec.
+- **No hardware decoding (VideoToolbox, D3D11VA, VAAPI) in the build**, as `348-Video Decoding as Jobs.md` records: its frames live on another API's device.
 
 ## Architecture
 

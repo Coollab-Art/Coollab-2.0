@@ -2,6 +2,8 @@
 
 *2026 May 21*
 
+*Superseded on 2026 December 11: xtask is deleted, CI included. `ffmpeg-prebuilt` ships FFmpeg for every platform, so one `FFMPEG_DIR` in `src/.cargo/config.toml` (`force = true`, over a variable set by hand for the old setup) serves plain `cargo` everywhere, with no setup at all. See `68-xtask Build Wrapper.md` and `66-Video Playback Node.md`.*
+
 Per `68-xtask Build Wrapper.md`, all local build commands ran through `cargo xtask` so `FFMPEG_DIR` got set correctly on Windows and unset on Linux/macOS. We flipped: plain `cargo build` / `cargo run` / `cargo run -p tests` are now the documented default for local dev. `cargo xtask` is mentioned only in the context of CI.
 
 ## Why flip
