@@ -281,10 +281,17 @@ pub(crate) fn baked_value_type(
                 computed
                     .is_subtype_of(image)
                     .then_some(*computed.value_type())
-            } else {
+            } else if shown.is_color() && shown.is_subtype_of(image.value_type()) {
                 // Drawn, white at its alpha, or a colour of a narrower ValueType, which its
                 // encoding tells.
-                (shown.is_color() && shown.is_subtype_of(image.value_type())).then_some(shown)
+                Some(shown)
+            } else {
+                // A shape drawn into the coverage of an ImageData of numbers.
+                is_drawn(
+                    &computed,
+                    &LeafType::of(*image.value_type(), computed.form().clone()),
+                )
+                .then_some(*image.value_type())
             }
         }
     }
@@ -1279,10 +1286,11 @@ mod tests {
         );
     }
 
-    /// A shape reaches a colour drawn, as a function or once baked into an image; a single
-    /// distance, which no pixel spreads, is drawn into nothing.
+    /// A shape reaches a colour or a number drawn, as a function or once baked into an image; a
+    /// length, which would read its distance, not; a single distance, which no pixel spreads, is
+    /// drawn into nothing.
     #[test]
-    fn a_shape_is_converted_into_a_colour_drawn() {
+    fn a_shape_is_converted_into_a_colour_or_a_number_drawn() {
         use slots::{AlphaEncoding, Encoding};
         let function = |encoding: Encoding, form| {
             PinType::ValueFunction(ValueFunctionType {
@@ -1309,6 +1317,10 @@ mod tests {
         );
         assert_eq!(
             shape.connection_into(&function(Encoding::Number, Form::FUNCTION_OF_A_POSITION_2D)),
+            converted
+        );
+        assert_eq!(
+            shape.connection_into(&function(Encoding::Length, Form::FUNCTION_OF_A_POSITION_2D)),
             None
         );
         assert_eq!(
