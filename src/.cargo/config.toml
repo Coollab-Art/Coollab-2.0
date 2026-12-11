@@ -1,6 +1,6 @@
 [env]
-# The FFmpeg we build (`build-ffmpeg.yml`), every platform's libraries side by side in
-# its `lib/`: `ffmpeg-sys-the-third` links it instead of looking for one on the system.
+# The FFmpeg we build (`build-ffmpeg.yml`), which `packages/ffmpeg-prebuilt/update.py` fetches into
+# that folder: `ffmpeg-sys-the-third` links it instead of looking for one on the system.
 # Forced over a variable a dev set by hand for an older setup.
 FFMPEG_DIR = {value = "packages/ffmpeg-prebuilt", relative = true, force = true}
 # Build assimp from our fork (`src-external/assimp`) instead of the copy vendored inside

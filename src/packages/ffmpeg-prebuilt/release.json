@@ -1,0 +1,8 @@
+{
+  "tag": "ffmpeg-n9.0.3-1",
+  "sha256": {
+    "windows-x64": "df1cc361f0046d90f1e4213302e77389ae2471e6a164f1e77fa774fc11b245e8",
+    "linux-x64": "cef6780ad110921215c0dcdee0853d6d30a046ae10a2e319c6fd47a9ad612908",
+    "macos-universal": "ed3b728fabfbbdb50efd8115b78d79cb8b89e94cdaba52d38ee71152ddff784f"
+  }
+}

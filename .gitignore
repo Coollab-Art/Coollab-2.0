@@ -28,3 +28,9 @@ __pycache__/
 
 # The editor bench's heap profile, `--features dhat-heap` (`guidelines/profiling.md`).
 dhat-heap.json
+
+# FFmpeg, fetched by `src/packages/ffmpeg-prebuilt/update.py` for the machine it runs on.
+/src/packages/ffmpeg-prebuilt/include/
+/src/packages/ffmpeg-prebuilt/lib/
+/src/packages/ffmpeg-prebuilt/licenses/
+/src/packages/ffmpeg-prebuilt/SOURCE.txt

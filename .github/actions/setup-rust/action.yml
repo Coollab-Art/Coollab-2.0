@@ -1,7 +1,7 @@
 name: Set up the Rust workspace
 description: >
   What every job that builds `src/` needs after checking out the repo: the
-  submodules the workspace path-deps live in, the Rust toolchain, and the cargo cache.
+  submodules the workspace path-deps live in, the Rust toolchain, FFmpeg, and the cargo cache.
 
 inputs:
   targets:
@@ -53,6 +53,12 @@ runs:
         if [ -n "$TARGETS" ]; then
           rustup target add ${TARGETS//,/ }
         fi
+
+    # The FFmpeg `release.json` pins, for this runner's platform: not in git
+    # (`src/packages/ffmpeg-prebuilt/README.md`).
+    - name: Fetch FFmpeg
+      shell: bash
+      run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} src/packages/ffmpeg-prebuilt/update.py
 
     - uses: Swatinem/rust-cache@v2
       with:

@@ -6,9 +6,12 @@ use std::process::Command;
 /// tells cargo, which then adds the folder to the library path of what it runs
 /// (`cargo run`, `cargo test`, whose binaries sit in `deps/`).
 fn main() {
-    let library_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("lib");
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let library_dir = crate_dir.join("lib");
     println!("cargo:rerun-if-changed={}", library_dir.display());
+    println!("cargo:rerun-if-changed={}", crate_dir.join("release.json").display());
     println!("cargo:rerun-if-env-changed=FFMPEG_DIR");
+    verify_fetched(crate_dir);
     if std::env::var_os("FFMPEG_DIR").is_none_or(|value| value.is_empty()) {
         // Without it, `ffmpeg-sys-the-third` looks for a system FFmpeg, and fails
         // to link, or links another version than our headers'.
@@ -38,6 +41,27 @@ fn main() {
         }
     }
     println!("cargo:rustc-link-search=native={}", target_dir.display());
+}
+
+/// Fails the build, saying how to fix it, when the release `release.json` pins is not the one
+/// `update.py` last fetched: none fetched yet, or one pinned since.
+fn verify_fetched(crate_dir: &Path) {
+    const FIX: &str = "run `python src/packages/ffmpeg-prebuilt/update.py` from the repository root";
+    let pinned = std::fs::read_to_string(crate_dir.join("release.json"))
+        .unwrap_or_else(|error| panic!("reading release.json: {error}"));
+    let tag = pinned
+        .split("\"tag\"")
+        .nth(1)
+        .and_then(|after| after.split('"').nth(1))
+        .expect("release.json names its tag");
+    match std::fs::read_to_string(crate_dir.join("lib").join("FETCHED_RELEASE.txt")) {
+        Ok(fetched) if fetched.trim() == tag => {}
+        Ok(fetched) => panic!(
+            "FFmpeg {} is fetched, but {tag} is pinned: {FIX}",
+            fetched.trim()
+        ),
+        Err(_) => panic!("FFmpeg is not fetched yet: {FIX}"),
+    }
 }
 
 /// The libraries of `target_os` in `library_dir`, each with the file name its

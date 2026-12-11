@@ -1,4 +1,0 @@
-FFmpeg n9.0.3 (https://github.com/FFmpeg/FFmpeg/tree/n9.0.3), LGPL 2.1 or later,
-with dav1d 1.5.5 (https://code.videolan.org/videolan/dav1d/-/tree/1.5.5), BSD 2-clause.
-Built by https://github.com/Coollab-Art/Coollab-2.0/blob/2e2ff9b28624bd0714eb78b4d6efc08d9b158c05/.github/workflows/build-ffmpeg.yml,
-configured by https://github.com/Coollab-Art/Coollab-2.0/blob/2e2ff9b28624bd0714eb78b4d6efc08d9b158c05/.github/scripts/build-ffmpeg.sh.
