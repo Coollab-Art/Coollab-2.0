@@ -214,17 +214,33 @@ pub fn show_playback_bar(ui: &mut egui::Ui, shown: PlaybackShown, commands: &mut
 
     let mut speed = shown.playback.speed;
     let response = ui
-        .add(
-            NumberWidget::new(&mut speed)
-                .speed(DragSpeed::Logarithmic {
-                    decades_per_cm: 0.1,
-                })
-                // Strictly positive: pausing is how time stops.
-                .domain(Some(Domain::POSITIVE))
-                .precision(Some(2))
-                .suffix("x")
-                .width(64.0),
-        )
+        .scope(|ui| {
+            // Tinted off x1, so a preview playing slower or faster is no surprise: off what its two
+            // decimals show as 1.00, a drag rarely landing on 1 exactly.
+            if (shown.playback.speed - 1.0).abs() >= 0.005 {
+                let warn = ui.visuals().warn_fg_color;
+                let widgets = &mut ui.visuals_mut().widgets;
+                for state in [
+                    &mut widgets.inactive,
+                    &mut widgets.hovered,
+                    &mut widgets.active,
+                ] {
+                    state.bg_fill = state.bg_fill.lerp_to_gamma(warn, 0.3);
+                }
+            }
+            ui.add(
+                NumberWidget::new(&mut speed)
+                    .speed(DragSpeed::Logarithmic {
+                        decades_per_cm: 0.1,
+                    })
+                    // Strictly positive: pausing is how time stops.
+                    .domain(Some(Domain::POSITIVE))
+                    .precision(Some(2))
+                    .suffix("x")
+                    .width(64.0),
+            )
+        })
+        .inner
         .on_hover_text("Speed");
     if response.changed() && speed != shown.playback.speed {
         commands.push(SetSpeed { speed });
