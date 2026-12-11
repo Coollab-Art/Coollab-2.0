@@ -218,16 +218,23 @@ impl EditorState {
         Ok(Some((path, encode_view(&self.view())?)))
     }
 
-    /// Has the open project's view saved when it changed. Once a frame - but quitting, when the
-    /// save already armed writes the view as it is then: armed again each frame a playing
-    /// preview moves the time, its settling never ended, and the app never exited.
+    /// Has the open project's view saved when it changed. Once a frame. A playing preview's time
+    /// is no change of its own: armed again each frame it moves, the save never settled, which
+    /// held the app's exit and every test waiting for the editor to settle. That time is saved
+    /// with the next change, a pause included, and when the project closes or the app quits.
     pub(super) fn save_view_soon(&mut self) {
         if self.is_quitting() {
+            if !self.view_flushed_on_quit {
+                self.view_flushed_on_quit = true;
+                self.flush_view();
+            }
             return;
         }
         let view = self.view();
         // Armed again once the folder is created, the view differing still.
-        if view == self.saved_view || self.projects.view_file().is_none() {
+        if same_but_for_a_playing_time(&view, &self.saved_view)
+            || self.projects.view_file().is_none()
+        {
             return;
         }
         self.saved_view = view;
@@ -252,6 +259,7 @@ impl EditorState {
             let save = SaveSettingsFile::holding("view of the project", path, bytes);
             self.tasks.spawn(save).map(drop)
         });
+        self.saved_view = self.view();
         if let Err(error) = flushed {
             self.errors.report(
                 error.context("could not save where the preview was in the project closed"),
@@ -304,4 +312,12 @@ impl EditorState {
         self.gpu_lane.runtime.set_files_root(project.folder());
         self.projects.current = Some(project);
     }
+}
+
+/// Whether `view` differs from `saved` only by the time of a preview playing in both.
+fn same_but_for_a_playing_time(view: &ProjectView, saved: &ProjectView) -> bool {
+    let playing = view.preview.playback.playing && saved.preview.playback.playing;
+    let mut at_the_saved_time = view.clone();
+    at_the_saved_time.preview.time_in_nanoseconds = saved.preview.time_in_nanoseconds;
+    view == saved || (playing && at_the_saved_time == *saved)
 }

@@ -190,6 +190,8 @@ pub struct EditorState {
     saved_view: ProjectView,
     /// Writes it, off the UI thread.
     view_saver: Trigger<SaveSettingsFile>,
+    /// Whether the quit has written the view as it was then, which it does once.
+    view_flushed_on_quit: bool,
     settings: Settings,
     /// `None` when it could not start - the editor works without it, and
     /// says so once in the log.
@@ -499,6 +501,7 @@ impl EditorState {
             #[cfg(not(target_arch = "wasm32"))]
             debug_options_saver: debug_options::options_saver(&tasks, &directories.user),
             saved_view: ProjectView::default(),
+            view_flushed_on_quit: false,
             view_saver: chosen_file_saver(
                 &tasks,
                 "view of the project",
