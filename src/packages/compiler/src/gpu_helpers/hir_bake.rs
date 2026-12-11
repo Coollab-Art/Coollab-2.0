@@ -4,7 +4,7 @@ use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
 use crate::uniform_field::wgsl_type_of_code;
-use runtime::operations::prelude::{DataType, DtyImageSize, DtyRegion2D, Outside};
+use runtime::operations::prelude::{DataType, DtyImageSize, DtyOutside, DtyRegion2D, Outside};
 use slots::prelude::IntegerValue;
 use slots::{
     CodeEncoding, Form, Format, GridShape, InheritedRole, SlotType, StorageFormats, Stored,
@@ -16,8 +16,9 @@ use utils::{OptionExt, Result, internal_error, unsupported_error};
 /// runtime kept in it, its image's `Stored` given then - stored in a format its reader allows
 /// (`Stored::baked`). A function of a `Position2D` fills an image of `resolution` spanning the
 /// scene frame (`slots`'s `frame.rs`), or `region` where its readers read more of it
-/// (`insert_bakes`), which its image says it spans (`HirSetImageSpan`), clamped outside it; one of one float a row of texels as wide as
-/// `resolution`, spanning [0, 1]. A single value or a constant function wired in fills the
+/// (`insert_bakes`), or another image's (`bake_at_the_texels_of`), which its image says it spans
+/// (`HirSetImageSpan`), clamped outside it unless `outside` says otherwise; one of one float a
+/// row of texels as wide as `resolution`, spanning [0, 1]. A single value or a constant function wired in fills the
 /// image. Its data keeps the function's form - an image, or a row for a function of one float - so
 /// a consumer composing a function reads it back as one along its grid (`FunctionShader`'s
 /// `Called::Sample`). See
@@ -32,6 +33,9 @@ pub struct HirBake {
     pub resolution: InputPin<DtyImageSize>,
     /// The region a 2D grid covers: the frame of `resolution` without one.
     pub(crate) region: Option<InputPin<DtyRegion2D>>,
+    /// What its image is outside its region: its edge without one, the closest guess of the
+    /// function.
+    pub(crate) outside: Option<InputPin<DtyOutside>>,
     function_type: ValueFunctionType,
     stored: PassStored,
     grid: GridShape,
@@ -213,13 +217,14 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) {output} {{
                 names.size, names.root
             ))
         })?;
-        // Read outside its region, a bake gives its edge: the closest guess of the function.
+        let outside = match &self.outside {
+            Some(outside) => outside.require_producer()?,
+            None => graph.add_node(HirConstant::new(Outside::Clamp)),
+        };
         let mut spanned = HirSetImageSpan::new(self.data_type());
         spanned.label = Some(label);
         spanned.image.connect(baked)?;
-        spanned
-            .outside
-            .connect(graph.add_node(HirConstant::new(Outside::Clamp)));
+        spanned.outside.connect(outside);
         if let Some(region) = region {
             spanned.set_region(region);
         }

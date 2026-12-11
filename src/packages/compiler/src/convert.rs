@@ -243,8 +243,10 @@ fn image_converted_as_code(
     graph.add_fallible_dyn_node(converting)
 }
 
-/// `bake` of `function`, at the resolution of the ImageData `image` and over its span, so each
-/// of its texels is one of `image`'s: how a function computed pointwise from `image` is stored.
+/// `bake` of `function`, at the resolution of the ImageData `image` and over its span - its
+/// region, and what it is outside it - so each of its texels is one of `image`'s, and it repeats,
+/// mirrors or fades out past them as `image` does: how a function computed pointwise from `image`
+/// is stored.
 pub(crate) fn bake_at_the_texels_of(
     graph: &mut impl GraphBuilder,
     mut bake: HirBake,
@@ -260,6 +262,7 @@ pub(crate) fn bake_at_the_texels_of(
         graph.add_node_with_outputs(span)
     };
     bake.set_region(span.region);
+    bake.set_outside(span.outside);
     graph.add_fallible_dyn_node(bake)
 }
 
