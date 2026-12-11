@@ -38,7 +38,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 A node's performance badge stays shown instead of flashing on and off when its work is done inside the node it is wired into, like a Voronoi plugged into Mix Colors.
 - 🐛 Particles or a Table too large for the graphics card, such as one particle on each pixel of a big image, say so and ask for fewer, instead of failing with an internal error.
 - 🤏 Color Ramp's colours: a click on the ramp adds a random colour there, selected so the colour picker edits it, instead of a double-click that copied the colour before it and left the previous colour selected.
-- 🤏 Color Ramp's colours: drag a colour's mark down below the ramp to delete it, as in Coollab 1; dragging it over the ramp never deletes it.
+- 🤏 Color Ramp's colours: drag a colour's mark well below the ramp and release it there to delete it, as in Coollab 1. The mark hides once it is far enough below, and dragging it back up before releasing keeps it.
 - 🐛 Color Ramp's colours: a click on a mark selects it, a mark dragged stops at either end of the ramp instead of going past it, the ramp no longer shows a line of transparency along its top, and the selected colour's settings no longer flash when a colour is added.
 
 ## 2.0.0-alpha.3 Modulation

@@ -1,6 +1,6 @@
 //! The Inspector's colour ramp of a Color Ramp's keys: a click on the ramp adds a key there, the
 //! one its widgets then edit from the frame of the click, and a mark dragged stays between 0 and 1,
-//! its key deleted when dragged down off the widget.
+//! its key deleted when released well below the widget.
 
 use super::tables::keys_of;
 use super::{click_at, place};
@@ -109,19 +109,36 @@ fn a_mark_dragged_stays_between_0_and_1() {
     assert!(editor.take_error().is_none());
 }
 
-/// A mark dragged over the ramp keeps its key; dragged down off the widget, its key is deleted.
+/// A mark is deleted only when released well below the widget: not dragged just off it, nor
+/// dragged back up before its release.
 #[test]
-fn a_mark_dragged_down_off_the_widget_deletes_its_key() {
+fn a_mark_released_well_below_the_widget_deletes_its_key() {
     let mut editor = TestEditor::new();
     let node = selected_ramp(&mut editor);
     let height = ramp_rect(&editor).height();
 
     let last_mark = on_mark(&editor, 1.0);
-    drag(&mut editor, last_mark, vec2(0.0, -height));
-    assert_eq!(positions(&editor, node).len(), 2, "kept over the ramp");
+    drag(&mut editor, last_mark, vec2(0.0, height));
+    assert_eq!(
+        positions(&editor, node).len(),
+        2,
+        "kept just off the widget"
+    );
 
     let last_mark = on_mark(&editor, 1.0);
-    drag(&mut editor, last_mark, vec2(0.0, height));
+    drag_through(
+        &mut editor,
+        last_mark,
+        &[vec2(0.0, 4.0 * height), Vec2::ZERO],
+    );
+    assert_eq!(
+        positions(&editor, node).len(),
+        2,
+        "kept when dragged back up"
+    );
+
+    let last_mark = on_mark(&editor, 1.0);
+    drag(&mut editor, last_mark, vec2(0.0, 4.0 * height));
     assert_eq!(positions(&editor, node), vec![0.0]);
     // TODO(Tables): no error once the sort of the keys by position, a job, no longer hands its
     // order of the 2 rows before to the gather of the 1 left, for a frame ("element 1 of a buffer
@@ -131,12 +148,26 @@ fn a_mark_dragged_down_off_the_widget_deletes_its_key() {
 
 /// Presses at `press`, moves the mouse by `by` in a few frames, and releases.
 fn drag(editor: &mut TestEditor, press: Pos2, by: Vec2) {
+    drag_through(editor, press, &[by]);
+}
+
+/// Presses at `press`, moves the mouse to each of `stops` from it in turn, in a few frames each,
+/// and releases at the last.
+fn drag_through(editor: &mut TestEditor, press: Pos2, stops: &[Vec2]) {
     let mut events = vec![
         egui::Event::PointerMoved(press),
         primary_button(press, true),
     ];
-    events.extend((1..=4).map(|step| egui::Event::PointerMoved(press + by * step as f32 / 4.0)));
-    events.push(primary_button(press + by, false));
+    let mut from = Vec2::ZERO;
+    for &to in stops {
+        events.extend(
+            (1..=4).map(|step| {
+                egui::Event::PointerMoved(press + from + (to - from) * step as f32 / 4.0)
+            }),
+        );
+        from = to;
+    }
+    events.push(primary_button(press + from, false));
     for event in events {
         editor.ui().event(event);
         editor.step();

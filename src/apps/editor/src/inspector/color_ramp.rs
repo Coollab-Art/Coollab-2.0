@@ -2,8 +2,8 @@
 //! rendered by the UiNode's widget render (`editor_state::widget_renders`) in its own space -
 //! mixed in Oklab, premultiplied - over the transparency checkerboard, a mark under it per key.
 //! A click on the ramp adds a key there, selected, and a press dragged moves it; a mark is
-//! dragged along, between 0 and 1, or down off the widget to delete its key, selected to edit its
-//! colour with the Inspector's colour widget, and right-clicked for its menu.
+//! dragged along, between 0 and 1, or well below the widget to delete its key as it is released,
+//! selected to edit its colour with the Inspector's colour widget, and right-clicked for its menu.
 
 use super::keys::{
     AxisMapping, Key, KeyEdits, cached_keys, interpolation_before, key_menu_head, key_of, menu_key,
@@ -31,6 +31,9 @@ const MARK_HEIGHT: f32 = 14.0;
 const MARK_HALF_WIDTH: f32 = 6.0;
 /// What a screen reader, or a test, calls the ramp and its marks.
 pub(crate) const RAMP_LABEL: &str = "Colour ramp";
+/// How far below the widget, in widget heights, a mark dragged is deleted as it is released: far
+/// enough that a mark dragged along the ramp, a little off it, never is.
+const DELETE_DISTANCE_IN_HEIGHTS: f32 = 2.0;
 /// How far from a mark a press still grabs it.
 const GRAB_RADIUS: f32 = 9.0;
 
@@ -43,6 +46,8 @@ struct Memory {
     /// The key added by the last press, until its row is read: selected, dragged and edited
     /// before then, so the widgets editing it do not vanish for the frame between.
     added: Option<Key>,
+    /// The mark dragged is past the delete limit: hidden, its key deleted if released there.
+    deleting: bool,
 }
 
 pub(super) fn color_ramp(
@@ -84,7 +89,8 @@ pub(super) fn color_ramp(
         span,
     };
 
-    draw_marks(ui, strip, &keys, &along, memory.selected);
+    let hidden = memory.dragged.filter(|_| memory.deleting);
+    draw_marks(ui, strip, &keys, &along, memory.selected, hidden);
     press(
         ui,
         &response,
@@ -97,7 +103,7 @@ pub(super) fn color_ramp(
     )?;
     drag(
         &response,
-        rect.bottom(),
+        rect.bottom() + DELETE_DISTANCE_IN_HEIGHTS * rect.height(),
         &keys,
         &along,
         &edits,
@@ -153,10 +159,18 @@ fn draw_bar(ui: &Ui, bar: Rect, image: WidgetImage) -> Option<Error> {
     failure
 }
 
-/// A triangle under the ramp per key, pointing at its position, filled with its colour.
-fn draw_marks(ui: &Ui, strip: Rect, keys: &[Key], along: &AxisMapping, selected: Option<RowId>) {
+/// A triangle under the ramp per key but the `hidden` one, pointing at its position, filled
+/// with its colour.
+fn draw_marks(
+    ui: &Ui,
+    strip: Rect,
+    keys: &[Key],
+    along: &AxisMapping,
+    selected: Option<RowId>,
+    hidden: Option<RowId>,
+) {
     let painter = ui.painter_at(strip.expand(MARK_HALF_WIDTH));
-    for key in keys {
+    for key in keys.iter().filter(|key| Some(key.id) != hidden) {
         let x = along.to_screen(key.position);
         let is_selected = selected == Some(key.id);
         let stroke = if is_selected {
@@ -253,39 +267,42 @@ fn on_ramp(position: f64) -> f64 {
 }
 
 /// The key dragged follows the pointer along, held between 0 and 1, one undo entry per drag;
-/// dragged below the widget, `bottom`, it is deleted - not over the ramp, where a mark is dragged
-/// across colours.
+/// released below `delete_limit`, it is deleted, and hidden while there, so dragging it back up
+/// keeps it.
 fn drag(
     response: &Response,
-    bottom: f32,
+    delete_limit: f32,
     keys: &[Key],
     along: &AxisMapping,
     edits: &KeyEdits,
     memory: &mut Memory,
     commands: &mut CommandQueue,
 ) -> Result<()> {
-    if let Some(dragged) = memory.dragged
+    let Some(dragged) = memory.dragged else {
+        return Ok(());
+    };
+    // The key just added is dragged before its row is read.
+    let added = (memory.added.as_ref()).filter(|added| added.id == dragged);
+    let key = key_of(keys, dragged).or(added).cloned();
+    if let Some(key) = &key
         && response.dragged()
         && let Some(pointer) = response.interact_pointer_pos()
     {
-        // The key just added is dragged before its row is read.
-        let added = (memory.added.as_ref()).filter(|added| added.id == dragged);
-        if let Some(key) = key_of(keys, dragged).or(added) {
-            if pointer.y > bottom {
-                commands.push(edits.end_entry(key));
-                commands.push(edits.remove(key));
-                (memory.dragged, memory.selected, memory.added) = (None, None, None);
-            } else {
-                let position = on_ramp(along.to_data(pointer.x));
-                commands.push(edits.set_position(key, position)?);
-            }
+        memory.deleting = pointer.y > delete_limit;
+        if !memory.deleting {
+            let position = on_ramp(along.to_data(pointer.x));
+            commands.push(edits.set_position(key, position)?);
         }
     }
-    if response.drag_stopped()
-        && let Some(dragged) = memory.dragged.take()
-        && let Some(key) = key_of(keys, dragged)
-    {
-        commands.push(edits.end_entry(key));
+    if response.drag_stopped() {
+        if let Some(key) = &key {
+            commands.push(edits.end_entry(key));
+            if memory.deleting {
+                commands.push(edits.remove(key));
+                memory.selected = None;
+            }
+        }
+        (memory.dragged, memory.deleting) = (None, false);
     }
     Ok(())
 }
