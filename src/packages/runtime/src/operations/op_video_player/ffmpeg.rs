@@ -255,7 +255,11 @@ fn set_colorspace(scaler: &mut ffmpeg::software::scaling::Context, input: Scaler
     // SAFETY: `scaler` owns a valid `SwsContext`; `sws_getCoefficients`
     // returns a static table for any colourspace.
     unsafe {
-        let source = ffmpeg::ffi::sws_getCoefficients(ffmpeg::ffi::AVColorSpace::from(space).0);
+        // Bindgen makes an enum a `c_uint` on Linux and macOS, a `c_int`
+        // with MSVC; a colourspace fits either.
+        let source = ffmpeg::ffi::sws_getCoefficients(
+            ffmpeg::ffi::AVColorSpace::from(space).0 as std::ffi::c_int,
+        );
         let destination = ffmpeg::ffi::sws_getCoefficients(ffmpeg::ffi::SWS_CS_DEFAULT);
         // -1 for a source that is not YUV, which has no matrix to set.
         ffmpeg::ffi::sws_setColorspaceDetails(

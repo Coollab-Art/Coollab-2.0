@@ -288,12 +288,12 @@ const OUR_TARGETS: &[&str] = &[
     "tasks",
     "utils",
     "slots",
+    "ffmpeg_prebuilt",
 ];
 
 #[cfg(not(target_arch = "wasm32"))]
 type Guards = Vec<tracing_appender::non_blocking::WorkerGuard>;
 
-#[cfg(not(target_arch = "wasm32"))]
 /// Where the log's console output goes.
 #[cfg(not(target_arch = "wasm32"))]
 enum Console {
