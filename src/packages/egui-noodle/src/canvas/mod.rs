@@ -33,6 +33,7 @@ pub use view::*;
 pub use wires::*;
 
 use crate::{Graph, NodeIdentifier, Wire};
+use draw::{badge_shapes, wire_shapes};
 use egui::{
     LayerId, Painter, Pos2, Rect, Response, Sense, Shape, Ui, UiBuilder, Vec2, emath::TSTransform,
 };
@@ -191,7 +192,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         self.advance_view_animation(ui.ctx());
 
         let to_global = self.view.to_global(panel_rect);
-        let content_scale = self.view.zoom.max(1.0);
+        let content_scale = node_ui::content_scale_at_zoom(self.view.zoom);
         let nodes_to_global = to_global * TSTransform::from_scaling(1.0 / content_scale);
         let viewport = to_global.inverse() * panel_rect;
         let clip_rect = panel_rect.intersect(ui.clip_rect());
@@ -296,6 +297,9 @@ impl<I: NodeIdentifier> Canvas<I> {
         // Wires go behind nodes but need this frame's pin positions, so their
         // slot is reserved now and filled once the nodes are drawn.
         let wires_slot = canvas_ui.painter().add(Shape::Noop);
+        // Badges go over the wires but behind every node, on the nodes' layer
+        // so their text is rasterised at the zoom, like a node's.
+        let badges_slot = nodes_ui.painter().add(Shape::Noop);
 
         let nodes = self.draw_nodes(
             &mut nodes_ui,
@@ -313,9 +317,14 @@ impl<I: NodeIdentifier> Canvas<I> {
             canvas_ui.painter(),
             style,
         );
+        let highlights = self.wire_highlights(&wires, style);
         canvas_ui
             .painter()
-            .set(wires_slot, self.wire_shapes(&wires, style));
+            .set(wires_slot, wire_shapes(&wires, &highlights, style));
+        nodes_ui.painter().set(
+            badges_slot,
+            badge_shapes(&wires, &highlights, content_scale, style),
+        );
 
         let layout = GraphLayout {
             to_global,

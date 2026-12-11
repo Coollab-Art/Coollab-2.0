@@ -229,11 +229,20 @@ pub(crate) type WgslOf = fn(&str) -> String;
 enum ValueRead {
     /// Its values as they are, in its own encoding.
     AsComputed(CodeEncoding),
-    /// A shape drawn, in [`WHITE_AT_ALPHA_ENCODING`]: its coverage of each point.
-    Drawn,
+    /// A shape drawn: its coverage of each point, an opacity read as the ValueType read - white
+    /// at that alpha in [`WHITE_AT_ALPHA_ENCODING`] as a colour, else the number itself.
+    Drawn(DrawnAs),
     /// A subtype of the colour read as one ([`subtype_read_as_colour`]): in this encoding, its
     /// WGSL written from the value's.
     Subtype(Encoding, WgslOf),
+}
+
+/// What a shape's coverage is read as ([`ValueRead::Drawn`]).
+#[derive(Clone, Copy)]
+enum DrawnAs {
+    Colour,
+    /// A number, an opacity's, in this encoding.
+    Number(Encoding),
 }
 
 impl ValueRead {
@@ -255,7 +264,19 @@ impl ValueRead {
             return Ok(ValueRead::Subtype(encoding, wgsl));
         }
         match ValueTypeStep::between(&from, &value_type) {
-            Some(ValueTypeStep::Drawn) => Ok(ValueRead::Drawn),
+            Some(ValueTypeStep::Drawn) if value_type.is_color() => {
+                Ok(ValueRead::Drawn(DrawnAs::Colour))
+            }
+            Some(ValueTypeStep::Drawn) => {
+                let encoding =
+                    Encoding::of_shader_value(value_type).with_internal_context(|| {
+                        format!(
+                            "a shape drawn as a {}, which no shader holds",
+                            value_type.label()
+                        )
+                    })?;
+                Ok(ValueRead::Drawn(DrawnAs::Number(encoding)))
+            }
             step => Err(unsupported_error!(
                 "reading a function computing a {} as one computing a {}, through {step:?}",
                 from.label(),
@@ -267,7 +288,8 @@ impl ValueRead {
     fn encoding(&self) -> CodeEncoding {
         match self {
             ValueRead::AsComputed(encoding) => *encoding,
-            ValueRead::Drawn => WHITE_AT_ALPHA_ENCODING.into(),
+            ValueRead::Drawn(DrawnAs::Colour) => WHITE_AT_ALPHA_ENCODING.into(),
+            ValueRead::Drawn(DrawnAs::Number(encoding)) => (*encoding).into(),
             ValueRead::Subtype(encoding, _) => (*encoding).into(),
         }
     }
@@ -297,10 +319,16 @@ fn read_as_value_type(
         ValueRead::AsComputed(encoding) => return Ok((called, encoding)),
         // Inside where the distance is negative, its edge softened over the footprint: a true
         // distance moves by as much over it (`builtin::antialias`, composing anywhere).
-        ValueRead::Drawn => (
-            "import builtin::antialias::antialiased_step;",
-            format!("vec4f(antialiased_step(0.0, -computed({arguments})))"),
-        ),
+        ValueRead::Drawn(drawn_as) => {
+            let coverage = format!("antialiased_step(0.0, -computed({arguments}))");
+            (
+                "import builtin::antialias::antialiased_step;",
+                match drawn_as {
+                    DrawnAs::Colour => white_at_alpha_wgsl(&coverage),
+                    DrawnAs::Number(_) => coverage,
+                },
+            )
+        }
         ValueRead::Subtype(_, wgsl) => ("", wgsl(&format!("computed({arguments})"))),
     };
     let encoding = value_read.encoding();

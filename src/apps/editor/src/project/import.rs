@@ -72,6 +72,21 @@ pub struct Candidate {
     format: Format,
 }
 
+impl Candidate {
+    /// Whether what to do with it is asked: a scene kept as its one file
+    /// (`Format::is_kept_as_its_file`), bigger than `limit_in_bytes`. The
+    /// others are copied.
+    fn is_asked_about(&self, limit_in_bytes: u64) -> bool {
+        self.format.is_kept_as_its_file() && self.size_in_bytes > limit_in_bytes
+    }
+}
+
+/// A file an import asks about.
+pub struct LargeFile {
+    pub path: PathBuf,
+    pub size_in_bytes: u64,
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 /// The files of `paths` that can be imported - of a format we read, folders
 /// walked - and those that can't.
@@ -115,15 +130,16 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// The candidates bigger than `limit_in_bytes` that may be linked or moved in
-/// rather than copied: the ones to ask about.
-pub fn large(candidates: &[Candidate], limit_in_bytes: u64) -> Vec<PathBuf> {
+/// The candidates that may be linked or moved in rather than copied: the
+/// ones to ask about.
+pub fn large(candidates: &[Candidate], limit_in_bytes: u64) -> Vec<LargeFile> {
     candidates
         .iter()
-        .filter(|candidate| {
-            candidate.format.is_kept_as_its_file() && candidate.size_in_bytes > limit_in_bytes
+        .filter(|candidate| candidate.is_asked_about(limit_in_bytes))
+        .map(|candidate| LargeFile {
+            path: candidate.path.clone(),
+            size_in_bytes: candidate.size_in_bytes,
         })
-        .map(|candidate| candidate.path.clone())
         .collect()
 }
 
@@ -144,7 +160,7 @@ pub fn import(
     let mut imported = Vec::new();
     let mut errors = Vec::new();
     for candidate in candidates {
-        let mode = if candidate.size_in_bytes > limit_in_bytes {
+        let mode = if candidate.is_asked_about(limit_in_bytes) {
             large_files
         } else {
             ImportMode::Copy
@@ -188,7 +204,9 @@ fn import_content(
     let file = match (mode, candidate.format.is_kept_as_its_file()) {
         (ImportMode::Link, true) => AssetFile::linked(path, folder, machine_id)?,
         (ImportMode::Move, true) => AssetFile::stored_like(path),
-        // A format reading files beside its own is copied with them.
+        // A format reading files beside its own is copied with them: never
+        // asked about (`Candidate::is_asked_about`), it only lands here when
+        // a caller forces a mode.
         (ImportMode::Copy, _) | (ImportMode::Link | ImportMode::Move, false) => {
             let content = ImportedContent::Copied {
                 path: path.clone(),

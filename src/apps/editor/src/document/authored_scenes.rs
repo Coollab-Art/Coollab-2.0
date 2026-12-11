@@ -339,9 +339,9 @@ mod tests {
     use crate::document::*;
     use compiler::CompileDebugOptions;
     use coollab_formats::ui_graph::{UiNodeIndex, build_preview_graph};
-    use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration};
+    use coollab_formats::{InputDeclaration, OutputDeclaration};
     use egui::Pos2;
-    use egui_noodle::{InPin, OutPin, Wire};
+    use egui_noodle::Wire;
     use scene_format::EntryMetadata;
     use shader_utils::NAGA_STACK_SIZE;
     use slots::prelude::{NumberValue, Value};
@@ -398,22 +398,6 @@ mod tests {
         })
     }
 
-    /// The one pin of an Input UiNode, its output.
-    fn pin_of_input_node(node: NodeId) -> OutPin<NodeId> {
-        OutPin {
-            node,
-            output: output_id(GRAPH_UI_NODE_PIN),
-        }
-    }
-
-    /// The one pin of an Output UiNode, its input.
-    fn pin_of_output_node(node: NodeId) -> InPin<NodeId> {
-        InPin {
-            node,
-            input: input_id(GRAPH_UI_NODE_PIN),
-        }
-    }
-
     /// A graph scene taking an image `source`, which it gives on as
     /// `image` through `post.fs`; and its Input UiNode.
     fn post_scene(document: &mut Document, minter: &mut NodeIdMinter) -> (SceneId, NodeId) {
@@ -425,7 +409,7 @@ mod tests {
         add_wire(
             document,
             Wire {
-                from: pin_of_input_node(source),
+                from: input_ui_node_pin(source),
                 to: input(post, "input_image"),
             },
         );
@@ -433,7 +417,7 @@ mod tests {
             document,
             Wire {
                 from: image_output(post),
-                to: pin_of_output_node(output),
+                to: output_ui_node_pin(output),
             },
         );
         (scene, source)

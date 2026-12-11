@@ -12,7 +12,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
     WhenUnwanted,
 };
-use utils::{Error, OptionExt, Result, ResultExt, in_mebibytes, internal_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, format_file_size, internal_error, user_error};
 
 /// Attached to a report that could not be sent, so the UI can offer to save
 /// it instead.
@@ -99,8 +99,8 @@ impl Task for SendReport {
             };
             let omitted_note = match project_omitted_bytes {
                 Some(bytes) => format!(
-                    " Your project was too big to attach ({:.0} MB): we may ask you for it.",
-                    in_mebibytes(bytes)
+                    " Your project was too big to attach ({}): we may ask you for it.",
+                    format_file_size(bytes)
                 ),
                 None => String::new(),
             };

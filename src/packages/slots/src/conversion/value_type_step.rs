@@ -18,8 +18,7 @@ pub enum ValueTypeStep {
     /// The same numbers, read as another ValueType: a number read as a percentage of a range
     /// (`Percentage`, `SignedPercentage`) or as an `Opacity`, which a [`Fit`](super::Fit) may bring
     /// into its range, a `Percentage` read as an `Opacity`, or a percentage read as is, which a
-    /// reading resolves into ([`WireReading::resolved_step`]), or a `SignedDistance` read as a
-    /// `Length`, in the same unit, negative inside as a length may be.
+    /// reading resolves into ([`WireReading::resolved_step`]).
     Relabel,
     /// A percentage of a range read as a number or as the other percentage, its range mapped onto
     /// another: what a reading remapping it resolves into ([`WireReading::resolved_step`]), never
@@ -37,10 +36,12 @@ pub enum ValueTypeStep {
     EnumPosition(&'static [&'static str]),
     /// As a wire reads it.
     Reading(WireReading),
-    /// A `SignedDistance` shown as a `Color` - or as any colour ValueType one is a subtype of, a
-    /// `Radiance`: its shape drawn, white inside, transparent outside, antialiased over the
-    /// footprint its consumer evaluates it at (`footprint()`: a pixel). Never asked about, as a
-    /// subtype; only from a function of a position, which a footprint is the size of an area of.
+    /// A `SignedDistance` read as what an `Opacity` is a subtype of - a `Number`, a `Color`, a
+    /// `Radiance` - or as an `Opacity` itself: its shape drawn into its coverage, 1 inside, 0
+    /// outside, antialiased over the footprint its consumer evaluates it at (`footprint()`: a
+    /// pixel), then read as an opacity is (white at that alpha as a colour). Never asked about, as
+    /// a subtype; only from a function of a position, which a footprint is the size of an area of.
+    /// The distance itself is read through a UiNode saying so ("Distance to Shape").
     Drawn,
 }
 
@@ -60,7 +61,7 @@ impl ValueTypeStep {
         if from.is_subtype_of(to) {
             return Some(ValueTypeStep::Subtype);
         }
-        if *from == ValueType::SignedDistance && ValueType::Color.is_subtype_of(to) {
+        if *from == ValueType::SignedDistance && ValueType::Opacity.is_subtype_of(to) {
             return Some(ValueTypeStep::Drawn);
         }
         let reaches = |value_type: ValueType| from.is_subtype_of(&value_type);
@@ -104,9 +105,6 @@ impl ValueTypeStep {
             }
             ValueType::Length if reaches(ValueType::Number) => {
                 return Some(ValueTypeStep::NumberAsLength);
-            }
-            ValueType::Length if *from == ValueType::SignedDistance => {
-                return Some(ValueTypeStep::Relabel);
             }
             ValueType::Color if reaches(ValueType::Radiance) => {
                 WireReading::RadianceToColor(RadianceToColor::default())
@@ -174,26 +172,26 @@ mod tests {
     use super::*;
     use crate::Form;
 
-    /// A signed distance is drawn as a colour, read as a `Length` without being one (the user picks
-    /// it, a shape's distance driving a size), and as no bare number.
+    /// A signed distance is drawn into what an opacity reads as - a number, a colour - never read
+    /// as its distance: no `Length`, which would take it as is.
     #[test]
-    fn a_signed_distance_is_drawn_as_a_colour_and_read_as_a_length() {
+    fn a_signed_distance_is_drawn_into_what_an_opacity_reads_as() {
+        for to in [
+            ValueType::Opacity,
+            ValueType::Number,
+            ValueType::Color,
+            ValueType::Radiance,
+        ] {
+            assert_eq!(
+                ValueTypeStep::between(&ValueType::SignedDistance, &to),
+                Some(ValueTypeStep::Drawn),
+                "into {to:?}"
+            );
+        }
         assert!(!ValueType::SignedDistance.is_subtype_of(&ValueType::Length));
         assert_eq!(
             ValueTypeStep::between(&ValueType::SignedDistance, &ValueType::Length),
-            Some(ValueTypeStep::Relabel)
-        );
-        assert_eq!(
-            ValueTypeStep::between(&ValueType::SignedDistance, &ValueType::Number),
             None
-        );
-        assert_eq!(
-            ValueTypeStep::between(&ValueType::SignedDistance, &ValueType::Color),
-            Some(ValueTypeStep::Drawn)
-        );
-        assert_eq!(
-            ValueTypeStep::between(&ValueType::SignedDistance, &ValueType::Radiance),
-            Some(ValueTypeStep::Drawn)
         );
     }
 

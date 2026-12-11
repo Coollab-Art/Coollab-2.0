@@ -28,13 +28,15 @@ python src/packages/ffmpeg-prebuilt/update.py
 
 Run it again whenever the build says the FFmpeg fetched is not the one pinned (after a pull that moved `release.json`). A build without it fails in `ffmpeg-sys-the-third`, or in `ffmpeg-prebuilt` with this same command as the fix.
 
+**libclang**, which `ffmpeg-sys-the-third` reads FFmpeg's headers with (through `bindgen`). A build without it fails in `ffmpeg-sys-the-third` with "Cannot find clang". It comes with the Xcode command line tools on macOS; see below for Linux and Windows.
+
 ### On Linux/macOS
 
 Install via your package manager:
 
 ```bash
 # Debian/Ubuntu
-sudo apt install cmake pkg-config libasound2-dev
+sudo apt install cmake pkg-config libasound2-dev libclang-dev
 
 # macOS
 brew install cmake
@@ -44,8 +46,15 @@ What each piece is for:
 - `cmake` - builds assimp (the 3D model importer) from source.
 - `pkg-config` - used by Rust build scripts to locate system libraries. Linux only.
 - `libasound2-dev` - ALSA development headers, required by `cpal` (audio capture) at compile time. Linux only; macOS uses CoreAudio.
+- `libclang-dev` - libclang, for `bindgen`. Linux only; macOS has it from Xcode.
 
 ### On Windows
 
-Nothing more to install.
+**LLVM**, for libclang:
+
+```powershell
+winget install LLVM.LLVM
+```
+
+It installs into `C:\Program Files\LLVM`, where the build finds `libclang.dll` on its own; installed elsewhere, set `LIBCLANG_PATH` to its `bin` folder.
 

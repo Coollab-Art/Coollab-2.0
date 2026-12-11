@@ -4,13 +4,14 @@
 use crate::command::CommandCompletion;
 use crate::command::commands::{machine_settings, user_settings};
 use crate::settings::{
-    MACHINE_ID_MIGRATIONS, MachineSettings, SettingsFile, UserSettings, WINDOW_PLACEMENT_MIGRATIONS,
+    MACHINE_ID_MIGRATIONS, MachineSettings, RECENT_PROJECTS_MIGRATIONS, SettingsFile, UserSettings,
+    WINDOW_PLACEMENT_MIGRATIONS,
 };
 use crate::test_harness::TestEditor;
 use crate::theme::Theme;
 use crate::window_placement::WindowPlacement;
 use serde_json::json;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn set_user(editor: &mut TestEditor, id: &str, value: serde_json::Value) {
     editor.run_command(set_user_command(id, value)).unwrap();
@@ -102,6 +103,13 @@ fn the_first_versions_files_still_load() {
             .unwrap()
             .unwrap();
     assert_eq!(id, "0123456789abcdef");
+    let recent: Vec<PathBuf> = persistence::read_versioned(
+        &fixtures.join("recent_projects.v1.json5"),
+        RECENT_PROJECTS_MIGRATIONS,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(recent, [PathBuf::from("C:/Projects/Waves")]);
     let placement: WindowPlacement = persistence::read_versioned(
         &fixtures.join("window_placement.v1.json5"),
         WINDOW_PLACEMENT_MIGRATIONS,

@@ -6,6 +6,7 @@ use crate::command::CommandQueue;
 use crate::command::commands::project;
 use crate::document::{AssetId, Document, SceneId, Unused};
 use std::collections::{BTreeMap, BTreeSet};
+use utils::format_file_size;
 
 /// The open cleanup: the size of each asset's file, measured when it opened,
 /// and what the user ticked. What is unused follows the document, so an edit
@@ -28,7 +29,7 @@ struct Listed {
     of_imported: BTreeSet<AssetId>,
     /// The size of the files nothing names, and of those of the unused
     /// library copies.
-    rest_size: u64,
+    rest_size_in_bytes: u64,
 }
 
 impl Cleanup {
@@ -68,7 +69,10 @@ impl Listed {
                 let assets = document.assets_of(*scene);
                 of_imported.extend(assets.iter().copied());
                 let name = document.scene(*scene).map_or("", |scene| scene.name());
-                (*scene, format!("{name} ({})", megabytes(size_of(&assets))))
+                (
+                    *scene,
+                    format!("{name} ({})", format_file_size(size_of(&assets))),
+                )
             })
             .collect();
         let rest: Vec<AssetId> = unused
@@ -78,7 +82,7 @@ impl Listed {
             .copied()
             .collect();
         Self {
-            rest_size: size_of(&rest),
+            rest_size_in_bytes: size_of(&rest),
             unused,
             imported,
             of_imported,
@@ -141,7 +145,7 @@ pub fn show_cleanup_prompt(
             format!(
                 "{} unused library nodes, and the files nothing uses ({})",
                 listed.unused.library.len(),
-                megabytes(listed.rest_size)
+                format_file_size(listed.rest_size_in_bytes)
             ),
         );
         ui.add_space(6.0);
@@ -203,8 +207,4 @@ fn toggle(ticked: &mut BTreeSet<SceneId>, scene: SceneId, on: bool) {
     } else {
         ticked.remove(&scene);
     }
-}
-
-fn megabytes(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / 1_000_000.0)
 }

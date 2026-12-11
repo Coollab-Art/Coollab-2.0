@@ -139,6 +139,39 @@ fn a_shape_drawn_needs_no_fragment_stage() {
     assert!(drawn.fragment_stage_uses().unwrap().is_empty());
 }
 
+/// Read as a number, a shape is its coverage, 1 inside and 0 outside, never its distance.
+#[test]
+fn a_shape_read_as_a_number_is_its_coverage() {
+    let mut graph = IrGraph::new();
+    let disk = function_of_a_position(
+        &mut graph,
+        "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
+        Encoding::SignedDistance,
+    );
+    let shader = read_as(&mut graph, disk, &image_function_type(NUMBER));
+    let prelude = format!("{}{}", FOOTPRINT_IMPORTS, conversions_wgsl());
+    let mut composer = WgslComposer::new(&prelude).unwrap();
+    let names = LeafNames {
+        uniform_variable: "parameters",
+        prefix: "disk_".to_owned(),
+    };
+    let root = shader.add_to(&mut composer, &names).unwrap();
+    let declarations = composer
+        .finish(|written| {
+            Ok(format!(
+                // An entry point keeps `coverage` from being compacted away.
+                "fn coverage(position: vec2f) -> f32 {{ {} = vec2f(0.01); return {}(position); }}\n@compute @workgroup_size(1) fn keep() {{ _ = coverage(vec2f()); }}",
+                footprint_variable(written)?,
+                written.function(root)?
+            ))
+        })
+        .unwrap();
+    let body = "results[0] = bitcast<u32>(coverage(vec2f(0.0)));\nresults[1] = bitcast<u32>(coverage(vec2f(0.9, 0.0)));";
+    let words = crate::test_utils::run_on_the_gpu(&declarations.wgsl, &[], body, 2);
+    let [inside, outside] = [f32::from_bits(words[0]), f32::from_bits(words[1])];
+    assert_eq!((inside, outside), (1.0, 0.0));
+}
+
 #[test]
 fn a_function_calling_a_derivative_needs_the_fragment_stage() {
     let mut graph = IrGraph::new();

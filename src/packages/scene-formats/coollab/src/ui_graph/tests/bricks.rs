@@ -910,9 +910,9 @@ fn disk_scenes() -> Scenes {
     scenes
 }
 
-/// A number a function computes - a constant, a noise lifted, a Sine of the time, a shape's
-/// signed distance - read as a percentage of a range or as a length is converted in the shader
-/// reading it, never as data, which holds no ValueFunction.
+/// A number a function computes - a constant, a noise lifted, a Sine of the time - read as a
+/// percentage of a range or as a length is converted in the shader reading it, never as data,
+/// which holds no ValueFunction.
 #[test]
 fn a_number_function_read_as_another_type_is_converted_in_its_shader() {
     for (producer, input, consumer) in [
@@ -921,7 +921,6 @@ fn a_number_function_read_as_another_type_is_converted_in_its_shader() {
         (HALF_ID, "radius", ROUND_ID),
         (NOISE_ID, "radius", ROUND_ID),
         (SINE_ID, "radius", ROUND_ID),
-        (DISK_ID, "radius", ROUND_ID),
     ] {
         let previewed = shown_last(
             vec![ui_node(producer, "number"), ui_node(consumer, "disk")],
@@ -930,6 +929,25 @@ fn a_number_function_read_as_another_type_is_converted_in_its_shader() {
         let compiled = compile_against(&previewed, &disk_scenes());
         assert!(compiled.is_ok(), "into '{input}': {:?}", compiled.err());
     }
+}
+
+/// A shape into a number is drawn into its coverage, the Sine lifted over its position; into a
+/// length, which would read its distance as is, it is refused.
+#[test]
+fn a_shape_into_a_number_is_drawn() {
+    for input in ["x", "amplitude"] {
+        let previewed = shown_last(
+            vec![ui_node(DISK_ID, "disk"), ui_node(SINE_ID, "sine")],
+            vec![connection(0, "main", 1, input)],
+        );
+        let compiled = compile_against(&previewed, &disk_scenes());
+        assert!(compiled.is_ok(), "into '{input}': {:?}", compiled.err());
+    }
+    let into_a_length = shown_last(
+        vec![ui_node(DISK_ID, "disk"), ui_node(ROUND_ID, "round")],
+        vec![connection(0, "main", 1, "radius")],
+    );
+    assert!(compile_against(&into_a_length, &disk_scenes()).is_err());
 }
 
 const KEYED_DISK_ID: SceneId = SceneId::from_raw(32);

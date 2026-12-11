@@ -10,30 +10,32 @@ use utils::Result;
 /// What saves one of the files the editor keeps between runs - a settings
 /// file, the debug options - once armed. One write at a time, so an older
 /// state can never land after a newer one, and the state as it is when the
-/// save runs, so the last change is what gets saved. `max_delay` is how long
-/// a change may wait to be written.
+/// save runs, so the last change is what gets saved. `coalesce` says when, as
+/// [`written_within`] for most.
 pub fn settings_saver(
     tasks: &Tasks,
     what: &'static str,
     path: PathBuf,
-    max_delay: Duration,
+    coalesce: Coalesce,
     contents: fn(&EditorState) -> Result<Vec<u8>>,
 ) -> Trigger<SaveSettingsFile> {
-    Trigger::new(
-        tasks,
-        Coalesce {
-            settle: Duration::ZERO,
-            min_interval: Duration::ZERO,
-            max_delay,
+    Trigger::new(tasks, coalesce, move || SaveSettingsFile {
+        what,
+        file: SettingsFile::At {
+            path: path.clone(),
+            contents,
         },
-        move || SaveSettingsFile {
-            what,
-            file: SettingsFile::At {
-                path: path.clone(),
-                contents,
-            },
-        },
-    )
+    })
+}
+
+/// Written on the change itself, a change never waiting more than
+/// `max_delay`.
+pub fn written_within(max_delay: Duration) -> Coalesce {
+    Coalesce {
+        settle: Duration::ZERO,
+        min_interval: Duration::ZERO,
+        max_delay,
+    }
 }
 
 /// A [`settings_saver`] whose file `contents` chooses as the save runs - the open project's -
@@ -117,7 +119,7 @@ impl Task for SaveSettingsFile {
         Lane::Blocking
     }
 
-    /// The trigger's `max_delay` is the deadline.
+    /// The trigger's `Coalesce::max_delay` is the deadline.
     fn deadline(&self) -> Option<Duration> {
         None
     }

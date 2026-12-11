@@ -1,0 +1,19 @@
+```md
+The shape's signed distance as a number: negative inside, 0 on its edge, growing outside. Wired straight into a number or a colour, a shape gives its coverage instead, 1 inside and 0 outside.
+```
+
+```json5
+{
+    inputs: [
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Number"}, role: "generator.output"}],
+    keywords: ["sdf", "field"],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return shape();
+}
+```

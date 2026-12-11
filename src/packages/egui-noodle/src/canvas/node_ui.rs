@@ -457,6 +457,12 @@ pub fn content_scale(ui: &Ui) -> f32 {
         .unwrap_or(1.0)
 }
 
+/// The `content_scale` at `zoom`: zooming out shrinks content as it is
+/// drawn, rasterised at its size; only zooming in needs it laid out bigger.
+pub(super) fn content_scale_at_zoom(zoom: f32) -> f32 {
+    zoom.max(1.0)
+}
+
 pub(super) fn content_scale_key(layer: egui::LayerId) -> Id {
     layer.id.with("egui_noodle_content_scale")
 }

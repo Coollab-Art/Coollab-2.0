@@ -12,10 +12,11 @@ use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
 pub use coollab_formats::ui_graph::QualityTrade;
 use coollab_formats::{
-    AuthoredSceneKind, PinsFrom, RuleCall, inherited_input_name, picker_defaults_arriving,
+    AuthoredSceneKind, GRAPH_UI_NODE_PIN, PinsFrom, RuleCall, inherited_input_name,
+    picker_defaults_arriving, sort_in_interface_order,
 };
 pub use coollab_formats::{PlacedScene, UiNodeKind};
-use egui_noodle::{InputId, OutputId};
+use egui_noodle::{Graph, InPin, InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
@@ -893,6 +894,41 @@ pub fn own_value_input() -> InputId {
 /// An output pin's id, by the same rule as [`input_id`].
 pub fn output_id(name: &str) -> OutputId {
     OutputId(utils::stable_hash(name))
+}
+
+/// The one pin of an Output UiNode of a graph scene, its input.
+pub fn output_ui_node_pin(node: NodeId) -> InPin<NodeId> {
+    InPin {
+        node,
+        input: input_id(GRAPH_UI_NODE_PIN),
+    }
+}
+
+/// An Output UiNode of a scene: the output it declares, and its label.
+pub struct OutputUiNode {
+    pub node: NodeId,
+    pub id: SlotId,
+    pub label: String,
+}
+
+/// The Output UiNodes of `graph`, in the order the scene's interface lists
+/// its outputs.
+pub fn output_ui_nodes(graph: &Graph<UiNode, NodeId>) -> Vec<OutputUiNode> {
+    let mut outputs: Vec<OutputUiNode> = graph
+        .nodes()
+        .filter_map(|(node, ui_node)| {
+            let output = ui_node.payload.kind().as_output()?;
+            Some(OutputUiNode {
+                node,
+                id: output.id.clone(),
+                label: output.label.clone(),
+            })
+        })
+        .collect();
+    sort_in_interface_order(&mut outputs, |output| {
+        (Cow::Borrowed(&output.label), &output.id)
+    });
+    outputs
 }
 
 /// Whether `value` is exactly of the type `pin` holds a value set on it in

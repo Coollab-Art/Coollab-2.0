@@ -22,7 +22,7 @@ pub use folder::{
 };
 pub use import::{ImportMode, Imported, ImportedContent};
 #[cfg(not(target_arch = "wasm32"))]
-pub use import::{find_candidates, import, large};
+pub use import::{LargeFile, find_candidates, import, large};
 pub use origins::{
     Check, CheckProjectFiles, Found, FoundFile, Origins, StartWatchingProjectFiles, files_to_watch,
     gather,

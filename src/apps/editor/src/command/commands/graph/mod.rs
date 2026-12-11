@@ -325,7 +325,7 @@ pub(in crate::command) fn available_node<'a>(
     node: Option<NodeId>,
 ) -> Result<(NodeId, &'a UiNodeKind), Availability> {
     let Some(id) = node_or_selected(ctx, node) else {
-        return Err(Availability::unavailable(
+        return Err(Availability::nothing_to_do(
             "no node is selected - click a node, or pass `node`",
         ));
     };

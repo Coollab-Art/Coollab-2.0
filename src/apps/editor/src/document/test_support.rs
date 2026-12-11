@@ -3,10 +3,10 @@
 
 use super::*;
 use compiler::SharedModuleResolver;
-use coollab_formats::shipped_modules;
+use coollab_formats::{GRAPH_UI_NODE_PIN, shipped_modules};
 use coollab_scenes::{EntryLocation, LibraryEntry, SceneLibrary};
 use egui::Pos2;
-use egui_noodle::Wire;
+use egui_noodle::{OutPin, Wire};
 use scene_format::EntryMetadata;
 use slots::{LibraryEntryId, Package};
 use utils::Error;
@@ -756,4 +756,12 @@ pub fn add_wire(document: &mut Document, wire: Wire<NodeId>) {
     }
     .apply(document)
     .unwrap();
+}
+
+/// The one pin of an Input UiNode of a graph scene, its output.
+pub fn input_ui_node_pin(node: NodeId) -> OutPin<NodeId> {
+    OutPin {
+        node,
+        output: output_id(GRAPH_UI_NODE_PIN),
+    }
 }

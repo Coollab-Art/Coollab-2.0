@@ -1051,8 +1051,8 @@ mod tests {
         assert!((offer.resolved(&offer.default_choice()).unwrap().value.fit).is_some());
     }
 
-    /// A shape into an ImageFunction input is drawn, without asking; a single distance, which no
-    /// pixel spreads, is not.
+    /// A shape into an ImageFunction input, or a function of numbers, is drawn, without asking; a
+    /// single distance, which no pixel spreads, is not.
     #[test]
     fn a_shape_plugs_into_an_image_drawn() {
         let shape = SlotType::Leaf(LeafType::of(
@@ -1060,9 +1060,12 @@ mod tests {
             Form::FUNCTION_OF_A_POSITION_2D,
         ));
         let image = SlotType::function_of_a_position_2d(ValueType::Color);
-        let offer = allowed(plug(PlugEnd::new(&shape), PlugTo::new(&image)));
-        assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Drawn));
-        assert!(!offer.has_choice());
+        let numbers = SlotType::function_of_a_position_2d(ValueType::Number);
+        for into in [&image, &numbers] {
+            let offer = allowed(plug(PlugEnd::new(&shape), PlugTo::new(into)));
+            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Drawn));
+            assert!(!offer.has_choice());
+        }
         for into in [image, single(ValueType::Color)] {
             assert_eq!(
                 plug(

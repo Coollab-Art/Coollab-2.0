@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::node_graph::output_ui_nodes;
+use crate::document::output_ui_nodes;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;

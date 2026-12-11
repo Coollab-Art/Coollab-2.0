@@ -85,7 +85,7 @@ The recap of one step of a multi-step plan runs every section, on that step's wo
 
 ## 6. Commit
 
-Commit the session's work once the user's review is done and the final format, tests and clippy pass is green - or right away, when the user's own rules say commits need no review. Stage only the session's own files, with a gitmoji subject (`docs/Dev/gitmoji.md`). The splits come after, each one a commit of its own made by `/split`.
+Commit the session's work once the user's review is done and the final format, tests and clippy pass is green - or right away, when the user's own rules say commits need no review. Stage only the session's own files, with a gitmoji subject (`docs/Dev/gitmoji.md`); a fix for a user's report names its id (`/investigate-report`). The splits come after, each one a commit of its own made by `/split`.
 
 ## 7. Splits
 
