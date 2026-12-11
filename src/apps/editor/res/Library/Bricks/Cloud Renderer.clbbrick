@@ -1,0 +1,62 @@
+```json5
+{
+    inputs: [
+        {id: "shape",
+         type: {parameters: [{id: "position", type: "Position3D"}], returns: "SignedDistance"},
+         role: "renderer.input"},
+        {id: "diffusion", type: "Color", space: "srgb", alpha: "Straight", default: {r: 1.0, g: 1.0, b: 1.0, a: 1.0}},
+        {id: "absorption", type: "Color", space: "srgb", alpha: "Straight", default: {r: 1.0, g: 1.0, b: 1.0, a: 1.0}},
+        {id: "diffusion_power", type: "Number", default: 1},
+        {id: "absorption_power", type: "Number", default: 1},
+        {id: "softness", type: "Length", default: 1},
+        {id: "min_step", type: "Length", default: 0.02},
+        {id: "steps", type: "Integer", default: 128},
+    ],
+
+    outputs: [{id: "main",
+               type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}},
+               role: "renderer.output"}],
+
+    keywords: ["raymarching","volumetrics", "sdf", "3d"],
+}
+```
+
+```wgsl
+fn distance_adjust(d: f32) -> f32 {
+    return max(abs(d) * 0.3, min_step());
+}
+
+fn volume_sample(d: f32) -> f32 {
+    // softness is the depth over which the density ramps up inside the shape
+    return 1.0 - smoothstep(-max(softness(), 0.0001), 0.0, d);
+}
+
+fn main(p: vec2f) -> vec4f {
+    let ray_origin = vec3f(0.0, 0.0, -5.0);
+    let ray_direction = normalize(vec3f(p, 1.0));
+    var sample_pos = ray_origin;
+    let light_direction = vec3f(1.0, 0.0, 0.0);
+
+    let absorption_coefficient = absorption().rgb * absorption_power();
+    let diffusion_coefficient = diffusion().rgb * diffusion_power();
+    let extinction_coefficient = absorption_coefficient + diffusion_coefficient;
+
+    var accumulated_diffusion = vec3f(0.0);
+    var accumulated_extinction = vec3f(0.0);
+
+    for (var i = 0; i < steps(); i++) {
+        let d = shape(sample_pos);
+        let vol = volume_sample(d);
+        accumulated_extinction += vol * extinction_coefficient;
+
+        let acc_shadow = vol + volume_sample(shape(sample_pos - light_direction));
+        
+        accumulated_diffusion += diffusion_coefficient * vol
+            / exp(acc_shadow * extinction_coefficient + accumulated_extinction);
+
+        sample_pos += ray_direction * distance_adjust(d);
+    }
+
+    return vec4f(accumulated_diffusion, 1.0);
+}
+```
