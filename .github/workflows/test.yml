@@ -89,10 +89,9 @@ jobs:
         run: cargo build --workspace --all-targets ${{ env.FEATURES }}
 
       # Every crate's tests run even when one crate's fail, so a red run lists all of them.
-      # TODO(Tasks) a compile run through `Tasks::run_and_wait` hangs now and then on Linux and
-      # macOS, a different test each time (`CI Failures.md`): until it is fixed, a test still
-      # running 4 minutes after libtest says it ran for 60 s gets its test binary's stacks
-      # printed, and fails the step, instead of holding the runner.
+      # On Linux and macOS, a test still running 4 minutes after libtest says it ran for 60 s gets
+      # its test binary's stacks printed, and fails the step, instead of holding the runner until
+      # the job's timeout: how a worker sleeping through the task scheduler's shutdown was found.
       - name: Unit tests
         working-directory: src
         timeout-minutes: 45

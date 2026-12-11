@@ -150,7 +150,7 @@ struct Queue {
     /// Set by the shutdown, under the lock `wait` reads it under, so a worker
     /// never goes to sleep past it. A flag outside the lock, read before the
     /// scan, let a worker read the generation the shutdown had already
-    /// bumped and sleep through it (`CI Failures.md`).
+    /// bumped and sleep through it, hanging the shutdown's join.
     #[cfg_attr(
         target_arch = "wasm32",
         expect(dead_code, reason = "only `wait` reads it")

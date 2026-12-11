@@ -65,7 +65,7 @@ fn a_worker_never_sleeps_through_a_push() {
 /// A worker that finds the lane empty and goes to sleep, against the
 /// shutdown closing it. Missed, the worker sleeps forever and the shutdown's
 /// join of it with it, which loom reports as a deadlock: what held CI's unit
-/// tests until the job timed out (`CI Failures.md`).
+/// tests until the job timed out.
 #[test]
 fn a_worker_never_sleeps_through_a_close() {
     loom::model(|| {
