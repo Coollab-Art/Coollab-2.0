@@ -15,6 +15,7 @@ use crate::project::{
     FolderState, Opened, Origins, PreviewView, Project, ProjectView, SavingAs, Session,
     UnsavedChanges, encode_view, session,
 };
+use crate::settings::SaveSettingsFile;
 #[cfg(test)]
 use scene_format::EntryMetadata;
 use std::collections::BTreeMap;
@@ -107,6 +108,7 @@ impl EditorState {
         if on_disk {
             self.settings.remember_project(project.folder(), None)?;
         }
+        self.flush_view();
         self.end_session();
         self.history = History::new(&document);
         self.document = document;
@@ -227,6 +229,27 @@ impl EditorState {
         if let Err(error) = self.view_saver.arm() {
             self.errors.report(
                 error.internal_context("the view of the project could not be scheduled for saving"),
+                None,
+            );
+        }
+    }
+
+    /// Writes the view of the project being closed now, when it differs from what was saved or a
+    /// save is pending: the saver writes the file of the project open when it runs.
+    fn flush_view(&mut self) {
+        if self.view() == self.saved_view && !self.view_saver.is_armed() {
+            return;
+        }
+        let flushed = self.encoded_view().and_then(|encoded| {
+            let Some((path, bytes)) = encoded else {
+                return Ok(());
+            };
+            let save = SaveSettingsFile::holding("view of the project", path, bytes);
+            self.tasks.spawn(save).map(drop)
+        });
+        if let Err(error) = flushed {
+            self.errors.report(
+                error.context("could not save where the preview was in the project closed"),
                 None,
             );
         }

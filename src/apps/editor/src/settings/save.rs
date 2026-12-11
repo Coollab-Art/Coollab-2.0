@@ -62,6 +62,17 @@ pub struct SaveSettingsFile {
     file: SettingsFile,
 }
 
+impl SaveSettingsFile {
+    /// Writes `bytes` at `path`, read already: what a file chosen at save time held before the
+    /// choice moves on - the view of a project being closed.
+    pub fn holding(what: &'static str, path: PathBuf, bytes: Vec<u8>) -> Self {
+        Self {
+            what,
+            file: SettingsFile::Held { path, bytes },
+        }
+    }
+}
+
 /// Where a [`SaveSettingsFile`] writes, and what: each read on the UI thread as the save runs.
 #[derive(Clone)]
 enum SettingsFile {
@@ -70,13 +81,17 @@ enum SettingsFile {
         contents: fn(&EditorState) -> Result<Vec<u8>>,
     },
     Chosen(ChosenContents),
+    Held {
+        path: PathBuf,
+        bytes: Vec<u8>,
+    },
 }
 
 // By hand: the monitor shows what is saved and where, not a function pointer.
 impl std::fmt::Debug for SaveSettingsFile {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let path = match &self.file {
-            SettingsFile::At { path, .. } => Some(path),
+            SettingsFile::At { path, .. } | SettingsFile::Held { path, .. } => Some(path),
             SettingsFile::Chosen(_) => None,
         };
         formatter
@@ -145,6 +160,7 @@ impl Task for SaveSettingsFile {
                     contents(editor).map(|bytes| Some((path, bytes)))
                 }
                 SettingsFile::Chosen(contents) => contents(editor),
+                SettingsFile::Held { path, bytes } => Ok(Some((path, bytes))),
             })
             .await?
         {
