@@ -6,6 +6,7 @@
 use crate::coollab_tests;
 
 coollab_tests!(
+    converted_size_across_a_call,
     hdr_file_into_isf,
     hdr_file_through_a_graph_scene,
     input_value_output,

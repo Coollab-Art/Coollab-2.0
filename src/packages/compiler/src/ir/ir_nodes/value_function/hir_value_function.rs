@@ -119,10 +119,9 @@ pub struct HirValueFunction {
     /// The code lowered by naga its WGSL calls, if any ([`Self::set_texture_reading_code`]).
     texture_reading_code: Option<TextureReadingCode>,
     cost_profile: CostProfileCache,
-    /// The input it computes, at each point, from what that input computes there alone - a
-    /// conversion (`Self::converting`): code reading it as a texture reads it over the resolution
-    /// and the region of what that input reads (`texture_read_size`).
-    pub(crate) pointwise_of: Option<SlotId>,
+    /// The input it computes, at each point, from what that input computes there alone
+    /// ([`Self::set_pointwise_of`]).
+    pointwise_of: Option<SlotId>,
 }
 
 /// Code written in another language - an ISF's GLSL - lowered by naga, which the WGSL of a
@@ -434,15 +433,32 @@ impl HirValueFunction {
     /// its WGSL and the modules it imports, what it computes and how each input reads what is
     /// wired into it. What is wired into it is its caller's to hash.
     pub(crate) fn hash_code(&self, hasher: &mut impl Hasher) -> Result<()> {
-        self.environment.hash_code(&self.wgsl, hasher)?;
+        // Destructured, so a field added later is hashed or said not to be.
+        let Self {
+            label: _,
+            wgsl,
+            function,
+            declared_type,
+            computed_type,
+            environment,
+            inputs,
+            tables,
+            argument_inputs,
+            computed_space,
+            texture_reading_code,
+            cost_profile: _,
+            pointwise_of,
+        } = self;
+        environment.hash_code(wgsl, hasher)?;
         (
-            &self.function,
-            &self.declared_type,
-            &self.computed_type,
-            &self.computed_space,
+            function,
+            declared_type,
+            computed_type,
+            computed_space,
+            pointwise_of,
         )
             .hash(hasher);
-        for input in &self.inputs {
+        for input in inputs {
             let ValueFunctionInput {
                 id,
                 pin: _,
@@ -455,13 +471,13 @@ impl HirValueFunction {
             } = input;
             (id, reads, kind, application, options, bounds, space).hash(hasher);
         }
-        for table in &self.tables {
+        for table in tables {
             (&table.id, &table.layout, &table.space).hash(hasher);
         }
-        for argument in &self.argument_inputs {
+        for argument in argument_inputs {
             (&argument.id, &argument.reads).hash(hasher);
         }
-        if let Some(code) = &self.texture_reading_code {
+        if let Some(code) = texture_reading_code {
             (code.module_hash, &code.function, &code.reads).hash(hasher);
         }
         Ok(())
@@ -641,6 +657,22 @@ impl HirValueFunction {
     /// The input naming the space it computes a colour in, known only at runtime.
     pub(crate) fn computed_space(&self) -> Option<&SlotId> {
         self.computed_space.as_ref()
+    }
+
+    /// It computes, at each point, what its input `input` computes there alone - a conversion
+    /// (`Self::converting`) - so code reading it as a texture reads it over the resolution and the
+    /// region of the ImageData that input reads (`source_image_data_of`). An internal error where
+    /// it has no input `input`.
+    pub(crate) fn set_pointwise_of(&mut self, input: SlotId) -> Result<()> {
+        self.input(input.as_str())?;
+        self.pointwise_of = Some(input);
+        Ok(())
+    }
+
+    /// The input it computes pointwise from ([`Self::set_pointwise_of`]).
+    pub(crate) fn pointwise_of(&self) -> Option<&ValueFunctionInput> {
+        let id = self.pointwise_of.as_ref()?;
+        self.inputs.iter().find(|input| input.id == *id)
     }
 
     /// The constants its code compares its Enum inputs with, added to `composer` as one part, each

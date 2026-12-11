@@ -322,8 +322,8 @@ fn read_as_value_type(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gpu_helpers::conversions_wgsl;
     use crate::test_utils::run_on_the_gpu;
-    use runtime::gpu::texel_conversion::{encoding_conversion_wgsl, value_conversion_wgsl};
 
     /// A colour of a known encoding, read in a space known only at runtime, is converted by the
     /// flags of that space into what the conversion written for it gives, for each space.
@@ -344,9 +344,8 @@ mod tests {
         )
         .unwrap();
         let mut declarations = format!(
-            "{}\n{}\n{}\nfn computed() -> vec4f {{ return {colour}; }}\nfn by_flags(space: u32) -> vec4f {{\n    {by_flags}\n}}\n",
-            encoding_conversion_wgsl(),
-            value_conversion_wgsl(),
+            "{}\n{}\nfn computed() -> vec4f {{ return {colour}; }}\nfn by_flags(space: u32) -> vec4f {{\n    {by_flags}\n}}\n",
+            conversions_wgsl(),
             converted_by_flags_wgsl(),
         );
         let possible = read.possible_encodings();
@@ -364,9 +363,8 @@ mod tests {
                 body += &format!(
                     "    results[{by_flags}] = bitcast<u32>(by_flags_{index}[{component}]);\n"
                 );
-                body += &format!(
-                    "    results[{fixed}] = bitcast<u32>(fixed_{index}[{component}]);\n"
-                );
+                body +=
+                    &format!("    results[{fixed}] = bitcast<u32>(fixed_{index}[{component}]);\n");
             }
         }
         let words = run_on_the_gpu(&declarations, &[], &body, possible.len() * 8);

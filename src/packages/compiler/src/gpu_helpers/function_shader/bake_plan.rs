@@ -4,7 +4,7 @@
 //! bake - rather than at the first path walked (`336-Bakes Worth Their Cost.md`).
 
 use super::{
-    BakeReader, Called, ImageFilter, ReaderPoints, Wired, sampled_image_data_wired_into, wired_at,
+    BakeReader, Called, ImageFilter, ReaderPoints, Wired, source_image_data_of, wired_at,
     wired_into,
 };
 use crate::ir::{
@@ -398,7 +398,7 @@ fn bake_candidate(
             // frame's edges, read baked it trades detail for speed (`336-Bakes Worth Their Cost.md`).
             None => render_size,
         };
-        let sampled = sampled_image_data_wired_into(graph, &input.pin)?.is_some();
+        let sampled = source_image_data_of(graph, &input.pin)?.is_some();
         (resolution.filter(|_| !sampled), BakeReach::AtItsPoints)
     } else {
         match BakeReach::of_bounds(graph, function, input)? {

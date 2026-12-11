@@ -435,7 +435,7 @@ impl HirLoweredShaderPass {
                     .function("size")?,
                 sampled_region: (resolved
                     .function
-                    .region_texture_binding(&resolved.leaf_names))
+                    .source_texture_binding(&resolved.leaf_names))
                 .map(|texture| {
                     SampledRegion::of(&texture, UNIFORM_VARIABLE, ImageFilter::Hardware)
                 }),

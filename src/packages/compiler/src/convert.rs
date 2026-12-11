@@ -1,9 +1,10 @@
-//! Inserting a conversion HirNode when the target type is only known at
-//! runtime: the ValueType a uniform field stores, the type of the input a subtype
-//! or a wire feeds. Spelled directly when the type is known at compile time,
-//! `HirConvertTo::<DtyX>::new_from`. Conversions are always explicit
-//! HirNodes: a `connect` accepting a subtype only lets `insert_conversions`
-//! add one. See `120-Convert Redesign.md`.
+//! Where every wire conversion is realized: the plan a wire resolved, or the one the compiler
+//! takes by itself where no wire chose (a subtype's, the ValueType a uniform field stores),
+//! turned into the HirNodes converting a producer for its reader - code composed into what
+//! reads a function, an ImageData read as such a function and baked at its own texels where the
+//! reader stores data, an `OpConvert` for a single value. A conversion is always an explicit
+//! HirNode: a `connect` accepting a subtype only lets `insert_conversions` add one. See
+//! `120-Convert Redesign.md`.
 
 use crate::gpu_helpers::HirBake;
 use crate::hir_graph::GraphBuilder;
@@ -13,10 +14,13 @@ use crate::ir::{
 };
 use crate::pin::image_data_leaf_type;
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
+use crate::uniform_field::shader_type_of;
+use crate::wgsl_composer::CodeEnvironment;
 use runtime::operations::prelude::*;
 use slots::{
-    AlphaEncoding, CodeEncoding, Encoding, Form, LeafType, RadianceToColor, RadianceUnit,
-    ResolvedConversion, SlotType, StorageFormats, Stored, ValueType, ValueTypeStep,
+    AlphaEncoding, CodeEncoding, Encoding, Form, InputKind, LeafType, RadianceToColor,
+    RadianceUnit, ResolvedConversion, SlotId, SlotType, StorageFormats, Stored, ValueType,
+    ValueTypeStep,
 };
 use utils::{Result, ResultExt, internal_error, unsupported_error};
 
@@ -49,16 +53,14 @@ pub fn convert(
                     from.leaf_type().value_type().label()
                 ));
             };
-            let stored = image_storage(leaf)?;
-            let leaf = CodeEncoding::from(stored.encoding()).leaf_type(leaf.form().clone());
-            let function = ValueFunctionType::of_code(&leaf, stored.encoding())?;
+            let (_, function) = function_storing(image_storage(leaf)?, leaf, &conversion)?;
             convert_function_with(graph, producer, function, &conversion)
         }
         // ImageData converted is read as a function sampling it, converted as code.
         (PinType::Data(ref data), PinType::ValueFunction(function))
             if let Some(leaf) = image_data_leaf_type(data) =>
         {
-            image_converted_as_code(graph, producer, leaf, function.clone(), &conversion)
+            image_converted_as_code(graph, producer, leaf, function.clone(), &conversion, drawn)
         }
         // Converted as code into a function of what the pin stores, baked at the ImageData's own
         // resolution over its own span: each texel of the bake is one of the ImageData's, never
@@ -67,26 +69,57 @@ pub fn convert(
             if let Some(leaf) = image_data_leaf_type(data)
                 && let Some(target_leaf) = image_data_leaf_type(target) =>
         {
-            let stored = image_storage(target_leaf)?;
-            let stored = stored.converted_to(target_showing(
-                stored.encoding(),
-                conversion.radiance_to_color(),
-            ))?;
-            let code_leaf =
-                CodeEncoding::from(stored.encoding()).leaf_type(target_leaf.form().clone());
-            let function = ValueFunctionType::of_code(&code_leaf, stored.encoding())?;
-            let converted =
-                image_converted_as_code(graph, producer.clone(), leaf, function, &conversion)?;
-            bake_at_the_texels_of(graph, converted, producer, target, stored)
+            let (stored, function) =
+                function_storing(image_storage(target_leaf)?, target_leaf, &conversion)?;
+            let converted = image_converted_as_code(
+                graph,
+                producer.clone(),
+                leaf,
+                function,
+                &conversion,
+                drawn,
+            )?;
+            let PinType::ValueFunction(converted_type) = converted.pin_type() else {
+                return Err(internal_error!("converted into a {}", converted.pin_type()));
+            };
+            let mut bake = HirBake::read_by(
+                &converted_type,
+                target,
+                Some(&StorageFormats::One(stored.format())),
+            )?;
+            bake.label = Some("an image converted".to_owned());
+            bake_at_the_texels_of(graph, bake, converted, producer)
+        }
+        // A single value wired into stored ImageData: a constant function of it, converted as a
+        // value, which the pin bakes.
+        (PinType::Data(ref data), PinType::Data(target))
+            if is_single_value(data)
+                && let Some(target_leaf) = image_data_leaf_type(target) =>
+        {
+            let (_, function) =
+                function_storing(image_storage(target_leaf)?, target_leaf, &conversion)?;
+            let value_type = ValueFunctionType {
+                form: Form::Value,
+                ..function.clone()
+            };
+            let value = SlotType::Leaf(value_type.leaf_type());
+            let value = convert_with(graph, producer, DataType::Slot(value), conversion)?;
+            let mut constant = HirValueFunction::new(
+                format!(
+                    "fn main(position: vec2f) -> {} {{ return value(); }}",
+                    shader_type_of(&function.encoding.fixed_or_linear())?.wgsl()
+                ),
+                "main",
+                function,
+                vec![(SlotId::new("value")?, value_type, InputKind::Ordinary)],
+                CodeEnvironment::none(),
+            )?;
+            constant.label = Some("a value everywhere".to_owned());
+            constant.input_pin("value")?.connect(value)?;
+            graph.add_fallible_dyn_node(constant)
         }
         // A single value wired into a function is a constant function of it: converted as a value.
-        (PinType::Data(data), PinType::ValueFunction(function))
-            if data
-                .as_slot()
-                .and_then(SlotType::as_leaf)
-                .map(LeafType::form)
-                == Some(&Form::Value) =>
-        {
+        (PinType::Data(data), PinType::ValueFunction(function)) if is_single_value(&data) => {
             let value = SlotType::Leaf(function.leaf_type().in_form(Form::Value));
             convert_with(graph, producer, DataType::Slot(value), conversion)
         }
@@ -108,13 +141,16 @@ pub fn convert_implicitly(
     let producer = producer.into_output_pin();
     let from = (producer.pin_type().into_data_type())
         .with_context(|| format!("converting it to a {to}"))?;
-    let step = implicit_value_type_step(&from, &to);
-    convert_with(
-        graph,
-        producer,
-        to,
-        ResolvedConversion::of_value_type_step(step),
-    )
+    let conversion = implicit_conversion(&from, &to);
+    convert_with(graph, producer, to, conversion)
+}
+
+/// The plan the compiler converts a value of `from` to `to` by itself: a subtype's
+/// ([`ResolvedConversion::implicit_between`]), else into the ValueType a shader stores it as.
+pub(crate) fn implicit_conversion(from: &DataType, to: &DataType) -> ResolvedConversion {
+    (from.as_slot().zip(to.as_slot()))
+        .and_then(|(from, to)| ResolvedConversion::implicit_between(from, to))
+        .unwrap_or_else(|| ResolvedConversion::of_value_type_step(ValueTypeStep::ShaderStorage))
 }
 
 /// Inserts a `HirConvertDyn` converting `producer` to `to` as `conversion` says, for a target
@@ -169,18 +205,36 @@ pub fn convert_function_with(
     graph.add_fallible_dyn_node(converting)
 }
 
+/// The stored data a pin of `leaf` holds what it is converted into as `conversion` says -
+/// `stored`, narrowed where it shows `Radiance` as a `Color` ([`target_showing`]) - and the
+/// function whose code computes it, which its bake stores.
+fn function_storing(
+    stored: Stored,
+    leaf: &LeafType,
+    conversion: &ResolvedConversion,
+) -> Result<(Stored, ValueFunctionType)> {
+    let stored = stored.converted_to(target_showing(
+        stored.encoding(),
+        conversion.radiance_to_color(),
+    ))?;
+    let code_leaf = CodeEncoding::from(stored.encoding()).leaf_type(leaf.form().clone());
+    let function = ValueFunctionType::of_code(&code_leaf, stored.encoding())?;
+    Ok((stored, function))
+}
+
 /// The function `to` computing what the ImageData `producer`, of `leaf`, holds, converted as
 /// `conversion` says: read as a function sampling it, converted value by value
-/// (`HirValueFunction::converting`). A shape drawn is read as it is, its reader drawing it.
+/// (`HirValueFunction::converting`). A shape `drawn` is read as it is, its reader drawing it.
 fn image_converted_as_code(
     graph: &mut impl GraphBuilder,
     producer: OutputPin<TypedAtConstruction>,
     leaf: &LeafType,
     to: ValueFunctionType,
     conversion: &ResolvedConversion,
+    drawn: bool,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let read = image_read_as_function(leaf)?;
-    let mut converting = if conversion.value.value_type_step == Some(ValueTypeStep::Drawn) {
+    let mut converting = if drawn {
         HirValueFunction::converting(read.clone(), read, &ResolvedConversion::default())?
     } else {
         HirValueFunction::converting(read, to, conversion)?
@@ -189,24 +243,14 @@ fn image_converted_as_code(
     graph.add_fallible_dyn_node(converting)
 }
 
-/// The bake of `function` into ImageData of `target` stored as `stored`, at the resolution of the
-/// ImageData `image` and over its span, so each of its texels is one of `image`'s.
-fn bake_at_the_texels_of(
+/// `bake` of `function`, at the resolution of the ImageData `image` and over its span, so each
+/// of its texels is one of `image`'s: how a function computed pointwise from `image` is stored.
+pub(crate) fn bake_at_the_texels_of(
     graph: &mut impl GraphBuilder,
+    mut bake: HirBake,
     function: OutputPin<TypedAtConstruction>,
     image: OutputPin<TypedAtConstruction>,
-    target: &DataType,
-    stored: Stored,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let PinType::ValueFunction(function_type) = function.pin_type() else {
-        return Err(internal_error!("baking a {}", function.pin_type()));
-    };
-    let mut bake = HirBake::read_by(
-        &function_type,
-        target,
-        Some(&StorageFormats::One(stored.format())),
-    )?;
-    bake.label = Some("an image converted".to_owned());
     bake.function.connect(function)?;
     bake.resolution
         .connect(graph.add_node(HirImageSize::new(image.clone())));
@@ -217,6 +261,11 @@ fn bake_at_the_texels_of(
     };
     bake.set_region(span.region);
     graph.add_fallible_dyn_node(bake)
+}
+
+/// Whether `data` is a single value, no ImageData nor any other data.
+fn is_single_value(data: &DataType) -> bool {
+    (data.as_slot().and_then(SlotType::as_leaf)).is_some_and(|leaf| *leaf.form() == Form::Value)
 }
 
 /// The function ImageData of `leaf` is read as by the code converting it: in linear light for a

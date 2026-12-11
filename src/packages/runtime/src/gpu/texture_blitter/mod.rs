@@ -128,7 +128,7 @@ impl TextureBlitter {
 
         let clamped = FilterOutside::Fixed(Outside::Clamp);
         let filtered = bilinear_filter_wgsl("source_texture", "uv", "level", clamped, |texel| {
-            format!("per_texel({texel}, params.per_texel_steps, params.texel)")
+            format!("converted({texel}, params.per_texel_steps, params.texel)")
         });
         let source = format!(
             "{}fn sample_bilinear_at_level(uv: vec2<f32>, level: i32) -> vec4<f32> {{\n{filtered}    return filtered;\n}}\n",

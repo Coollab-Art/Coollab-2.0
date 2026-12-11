@@ -61,7 +61,7 @@ impl PinType {
     /// The connection rule: how a producer of `self` may be wired into a pin of `expected`, if
     /// it may. Data into data as it is (`DataType::connects_as_is`), or as the compiler converts
     /// it by itself, where no wire chose how (a graph built by hand, a uniform field): a
-    /// single value of a subtype (`is_implicit_value_conversion`), an ImageData of `Radiance` into
+    /// single value of a subtype (`implicit_value_conversion`), an ImageData of `Radiance` into
     /// one reading a `Color` (`is_radiance_image_into_color_image`), an integer into a count
     /// (`is_integer_into_count`). A single value into a ValueFunction likewise, as a single value
     /// of its ValueType, which its consumer calls as a constant function. A ValueFunction into
@@ -593,7 +593,7 @@ fn data_connection_into(produced: &DataType, expected: &DataType) -> Option<Conn
     if produced.connects_as_is(expected) {
         Some(Connection::AsIs)
     } else {
-        (is_implicit_value_conversion(produced, expected)
+        (implicit_value_conversion(produced, expected).is_some()
             || is_radiance_image_into_color_image(produced, expected)
             || is_integer_into_count(produced, expected))
         .then_some(Connection::Converted)
@@ -650,12 +650,6 @@ pub(crate) fn image_data_leaf_type(data_type: &DataType) -> Option<&LeafType> {
         SlotType::Leaf(leaf) if leaf.is_function_of_a_position_2d() => Some(leaf),
         SlotType::Leaf(_) | SlotType::Bundle { .. } => None,
     }
-}
-
-/// Whether a single value of `produced` reaches a pin of `expected` through a conversion the
-/// runtime performs without a wire choosing it: the plan [`implicit_value_conversion`] gives.
-pub(crate) fn is_implicit_value_conversion(produced: &DataType, expected: &DataType) -> bool {
-    implicit_value_conversion(produced, expected).is_some()
 }
 
 /// The plan a single value of `produced` takes into a pin of `expected` that no wire chose, the

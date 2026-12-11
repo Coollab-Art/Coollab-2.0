@@ -1,3 +1,4 @@
+use crate::convert::implicit_conversion;
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
@@ -22,12 +23,11 @@ impl HirConvertDyn {
     /// Converts a value of `from` to `to` the one way the compiler does by itself, as
     /// [`HirConvertTo::new_from`] does.
     pub fn new_from(from: DataType, to: DataType) -> Self {
-        let step = implicit_value_type_step(&from, &to);
         Self {
+            conversion: implicit_conversion(&from, &to),
             // It converts whatever arrives.
             input: InputPin::new_typed("input", from).with_part_accepts(AcceptedEncodings::Any),
             to,
-            conversion: ResolvedConversion::of_value_type_step(step),
         }
     }
 

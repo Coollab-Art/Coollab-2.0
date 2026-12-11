@@ -86,9 +86,8 @@ impl OpConvert {
     }
 }
 
-/// Whether the compiler converts a value of `from` to `to` by itself
-/// (`implicit_value_type_step`): a subtype, or into the ValueType a shader stores it
-/// as. Lets the compiler reject an impossible conversion at codegen time
+/// Whether the compiler converts a value of `from` to `to` by itself: a subtype
+/// (`ValueTypeStep::implicit_between`), or into the ValueType a shader stores it as. Lets the compiler reject an impossible conversion at codegen time
 /// rather than at frame time.
 pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
     let (Some(from), Some(to)) = (from.as_slot(), to.as_slot()) else {
@@ -101,17 +100,6 @@ pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
     };
     ValueTypeStep::implicit_between(from, to).is_some()
         || shader_storage(*from_value_type, *to_value_type).is_some()
-}
-
-/// The ValueType step the compiler inserts by itself from `from` to `to`: a
-/// subtype's when there is one (`ValueTypeStep::implicit_between`), else into the ValueType a
-/// shader stores it as.
-pub fn implicit_value_type_step(from: &DataType, to: &DataType) -> ValueTypeStep {
-    match (from.as_slot(), to.as_slot()) {
-        (Some(from), Some(to)) => ValueTypeStep::implicit_between(from, to),
-        _ => None,
-    }
-    .unwrap_or(ValueTypeStep::ShaderStorage)
 }
 
 /// Errs unless `step` converts a value of `from` into one of `to`: what
@@ -588,7 +576,10 @@ mod tests {
     }
 
     fn implicit(value: Value, to: DataType) -> Result<Value> {
-        let step = implicit_value_type_step(&DataType::of_value(&value), &to);
+        let from = DataType::of_value(&value);
+        let step = (from.as_slot().zip(to.as_slot()))
+            .and_then(|(from, to)| ValueTypeStep::implicit_between(from, to))
+            .unwrap_or(ValueTypeStep::ShaderStorage);
         op(to, Some(step)).converted(&value)
     }
 

@@ -58,7 +58,7 @@ impl MipmapShader {
 
         let clamped = FilterOutside::Fixed(Outside::Clamp);
         let filtered_source = bilinear_filter_wgsl("source_texture", "uv", "0", clamped, |texel| {
-            format!("per_texel({texel}, PER_TEXEL_STEPS, NO_TEXEL_PARAMS)")
+            format!("converted({texel}, PER_TEXEL_STEPS, NO_TEXEL_PARAMS)")
         });
         let source = format!(
             "{}fn filtered_source(uv: vec2<f32>) -> vec4<f32> {{\n{filtered_source}    return filtered;\n}}\n",

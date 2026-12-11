@@ -4,9 +4,9 @@ use crate::gpu_helpers::{
     enum_position_pin,
 };
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
+use crate::ir::luminance_wgsl;
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use runtime::gpu::texel_conversion::luminance_wgsl;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{

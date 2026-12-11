@@ -24,9 +24,12 @@ use super::{HirConstantSampler, NO_ANISOTROPY, TextureReads, UniformFields, enum
 use crate::BakeSetting;
 use crate::FRAME_WGSL;
 use crate::bakes::add_dilation_expression;
+use crate::convert::bake_at_the_texels_of;
 use crate::encodings::{ProducedEncodings, produced_encoding};
+use crate::gpu_helpers::HirBake;
 use crate::hir_graph::GraphBuilder;
 use crate::ir::HirStored;
+use crate::ir::value_conversion_wgsl;
 use crate::ir::{
     HirCapturedFunction, HirConstant, HirConversionFlags, HirMathExpression, HirReadImageSpan,
     HirRegionCorners, HirSplitImageSize, HirValueFunction, IrGraph, IrNode, RowLayout,
@@ -43,9 +46,7 @@ use crate::wgsl_composer::{
 use bake_plan::{BakePlan, BakeReach, Reading};
 use glam::DVec2;
 use runtime::NodeId;
-use runtime::gpu::texel_conversion::{
-    converted_by_flags_wgsl, encoding_conversion_wgsl, value_conversion_wgsl,
-};
+use runtime::gpu::texel_conversion::{converted_by_flags_wgsl, encoding_conversion_wgsl};
 use runtime::operations::prelude::{
     DataType, DtyImageSize, DtyNumber, FlagsFiltering, MipmapMode, Outside, SamplerAddressModes,
     SamplerFilter,
@@ -224,6 +225,30 @@ impl FunctionCode {
 
     pub(crate) fn key(&self) -> u64 {
         self.key
+    }
+
+    /// The capture whose geometry reading its root as a texture follows
+    /// ([`source_image_data_of`]).
+    pub(crate) fn source_capture(&self) -> Option<usize> {
+        source_leaf_of(&self.calls, self.calls.len().checked_sub(1)?)
+    }
+}
+
+/// The leaf of the ImageData whose geometry reading `calls[index]` as a texture follows: the one it
+/// samples, or the one the input it computes at each point from alone samples.
+fn source_leaf_of(calls: &[Called], index: usize) -> Option<usize> {
+    match calls.get(index)? {
+        Called::Code {
+            function,
+            bound_functions,
+            ..
+        } => {
+            let id = &function.pointwise_of()?.id;
+            let (_, input) = (bound_functions.iter()).find(|(bound, _)| bound == id.as_str())?;
+            source_leaf_of(calls, *input)
+        }
+        Called::Sample { leaf, .. } => Some(*leaf),
+        Called::Constant { .. } => None,
     }
 }
 
@@ -806,27 +831,14 @@ impl FunctionShader {
 
     /// The texture of the ImageData whose region reading the call `index` as a texture follows,
     /// as `names` names it: the one it samples, or the one the input it computes at each point
-    /// from alone samples ([`image_data_read_over`]).
-    fn region_binding_of(&self, index: usize, names: &LeafNames) -> Option<String> {
-        match self.calls.get(index)? {
-            Called::Code {
-                function,
-                bound_functions,
-                ..
-            } => {
-                let id = function.pointwise_of.as_ref()?;
-                let (_, input) =
-                    (bound_functions.iter()).find(|(bound, _)| bound == id.as_str())?;
-                self.region_binding_of(*input, names)
-            }
-            Called::Sample { .. } => self.sampled_binding_of(index, names),
-            Called::Constant { .. } => None,
-        }
+    /// from alone samples ([`source_image_data_of`]).
+    fn source_binding_of(&self, index: usize, names: &LeafNames) -> Option<String> {
+        Some(names.binding(&self.leaves.get(source_leaf_of(&self.calls, index)?)?.name))
     }
 
-    /// [`Self::region_binding_of`] its root.
-    pub(crate) fn region_texture_binding(&self, names: &LeafNames) -> Option<String> {
-        self.region_binding_of(self.root, names)
+    /// [`Self::source_binding_of`] its root.
+    pub(crate) fn source_texture_binding(&self, names: &LeafNames) -> Option<String> {
+        self.source_binding_of(self.root, names)
     }
 
     /// What a shader composing it declares for its leaves, named as `names` says: a field for a
@@ -1249,19 +1261,26 @@ pub(crate) fn sampled_image_data_wired_into(
 /// [`sampled_image_data_wired_into`] it, or into the input of what is wired that the function
 /// computes at each point from alone (`HirValueFunction::pointwise_of`, a conversion), so a
 /// conversion never moves what it converts.
-pub(crate) fn image_data_read_over(
+pub(crate) fn source_image_data_of(
     graph: &IrGraph,
     pin: &InputPin<TypedAtConstruction>,
 ) -> Result<Option<OutputPin<TypedAtConstruction>>> {
-    if let Wired::Code(function) = wired_into(graph, pin)?
-        && let Some(id) = &function.pointwise_of
-    {
-        let input = (function.inputs.iter())
-            .find(|input| input.id == *id)
-            .with_internal_context(|| format!("no input `{id}` it computes from"))?;
-        return image_data_read_over(graph, &input.pin);
+    match wired_into(graph, pin)? {
+        Wired::Code(function) => match function.pointwise_of() {
+            Some(input) => source_image_data_of(graph, &input.pin),
+            None => Ok(None),
+        },
+        // Crossed a call: its code computed from a capture.
+        Wired::Captured(captured) => match captured.code().source_capture() {
+            Some(leaf) => {
+                let capture = (captured.captures.get(leaf))
+                    .with_internal_context(|| format!("no capture {leaf} of a captured image"))?;
+                Ok(Some(capture.require_producer()?))
+            }
+            None => Ok(None),
+        },
+        Wired::Sample(_) | Wired::Value(_) => sampled_image_data_wired_into(graph, pin),
     }
-    sampled_image_data_wired_into(graph, pin)
 }
 
 /// The ValueFunctions, single values and ImageData called, resolved as the wiring is walked.
@@ -1648,8 +1667,10 @@ impl Calls<'_> {
     }
 
     /// What is wired into `pin`, read as `read` by code reading it as a texture of its own, read
-    /// through a bake labelled `label` where it is no ImageData: baked at the resolution the code
-    /// reads it over (`texture_read_size`), whatever the plan says. `None` where it is one.
+    /// through a bake labelled `label` where it is no ImageData: a function computed pointwise
+    /// from one baked at that ImageData's own texels (`bake_at_the_texels_of`), any other at the
+    /// resolution the code reads it over (`texture_read_size`), whatever the plan says. `None`
+    /// where it is one.
     fn baked_as_a_texture(
         &mut self,
         pin: &InputPin<TypedAtConstruction>,
@@ -1659,8 +1680,17 @@ impl Calls<'_> {
         if sampled_image_data_wired_into(self.graph, pin)?.is_some() {
             return Ok(None);
         }
-        let size = texture_read_size(self.graph, pin)?;
         let producer = pin.require_producer()?;
+        if let Some(source) = source_image_data_of(self.graph, pin)? {
+            let mut bake =
+                HirBake::new_stored_in(read.clone(), Some(&self.filter.storage_formats()))?;
+            bake.label = Some(label.to_owned());
+            let baked = bake_at_the_texels_of(self.graph, bake, producer, source)?;
+            let mut reading = InputPin::new_typed("baked", read.pin_type());
+            reading.connect(baked)?;
+            return Ok(Some(reading));
+        }
+        let size = texture_read_size(self.graph, pin)?;
         let baked = self.read_baked(producer, read, Some(size), &BakeReach::AtItsPoints, label)?;
         Ok(Some(baked))
     }
@@ -2031,7 +2061,7 @@ fn add_part(
                         let (wired, root) = part_bound_to(&inputs.function_input)?;
                         let (_, size) = part_bound_to(&inputs.size_input)?;
                         let sampled_region =
-                            (shader.region_binding_of(wired, names)).map(|texture| {
+                            (shader.source_binding_of(wired, names)).map(|texture| {
                                 SampledRegion::of(&texture, names.uniform_variable, shader.filter)
                             });
                         Ok(ReadAdapters {

@@ -48,7 +48,7 @@ fn sample_linear(uv: vec2<f32>) -> vec4<f32> {
 fn sample_nearest(uv: vec2<f32>) -> vec4<f32> {
     let dims = vec2<i32>(textureDimensions(source_texture));
     let texel = clamp(vec2<i32>(floor(uv * vec2<f32>(dims))), vec2<i32>(0), dims - vec2<i32>(1));
-    return per_texel(textureLoad(source_texture, texel, 0), params.per_texel_steps, params.texel);
+    return converted(textureLoad(source_texture, texel, 0), params.per_texel_steps, params.texel);
 }
 
 fn blit_color(frag_coord: vec2<f32>) -> vec4<f32> {
@@ -64,7 +64,7 @@ fn blit_color(frag_coord: vec2<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    return after_filtering(blit_color(position.xy), params.after_filtering_steps, params.texel);
+    return converted(blit_color(position.xy), params.after_filtering_steps, params.texel);
 }
 
 // `sample_bilinear_at_level(uv, level)`, filtered by `bilinear_filter_wgsl`, then

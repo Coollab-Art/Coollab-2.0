@@ -1,16 +1,16 @@
 //! What a ValueFunction computes, converted as the wire carrying it chose: a ValueFunction of its
 //! own, composed into the shader of what reads it as any other, never an op on data - no data
 //! carries a ValueFunction's values, an ImageData's read as a function sampling it
-//! (`compiler::convert`). Its readings and fits call the functions of
-//! `runtime::gpu::texel_conversion::value_conversion_wgsl`, which the shader composing it
-//! declares. See `315-Lifting and the Domain Rule.md`.
+//! (`compiler::convert`). Its readings and fits call the functions of `value_conversion.wgsl`
+//! (`value_conversion_wgsl`), which the shader composing it declares. See `315-Lifting and the Domain Rule.md`.
 
+use super::value_conversion_wgsl::{affine_wgsl, fit_wgsl, wgsl_float_literal};
 use super::{HirValueFunction, ValueFunctionType, parameter_wgsl_type};
 use crate::gpu_helpers::subtype_read_as_colour;
 use crate::uniform_field::shader_type_of;
 use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
-use runtime::gpu::texel_conversion::{TexelConversion, affine_wgsl, fit_wgsl, wgsl_float_literal};
+use runtime::gpu::texel_conversion::TexelConversion;
 use slots::{
     AlphaEncoding, AlphaRemoval, ColorLosses, ColorSpace, ColorToNumber, Encoding, InputKind,
     ResolvedConversion, Rounding, SlotId, ValueTypeStep, WireReading,
@@ -86,7 +86,7 @@ impl HirValueFunction {
             vec![(converted.clone(), from, InputKind::Ordinary)],
             CodeEnvironment::none(),
         )?;
-        function.pointwise_of = Some(converted);
+        function.set_pointwise_of(converted)?;
         Ok(function)
     }
 }
@@ -211,8 +211,8 @@ fn value_type_step_wgsl(
             wgsl_float_literal(threshold.0.0)?
         )),
         WireReading::ColorToNumber(reading) => {
-            // Straight, or made opaque as the wire chose where it removes the alpha; in Oklab for its lightness, in linear light for its
-            // average.
+            // Straight, or made opaque as the wire chose where it removes the alpha; in Oklab for
+            // its lightness, in linear light for its average.
             let read_alpha = match alpha {
                 Some(_) => AlphaEncoding::Opaque,
                 None => AlphaEncoding::Straight,
