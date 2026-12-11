@@ -6,6 +6,7 @@
 mod automation;
 mod canvas;
 mod clipboard;
+mod color_ramp;
 mod commands;
 mod compatibility;
 mod debug_options;

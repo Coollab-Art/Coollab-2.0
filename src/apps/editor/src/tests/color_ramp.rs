@@ -1,0 +1,126 @@
+//! The Inspector's colour ramp of a Color Ramp's keys: a click on the ramp adds a key there, the
+//! one its widgets then edit, and a mark dragged stays between 0 and 1.
+
+use super::tables::keys_of;
+use super::{click_at, place};
+use crate::command::commands::canvas::Select;
+use crate::document::NodeId;
+use crate::inspector::RAMP_LABEL;
+use crate::test_harness::{TestEditor, primary_button};
+use egui::accesskit::{Action, ActionData, ActionRequest};
+use egui::{PointerButton, Pos2, Rect, vec2};
+use egui_kittest::kittest::{NodeT, Queryable};
+use std::collections::BTreeSet;
+use table::AuthoredTable;
+
+/// A Color Ramp, placed and selected: its keys at 0 and 1, black to white.
+fn selected_ramp(editor: &mut TestEditor) -> NodeId {
+    let node = place(editor, "Bricks/Color Ramp.clbbrick", Pos2::ZERO);
+    editor
+        .run_command(Select {
+            nodes: BTreeSet::from([node]),
+            wires: Default::default(),
+        })
+        .unwrap();
+    editor.settle();
+    node
+}
+
+/// The ramp and its marks under it, on screen.
+fn ramp_rect(editor: &TestEditor) -> Rect {
+    editor.ui().get_by_label(RAMP_LABEL).rect()
+}
+
+/// A point on the ramp itself, `along` of its width from its left.
+fn on_ramp(editor: &TestEditor, along: f32) -> Pos2 {
+    let rect = ramp_rect(editor);
+    Pos2::new(rect.left() + along * rect.width(), rect.top() + 4.0)
+}
+
+/// A point on the mark of a key at `position`, the ramp spanning 0 to 1.
+fn on_mark(editor: &TestEditor, position: f32) -> Pos2 {
+    let rect = ramp_rect(editor);
+    Pos2::new(rect.left() + position * rect.width(), rect.bottom() - 4.0)
+}
+
+/// The position of each key, in the order its row was added.
+fn positions(editor: &TestEditor, node: NodeId) -> Vec<f64> {
+    let table = editor.document().authored_table(&keys_of(node)).unwrap();
+    let column = table.columns_by_slot_id()[&slots::SlotId::new("position").unwrap()];
+    (table.rows.iter())
+        .map(|row| AuthoredTable::cell(row, column).unwrap().parse().unwrap())
+        .collect()
+}
+
+/// A key added with a click is the one the Inspector then edits - not the key selected before.
+#[test]
+fn a_click_on_the_ramp_adds_a_key_there_which_is_then_selected() {
+    let mut editor = TestEditor::new();
+    let node = selected_ramp(&mut editor);
+    let first_mark = on_mark(&editor, 0.0);
+    click_at(&mut editor, first_mark, PointerButton::Primary);
+
+    let middle = on_ramp(&editor, 0.5);
+    click_at(&mut editor, middle, PointerButton::Primary);
+    let added = positions(&editor, node);
+    assert_eq!(added.len(), 3, "one key added to the two it holds");
+    assert!(
+        (added[2] - 0.5).abs() < 0.02,
+        "added where clicked: {added:?}"
+    );
+
+    // The selected key's position widget shows the new key's.
+    let position = (editor.number_widgets().into_iter())
+        .find(|widget| {
+            (widget.accesskit_node().numeric_value()).is_some_and(|value| value == added[2])
+        })
+        .expect("the new key's position widget")
+        .accesskit_node()
+        .locate();
+    editor
+        .ui()
+        .event(egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::SetValue,
+            target_node: position.0,
+            target_tree: position.1,
+            data: Some(ActionData::NumericValue(0.25)),
+        }));
+    editor.settle();
+    assert_eq!(positions(&editor, node), vec![0.0, 1.0, 0.25]);
+    assert!(editor.take_error().is_none());
+}
+
+/// A mark dragged past either end of the ramp stops there.
+#[test]
+fn a_mark_dragged_stays_between_0_and_1() {
+    let mut editor = TestEditor::new();
+    let node = selected_ramp(&mut editor);
+    let width = ramp_rect(&editor).width();
+
+    let last_mark = on_mark(&editor, 1.0);
+    drag(&mut editor, last_mark, -2.0 * width);
+    assert_eq!(positions(&editor, node), vec![0.0, 0.0]);
+
+    let first_mark = on_mark(&editor, 0.0);
+    drag(&mut editor, first_mark, 2.0 * width);
+    let moved = positions(&editor, node);
+    assert!(moved.contains(&1.0) && moved.contains(&0.0), "{moved:?}");
+    assert!(editor.take_error().is_none());
+}
+
+/// Presses at `press`, moves the mouse `by` along in a few frames, and releases.
+fn drag(editor: &mut TestEditor, press: Pos2, by: f32) {
+    let mut events = vec![
+        egui::Event::PointerMoved(press),
+        primary_button(press, true),
+    ];
+    events.extend(
+        (1..=4).map(|step| egui::Event::PointerMoved(press + vec2(by * step as f32 / 4.0, 0.0))),
+    );
+    events.push(primary_button(press + vec2(by, 0.0), false));
+    for event in events {
+        editor.ui().event(event);
+        editor.step();
+    }
+    editor.settle();
+}

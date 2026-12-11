@@ -79,7 +79,7 @@ fn table_widget(
         color_ramp(ui, at, table, revision, widget_renders, commands)?;
         hint(
             ui,
-            "Drag a mark, click one to edit its colour, right-click it for its menu; double-click the ramp to add a key.",
+            "Click the ramp to add a key; drag a mark, click one to edit its colour, right-click it for its menu.",
         );
         return Ok(());
     }

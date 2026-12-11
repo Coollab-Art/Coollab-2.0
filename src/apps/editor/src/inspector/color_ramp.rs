@@ -1,31 +1,35 @@
 //! The colour ramp of a `KeyframeTable` of colours: the ramp of the function its keys shape,
 //! rendered by the UiNode's widget render (`editor_state::widget_renders`) in its own space -
 //! mixed in Oklab, premultiplied - over the transparency checkerboard, a mark under it per key.
-//! A mark is dragged along, selected to edit its colour with the Inspector's colour widget, and
-//! right-clicked for its menu; a double click on the ramp adds a key there.
+//! A click on the ramp adds a key there, selected, and a press dragged moves it; a mark is
+//! dragged along, between 0 and 1, selected to edit its colour with the Inspector's colour
+//! widget, and right-clicked for its menu.
 
 use super::keys::{
     AxisMapping, Key, KeyEdits, cached_keys, interpolation_before, key_before, key_menu_head,
-    key_of, menu_key, nearest_within, span_of, widget_size,
+    key_of, menu_key, nearest_within, on_pixels, span_of, widget_size,
 };
 use super::value_widgets::color_picker;
 use crate::command::CommandQueue;
+use crate::command::commands::table::{AddRow, new_row_id};
 use crate::document::TableAt;
 use crate::editor_state::{PlotView, WidgetImage, WidgetRenders, WidgetRequest};
 use crate::errors::show_error_body;
 use crate::number_widget::{NumberWidget, gesture_ended};
 use crate::preview::paint_checkerboard;
 use coollab_formats::DrawnBy;
-use egui::{Color32, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
-use slots::DragSpeed;
+use egui::{Color32, Pos2, Rect, Response, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
 use slots::prelude::glam::DVec2;
 use slots::prelude::{ColorValue, Value};
+use slots::{Domain, DragSpeed};
 use table::{AuthoredTable, RowId};
 use utils::{Clamped, Error, Result};
 
 const BAR_HEIGHT: f32 = 24.0;
 const MARK_HEIGHT: f32 = 14.0;
 const MARK_HALF_WIDTH: f32 = 6.0;
+/// What a screen reader, or a test, calls the ramp and its marks.
+pub(crate) const RAMP_LABEL: &str = "Colour ramp";
 /// How far from a mark a press still grabs it.
 const GRAB_RADIUS: f32 = 9.0;
 
@@ -35,6 +39,8 @@ struct Memory {
     selected: Option<RowId>,
     dragged: Option<RowId>,
     menu_on: Option<RowId>,
+    /// The key added by the last press, until its row is read: selected and dragged before then.
+    added: Option<RowId>,
 }
 
 pub(super) fn color_ramp(
@@ -49,10 +55,22 @@ pub(super) fn color_ramp(
     let edits = KeyEdits { at, table };
     let id = egui::Id::new(("color_ramp", at));
     let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    if memory
+        .added
+        .is_some_and(|added| key_of(&keys, added).is_some())
+    {
+        memory.added = None;
+    }
     let span = ramp_span(&keys);
 
-    let (bar, bar_response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), BAR_HEIGHT), Sense::click());
+    // One response for the ramp and the marks under it, so a press on either is one gesture.
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), BAR_HEIGHT + MARK_HEIGHT),
+        Sense::click_and_drag(),
+    );
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, ui.is_enabled(), RAMP_LABEL));
+    let (bar, strip) = rect.split_top_bottom_at_y(rect.top() + BAR_HEIGHT);
+    let bar = on_pixels(ui, bar);
     let request = WidgetRequest {
         size: widget_size(ui, bar, Some(1)),
         view: PlotView {
@@ -67,22 +85,21 @@ pub(super) fn color_ramp(
         span,
     };
 
-    let (strip, marks_response) =
-        ui.allocate_exact_size(vec2(bar.width(), MARK_HEIGHT), Sense::click_and_drag());
     draw_marks(ui, strip, &keys, &along, memory.selected);
-    drag_marks(
+    press(
         ui,
-        &marks_response,
+        &response,
+        bar,
         &keys,
         &along,
         &edits,
         &mut memory,
         commands,
     )?;
-    // Its own response: a double click on the marks is two clicks on one.
-    add_on_double_click(&bar_response, &keys, &along, &edits, commands)?;
+    drag(&response, &keys, &along, &edits, &mut memory, commands)?;
     menu(
-        &marks_response,
+        &response,
+        strip,
         &keys,
         &along,
         &edits,
@@ -94,7 +111,7 @@ pub(super) fn color_ramp(
     }
     if let Some(selected) = memory.selected.and_then(|selected| key_of(&keys, selected)) {
         edit_selected_key(ui, selected, &edits, commands)?;
-    } else {
+    } else if memory.selected != memory.added {
         memory.selected = None;
     }
     ui.data_mut(|data| data.insert_temp(id, memory));
@@ -117,8 +134,9 @@ fn mark_at(along: &AxisMapping, keys: &[Key], pos: Pos2) -> Option<RowId> {
 /// The checkerboard, the ramp over it, and an outline; why there is no ramp, if there is none.
 fn draw_bar(ui: &Ui, bar: Rect, image: WidgetImage) -> Option<Error> {
     paint_checkerboard(ui, bar);
-    let painter = ui.painter_at(bar);
-    let failure = image.paint(&painter, bar);
+    // Unclipped: the outline is outside the bar.
+    let painter = ui.painter();
+    let failure = image.paint(painter, bar);
     painter.rect_stroke(
         bar,
         0.0,
@@ -162,9 +180,70 @@ fn color32_of(value: &Value) -> Color32 {
     Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
 
-/// A press selects the mark it is on; a drag moves it along, one undo entry per drag.
-fn drag_marks(
+/// A press on the ramp adds a key there, a press on the marks picks the one it is on: either
+/// selected, and dragged if the press is.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the widget's state, each part apart"
+)]
+fn press(
     ui: &Ui,
+    response: &Response,
+    bar: Rect,
+    keys: &[Key],
+    along: &AxisMapping,
+    edits: &KeyEdits,
+    memory: &mut Memory,
+    commands: &mut CommandQueue,
+) -> Result<()> {
+    // A drag from where it was pressed; a click where it was released, egui forgetting the press
+    // then - it moved too little to tell.
+    let origin = if response.drag_started() {
+        ui.input(|input| input.pointer.press_origin())
+    } else if response.clicked() {
+        response.interact_pointer_pos()
+    } else {
+        return Ok(());
+    };
+    let Some(origin) = origin else {
+        return Ok(());
+    };
+    memory.selected = if bar.contains(origin) {
+        let id = new_row_id()?;
+        commands.push(add_key(id, keys, along.to_data(origin.x), edits)?);
+        memory.added = Some(id);
+        Some(id)
+    } else {
+        mark_at(along, keys, origin)
+    };
+    if response.drag_started() {
+        memory.dragged = memory.selected;
+    }
+    Ok(())
+}
+
+/// The key `id` at `position`, held between 0 and 1, of the colour of the key before it - the
+/// first key's before them all, white with none - its segment as that key's.
+fn add_key(id: RowId, keys: &[Key], position: f64, edits: &KeyEdits) -> Result<AddRow> {
+    let position = on_ramp(position);
+    let near = key_before(keys, position).or(keys.first());
+    let value = near.map_or(Value::Color(ColorValue::WHITE), |key| key.value.clone());
+    edits.add(
+        Some(id),
+        position,
+        &value,
+        interpolation_before(keys, position),
+    )
+}
+
+/// `position` held where a key is put with the mouse: between 0 and 1, the ramp's own positions,
+/// as the position widget holds it (`Domain::UNIT`).
+fn on_ramp(position: f64) -> f64 {
+    position.clamped(0.0, 1.0)
+}
+
+/// The key dragged follows the pointer along, held between 0 and 1, one undo entry per drag.
+fn drag(
     response: &Response,
     keys: &[Key],
     along: &AxisMapping,
@@ -172,20 +251,13 @@ fn drag_marks(
     memory: &mut Memory,
     commands: &mut CommandQueue,
 ) -> Result<()> {
-    if (response.clicked() || response.drag_started())
-        && let Some(origin) = ui.input(|input| input.pointer.press_origin())
-    {
-        memory.selected = mark_at(along, keys, origin);
-        if response.drag_started() {
-            memory.dragged = memory.selected;
-        }
-    }
     if let Some(dragged) = memory.dragged
         && response.dragged()
         && let Some(pointer) = response.interact_pointer_pos()
         && let Some(key) = key_of(keys, dragged)
     {
-        commands.push(edits.set_position(key, along.to_data(pointer.x))?);
+        let position = on_ramp(along.to_data(pointer.x));
+        commands.push(edits.set_position(key, position)?);
     }
     if response.drag_stopped()
         && let Some(dragged) = memory.dragged.take()
@@ -196,36 +268,23 @@ fn drag_marks(
     Ok(())
 }
 
-/// A double click on the ramp adds a key there, of the colour of the key before it - the first
-/// key's before them all, white with none - its segment as that key's.
-fn add_on_double_click(
-    response: &Response,
-    keys: &[Key],
-    along: &AxisMapping,
-    edits: &KeyEdits,
-    commands: &mut CommandQueue,
-) -> Result<()> {
-    if response.double_clicked()
-        && let Some(pointer) = response.interact_pointer_pos()
-    {
-        let position = along.to_data(pointer.x);
-        let near = key_before(keys, position).or(keys.first());
-        let value = near.map_or(Value::Color(ColorValue::WHITE), |key| key.value.clone());
-        commands.push(edits.add(position, &value, interpolation_before(keys, position))?);
-    }
-    Ok(())
-}
-
 /// The menu of the mark right-clicked: delete its key, or set how its segment goes to the next.
 fn menu(
     response: &Response,
+    strip: Rect,
     keys: &[Key],
     along: &AxisMapping,
     edits: &KeyEdits,
     memory: &mut Memory,
     commands: &mut CommandQueue,
 ) -> Result<()> {
-    let key_at = |pointer| mark_at(along, keys, pointer);
+    // Only a mark has a menu: a right click on the ramp opens none.
+    let key_at = |pointer: Pos2| {
+        if pointer.y < strip.top() {
+            return None;
+        }
+        mark_at(along, keys, pointer)
+    };
     let Some((key, _)) = menu_key(response, keys, &mut memory.menu_on, key_at) else {
         return Ok(());
     };
@@ -248,8 +307,11 @@ fn edit_selected_key(
     ui.horizontal(|ui| -> Result<()> {
         ui.label("Position");
         let mut position = key.position;
-        let dragged =
-            ui.add(NumberWidget::new(&mut position).speed(DragSpeed::Linear { per_cm: 0.1 }));
+        let dragged = ui.add(
+            NumberWidget::new(&mut position)
+                .speed(DragSpeed::Linear { per_cm: 0.1 })
+                .domain(Some(Domain::UNIT)),
+        );
         if dragged.changed() {
             commands.push(edits.set_position(key, position)?);
         }

@@ -7,6 +7,7 @@ use crate::command::commands::table::{AddRow, RemoveRow, RowAt, SetCell};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::document::TableAt;
 use crate::preview::physical_size;
+use egui::emath::GuiRounding;
 use egui::{Pos2, Rangef, Rect, Response, Ui};
 use slots::prelude::glam::DVec2;
 use slots::prelude::{EnumValue, NumberValue, Value, Vector2Value};
@@ -159,9 +160,11 @@ impl KeyEdits<'_> {
         }
     }
 
-    /// Adds a key last, at `position`, of `value`, its segment as `interpolation` says.
+    /// Adds a key last, at `position`, of `value`, its segment as `interpolation` says: its row
+    /// `id` when set, for a caller selecting it, a fresh one otherwise.
     pub fn add(
         &self,
+        id: Option<RowId>,
         position: f64,
         value: &Value,
         interpolation: Interpolation,
@@ -184,6 +187,7 @@ impl KeyEdits<'_> {
             table: Some(self.at.clone()),
             index: None,
             cells,
+            id,
         })
     }
 
@@ -229,6 +233,13 @@ pub(super) fn interpolation_menu(
         }
     }
     Ok(())
+}
+
+/// `rect` with its edges on physical pixels, for a widget render drawn over it: the render, of its
+/// physical size, maps onto them one to one, and a painter clipped to it, its scissor rounded to
+/// pixels, cuts no row of it off while what is painted unclipped behind it covers that row.
+pub(super) fn on_pixels(ui: &Ui, rect: Rect) -> Rect {
+    rect.round_to_pixels(ui.pixels_per_point())
 }
 
 /// The size of the render a widget asks for over `rect`, in physical pixels: `height` rows of

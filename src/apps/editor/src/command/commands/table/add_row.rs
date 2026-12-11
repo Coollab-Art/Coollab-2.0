@@ -1,4 +1,4 @@
-use super::{column_of, new_id, scene_or_shown, table_at};
+use super::{column_of, new_row_id, scene_or_shown, table_at};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -24,6 +24,10 @@ pub struct AddRow {
     #[serde(default)]
     #[schemars(with = "BTreeMap<String, String>")]
     pub cells: BTreeMap<SlotId, String>,
+    /// The new row's id, drawn by a caller that goes on to name the row (a widget selecting the
+    /// key it added, `new_row_id`); a fresh one when left out.
+    #[serde(skip)]
+    pub id: Option<RowId>,
 }
 
 impl AddRow {
@@ -43,7 +47,10 @@ impl Command for AddRow {
             .map(|(column, text)| Ok((column_of(ctx.document, &table, &column)?.id, text)))
             .collect::<Result<_>>()?;
         let row = Row {
-            id: RowId::from_raw(new_id()?),
+            id: match self.id {
+                Some(id) => id,
+                None => new_row_id()?,
+            },
             cells,
         };
         ctx.apply(Edit::AddRow {

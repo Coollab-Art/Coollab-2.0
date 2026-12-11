@@ -1,4 +1,4 @@
-use super::new_id;
+use super::{new_id, new_row_id};
 use crate::command::commands::graph::{add_node, require_place_at};
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{
@@ -12,7 +12,7 @@ use scene_format::EntryMetadata;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::ValueType;
-use table::{AuthoredTable, Column, Row, RowId};
+use table::{AuthoredTable, Column, Row};
 use utils::{OptionExt, Result};
 
 /// The rows a new table starts with, a cell per column, `x` then `y`.
@@ -47,7 +47,7 @@ impl Command for New {
             .iter()
             .map(|texts| {
                 Ok(Row {
-                    id: RowId::from_raw(new_id()?),
+                    id: new_row_id()?,
                     cells: columns
                         .iter()
                         .zip(texts)
