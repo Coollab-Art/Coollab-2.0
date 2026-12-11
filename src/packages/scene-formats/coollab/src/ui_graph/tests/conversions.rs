@@ -155,6 +155,13 @@ fn typed() -> Vec<Typed> {
             None,
         ),
         colour_typed(
+            "Radiance",
+            r#"type: "Radiance""#,
+            Some(SlotType::Leaf(
+                LeafType::single(ValueType::Radiance).with_alpha(),
+            )),
+        ),
+        colour_typed(
             "Oklab colour without alpha",
             r#"type: "Color", space: "oklab""#,
             None,

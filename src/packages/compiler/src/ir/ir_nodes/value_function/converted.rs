@@ -111,8 +111,17 @@ fn value_type_step_wgsl(
         }
     };
     let colours = from_encoding.value_type().is_color() && to_encoding.value_type().is_color();
+    // A colour read as another, `Radiance` as a `Color` as its reading shows it: one conversion
+    // of colours.
+    let colour_read_as_colour = colours
+        && matches!(
+            step,
+            None | Some(
+                ValueTypeStep::Subtype | ValueTypeStep::Reading(WireReading::RadianceToColor(_))
+            )
+        );
     if alpha.is_some()
-        && !(step.is_none() && colours
+        && !(colour_read_as_colour
             || matches!(
                 step,
                 Some(ValueTypeStep::Reading(WireReading::ColorToNumber(_)))
@@ -123,12 +132,18 @@ fn value_type_step_wgsl(
         ));
     }
     let reading = match step {
-        // A colour of another encoding, its alpha removed as the wire chose where it has one no
-        // longer.
-        None if colours => {
+        // A colour of another encoding or colour ValueType, its alpha removed as the wire chose
+        // where it has one no longer, `Radiance` shown as a `Color` as its reading says.
+        _ if colour_read_as_colour => {
+            let radiance = match step {
+                Some(ValueTypeStep::Reading(WireReading::RadianceToColor(radiance))) => {
+                    Some(radiance)
+                }
+                _ => None,
+            };
             let losses = ColorLosses {
                 alpha: alpha.unwrap_or_default(),
-                ..ColorLosses::default()
+                radiance,
             };
             return TexelConversion::between(from_encoding, to_encoding, losses)?
                 .wgsl_applied_to(value);

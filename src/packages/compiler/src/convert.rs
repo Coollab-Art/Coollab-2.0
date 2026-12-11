@@ -15,7 +15,7 @@ use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstr
 use runtime::operations::prelude::*;
 use slots::prelude::ImageStorageValue;
 use slots::{
-    AlphaEncoding, CodeEncoding, ColorRange, ColorSpace, Encoding, Form, LeafType, RadianceToColor,
+    AlphaEncoding, CodeEncoding, Encoding, Form, LeafType, RadianceToColor, RadianceUnit,
     ResolvedConversion, SlotType, Stored, ValueType, ValueTypeStep,
 };
 use utils::{Result, ResultExt, internal_error, unsupported_error};
@@ -56,17 +56,20 @@ pub fn convert(
         }
         // ImageData read by code, as a function sampling it, converted as code where a ValueType
         // step reads its values as another ValueType's: no op converts one ValueType's texels
-        // into another's.
+        // into another's - but `Radiance` shown as a `Color`, which its per-pixel conversion
+        // tonemaps or clamps.
         // TODO(Compiler) every conversion of ImageData realized so (11b11's item 2).
         (PinType::Data(ref data), PinType::ValueFunction(function))
             if conversion.value.value_type_step.is_some()
+                && conversion.radiance_to_color().is_none()
                 && let Some(leaf) = image_data_leaf_type(data) =>
         {
             let read = image_read_as_function(leaf)?;
             // Read as it is, its reader drawing it.
-            let (to, conversion) = match drawn {
-                true => (read.clone(), ResolvedConversion::default()),
-                false => (function.clone(), conversion),
+            let (to, conversion) = if drawn {
+                (read.clone(), ResolvedConversion::default())
+            } else {
+                (function.clone(), conversion)
             };
             let mut converting = HirValueFunction::converting(read, to, &conversion)?;
             converting.input_pin(CONVERTED_INPUT)?.connect(producer)?;
@@ -192,16 +195,17 @@ pub fn convert_image_with(
 /// colour, premultiplied where it has alpha, else as a shader holds its ValueType. An unsupported
 /// error for another ValueType.
 fn image_read_as_function(leaf: &LeafType) -> Result<ValueFunctionType> {
+    let alpha = if leaf.wrappers().with_alpha {
+        AlphaEncoding::Premultiplied
+    } else {
+        AlphaEncoding::Opaque
+    };
     let encoding = match leaf.value_type() {
-        ValueType::Color => Encoding::color(
-            ColorSpace::LinearSrgb {
-                range: ColorRange::Overshoot,
-            },
-            match leaf.wrappers().with_alpha {
-                true => AlphaEncoding::Premultiplied,
-                false => AlphaEncoding::Opaque,
-            },
-        ),
+        ValueType::Color => Encoding::linear_color(alpha),
+        ValueType::Radiance => Encoding::Radiance {
+            unit: RadianceUnit::Relative,
+            alpha,
+        },
         value_type => Encoding::of_shader_value(*value_type).ok_or_else(|| {
             unsupported_error!("reading an image of {} as a function", value_type.label())
         })?,

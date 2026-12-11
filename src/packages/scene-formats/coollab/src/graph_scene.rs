@@ -462,9 +462,10 @@ fn wired_into_output(
                         // computes (`output_stored_at`).
                         let stored = !node.quality.resolution_scale.is_one()
                             && slot_type.is_function_of_a_position_2d();
-                        let carrier = match stored {
-                            true => Carrier::Data,
-                            false => contract.carrier().unwrap_or_default(),
+                        let carrier = if stored {
+                            Carrier::Data
+                        } else {
+                            contract.carrier().unwrap_or_default()
                         };
                         let wired = Predicted {
                             slot_type,
