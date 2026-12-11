@@ -73,7 +73,7 @@ pub use image_data::{
     format_of_texture, texture_format_of,
 };
 pub use jobs::{
-    Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane,
+    Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane, JobPriority,
     JobSuccession, JobWork, Live, LiveEvaluation, PendingJobs, Placeholder, ReadbackJob, Spawn,
 };
 pub use node_id::{NodeId, UiNodePath, attached_to_ui_node};

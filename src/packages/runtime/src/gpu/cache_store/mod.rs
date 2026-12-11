@@ -183,7 +183,7 @@ pub struct OutputsOfKind {
 }
 
 impl CacheStore {
-    pub(crate) fn counters(&self) -> &RuntimeCounters {
+    pub(crate) fn counters(&self) -> &Arc<RuntimeCounters> {
         &self.counters
     }
 

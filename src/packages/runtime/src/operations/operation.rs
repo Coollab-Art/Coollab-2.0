@@ -218,6 +218,7 @@ impl Operation {
             Operation::ReadTable(op) => RunsAs::Job(op),
             Operation::SortOrder(op) => RunsAs::Job(op),
             Operation::ReadBack(op) => RunsAs::Job(op),
+            Operation::VideoPlayer(op) => RunsAs::Job(op),
             Operation::RenderPass(op) => RunsAs::Inline(&**op),
             Operation::ComputePass(op) => RunsAs::Inline(&**op),
             Operation::StateRead(op) => RunsAs::Inline(op),
@@ -288,7 +289,6 @@ impl Operation {
             Operation::Call(op) => RunsAs::Inline(op),
             Operation::MatchOption(op) => RunsAs::Inline(op),
             Operation::DefaultFont(op) => RunsAs::Inline(op),
-            Operation::VideoPlayer(op) => RunsAs::Inline(op),
         }
     }
 

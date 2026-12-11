@@ -1,5 +1,5 @@
 use crate::audio::capture::{AudioCapture, AudioDeviceInfo, DeviceChoice, DeviceNotConnected};
-use crate::jobs::{Job, JobHandle, JobLane, JobWork, Spawn};
+use crate::jobs::{Job, JobHandle, JobLane, JobPriority, JobWork, Spawn};
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
 use derivative::Derivative;
@@ -263,6 +263,7 @@ impl AudioService {
             name: "Open the audio input".to_owned(),
             // Waits on the OS and the device's driver.
             lane: JobLane::Io,
+            priority: JobPriority::Awaited,
             work: JobWork::Compute(Box::new(move || {
                 // Nobody wants it any more: the capture closes here.
                 let _ = sender.send(open_device(&device, duration, version));

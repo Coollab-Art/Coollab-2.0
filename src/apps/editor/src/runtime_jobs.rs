@@ -2,7 +2,7 @@
 //! the audio input - run as tasks: one per job, on the lane its kind waits on
 //! (`228-Async Ops as Jobs.md`, `guidelines/tasks.md`).
 
-use runtime::{Job, JobCompleter, JobHandle, JobLane, OperationKind, Spawn};
+use runtime::{Job, JobCompleter, JobHandle, JobLane, JobPriority, OperationKind, Spawn};
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, Tasks, UserCancel,
@@ -71,10 +71,13 @@ impl Task for RunJob {
         self.kind.into()
     }
 
-    /// The preview shows something stale until it lands, or an export
-    /// awaits it.
+    /// An awaited job: the preview shows something stale until it lands, or
+    /// an export awaits it. A job ahead, what the preview shows next.
     fn family(&self) -> Family {
-        Family::Awaited
+        match self.job.priority {
+            JobPriority::Awaited => Family::Awaited,
+            JobPriority::Ahead => Family::Visible,
+        }
     }
 
     /// A file read waits on the disk, which a blocking worker may do; a

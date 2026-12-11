@@ -58,6 +58,9 @@ pub enum Counter {
     MipmapGenerations,
     /// Each render pipeline linked.
     PipelinesLinked,
+    /// A frame a video decoder gave, shown or not: what seeking instead of
+    /// decoding from the start saves.
+    VideoFramesDecoded,
 }
 
 /// One count per counter, and per counter and op kind: dense, so counting is

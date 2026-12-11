@@ -52,8 +52,8 @@ pub enum StatusKey {
     Compile,
     /// The graph compiles but does not render.
     Render,
-    /// The graph renders, degraded: a video with no frame rate, played at
-    /// 30 fps. Not drawn over the preview, which still shows what was asked.
+    /// The graph renders, degraded: a pool past the slots the GPU indexes.
+    /// Not drawn over the preview, which still shows what was asked.
     RenderWarning,
     GpuDevice,
     /// The audio input the graph needs could not be opened, or stopped.

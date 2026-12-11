@@ -4,33 +4,31 @@ use crate::hir_graph::HirNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use slots::{ClockRole, InheritedRole, ProducedEncoding};
+use slots::{ClockRole, InheritedRole, ProducedEncoding, Stored};
 
-/// Plays back a video file, decoding frames sequentially with looping, at
-/// its current time. See `66-Video Playback Node.md`.
+/// The frame of the video file at `path` showing at `current_time`, as
+/// `ending` says outside its duration. Every frame is converted to 8-bit
+/// sRGB, whatever the file holds. See `66-Video Playback Node.md`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(op = OpVideoPlayer)]
 pub struct HirVideoPlayer {
     pub label: Option<String>,
-    pub path: PathBuf,
+    /// See `HirLoadFile::content_hash`.
+    pub content_hash: Option<u64>,
+    pub path: InputPin<DtyPath>,
     #[hir_node(inherited_role = InheritedRole::Clock(ClockRole::CurrentTime))]
     #[hir_node(cpu_value_encodings)]
     pub current_time: InputPin<DtyTimePoint>,
+    pub ending: InputPin<DtyVideoEnding>,
 }
 
 impl HirVideoPlayer {
-    pub fn new(path: PathBuf) -> Self {
-        Self {
-            path,
-            ..Default::default()
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
-}
 
-impl HirVideoPlayer {
-    /// Known from the decoded frames alone.
     fn produces(&self) -> ProducedEncoding {
-        ProducedEncoding::AtRuntime
+        ProducedEncoding::stored(Stored::SRGB_U8_STRAIGHT)
     }
 }
 

@@ -37,7 +37,18 @@ pub struct Job {
     /// What the job is, for whoever lists it.
     pub name: String,
     pub lane: JobLane,
+    pub priority: JobPriority,
     pub work: JobWork,
+}
+
+/// Whether anything waits on a job yet, which says how its spawner ranks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobPriority {
+    /// A pull waits on it: an op's outputs, the audio input opening.
+    Awaited,
+    /// Work done ahead of a later pull that will want it: a video's next
+    /// frames (`PullJobs::spawn_ahead`).
+    Ahead,
 }
 
 /// What a job does.
@@ -190,6 +201,7 @@ impl std::fmt::Debug for Job {
             .debug_struct("Job")
             .field("name", &self.name)
             .field("lane", &self.lane)
+            .field("priority", &self.priority)
             .finish_non_exhaustive()
     }
 }
@@ -810,6 +822,14 @@ impl<'a> PullJobs<'a> {
         let _started = self.table.start(key, kind, job, self.spawner);
         self.statuses.borrow_mut().remove(&key);
         self.status(key);
+    }
+
+    /// Starts `job`, work an op of `kind` does ahead of a later pull rather
+    /// than its outputs (a video's next frames), unless the spawner runs jobs
+    /// at once: this pull would then wait on what nobody asked for yet. It
+    /// runs while its handle lives.
+    pub fn spawn_ahead(&self, kind: OperationKind, job: Job) -> Option<JobHandle> {
+        (!self.spawner.is_inline()).then(|| self.spawner.spawn(kind, job))
     }
 
     /// Says the pull computed something from what stands in for a pending

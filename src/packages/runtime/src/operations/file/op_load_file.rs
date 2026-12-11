@@ -1,5 +1,5 @@
 use crate::files::Files;
-use crate::jobs::{Job, JobLane, JobSuccession, JobWork};
+use crate::jobs::{Job, JobLane, JobPriority, JobSuccession, JobWork};
 use crate::prelude::*;
 use std::path::Path;
 #[cfg(target_arch = "wasm32")]
@@ -37,6 +37,7 @@ impl ExecuteJob for OpLoadFile {
         Ok(Job {
             name: format!("Read {}", path.raw().display()),
             lane: JobLane::Io,
+            priority: JobPriority::Awaited,
             work: JobWork::Compute(Box::new(move || {
                 // No file picked yet: nothing to read.
                 let bytes = if path.raw().as_os_str().is_empty() {
