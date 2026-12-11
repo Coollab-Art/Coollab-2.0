@@ -31,10 +31,14 @@ use table::{AuthoredTable, RowId};
 use utils::{Clamped, Error, Result};
 
 const BAR_HEIGHT: f32 = 24.0;
-const MARK_HEIGHT: f32 = 14.0;
-const MARK_HALF_WIDTH: f32 = 6.0;
-/// How far down a mark its roof, the triangle pointing at its position, goes.
-const MARK_ROOF_HEIGHT: f32 = 5.0;
+/// A mark's body, under the ramp, holding a swatch of its key's colour.
+const MARK_BODY_HEIGHT: f32 = 16.0;
+/// Half a mark's width, which the ramp is inset by on either side.
+pub(crate) const MARK_HALF_WIDTH: f32 = 7.0;
+/// A mark's roof, the triangle pointing at its position, over the ramp's bottom.
+const MARK_ROOF_HEIGHT: f32 = 7.0;
+/// The grey of a mark around its swatch.
+const MARK_MARGIN: f32 = 2.0;
 /// What a screen reader, or a test, calls the ramp and its marks.
 pub(crate) const RAMP_LABEL: &str = "Colour ramp";
 /// How far below the widget, in widget heights, a mark dragged is deleted as it is released: far
@@ -78,11 +82,13 @@ pub(super) fn color_ramp(
 
     // One response for the ramp and the marks under it, so a press on either is one gesture.
     let (rect, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), BAR_HEIGHT + MARK_HEIGHT),
+        vec2(ui.available_width(), BAR_HEIGHT + MARK_BODY_HEIGHT),
         Sense::click_and_drag(),
     );
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, ui.is_enabled(), RAMP_LABEL));
-    let (bar, strip) = rect.split_top_bottom_at_y(rect.top() + BAR_HEIGHT);
+    // Half a mark in from either side, so the marks of keys at 0 and 1 show whole.
+    let (bar, strip) =
+        (rect.shrink2(vec2(MARK_HALF_WIDTH, 0.0))).split_top_bottom_at_y(rect.top() + BAR_HEIGHT);
     let bar = on_pixels(ui, bar);
     let request = WidgetRequest {
         size: widget_size(ui, bar, Some(1)),
@@ -254,8 +260,9 @@ fn draw_bar(ui: &Ui, bar: Rect, image: WidgetImage) -> Option<Error> {
     failure
 }
 
-/// A mark under the ramp per key but the `hidden` one, as V1's gradient drew them: a roof pointing
-/// at its position over a body holding a swatch of its colour, the selected one outlined.
+/// A mark per key but the `hidden` one, as V1's gradient drew them: a roof over the ramp's bottom
+/// pointing at its position, over a body under the ramp holding a swatch of its colour, the
+/// selected one outlined. On whole pixels, so the swatch sits in the middle of its mark.
 fn draw_marks(
     ui: &Ui,
     strip: Rect,
@@ -264,14 +271,16 @@ fn draw_marks(
     selected: Option<RowId>,
     hidden: Option<RowId>,
 ) {
-    let painter = ui.painter_at(strip.expand(MARK_HALF_WIDTH));
+    let painter =
+        ui.painter_at(strip.expand2(vec2(MARK_HALF_WIDTH, MARK_ROOF_HEIGHT) + vec2(2.0, 2.0)));
     let visuals = ui.visuals();
+    let pixels_per_point = ui.pixels_per_point();
     for key in keys.iter().filter(|key| Some(key.id) != hidden) {
-        let x = along.to_screen(key.position);
-        let (top, bottom) = (strip.top(), strip.bottom());
-        let eaves = top + MARK_ROOF_HEIGHT;
+        let x = (along.to_screen(key.position) * pixels_per_point).round() / pixels_per_point;
+        let (eaves, bottom) = (strip.top(), strip.bottom());
+        let top = eaves - MARK_ROOF_HEIGHT;
         let stroke = if selected == Some(key.id) {
-            Stroke::new(1.0, visuals.strong_text_color())
+            Stroke::new(1.5, visuals.strong_text_color())
         } else {
             Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color)
         };
@@ -286,8 +295,12 @@ fn draw_marks(
             visuals.widgets.inactive.bg_fill,
             stroke,
         ));
-        let swatch = Rect::from_min_max(pos2(x - 2.5, eaves + 2.0), pos2(x + 2.5, bottom - 3.0));
-        painter.rect_filled(swatch, 1.0, color32_of(&key.value));
+        let swatch = Rect::from_min_max(
+            pos2(x - MARK_HALF_WIDTH, eaves),
+            pos2(x + MARK_HALF_WIDTH, bottom),
+        )
+        .shrink(MARK_MARGIN);
+        painter.rect_filled(swatch, 1.5, color32_of(&key.value));
     }
 }
 
@@ -330,17 +343,21 @@ fn press(
     let Some(origin) = origin else {
         return Ok(());
     };
-    // A press beside the marks keeps the selection.
-    let pressed = if bar.contains(origin) {
-        Some(add_key(
+    // A press on a mark, its roof over the ramp included, picks it; elsewhere on the ramp adds a
+    // key; beside the marks keeps the selection.
+    let on_mark = (origin.y >= bar.bottom() - MARK_ROOF_HEIGHT)
+        .then(|| mark_at(along, keys, origin))
+        .flatten();
+    let pressed = match on_mark {
+        Some(mark) => Some(mark),
+        None if bar.contains(origin) => Some(add_key(
             keys,
             along.to_data(origin.x),
             edits,
             memory,
             commands,
-        )?)
-    } else {
-        mark_at(along, keys, origin)
+        )?),
+        None => None,
     };
     if pressed.is_some() {
         memory.selected = pressed;
@@ -438,9 +455,9 @@ fn menu(
     memory: &mut Memory,
     commands: &mut CommandQueue,
 ) -> Result<()> {
-    // Only a mark has a menu: a right click on the ramp opens none.
+    // Only a mark has a menu, its roof over the ramp included: a right click on the ramp opens none.
     let key_at = |pointer: Pos2| {
-        if pointer.y < strip.top() {
+        if pointer.y < strip.top() - MARK_ROOF_HEIGHT {
             return None;
         }
         mark_at(along, keys, pointer)

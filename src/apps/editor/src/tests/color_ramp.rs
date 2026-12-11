@@ -7,7 +7,7 @@ use super::tables::keys_of;
 use super::{click_at, place};
 use crate::command::commands::canvas::Select;
 use crate::document::NodeId;
-use crate::inspector::{ADD_LABEL, DELETE_LABEL, RAMP_LABEL};
+use crate::inspector::{ADD_LABEL, DELETE_LABEL, MARK_HALF_WIDTH, RAMP_LABEL};
 use crate::test_harness::{TestEditor, primary_button};
 use egui::accesskit::{Action, ActionData, ActionRequest};
 use egui::{PointerButton, Pos2, Rect, Vec2, vec2};
@@ -28,9 +28,10 @@ fn selected_ramp(editor: &mut TestEditor) -> NodeId {
     node
 }
 
-/// The ramp and its marks under it, on screen.
+/// The ramp and its marks under it, on screen: half a mark in from either side of the widget,
+/// where the marks of keys at 0 and 1 end.
 fn ramp_rect(editor: &TestEditor) -> Rect {
-    editor.ui().get_by_label(RAMP_LABEL).rect()
+    (editor.ui().get_by_label(RAMP_LABEL).rect()).shrink2(vec2(MARK_HALF_WIDTH, 0.0))
 }
 
 /// A point on the ramp itself, `along` of its width from its left.

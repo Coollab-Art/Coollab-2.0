@@ -40,7 +40,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🤏 Color Ramp's colours: a click on the ramp adds a random colour there, selected so the colour picker edits it, instead of a double-click that copied the colour before it and left the previous colour selected.
 - 🤏 Color Ramp's colours: drag a colour's mark well below the ramp and release it there to delete it, as in Coollab 1. The mark hides once it is far enough below, and dragging it back up before releasing keeps it.
 - 🤏 Color Ramp's colours: "+" adds a random colour in the middle of the widest gap and "-" deletes the selected one, as in Coollab 1. A colour is always selected while there is one: deleting it selects the nearest.
-- 🤏 Color Ramp's colours: the marks look like Coollab 1's, a small house holding a swatch of their colour, and how to use the ramp, like the keyframe editor's, is told by a "?" in the corner on hover instead of a sentence under it.
+- 🤏 Color Ramp's colours: the marks look like Coollab 1's, a house whose roof points into the ramp over a swatch of their colour, centred, with the marks at either end shown whole, and how to use the ramp, like the keyframe editor's, is told by a "?" in the corner on hover instead of a sentence under it.
 - 🐛 Color Ramp's colours: a click on a mark selects it, a mark dragged stops at either end of the ramp instead of going past it, the ramp no longer shows a line of transparency along its top, and the selected colour's settings no longer flash when a colour is added.
 
 ## 2.0.0-alpha.3 Modulation
