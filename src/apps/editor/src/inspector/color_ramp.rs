@@ -2,8 +2,8 @@
 //! rendered by the UiNode's widget render (`editor_state::widget_renders`) in its own space -
 //! mixed in Oklab, premultiplied - over the transparency checkerboard, a mark under it per key.
 //! A click on the ramp adds a key there, selected, and a press dragged moves it; a mark is
-//! dragged along, between 0 and 1, selected to edit its colour with the Inspector's colour
-//! widget, and right-clicked for its menu.
+//! dragged along, between 0 and 1, or down off the widget to delete its key, selected to edit its
+//! colour with the Inspector's colour widget, and right-clicked for its menu.
 
 use super::keys::{
     AxisMapping, Key, KeyEdits, cached_keys, interpolation_before, key_menu_head, key_of, menu_key,
@@ -95,7 +95,15 @@ pub(super) fn color_ramp(
         &mut memory,
         commands,
     )?;
-    drag(&response, &keys, &along, &edits, &mut memory, commands)?;
+    drag(
+        &response,
+        rect.bottom(),
+        &keys,
+        &along,
+        &edits,
+        &mut memory,
+        commands,
+    )?;
     menu(
         &response,
         strip,
@@ -244,9 +252,12 @@ fn on_ramp(position: f64) -> f64 {
     position.clamped(0.0, 1.0)
 }
 
-/// The key dragged follows the pointer along, held between 0 and 1, one undo entry per drag.
+/// The key dragged follows the pointer along, held between 0 and 1, one undo entry per drag;
+/// dragged below the widget, `bottom`, it is deleted - not over the ramp, where a mark is dragged
+/// across colours.
 fn drag(
     response: &Response,
+    bottom: f32,
     keys: &[Key],
     along: &AxisMapping,
     edits: &KeyEdits,
@@ -256,10 +267,19 @@ fn drag(
     if let Some(dragged) = memory.dragged
         && response.dragged()
         && let Some(pointer) = response.interact_pointer_pos()
-        && let Some(key) = key_of(keys, dragged)
     {
-        let position = on_ramp(along.to_data(pointer.x));
-        commands.push(edits.set_position(key, position)?);
+        // The key just added is dragged before its row is read.
+        let added = (memory.added.as_ref()).filter(|added| added.id == dragged);
+        if let Some(key) = key_of(keys, dragged).or(added) {
+            if pointer.y > bottom {
+                commands.push(edits.end_entry(key));
+                commands.push(edits.remove(key));
+                (memory.dragged, memory.selected, memory.added) = (None, None, None);
+            } else {
+                let position = on_ramp(along.to_data(pointer.x));
+                commands.push(edits.set_position(key, position)?);
+            }
+        }
     }
     if response.drag_stopped()
         && let Some(dragged) = memory.dragged.take()

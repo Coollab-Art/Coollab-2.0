@@ -1,5 +1,6 @@
 //! The Inspector's colour ramp of a Color Ramp's keys: a click on the ramp adds a key there, the
-//! one its widgets then edit from the frame of the click, and a mark dragged stays between 0 and 1.
+//! one its widgets then edit from the frame of the click, and a mark dragged stays between 0 and 1,
+//! its key deleted when dragged down off the widget.
 
 use super::tables::keys_of;
 use super::{click_at, place};
@@ -8,7 +9,7 @@ use crate::document::NodeId;
 use crate::inspector::RAMP_LABEL;
 use crate::test_harness::{TestEditor, primary_button};
 use egui::accesskit::{Action, ActionData, ActionRequest};
-use egui::{PointerButton, Pos2, Rect, vec2};
+use egui::{PointerButton, Pos2, Rect, Vec2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use std::collections::BTreeSet;
 use table::AuthoredTable;
@@ -98,26 +99,44 @@ fn a_mark_dragged_stays_between_0_and_1() {
     let width = ramp_rect(&editor).width();
 
     let last_mark = on_mark(&editor, 1.0);
-    drag(&mut editor, last_mark, -2.0 * width);
+    drag(&mut editor, last_mark, vec2(-2.0 * width, 0.0));
     assert_eq!(positions(&editor, node), vec![0.0, 0.0]);
 
     let first_mark = on_mark(&editor, 0.0);
-    drag(&mut editor, first_mark, 2.0 * width);
+    drag(&mut editor, first_mark, vec2(2.0 * width, 0.0));
     let moved = positions(&editor, node);
     assert!(moved.contains(&1.0) && moved.contains(&0.0), "{moved:?}");
     assert!(editor.take_error().is_none());
 }
 
-/// Presses at `press`, moves the mouse `by` along in a few frames, and releases.
-fn drag(editor: &mut TestEditor, press: Pos2, by: f32) {
+/// A mark dragged over the ramp keeps its key; dragged down off the widget, its key is deleted.
+#[test]
+fn a_mark_dragged_down_off_the_widget_deletes_its_key() {
+    let mut editor = TestEditor::new();
+    let node = selected_ramp(&mut editor);
+    let height = ramp_rect(&editor).height();
+
+    let last_mark = on_mark(&editor, 1.0);
+    drag(&mut editor, last_mark, vec2(0.0, -height));
+    assert_eq!(positions(&editor, node).len(), 2, "kept over the ramp");
+
+    let last_mark = on_mark(&editor, 1.0);
+    drag(&mut editor, last_mark, vec2(0.0, height));
+    assert_eq!(positions(&editor, node), vec![0.0]);
+    // TODO(Tables): no error once the sort of the keys by position, a job, no longer hands its
+    // order of the 2 rows before to the gather of the 1 left, for a frame ("element 1 of a buffer
+    // of 1 is gathered"): any row removed does it, the key menu's "Delete the key" too.
+    editor.take_error();
+}
+
+/// Presses at `press`, moves the mouse by `by` in a few frames, and releases.
+fn drag(editor: &mut TestEditor, press: Pos2, by: Vec2) {
     let mut events = vec![
         egui::Event::PointerMoved(press),
         primary_button(press, true),
     ];
-    events.extend(
-        (1..=4).map(|step| egui::Event::PointerMoved(press + vec2(by * step as f32 / 4.0, 0.0))),
-    );
-    events.push(primary_button(press + vec2(by, 0.0), false));
+    events.extend((1..=4).map(|step| egui::Event::PointerMoved(press + by * step as f32 / 4.0)));
+    events.push(primary_button(press + by, false));
     for event in events {
         editor.ui().event(event);
         editor.step();
