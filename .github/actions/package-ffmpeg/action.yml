@@ -1,0 +1,34 @@
+name: Package FFmpeg
+description: >
+  The last step of each job of build-ffmpeg.yml: adds the licenses and where
+  the source comes from to the `out/` its job filled (`include/`, `lib/`),
+  then uploads it as `ffmpeg-<name>.tar.gz`.
+
+inputs:
+  name:
+    description: The platform, in the asset's name.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Licenses and source
+      shell: bash
+      run: |
+        mkdir -p out/licenses
+        cp ffmpeg/COPYING.LGPLv2.1 out/licenses/ffmpeg.txt
+        cp dav1d/COPYING out/licenses/dav1d.txt
+        {
+          echo "FFmpeg $FFMPEG_TAG (https://github.com/FFmpeg/FFmpeg/tree/$FFMPEG_TAG), LGPL 2.1 or later,"
+          echo "with dav1d $DAV1D_TAG (https://code.videolan.org/videolan/dav1d/-/tree/$DAV1D_TAG), BSD 2-clause."
+          echo "Built by https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/.github/workflows/build-ffmpeg.yml,"
+          echo "configured by https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/.github/scripts/build-ffmpeg.sh."
+        } > out/SOURCE.txt
+        du -sh out/lib
+    - name: Archive
+      shell: bash
+      run: tar -czf "ffmpeg-${{ inputs.name }}.tar.gz" -C out .
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ffmpeg-${{ inputs.name }}
+        path: ffmpeg-${{ inputs.name }}.tar.gz

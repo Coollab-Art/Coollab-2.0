@@ -1,0 +1,185 @@
+# Builds the FFmpeg Coollab ships, for Windows x64, Linux x64 and macOS
+# (universal), and publishes it as the assets of a GitHub release that
+# `src/packages/ffmpeg-prebuilt/update.py` fetches. Run only when the pinned
+# versions below change.
+name: Build FFmpeg
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-ffmpeg.yml
+      - .github/scripts/build-ffmpeg.sh
+
+env:
+  # `ffmpeg-the-third`'s `+ffmpeg-X.Y` (src/Cargo.toml) names the ABI.
+  FFMPEG_TAG: n9.0.3
+  DAV1D_TAG: 1.5.5
+  # Also the release's tag: bump the suffix to republish the same versions.
+  RELEASE_TAG: ffmpeg-n9.0.3-1
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    # The release's runner: the libraries need no newer glibc than it has.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y nasm meson ninja-build
+      - name: Fetch sources
+        run: |
+          git clone --depth 1 --branch "$FFMPEG_TAG" https://github.com/FFmpeg/FFmpeg.git ffmpeg
+          git clone --depth 1 --branch "$DAV1D_TAG" https://code.videolan.org/videolan/dav1d.git dav1d
+      - name: dav1d
+        run: |
+          meson setup dav1d/build dav1d --prefix="$PWD/dav1d-prefix" --libdir=lib --buildtype=release \
+            --default-library=static -Db_staticpic=true -Denable_tools=false -Denable_tests=false
+          meson install -C dav1d/build
+      - name: FFmpeg
+        # Each library finds its siblings beside it. `$$` and the quotes get
+        # `$ORIGIN` through make and its shell.
+        run: bash .github/scripts/build-ffmpeg.sh ffmpeg "$PWD/dav1d-prefix" "$PWD/prefix" "--extra-ldflags=-Wl,-rpath,'\$\$ORIGIN'"
+      - name: Package
+        # The SONAME the loader asks for, and a linker script under the name
+        # the linker looks for, instead of symlinks a Windows checkout loses.
+        run: |
+          mkdir -p out/lib
+          cp -r prefix/include out/
+          for library in avutil avcodec avformat swscale; do
+            soname=$(readelf -d "prefix/lib/lib$library.so" | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p')
+            cp -L "prefix/lib/$soname" out/lib/
+            echo "INPUT($soname)" > "out/lib/lib$library.so"
+            readelf -d "out/lib/$soname" | grep -E 'RUNPATH|RPATH|NEEDED'
+          done
+      - uses: ./.github/actions/package-ffmpeg
+        with:
+          name: linux-x64
+
+  macos:
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install nasm meson ninja pkgconf
+      - name: Fetch sources
+        run: |
+          git clone --depth 1 --branch "$FFMPEG_TAG" https://github.com/FFmpeg/FFmpeg.git ffmpeg
+          git clone --depth 1 --branch "$DAV1D_TAG" https://code.videolan.org/videolan/dav1d.git dav1d
+      - name: dav1d
+        run: |
+          cat > x86_64.ini <<'EOF'
+          [binaries]
+          c = 'clang'
+          ar = 'ar'
+          strip = 'strip'
+          nasm = 'nasm'
+          [built-in options]
+          c_args = ['-arch', 'x86_64']
+          c_link_args = ['-arch', 'x86_64']
+          [host_machine]
+          system = 'darwin'
+          cpu_family = 'x86_64'
+          cpu = 'x86_64'
+          endian = 'little'
+          EOF
+          options="--libdir=lib --buildtype=release --default-library=static -Denable_tools=false -Denable_tests=false"
+          meson setup dav1d/build-arm64 dav1d --prefix="$PWD/dav1d-arm64" $options
+          meson install -C dav1d/build-arm64
+          meson setup dav1d/build-x86_64 dav1d --prefix="$PWD/dav1d-x86_64" --cross-file x86_64.ini $options
+          meson install -C dav1d/build-x86_64
+      - name: FFmpeg
+        # Two builds from two copies of the source: configure writes its
+        # config into the source folder.
+        run: |
+          cp -R ffmpeg ffmpeg-x86_64
+          bash .github/scripts/build-ffmpeg.sh ffmpeg "$PWD/dav1d-arm64" "$PWD/prefix-arm64" --install-name-dir=@rpath
+          bash .github/scripts/build-ffmpeg.sh ffmpeg-x86_64 "$PWD/dav1d-x86_64" "$PWD/prefix-x86_64" --install-name-dir=@rpath \
+            --enable-cross-compile --target-os=darwin --arch=x86_64 --cc="clang -arch x86_64" --extra-ldflags="-arch x86_64"
+      - name: Package
+        # One universal file per library, under its unversioned name: the
+        # loader asks for the install name, which `build.rs` copies it as.
+        run: |
+          mkdir -p out/lib
+          cp -r prefix-arm64/include out/
+          for library in avutil avcodec avformat swscale; do
+            lipo -create "prefix-arm64/lib/lib$library.dylib" "prefix-x86_64/lib/lib$library.dylib" -output "out/lib/lib$library.dylib"
+            otool -D "out/lib/lib$library.dylib"
+          done
+      - uses: ./.github/actions/package-ffmpeg
+        with:
+          name: macos-universal
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/setup-nasm@v1
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          # MSVC's environment, set up above.
+          path-type: inherit
+          install: make pkgconf diffutils
+      - run: python -m pip install meson ninja
+      - name: Fetch sources
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$FFMPEG_TAG" https://github.com/FFmpeg/FFmpeg.git ffmpeg
+          git clone --depth 1 --branch "$DAV1D_TAG" https://code.videolan.org/videolan/dav1d.git dav1d
+      - name: dav1d
+        shell: pwsh
+        run: |
+          meson setup dav1d/build dav1d --prefix="$PWD/dav1d-prefix" --libdir=lib --buildtype=release `
+            --default-library=static -Db_vscrt=md -Denable_tools=false -Denable_tests=false
+          meson install -C dav1d/build
+          # The name FFmpeg's MSVC toolchain turns `-ldav1d` into.
+          Copy-Item dav1d-prefix/lib/libdav1d.a dav1d-prefix/lib/dav1d.lib
+      - name: FFmpeg
+        shell: msys2 {0}
+        run: |
+          # MSYS's `link` would shadow MSVC's linker.
+          rm -f /usr/bin/link.exe
+          workspace=$(cygpath -u "$GITHUB_WORKSPACE")
+          bash .github/scripts/build-ffmpeg.sh ffmpeg "$workspace/dav1d-prefix" "$workspace/prefix" --toolchain=msvc
+      - name: Package
+        shell: bash
+        # The DLLs beside their import libraries.
+        run: |
+          mkdir -p out/lib
+          cp -r prefix/include out/
+          cp prefix/bin/*.dll out/lib/
+          for library in avutil avcodec avformat swscale; do
+            cp "prefix/lib/$library.lib" out/lib/
+          done
+      - uses: ./.github/actions/package-ffmpeg
+        with:
+          name: windows-x64
+
+  publish:
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        # Never the latest release: the website's download links follow it.
+        run: |
+          ls -l assets
+          if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "FFmpeg $FFMPEG_TAG, dav1d $DAV1D_TAG" \
+              --notes "The FFmpeg Coollab ships, built by build-ffmpeg.yml. Not a Coollab release."
+          fi
+          gh release upload "$RELEASE_TAG" assets/* --clobber
