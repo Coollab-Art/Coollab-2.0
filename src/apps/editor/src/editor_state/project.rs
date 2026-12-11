@@ -218,8 +218,13 @@ impl EditorState {
         Ok(Some((path, encode_view(&self.view())?)))
     }
 
-    /// Has the open project's view saved when it changed. Once a frame.
+    /// Has the open project's view saved when it changed. Once a frame - but quitting, when the
+    /// save already armed writes the view as it is then: armed again each frame a playing
+    /// preview moves the time, its settling never ended, and the app never exited.
     pub(super) fn save_view_soon(&mut self) {
+        if self.is_quitting() {
+            return;
+        }
         let view = self.view();
         // Armed again once the folder is created, the view differing still.
         if view == self.saved_view || self.projects.view_file().is_none() {
