@@ -10,19 +10,6 @@
 
 use serde::{Deserialize, Serialize};
 use utils::Clamped;
-<<<<<<< Updated upstream
-use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::monitor::MonitorHandle;
-use winit::window::Window;
-
-/// The window's size before anything was remembered, when it is maximized
-/// on a monitor it never left maximized.
-const FIRST_SIZE: Size = Size {
-    width: 1280,
-    height: 720,
-};
-=======
->>>>>>> Stashed changes
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -140,87 +127,8 @@ pub fn where_to_open(saved: &WindowPlacement, monitors: &[Monitor]) -> Option<Op
 /// `[range_start, range_start + range_length]`; a longer `length` starts at
 /// `range_start`.
 fn clamp_into(start: i32, length: u32, range_start: i32, range_length: u32) -> i32 {
-<<<<<<< Updated upstream
-    let last_start = i64::from(range_start) + i64::from(range_length) - i64::from(length);
-    // A window longer than the range starts at its start: `clamped`'s `min` wins.
-    let clamped = i64::from(start).clamped(i64::from(range_start), last_start);
-    i32::try_from(clamped).unwrap_or(range_start)
-}
-
-fn half_of_difference(outer: u32, inner: u32) -> i32 {
-    i32::try_from(outer.saturating_sub(inner) / 2).unwrap_or(0)
-}
-
-/// Opens `window` where `saved` was, or maximized on the monitor it opens on
-/// (the primary one) when there is nothing saved or its monitor is gone.
-/// Before the window is shown, so it never appears anywhere else first.
-pub fn place(window: &Window, saved: Option<&WindowPlacement>) {
-    let monitors: Vec<Monitor> = window
-        .available_monitors()
-        .map(|handle| monitor(&handle))
-        .collect();
-    let Some(opening) = saved.and_then(|saved| where_to_open(saved, &monitors)) else {
-        window.set_maximized(true);
-        return;
-    };
-    // The position first: a monitor of another scale changes the size.
-    window.set_outer_position(PhysicalPosition::new(opening.outer_x, opening.outer_y));
-    let _ = window.request_inner_size(PhysicalSize::new(opening.inner.width, opening.inner.height));
-    if opening.maximized {
-        window.set_maximized(true);
-    }
-}
-
-/// Where `window` is now, `previous` giving the normal window when it is
-/// maximized. `None` when it is minimized, or on no monitor.
-pub fn current(window: &Window, previous: Option<&WindowPlacement>) -> Option<WindowPlacement> {
-    if window.is_minimized() == Some(true) {
-        return None;
-    }
-    let monitor = monitor(&window.current_monitor()?);
-    let maximized = window.is_maximized();
-    let normal = if maximized {
-        previous.and_then(|previous| previous.normal)
-    } else {
-        let position = window.outer_position().ok()?;
-        let outer = window.outer_size();
-        let inner = window.inner_size();
-        Some(NormalWindow {
-            outer: Area {
-                x: position.x,
-                y: position.y,
-                width: outer.width,
-                height: outer.height,
-            },
-            inner: Size {
-                width: inner.width,
-                height: inner.height,
-            },
-        })
-    };
-    Some(WindowPlacement {
-        monitor,
-        normal,
-        maximized,
-    })
-}
-
-fn monitor(handle: &MonitorHandle) -> Monitor {
-    let position = handle.position();
-    let size = handle.size();
-    Monitor {
-        name: handle.name(),
-        area: Area {
-            x: position.x,
-            y: position.y,
-            width: size.width,
-            height: size.height,
-        },
-    }
-=======
     let last_start = range_start.saturating_add_unsigned(range_length.saturating_sub(length));
     start.clamped(range_start, last_start)
->>>>>>> Stashed changes
 }
 
 #[cfg(test)]

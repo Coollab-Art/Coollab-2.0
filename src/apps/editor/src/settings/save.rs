@@ -19,27 +19,12 @@ pub fn settings_saver(
     coalesce: Coalesce,
     contents: fn(&EditorState) -> Result<Vec<u8>>,
 ) -> Trigger<SaveSettingsFile> {
-<<<<<<< Updated upstream
-    Trigger::new(
-        tasks,
-        Coalesce {
-            settle: Duration::ZERO,
-            min_interval: Duration::ZERO,
-            max_delay,
-        },
-        move || SaveSettingsFile {
-            what,
-            file: SettingsFile::At {
-                path: path.clone(),
-                contents,
-            },
-        },
-    )
-=======
     Trigger::new(tasks, coalesce, move || SaveSettingsFile {
         what,
-        path: path.clone(),
-        contents,
+        file: SettingsFile::At {
+            path: path.clone(),
+            contents,
+        },
     })
 }
 
@@ -51,7 +36,6 @@ pub fn written_within(max_delay: Duration) -> Coalesce {
         min_interval: Duration::ZERO,
         max_delay,
     }
->>>>>>> Stashed changes
 }
 
 /// A [`settings_saver`] whose file `contents` chooses as the save runs - the open project's -

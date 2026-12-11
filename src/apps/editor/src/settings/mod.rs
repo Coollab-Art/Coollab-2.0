@@ -12,11 +12,7 @@
 
 mod save;
 
-<<<<<<< Updated upstream
-pub use save::{SaveSettingsFile, chosen_file_saver, settings_saver};
-=======
-pub use save::{SaveSettingsFile, settings_saver, written_within};
->>>>>>> Stashed changes
+pub use save::{SaveSettingsFile, chosen_file_saver, settings_saver, written_within};
 
 use crate::directories::Directories;
 use crate::random::random_id;
