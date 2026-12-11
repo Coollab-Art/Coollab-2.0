@@ -1,0 +1,45 @@
+```json5
+{
+    inputs: [
+        {id: "image", type: {parameters: [{id: "p", type: "Position3D"}], returns: "Percentage"}, role: "modifier.input"},
+        {id: "octaves", type: "Integer", default: 5, domain: {min: {Inclusive: 1}, max: "Unbounded"}, description: "How many copies are averaged, each finer than the last."},
+        {id: "base_frequency", type: "Number", default: 2, editing: {scale: "log"}},
+        {id: "base_amplitude", type: "Number", default: 0.5, editing: {scale: "log"}},
+        {id: "lacunarity", type: "Number", default: 2, editing: {scale: "log"}, description: "How much finer each copy is than the last."},
+        {id: "gain", type: "Percentage", default: 0.5, description: "How much each copy weighs against the last."},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position3D"}], returns: "Percentage"}, role: "modifier.output"}],
+    categories: ["Noise"],
+    keywords: ["octaves", "fbm", "detail", "clouds"],
+}
+```
+
+```wgsl
+fn main(p: vec3f) -> f32 {
+    let az = 2.4;
+    let ax = 1.1;
+    let rot_z = mat3x3f(
+        vec3f(cos(az), sin(az), 0.0),
+        vec3f(-sin(az), cos(az), 0.0),
+        vec3f(0.0, 0.0, 1.0),
+    );
+    let rot_x = mat3x3f(
+        vec3f(1.0, 0.0, 0.0),
+        vec3f(0.0, cos(ax), sin(ax)),
+        vec3f(0.0, -sin(ax), cos(ax)),
+    );
+    let turn = rot_x * rot_z;
+
+    var sum = image(p);
+    var turned = p;
+    var frequency = base_frequency();
+    var amplitude = base_amplitude();
+    for (var octave = 1; octave < octaves(); octave++) {
+        turned = turn * turned;
+        frequency *= lacunarity();
+        amplitude *= gain();
+        sum += amplitude * image(turned * frequency + f32(octave) * vec3f(17.31, -9.13, 5.77));
+    }
+    return sum ;
+}
+```

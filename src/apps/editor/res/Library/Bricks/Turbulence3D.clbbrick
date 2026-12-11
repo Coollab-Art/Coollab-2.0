@@ -22,7 +22,7 @@ fn main() -> vec3f {
     var frequency = base_frequency();
     var amplitude = base_amplitude();
     
-    for (var octave = 1; octave < octaves(); octave++) {
+    for (var octave = 0; octave < octaves(); octave++) {
         pos+=cos(pos.yzx*frequency+shift())*amplitude;
         frequency *= lacunarity();
         amplitude *= gain();

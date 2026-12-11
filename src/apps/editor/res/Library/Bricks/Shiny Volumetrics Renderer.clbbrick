@@ -6,8 +6,13 @@
         returns: "SignedDistance"},
         role: "renderer.input"
         },
-        {id: "color",
-         type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: "srgb"}}},
+        {id: "color", type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: "srgb"}}},
+        {id: "softness", type: "Number", default: 3., domain: {min:{Exclusive: 0}, max: "Unbounded"}},
+        {id: "brightness", type: "Number", default: 0.001, domain: {min:{Inclusive: 0.000}, max: {Inclusive: 0.005}}},
+        {id: "passthrough", type: "Number", default: 0.01, domain: {min:{Inclusive: 0.000}, max: {Inclusive: 0.1}}},
+        {id: "cam", type: "Number", default: 0.},
+
+
         ],
  
     outputs: [{id: "main",
@@ -22,19 +27,19 @@
 
 ```wgsl
 fn main(p:vec2f) -> vec4f {
-    var ray_origin = vec3f(0.,0.,-5.);
+    var ray_origin = vec3f(0.,0.,-5.+cam()*2.);
     var ray_direction = normalize(vec3f(p,1.));
     var total_distance =0.;
     var sample_pos = ray_origin;
     var accumulated_color = vec3f(0.);
     for(var i =0; i<128; i++){
-        var distance = abs(shape(sample_pos))*0.3+0.01;
+        var distance = abs(shape(sample_pos))/softness()+passthrough();
 
         accumulated_color+= color(f32(i)/128.).rgb/(distance);
 
         sample_pos+=ray_direction*distance;
     }
-    accumulated_color= tanh(accumulated_color*0.001);
+    accumulated_color= tanh(accumulated_color*brightness());
 
     return vec4f(accumulated_color,1.);
 }

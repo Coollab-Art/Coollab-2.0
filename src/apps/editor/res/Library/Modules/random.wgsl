@@ -45,6 +45,15 @@ fn random_in_ball(rng: ptr<function, u32>) -> Vector {
     return distance * random_direction(rng);
 }
 
+fn random_from_3(p: vec3f) -> vec3f{
+    var q = bitcast<vec3u>(p)*123456789u+123456789u;
+    q.x+=q.y*q.z; q.y+= q.z*q.x; q.z+= q.x*q.y;
+    q^= q>>vec3u(16u);
+    q.x+=q.y*q.z; q.y+= q.z*q.x; q.z+= q.x*q.z;
+    return vec3f(q)/4294967295.0;
+
+}
+
 /// A point uniformly inside the square from -1 to 1 (the cube in 3D).
 fn random_in_box(rng: ptr<function, u32>) -> Vector {
     let x = random(rng);

@@ -5,7 +5,7 @@
         {id: "shape2", type: "SignedDistance", role: "blend.over"},
         {id: "amount", type: "Number", default: 0., editing: {scale: "log"}},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "blend.output"}],
+    outputs: [{id: "main", type: "SignedDistance", role: "blend.output"}],
     keywords: ["boolean"],
 }
 ```
@@ -15,7 +15,7 @@ fn smin(a:f32, b:f32, k: f32) -> f32{
     return max(k,min(a,b))-length(max(k-vec2f(a,b),vec2f(0.)));
 }
 
-fn main(p: vec2f) -> f32 {
+fn main() -> f32 {
     return -smin(shape1(),-shape2(),amount());
 }
 ```

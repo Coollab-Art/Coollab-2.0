@@ -1,0 +1,37 @@
+```json5
+{
+    inputs: [
+        {id: "scale", type: "Length", default: 1},
+        {id: "offset", type: "Displacement3D", default: [0, 0, 0]},
+    ],
+    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position3D"}], returns: "Number"}, role: "generator.output"}],
+    categories: ["Noise"],
+    keywords: ["value noise", "random", "clouds"],
+}
+```
+
+```wgsl
+import coollab::random::random_from_3;
+
+
+fn main(p: vec3f) -> f32 {
+    let pos = (p + offset())*scale();
+    let id = floor(pos);
+    let lp = smoothstep(vec3f(0.), vec3f(1.), pos - id);
+    
+    let lbd = random_from_3(id + vec3f(0., 0., 0.));
+    let rbd = random_from_3(id + vec3f(1., 0., 0.));
+    let lfd = random_from_3(id + vec3f(0., 1., 0.));
+    let rfd = random_from_3(id + vec3f(1., 1., 0.));
+    let lbu = random_from_3(id + vec3f(0., 0., 1.));
+    let rbu = random_from_3(id + vec3f(1., 0., 1.));
+    let lfu = random_from_3(id + vec3f(0., 1., 1.));
+    let rfu = random_from_3(id + vec3f(1., 1., 1.));
+
+    let bd = mix(lbd, rbd, lp.x);
+    let fd = mix(lfd, rfd, lp.x);
+    let bu= mix(lbu, rbu, lp.x);
+    let fu = mix(lfu, rfu, lp.x);
+    return mix(mix(bd, fd, lp.y), mix(bu, fu, lp.y), lp.z).x;
+}
+```
