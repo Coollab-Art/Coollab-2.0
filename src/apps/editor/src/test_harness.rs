@@ -188,6 +188,20 @@ impl TestEditor {
         &self.harness
     }
 
+    /// The number widgets shown, in order, but the preview's playback bar's, always there.
+    pub fn number_widgets(&self) -> Vec<egui_kittest::Node<'_>> {
+        use egui::accesskit::Role;
+        use egui_kittest::kittest::NodeT as _;
+        let bar: Vec<_> = (self.harness)
+            .get_by_role_and_label(Role::Group, crate::preview::PLAYBACK_BAR_LABEL)
+            .query_all_by_role(Role::SpinButton)
+            .map(|widget| widget.accesskit_node().id())
+            .collect();
+        (self.harness.query_all_by_role(Role::SpinButton))
+            .filter(|widget| !bar.contains(&widget.accesskit_node().id()))
+            .collect()
+    }
+
     /// Types `text` into the empty text field showing `placeholder`,
     /// focusing it first, and fails unless the field then holds `text`: input
     /// no widget has the focus for is dropped silently.

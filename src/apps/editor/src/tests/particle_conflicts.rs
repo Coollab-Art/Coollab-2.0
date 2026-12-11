@@ -27,7 +27,6 @@ use compiler::particles::Dimension;
 use coollab_formats::ui_graph::ParticleHint;
 use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene};
 use egui::Pos2;
-use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_noodle::{InPin, NodeMove, OutPin};
 use slots::prelude::{BoolValue, NumberValue, Value};
@@ -633,7 +632,9 @@ fn hovering_a_rule_in_the_nodes_menu_shows_its_doc_and_what_it_turns_off() {
 }
 
 fn disabled_spin_buttons(editor: &TestEditor) -> usize {
-    (editor.ui().query_all_by_role(Role::SpinButton))
+    editor
+        .number_widgets()
+        .into_iter()
         .filter(|button| button.accesskit_node().is_disabled())
         .count()
 }

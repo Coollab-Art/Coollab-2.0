@@ -10,8 +10,8 @@ use crate::errors::Errors;
 use crate::inspector::show_inspector;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::preview::{
-    BoundTexture, Busy, PLAYBACK_BAR_HEIGHT, PlaybackShown, show_playback_bar, show_preview,
-    show_preview_overlay,
+    BoundTexture, Busy, PLAYBACK_BAR_HEIGHT, PLAYBACK_BAR_LABEL, PlaybackShown, show_playback_bar,
+    show_preview, show_preview_overlay,
 };
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;
@@ -92,6 +92,14 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                         .max_rect(bar.shrink2(egui::vec2(6.0, 2.0)))
                         .layout(layout),
                 );
+                // A named group, so a screen reader names it, and a test tells its number widgets
+                // from the Inspector's.
+                bar_ui
+                    .ctx()
+                    .accesskit_node_builder(bar_ui.unique_id(), |node| {
+                        node.set_role(egui::accesskit::Role::Group);
+                        node.set_label(PLAYBACK_BAR_LABEL);
+                    });
                 show_playback_bar(&mut bar_ui, self.playback, self.commands);
                 ui.advance_cursor_after_rect(tab);
             }

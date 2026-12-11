@@ -48,15 +48,15 @@ fn set_on(editor: &TestEditor, node: NodeId, input: &str) -> Option<Value> {
 }
 
 fn spin_buttons(editor: &TestEditor) -> usize {
-    editor.ui().query_all_by_role(Role::SpinButton).count()
+    editor.number_widgets().len()
 }
 
 /// Sets the drag `index` among the Inspector's to `value`, as a screen
 /// reader does.
 fn set_spin_button(editor: &mut TestEditor, index: usize, value: f64) {
     let (target_node, target_tree) = editor
-        .ui()
-        .query_all_by_role(Role::SpinButton)
+        .number_widgets()
+        .into_iter()
         .nth(index)
         .unwrap()
         .accesskit_node()
@@ -94,7 +94,7 @@ const CM: f32 = POINTS_PER_CM as f32;
 /// Where the first number widget is, on screen: the value's own, the
 /// Inspector also showing its editing spec's numbers below it.
 fn first_number(editor: &TestEditor) -> Pos2 {
-    let mut numbers = editor.ui().query_all_by_role(Role::SpinButton);
+    let mut numbers = editor.number_widgets().into_iter();
     numbers.next().unwrap().rect().center()
 }
 
@@ -450,8 +450,8 @@ fn a_drag_released_in_the_colour_picker_ends_its_undo_step() {
     assert!(first.is_some());
 
     let channel = editor
-        .ui()
-        .query_all_by_role(Role::SpinButton)
+        .number_widgets()
+        .into_iter()
         .next()
         .unwrap()
         .rect()

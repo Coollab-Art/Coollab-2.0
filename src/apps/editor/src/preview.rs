@@ -190,6 +190,9 @@ impl PlaybackShown {
 /// Its height, in points, below the preview image.
 pub const PLAYBACK_BAR_HEIGHT: f32 = 28.0;
 
+/// What the playback bar is named for a screen reader.
+pub const PLAYBACK_BAR_LABEL: &str = "Playback";
+
 /// Under the preview: reset, play or pause, the speed, and the time, each a command.
 pub fn show_playback_bar(ui: &mut egui::Ui, shown: PlaybackShown, commands: &mut CommandQueue) {
     command_button::<Restart>(
