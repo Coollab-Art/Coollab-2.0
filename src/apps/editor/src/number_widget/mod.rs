@@ -40,6 +40,7 @@ pub struct NumberWidget<'a, T: Numeric> {
     suffix: &'a str,
     shown: Shown,
     width_in_points: Option<f32>,
+    text_style: egui::TextStyle,
 }
 
 /// Whether the gesture editing a number ended this frame - a drag released,
@@ -65,6 +66,7 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
             suffix: "",
             shown: Shown::AsIs,
             width_in_points: None,
+            text_style: egui::TextStyle::Button,
         }
     }
 
@@ -110,6 +112,15 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
     pub fn width(self, width_in_points: f32) -> Self {
         Self {
             width_in_points: Some(width_in_points),
+            ..self
+        }
+    }
+
+    /// Every character as wide: for a value that changes on its own, whose digits would shift
+    /// with each change otherwise.
+    pub fn monospace(self) -> Self {
+        Self {
+            text_style: egui::TextStyle::Monospace,
             ..self
         }
     }
@@ -427,7 +438,7 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             rect.center(),
             egui::Align2::CENTER_CENTER,
             self.widget.formatted_with_suffix(value),
-            egui::TextStyle::Button.resolve(ui.style()),
+            self.widget.text_style.resolve(ui.style()),
             visuals.text_color(),
         );
     }

@@ -238,6 +238,7 @@ pub fn show_playback_bar(ui: &mut egui::Ui, shown: PlaybackShown, commands: &mut
                 per_cm: 0.01 * POINTS_PER_CM,
             })
             .shown(Shown::AsDuration(Milliseconds::Always))
+            .monospace()
             .width(ui.available_width()),
     );
     if response.changed() {
