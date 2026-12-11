@@ -3,7 +3,7 @@
 use crate::command::commands::preview::{
     Restart, Seek, SeekBy, SetSpeed, ShowOutput, TogglePlayback,
 };
-use crate::command::{CommandQueue, commands};
+use crate::command::{CommandId, CommandQueue, commands, keymap};
 use crate::command_button::command_button;
 use crate::document::{Document, EntryInProject, NodeId, UiNode};
 use crate::editor_state::{Playback, PreviewClock};
@@ -203,14 +203,21 @@ pub fn show_playback_bar(ui: &mut egui::Ui, shown: PlaybackShown, commands: &mut
     } else {
         (icons::PLAY, "Play")
     };
-    command_button::<TogglePlayback>(ui, commands, egui::Button::new(icon)).on_hover_text(action);
+    // Its chord on hover only: beside an icon, "Space" would be wider than the button.
+    let tooltip = match keymap::chords_label(ui.ctx(), TogglePlayback::ID) {
+        Some(chords) => format!("{action} ({chords})"),
+        None => action.to_owned(),
+    };
+    if ui.button(icon).on_hover_text(tooltip).clicked() {
+        commands.push(TogglePlayback);
+    }
 
     let mut speed = shown.playback.speed;
     let response = ui
         .add(
             NumberWidget::new(&mut speed)
                 .speed(DragSpeed::Logarithmic {
-                    decades_per_cm: 0.5,
+                    decades_per_cm: 0.1,
                 })
                 // Strictly positive: pausing is how time stops.
                 .domain(Some(Domain::POSITIVE))
