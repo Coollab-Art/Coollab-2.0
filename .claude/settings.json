@@ -23,11 +23,11 @@
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_coollab.py\" pre-bash",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_coollab.py\" pre-shell",
             "timeout": 10
           }
         ]

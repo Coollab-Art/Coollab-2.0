@@ -163,6 +163,11 @@ jobs:
       - name: Every TODO and HACK is tagged
         run: python scripts/check_todo_tags.py
 
+      # A stash or rebase onto a moved main leaves them; in a .md or .json5
+      # file nothing else notices.
+      - name: No leftover conflict markers
+        run: python scripts/check_conflict_markers.py
+
       # Rustdoc renders a wiki-link as a broken link, and a grep for the
       # note's file name misses it.
       - name: Vault notes cited by file name
