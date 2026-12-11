@@ -1,8 +1,9 @@
-//! Ten million particles pushed by the shipped Push by Image, reading `test_pattern_small.png`
+//! Eight million particles pushed by the shipped Push by Image, reading `test_pattern_small.png`
 //! four times per particle each step through a filtering function: by hand (four loads per read,
 //! the same values on every GPU) or by a hardware sampler (one fetch). What the benchmark times is
 //! the difference between the two. The particles start on every pixel of a white image of 4000 by
-//! 2500 pixels, drawn tiny over a small render: the image shows them after their first step, a
+//! 2000 pixels - its Table of colours just within the 128 MiB a software GPU binds at once -,
+//! drawn tiny over a small render: the image shows them after their first step, a
 //! white field, both filters giving the same one.
 
 use crate::Result;
@@ -99,13 +100,13 @@ fn pushed(image_filter: ImageFilter) -> Result<Box<dyn ErasedHirNode>> {
     Ok(Box::new(graph))
 }
 
-/// A white image of 4000 by 2500 pixels: one particle on each.
+/// A white image of 4000 by 2000 pixels: one particle on each.
 fn white_image(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
     let attachment = {
         let mut attachment = HirInitialColorAttachment::new(Stored::SRGB_U8_STRAIGHT);
         attachment.size.connect(
             graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new(
-                4000, 2500,
+                4000, 2000,
             )?))),
         );
         attachment
