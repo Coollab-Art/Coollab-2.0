@@ -57,6 +57,7 @@ impl EditorState {
     ) -> Result<()> {
         let Opened {
             id,
+            format: _,
             on_disk,
             loro,
             warnings,

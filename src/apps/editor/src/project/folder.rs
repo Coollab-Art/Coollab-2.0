@@ -255,6 +255,8 @@ pub fn bring_assets(from: &Path, to: &Path, moving: bool) -> Result<()> {
 /// A project as opening it found it.
 pub struct Opened {
     pub id: String,
+    /// The [`DOCUMENT_FORMAT`] its manifest records, until [`upgrade_format`].
+    pub format: u32,
     /// Whether its folder exists: a new project's is created by its first
     /// change, so one left empty leaves nothing behind.
     pub on_disk: bool,
@@ -273,6 +275,7 @@ impl Opened {
     pub fn new(id: String) -> Self {
         Self {
             id,
+            format: DOCUMENT_FORMAT,
             on_disk: false,
             loro: LoroDoc::new(),
             warnings: Vec::new(),
@@ -387,20 +390,6 @@ pub fn open(folder: &Path) -> Result<Opened> {
         )
         .fix("open it with the newer Coollab it was made with"));
     }
-    if manifest.format < DOCUMENT_FORMAT {
-        // From now on it may hold what an older build would misread: they
-        // refuse it.
-        write_manifest(
-            folder,
-            &Manifest {
-                id: manifest.id.clone(),
-                format: DOCUMENT_FORMAT,
-            },
-        )
-        .with_context(|| format!("could not upgrade '{}'", folder.display()))
-        .fix("check the project's folder is writable")?;
-    }
-
     let listing = Listing::of(folder)?;
     let loro = LoroDoc::new();
     let mut warnings = Vec::new();
@@ -450,12 +439,33 @@ pub fn open(folder: &Path) -> Result<Opened> {
     };
     Ok(Opened {
         id: manifest.id,
+        format: manifest.format,
         on_disk: true,
         loro,
         warnings,
         heartbeats,
         consolidation,
     })
+}
+
+/// Records this build's format in the manifest of the project `opened` read from `folder`: from
+/// now on it may hold what an older build would misread, which they then refuse. Called once its
+/// document was read, so a project this build cannot read stays openable by the build that wrote it.
+pub fn upgrade_format(folder: &Path, opened: &mut Opened) -> Result<()> {
+    if opened.format >= DOCUMENT_FORMAT {
+        return Ok(());
+    }
+    write_manifest(
+        folder,
+        &Manifest {
+            id: opened.id.clone(),
+            format: DOCUMENT_FORMAT,
+        },
+    )
+    .with_context(|| format!("could not upgrade '{}'", folder.display()))
+    .fix("check the project's folder is writable")?;
+    opened.format = DOCUMENT_FORMAT;
+    Ok(())
 }
 
 /// What failing to consolidate, or to delete what a consolidation covers,

@@ -145,8 +145,9 @@ async fn open(
         .blocking({
             let folder = folder.clone();
             move || {
-                let opened = folder::open(&folder)?;
+                let mut opened = folder::open(&folder)?;
                 let entries = derive_entries(&opened.loro)?;
+                folder::upgrade_format(&folder, &mut opened)?;
                 let view = view::read_view(&views_folder, &opened.id);
                 Ok::<_, utils::Error>((opened, entries, view))
             }

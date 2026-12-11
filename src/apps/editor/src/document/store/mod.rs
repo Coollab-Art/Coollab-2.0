@@ -177,12 +177,16 @@ struct SceneFields {
 enum SourceFields {
     Graph {
         order: f64,
+        /// Not written by 2.0.0-alpha.1.
+        #[serde(default)]
         resolution_scale: ResolutionScale,
         nodes: BTreeMap<String, serde_json::Value>,
         wires: BTreeMap<String, WireFields>,
     },
     Particles {
         order: f64,
+        /// Not written by 2.0.0-alpha.1.
+        #[serde(default)]
         resolution_scale: ResolutionScale,
         nodes: BTreeMap<String, serde_json::Value>,
         wires: BTreeMap<String, WireFields>,
@@ -636,7 +640,10 @@ pub(super) fn from_loro<T: DeserializeOwned>(value: LoroValue) -> Result<T> {
 
 #[cfg(test)]
 mod tests {
+    use super::nodes::node;
     use super::*;
+    use crate::document::{PlacedScene, QualityTrade, UiNodeKind};
+    use egui::Pos2;
 
     /// Never left out: the files it reads would then look unused, and a
     /// cleanup would remove them.
@@ -661,6 +668,38 @@ mod tests {
         .unwrap();
 
         assert!(scenes(&doc).is_err());
+    }
+
+    /// 2.0.0-alpha.1 wrote no resolution scale, of a scene or of a UiNode, nor a bake setting
+    /// (reports 2026-12-10-92ae910c, 2026-12-10-29b12437).
+    #[test]
+    fn a_scene_and_a_node_from_before_the_resolution_scale_read_at_their_defaults() {
+        let doc = LoroDoc::new();
+        let id = SceneId::from_raw(1);
+        insert_scene(
+            &doc,
+            id,
+            "Scene 1",
+            &EntryMetadata::default(),
+            0.0,
+            AuthoredSceneSpec::Graph,
+        )
+        .unwrap();
+        let node_id = "1:1".parse::<NodeId>().unwrap();
+        let kind = UiNodeKind::Scene(PlacedScene::new(SceneId::from_raw(2)));
+        insert_node(&doc, id, node_id, &kind, Pos2::ZERO).unwrap();
+        scene(&doc, id).unwrap().delete(RESOLUTION_SCALE).unwrap();
+        let stored_node = node(&doc, id, node_id).unwrap();
+        stored_node.delete(RESOLUTION_SCALE).unwrap();
+        stored_node.delete(BAKE_SETTING).unwrap();
+
+        let scenes = scenes(&doc).unwrap();
+        let EntrySource::Graph(graph) = &scenes[&id].source else {
+            panic!("a graph scene reads as a graph");
+        };
+        assert!(graph.resolution_scale.is_one());
+        let node = parse_node(node_read(&doc, id, node_id).unwrap().unwrap()).unwrap();
+        assert_eq!(node.quality, QualityTrade::default());
     }
 
     /// A copy says what it depends on, and names its modules by paths an import could spell:

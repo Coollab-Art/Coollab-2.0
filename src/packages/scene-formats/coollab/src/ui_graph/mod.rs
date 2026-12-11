@@ -140,6 +140,8 @@ pub struct UiNode {
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
 )]
+// 2.0.0-alpha.1 wrote neither field.
+#[serde(default)]
 pub struct QualityTrade {
     /// What it places renders at the graph's render size times this (its `render_size` role),
     /// and a function it outputs is stored at that size, read by every reader at full size.

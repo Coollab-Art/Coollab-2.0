@@ -124,6 +124,7 @@ pub enum ColorToNumber {
     ///
     /// [`SubtypeReading::Grey`]: crate::SubtypeReading::Grey
     #[default]
+    #[serde(alias = "Luminance")]
     Lightness,
     /// The mean of its linear red, green and blue.
     Average,
@@ -259,5 +260,12 @@ mod tests {
         assert!(!number_as_bool(0.4, TruthThreshold::DEFAULT));
         assert!(number_as_bool(0.1, TruthThreshold(FloatBits(0.))));
         assert!(!number_as_bool(-1., TruthThreshold(FloatBits(0.))));
+    }
+
+    /// 2.0.0-alpha.1 named it `Luminance` (reports 2026-12-10-92ae910c, 2026-12-10-29b12437).
+    #[test]
+    fn a_colour_read_by_its_luminance_reads_by_its_lightness() {
+        let reading: ColorToNumber = serde_json::from_str(r#""Luminance""#).unwrap();
+        assert_eq!(reading, ColorToNumber::Lightness);
     }
 }
