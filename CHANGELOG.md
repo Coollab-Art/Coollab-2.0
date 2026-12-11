@@ -30,6 +30,9 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🟦 Distance to Shape: a shape's raw signed distance as a number, negative inside, for when you want the distance rather than the shape.
 - 🐛 A Value node wired into a node storing the image it reads, like an ISF filter, fills that image with its value, instead of failing to build.
 - 🐛 A conversion chosen on a wire carrying an image (its alpha removed, an HDR image shown as colours, colours read as numbers) works whatever node it goes into, and an image converted into a node storing it keeps every one of its pixels. An HDR image read by an effect is shown as colours after it is filtered, so a bright sun glows a little wider than before.
+- 🐛 A graph whose output is an ISF, placed in another graph, plugs into a number input, like Color Ramp's `t`, instead of failing to build.
+- ⚡ A graph outputting an image, placed in another graph, is computed by the nodes reading it instead of first drawn into an image at the preview's size: sharper, and cheaper. It is still drawn into an image when the graph has a resolution scale of its own.
+- 🐛 An ISF wired into an input taking a colour per number without transparency, like a raymarcher's palette, builds, its transparency removed as that input says.
 
 ## 2.0.0-alpha.3 Modulation
 
