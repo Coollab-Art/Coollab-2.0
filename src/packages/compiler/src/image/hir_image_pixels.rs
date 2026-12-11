@@ -3,7 +3,7 @@ use crate::gpu_helpers::{
     HirAllInOneComputePass, TextureReads, UniformFields, enum_position_constants_wgsl,
     enum_position_pin,
 };
-use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, GraphBuilder, HirNode, TypedHirNode};
 use crate::ir::luminance_wgsl;
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
@@ -34,10 +34,10 @@ pub enum KeepPixelsBy {
 
 /// The Table of an ImageData's pixels, or of the one an ImageFunction is baked into: a row per
 /// pixel it keeps (`keep_by`, above `threshold`), every `stride`th of each row and of each column,
-/// in reading order - left to right, top to bottom. Its `position` is the pixel's centre in the
-/// scene frame (`slots::scene_from_pixel`), the ImageData spanning it as the one being rendered
-/// does; its `color` the pixel's, linear, its alpha straight - the components a particle's colour
-/// holds. A Table of particles, a point cloud.
+/// in reading order - left to right, top to bottom. Its `position` is the pixel's centre within the
+/// region of the scene frame the ImageData spans (`HirReadImageSpan`), where a function reading
+/// it finds that pixel; its `color` the pixel's, linear, its alpha straight - the components a
+/// particle's colour holds. A Table of particles, a point cloud.
 ///
 /// Made on the GPU, its rows counted there: a kernel counts each row's kept pixels, another
 /// writes each row's from where the rows above end. The order is fixed, so a particle born of a
@@ -212,6 +212,17 @@ impl TypedHirNode for HirImagePixels {
         let keep_by_position =
             enum_position_pin::<KeepPixelsBy>(graph, self.keep_by.require_producer()?)?;
         let threshold = self.threshold.require_producer()?;
+        // The region the ImageData spans, each pixel placed within it.
+        let corners = {
+            let span = {
+                let mut span = HirReadImageSpan::new();
+                span.image.connect(image.clone())?;
+                graph.add_node_with_outputs(span)
+            };
+            let mut corners = HirRegionCorners::new();
+            corners.region.connect(span.region);
+            graph.add_node_with_outputs(corners)
+        };
         let reads = || TextureReads::ByName(vec![("image".to_owned(), Self::image_accepts())]);
         let connect_shared_inputs = |pass: &mut HirAllInOneComputePass| -> Result<()> {
             pass.invocation_count_x.connect(rows);
@@ -220,7 +231,9 @@ impl TypedHirNode for HirImagePixels {
             pass.input_pin("threshold")?.connect(threshold)?;
             pass.input_pin("stride")?.connect(stride)?;
             pass.input_pin("columns")?.connect(columns)?;
-            pass.input_pin("rows")?.connect(rows)
+            pass.input_pin("rows")?.connect(rows)?;
+            pass.input_pin("region_min")?.connect(corners.min)?;
+            pass.input_pin("region_max")?.connect(corners.max)
         };
         let row_counts = {
             let zeroed = HirZeroedBuffer::new(Stored::INTEGER_U32, BufferLengthSlot::count(rows))?;
@@ -261,9 +274,9 @@ impl TypedHirNode for HirImagePixels {
 /// The write kernel's count of the pixels it wrote.
 const PIXEL_COUNT_BINDING: &str = "pixel_count";
 
-/// What both kernels declare: the image, the parameters - which pixels are kept, and the grid of
-/// `columns` by `rows` pixels the stride leaves - and the test of a pixel. One invocation per row
-/// of the grid.
+/// What both kernels declare: the image, the parameters - which pixels are kept, the grid of
+/// `columns` by `rows` pixels the stride leaves, and the corners of the region the image spans -
+/// and the test of a pixel. One invocation per row of the grid.
 // TODO(Image) an invocation handles a whole row of the grid, and the write kernel's sums the
 // counts of every row above it: O(rows^2). For an image large enough to animate, one invocation
 // per pixel instead, the counts summed by a two-level scan keeping the reading order.
@@ -278,6 +291,8 @@ struct Parameters {{
     stride: i32,
     columns: i32,
     rows: i32,
+    region_min: vec2<f32>,
+    region_max: vec2<f32>,
 }}
 @group(0) @binding(1) var<uniform> parameters: Parameters;
 {options}{luminance}
@@ -355,8 +370,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         if !is_kept(color) {{
             continue;
         }}
-        let centre = vec2<f32>(texel) + 0.5;
-        positions[out_row] = scene_from_pixel(centre, size);
+        let uv = (vec2<f32>(texel) + 0.5) / size;
+        positions[out_row] = scene_from_uv_in_region(uv, parameters.region_min, parameters.region_max);
         colors[out_row] = color;
         out_row += 1u;
     }}

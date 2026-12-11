@@ -2,7 +2,7 @@
 //! over black) is baked at its own resolution over its own span: each texel of the conversion is
 //! one of the file's, never resampled at the render size. The file spans more than the frame of
 //! its size, so a bake over that frame, or at another resolution, would sample it between its
-//! texels. `HirImagePixels` places a pixel by its image's size alone, so only the colours tell.
+//! texels: the colours tell (`table/image_pixels_within_their_span` checks where each pixel lies).
 
 use crate::run_tests::CheckRun;
 use crate::{Result, verify};

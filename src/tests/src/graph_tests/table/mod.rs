@@ -9,5 +9,6 @@ graph_tests!(
     discs_sized_per_row,
     filtered_rows_positioning_discs,
     first_rows_positioning_discs,
-    image_pixels
+    image_pixels,
+    image_pixels_within_their_span(check)
 );
