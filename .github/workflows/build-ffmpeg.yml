@@ -156,8 +156,10 @@ jobs:
           mkdir -p out/lib
           cp -r prefix/include out/
           cp prefix/bin/*.dll out/lib/
+          # FFmpeg installs its import libraries beside its DLLs.
+          find prefix -name '*.lib' -o -name '*.dll'
           for library in avutil avcodec avformat swscale; do
-            cp "prefix/lib/$library.lib" out/lib/
+            cp "prefix/bin/$library.lib" out/lib/
           done
       - uses: ./.github/actions/package-ffmpeg
         with:
