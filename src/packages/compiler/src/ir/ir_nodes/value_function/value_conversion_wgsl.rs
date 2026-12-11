@@ -113,7 +113,7 @@ mod tests {
         for (fit_index, fit) in fits.iter().enumerate() {
             for (sample_index, sample) in samples.iter().enumerate() {
                 let gpu = f32::from_bits(words[fit_index * samples.len() + sample_index]);
-                let cpu = fit.fitted((*sample).into()) as f32;
+                let cpu = fit.fitted(*sample) as f32;
                 assert!(
                     (gpu - cpu).abs() <= 1e-5,
                     "{fit:?} of {sample}: {gpu} on the GPU, {cpu} on the CPU"
