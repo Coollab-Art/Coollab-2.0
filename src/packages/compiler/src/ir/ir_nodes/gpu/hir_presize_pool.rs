@@ -6,7 +6,7 @@ use runtime::operations::prelude::*;
 /// A pool's capacity grown before a frame's steps, so births the CPU knows
 /// of fit at once (`OpPresizePool`).
 #[derive(Debug, Clone, HirNode)]
-#[hir_node(op = OpPresizePool)]
+#[hir_node(op = OpPresizePool, no_default)]
 pub struct HirPresizePool {
     pub label: Option<String>,
     pub capacity: InputPin<DtyInteger>,
@@ -15,11 +15,20 @@ pub struct HirPresizePool {
     /// Every birth presized for so far, modulo 2^32.
     pub births_presized: InputPin<DtyInteger>,
     pub births: InputPin<DtyCount>,
+    /// What a slot takes on the GPU, over every buffer of it.
+    pub slot_size_in_bytes: u64,
 }
 
 impl HirPresizePool {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(slot_size_in_bytes: u64) -> Self {
+        Self {
+            label: None,
+            capacity: InputPin::new("capacity"),
+            needed: InputPin::new("needed"),
+            births_presized: InputPin::new("births_presized"),
+            births: InputPin::new("births"),
+            slot_size_in_bytes,
+        }
     }
 }
 

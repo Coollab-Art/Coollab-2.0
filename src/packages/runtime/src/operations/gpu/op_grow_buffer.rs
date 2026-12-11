@@ -24,6 +24,10 @@ impl Execute for OpGrowBuffer {
         let key = ctx.output_key(0);
         let buffer = ctx.take(&self.buffer)?;
         let previous = buffer.capacity();
+        // TODO(Particles) Creating a buffer of a few GiB takes the driver
+        // hundreds of milliseconds, on the editor's UI thread, where the
+        // preview renders: a pool doubling up to its cap hitches it at each
+        // doubling (report 2026-12-09-6cbd7d58).
         let grown = buffer.grown(key, capacity as usize, &mut ctx.frame_context())?;
         let integer = |value: usize| -> Result<Data> {
             let value = i64::try_from(value)

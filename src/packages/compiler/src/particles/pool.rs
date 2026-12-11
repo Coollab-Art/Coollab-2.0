@@ -232,10 +232,11 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<HirGraph> {
     let mut capacity = states.capacity.read(&mut graph, 1);
     let mut needed = states.needed.read(&mut graph, 1);
     let mut births_presized = states.births_presized.read(&mut graph, 1);
+    let slot_size_in_bytes = slot_size_in_bytes(parts.plan)?;
     for (spawner, table) in parts.table_spawners.iter().zip(&tables) {
         let rows = row_count(&mut graph, spawner, table.clone())?;
         let presized = {
-            let mut presize = HirPresizePool::new();
+            let mut presize = HirPresizePool::new(slot_size_in_bytes);
             presize.label = Some("particle pool presized".to_owned());
             presize.capacity.connect(capacity);
             presize.needed.connect(needed);
@@ -283,7 +284,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<HirGraph> {
             graph.add_node(read_back)
         };
         let mut snapshot =
-            HirPoolSnapshot::new(parts.initial_capacity, slot_size_in_bytes(parts.plan)?);
+            HirPoolSnapshot::new(parts.initial_capacity, slot_size_in_bytes);
         snapshot
             .counters
             .connect(read_back.try_typed::<DtyOption<DtyBuffer<DtyInteger>>>()?);

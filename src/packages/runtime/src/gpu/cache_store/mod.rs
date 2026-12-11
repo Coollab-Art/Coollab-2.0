@@ -159,6 +159,11 @@ pub struct MemoryBytes {
 
 impl MemoryBytes {
     const ZERO: Self = Self { vram: 0, ram: 0 };
+    /// No cap: for a pull outside a frame, which sizes nothing by the budget.
+    pub const UNBOUNDED: Self = Self {
+        vram: u64::MAX,
+        ram: u64::MAX,
+    };
 }
 
 /// What the store holds, by kind of output.

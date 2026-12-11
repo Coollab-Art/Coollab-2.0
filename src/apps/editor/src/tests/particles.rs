@@ -738,6 +738,39 @@ fn a_render_warning_is_located_on_its_node() {
     while editor.take_error().is_some() {}
 }
 
+/// A pool growing past the room the GPU has stops there, warned, instead of
+/// running out of memory: a spray of many particles a frame, none dying,
+/// under `cache.tiny_budget` (report 2026-12-09-6cbd7d58).
+#[test]
+fn a_pool_stops_growing_at_the_gpu_budget() {
+    let mut editor = TestEditor::new();
+    editor
+        .run_command(debug_options::Set {
+            id: "cache.tiny_budget".to_owned(),
+            value: DebugOptionValue::Switch(true),
+        })
+        .unwrap();
+    let graph = editor.shown_scene();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    reload_rule_file(
+        &mut editor,
+        SPRAY,
+        &SPRAY_TEXT.replace("return 2u;", "return 100000u;"),
+    );
+    place_particles_previewed(&mut editor, graph, particles);
+    for _ in 0..12 {
+        editor.step();
+    }
+    assert!(editor.errors.status(&StatusKey::Render).is_none());
+    assert!(editor.errors.status(&StatusKey::RenderWarning).is_some());
+    // Around the budget's 16 MiB - what the frame being drawn uses stays over it - far under the
+    // hundred MiB the 1.2 million particles sprayed would take.
+    let in_use = editor.runtime().cache_bytes_in_use().vram;
+    assert!(in_use < 48 << 20, "{} MiB in use", in_use >> 20);
+    while editor.take_error().is_some() {}
+}
+
 /// The Inspector of a placed particle scene says the minimum rate it
 /// applies without building its scene's graph on a frame where nothing
 /// changed.
