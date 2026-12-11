@@ -70,7 +70,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri \
-            libasound2-dev
+            libasound2-dev gdb
 
       - uses: ./.github/actions/setup-rust
 
@@ -90,12 +90,19 @@ jobs:
 
       # Every crate's tests run even when one crate's fail, so a red run lists all of them.
       # TODO(Tasks) a compile run through `Tasks::run_and_wait` hangs now and then on Linux and
-      # macOS, a different test each time (`CI Failures.md`): until it is fixed, a hung run
-      # fails here, naming the test, instead of holding the runner for 6 hours.
+      # macOS, a different test each time (`CI Failures.md`): until it is fixed, a test still
+      # running 4 minutes after libtest says it ran for 60 s gets its test binary's stacks
+      # printed, and fails the step, instead of holding the runner.
       - name: Unit tests
         working-directory: src
         timeout-minutes: 45
-        run: cargo test --workspace --no-fail-fast ${{ env.FEATURES }}
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            cargo test --workspace --no-fail-fast ${{ env.FEATURES }}
+          else
+            python3 ../.github/scripts/test_with_hang_dump.py cargo test --workspace --no-fail-fast ${{ env.FEATURES }}
+          fi
 
       # The task scheduler's `#[ignore]`d real-thread stress battery (see guidelines/tasks.md).
       - name: Task scheduler stress tests
