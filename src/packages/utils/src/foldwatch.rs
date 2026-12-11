@@ -10,7 +10,8 @@
 //! happened to a path; what is reported is what the file system says now - a
 //! file that is gone is `Removed`, whatever the event (a rename reports its
 //! old name as modified). What goes wrong - a folder that can't be read, a
-//! watch the OS dropped - is reported next to the events, never skipped.
+//! watch the OS dropped - is reported next to the events, never skipped; a
+//! file deleted while a scan read it is no failure, only a removal.
 //! See `192-Task System.md`.
 
 use crate::Error;
@@ -40,6 +41,8 @@ pub struct Watcher {
     queue: Mutex<Queue>,
     filter: Arc<Filter>,
     on_change: Arc<OnceLock<OnChange>>,
+    /// The folders watched, whose disappearance is an error, unlike a file's.
+    folders: Vec<PathBuf>,
 }
 
 /// Which of the files in the watched folders are reported.
@@ -143,6 +146,7 @@ impl Watcher {
         let on_change: Arc<OnceLock<OnChange>> = Arc::new(OnceLock::new());
         let filter = Arc::new(filter);
         let resolved = Arc::new(ResolvedFolders::of(folders.iter().map(|(path, _)| path)));
+        let watched_folders = folders.iter().map(|(path, _)| path.clone()).collect();
         let handler = |sender: Sender<notify::Result<notify::Event>>| {
             let (on_change, filter, resolved) =
                 (on_change.clone(), filter.clone(), resolved.clone());
@@ -211,6 +215,7 @@ impl Watcher {
             }),
             filter,
             on_change,
+            folders: watched_folders,
         })
     }
 
@@ -243,7 +248,9 @@ impl Watcher {
             let event = match event_result {
                 Ok(event) => event,
                 Err(error) => {
-                    errors.push(Error::from(error));
+                    if !is_an_entry_gone_mid_scan(&error, &self.folders) {
+                        errors.push(Error::from(error));
+                    }
                     continue;
                 }
             };
@@ -309,6 +316,21 @@ impl ResolvedFolders {
             }
         }
     }
+}
+
+/// A file or subfolder deleted between a scan listing it and reading it: the
+/// poll's scan and the first walk race every temporary file written beside
+/// what they watch (a `write_atomically`'s). Not a failure - had the file been
+/// reported, its removal is reported as an event. A watched folder gone is one.
+fn is_an_entry_gone_mid_scan(error: &notify::Error, folders: &[PathBuf]) -> bool {
+    let is_not_found = match &error.kind {
+        notify::ErrorKind::Io(io_error) => io_error.kind() == std::io::ErrorKind::NotFound,
+        notify::ErrorKind::PathNotFound => true,
+        _ => false,
+    };
+    is_not_found
+        && !error.paths.is_empty()
+        && !error.paths.iter().any(|path| folders.contains(path))
 }
 
 /// A folder entry the walk couldn't read, as the watcher's own errors are.
@@ -444,6 +466,19 @@ mod tests {
             reported.report(Path::new("b.fs"), Event::Changed, Observed::Gone),
             None
         );
+    }
+
+    #[test]
+    fn an_entry_gone_mid_scan_is_no_error_but_a_watched_folder_gone_is() {
+        let folders = [PathBuf::from("watched")];
+        let gone = |path: &str| {
+            notify::Error::io(std::io::ErrorKind::NotFound.into()).add_path(path.into())
+        };
+        assert!(is_an_entry_gone_mid_scan(&gone("watched/.tmp1"), &folders));
+        assert!(!is_an_entry_gone_mid_scan(&gone("watched"), &folders));
+        let denied = notify::Error::io(std::io::ErrorKind::PermissionDenied.into())
+            .add_path("watched/sub".into());
+        assert!(!is_an_entry_gone_mid_scan(&denied, &folders));
     }
 
     #[test]
