@@ -20,7 +20,7 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 
 ## Workflow
 
-- **Every conversation ends with the full `/end-session-recap`, run automatically**, after any change however small: every section, never a partial one. It is what commits: a hook refuses a commit with no recap since the last commit.
+- **Every conversation ends with the full `/end-session-recap`, run automatically**, after any change however small: every section, never a partial one.
 - **A plan's last step is "run `/end-session-recap`", not the individual dispatches.** Noting during planning that some finding will want a vault note or a post-mortem is useful - keep it, as a *hint to the recap*, never as a numbered step to execute inline: written while implementing, those documents predate the work that would change them, and skip the rules of the skills that write them.
 - **Write design friction down the moment you hit it**, via `/obsidian-note`, rather than carrying it to the recap. Anything that made the task harder than it should have been counts: a workaround you had to invent, a field doing three jobs, a missing API, a layering smell, a constraint you routed around, a name that misled you. It is evidence for a future redesign, and it is the first thing forgotten once the code finally works - by which point it reads as "how things are" rather than as a problem.
   - Unlike the conclusions the bullet above keeps for the recap, a friction note describes design that already exists, so nothing later in the session can invalidate it.
