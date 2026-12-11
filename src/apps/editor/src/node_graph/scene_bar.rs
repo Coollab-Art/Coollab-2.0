@@ -24,7 +24,6 @@ pub(super) fn show(
             match renaming {
                 Some((renamed, name)) if *renamed == id => {
                     let response = ui.add(egui::TextEdit::singleline(name).desired_width(120.0));
-                    response.request_focus();
                     if ui.input(|input| input.key_pressed(Key::Escape)) {
                         *renaming = None;
                     } else if response.lost_focus() {
@@ -35,6 +34,10 @@ pub(super) fn show(
                             });
                         }
                         *renaming = None;
+                    } else {
+                        // Not on the frame it lost focus: requested then, the
+                        // focus would stay on its id once the label replaces it.
+                        response.request_focus();
                     }
                 }
                 _ => {
