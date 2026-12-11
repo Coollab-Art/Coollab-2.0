@@ -4,7 +4,7 @@
 //! reads a function, an ImageData read as such a function and baked at its own texels where the
 //! reader stores data, an `OpConvert` for a single value. A conversion is always an explicit
 //! HirNode: a `connect` accepting a subtype only lets `insert_conversions` add one. See
-//! `120-Convert Redesign.md`.
+//! `120-Convert Redesign.md` and `349-One Conversion Plan.md`.
 
 use crate::gpu_helpers::HirBake;
 use crate::hir_graph::GraphBuilder;

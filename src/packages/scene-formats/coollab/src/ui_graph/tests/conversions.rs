@@ -1,5 +1,5 @@
 //! Every wire `slots::plug` allows builds through the compiler: the one check keeping what slots
-//! offers and what the compiler realizes from drifting apart.
+//! offers and what the compiler realizes from drifting apart (`349-One Conversion Plan.md`).
 
 use super::bricks::{COLOR_RAMP_ID, GLOWING_ID, brick_scene, glowing_scenes, shown_last};
 use super::*;

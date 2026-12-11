@@ -661,8 +661,9 @@ impl HirValueFunction {
 
     /// It computes, at each point, what its input `input` computes there alone - a conversion
     /// (`Self::converting`) - so code reading it as a texture reads it over the resolution and the
-    /// region of the ImageData that input reads (`source_image_data_of`). An internal error where
-    /// it has no input `input`.
+    /// region of the ImageData that input reads (`source_image_data_of`). Declared, never derived
+    /// from how it reads that input (`349-One Conversion Plan.md`). An internal error where it has
+    /// no input `input`.
     pub(crate) fn set_pointwise_of(&mut self, input: SlotId) -> Result<()> {
         self.input(input.as_str())?;
         self.pointwise_of = Some(input);
