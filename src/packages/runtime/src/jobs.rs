@@ -824,10 +824,10 @@ impl<'a> PullJobs<'a> {
     /// `kind` does ahead of a later pull rather than its outputs, running
     /// while its handle lives.
     #[cfg_attr(
-        not(all(feature = "video", not(target_arch = "wasm32"))),
+        target_arch = "wasm32",
         expect(
             dead_code,
-            reason = "only the video player, off in this build, calls it"
+            reason = "only the video player, which a browser can't run, calls it"
         )
     )]
     pub fn spawn_ahead(&self, kind: OperationKind, job: Job) -> Option<JobHandle> {

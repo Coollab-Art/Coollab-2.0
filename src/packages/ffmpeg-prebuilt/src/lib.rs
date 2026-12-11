@@ -1,7 +1,4 @@
-//! Marker crate that bundles a Windows FFmpeg distribution, pulled in by
-//! `runtime`'s `video` feature only. Has no Rust API:
-//! its `build.rs` copies FFmpeg DLLs into `target/<profile>/` for any binary
-//! that depends on this crate, and sets `FFMPEG_DIR` so `ffmpeg-sys-the-third`
-//! finds the bundled headers and import libs. On Linux/macOS this crate does
-//! nothing (FFmpeg is found via `pkg-config`). See `README.md` next to this
-//! file and `66-Video Playback Node.md`.
+//! The FFmpeg we build (`build-ffmpeg.yml`), for every platform: no Rust API.
+//! `FFMPEG_DIR` (`src/.cargo/config.toml`) points `ffmpeg-sys-the-third` at
+//! its headers and libraries, and its `build.rs` puts the target's libraries
+//! beside what links them. See `README.md` next to this file.

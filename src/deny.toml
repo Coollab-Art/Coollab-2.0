@@ -4,7 +4,7 @@
 # Our own crates are skipped: they are all `publish = false`.
 # See the licensing section of AGENTS.md and `202-Licensing.md`.
 
-# Off-by-default features too (`video`), so a dependency can't slip in behind one.
+# Off-by-default features too (`static-dxc`), so a dependency can't slip in behind one.
 [graph]
 all-features = true
 

@@ -1,20 +1,16 @@
 // See `66-Video Playback Node.md`
 
-// Behind the `video` feature, and native only: FFmpeg doesn't build for a
-// browser. Elsewhere loading the op fails instead (`video_player_unsupported`).
+// Native only: FFmpeg doesn't build for a browser, where loading the op fails
+// instead (`video_player_unsupported`).
 // TODO(Video) a browser backend (`HTMLVideoElement` or WebCodecs) - see
 // `Video Playback.md`.
-#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 mod ffmpeg;
-#[cfg(any(test, all(feature = "video", not(target_arch = "wasm32"))))]
-#[cfg_attr(
-    not(all(feature = "video", not(target_arch = "wasm32"))),
-    expect(dead_code, reason = "only its tests use it without the decoder")
-)]
+#[cfg(not(target_arch = "wasm32"))]
 mod frames;
-#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 mod stream;
-#[cfg(any(test, all(feature = "video", not(target_arch = "wasm32"))))]
+#[cfg(not(target_arch = "wasm32"))]
 mod timeline;
 
 use crate::jobs::{Job, JobSuccession, Placeholder};
@@ -59,30 +55,19 @@ pub const VIDEO_FILE_EXTENSIONS: &[&str] = &[
 /// Why a video player cannot run in this build, if it cannot
 /// (`Traits::unsupported`).
 pub(crate) fn video_player_unsupported() -> Option<Error> {
-    #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     return None;
-    #[cfg(all(not(feature = "video"), not(target_arch = "wasm32")))]
-    {
-        let error = utils::unsupported_error!(
-            "Video playback is disabled for now - we're working on it and it will come back in a future version."
-        );
-        Some(if cfg!(debug_assertions) {
-            error.fix("dev: rebuild with `--features video` to turn it back on")
-        } else {
-            error
-        })
-    }
     #[cfg(target_arch = "wasm32")]
     return Some(utils::unsupported_in_browser!("Video playback"));
 }
 
 impl ExecuteJob for OpVideoPlayer {
-    #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         stream::frame_job(self, ctx)
     }
 
-    #[cfg(not(all(feature = "video", not(target_arch = "wasm32"))))]
+    #[cfg(target_arch = "wasm32")]
     fn job(&self, _ctx: &mut GpuContext) -> Result<Job> {
         Err(video_player_unsupported().unwrap_or_else(|| {
             internal_error!("video playback is supported in this build, yet its stub ran")

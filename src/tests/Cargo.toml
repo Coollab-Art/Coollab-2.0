@@ -35,7 +35,7 @@ coollab-formats = {path = "../packages/scene-formats/coollab", features = ["test
 coollab-scenes = {path = "../packages/coollab-scenes"}
 shader-utils = {path = "../packages/shader-utils"}
 isf = {path = "../packages/scene-formats/isf"}
-runtime = {path = "../packages/runtime", features = ["video"]}
+runtime = {path = "../packages/runtime"}
 scene-format = {path = "../packages/scene-format"}
 table = {path = "../packages/scene-formats/table"}
 tasks = {path = "../packages/tasks"}

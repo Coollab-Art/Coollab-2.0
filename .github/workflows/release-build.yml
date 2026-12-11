@@ -180,6 +180,8 @@ jobs:
       - name: Package
         run: |
           cp src/target/release/editor.exe package/Coollab/Coollab.exe
+          # FFmpeg's DLLs, beside the executable, where Windows looks.
+          cp src/target/release/{avcodec,avformat,avutil,swscale}-*.dll package/Coollab/
           cp -r "$RES" package/Coollab/res
           curl -fsSL https://raw.githubusercontent.com/microsoft/DirectXShaderCompiler/main/LICENSE.TXT -o package/Coollab/licenses/dxc.txt
           (cd package && 7z a -tzip "../Coollab-$VERSION-windows-x86_64.zip" Coollab)
@@ -227,10 +229,13 @@ jobs:
       - name: Assemble Coollab.app
         run: |
           app=package/Coollab.app/Contents
-          mkdir -p "$app/MacOS" "$app/Resources"
+          mkdir -p "$app/MacOS" "$app/Resources" "$app/Frameworks"
           lipo -create -output "$app/MacOS/Coollab" \
             src/target/aarch64-apple-darwin/release/editor \
             src/target/x86_64-apple-darwin/release/editor
+          # FFmpeg's dylibs, already universal, under their install names
+          # (`ffmpeg-prebuilt`'s build.rs), which the executable's rpath finds.
+          cp src/target/aarch64-apple-darwin/release/lib{avcodec,avformat,avutil,swscale}.*.dylib "$app/Frameworks/"
           sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/${{ github.run_number }}/" "$RESOURCES/Info.plist" > "$app/Info.plist"
           cp "$RESOURCES/icons/Coollab.icns" "$app/Resources/"
           cp -r "$RES" "$app/Resources/res"
@@ -256,6 +261,8 @@ jobs:
           security import certificate.p12 -k build.keychain -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" build.keychain
           rm certificate.p12
+          # What the app holds is signed before the app: its signature seals them.
+          codesign --force --timestamp --options runtime --sign "Developer ID Application: Jules Fouchy ($TEAM_ID)" package/Coollab.app/Contents/Frameworks/*.dylib
           codesign --force --timestamp --options runtime --entitlements "$RESOURCES/Coollab.entitlements" --sign "Developer ID Application: Jules Fouchy ($TEAM_ID)" package/Coollab.app
           ditto -c -k --keepParent package/Coollab.app notarize.zip
           xcrun notarytool submit notarize.zip --apple-id "$APPLE_ID_USERNAME" --password "$APPLE_ID_APP_SPECIFIC_PASSWORD" --team-id "$TEAM_ID" --wait
@@ -308,8 +315,11 @@ jobs:
       - name: Stage the install prefix
         run: |
           prefix=staging/Coollab
-          mkdir -p "$prefix/bin" "$prefix/share/coollab" "$prefix/share/applications" "$prefix/share/metainfo" "$prefix/share/icons"
+          mkdir -p "$prefix/bin" "$prefix/lib/coollab" "$prefix/share/coollab" "$prefix/share/applications" "$prefix/share/metainfo" "$prefix/share/icons"
           install -m 755 src/target/release/editor "$prefix/bin/Coollab"
+          # FFmpeg's libraries under their SONAMEs, where the executable's rpath
+          # (`$ORIGIN/../lib/coollab`) finds them.
+          cp src/target/release/lib{avcodec,avformat,avutil,swscale}.so.* "$prefix/lib/coollab/"
           cp -r "$RES" "$prefix/share/coollab/res"
           cp -r licenses/. "$prefix/share/coollab/"
           cp -r "$RESOURCES/icons/hicolor" "$prefix/share/icons/"

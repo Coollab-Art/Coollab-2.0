@@ -1,105 +1,78 @@
 #!/usr/bin/env python3
 """
-Update the prebuilt FFmpeg distribution to a target version.
+Replace this crate's FFmpeg with the one a run of `build-ffmpeg.yml` published.
 
 Usage:
-    python update.py <version>
+    python update.py <release tag>
 
 Example:
-    python update.py 9.0
+    python update.py ffmpeg-n9.0.3-1
 
-Downloads BtbN's `ffmpeg-n<version>-latest-win64-lgpl-shared-<version>.zip`,
-extracts it, and replaces `bin/`, `lib/`, `include/`, and `LICENSE.txt` in
-this crate. Only DLL files are kept from `bin/` (executables are dropped).
+Downloads the release's three archives (Windows x64, Linux x64, macOS
+universal) and puts their libraries side by side in `lib/`, where their names
+don't collide, beside the headers in `include/`, the licenses in `licenses/`
+and `SOURCE.txt`.
 
-The crate's `build.rs` auto-discovers DLL filenames, so no Rust code edits
-are needed after running this script.
-
-After running, commit the changes and verify the build:
-    cargo build -p editor
+When the FFmpeg major version changes, also bump `ffmpeg-the-third` in
+`src/Cargo.toml` to a release whose `+ffmpeg-X.Y` matches.
 """
 
 import shutil
 import sys
+import tarfile
 import tempfile
 import urllib.request
-import zipfile
 from pathlib import Path
 
 CRATE_DIR = Path(__file__).resolve().parent
+REPOSITORY = "Coollab-Art/Coollab-2.0"
+PLATFORMS = ("windows-x64", "linux-x64", "macos-universal")
 
 
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
-    version = sys.argv[1].strip()
+    tag = sys.argv[1].strip()
 
-    archive_name = f"ffmpeg-n{version}-latest-win64-lgpl-shared-{version}.zip"
-    url = f"https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/{archive_name}"
+    with tempfile.TemporaryDirectory(prefix="ffmpeg-prebuilt-update-") as temporary:
+        extracted = {}
+        for platform in PLATFORMS:
+            archive_name = f"ffmpeg-{platform}.tar.gz"
+            url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{archive_name}"
+            archive = Path(temporary) / archive_name
+            print(f"Downloading {url}")
+            urllib.request.urlretrieve(url, archive)
+            extracted[platform] = Path(temporary) / platform
+            with tarfile.open(archive) as opened:
+                opened.extractall(extracted[platform], filter="data")
+        replace_distribution(extracted)
 
-    with tempfile.TemporaryDirectory(prefix="ffmpeg-prebuilt-update-") as tmp_str:
-        tmp = Path(tmp_str)
-        zip_path = tmp / archive_name
-
-        print(f"Downloading {url}")
-        # urlretrieve handles HTTP redirects (GitHub redirects to a presigned URL).
-        urllib.request.urlretrieve(url, zip_path)
-        zip_size_mb = zip_path.stat().st_size / 1024 / 1024
-        print(f"Downloaded {zip_size_mb:.1f} MB")
-
-        print(f"Extracting to {tmp}")
-        extracted_root = tmp / "extracted"
-        with zipfile.ZipFile(zip_path) as zf:
-            zf.extractall(extracted_root)
-
-        # The zip contains a single top-level directory like
-        # `ffmpeg-n9.0-latest-win64-lgpl-shared-9.0/`.
-        top_entries = [entry for entry in extracted_root.iterdir() if entry.is_dir()]
-        if len(top_entries) != 1:
-            print(f"Expected exactly 1 top-level directory, got {len(top_entries)}", file=sys.stderr)
-            return 1
-        source = top_entries[0]
-
-        replace_distribution(source)
-
-    print("Done. Verify with:")
-    print("  cargo build -p editor")
+    print("Done. Check the build with: cargo build -p editor")
     return 0
 
 
-def replace_distribution(source: Path) -> None:
-    # Wipe existing directories so stale files (renamed DLLs, removed headers, etc.) don't linger.
-    for name in ("bin", "lib", "include"):
-        target = CRATE_DIR / name
-        if target.exists():
-            shutil.rmtree(target)
-    license_path = CRATE_DIR / "LICENSE.txt"
-    if license_path.exists():
-        license_path.unlink()
+def replace_distribution(extracted: dict) -> None:
+    for name in ("bin", "lib", "include", "licenses"):
+        shutil.rmtree(CRATE_DIR / name, ignore_errors=True)
+    for name in ("LICENSE.txt", "SOURCE.txt"):
+        (CRATE_DIR / name).unlink(missing_ok=True)
 
-    # bin/: keep only DLLs (drop ffmpeg.exe / ffplay.exe / ffprobe.exe).
-    target_bin = CRATE_DIR / "bin"
-    target_bin.mkdir()
-    for dll in sorted((source / "bin").glob("*.dll")):
-        shutil.copy2(dll, target_bin / dll.name)
-        print(f"  bin/{dll.name}")
+    # Every platform installs the same headers, licenses and source note.
+    first = extracted[PLATFORMS[0]]
+    shutil.copytree(first / "include", CRATE_DIR / "include")
+    shutil.copytree(first / "licenses", CRATE_DIR / "licenses")
+    shutil.copy2(first / "SOURCE.txt", CRATE_DIR / "SOURCE.txt")
 
-    # lib/: keep only MSVC import libraries (`.lib`). Drop mingw `.dll.a`,
-    # `.def` (used to regenerate `.lib`), and `pkgconfig/` (only consulted when
-    # FFMPEG_DIR is unset).
     target_lib = CRATE_DIR / "lib"
     target_lib.mkdir()
-    for lib in sorted((source / "lib").glob("*.lib")):
-        shutil.copy2(lib, target_lib / lib.name)
-        print(f"  lib/{lib.name}")
-
-    # include/: copy wholesale (ffmpeg-sys-the-third compiles a header check).
-    shutil.copytree(source / "include", CRATE_DIR / "include")
-    print("  include/ (full)")
-
-    shutil.copy2(source / "LICENSE.txt", license_path)
-    print("  LICENSE.txt")
+    for platform in PLATFORMS:
+        for library in sorted((extracted[platform] / "lib").iterdir()):
+            if (target_lib / library.name).exists():
+                raise SystemExit(f"{library.name} is in two platforms' libraries")
+            shutil.copy2(library, target_lib / library.name)
+            size_in_megabytes = library.stat().st_size / 1024 / 1024
+            print(f"  lib/{library.name} ({platform}, {size_in_megabytes:.1f} MB)")
 
 
 if __name__ == "__main__":

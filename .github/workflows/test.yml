@@ -127,9 +127,7 @@ jobs:
           path: src/tests/tmp/
           if-no-files-found: ignore
 
-  # The checks that don't depend on the OS, once. Not ubuntu-22.04: its
-  # FFmpeg (4.4) is too old for the `video` clippy step's bindings, which
-  # need 5.1+.
+  # The checks that don't depend on the OS, once.
   checks:
     if: inputs.only_os == '' || inputs.only_os == 'all'
     runs-on: ubuntu-latest
@@ -189,15 +187,11 @@ jobs:
       - name: No shared package names Coollab
         run: python scripts/check_product_name.py
 
-      # ALSA for cpal. FFmpeg (libav*-dev) for the `video` clippy step, and
-      # libblas3, which Ubuntu's libavfilter dlopens.
+      # ALSA for cpal.
       - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libasound2-dev \
-            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev \
-            libblas3
+          sudo apt-get install -y --no-install-recommends libasound2-dev
 
       - uses: ./.github/actions/setup-rust
         with:
@@ -211,12 +205,6 @@ jobs:
       - name: Dependency licenses
         working-directory: src
         run: cargo deny check licenses
-
-      # The video player is off by default (see runtime's Cargo.toml); this
-      # keeps it compiling until it comes back.
-      - name: Clippy (video feature)
-        working-directory: src
-        run: cargo clippy -p runtime --features video -- -D warnings
 
       # Everything else builds in debug, and some APIs only exist there (egui's
       # debug-on-hover is `#[cfg(debug_assertions)]`). Type-checks what the

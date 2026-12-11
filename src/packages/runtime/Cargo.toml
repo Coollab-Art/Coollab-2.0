@@ -40,8 +40,9 @@ wmidi = {workspace = true}
 # behind `#[cfg(not(target_arch = "wasm32"))]`, returning an
 # `unsupported_in_browser!` error there instead.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ffmpeg = {workspace = true, optional = true}
-ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt", optional = true}
+# What the video player decodes with, and the FFmpeg it links (`ffmpeg-prebuilt`).
+ffmpeg = {workspace = true, features = ["codec", "format", "software-scaling"]}
+ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt"}
 libc = {workspace = true}
 libloading = {workspace = true}
 sysinfo = {workspace = true}
@@ -59,10 +60,6 @@ ash = {workspace = true}
 objc2-metal = {workspace = true, features = ["MTLDevice"]}
 
 [features]
-# The video player node, decoded with FFmpeg. Off by default until FFmpeg is
-# bundled on every platform: building it needs FFmpeg installed on Linux/macOS.
-# See `201-Cross-Platform Release Builds.md`.
-video = ["dep:ffmpeg", "dep:ffmpeg-prebuilt"]
 # DXC, statically linked, as the DX12 shader compiler. wgpu's default
 # (`Dx12Compiler::Auto`) uses it when present, else a `dxcompiler.dll` it finds, else
 # FXC - which can't compile the 3D renderer's shaders (it gives up unrolling their
@@ -76,8 +73,8 @@ static-dxc = ["wgpu/static-dxc"]
 # Sound as long as the wasm build has no threads (no `atomics` target feature).
 wgpu = {workspace = true, features = ["counters", "fragile-send-sync-non-atomic-wasm"]}
 
-# `ffmpeg-prebuilt` is a no-API marker crate: its build.rs copies FFmpeg DLLs and
-# sets FFMPEG_DIR. Depended on for that build-time side effect, not a Rust API.
+# `ffmpeg-prebuilt` has no Rust API: its build.rs puts FFmpeg's libraries beside
+# what links them. Depended on for that build-time side effect.
 [package.metadata.cargo-machete]
 ignored = ["ffmpeg-prebuilt"]
 

@@ -41,14 +41,3 @@ What each piece is for:
 
 Nothing more to install.
 
-## Optional: video playback
-
-The video player node is behind the `video` cargo feature (`cargo run -p editor --features video`), off by default while video playback is being reworked. It needs FFmpeg:
-
-- **Linux** (FFmpeg 5.1 or newer, so Ubuntu 24.04+ / Debian 12+): `sudo apt install libavformat-dev libavcodec-dev libavfilter-dev libavdevice-dev libavutil-dev libswresample-dev libswscale-dev libblas3`. `libblas3` is dlopen'd at startup by Ubuntu's `libavfilter`: compiling works without it, running does not.
-- **macOS**: `brew install ffmpeg pkg-config`.
-- **Windows**: `ffmpeg-prebuilt` ships a bundled FFmpeg, but cargo needs pointing at it. Either build through `cargo xtask <command>`, which sets `FFMPEG_DIR` for you, or set it once in PowerShell from the repo root and restart your computer:
-
-  ```powershell
-  [Environment]::SetEnvironmentVariable('FFMPEG_DIR', (Resolve-Path .\src\packages\ffmpeg-prebuilt).Path, 'User')
-  ```

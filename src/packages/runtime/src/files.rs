@@ -154,10 +154,10 @@ pub(crate) struct FileToRead {
     /// What tells its bytes from what they were: a new version of it is
     /// another file.
     #[cfg_attr(
-        not(all(feature = "video", not(target_arch = "wasm32"))),
+        target_arch = "wasm32",
         expect(
             dead_code,
-            reason = "only the video player, off in this build, reads it"
+            reason = "only the video player, which a browser can't run, reads it"
         )
     )]
     pub identity: FileIdentity,

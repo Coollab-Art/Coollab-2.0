@@ -1,15 +1,10 @@
-[alias]
-# Wraps cargo to set FFMPEG_DIR for Windows targets (bundled prebuilt) and unset it
-# elsewhere (so ffmpeg-sys-the-third falls through to pkg-config). Only needed with the
-# `video` feature, the one thing that builds FFmpeg. Cargo doesn't support
-# target-conditional [env], hence this small wrapper. See xtask/src/main.rs.
-xtask = "run -p xtask --"
-
 [env]
+# The FFmpeg we build (`build-ffmpeg.yml`), every platform's libraries side by side in
+# its `lib/`: `ffmpeg-sys-the-third` links it instead of looking for one on the system.
+# Forced over a variable a dev set by hand for an older setup.
+FFMPEG_DIR = {value = "packages/ffmpeg-prebuilt", relative = true, force = true}
 # Build assimp from our fork (`src-external/assimp`) instead of the copy vendored inside
-# `asset-importer-sys`, for its glTF KHR_mesh_quantization support. Unlike FFMPEG_DIR this
-# value is the same on every platform, so plain [env] does the job - no xtask wrapper.
-# See `153-Assimp Build.md`.
+# `asset-importer-sys`, for its glTF KHR_mesh_quantization support. See `153-Assimp Build.md`.
 ASSIMP_DIR = {value = "../src-external/assimp", relative = true}
 # Turns Draco on. See the file itself for why it has to go through a toolchain file.
 CMAKE_TOOLCHAIN_FILE = {value = ".cargo/assimp-draco-toolchain.cmake", relative = true}

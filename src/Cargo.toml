@@ -1,15 +1,13 @@
 [workspace]
 exclude = [
   "apps/editor-dioxus", # Deprecated, kept as reference only - see AGENTS.md
-  # Only built through `runtime`'s `video` feature. As a member, `--workspace`
-  # would build it, and its build.rs fails wherever FFmpeg isn't set up.
-  "packages/ffmpeg-prebuilt",
 ]
 members = [
   "apps/editor",
   "apps/editor-mcp",
   "packages/benchmark",
   "packages/compiler",
+  "packages/ffmpeg-prebuilt",
   "packages/coollab-scenes",
   "packages/editor-session",
   "packages/egui-noodle",
@@ -32,7 +30,6 @@ members = [
   "packages/slots_derive",
   "tests",
   "tests/test-pattern-generator",
-  "xtask",
 ]
 resolver = "3"
 
@@ -93,7 +90,8 @@ egui-phosphor = "0.14"
 egui_commonmark = { version = "0.25", default-features = false }
 egui_kittest = "0.36"
 etagere = "0.3"
-ffmpeg = {package = "ffmpeg-the-third", version = "6"}
+# Its `+ffmpeg-X.Y` is the FFmpeg `ffmpeg-prebuilt` ships (`update.py`).
+ffmpeg = {package = "ffmpeg-the-third", version = "6", default-features = false}
 getrandom = "0.4"
 glam = "0.34"
 glsl-lang = "0.8"

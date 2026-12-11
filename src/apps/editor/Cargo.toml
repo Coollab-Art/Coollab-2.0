@@ -6,7 +6,6 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [features]
-video = ["runtime/video"]
 static-dxc = ["runtime/static-dxc"]
 # `TestEditor`, the whole editor run headless, and the editor bench it runs,
 # with the built-in scenes its tests place.
