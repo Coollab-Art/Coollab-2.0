@@ -3,8 +3,7 @@ name: Release build
 # Releasing is pushing a tag (`/release` does it): `v<version>`, with <version> exactly
 # `src/apps/editor/Cargo.toml`'s and a `## <version> <name>` section in CHANGELOG.md,
 # whose heading and text become the release's title and description. When everything is green, the run
-# creates a *draft* GitHub release with the packages attached, which you review and
-# publish by hand. A failure publishes nothing: fix it, then move the tag to the fixed
+# publishes the GitHub release with the packages attached. A failure publishes nothing: fix it, then move the tag to the fixed
 # commit and push it again. A manual run (workflow_dispatch) only builds the packages,
 # as fast as it can, to try the packaging or send a build to a tester: no tests, no
 # release even on a tag, and `platforms` limits it to one OS's packages. It fails only
@@ -19,7 +18,7 @@ name: Release build
 # what says whether the run is a release: download the packages only from a run where it's green.
 #
 # An urgent release does not wait for its tests: a tag whose message is `urgent`
-# (`git tag -a v<version> -m urgent`) drafts the release once its packages are built,
+# (`git tag -a v<version> -m urgent`) publishes the release once its packages are built,
 # and starts its tests as a Tests run of their own on the tag - unless a green one
 # already tested the commit. A red one calls for a patch release.
 #
@@ -397,7 +396,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write  # to delete the internal artifacts
-      contents: write  # to create the draft release
+      contents: write  # to publish the release
     steps:
       # `linux-staging` only passes files between jobs; the run should offer the
       # packages and nothing else. Deleted even when a job failed.
@@ -431,7 +430,7 @@ jobs:
               exit 1
             fi
             if [ "$URGENT" = true ] && [ "$EARLIER_GREEN_RUN" != true ]; then
-              echo "::warning::An urgent release, drafted before its tests end: follow them in the Tests workflow on this tag."
+              echo "::warning::An urgent release, published before its tests end: follow them in the Tests workflow on this tag."
             elif [ "$EARLIER_GREEN_RUN" != true ] && [ "$TESTS" != success ]; then
               echo "::error::This commit is not tested - these packages must not be released."
               exit 1
@@ -468,16 +467,17 @@ jobs:
           merge-multiple: true
           # The packages as they were uploaded: a zip would otherwise be unpacked.
           skip-decompress: true
-      - name: Draft the GitHub release
+      - name: Publish the GitHub release
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          # A draft left by an earlier attempt at this tag is replaced (the tag stays).
-          if [ "$(gh release view "$TAG" --repo "${{ github.repository }}" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
-            gh release delete "$TAG" --repo "${{ github.repository }}" --yes
+          # A version already published is never replaced: a fix is a new version.
+          if gh release view "$TAG" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            echo "::error::$TAG is already released: release the fix as a new version."
+            exit 1
           fi
           # The version's CHANGELOG.md section: its heading ("2.0.0-alpha.2 Node Editor")
           # is the title, what follows down to the next version is the description.
@@ -487,5 +487,5 @@ jobs:
           prerelease=""
           case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$TAG" packages/* --repo "${{ github.repository }}" \
-            --draft $prerelease --verify-tag --title "$title" --notes-file notes.md
-          echo "Draft release created: review it and publish it on GitHub." >> "$GITHUB_STEP_SUMMARY"
+            $prerelease --verify-tag --title "$title" --notes-file notes.md
+          echo "Release published." >> "$GITHUB_STEP_SUMMARY"

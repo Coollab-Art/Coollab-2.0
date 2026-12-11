@@ -5,6 +5,7 @@
 //! the window maximized on the primary monitor, as on a first start.
 
 use serde::{Deserialize, Serialize};
+use utils::Clamped;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::monitor::MonitorHandle;
 use winit::window::Window;
@@ -108,10 +109,8 @@ pub fn where_to_open(saved: &WindowPlacement, monitors: &[Monitor]) -> Option<Op
 /// `range_length`.
 fn clamp_into(start: i32, length: u32, range_start: i32, range_length: u32) -> i32 {
     let last_start = i64::from(range_start) + i64::from(range_length) - i64::from(length);
-    let clamped = i64::from(start).clamp(
-        i64::from(range_start),
-        last_start.max(i64::from(range_start)),
-    );
+    // A window longer than the range starts at its start: `clamped`'s `min` wins.
+    let clamped = i64::from(start).clamped(i64::from(range_start), last_start);
     i32::try_from(clamped).unwrap_or(range_start)
 }
 
@@ -120,7 +119,7 @@ fn half_of_difference(outer: u32, inner: u32) -> i32 {
 }
 
 /// Opens `window` where `saved` was, or maximized on the monitor it opens on
-/// - the primary one - when there is nothing saved or its monitor is gone.
+/// (the primary one) when there is nothing saved or its monitor is gone.
 /// Before the window is shown, so it never appears anywhere else first.
 pub fn place(window: &Window, saved: Option<&WindowPlacement>) {
     let monitors: Vec<Monitor> = window
