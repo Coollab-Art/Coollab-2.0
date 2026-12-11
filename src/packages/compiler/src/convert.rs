@@ -88,6 +88,10 @@ pub fn convert(
                 Some(&StorageFormats::One(stored.format())),
             )?;
             bake.label = Some("an image converted".to_owned());
+            // Past its texels, where it is transparent, it shows what a transparent texel becomes.
+            let removes_alpha = leaf.wrappers().with_alpha
+                && stored.encoding().alpha() == Some(AlphaEncoding::Opaque);
+            bake.backdrop = removes_alpha.then(|| conversion.alpha.unwrap_or_default().backdrop());
             bake_at_the_texels_of(graph, bake, converted, producer)
         }
         // A single value wired into stored ImageData: a constant function of it, converted as a
@@ -245,8 +249,8 @@ fn image_converted_as_code(
 
 /// `bake` of `function`, at the resolution of the ImageData `image` and over its span - its
 /// region, and what it is outside it - so each of its texels is one of `image`'s, and it repeats,
-/// mirrors or fades out past them as `image` does: how a function computed pointwise from `image`
-/// is stored.
+/// mirrors or fades out past them as `image` does, to `bake`'s backdrop where it has one: how a
+/// function computed pointwise from `image` is stored.
 pub(crate) fn bake_at_the_texels_of(
     graph: &mut impl GraphBuilder,
     mut bake: HirBake,

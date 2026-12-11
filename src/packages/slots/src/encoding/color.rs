@@ -397,6 +397,15 @@ impl AlphaRemoval {
         }
     }
 
+    /// What a transparent colour becomes: its backdrop, or black, the straight colour a dropped
+    /// alpha leaves of one.
+    pub fn backdrop(self) -> Backdrop {
+        match self {
+            AlphaRemoval::CompositeOver(backdrop) => backdrop,
+            AlphaRemoval::Drop => Backdrop::BLACK,
+        }
+    }
+
     pub fn is_composite(self) -> bool {
         match self {
             AlphaRemoval::CompositeOver(_) => true,

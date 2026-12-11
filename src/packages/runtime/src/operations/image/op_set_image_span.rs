@@ -3,14 +3,17 @@
 //! (`OpReadImageSpan`). See `328-Regions.md`.
 
 use crate::prelude::*;
+use slots::Backdrop;
 
-/// The image, spanning `region` - the frame of its own size without one - and `outside` it. Its
-/// pixels are its input's, under its key.
+/// The image, spanning `region` - the frame of its own size without one - and `outside` it, over
+/// `backdrop` where it is transparent there (`ImageSpan::backdrop`). Its pixels are its input's,
+/// under its key.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSetImageSpan {
     pub image: InputPin<DtyAnyImage>,
     pub outside: InputPin<DtyOutside>,
     pub region: Option<InputPin<DtyRegion2D>>,
+    pub backdrop: Option<Backdrop>,
 }
 
 impl Execute for OpSetImageSpan {
@@ -21,6 +24,7 @@ impl Execute for OpSetImageSpan {
                 .map(|region| ctx.resolve(region))
                 .transpose()?,
             outside: ctx.resolve_enum(&self.outside)?,
+            backdrop: self.backdrop,
         };
         Ok(ExecuteOutcome::Ready(vec![Data::Image(
             image.with_span(span),

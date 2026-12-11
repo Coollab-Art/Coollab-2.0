@@ -2,7 +2,7 @@ use crate::hir_graph::{DataOutputNode, HirNode, StaticOutputs};
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin, same_as_pin};
 use runtime::operations::prelude::*;
-use slots::{AcceptedEncodings, ProducedEncoding};
+use slots::{AcceptedEncodings, Backdrop, ProducedEncoding};
 
 /// The image, spanning the scene frame over `region` - the frame of its own size without one -
 /// and `outside` it (`runtime::ImageSpan`): what its producer says, which a function reading it
@@ -17,6 +17,9 @@ pub struct HirSetImageSpan {
     pub image: InputPin<DtyAnyImage>,
     pub outside: InputPin<DtyOutside>,
     pub(crate) region: Option<InputPin<DtyRegion2D>>,
+    /// The opaque colour its alpha was composited over, which it shows past its region where it
+    /// is transparent there (`runtime::ImageSpan::backdrop`).
+    pub backdrop: Option<Backdrop>,
     /// What it outputs: what it is given.
     #[hir_node(ir_only)]
     image_type: DataType,
@@ -27,6 +30,7 @@ impl HirSetImageSpan {
     pub fn new(image_type: DataType) -> Self {
         hir_set_image_span_with_pins!({
             label: None,
+            backdrop: None,
             image_type,
         })
     }
@@ -69,6 +73,9 @@ pub struct ReadImageSpanOutputs {
     pub outside: OutputPin<DtyOutside>,
     /// What a hardware sampler reads it with.
     pub address_mode: OutputPin<DtySamplerAddressMode>,
+    /// The texel it holds past its region where it is transparent there, as a shader loads it
+    /// (`runtime::ImageSpan::transparent_texel`).
+    pub transparent_texel: OutputPin<DtyVector4>,
 }
 
 impl_ir_node!(HirReadImageSpan => outputs ReadImageSpanOutputs, ReadImageSpan);

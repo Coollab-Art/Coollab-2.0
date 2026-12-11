@@ -65,10 +65,7 @@ impl TexelConversion {
         Ok(Self {
             per_texel: TexelSteps::between(from, &filtered_in, losses)?,
             after_filtering: TexelSteps::between(&filtered_in, to, losses)?,
-            backdrop: match losses.alpha {
-                AlphaRemoval::CompositeOver(backdrop) => backdrop,
-                AlphaRemoval::Drop => Backdrop::BLACK,
-            },
+            backdrop: losses.alpha.backdrop(),
         })
     }
 

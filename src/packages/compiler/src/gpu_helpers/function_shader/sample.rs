@@ -73,9 +73,10 @@ pub(crate) enum SampledTexels<'a> {
 /// filtered by its sampler where `span` names one, else by hand - past its region as `reading`
 /// says, so its edge is filtered, never cut - and returning what `texels` says; and the WGSL
 /// constants it compares what the image is outside its region with. A hardware sampler
-/// wraps as its address modes say, read from the same span, and fades out past the edge of an
-/// image transparent outside it as the hand filter does. Read as the scene reads it, at the
-/// level its footprint gives, else at its base level, its texels filtered as `reading` says. A
+/// wraps as its address modes say, read from the same span, and fades to the texel an image
+/// transparent outside it holds there - nothing, or its backdrop - as the hand filter does. Read
+/// as the scene reads it, at the level its footprint gives, else at its base level, its texels
+/// filtered as `reading` says. A
 /// row of texels (`GridShape::Texture1D`, a function of one float stored) is read at its point
 /// along it, from 0 to 1, its edge texels past them.
 pub(crate) fn sample_body_wgsl(
@@ -103,9 +104,11 @@ pub(crate) fn sample_body_wgsl(
         }
         (GridShape::Texture2D, ImageReading::OfTheScene) => field(&span.outside),
     };
+    let transparent_texel = field(&span.transparent_texel);
     let read_outside = FilterOutside::Read {
         position: &outside,
         constant: &constant,
+        transparent_texel: &transparent_texel,
     };
     let (min, max) = (field(&span.region_min), field(&span.region_max));
     // The level, and the statements binding it. Read as the scene reads it, the finest level at
@@ -143,7 +146,8 @@ pub(crate) fn sample_body_wgsl(
     let size = vec2<f32>(textureDimensions({texture}));
     let at = uv * size;
     let coverage = clamp(at + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * clamp(size + 0.5 - at, vec2<f32>(0.0), vec2<f32>(1.0));
-    let filtered = sampled * select(1.0, coverage.x * coverage.y, {outside} == {});
+    let transparent = {transparent_texel} * {transparent_texel}.a;
+    let filtered = mix(transparent, sampled, select(1.0, coverage.x * coverage.y, {outside} == {}));
 ",
             constant(Outside::Transparent)
         ),

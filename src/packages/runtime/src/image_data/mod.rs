@@ -15,7 +15,7 @@ use crate::prelude::*;
 use image::GenericImageView;
 use runtime_derive::EnumDataType;
 use slots::prelude::{ColorValue, Value};
-use slots::{EnumValueBridge, Region2D, size_in_pixels};
+use slots::{Backdrop, EnumValueBridge, Region2D, size_in_pixels};
 
 /// An image: what identifies its pixels, how they are stored, and the one
 /// representation it was made as - pixels on the CPU, or a texture. Its
@@ -51,12 +51,43 @@ pub struct ImageSpan {
     /// `[-1, 1]`, its width as its aspect makes it, as the image being rendered spans the frame.
     pub region: Option<Region2D>,
     pub outside: Outside,
+    /// The opaque colour its alpha was composited over, which it shows past its region where it
+    /// is `Outside::Transparent`; transparent there without one.
+    pub backdrop: Option<Backdrop>,
 }
 
 impl ImageSpan {
     /// The region spanned by an image of `size`.
     pub fn region_of(&self, size: ImageSize) -> Region2D {
         (self.region).unwrap_or_else(|| Region2D::frame_of(size_in_pixels(size)))
+    }
+
+    /// The span of its image converted from `from` into `to`, losing its alpha as `losses` says:
+    /// a transparent outside becomes what a transparent texel does, its backdrop.
+    pub fn converted(self, from: &Encoding, to: &Encoding, losses: ColorLosses) -> Self {
+        if from.has_alpha() && to.alpha() == Some(AlphaEncoding::Opaque) {
+            Self {
+                backdrop: Some(losses.alpha.backdrop()),
+                ..self
+            }
+        } else {
+            self
+        }
+    }
+
+    /// The texel a shader reading its image, stored as `encoding`, loads past its region where it
+    /// is `Outside::Transparent` (`OpReadImageSpan`): its backdrop in `encoding`, else zero.
+    pub fn transparent_texel(&self, encoding: &Encoding) -> Result<[f32; 4]> {
+        let Some(backdrop) = self.backdrop else {
+            return Ok([0.; 4]);
+        };
+        let [red, green, blue] = backdrop.in_linear_light();
+        let conversion = TexelConversion::between(
+            &Encoding::linear_color(AlphaEncoding::Opaque),
+            encoding,
+            ColorLosses::default(),
+        )?;
+        Ok(conversion.applied_to([red, green, blue, 1.]))
     }
 }
 
@@ -241,6 +272,12 @@ impl ImageData {
         Self::from_gpu(key, texture, stored, self.span)
     }
 
+    /// Its span once converted into `target`, losing what `target` can't hold as `losses` says
+    /// (`ImageSpan::converted`).
+    fn span_converted_to(&self, target: &Stored, losses: ColorLosses) -> ImageSpan {
+        (self.span).converted(&self.stored.encoding(), &target.encoding(), losses)
+    }
+
     pub fn key(&self) -> Key {
         self.key
     }
@@ -316,7 +353,8 @@ impl ImageData {
         )?;
         ctx.frame.count(Counter::Resizes);
         Ok(Converted {
-            image: self.blitted(target_size, settings, target, conversion, key, ctx)?,
+            image: (self.blitted(target_size, settings, target, conversion, key, ctx)?)
+                .with_span(self.span_converted_to(target, losses)),
             clamp: conversion.clamp(),
         })
     }
@@ -534,7 +572,8 @@ impl ImageData {
             )?,
         )?;
         Ok(Converted {
-            image: self.derived(key, destination, *target),
+            image: (self.derived(key, destination, *target))
+                .with_span(self.span_converted_to(target, losses)),
             clamp,
         })
     }
@@ -575,7 +614,8 @@ impl ImageData {
             },
         )?;
         Ok(Converted {
-            image: self.derived(key, destination, *target),
+            image: (self.derived(key, destination, *target))
+                .with_span(self.span_converted_to(target, losses)),
             clamp: conversion.clamp(),
         })
     }

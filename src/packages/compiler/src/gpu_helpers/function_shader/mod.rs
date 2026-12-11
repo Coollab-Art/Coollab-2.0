@@ -348,6 +348,7 @@ pub(crate) enum LeafBindingKind<'a> {
 /// - the uniform fields of its region's corners, `vec2f`s;
 /// - the uniform field of what it is outside that region, the `i32` position of its [`Outside`]
 ///   option;
+/// - the uniform field of the texel it holds there where it is transparent there, a `vec4f`;
 /// - where the hardware filters it, its sampler, wrapping as that option says;
 /// - where code reads it as a texture of its own (`TextureAccess::ReadFunctionsAndTexture`), the
 ///   samplers that code samples it through, clamping to its edge, one per filter it reads with.
@@ -356,6 +357,7 @@ pub struct ImageSpanNames {
     pub(crate) region_min: String,
     pub(crate) region_max: String,
     pub(crate) outside: String,
+    pub(crate) transparent_texel: String,
     pub(crate) sampler: Option<String>,
     pub(crate) edge_samplers: Vec<(SamplerFilter, String)>,
 }
@@ -368,6 +370,7 @@ impl ImageSpanNames {
             region_min: format!("{texture}_region_min"),
             region_max: format!("{texture}_region_max"),
             outside: format!("{texture}_outside"),
+            transparent_texel: format!("{texture}_transparent_texel"),
             sampler: match filter {
                 ImageFilter::Hardware => Some(format!("{texture}_sampler")),
                 ImageFilter::ByHand => None,
@@ -387,11 +390,12 @@ impl ImageSpanNames {
     }
 
     /// Its uniform fields, each with its WGSL type.
-    pub(crate) fn fields(&self) -> [(&str, &str); 3] {
+    pub(crate) fn fields(&self) -> [(&str, &str); 4] {
         [
             (&self.region_min, "vec2f"),
             (&self.region_max, "vec2f"),
             (&self.outside, "i32"),
+            (&self.transparent_texel, "vec4f"),
         ]
     }
 
@@ -410,6 +414,7 @@ impl ImageSpanNames {
             region_min: field(&self.region_min)?,
             region_max: field(&self.region_max)?,
             outside: field(&self.outside)?,
+            transparent_texel: field(&self.transparent_texel)?,
             sampler: self.sampler.as_deref().map(&binding).transpose()?,
             edge_samplers: (self.edge_samplers.iter())
                 .map(|(filter, sampler)| Ok((*filter, binding(sampler)?)))
@@ -420,8 +425,9 @@ impl ImageSpanNames {
 
 /// Plugs what a shader reads of how `image` spans the frame into `pass`'s pins named as `names`
 /// says - each as the shader writes it - read from the ImageData (`HirReadImageSpan`) where the
-/// pass binds it, so it never crosses a call: its region's corners, what it is outside it, a
-/// linear sampler wrapping as that says, and its samplers clamping to its edge.
+/// pass binds it, so it never crosses a call: its region's corners, what it is outside it, the
+/// texel it holds there where it is transparent there, a linear sampler wrapping as that says, and
+/// its samplers clamping to its edge.
 pub(crate) fn bind_image_span(
     graph: &mut impl GraphBuilder,
     pass: &mut impl InputPinGroup,
@@ -442,6 +448,7 @@ pub(crate) fn bind_image_span(
     pass.input_pin(&names.region_max)?.connect(corners.max)?;
     let outside = enum_position_pin::<Outside>(graph, span.outside)?;
     pass.input_pin(&names.outside)?.connect(outside)?;
+    (pass.input_pin(&names.transparent_texel)?).connect(span.transparent_texel)?;
     if let Some(sampler) = &names.sampler {
         let linear = graph.add_node(HirConstantSampler::linear(span.address_mode));
         pass.input_pin(sampler)?.connect(linear)?;

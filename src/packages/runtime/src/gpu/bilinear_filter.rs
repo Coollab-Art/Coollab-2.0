@@ -13,17 +13,21 @@ pub enum FilterOutside<'a> {
     Fixed(Outside),
     /// Read as the shader runs: `position`, a WGSL `i32` expression of the position of an
     /// [`Outside`] option among its options (`EnumValueBridge::variants`), compared with
-    /// `constant(option)`, the WGSL constant of each option's position.
+    /// `constant(option)`, the WGSL constant of each option's position; `transparent_texel`, a
+    /// WGSL `vec4<f32>` expression of the texel it holds past its edges where it is transparent
+    /// there (`ImageSpan::transparent_texel`).
     Read {
         position: &'a str,
         constant: &'a dyn Fn(Outside) -> String,
+        transparent_texel: &'a str,
     },
 }
 
 /// WGSL statements binding `filtered`, a `vec4<f32>`, the level `level` of the texture `texture`
 /// bilinearly filtered at `uv` - from (0, 0) at its top left corner to (1, 1) at its bottom
 /// right, texel centres at half-integers once scaled to its size - what lies past its edges read
-/// as `outside` says: nothing (zero), its mirrored or repeated copies, or its edge. Its taps past
+/// as `outside` says: a transparent texel (zero, unless `outside` reads another), its mirrored or
+/// repeated copies, or its edge. Its taps past
 /// an edge are filtered as any other, so the edge is filtered, never cut. Each of the four texels
 /// is first passed through `per_texel`, which writes the WGSL expression of a texel from the name
 /// of the raw one: what the filter mixes, a colour in premultiplied light for one. `uv` and
@@ -47,11 +51,15 @@ pub fn bilinear_filter_wgsl(
     let mix = "mix(mix(filter_low_left, filter_low_right, filter_blend.x), mix(filter_high_left, filter_high_right, filter_blend.x), filter_blend.y)";
     match outside {
         FilterOutside::Fixed(outside) => {
-            wgsl += &taps_wgsl(texture, level, outside, &per_texel);
+            wgsl += &taps_wgsl(texture, level, outside, "vec4<f32>(0.0)", &per_texel);
             wgsl += &format!("    let filtered = {mix};\n");
         }
         // `filter_outside` is uniform: only the chosen option's taps are loaded.
-        FilterOutside::Read { position, constant } => {
+        FilterOutside::Read {
+            position,
+            constant,
+            transparent_texel,
+        } => {
             wgsl +=
                 &format!("    var filtered: vec4<f32>;\n    let filter_outside = {position};\n");
             let options = Outside::variants();
@@ -63,7 +71,7 @@ pub fn bilinear_filter_wgsl(
                 };
                 wgsl += &format!(
                     "    {branch} {{\n{}    filtered = {mix};\n    }}\n",
-                    taps_wgsl(texture, level, *option, &per_texel)
+                    taps_wgsl(texture, level, *option, transparent_texel, &per_texel)
                 );
             }
         }
@@ -72,11 +80,12 @@ pub fn bilinear_filter_wgsl(
 }
 
 /// The statements binding the four texels `filter_low_left` to `filter_high_right` a filter mixes,
-/// past the edges read as `outside` says.
+/// past the edges read as `outside` says, `transparent_texel` there where it is transparent.
 fn taps_wgsl(
     texture: &str,
     level: &str,
     outside: Outside,
+    transparent_texel: &str,
     per_texel: &impl Fn(&str) -> String,
 ) -> String {
     let mut wgsl = String::new();
@@ -119,13 +128,21 @@ fn taps_wgsl(
         ),
         ("filter_high_right", "filter_high", ("high", "high")),
     ];
+    if outside == Outside::Transparent {
+        // Weighted by its alpha: a transparent one is nothing, whatever `per_texel` makes of it -
+        // an opaque image's conversion setting its alpha to 1.
+        wgsl += &format!(
+            "    let filter_transparent = {} * {transparent_texel}.a;\n",
+            per_texel(transparent_texel)
+        );
+    }
     for (name, texel, (x, y)) in corners {
         let raw = format!("{name}_raw");
         let texel_wgsl = per_texel(&raw);
         let value = match outside {
-            Outside::Transparent => {
-                format!("{texel_wgsl} * f32(filter_{x}_in.x && filter_{y}_in.y)")
-            }
+            Outside::Transparent => format!(
+                "select(filter_transparent, {texel_wgsl}, filter_{x}_in.x && filter_{y}_in.y)"
+            ),
             Outside::Mirror | Outside::Repeat | Outside::Clamp => texel_wgsl,
         };
         wgsl += &format!(

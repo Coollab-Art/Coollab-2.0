@@ -1,11 +1,13 @@
 use crate::operations::gpu::SamplerAddressMode;
 use crate::prelude::*;
+use glam::DVec4;
 use slots::prelude::*;
 use slots::{EnumValueBridge, Region2D};
 
 /// How an image spans the scene frame (`OpSetImageSpan`), as a shader reading it as a function of
-/// a point takes it: the region it spans, what it is outside it, and the address mode a hardware
-/// sampler reads it with - clamped where it is transparent outside, which the shader fades out.
+/// a point takes it: the region it spans, what it is outside it, the address mode a hardware
+/// sampler reads it with - clamped where it is transparent outside, which the shader fades out -
+/// and the texel it fades to there (`ImageSpan::transparent_texel`).
 /// Keyed by what it gives, so what reads it - a sampler, a uniform - keeps its key while an image
 /// moving every frame spans the frame alike.
 #[derive(Debug, Clone, Hash, InputPins)]
@@ -22,11 +24,15 @@ impl Execute for OpReadImageSpan {
             Outside::Mirror => SamplerAddressMode::MirrorRepeat,
             Outside::Repeat => SamplerAddressMode::Repeat,
         };
+        let transparent_texel = span.transparent_texel(&image.stored().encoding())?;
         // Order must match the compiler's `ReadImageSpanOutputs` field order.
         Ok(ExecuteOutcome::Ready(vec![
             Data::Region2D(span.region_of(image.size()?)),
             Data::Value(span.outside.to_value()),
             Data::Value(address_mode.to_value()),
+            Data::Value(Value::Vector4(Vector4Value(DVec4::from_array(
+                transparent_texel.map(f64::from),
+            )))),
         ]))
     }
 }
