@@ -24,6 +24,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🤏 A big video or CSV file can be moved into the project or left where it is, instead of copied, as an image already could.
 - 💥 The preview and exports show an image as any node reading it sees it: its Outside fills what lies past it (mirrored, repeated...) instead of always transparent bars, and an image wider than the frame fills its height and is cropped at the sides instead of shrunk to fit. Projects outputting an image straight away may look different.
 - 🐛 An image shown smaller than its size is sharp, instead of blurred when shrunk a little or shimmering when shrunk a lot: in the preview, in exports, and in every node reading it.
+- 🐛 The text on a wire's badge, such as a conversion's, stays sharp when zoomed in instead of blurry.
 
 ## 2.0.0-alpha.3 Modulation
 

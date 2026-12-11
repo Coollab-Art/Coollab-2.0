@@ -7,7 +7,7 @@ use super::{
     overlay, round_corners, route_wire,
 };
 use crate::{Graph, NodeIdentifier};
-use egui::{FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui};
+use egui::{FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, emath::TSTransform};
 use std::collections::BTreeMap;
 
 /// How far past the panel a node may sit before its content is skipped.
@@ -105,6 +105,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                 .map(|wire| (wire.wire, wire))
                 .collect();
         let tolerance = style.wire_tolerance / zoom;
+        let content_scale = node_ui::content_scale_at_zoom(zoom);
         graph
             .wires()
             .iter()
@@ -158,18 +159,18 @@ impl<I: NodeIdentifier> Canvas<I> {
                 };
                 layout.badge = content
                     .wire_badge(wire)
-                    .and_then(|text| laid_out_badge(&layout, text, painter, style));
+                    .and_then(|text| laid_out_badge(&layout, text, content_scale, painter, style));
                 Some(layout)
             })
             .collect()
     }
 
-    /// Every wire in its own colour, with the highlighted ones (selected,
-    /// hovered, about to be cut, about to receive a dropped node) outlined
-    /// behind it, restroked over it, or both. The outline stands out either side by
-    /// as much as a selected node's halo, so the two read as the same mark.
-    pub(super) fn wire_shapes(&self, wires: &[WireLayout<I>], style: &CanvasStyle) -> Shape {
-        let highlights: Vec<overlay::WireHighlight> = wires
+    pub(super) fn wire_highlights(
+        &self,
+        wires: &[WireLayout<I>],
+        style: &CanvasStyle,
+    ) -> Vec<overlay::WireHighlight> {
+        wires
             .iter()
             .map(|wire| {
                 overlay::wire_highlight(
@@ -180,59 +181,86 @@ impl<I: NodeIdentifier> Canvas<I> {
                     style,
                 )
             })
-            .collect();
-        let mut shapes = Vec::with_capacity(wires.len());
-        for (wire, highlight) in wires.iter().zip(&highlights) {
-            if let Some(color) = highlight.outline {
-                shapes.push(Shape::line(
-                    wire.polyline.clone(),
-                    Stroke::new(style.wire_width + style.selection_width, color),
-                ));
-            }
-        }
-        for wire in wires {
+            .collect()
+    }
+}
+
+/// Every wire in its own colour, with the highlighted ones (selected,
+/// hovered, about to be cut, about to receive a dropped node) outlined
+/// behind it, restroked over it, or both. The outline stands out either side by
+/// as much as a selected node's halo, so the two read as the same mark.
+pub(super) fn wire_shapes<I>(
+    wires: &[WireLayout<I>],
+    highlights: &[overlay::WireHighlight],
+    style: &CanvasStyle,
+) -> Shape {
+    let mut shapes = Vec::with_capacity(wires.len());
+    for (wire, highlight) in wires.iter().zip(highlights) {
+        if let Some(color) = highlight.outline {
             shapes.push(Shape::line(
                 wire.polyline.clone(),
-                Stroke::new(style.wire_width, wire.color),
+                Stroke::new(style.wire_width + style.selection_width, color),
             ));
         }
-        let wire_width = style.wire_width;
-        for (wire, highlight) in wires.iter().zip(&highlights) {
-            if let Some(color) = highlight.restroke {
-                // Narrower than an outline under it, which must still show.
-                let width = match highlight.outline {
-                    Some(_) => (wire_width * 1.5).min(wire_width + style.selection_width / 2.0),
-                    None => wire_width * 1.5,
-                };
-                shapes.push(Shape::line(
-                    wire.polyline.clone(),
-                    Stroke::new(width, color),
-                ));
-            }
-        }
-        // Over every wire, so one crossing it does not hide what it says.
-        for (wire, highlight) in wires.iter().zip(&highlights) {
-            if let Some(badge) = &wire.badge {
-                shapes.extend(badge_shapes(badge, wire, *highlight, style));
-            }
-        }
-        Shape::Vec(shapes)
     }
+    for wire in wires {
+        shapes.push(Shape::line(
+            wire.polyline.clone(),
+            Stroke::new(style.wire_width, wire.color),
+        ));
+    }
+    let wire_width = style.wire_width;
+    for (wire, highlight) in wires.iter().zip(highlights) {
+        if let Some(color) = highlight.restroke {
+            // Narrower than an outline under it, which must still show.
+            let width = match highlight.outline {
+                Some(_) => (wire_width * 1.5).min(wire_width + style.selection_width / 2.0),
+                None => wire_width * 1.5,
+            };
+            shapes.push(Shape::line(
+                wire.polyline.clone(),
+                Stroke::new(width, color),
+            ));
+        }
+    }
+    Shape::Vec(shapes)
+}
+
+/// Every wire's badge, in the units of the nodes' layer: graph space times
+/// `content_scale`, so its text is rasterised at the size it is shown at.
+pub(super) fn badge_shapes<I>(
+    wires: &[WireLayout<I>],
+    highlights: &[overlay::WireHighlight],
+    content_scale: f32,
+    style: &CanvasStyle,
+) -> Shape {
+    Shape::Vec(
+        wires
+            .iter()
+            .zip(highlights)
+            .filter_map(|(wire, highlight)| Some((wire, wire.badge.as_ref()?, highlight)))
+            .flat_map(|(wire, badge, highlight)| {
+                one_badge_shapes(badge, wire, *highlight, content_scale, style)
+            })
+            .collect(),
+    )
 }
 
 /// `text` on `wire`, laid out, `wire_badge_offset` short of its input pin.
 fn laid_out_badge<I>(
     wire: &WireLayout<I>,
     text: &str,
+    content_scale: f32,
     painter: &Painter,
     style: &CanvasStyle,
 ) -> Option<WireBadge> {
     let galley = painter.layout_no_wrap(
         text.to_owned(),
-        FontId::proportional(style.wire_badge_text_size),
+        FontId::proportional(style.wire_badge_text_size * content_scale),
         style.wire_badge_text_color,
     );
-    let size = galley.size() + style.wire_badge_padding * style.wire_badge_text_size;
+    let size =
+        galley.size() / content_scale + style.wire_badge_padding * style.wire_badge_text_size;
     let text = text.to_owned();
     let center = wire.point_from_end(style.wire_badge_offset + size.x / 2.0)?;
     Some(WireBadge {
@@ -243,27 +271,29 @@ fn laid_out_badge<I>(
 }
 
 /// A pill outlined in the wire's colour, or its highlight's, and its text.
-fn badge_shapes<I>(
+fn one_badge_shapes<I>(
     badge: &WireBadge,
     wire: &WireLayout<I>,
     highlight: overlay::WireHighlight,
+    content_scale: f32,
     style: &CanvasStyle,
 ) -> [Shape; 3] {
-    let rounding = badge.rect.height() / 2.0;
+    let rect = TSTransform::from_scaling(content_scale) * badge.rect;
+    let rounding = rect.height() / 2.0;
     let outline = highlight
         .restroke
         .or(highlight.outline)
         .unwrap_or(wire.color);
     [
-        Shape::rect_filled(badge.rect, rounding, style.wire_badge_fill),
+        Shape::rect_filled(rect, rounding, style.wire_badge_fill),
         Shape::rect_stroke(
-            badge.rect,
+            rect,
             rounding,
-            Stroke::new(style.wire_badge_stroke_width, outline),
+            Stroke::new(style.wire_badge_stroke_width * content_scale, outline),
             StrokeKind::Inside,
         ),
         Shape::galley(
-            badge.rect.center() - badge.galley.size() / 2.0,
+            rect.center() - badge.galley.size() / 2.0,
             badge.galley.clone(),
             style.wire_badge_text_color,
         ),
