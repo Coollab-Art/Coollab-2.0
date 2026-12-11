@@ -1,0 +1,10 @@
+The editor's window redraws at the display's rate forever, idle or not: on `RedrawRequested` it renders and asks for the next frame unconditionally (`lib.rs`), and egui-winit answers every redraw with `repaint: true` anyway. egui's `repaint_delay` is read only by the test harness, so `ui_costs`'s "an idle editor asks for no frame" holds of egui's request, never of the window. A laptop running an idle Coollab at 120 Hz spends a UI pass and a paint 120 times a second (report 2026-12-11-bd4116e8). See also [[UI Performance]], [[Slow Preview Starves the UI]].
+
+- The continuous redraw is load-bearing: much of what reaches the UI from other threads is only picked up by the next frame, and nothing wakes the event loop for it:
+	- egui's `request_repaint` from another thread (the tasks' wake hook, `Wake::TaskEnded`, `LaneGotWork(Main | Gpu)`) needs `Context::set_request_repaint_callback` sending an `EventLoopProxy` user event; none is set.
+	- The HTTP server's `CommandRunner` only sends on a channel the frame drains.
+	- Polled once a frame: `poll_device` (a readback's callback fires from there), `FramesInFlight` waiting for the GPU (a frame skipped while it is behind needs another later), the project watch, the resource monitor, library log events, audio input.
+	- A playing preview asks for no frame either: it would have to ask while its frames run ops (`PreviewProfile::is_animating`), as a video or particles do.
+- Fixing it means each of those wakes the loop (or asks egui for a frame at the time it needs one), then the loop follows egui's `repaint_delay`: `ControlFlow::WaitUntil` its deadline, and no frame asked on `RedrawRequested` itself. A test through the real winit loop would be needed, since the harness already passes.
+- A slow fallback poll (a frame every few hundred ms when idle) would hide a missing wake for good: rather a debug option logging which source woke each frame?
+- A frame-rate cap for an animated preview (on battery, or a setting) is a separate question: the report's scene ran at 60 fps, its 128-step raymarch keeping the GPU half busy.
