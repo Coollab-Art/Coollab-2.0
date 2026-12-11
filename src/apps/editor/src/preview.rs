@@ -62,9 +62,18 @@ pub fn show_preview(
 
     if let Some(preview_texture) = preview_texture {
         paint_checkerboard(ui, ui.max_rect());
-        egui::Image::from_texture((preview_texture.texture_id, available))
-            .fit_to_exact_size(available)
-            .paint_at(ui, ui.max_rect());
+        // On whole physical pixels, one texel each: a rect off the pixel grid, at a fractional
+        // scale or a panel edge between pixels, filters each pixel with its neighbour, blurring
+        // the whole image.
+        let pixels_per_point = ui.ctx().pixels_per_point();
+        let rect = egui::Rect::from_min_size(
+            ((ui.max_rect().min.to_vec2() * pixels_per_point).round() / pixels_per_point)
+                .to_pos2(),
+            (available * pixels_per_point).round() / pixels_per_point,
+        );
+        egui::Image::from_texture((preview_texture.texture_id, rect.size()))
+            .fit_to_exact_size(rect.size())
+            .paint_at(ui, rect);
     }
 
     // TODO(Editor) a corner of the preview is where it fits today, not where it
