@@ -624,6 +624,9 @@ mod bricks;
 /// What `Auto` reads baked where ISFs read each other.
 mod bakes;
 
+/// What a wire converts, built through the compiler for every wire `slots::plug` allows.
+mod conversions;
+
 /// A UiNode at a resolution scale renders what it places at that fraction of the render size, a
 /// UiNode reading it at its own: the graph compiles, at half the resolution and at twice.
 #[test]

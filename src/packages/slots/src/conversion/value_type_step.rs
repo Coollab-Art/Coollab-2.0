@@ -131,10 +131,11 @@ impl ValueTypeStep {
         Some(ValueTypeStep::Reading(reading))
     }
 
-    /// The step a single value of `from` takes into `to` that no one is asked about, which a
-    /// compiler inserts by itself: a subtype's, both optional or neither. `None` for any other pair - a number read as a length too, which
+    /// The step a single value of `from` takes into `to` that no one is asked about: a subtype's,
+    /// both optional or neither. `None` for any other pair - a number read as a length too, which
     /// a number that may be negative reaches through a fit into the length's domain, chosen on its
-    /// wire ([`Offer::is_implicit`](super::Offer::is_implicit)).
+    /// wire. A wire realizes it as the plan it resolves; a graph built by hand gets it from
+    /// `insert_conversions` ([`ResolvedConversion::implicit_between`](super::ResolvedConversion::implicit_between)).
     pub fn implicit_between(from: &SlotType, to: &SlotType) -> Option<ValueTypeStep> {
         (from.single_value_type().is_some()
             && to.single_value_type().is_some()

@@ -10,17 +10,23 @@ use crate::ir::{
     CONVERTED_INPUT, HirConstant, HirConvertDyn, HirConvertImage, HirValueFunction,
     ValueFunctionType,
 };
+use crate::pin::image_data_leaf_type;
 use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::ImageStorageValue;
-use slots::{Encoding, Form, LeafType, RadianceToColor, ResolvedConversion, SlotType, Stored};
+use slots::{
+    AlphaEncoding, CodeEncoding, ColorRange, ColorSpace, Encoding, Form, LeafType, RadianceToColor,
+    ResolvedConversion, SlotType, Stored, ValueType, ValueTypeStep,
+};
 use utils::{Result, ResultExt, internal_error, unsupported_error};
 
 /// Inserts what converts `producer` into a pin of `to` as `conversion` says, by what each is: a
 /// ValueFunction into the function its reader calls, composed into that reader's shader
-/// ([`convert_function_with`]); an image per pixel, stored as `image_storage` gives for it
-/// ([`convert_image_with`]); else a value ([`convert_with`]). An unsupported error converting
-/// a ValueFunction into stored data, which is baked only once converted.
+/// ([`convert_function_with`]), or into the function of what a pin of stored data stores, which
+/// it bakes; ImageData read by code as a function sampling it, where a ValueType step reads its
+/// values as another ValueType; any other image per pixel, stored as `image_storage` gives for
+/// it ([`convert_image_with`]); else a value ([`convert_with`]). A shape drawn is left to what
+/// reads it, which draws it: its reader's code, or the bake of a pin of stored data.
 pub fn convert(
     graph: &mut impl GraphBuilder,
     producer: impl IntoOutputPin,
@@ -29,14 +35,43 @@ pub fn convert(
     image_storage: impl FnOnce(&LeafType) -> Result<Stored>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let producer = producer.into_output_pin();
+    let drawn = conversion.value.value_type_step == Some(ValueTypeStep::Drawn);
     match (producer.pin_type(), to) {
+        (PinType::ValueFunction(_), _) if drawn => Ok(producer),
         (PinType::ValueFunction(_), PinType::ValueFunction(function)) => {
             convert_function_with(graph, producer, function.clone(), &conversion)
         }
-        (PinType::ValueFunction(from), PinType::Data(data)) => Err(unsupported_error!(
-            "converting what a function computes, a {}, where it is stored as a {data}",
-            from.leaf_type().value_type().label()
-        )),
+        // Converted as code into a function of what the pin stores, which it bakes.
+        (PinType::ValueFunction(from), PinType::Data(data)) => {
+            let Some(SlotType::Leaf(leaf)) = data.as_slot() else {
+                return Err(unsupported_error!(
+                    "converting what a function computes, a {}, where it is stored as a {data}",
+                    from.leaf_type().value_type().label()
+                ));
+            };
+            let stored = image_storage(leaf)?;
+            let leaf = CodeEncoding::from(stored.encoding()).leaf_type(leaf.form().clone());
+            let function = ValueFunctionType::of_code(&leaf, stored.encoding())?;
+            convert_function_with(graph, producer, function, &conversion)
+        }
+        // ImageData read by code, as a function sampling it, converted as code where a ValueType
+        // step reads its values as another ValueType's: no op converts one ValueType's texels
+        // into another's.
+        // TODO(Compiler) every conversion of ImageData realized so (11b11's item 2).
+        (PinType::Data(ref data), PinType::ValueFunction(function))
+            if conversion.value.value_type_step.is_some()
+                && let Some(leaf) = image_data_leaf_type(data) =>
+        {
+            let read = image_read_as_function(leaf)?;
+            // Read as it is, its reader drawing it.
+            let (to, conversion) = match drawn {
+                true => (read.clone(), ResolvedConversion::default()),
+                false => (function.clone(), conversion),
+            };
+            let mut converting = HirValueFunction::converting(read, to, &conversion)?;
+            converting.input_pin(CONVERTED_INPUT)?.connect(producer)?;
+            graph.add_fallible_dyn_node(converting)
+        }
         // A single value wired into a function is a constant function of it: converted as a value.
         (PinType::Data(data), PinType::ValueFunction(function))
             if data
@@ -117,6 +152,15 @@ pub fn convert_function_with(
             producer.pin_type()
         ));
     };
+    // A function of no argument stays one, which a pin calling one of arguments calls as a
+    // constant function.
+    let to = match from.form {
+        Form::Value => ValueFunctionType {
+            form: Form::Value,
+            ..to
+        },
+        Form::Function { .. } | Form::List => to,
+    };
     let mut converting = HirValueFunction::converting(from, to, conversion)?;
     converting.input_pin(CONVERTED_INPUT)?.connect(producer)?;
     graph.add_fallible_dyn_node(converting)
@@ -142,6 +186,27 @@ pub fn convert_image_with(
     converted.image.connect(producer.into_output_pin())?;
     converted.target.connect(target);
     Ok(graph.add_dyn_node(converted))
+}
+
+/// The function ImageData of `leaf` is read as by the code converting it: in linear light for a
+/// colour, premultiplied where it has alpha, else as a shader holds its ValueType. An unsupported
+/// error for another ValueType.
+fn image_read_as_function(leaf: &LeafType) -> Result<ValueFunctionType> {
+    let encoding = match leaf.value_type() {
+        ValueType::Color => Encoding::color(
+            ColorSpace::LinearSrgb {
+                range: ColorRange::Overshoot,
+            },
+            match leaf.wrappers().with_alpha {
+                true => AlphaEncoding::Premultiplied,
+                false => AlphaEncoding::Opaque,
+            },
+        ),
+        value_type => Encoding::of_shader_value(*value_type).ok_or_else(|| {
+            unsupported_error!("reading an image of {} as a function", value_type.label())
+        })?,
+    };
+    ValueFunctionType::of_code(leaf, encoding)
 }
 
 /// What an image converted into `target` is stored in: `target`, narrowed

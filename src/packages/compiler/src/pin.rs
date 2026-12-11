@@ -31,8 +31,8 @@ use slots::prelude::Value;
 use slots::{
     AcceptedEncodings, CodeEncoding, EditingSpec, Encoding, Form, GridShape, Held, InheritedRole,
     LeafAcceptance, LeafProduction, LeafType, MemberPath, Plug, PlugEnd, PlugTo, ProducedEncoding,
-    ResolutionSource, Role, SlotId, SlotType, StorageFormats, StorageRequirement, Stored,
-    SubtypeReading, ValueType, ValueTypeStep, plug,
+    ResolutionSource, ResolvedConversion, Role, SlotId, SlotType, StorageFormats,
+    StorageRequirement, Stored, SubtypeReading, ValueType, ValueTypeStep, plug,
 };
 use std::fmt;
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
@@ -60,7 +60,7 @@ pub enum Connection {
 impl PinType {
     /// The connection rule: how a producer of `self` may be wired into a pin of `expected`, if
     /// it may. Data into data as it is (`DataType::connects_as_is`), or as the compiler converts
-    /// it on the wire, the compiler's half of `slots::plug` (an `Offer::is_implicit` choice): a
+    /// it by itself, where no wire chose how (a graph built by hand, a uniform field): a
     /// single value of a subtype (`is_implicit_value_conversion`), an ImageData of `Radiance` into
     /// one reading a `Color` (`is_radiance_image_into_color_image`), an integer into a count
     /// (`is_integer_into_count`). A single value into a ValueFunction likewise, as a single value
@@ -205,7 +205,7 @@ fn is_stored_read_as_function(produced: &DataType, expected: &ValueFunctionType)
         return false;
     };
     match produced.as_slot().and_then(SlotType::as_leaf) {
-        Some(stored) if stored.form() == expected.form() => {
+        Some(stored) if stored.form().is_same_as(expected.form()) => {
             let (from, to) = (stored.value_type(), expected.value_type());
             from == to || (from.is_color() && to.is_color())
         }
@@ -653,13 +653,22 @@ pub(crate) fn image_data_leaf_type(data_type: &DataType) -> Option<&LeafType> {
 }
 
 /// Whether a single value of `produced` reaches a pin of `expected` through a conversion the
-/// runtime performs without a wire choosing it: the one `slots::ValueTypeStep::implicit_between`
-/// gives, a subtype's. What `insert_conversions` inserts an `OpConvert` for.
+/// runtime performs without a wire choosing it: the plan [`implicit_value_conversion`] gives.
 pub(crate) fn is_implicit_value_conversion(produced: &DataType, expected: &DataType) -> bool {
-    let (Some(from), Some(to)) = (produced.as_slot(), expected.as_slot()) else {
-        return false;
-    };
-    produced != expected && ValueTypeStep::implicit_between(from, to).is_some()
+    implicit_value_conversion(produced, expected).is_some()
+}
+
+/// The plan a single value of `produced` takes into a pin of `expected` that no wire chose, the
+/// one a wire between them resolves by default (`slots::ResolvedConversion::implicit_between`):
+/// a subtype's. What `insert_conversions` inserts an `OpConvert` of.
+pub(crate) fn implicit_value_conversion(
+    produced: &DataType,
+    expected: &DataType,
+) -> Option<ResolvedConversion> {
+    let (from, to) = (produced.as_slot()?, expected.as_slot()?);
+    (produced != expected)
+        .then(|| ResolvedConversion::implicit_between(from, to))
+        .flatten()
 }
 
 /// An editable input pin. `from` is `None` while unplugged mid-edit; `codegen`
@@ -1139,12 +1148,12 @@ mod tests {
     use runtime::operations::prelude::DtyNumber;
 
     /// The compiler converts a single value by itself only where `slots::plug` asks the user
-    /// nothing: every pair of ValueTypes it connects converted is one whose wire's default
-    /// choice is implicit (`Offer::is_implicit`), so a hand-built graph or an importer gets no
-    /// conversion a wire would not.
+    /// nothing, and as a wire would: every pair of ValueTypes it connects converted is one whose
+    /// wire resolves by default the plan the compiler inserts (`ResolvedConversion::implicit_between`),
+    /// so a hand-built graph or an importer gets no conversion a wire would not.
     #[test]
     fn the_compiler_converts_no_single_value_a_wire_would_not() {
-        use slots::{Plug, PlugEnd, PlugTo, plug};
+        use slots::{Plug, PlugEnd, PlugTo, ResolvedConversion, plug};
         use strum::IntoEnumIterator;
         for from in ValueType::iter() {
             for to in ValueType::iter() {
@@ -1158,8 +1167,9 @@ mod tests {
                 else {
                     panic!("{from:?} into {to:?}: converted by the compiler, refused on a wire");
                 };
-                assert!(
-                    offer.is_implicit(&offer.default_choice()),
+                assert_eq!(
+                    offer.resolved(&offer.default_choice()).ok(),
+                    ResolvedConversion::implicit_between(&from_slot, &to_slot),
                     "{from:?} into {to:?}: converted by the compiler, chosen on a wire"
                 );
             }

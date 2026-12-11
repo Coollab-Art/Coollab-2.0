@@ -11,8 +11,7 @@ use utils::{Error, user_error};
 
 /// What plugging one slot into another takes in the user graph: the one
 /// predicate the editor, the compiler and an importer all ask. The compiled
-/// graph spells out every conversion as an explicit op either way; the
-/// compiler inserts those of an [`Offer::is_implicit`] choice by itself.
+/// graph spells out every conversion its offer resolves as an explicit one.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Plug {
     /// Through a conversion, each part at its default unless the wire
@@ -313,9 +312,9 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         }
     }
     // TODO(Slots) a column whose values need a conversion, value by value.
-    let Some(converted_into) = ConvertedInto::of(to_type.form()) else {
+    if ConvertedInto::of(to_type.form()).is_none() {
         return connect_as_is(from.slot_type, to.end.slot_type);
-    };
+    }
     let Some((kind, alpha_removal)) = type_conversion(from_type, to_type, &to) else {
         return Plug::Refused(Refusal::Types(vec![]));
     };
@@ -329,7 +328,6 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         WireValueTypes {
             from: *from_type.value_type(),
             to: *to_type.value_type(),
-            into: converted_into,
         },
     ))
 }
@@ -618,7 +616,12 @@ mod tests {
     fn the_same_type_plugs_with_no_conversion() {
         let offer = allowed(plugged(ValueType::Number, ValueType::Number));
         assert!(!offer.has_choice());
-        assert!(offer.is_implicit(&offer.default_choice()));
+        assert!(
+            offer
+                .resolved(&offer.default_choice())
+                .unwrap()
+                .converts_nothing()
+        );
     }
 
     #[test]
@@ -631,7 +634,6 @@ mod tests {
         ] {
             let offer = allowed(plugged(from, to));
             assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Subtype));
-            assert!(offer.is_implicit(&offer.default_choice()));
         }
     }
 
@@ -725,7 +727,6 @@ mod tests {
                 Some(ValueTypeStep::Subtype),
                 "{to:?}"
             );
-            assert!(offer.is_implicit(&offer.default_choice()));
             assert_eq!(
                 ValueType::Opacity.subtype_reading(to),
                 Some(reading),
@@ -768,10 +769,14 @@ mod tests {
         let fade = function_of(ValueType::Percentage, ValueType::Opacity);
         let offer = allowed(plug(PlugEnd::new(&curve), PlugTo::new(&fade)));
         assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Relabel));
-        assert!(!offer.is_implicit(&offer.default_choice()));
+        assert!(
+            !offer
+                .resolved(&offer.default_choice())
+                .unwrap()
+                .converts_nothing()
+        );
         let same_values = function_of(ValueType::Percentage, ValueType::Number);
-        let offer = allowed(plug(PlugEnd::new(&curve), PlugTo::new(&same_values)));
-        assert!(offer.is_implicit(&offer.default_choice()));
+        allowed(plug(PlugEnd::new(&curve), PlugTo::new(&same_values)));
         assert_eq!(
             plug(
                 PlugEnd::new(&function_of(ValueType::Number, ValueType::Text)),
@@ -869,14 +874,24 @@ mod tests {
         assert!(!offer.has_choice());
         let applied = offer.resolved(&offer.default_choice()).unwrap();
         assert!(applied.value.fit.is_none());
-        assert!(!offer.is_implicit(&offer.default_choice()));
+        assert!(
+            !offer
+                .resolved(&offer.default_choice())
+                .unwrap()
+                .converts_nothing()
+        );
         let image =
             |value_type| SlotType::Leaf(LeafType::of(value_type, Form::FUNCTION_OF_A_POSITION_2D));
         let into_image = allowed(plug(
             PlugEnd::new(&image(ValueType::Number)),
             PlugTo::new(&image(ValueType::Length)),
         ));
-        assert!(!into_image.is_implicit(&into_image.default_choice()));
+        assert!(
+            !into_image
+                .resolved(&into_image.default_choice())
+                .unwrap()
+                .converts_nothing()
+        );
         assert_eq!(
             plugged(ValueType::Length, ValueType::Number),
             Plug::Refused(Refusal::Types(vec![]))
@@ -1047,7 +1062,6 @@ mod tests {
         let image = SlotType::function_of_a_position_2d(ValueType::Color);
         let offer = allowed(plug(PlugEnd::new(&shape), PlugTo::new(&image)));
         assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Drawn));
-        assert!(offer.is_implicit(&offer.default_choice()));
         assert!(!offer.has_choice());
         for into in [image, single(ValueType::Color)] {
             assert_eq!(

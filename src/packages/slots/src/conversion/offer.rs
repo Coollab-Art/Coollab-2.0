@@ -2,7 +2,7 @@ use super::{
     Conversion, FitTarget, PercentageToNumber, RadianceToColor, ResolvedFit, ValueRange,
     ValueTypeStep, WireReading,
 };
-use crate::{AlphaRemoval, Application, Form, ResolutionSource, SlotId, ValueType};
+use crate::{AlphaRemoval, Application, Form, ResolutionSource, SlotId, SlotType, ValueType};
 use std::iter::once;
 use utils::{OptionExt, Result, internal_error};
 
@@ -56,16 +56,14 @@ pub struct ResolutionOffer {
     pub size_inputs: Vec<SlotId>,
 }
 
-/// The ValueTypes a wire converts between, and what it converts into.
+/// The ValueTypes a wire converts between.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct WireValueTypes {
     pub(crate) from: ValueType,
     pub(crate) to: ValueType,
-    pub(crate) into: ConvertedInto,
 }
 
-/// What a wire converts into, which decides who removes alpha: an input taking a function of a
-/// `Position2D` removes it itself.
+/// What a wire converts into: one value, or the values of a function.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ConvertedInto {
     Value,
@@ -308,35 +306,6 @@ impl Offer {
             },
         })
     }
-
-    /// Whether `choice` converts nothing the compiler does not insert by itself: a subtype's
-    /// ([`ValueTypeStep::implicit_between`]), an opacity's white at its alpha, a shape's drawing,
-    /// and into an image the input's own alpha removal and its own way of showing `Radiance` as a
-    /// `Color` (the default reading), which its encoding conversion applies. Never a number read
-    /// as a length or a percentage, a step of its own.
-    pub fn is_implicit(&self, choice: &Conversion) -> bool {
-        let into_image = matches!(
-            self.value_types,
-            Some(WireValueTypes {
-                into: ConvertedInto::FunctionOfAPosition2D,
-                ..
-            })
-        );
-        let alpha_is_implicit = if into_image {
-            choice.alpha.is_none()
-        } else {
-            self.alpha_removal.is_none()
-        };
-        let value_type_step_is_implicit = match self.value_type_step {
-            None | Some(ValueTypeStep::Subtype | ValueTypeStep::Drawn) => true,
-            Some(ValueTypeStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
-                into_image && choice.wire_reading == Some(reading)
-            }
-            Some(_) => false,
-        };
-        // A fit as is only comes with a ValueType step of its own.
-        value_type_step_is_implicit && alpha_is_implicit && choice.fit.is_none()
-    }
 }
 
 impl ResolutionOffer {
@@ -377,6 +346,17 @@ impl ResolvedConversion {
         }
     }
 
+    /// The plan a single value of `from` takes into `to` that no wire chose, for a graph built
+    /// without wires: a subtype's ([`ValueTypeStep::implicit_between`]).
+    pub fn implicit_between(from: &SlotType, to: &SlotType) -> Option<Self> {
+        ValueTypeStep::implicit_between(from, to).map(Self::of_value_type_step)
+    }
+
+    /// Whether it converts nothing: no alpha removed, no ValueType step, no fit.
+    pub fn converts_nothing(&self) -> bool {
+        *self == Self::default()
+    }
+
     /// Reading the ValueType as `reading` says, and nothing else.
     pub fn of_reading(reading: WireReading) -> Self {
         Self::of_value_type_step(ValueTypeStep::Reading(reading))
@@ -398,8 +378,8 @@ mod tests {
     use super::*;
     use crate::{Domain, Fit, Rounding};
 
-    fn value_types(from: ValueType, to: ValueType, into: ConvertedInto) -> WireValueTypes {
-        WireValueTypes { from, to, into }
+    fn value_types(from: ValueType, to: ValueType) -> WireValueTypes {
+        WireValueTypes { from, to }
     }
 
     fn rounding_offer() -> Offer {
@@ -409,7 +389,7 @@ mod tests {
             ))),
             None,
             None,
-            value_types(ValueType::Number, ValueType::Integer, ConvertedInto::Value),
+            value_types(ValueType::Number, ValueType::Integer),
         )
     }
 
@@ -421,7 +401,7 @@ mod tests {
             None,
             None,
             Some(FitTarget::Domain(Domain::UNIT)),
-            value_types(ValueType::Number, ValueType::Number, ConvertedInto::Value),
+            value_types(ValueType::Number, ValueType::Number),
         );
         assert!(into_unit.resolved(&into_unit.default_choice()).is_ok());
         assert!(into_unit.resolved(&Conversion::default()).is_err());
@@ -459,7 +439,7 @@ mod tests {
                 None,
                 None,
                 Some(FitTarget::Domain(domain)),
-                value_types(ValueType::Number, ValueType::Number, ConvertedInto::Value),
+                value_types(ValueType::Number, ValueType::Number),
             )
         };
         let wrap = Conversion {
@@ -473,39 +453,30 @@ mod tests {
         assert!(into(Domain::NON_NEGATIVE).applied(Some(&wrap)).fell_back());
     }
 
-    /// A value loses its alpha in its conversion, as the input would remove
-    /// it unless the wire chose another way; an image's input removes it
-    /// itself.
+    /// Its wire removes alpha as the input would remove it, unless the wire chose another way.
     #[test]
     fn the_input_s_own_alpha_removal_is_applied_unless_another_is_chosen() {
-        let offer = |into| {
+        let offer = || {
             Offer::new(
                 None,
                 Some(AlphaRemoval::Drop),
                 None,
-                value_types(ValueType::Color, ValueType::Color, into),
+                value_types(ValueType::Color, ValueType::Color),
             )
         };
-        let default = Conversion::default();
-        assert_eq!(
-            offer(ConvertedInto::Value)
-                .resolved(&default)
-                .unwrap()
-                .alpha,
-            Some(AlphaRemoval::Drop)
-        );
-        assert!(!offer(ConvertedInto::Value).is_implicit(&default));
-        assert!(offer(ConvertedInto::FunctionOfAPosition2D).is_implicit(&default));
         let over_black = Conversion {
             alpha: Some(AlphaRemoval::default()),
-            ..default
+            ..Conversion::default()
         };
-        assert!(!offer(ConvertedInto::FunctionOfAPosition2D).is_implicit(&over_black));
+        let resolved = |choice: &Conversion| offer().resolved(choice).unwrap();
+        let default = resolved(&Conversion::default());
+        assert_eq!(default.alpha, Some(AlphaRemoval::Drop));
+        assert!(!default.converts_nothing());
+        assert_eq!(resolved(&over_black).alpha, Some(AlphaRemoval::default()));
     }
 
-    /// A wire from `Radiance` into a `Color` shows it as its reader
-    /// declares by default, which an image's encoding conversion applies by
-    /// itself; another choice is the wire's own.
+    /// A wire from `Radiance` into a `Color` shows it as its reader declares by default, unless
+    /// the wire chooses another way, whatever it converts into.
     #[test]
     fn radiance_is_shown_as_its_reader_declares_unless_the_wire_chooses() {
         use crate::{Form, LeafType, Plug, PlugEnd, PlugTo, SlotType, plug};
@@ -522,22 +493,21 @@ mod tests {
             };
             offer
         };
-        let clamping = offer(Form::FUNCTION_OF_A_POSITION_2D, RadianceToColor::Clamp);
-        let default = clamping.default_choice();
-        assert_eq!(
-            clamping.resolved(&default).unwrap().radiance_to_color(),
-            Some(RadianceToColor::Clamp)
-        );
-        assert!(clamping.is_implicit(&default));
-        let tonemap = Conversion {
-            wire_reading: Some(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
-            ..default
-        };
-        assert!(!clamping.is_implicit(&tonemap), "the wire's own choice");
-        let into_a_value = offer(Form::Value, RadianceToColor::Tonemap);
-        assert!(
-            !into_a_value.is_implicit(&into_a_value.default_choice()),
-            "a value carries no encoding to convert"
-        );
+        for form in [Form::Value, Form::FUNCTION_OF_A_POSITION_2D] {
+            let clamping = offer(form, RadianceToColor::Clamp);
+            let default = clamping.default_choice();
+            assert_eq!(
+                clamping.resolved(&default).unwrap().radiance_to_color(),
+                Some(RadianceToColor::Clamp)
+            );
+            let tonemap = Conversion {
+                wire_reading: Some(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
+                ..default
+            };
+            assert_eq!(
+                clamping.resolved(&tonemap).unwrap().radiance_to_color(),
+                Some(RadianceToColor::Tonemap)
+            );
+        }
     }
 }

@@ -27,8 +27,8 @@ use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
     Arriving, BoundTypes, Dimension, GridShape, InheritedRole, InputSlot, InputSlotContract,
-    Interface, PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role, SlotId,
-    SlotPath, SlotType, UsersWires,
+    Interface, LeafType, PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role,
+    SlotId, SlotPath, SlotType, UsersWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -414,8 +414,25 @@ impl<'a> SceneLowering<'a> {
             }
             _ => None,
         };
+        // An image Output takes any colour, bound to the colour ValueType wired into it, which it
+        // gives as it is.
+        let bound = match (
+            output.slot_type.as_leaf(),
+            wire.producer.pin_type().slot_type(),
+        ) {
+            (Some(declared), Some(SlotType::Leaf(wired)))
+                if declared.is_function_of_a_position_2d() && wired.value_type().is_color() =>
+            {
+                SlotType::Leaf(LeafType::new(
+                    *wired.value_type(),
+                    declared.form().clone(),
+                    declared.wrappers(),
+                )?)
+            }
+            _ => output.slot_type.clone(),
+        };
         let target = Target {
-            pin_type: DataType::Slot(output.slot_type.clone()).into(),
+            pin_type: DataType::Slot(bound).into(),
             contract: interface.input_contract_at(&path),
             // An Output's pin is of the type it declares, following no dimension.
             dimension: Dimension::default(),

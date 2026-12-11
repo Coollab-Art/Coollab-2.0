@@ -370,8 +370,7 @@ pub(super) struct Target<'a> {
 /// `wire`'s producer as `target`, at `path`, reads it: through the
 /// conversion `slots::plug` offers, as the wire chose it, or each part's
 /// default where it chose nothing or what it chose is no longer offered,
-/// which is a warning. One the compiler inserts by itself - a subtype's -
-/// is left to `insert_conversions`, as everywhere; the others are `compiler::convert`'s. An input
+/// which is a warning. Every conversion it resolves is `compiler::convert`'s. An input
 /// of code is plugged as it declares, one value of it, whatever function its placement applies
 /// to it. A user error, naming its quick fixes, on a wire `plug` refuses. Also where the wire
 /// chose a function it carries to be baked at, which the target's pin is to take
@@ -415,10 +414,10 @@ pub(super) fn converted_producer(
     });
     let choice = applied.conversion();
     let resolution = choice.resolution.clone();
-    if offer.is_implicit(choice) {
+    let conversion = offer.resolved(choice)?;
+    if conversion.converts_nothing() {
         return Ok((wire.producer.clone(), resolution, warning));
     }
-    let conversion = offer.resolved(choice)?;
     let converted = convert(
         graph,
         wire.producer.clone(),

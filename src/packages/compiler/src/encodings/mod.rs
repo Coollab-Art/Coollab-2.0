@@ -37,12 +37,12 @@ pub(crate) use conversions::{
 };
 pub(crate) use produced::{ProducedEncodings, produced_encoding, produced_encoding_at};
 
-use crate::convert::convert_implicitly;
+use crate::convert::{convert_implicitly, convert_with};
 use crate::hir_graph::HirNode;
 use crate::ir::{HirCountFromInteger, IrGraph, IrNode, output_spec, place_mip_chains};
 use crate::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction,
-    is_implicit_value_conversion, is_integer_into_count,
+    implicit_value_conversion, is_integer_into_count,
 };
 use crate::uniform_field::authoring_data_type_of;
 use conversions::{
@@ -149,8 +149,8 @@ impl<Key: Hash + Eq> SharedConversions<Key> {
 type ValueConversionKey = (OutputPinAddress, DataType);
 
 /// Feeds each input wired a single value it reads without a wire choosing how, which `connect`
-/// accepts (`is_implicit_value_conversion`: an integer into a number),
-/// through the `OpConvert` of that step, shared by every input
+/// accepts (`implicit_value_conversion`: an integer into a number),
+/// through the `OpConvert` of that plan, shared by every input
 /// converting one producer's output to one type, and each count wired an
 /// integer through a `HirCountFromInteger` of its own, which names the pin
 /// in its user error. The runtime then receives exactly what each op and
@@ -171,7 +171,7 @@ fn convert_implicit_values(
             else {
                 continue;
             };
-            if is_implicit_value_conversion(&produced, &expected)
+            if implicit_value_conversion(&produced, &expected).is_some()
                 || is_integer_into_count(&produced, &expected)
             {
                 let producer = OutputPin::new_typed(from, produced);
@@ -186,13 +186,18 @@ fn convert_implicit_values(
         }
     }
     for (consumer, pin_index, pin_name, producer, target) in to_convert {
-        let converted = if is_integer_into_count(&producer.pin_type().into_data_type()?, &target) {
-            let mut count = HirCountFromInteger::new(pin_name);
-            count.integer.connect(producer.try_typed::<DtyInteger>()?);
-            graph.add_node(count).into_output_pin()
-        } else {
-            let key = (producer.address, target.clone());
-            conversions.get_or_insert(key, || convert_implicitly(graph, producer, target))?
+        let produced = producer.pin_type().into_data_type()?;
+        let converted = match implicit_value_conversion(&produced, &target) {
+            Some(conversion) => {
+                let key = (producer.address, target.clone());
+                conversions
+                    .get_or_insert(key, || convert_with(graph, producer, target, conversion))?
+            }
+            None => {
+                let mut count = HirCountFromInteger::new(pin_name);
+                count.integer.connect(producer.try_typed::<DtyInteger>()?);
+                graph.add_node(count).into_output_pin()
+            }
         };
         let node = graph
             .nodes

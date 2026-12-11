@@ -57,7 +57,7 @@ fn brick_scenes() -> Scenes {
 }
 
 /// The Brick `text`, `id` named `name`, importing nothing.
-fn brick_scene(id: SceneId, name: &str, text: &str) -> Scene {
+pub(super) fn brick_scene(id: SceneId, name: &str, text: &str) -> Scene {
     let source = BrickText::new(text.to_owned()).with_modules(SharedModuleResolver::none());
     Scene::from_source(id, name, SceneHashes::of_whole_source(0), source)
 }
@@ -542,7 +542,7 @@ fn lifting_scenes() -> Scenes {
 }
 
 /// `nodes` wired by `connections`, the last shown.
-fn shown_last(nodes: Vec<UiNode>, connections: Vec<UiConnection>) -> Previewed {
+pub(super) fn shown_last(nodes: Vec<UiNode>, connections: Vec<UiConnection>) -> Previewed {
     let shown = UiNodeIndex(nodes.len() - 1);
     Previewed {
         graph: UiGraph::new(GRAPH_ID, nodes, connections),
@@ -1638,8 +1638,8 @@ fn an_input_of_a_bundle_fails_alone_its_neighbours_planned() {
     assert!(placed.contains(&CHECKERBOARD_ID) && placed.contains(&RADIAL_GRADIENT_ID));
 }
 
-const COLOR_RAMP_ID: SceneId = SceneId::from_raw(70);
-const GLOWING_ID: SceneId = SceneId::from_raw(71);
+pub(super) const COLOR_RAMP_ID: SceneId = SceneId::from_raw(70);
+pub(super) const GLOWING_ID: SceneId = SceneId::from_raw(71);
 
 /// Glows by a function of a number computing an sRGB colour without alpha, as a raymarcher reads
 /// its palette: what its input reads differs from what the Color Ramp it defaults to computes,
@@ -1660,7 +1660,7 @@ fn main(p: vec2f) -> vec4f {
 "#;
 
 /// The Glowing Brick, its unwired `color` placing the shipped Color Ramp.
-fn glowing_scenes() -> Scenes {
+pub(super) fn glowing_scenes() -> Scenes {
     let mut scenes = scenes();
     let color_ramp = BrickText::new(
         include_str!("../../../../../../apps/editor/res/Library/Bricks/Color Ramp.clbbrick")
