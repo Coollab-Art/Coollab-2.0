@@ -293,7 +293,12 @@ impl Placing {
                 let interface = ctx.document.interface_placing(*scene, into).ok()?;
                 if interface.is_pending() {
                     // Still being read: its UiNode shows the pins it last had meanwhile.
-                    return ctx.document.entries().scenes.latest_interface(*scene).cloned();
+                    return ctx
+                        .document
+                        .entries()
+                        .scenes
+                        .latest_interface(*scene)
+                        .cloned();
                 }
                 interface.ready().cloned()
             }

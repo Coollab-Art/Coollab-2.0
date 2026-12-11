@@ -28,29 +28,61 @@ pub fn settings_saver(
         },
         move || SaveSettingsFile {
             what,
-            path: path.clone(),
-            contents,
+            file: SettingsFile::At {
+                path: path.clone(),
+                contents,
+            },
         },
     )
 }
 
+/// A [`settings_saver`] whose file `contents` chooses as the save runs - the open project's -
+/// writing nothing when it answers `None`.
+pub fn chosen_file_saver(
+    tasks: &Tasks,
+    what: &'static str,
+    coalesce: Coalesce,
+    contents: ChosenContents,
+) -> Trigger<SaveSettingsFile> {
+    Trigger::new(tasks, coalesce, move || SaveSettingsFile {
+        what,
+        file: SettingsFile::Chosen(contents),
+    })
+}
+
+/// Reads, on the UI thread, the file to write and what it holds: `None` when there is none.
+pub type ChosenContents = fn(&EditorState) -> Result<Option<(PathBuf, Vec<u8>)>>;
+
 /// One of the editor's own small files, written whole: settings, debug
-/// options. Not the project, which has a storage of its own.
+/// options, what a user last saw of a project. Not the project, which has a
+/// storage of its own.
 pub struct SaveSettingsFile {
     /// For the task's name and its errors: "user settings".
     what: &'static str,
-    path: PathBuf,
-    /// Reads, on the UI thread, what the file holds now.
-    contents: fn(&EditorState) -> Result<Vec<u8>>,
+    file: SettingsFile,
+}
+
+/// Where a [`SaveSettingsFile`] writes, and what: each read on the UI thread as the save runs.
+#[derive(Clone)]
+enum SettingsFile {
+    At {
+        path: PathBuf,
+        contents: fn(&EditorState) -> Result<Vec<u8>>,
+    },
+    Chosen(ChosenContents),
 }
 
 // By hand: the monitor shows what is saved and where, not a function pointer.
 impl std::fmt::Debug for SaveSettingsFile {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let path = match &self.file {
+            SettingsFile::At { path, .. } => Some(path),
+            SettingsFile::Chosen(_) => None,
+        };
         formatter
             .debug_struct("SaveSettingsFile")
             .field("what", &self.what)
-            .field("path", &self.path)
+            .field("path", &path)
             .finish()
     }
 }
@@ -106,16 +138,21 @@ impl Task for SaveSettingsFile {
     }
 
     async fn run(self, task: TaskContext) -> Result<()> {
-        let contents = self.contents;
+        let file = self.file.clone();
         let saved = match task
-            .main(move |editor: &mut EditorState| contents(editor))
+            .main(move |editor: &mut EditorState| match file {
+                SettingsFile::At { path, contents } => {
+                    contents(editor).map(|bytes| Some((path, bytes)))
+                }
+                SettingsFile::Chosen(contents) => contents(editor),
+            })
             .await?
         {
-            Ok(bytes) => {
-                let path = self.path.clone();
+            Ok(Some((path, bytes))) => {
                 task.blocking(move || persistence::write(&path, &bytes))
                     .await?
             }
+            Ok(None) => Ok(()),
             Err(error) => Err(error),
         };
         // Reported from here rather than returned: nobody awaits a trigger's

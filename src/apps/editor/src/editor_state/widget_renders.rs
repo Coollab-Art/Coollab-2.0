@@ -209,7 +209,8 @@ impl EditorState {
             self.gpu_lane.clock.last,
             request.view,
         );
-        let Some(rendered) = render.driven.render_image(runtime, &roles, None) else {
+        let advance = self.gpu_lane.clock.last_advance();
+        let Some(rendered) = render.driven.render_image(runtime, &roles, advance, None) else {
             return; // Nothing compiled yet.
         };
         let bound = match rendered {

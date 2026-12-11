@@ -130,6 +130,21 @@ impl EditorState {
         &self.gpu_lane.runtime
     }
 
+    pub fn preview_clock(&self) -> &super::PreviewClock {
+        &self.gpu_lane.clock
+    }
+
+    /// How many steps the preview's simulation ran; `None` while nothing is compiled.
+    pub fn preview_step_count(&self) -> Option<u64> {
+        (self.gpu_lane.preview.simulation.as_ref()).map(Simulation::step_count)
+    }
+
+    /// Whether the open project's view waits to be written: never part of [`Self::is_busy`],
+    /// since a playing preview's time keeps it armed.
+    pub fn is_saving_the_view(&self) -> bool {
+        self.view_saver.is_armed()
+    }
+
     /// Moves the preview's clock to `last`, as if its last frame were there:
     /// its next frames go on from it at the real time elapsed.
     pub fn set_preview_clock(&mut self, last: runtime::Clock) {
@@ -152,7 +167,7 @@ impl EditorState {
             render_size,
             crate::preview_png::PNG_STORAGE,
             runtime::wall_clock_date(),
-            clock.next(),
+            clock.next(web_time::Instant::now()).0,
             super::PlotView::default(),
         );
         let rendered = executor

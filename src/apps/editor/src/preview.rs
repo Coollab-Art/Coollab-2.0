@@ -1,16 +1,23 @@
 //! The last frame the graph produced, and the widget that draws it.
 
-use crate::command::commands::preview::ShowOutput;
+use crate::command::commands::preview::{
+    Restart, Seek, SeekBy, SetSpeed, ShowOutput, TogglePlayback,
+};
 use crate::command::{CommandQueue, commands};
 use crate::command_button::command_button;
 use crate::document::{Document, EntryInProject, NodeId, UiNode};
+use crate::editor_state::{Playback, PreviewClock};
 use crate::errors::{Errors, StatusKey, highlight_nodes, show_error_body, show_location_link};
 use crate::node_graph::{NodeGraphState, output_ui_nodes};
+use crate::number_widget::{NumberWidget, POINTS_PER_CM, Shown};
 use coollab_formats::ui_graph::makes_no_particles;
 use coollab_formats::{AuthoredSceneKind, TableUse};
 use egui_noodle::Graph;
+use egui_phosphor::regular as icons;
 use runtime::ImageData;
-use utils::{ImageSize, Result};
+use slots::prelude::DurationValue;
+use slots::{Domain, DragSpeed};
+use utils::{ImageSize, Milliseconds, Result};
 
 /// Why the preview shows a spinner: the last good frame stays up while the
 /// next one compiles, and a file still loading shows what stands in for it.
@@ -67,8 +74,7 @@ pub fn show_preview(
         // the whole image.
         let pixels_per_point = ui.ctx().pixels_per_point();
         let rect = egui::Rect::from_min_size(
-            ((ui.max_rect().min.to_vec2() * pixels_per_point).round() / pixels_per_point)
-                .to_pos2(),
+            ((ui.max_rect().min.to_vec2() * pixels_per_point).round() / pixels_per_point).to_pos2(),
             (available * pixels_per_point).round() / pixels_per_point,
         );
         egui::Image::from_texture((preview_texture.texture_id, rect.size()))
@@ -162,6 +168,82 @@ fn checkerboard_texture(ctx: &egui::Context) -> egui::TextureHandle {
     );
     ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
     texture
+}
+
+/// What the playback bar under the preview shows, read from its clock before the frame's
+/// commands move it.
+#[derive(Clone, Copy, Debug)]
+pub struct PlaybackShown {
+    pub time_in_nanoseconds: i64,
+    pub playback: Playback,
+}
+
+impl PlaybackShown {
+    pub fn of(clock: &PreviewClock) -> Self {
+        Self {
+            time_in_nanoseconds: clock.time_in_nanoseconds(),
+            playback: clock.playback,
+        }
+    }
+}
+
+/// Its height, in points, below the preview image.
+pub const PLAYBACK_BAR_HEIGHT: f32 = 28.0;
+
+/// Under the preview: reset, play or pause, the speed, and the time, each a command.
+pub fn show_playback_bar(ui: &mut egui::Ui, shown: PlaybackShown, commands: &mut CommandQueue) {
+    command_button::<Restart>(
+        ui,
+        commands,
+        egui::Button::new(icons::ARROW_COUNTER_CLOCKWISE),
+    )
+    .on_hover_text("Reset time to 0");
+    let (icon, action) = if shown.playback.playing {
+        (icons::PAUSE, "Pause")
+    } else {
+        (icons::PLAY, "Play")
+    };
+    command_button::<TogglePlayback>(ui, commands, egui::Button::new(icon)).on_hover_text(action);
+
+    let mut speed = shown.playback.speed;
+    let response = ui
+        .add(
+            NumberWidget::new(&mut speed)
+                .speed(DragSpeed::Logarithmic {
+                    decades_per_cm: 0.5,
+                })
+                // Strictly positive: pausing is how time stops.
+                .domain(Some(Domain::POSITIVE))
+                .precision(Some(2))
+                .suffix("x")
+                .width(64.0),
+        )
+        .on_hover_text("Speed");
+    if response.changed() && speed != shown.playback.speed {
+        commands.push(SetSpeed { speed });
+    }
+
+    let mut seconds = DurationValue(shown.time_in_nanoseconds).in_seconds_f64();
+    let response = ui.add(
+        NumberWidget::new(&mut seconds)
+            // A hundredth of a second per pixel, as Coollab 1 dragged a time.
+            .speed(DragSpeed::Linear {
+                per_cm: 0.01 * POINTS_PER_CM,
+            })
+            .shown(Shown::AsDuration(Milliseconds::Always))
+            .width(ui.available_width()),
+    );
+    if response.changed() {
+        let by = if response.dragged() {
+            SeekBy::Drag
+        } else {
+            SeekBy::Jump
+        };
+        commands.push(Seek {
+            time_in_nanoseconds: DurationValue::from_seconds_f64(seconds).0,
+            by,
+        });
+    }
 }
 
 /// What the preview shows of the scene, over it: a hint over an empty

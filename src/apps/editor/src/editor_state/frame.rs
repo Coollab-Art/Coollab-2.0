@@ -22,7 +22,7 @@ use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::PerformanceBadges;
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::performance_report::{LONGEST_RECORDING, PerformanceBundle, PerformanceRecording};
-use crate::preview::Busy;
+use crate::preview::{Busy, PlaybackShown};
 use crate::progress_bars::show_progress_bars;
 use crate::project::{Project, Projects};
 use crate::settings::Settings;
@@ -354,6 +354,7 @@ impl EditorState {
                 .simulation
                 .as_ref()
                 .map(Simulation::values),
+            clock: &mut self.gpu_lane.clock,
         };
         let preview_values = preview_source.values;
         let preview_size = &mut self.preview_size;
@@ -469,6 +470,7 @@ impl EditorState {
             frames_per_second,
             busy,
             performance_badges,
+            playback: PlaybackShown::of(preview_source.clock),
         };
         egui_dock::DockArea::new(dock_state)
             .style(style)
@@ -649,6 +651,7 @@ impl EditorState {
         self.frame_times.enter(Phase::AfterFrame);
         let began = Instant::now();
         self.apply_debug_option_changes();
+        self.save_view_soon();
         self.answer_ui_tree_requests();
         // Start deriving the scenes and reflecting the rules this frame edited: its commands, and
         // the hot reloads and merges its Main slices applied. Once a frame, as for saving: the

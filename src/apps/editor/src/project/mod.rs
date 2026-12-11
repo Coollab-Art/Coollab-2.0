@@ -14,6 +14,7 @@ mod session;
 mod sessions;
 mod shared_files;
 mod switch;
+mod view;
 
 pub use asset_files::{BringInAssetFiles, files_to_bring_in};
 pub use folder::{
@@ -33,6 +34,7 @@ pub use session::Session;
 pub use sessions::{DeleteCovered, ReadFromOthers};
 pub use shared_files::copy_in;
 pub use switch::{SavingAs, Switch, SwitchProject};
+pub use view::{PreviewView, ProjectView, encode_view};
 
 #[cfg(test)]
 pub(crate) use folder::{DOCUMENT_FORMAT, ProjectFile, read_document};
@@ -53,14 +55,17 @@ pub struct Projects {
     /// Where a new project goes until it is saved somewhere: the machine's,
     /// which is where the user did not choose to put anything.
     pub untitled_folder: PathBuf,
+    /// Where what each user last saw of each project is kept (`view`): the machine's too.
+    pub views_folder: PathBuf,
     pub saver: Trigger<SaveProject>,
 }
 
 impl Projects {
-    pub fn new(tasks: &Tasks, untitled_folder: PathBuf) -> Self {
+    pub fn new(tasks: &Tasks, untitled_folder: PathBuf, views_folder: PathBuf) -> Self {
         Self {
             current: None,
             untitled_folder,
+            views_folder,
             saver: Trigger::new(
                 tasks,
                 // Each change as soon as it is made: a record is small, and
@@ -73,6 +78,14 @@ impl Projects {
                 || SaveProject,
             ),
         }
+    }
+
+    /// Where the open project's view is saved (`view`): `None` while its folder is not created,
+    /// so a new project left untouched leaves nothing behind.
+    pub fn view_file(&self) -> Option<PathBuf> {
+        let project = self.current.as_ref()?;
+        (project.folder_state == FolderState::Created)
+            .then(|| view::view_file(&self.views_folder, &project.id))
     }
 
     /// The session of the project in `folder` named `name`, while it is the

@@ -9,7 +9,10 @@ use crate::editor_state::WidgetRenders;
 use crate::errors::Errors;
 use crate::inspector::show_inspector;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
-use crate::preview::{BoundTexture, Busy, show_preview, show_preview_overlay};
+use crate::preview::{
+    BoundTexture, Busy, PLAYBACK_BAR_HEIGHT, PlaybackShown, show_playback_bar, show_preview,
+    show_preview_overlay,
+};
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;
 use crate::table_tab::show_table_tab;
@@ -48,6 +51,8 @@ pub struct TabViewerImpl<'a> {
     pub busy: Option<Busy>,
     /// Each UiNode's time, while `graph.show_performance` is on.
     pub performance_badges: Option<PerformanceBadges<'a>>,
+    /// What the bar under the preview shows.
+    pub playback: PlaybackShown,
 }
 
 impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
@@ -66,8 +71,13 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
         match tab {
             Tab::Preview => {
+                // The bar below the image, not over it: the image takes the rest.
+                let tab = ui.max_rect();
+                let (image, bar) =
+                    tab.split_top_bottom_at_y((tab.bottom() - PLAYBACK_BAR_HEIGHT).max(tab.top()));
+                let mut image_ui = ui.new_child(egui::UiBuilder::new().max_rect(image));
                 show_preview(
-                    ui,
+                    &mut image_ui,
                     self.preview_texture,
                     self.preview_size,
                     self.errors,
@@ -75,7 +85,15 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                     self.frames_per_second,
                     self.busy,
                 );
-                show_preview_overlay(ui, self.document, self.node_graph, self.commands);
+                show_preview_overlay(&mut image_ui, self.document, self.node_graph, self.commands);
+                let layout = egui::Layout::left_to_right(egui::Align::Center);
+                let mut bar_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(bar.shrink2(egui::vec2(6.0, 2.0)))
+                        .layout(layout),
+                );
+                show_playback_bar(&mut bar_ui, self.playback, self.commands);
+                ui.advance_cursor_after_rect(tab);
             }
             Tab::NodeGraph => {
                 self.node_graph.show(

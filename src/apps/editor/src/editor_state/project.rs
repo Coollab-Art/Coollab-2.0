@@ -1,6 +1,7 @@
 //! Switching the editor to another project, and the steps of saving it that
 //! need the editor: what the tasks in `project` call on the Main lane.
 
+use super::PreviewClock;
 use super::{EditorState, NEW_PROJECT_TEMPLATE};
 use crate::cleanup_prompt::Cleanup;
 use crate::command::History;
@@ -11,13 +12,14 @@ use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
 use crate::placeable::PlaceAt;
 use crate::project::{
-    FolderState, Opened, Origins, Project, SavingAs, Session, UnsavedChanges, session,
+    FolderState, Opened, Origins, PreviewView, Project, ProjectView, SavingAs, Session,
+    UnsavedChanges, encode_view, session,
 };
 #[cfg(test)]
 use scene_format::EntryMetadata;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use utils::{Error, Result};
+use utils::{Error, Result, ResultExt};
 
 impl EditorState {
     /// A node graph holding nothing, off the history, shown: what a test
@@ -41,13 +43,15 @@ impl EditorState {
     }
 
     /// Replaces the document with the project in `folder`, which holds
-    /// `loro`, and tells the user `warnings`.
+    /// `loro`, and tells the user `warnings`. Its preview starts over at the time `view` says,
+    /// playing as it did.
     pub fn install_project(
         &mut self,
         folder: PathBuf,
         is_untitled: bool,
         opened: Opened,
         derived: DerivedEntries,
+        view: ProjectView,
     ) -> Result<()> {
         let Opened {
             id,
@@ -111,6 +115,12 @@ impl EditorState {
         // Its first compile takes no state from the other project's, and
         // happens even when the same project is opened again.
         self.drop_simulation();
+        let PreviewView {
+            time_in_nanoseconds,
+            playback,
+        } = view.preview;
+        self.gpu_lane.clock = PreviewClock::starting_at(time_in_nanoseconds, playback);
+        self.saved_view = view;
         self.brought_in_assets.clear();
         self.bring_ins_looked_for_at = None;
         self.show_every_interface_failure();
@@ -186,6 +196,42 @@ impl EditorState {
         }
     }
 
+    /// What the user sees of the open project now (`project::view`).
+    fn view(&self) -> ProjectView {
+        let clock = &self.gpu_lane.clock;
+        ProjectView {
+            preview: PreviewView {
+                time_in_nanoseconds: clock.time_in_nanoseconds(),
+                playback: clock.playback,
+            },
+        }
+    }
+
+    /// Where the open project's view goes, and its content: `None` while its folder is not
+    /// created.
+    pub(super) fn encoded_view(&self) -> Result<Option<(PathBuf, Vec<u8>)>> {
+        let Some(path) = self.projects.view_file() else {
+            return Ok(None);
+        };
+        Ok(Some((path, encode_view(&self.view())?)))
+    }
+
+    /// Has the open project's view saved when it changed. Once a frame.
+    pub(super) fn save_view_soon(&mut self) {
+        let view = self.view();
+        // Armed again once the folder is created, the view differing still.
+        if view == self.saved_view || self.projects.view_file().is_none() {
+            return;
+        }
+        self.saved_view = view;
+        if let Err(error) = self.view_saver.arm() {
+            self.errors.report(
+                error.internal_context("the view of the project could not be scheduled for saving"),
+                None,
+            );
+        }
+    }
+
     pub fn prepare_save_as(&self) -> Result<SavingAs> {
         self.projects.prepare_save_as(&self.document)
     }
@@ -217,6 +263,10 @@ impl EditorState {
             written,
             self.tasks.now(),
         ));
+        // A copy is a project of its own, whose view no file holds yet.
+        self.view_saver
+            .arm()
+            .internal_context("the view of the project could not be scheduled for saving")?;
         Ok(())
     }
 

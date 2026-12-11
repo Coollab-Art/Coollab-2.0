@@ -24,11 +24,12 @@ mod dispatch;
 mod driven_simulation;
 mod frame;
 mod graph;
+mod landing;
 mod library_reload;
 mod painting;
+mod preview_clock;
 mod project;
 mod project_files;
-mod landing;
 mod sessions;
 mod shared_files;
 #[cfg(any(test, feature = "test-support"))]
@@ -38,8 +39,8 @@ mod widget_renders;
 
 pub use driven_simulation::PlotView;
 pub(crate) use driven_simulation::{first_image, role_values};
-pub(crate) use graph::PreviewClock;
 pub use painting::PaintTarget;
+pub(crate) use preview_clock::{Playback, PreviewClock};
 pub use widget_renders::{WidgetImage, WidgetRenders, WidgetRequest};
 
 use compiler::BakeDecisions;
@@ -80,23 +81,24 @@ use crate::preview_capture::PreviewCaptures;
 use crate::preview_png::WindowCaptureSender;
 use crate::preview_profile::PreviewProfile;
 use crate::project::Origins;
-use crate::project::{Projects, Switch, SwitchProject};
+use crate::project::{ProjectView, Projects, Switch, SwitchProject};
 use crate::quit::Quit;
 use crate::resource_monitor::ResourceMonitor;
 use crate::runtime_jobs::TaskSpawn;
 use crate::scene_library::{StartWatchingLibraryFiles, keep_watching_library_files};
 use crate::scope_recordings::ScopeRecordings;
-use crate::settings::{SaveSettingsFile, Settings};
-use crate::window_placement::WindowPlacement;
+use crate::settings::{SaveSettingsFile, Settings, chosen_file_saver};
 use crate::slow_preview::SlowPreviewDetector;
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme::{self, Theme};
 use crate::toasts::Toasts;
+use crate::window_placement::WindowPlacement;
 pub use driven_simulation::DrivenSimulation;
 use graph::{CompileKey, Compiling};
 use runtime::FramesInFlight;
 #[cfg(not(target_arch = "wasm32"))]
-use tasks::Trigger;
+use std::time::Duration;
+use tasks::{Coalesce, Trigger};
 use tasks::{Lane, TaskHandle, Tasks, Wake};
 
 use ui_automation::UiAutomation;
@@ -183,6 +185,11 @@ pub struct EditorState {
     /// Writes them, off the UI thread.
     #[cfg(not(target_arch = "wasm32"))]
     debug_options_saver: Trigger<SaveSettingsFile>,
+    /// What the user saw of the open project when last saved (`project::view`), to save again
+    /// when it differs.
+    saved_view: ProjectView,
+    /// Writes it, off the UI thread.
+    view_saver: Trigger<SaveSettingsFile>,
     settings: Settings,
     /// `None` when it could not start - the editor works without it, and
     /// says so once in the log.
@@ -448,7 +455,11 @@ impl EditorState {
         // Empty until the project the editor starts with is open.
         let document = Document::new();
         let history = History::new(&document);
-        let projects = Projects::new(&tasks, directories.machine.join("projects"));
+        let projects = Projects::new(
+            &tasks,
+            directories.machine.join("projects"),
+            directories.machine.join("project_views"),
+        );
         // Nobody awaits it: a failure reaches the user as a task's nobody
         // read (`surface_unread_task_failures`).
         tasks.spawn(SwitchProject {
@@ -457,6 +468,7 @@ impl EditorState {
                 None => Switch::New,
             },
             untitled_folder: projects.untitled_folder.clone(),
+            views_folder: projects.views_folder.clone(),
         })?;
         #[cfg(not(target_arch = "wasm32"))]
         let frame_times = match watch_for_freezes.then(FreezeWatchdog::start) {
@@ -486,6 +498,19 @@ impl EditorState {
             saved_debug_options: debug_options::options_on(),
             #[cfg(not(target_arch = "wasm32"))]
             debug_options_saver: debug_options::options_saver(&tasks, &directories.user),
+            saved_view: ProjectView::default(),
+            view_saver: chosen_file_saver(
+                &tasks,
+                "view of the project",
+                // A playing preview's time changes every frame: written a second after it stops,
+                // and every few seconds while it plays.
+                Coalesce {
+                    settle: Duration::from_secs(1),
+                    min_interval: Duration::ZERO,
+                    max_delay: Duration::from_secs(5),
+                },
+                EditorState::encoded_view,
+            ),
             settings,
             server,
             node_graph: NodeGraphState::new(),

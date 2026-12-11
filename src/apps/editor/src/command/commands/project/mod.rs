@@ -34,6 +34,7 @@ fn switch_project(ctx: &CommandContext, switch: Switch) -> Result<CommandComplet
     let handle = ctx.tasks.spawn(SwitchProject {
         switch,
         untitled_folder: ctx.projects.untitled_folder.clone(),
+        views_folder: ctx.projects.views_folder.clone(),
     })?;
     Ok(CommandCompletion::Pending(handle))
 }

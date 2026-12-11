@@ -1,4 +1,5 @@
 use super::folder::{self, Manifest, Opened, Snapshot, new_id};
+use super::view::{self, ProjectView};
 use crate::command::CommandOutput;
 use crate::document::{DerivedEntries, derive_entries};
 use crate::editor_state::EditorState;
@@ -30,6 +31,8 @@ pub struct SwitchProject {
     pub switch: Switch,
     /// Where a new project goes.
     pub untitled_folder: PathBuf,
+    /// Where what the user last saw of each project is (`view`).
+    pub views_folder: PathBuf,
 }
 
 impl Task for SwitchProject {
@@ -84,11 +87,12 @@ impl Task for SwitchProject {
     }
 
     async fn run(self, task: TaskContext) -> Result<CommandOutput> {
+        let views_folder = self.views_folder;
         match self.switch {
             Switch::New => new(&task, self.untitled_folder).await?,
-            Switch::Open(folder) => open(&task, folder, self.untitled_folder).await?,
+            Switch::Open(folder) => open(&task, folder, self.untitled_folder, views_folder).await?,
             Switch::Reopen(folder) => {
-                let opened = open(&task, folder, self.untitled_folder.clone()).await;
+                let opened = open(&task, folder, self.untitled_folder.clone(), views_folder).await;
                 match opened {
                     Ok(()) => {}
                     Err(error) if is_cancelled(&error) => return Err(error),
@@ -120,25 +124,49 @@ async fn new(task: &TaskContext, untitled_folder: PathBuf) -> Result<()> {
         id.chars().take(4).collect::<String>()
     ));
     task.main(move |editor: &mut EditorState| {
-        editor.install_project(folder, true, Opened::new(id), DerivedEntries::default())
+        editor.install_project(
+            folder,
+            true,
+            Opened::new(id),
+            DerivedEntries::default(),
+            ProjectView::default(),
+        )
     })
     .await?
 }
 
-async fn open(task: &TaskContext, folder: PathBuf, untitled_folder: PathBuf) -> Result<()> {
-    let (opened, entries) = task
+async fn open(
+    task: &TaskContext,
+    folder: PathBuf,
+    untitled_folder: PathBuf,
+    views_folder: PathBuf,
+) -> Result<()> {
+    let (mut opened, entries, view) = task
         .blocking({
             let folder = folder.clone();
             move || {
                 let opened = folder::open(&folder)?;
                 let entries = derive_entries(&opened.loro)?;
-                Ok::<_, utils::Error>((opened, entries))
+                let view = view::read_view(&views_folder, &opened.id);
+                Ok::<_, utils::Error>((opened, entries, view))
             }
         })
         .await??;
+    // A view that does not read only loses where the preview was.
+    let view = view.unwrap_or_else(|error| {
+        let error = error.context("could not read where the preview was when the project closed");
+        opened.warnings.push(error);
+        None
+    });
     let is_untitled = folder.parent() == Some(untitled_folder.as_path());
     task.main(move |editor: &mut EditorState| {
-        editor.install_project(folder, is_untitled, opened, entries)
+        editor.install_project(
+            folder,
+            is_untitled,
+            opened,
+            entries,
+            view.unwrap_or_default(),
+        )
     })
     .await?
 }

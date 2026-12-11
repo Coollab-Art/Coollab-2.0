@@ -1,0 +1,9 @@
+{
+  version: 1,
+  data: {
+    preview: {
+      time_in_nanoseconds: 821280000000,
+      playback: { playing: false, speed: 0.5 },
+    },
+  },
+}

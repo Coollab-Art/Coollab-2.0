@@ -31,6 +31,7 @@ use crate::command::commands::table::RowAt;
 use crate::document::{
     Changes, Document, Edit, NodeId, NodeIdMinter, ParticleChanges, SceneId, TableAt,
 };
+use crate::editor_state::PreviewClock;
 use crate::errors::Errors;
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -198,6 +199,8 @@ pub trait PreviewSource {
     fn has_preview(&self) -> bool;
     /// Whether a compile has landed.
     fn has_simulation(&self) -> bool;
+    /// The clock the preview plays on, which the playback commands move.
+    fn clock_mut(&mut self) -> &mut PreviewClock;
     /// Whether the preview's simulation reads the value `key`.
     fn reads_value(&self, key: &ValueKey) -> bool;
     /// The task that hands back a PNG of the last rendered frame, whose

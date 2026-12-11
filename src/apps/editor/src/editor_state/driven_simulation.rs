@@ -108,18 +108,29 @@ impl DrivenSimulation {
         })
     }
 
-    /// Steps the simulation and renders its first image; `None` when nothing is compiled. On a
-    /// lost device the simulation is dropped, built for the device gone: its owner compiles again.
+    /// Steps the simulation as `advance` says and renders its first image; `None` when nothing is
+    /// compiled. Held, only the values written since are applied - and a simulation never stepped
+    /// is stepped once, to have a state to show. On a lost device the simulation is dropped, built
+    /// for the device gone: its owner compiles again.
     pub(super) fn render_image(
         &mut self,
         runtime: &mut Runtime,
         roles: ArgumentProvider<'_>,
+        advance: Advance,
         mut profiler: Option<&mut OpProfiler>,
     ) -> Option<Result<LiveEvaluation<Option<ImageData>>>> {
         let simulation = self.simulation.as_mut()?;
-        let rendered = runtime
-            .step::<Live>(simulation, roles, profiler.as_deref_mut())
-            .and_then(|_| runtime.render::<Live>(simulation, roles, profiler))
+        let stepped = match advance {
+            Advance::Hold if simulation.step_count() > 0 => {
+                simulation.apply_value_edits();
+                Ok(())
+            }
+            Advance::Hold | Advance::Step => runtime
+                .step::<Live>(simulation, roles, profiler.as_deref_mut())
+                .map(drop),
+        };
+        let rendered = stepped
+            .and_then(|()| runtime.render::<Live>(simulation, roles, profiler))
             .map(|rendered| rendered.map(first_image));
         if let Err(error) = &rendered
             && error.find::<DeviceLost>().is_some()
@@ -128,6 +139,13 @@ impl DrivenSimulation {
         }
         Some(rendered)
     }
+}
+
+/// Whether a frame moves a driven simulation on, or shows it as its last step left it: paused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Advance {
+    Step,
+    Hold,
 }
 
 /// What [`DrivenSimulation::project`] wrote that did not fit.

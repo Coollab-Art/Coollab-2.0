@@ -9,6 +9,7 @@
 use super::EditorState;
 use super::GpuLane;
 use super::driven_simulation::{PlotView, bind_texture, role_values};
+use super::preview_clock::PreviewClock;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
 use crate::document::{NodeId, SceneId, TableAt, TranslatedParticleScene};
@@ -25,7 +26,7 @@ use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, P
 use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
-    Clock, LiveEvaluation, Runtime, RuntimeHandle, SetOutcome, Simulation, ValueKey, ValueStore,
+    LiveEvaluation, Runtime, RuntimeHandle, SetOutcome, Simulation, ValueKey, ValueStore,
     WriteOrigin,
 };
 use scene_format::Scenes;
@@ -580,7 +581,7 @@ impl EditorState {
             self.preview_captures.no_frame();
             return Ok(()); // Nothing compiled yet.
         }
-        let clock = clock.next();
+        let (clock, advance) = clock.next(Instant::now());
         // A frame every frame: what is loading shows what stands in for it.
         // TODO(Profiling) Capture the next export too, a Gpu-lane task of its own
         // (`236-GPU Captures.md`).
@@ -590,6 +591,8 @@ impl EditorState {
         // Once per frame: the render must find what the step made. In the
         // export's encoding, so that the preview shows what an export saves.
         // TODO(Editor) the preview's plot view panned and zoomed by the user.
+        // TODO(Time) a pause freezes no live input: the date read here, the audio input and a
+        // future webcam each sampled at the step would be (`Time.md`).
         let roles = role_values(
             render_size,
             PNG_STORAGE,
@@ -597,7 +600,7 @@ impl EditorState {
             clock,
             PlotView::default(),
         );
-        let Some(rendered) = preview.render_image(runtime, &roles, Some(profiler)) else {
+        let Some(rendered) = preview.render_image(runtime, &roles, advance, Some(profiler)) else {
             return Ok(());
         };
         self.preview_captures.after_frame(runtime, frame_capture);
@@ -697,7 +700,7 @@ impl GpuLane {
             return; // Nothing compiled yet.
         };
         simulation.restart();
-        self.clock = PreviewClock::default();
+        self.clock.restart();
     }
 
     /// Triggers the Event `key` of the preview's simulation for its next
@@ -715,44 +718,6 @@ impl GpuLane {
     }
 }
 
-/// The clock the preview runs on: its last frame's, and when it was
-/// stepped. Its speed and pause wait for the root clock's settings
-/// (`TODO(Time)`).
-#[derive(Debug)]
-pub struct PreviewClock {
-    /// The last frame's: frame 0 before the first.
-    pub last: Clock,
-    /// `None` before the first frame.
-    stepped_at: Option<Instant>,
-}
-
-impl Default for PreviewClock {
-    fn default() -> Self {
-        Self {
-            last: Clock::starting_at(0, PREVIEW_FRAME_RATE_IN_HERTZ),
-            stepped_at: None,
-        }
-    }
-}
-
-impl PreviewClock {
-    /// The clock of the next frame: the last one's, moved by the real time
-    /// elapsed since, capped (`Clock::next_live`) - frame 0 the first time.
-    pub(super) fn next(&mut self) -> Clock {
-        let now = Instant::now();
-        if let Some(stepped_at) = self.stepped_at {
-            self.last = self.last.next_live(now - stepped_at);
-        }
-        self.stepped_at = Some(now);
-        self.last
-    }
-}
-
-/// The rate the preview gives its clock: a nominal one, since one over each
-/// frame's real delta would re-key every scene reading it with each jitter.
-// TODO(Time) the display's refresh rate, or the root clock's setting.
-const PREVIEW_FRAME_RATE_IN_HERTZ: f64 = 60.0;
-
 /// The preview as `preview.screenshot` reads it: frames read back from
 /// the GPU and PNG-encoded by a task.
 pub(super) struct RuntimePreview<'a> {
@@ -760,6 +725,7 @@ pub(super) struct RuntimePreview<'a> {
     pub preview_texture: Option<&'a BoundTexture>,
     /// The values its simulation reads; `None` until a compile lands.
     pub values: Option<&'a ValueStore>,
+    pub clock: &'a mut PreviewClock,
 }
 
 impl PreviewSource for RuntimePreview<'_> {
@@ -769,6 +735,10 @@ impl PreviewSource for RuntimePreview<'_> {
 
     fn has_simulation(&self) -> bool {
         self.values.is_some()
+    }
+
+    fn clock_mut(&mut self) -> &mut PreviewClock {
+        self.clock
     }
 
     fn reads_value(&self, key: &ValueKey) -> bool {

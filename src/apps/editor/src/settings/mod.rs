@@ -12,7 +12,7 @@
 
 mod save;
 
-pub use save::{SaveSettingsFile, settings_saver};
+pub use save::{SaveSettingsFile, chosen_file_saver, settings_saver};
 
 use crate::directories::Directories;
 use crate::random::random_id;

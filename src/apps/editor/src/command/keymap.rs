@@ -103,6 +103,7 @@ const PALETTE: Chord = Chord::logical(Modifiers::COMMAND.plus(Modifiers::SHIFT),
 const EXPORT_IMAGE: Chord = Chord::logical(Modifiers::COMMAND, Key::E);
 const ADD_NODE: Chord = Chord::logical(Modifiers::NONE, Key::A);
 const DUPLICATE: Chord = Chord::logical(Modifiers::COMMAND, Key::D);
+const TOGGLE_PLAYBACK: Chord = Chord::logical(Modifiers::NONE, Key::Space);
 
 const BINDINGS: &[Binding] = &[
     Binding::new::<commands::history::Undo>(&[UNDO], WhileTyping::Yields),
@@ -112,6 +113,7 @@ const BINDINGS: &[Binding] = &[
     Binding::new::<commands::image_export_dialog::Open>(&[EXPORT_IMAGE], WhileTyping::Yields),
     Binding::new::<commands::nodes_menu::Open>(&[ADD_NODE], WhileTyping::Yields),
     Binding::new::<commands::graph::Duplicate>(&[DUPLICATE], WhileTyping::Yields),
+    Binding::new::<commands::preview::TogglePlayback>(&[TOGGLE_PLAYBACK], WhileTyping::Yields),
 ];
 
 /// Chords bound to one command, primary first.

@@ -6,10 +6,10 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Start the preview over, as it was compiled: its feedback trails and its
-/// other states emptied, its clock back to frame 0. Unlike a recompile, which
-/// keeps both.
-#[derive(Deserialize, JsonSchema)]
+/// Reset time to 0: start the preview over, as it was compiled - its feedback trails and its
+/// other states emptied, its clock back to frame 0 at time 0, playing or paused as it was. Unlike
+/// a recompile, which keeps both.
+#[derive(Default, Deserialize, JsonSchema)]
 pub struct Restart;
 
 impl Command for Restart {
@@ -29,7 +29,7 @@ impl Command for Restart {
     }
 
     fn display_name(&self) -> String {
-        "Restart the preview".to_owned()
+        "Reset time to 0".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
