@@ -390,16 +390,24 @@ fn show_crash_prompt(
     bug_report: &mut BugReportDraft,
     commands: &mut CommandQueue,
 ) -> bool {
-    ui.label(RichText::new("Coollab closed unexpectedly last time").strong());
+    ui.label(RichText::new(CRASHED).strong());
     ui.separator();
     // This session's project is not the one that crashed.
     let sent = show_report_block(ui, bug_report, false);
     if sent {
         commands.push(commands::feedback::Send {
-            draft: bug_report.to_draft(None, true),
+            draft: crash_draft(bug_report),
         });
     }
     sent
+}
+
+const CRASHED: &str = "Coollab closed unexpectedly last time";
+
+/// The crash prompt's report: about the crash, so it says something when the user adds nothing,
+/// which the endpoint would refuse (report 2026-12-10-8b002623).
+fn crash_draft(bug_report: &BugReportDraft) -> Draft {
+    bug_report.to_draft(Some(CRASHED.to_owned()), true)
 }
 
 /// "Please report this bug", what the user may add, and Send. Returns
@@ -421,4 +429,15 @@ fn show_report_block(ui: &mut Ui, bug_report: &mut BugReportDraft, offer_project
         );
     }
     ui.button("Send the report").clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The user may send it without a word, which the endpoint refuses of a report about nothing.
+    #[test]
+    fn the_crash_prompt_s_report_is_sendable_without_a_message() {
+        assert_eq!(crash_draft(&BugReportDraft::default()).refusal(), None);
+    }
 }

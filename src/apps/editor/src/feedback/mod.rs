@@ -93,7 +93,7 @@ impl Draft {
     /// send: the endpoint refuses it whole, so the dialog and the command
     /// refuse it first. `None` when it can be sent.
     pub fn refusal(&self) -> Option<&'static str> {
-        if self.message.trim().is_empty() && self.about.is_none() && !self.crashed_session {
+        if self.message.trim().is_empty() && self.about.is_none() {
             return Some("the message is empty: say what happened, or what you would like");
         }
         if js_length(&self.message) > MAX_MESSAGE_CHARS {
