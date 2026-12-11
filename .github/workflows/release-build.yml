@@ -2,9 +2,10 @@ name: Release build
 
 # Releasing is pushing a tag (`/release` does it): `v<version>`, with <version> exactly
 # `src/apps/editor/Cargo.toml`'s and a `## <version> <name>` section in CHANGELOG.md,
-# whose heading and text become the release's title and description. When everything is green, the run
-# publishes the GitHub release with the packages attached. A failure publishes nothing: fix it, then move the tag to the fixed
-# commit and push it again. A manual run (workflow_dispatch) only builds the packages,
+# whose heading and text become the release's title and description. When everything
+# is green, the run publishes the GitHub release with the packages attached. A failure
+# publishes nothing: fix it, then move the tag to the fixed commit and push it again.
+# A manual run (workflow_dispatch) only builds the packages,
 # as fast as it can, to try the packaging or send a build to a tester: no tests, no
 # release even on a tag, and `platforms` limits it to one OS's packages. It fails only
 # when a package does not build. No schedule: the macOS 10x minute-multiplier would
@@ -379,8 +380,8 @@ jobs:
       # in the container's own layer, where renames work.
       - name: Copy the image's flatpak installation into the container's layer
         run: |
+          # Which runner this is, for when a cross-device link fails again: `/`'s mount.
           grep -E ' / ' /proc/mounts
-          flatpak list --runtime --columns=application,branch,installation
           cp -a /var/lib/flatpak /var/lib/flatpak.copy
           rm -rf /var/lib/flatpak
           mv /var/lib/flatpak.copy /var/lib/flatpak
@@ -484,10 +485,16 @@ jobs:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          # A version already published is never replaced: a fix is a new version.
-          if gh release view "$TAG" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+          # A version already published is never replaced: a fix is a new version. A draft
+          # is what an upload failing midway left: `gh release create` uploads into one,
+          # then publishes it.
+          is_draft=$(gh release view "$TAG" --repo "${{ github.repository }}" --json isDraft --jq .isDraft 2> /dev/null || true)
+          if [ "$is_draft" = "false" ]; then
             echo "::error::$TAG is already released: release the fix as a new version."
             exit 1
+          fi
+          if [ "$is_draft" = "true" ]; then
+            gh release delete "$TAG" --repo "${{ github.repository }}" --yes
           fi
           # The version's CHANGELOG.md section: its heading ("2.0.0-alpha.2 Node Editor")
           # is the title, what follows down to the next version is the description.
