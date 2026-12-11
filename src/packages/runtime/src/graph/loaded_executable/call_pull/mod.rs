@@ -23,7 +23,7 @@ use crate::graph::keying::{KeyContext, op_key, output_key, planned_key};
 use crate::graph::pin_resolver::{CallArgument, kept_outputs};
 use crate::graph::plan::{CallHalf, CallPlan, PlanContext, Planned, PlannedArgument, PlannedCall};
 use crate::graph::state_store::LentReturn;
-use crate::jobs::{JobStatus, JobSuccession, ModeKind, Placeholder};
+use crate::jobs::{JobStatus, JobSuccession, ModeKind, Placeholder, StandIn};
 use crate::op_profiler::{OpCallId, OpOutcome, OpSample};
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
@@ -390,7 +390,7 @@ impl<'a> CallPull<'a> {
         // TODO(Runtime) the loading flag is the whole pull's: a call put back
         // after another one stood in for a job settles nothing either, related
         // or not. Carry it per call (`stand_in`, `MadeCall`) if it ever costs.
-        self.settles_nothing = ran.is_err() || shared.jobs.is_loading();
+        self.settles_nothing = ran.is_err() || shared.jobs.has_stood_in();
         if let Some(op_samples) = shared.op_samples.as_deref_mut() {
             match (self.reused, self.path.is_entry()) {
                 (false, _) => op_samples.samples.extend(self.samples()),
@@ -917,10 +917,7 @@ impl<'a> CallPull<'a> {
     /// failure, which no later pull would otherwise see, its key having moved
     /// on - the job table then retries it in its time.
     fn job_in_flight(&self, op: OpIndex, shared: &SharedContext<'_>) -> JobInFlight {
-        let RunsAs::Job(job_op) = self.function.function.code.operations[op.0].runs_as() else {
-            return JobInFlight::None;
-        };
-        if shared.jobs.mode != ModeKind::Live || job_op.succession() != JobSuccession::OneInFlight {
+        if shared.jobs.mode != ModeKind::Live || !self.keeps_one_job_in_flight(op) {
             return JobInFlight::None;
         }
         // Started in another lineage, it still runs: the next one waits.
@@ -931,12 +928,23 @@ impl<'a> CallPull<'a> {
         }
     }
 
+    /// Whether `op` is a job op keeping one job in flight
+    /// (`JobSuccession::OneInFlight`).
+    fn keeps_one_job_in_flight(&self, op: OpIndex) -> bool {
+        match self.function.function.code.operations[op.0].runs_as() {
+            RunsAs::Job(job_op) => job_op.succession() == JobSuccession::OneInFlight,
+            RunsAs::Inline(_) => false,
+        }
+    }
+
     /// What stands in for `op`'s outputs while it is pending, and its key:
     /// in `Live`, its own outputs from before - the last job it started,
     /// done since, first - else its placeholder. Pending otherwise. Only
     /// what was recorded under the lineage `op` has now: from before a state
     /// it derives from started another run, it is that run's
-    /// (`Lineage`). Marks the pull's jobs loading when something stands in.
+    /// (`Lineage`). Marks the pull's jobs loading when something stands in,
+    /// but for an op keeping one job in flight standing in with its last,
+    /// done: a frame behind, as it always is.
     fn stand_in(
         &mut self,
         op: OpIndex,
@@ -946,7 +954,6 @@ impl<'a> CallPull<'a> {
         if shared.jobs.mode == ModeKind::Await {
             return OpStatus::Pending;
         }
-        shared.jobs.mark_loading();
         let lineage = self.ops[op.0].lineage;
         let of_this_lineage = |recorded: Option<KeyInLineage>| {
             recorded.filter(|recorded| recorded.lineage == lineage)
@@ -966,9 +973,17 @@ impl<'a> CallPull<'a> {
                     warnings: Vec::new(),
                 }));
                 self.ops[op.0].stands_in_with_a_done_job = true;
+                shared
+                    .jobs
+                    .mark_stood_in(if self.keeps_one_job_in_flight(op) {
+                        StandIn::Lagging
+                    } else {
+                        StandIn::Loading
+                    });
                 return OpStatus::Previous(job.key);
             }
         }
+        shared.jobs.mark_stood_in(StandIn::Loading);
         if let Some(previous) = self.root_output_of_this_lineage(op) {
             return OpStatus::Previous(previous.key);
         }
@@ -1399,7 +1414,7 @@ impl<'a> CallPull<'a> {
                 let outputs = if is_pending {
                     match self.root_output_of_this_lineage(op) {
                         Some(previous) if shared.jobs.mode == ModeKind::Live => {
-                            shared.jobs.mark_loading();
+                            shared.jobs.mark_stood_in(StandIn::Loading);
                             previous
                         }
                         Some(_) | None => return Ok(None),

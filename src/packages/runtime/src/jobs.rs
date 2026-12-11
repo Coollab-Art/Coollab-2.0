@@ -774,7 +774,20 @@ pub(crate) struct PullJobs<'a> {
     statuses: RefCell<HashMap<Key, JobStatus>>,
     held: RefCell<HeldJobs>,
     /// Something this pull computed from stands in for a pending op.
+    stood_in: Cell<bool>,
+    /// What stands in is loading (`StandIn::Loading`).
     loading: Cell<bool>,
+}
+
+/// What stands in for a pending op, as the user sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StandIn {
+    /// Its last job, done, of an op keeping one in flight
+    /// (`JobSuccession::OneInFlight`): a frame behind, as a video playing or
+    /// a readback every step always is - nothing is loading.
+    Lagging,
+    /// Anything else: what the user waits for.
+    Loading,
 }
 
 impl<'a> PullJobs<'a> {
@@ -785,6 +798,7 @@ impl<'a> PullJobs<'a> {
             mode,
             statuses: RefCell::default(),
             held: RefCell::default(),
+            stood_in: Cell::new(false),
             loading: Cell::new(false),
         }
     }
@@ -835,11 +849,21 @@ impl<'a> PullJobs<'a> {
     }
 
     /// Says the pull computed something from what stands in for a pending
-    /// op.
-    pub fn mark_loading(&self) {
-        self.loading.set(true);
+    /// op, as `stand_in`.
+    pub fn mark_stood_in(&self, stand_in: StandIn) {
+        self.stood_in.set(true);
+        if stand_in == StandIn::Loading {
+            self.loading.set(true);
+        }
     }
 
+    /// Something stood in for a pending op: what the pull computed moves
+    /// once its job is done.
+    pub fn has_stood_in(&self) -> bool {
+        self.stood_in.get()
+    }
+
+    /// Something standing in is loading: what a `Live` pull says it is.
     pub fn is_loading(&self) -> bool {
         self.loading.get()
     }

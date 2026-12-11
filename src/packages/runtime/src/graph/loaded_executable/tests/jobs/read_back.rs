@@ -60,7 +60,8 @@ fn live_zeros(
 /// A `Live` readback shows nothing read back, then the latest readback done,
 /// though the step asking for it is long past, while one more is in flight -
 /// never a second, which would be dropped before it is done every time the
-/// readback's key moves.
+/// readback's key moves. Only nothing read back yet is loading: the latest
+/// done is how a readback always lags.
 #[test]
 fn a_live_readback_shows_the_latest_one_done_with_one_in_flight() {
     let (mut runtime, spawner) = runtime_holding_jobs();
@@ -69,18 +70,18 @@ fn a_live_readback_shows_the_latest_one_done_with_one_in_flight() {
     spawner.release();
     assert_eq!(
         live_zeros(&mut runtime, &mut simulation, 2),
-        (Some(1), true)
+        (Some(1), false)
     );
     assert_eq!(spawner.spawned(), 2);
     assert_eq!(
         live_zeros(&mut runtime, &mut simulation, 3),
-        (Some(1), true)
+        (Some(1), false)
     );
     assert_eq!(spawner.spawned(), 2);
     spawner.release();
     assert_eq!(
         live_zeros(&mut runtime, &mut simulation, 3),
-        (Some(2), true)
+        (Some(2), false)
     );
     spawner.release();
     assert_eq!(

@@ -330,15 +330,21 @@ fn a_reader_follows_an_op_standing_in_with_another_done_job() {
             .render::<Live>(simulation, &roles_at(size()), None)
             .unwrap();
         spawner.release();
-        only_image(rendered.into_value())
+        let loading = matches!(rendered, LiveEvaluation::Loading(_));
+        (only_image(rendered.into_value()).key(), loading)
     };
+    let (_, first_loading) = frame(&mut simulation, 0);
+    assert!(first_loading, "nothing decoded yet");
     let mut shown = Vec::new();
-    for tenths_of_a_second in 0..6 {
-        shown.push(frame(&mut simulation, tenths_of_a_second).key());
+    for tenths_of_a_second in 1..6 {
+        let (key, loading) = frame(&mut simulation, tenths_of_a_second);
+        // A frame behind, as it plays: nothing the user waits for.
+        assert!(!loading);
+        shown.push(key);
     }
     // Each frame shows the one before, decoded since: a new one each time.
     shown.dedup();
-    assert!(shown.len() >= 5, "{shown:?}");
+    assert_eq!(shown.len(), 5, "{shown:?}");
 }
 
 /// The file the `path` variable names, matched: its bytes as they are, or
