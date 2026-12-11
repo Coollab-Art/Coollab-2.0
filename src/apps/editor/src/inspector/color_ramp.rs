@@ -31,13 +31,13 @@ use table::{AuthoredTable, RowId};
 use utils::{Clamped, Error, Result};
 
 const BAR_HEIGHT: f32 = 24.0;
-/// A mark's body, under the ramp, holding a swatch of its key's colour.
+/// A mark's body, under the ramp.
 const MARK_BODY_HEIGHT: f32 = 16.0;
 /// Half a mark's width, which the ramp is inset by on either side.
-pub(crate) const MARK_HALF_WIDTH: f32 = 7.0;
+pub(crate) const MARK_HALF_WIDTH: f32 = 6.0;
 /// A mark's roof, the triangle pointing at its position, over the ramp's bottom.
 const MARK_ROOF_HEIGHT: f32 = 7.0;
-/// The grey of a mark around its swatch.
+/// The edge of a mark around its colour.
 const MARK_MARGIN: f32 = 2.0;
 /// What a screen reader, or a test, calls the ramp and its marks.
 pub(crate) const RAMP_LABEL: &str = "Colour ramp";
@@ -138,12 +138,18 @@ pub(super) fn color_ramp(
         ui.vertical(|ui| show_error_body(ui, &failure));
     }
     let selected = selected_key(&keys, &memory).cloned();
-    add_and_delete_buttons(ui, &keys, selected.as_ref(), &edits, &mut memory, commands)?;
-    match selected {
-        Some(selected) => {
-            memory.selected_position = selected.position;
-            edit_selected_key(ui, &selected, &edits, commands)?;
+    // Half a mark under the marks, the buttons, then the selected key's widgets, on one line.
+    ui.add_space((MARK_ROOF_HEIGHT + MARK_BODY_HEIGHT) / 2.0);
+    ui.horizontal(|ui| -> Result<()> {
+        add_and_delete_buttons(ui, &keys, selected.as_ref(), &edits, &mut memory, commands)?;
+        if let Some(selected) = &selected {
+            edit_selected_key(ui, selected, &edits, commands)?;
         }
+        Ok(())
+    })
+    .inner?;
+    match selected {
+        Some(selected) => memory.selected_position = selected.position,
         None => (memory.selected, memory.added) = (None, None),
     }
     ui.data_mut(|data| data.insert_temp(id, memory));
@@ -181,23 +187,20 @@ fn add_and_delete_buttons(
     memory: &mut Memory,
     commands: &mut CommandQueue,
 ) -> Result<()> {
-    ui.horizontal(|ui| -> Result<()> {
-        let can_delete = Enabled::when(
-            selected.is_some(),
-            "There is no key to delete: add one with \"+\" or a click on the ramp",
-        );
-        let delete = icon_button(ui, can_delete, regular::MINUS, DELETE_LABEL);
-        if delete.clicked()
-            && let Some(selected) = selected
-        {
-            commands.push(edits.remove(selected));
-        }
-        if icon_button(ui, Enabled::Yes, regular::PLUS, ADD_LABEL).clicked() {
-            add_key(keys, widest_gap_middle(keys), edits, memory, commands)?;
-        }
-        Ok(())
-    })
-    .inner
+    let can_delete = Enabled::when(
+        selected.is_some(),
+        "There is no key to delete: add one with \"+\" or a click on the ramp",
+    );
+    let delete = icon_button(ui, can_delete, regular::MINUS, DELETE_LABEL);
+    if delete.clicked()
+        && let Some(selected) = selected
+    {
+        commands.push(edits.remove(selected));
+    }
+    if icon_button(ui, Enabled::Yes, regular::PLUS, ADD_LABEL).clicked() {
+        add_key(keys, widest_gap_middle(keys), edits, memory, commands)?;
+    }
+    Ok(())
 }
 
 /// What a screen reader, a test or a tooltip calls the button deleting the key selected.
@@ -261,8 +264,8 @@ fn draw_bar(ui: &Ui, bar: Rect, image: WidgetImage) -> Option<Error> {
 }
 
 /// A mark per key but the `hidden` one, as V1's gradient drew them: a roof over the ramp's bottom
-/// pointing at its position, over a body under the ramp holding a swatch of its colour, the
-/// selected one outlined. On whole pixels, so the swatch sits in the middle of its mark.
+/// pointing at its position, over a body under the ramp, filled with its colour but for a lighter
+/// edge, the selected one outlined. On whole pixels, so the colour sits in the middle of its mark.
 fn draw_marks(
     ui: &Ui,
     strip: Rect,
@@ -274,6 +277,8 @@ fn draw_marks(
     let painter =
         ui.painter_at(strip.expand2(vec2(MARK_HALF_WIDTH, MARK_ROOF_HEIGHT) + vec2(2.0, 2.0)));
     let visuals = ui.visuals();
+    // Lighter than the panel, so the marks stand out of it.
+    let body = (visuals.widgets.inactive.bg_fill).lerp_to_gamma(visuals.text_color(), 0.3);
     let pixels_per_point = ui.pixels_per_point();
     for key in keys.iter().filter(|key| Some(key.id) != hidden) {
         let x = (along.to_screen(key.position) * pixels_per_point).round() / pixels_per_point;
@@ -292,15 +297,25 @@ fn draw_marks(
                 pos2(x - MARK_HALF_WIDTH, bottom),
                 pos2(x - MARK_HALF_WIDTH, eaves),
             ],
-            visuals.widgets.inactive.bg_fill,
+            body,
             stroke,
         ));
-        let swatch = Rect::from_min_max(
-            pos2(x - MARK_HALF_WIDTH, eaves),
-            pos2(x + MARK_HALF_WIDTH, bottom),
-        )
-        .shrink(MARK_MARGIN);
-        painter.rect_filled(swatch, 1.5, color32_of(&key.value));
+        // The mark's shape, MARK_MARGIN in from its sides: its roof's too.
+        let half_width = MARK_HALF_WIDTH - MARK_MARGIN;
+        let peak = top + MARK_MARGIN * MARK_HALF_WIDTH.hypot(MARK_ROOF_HEIGHT) / MARK_HALF_WIDTH;
+        let swatch_eaves = peak + MARK_ROOF_HEIGHT * half_width / MARK_HALF_WIDTH;
+        let swatch_bottom = bottom - MARK_MARGIN;
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                pos2(x, peak),
+                pos2(x + half_width, swatch_eaves),
+                pos2(x + half_width, swatch_bottom),
+                pos2(x - half_width, swatch_bottom),
+                pos2(x - half_width, swatch_eaves),
+            ],
+            color32_of(&key.value),
+            Stroke::NONE,
+        ));
     }
 }
 
@@ -481,32 +496,29 @@ fn edit_selected_key(
     edits: &KeyEdits,
     commands: &mut CommandQueue,
 ) -> Result<()> {
-    ui.horizontal(|ui| -> Result<()> {
-        ui.label("Position");
-        let mut position = key.position;
-        let dragged = ui.add(
-            NumberWidget::new(&mut position)
-                .speed(DragSpeed::Linear { per_cm: 0.1 })
-                .domain(Some(Domain::UNIT)),
-        );
-        if dragged.changed() {
-            commands.push(edits.set_position(key, position)?);
-        }
-        let mut color = match key.value {
-            Value::Color(color) => color,
-            _ => ColorValue::WHITE,
-        };
-        let before = color;
-        let ended = color_picker(ui, &mut color);
-        if color != before {
-            commands.push(edits.set_value(key, &Value::Color(color))?);
-        }
-        if ended || gesture_ended(&dragged) {
-            commands.push(edits.end_entry(key));
-        }
-        Ok(())
-    })
-    .inner
+    ui.label("Position");
+    let mut position = key.position;
+    let dragged = ui.add(
+        NumberWidget::new(&mut position)
+            .speed(DragSpeed::Linear { per_cm: 0.1 })
+            .domain(Some(Domain::UNIT)),
+    );
+    if dragged.changed() {
+        commands.push(edits.set_position(key, position)?);
+    }
+    let mut color = match key.value {
+        Value::Color(color) => color,
+        _ => ColorValue::WHITE,
+    };
+    let before = color;
+    let ended = color_picker(ui, &mut color);
+    if color != before {
+        commands.push(edits.set_value(key, &Value::Color(color))?);
+    }
+    if ended || gesture_ended(&dragged) {
+        commands.push(edits.end_entry(key));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
