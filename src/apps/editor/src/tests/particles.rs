@@ -18,7 +18,9 @@ use crate::command::commands::{canvas, history, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::output_ui_node_pin;
 use crate::document::test_support::input_ui_node_pin;
-use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
+use crate::document::test_support::{
+    SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, location, rule_entry,
+};
 use crate::document::{
     NodeId, PinKind, PortableNode, PortableNodes, SceneId, TableAt, UiNodeKind, input_id, output_id,
 };
@@ -31,13 +33,13 @@ use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs};
-use coollab_scenes::LibraryEntry;
+use coollab_scenes::{EntryLocation, LibraryEntry};
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
 use slots::Archetype;
-use slots::LibraryEntryId;
+use slots::{LibraryEntryId, Package};
 use slots::prelude::{FrequencyValue, Value};
 use slots::{EditingSpec, ElementRole, SlotId, SlotPath, SlotType, ValueType};
 use std::collections::BTreeSet;
@@ -560,6 +562,44 @@ fn spawn_burst_bursts_at_the_start_unless_an_event_is_wired_in() {
         .pixels()
         .any(|pixel| pixel.0[..3].iter().any(|channel| *channel > 0));
     assert!(is_lit, "no particle burst at the start");
+}
+
+/// Spawn from Image, placed with nothing wired into it, scatters its particles over its default
+/// image at the start, its event left to On First Frame.
+#[test]
+fn spawn_from_image_scatters_particles_at_the_start() {
+    const SPAWN_FROM_IMAGE: &str = "Particles/Spawn from Image.clbbrick";
+    let mut editor = TestEditor::new();
+    // Its file and the shipped modules, rather than the whole shipped library.
+    let root = crate::scene_library::shipped_library_folder().unwrap();
+    let modules = walkdir::WalkDir::new(root.join("Modules"))
+        .into_iter()
+        .map(|file| file.unwrap().into_path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "wgsl"))
+        .map(|path| EntryLocation::from_path(&path, Package::Coollab, &root).unwrap());
+    for location in std::iter::once(location(SPAWN_FROM_IMAGE)).chain(modules) {
+        let entry =
+            LibraryEntry::read(&root, &location, &coollab_formats::shipped_modules()).unwrap();
+        reload_entry(&mut editor, entry);
+    }
+    let particles = add_particle_scene(&mut editor);
+    editor.node(AddNode {
+        placing: entry_id(SPAWN_FROM_IMAGE).into(),
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
+    });
+    editor.settle();
+    for _ in 0..2 {
+        editor.step();
+    }
+    assert!(editor.errors.status(&StatusKey::Compile).is_none());
+    let is_lit = export(&mut editor, 400, 300)
+        .pixels()
+        .any(|pixel| pixel.0[..3].iter().any(|channel| *channel > 0));
+    assert!(is_lit, "no particle scattered at the start");
 }
 
 /// A particle scene is placed in a node graph, or in another particle scene

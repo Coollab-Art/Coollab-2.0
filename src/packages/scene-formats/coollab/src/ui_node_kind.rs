@@ -1032,17 +1032,17 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
             }),
         });
     }
-    for table_use in TableUse::iter() {
-        let id = match table_use {
-            TableUse::Population => "particles.from_table",
-            TableUse::Spawner => "particles.spawn_from_table",
-        };
-        entries.push(IntrinsicUiNodeEntry {
-            id: id.to_owned(),
-            name: table_use.name().to_owned(),
-            kind: table_use.kind(),
-        });
-    }
+    // Spawn from Table is no longer offered, a project placing one keeping it: spawning every row
+    // at every frame, it grew a pool without bound under a Table of an image's pixels (report
+    // 2026-12-09-6cbd7d58). Spawn from Image is the spawner to place.
+    // TODO(Particles) a placeable Table spawner again, spawning its rows once each or on an event
+    // (`Particle.md`), for a deaths Table's fireworks.
+    let population = TableUse::Population;
+    entries.push(IntrinsicUiNodeEntry {
+        id: "particles.from_table".to_owned(),
+        name: population.name().to_owned(),
+        kind: population.kind(),
+    });
     entries
 }
 

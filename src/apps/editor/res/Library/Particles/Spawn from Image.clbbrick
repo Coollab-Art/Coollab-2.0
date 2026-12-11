@@ -1,0 +1,53 @@
+```md
+Scatters particles over an image, more where it is opaque, each born of the image's colour where it lands.
+
+Tip: an Init Color rule would colour them too, and conflict with it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "image", label: "Image", type: {parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}}, bounds: "unbounded", description: "Its height spans the particles' space from bottom to top, centred, where Image pixels places its pixels. A shape or any function of a position works too."},
+        {id: "count", label: "Count", type: {value_type: "Integer"}, default: 2000, domain: {min: {Inclusive: 0}, max: "Unbounded"}, description: "How many particles each spawn scatters."},
+        // TODO(Particles) as big as the image whatever its aspect, once a default can read the
+        // render size.
+        {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2], description: "The area they are scattered over: as big as a 16:9 image by default."},
+        {id: "spawning", label: "Spawn", type: {value_type: "Event"}, widget: "function", default: "coollab::events.on_first_frame", description: "When it scatters them: once at the start, unless another event is picked or wired in."},
+    ],
+    outputs: [
+        {role: "emit_count"},
+        {role: "spawn", type: {parameters: [{role: "rng"}], returns: {members: [{role: "position"}, {role: "color", space: "linear_srgb", alpha: "Straight"}]}}},
+    ],
+    keywords: ["picture", "photo", "pixels", "emit", "scatter"],
+}
+```
+
+```wgsl
+import coollab::random::{random, random_in_box};
+
+struct Spawned { position: Vector, color: vec4<f32> }
+
+// Draws past this many points the most opaque one: an image nearly transparent everywhere still
+// spawns its count.
+const TRIES = 16;
+
+fn emit_count() -> u32 {
+    return select(0u, u32(max(count(), 0)), spawning());
+}
+
+// A random point of the area, kept as often as the image is opaque there.
+fn spawn(rng: ptr<function, u32>) -> Spawned {
+    var most_opaque = Spawned(Vector(), vec4(0.0));
+    for (var try_index = 0; try_index < TRIES; try_index++) {
+        let position = 0.5 * size() * random_in_box(rng);
+        let color = image(position.xy);
+        if random(rng) < color.a {
+            return Spawned(position, color);
+        }
+        if color.a > most_opaque.color.a {
+            most_opaque = Spawned(position, color);
+        }
+    }
+    return most_opaque;
+}
+```
