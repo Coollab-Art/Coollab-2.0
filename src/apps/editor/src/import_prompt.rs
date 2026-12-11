@@ -5,16 +5,49 @@
 use crate::command::CommandQueue;
 use crate::command::commands::{project, user_settings};
 use crate::number_widget::NumberWidget;
-use crate::project::ImportMode;
+use crate::project::{ImportMode, LargeFile};
+use crate::widgets::help_icon;
 use slots::{Domain, DragSpeed};
 use std::path::PathBuf;
+use utils::format_file_size;
 
 /// An import waiting for the user's answer.
 pub struct LargeImport {
     pub paths: Vec<PathBuf>,
-    /// Those bigger than the limit, what the question is about.
-    pub large: Vec<PathBuf>,
+    /// The files bigger than the limit, which the question is about.
+    pub large: Vec<LargeFile>,
     pub place_at: Option<crate::placeable::PlaceAt>,
+}
+
+/// The answers, in the order they are offered.
+const ANSWERS: [ImportMode; 3] = [ImportMode::Copy, ImportMode::Link, ImportMode::Move];
+
+/// The label of `mode`'s button, and what it does, for its help icon.
+fn answer_texts(mode: ImportMode) -> (&'static str, &'static str) {
+    match mode {
+        ImportMode::Copy => (
+            "Copy anyway",
+            r"Copies the file into the project folder, and leaves the original where it is.
+
++ The project holds everything it needs: it keeps working wherever the original goes, and can be moved or sent to another computer as one folder.
+- The file takes twice the disk space: once for the original, once for the copy.",
+        ),
+        ImportMode::Link => (
+            "Leave in place",
+            r"The project uses the file where it is now, without copying it.
+
++ Takes no extra disk space.
+- If the file is moved, renamed or deleted, the project can no longer find it, until you locate it again.
+- The file is not in the project folder: moving the project to another computer leaves it behind, and the people you share the project with don't have it.",
+        ),
+        ImportMode::Move => (
+            "Move into the project",
+            r"Moves the file into the project folder: it is no longer where it was.
+
++ The project holds everything it needs, and the file takes no extra disk space.
+- Anything else that used the file from its old place can no longer find it.",
+        ),
+    }
 }
 
 pub fn show_large_import_prompt(
@@ -29,32 +62,27 @@ pub fn show_large_import_prompt(
     let mut answer = None;
     let response = egui::Modal::new(egui::Id::new("large_import_prompt")).show(ctx, |ui| {
         ui.set_width(460.0);
-        ui.heading("Big files");
+        ui.heading("Big file");
         ui.label(match import.large.len() {
             1 => format!("This file is bigger than {limit_in_megabytes} MB:"),
             count => format!("These {count} files are bigger than {limit_in_megabytes} MB:"),
         });
-        for path in &import.large {
-            ui.label(utils::display_filename(path));
-        }
+        egui::Grid::new("large_files").show(ui, |ui| {
+            for file in &import.large {
+                ui.label(utils::display_filename(&file.path));
+                ui.weak(format_file_size(file.size_in_bytes));
+                ui.end_row();
+            }
+        });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui
-                .button("Move into the project")
-                .on_hover_text("The original goes to the recycle bin")
-                .clicked()
-            {
-                answer = Some(ImportMode::Move);
-            }
-            if ui.button("Copy into the project").clicked() {
-                answer = Some(ImportMode::Copy);
-            }
-            if ui
-                .button("Leave in place")
-                .on_hover_text("The project links to the file where it is")
-                .clicked()
-            {
-                answer = Some(ImportMode::Link);
+            for mode in ANSWERS {
+                let (label, explanation) = answer_texts(mode);
+                if ui.button(label).clicked() {
+                    answer = Some(mode);
+                }
+                help_icon(ui, explanation);
+                ui.add_space(8.0);
             }
         });
         ui.add_space(6.0);
@@ -72,6 +100,10 @@ pub fn show_large_import_prompt(
                     value: serde_json::json!(limit),
                 });
             }
+            help_icon(
+                ui,
+                "Importing a file bigger than this asks this question. Smaller ones are copied into the project without asking.",
+            );
         });
     });
     if let Some(large_files) = answer {

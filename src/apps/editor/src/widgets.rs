@@ -324,3 +324,16 @@ pub fn read_only_icon_toggle(
         .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, false, true, name));
     response
 }
+
+/// A `?` in a circle telling there is more to read on hover: `explanation`,
+/// shown as its tooltip. Put it right after what it explains.
+pub fn help_icon(ui: &mut Ui, explanation: &str) -> Response {
+    let icon = egui::Label::new(RichText::new(egui_phosphor::regular::QUESTION).weak())
+        .selectable(false)
+        .sense(egui::Sense::hover());
+    let response = ui.add(icon);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, explanation));
+    response
+        .on_hover_cursor(egui::CursorIcon::Help)
+        .on_hover_text(explanation)
+}

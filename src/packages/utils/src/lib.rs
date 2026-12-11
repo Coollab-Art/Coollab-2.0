@@ -8,6 +8,7 @@ mod code_blocks;
 mod debug_option;
 mod duration_text;
 mod error;
+mod file_size_text;
 mod float_bits;
 // Native only: a browser has no filesystem to watch or list.
 #[cfg(not(target_arch = "wasm32"))]
@@ -41,6 +42,7 @@ pub use code_blocks::*;
 pub use debug_option::*;
 pub use duration_text::*;
 pub use error::*;
+pub use file_size_text::*;
 pub use float_bits::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use fs::*;

@@ -15,7 +15,8 @@ pub fn in_milliseconds(duration: std::time::Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 
-/// `bytes` in mebibytes (2^20 bytes), for showing a size.
+/// `bytes` in mebibytes (2^20 bytes), for a memory readout labelled MiB. A
+/// file's size shown to the user is [`crate::format_file_size`]'s, in MB.
 pub fn in_mebibytes(bytes: u64) -> f64 {
     bytes as f64 / f64::from(1 << 20)
 }

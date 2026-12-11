@@ -106,7 +106,7 @@ mod task {
         type Output = ();
 
         fn name(&self) -> String {
-            "Move the unused files to the recycle bin".to_owned()
+            "Move the unused files to the recycle bin or trash".to_owned()
         }
 
         fn family(&self) -> Family {

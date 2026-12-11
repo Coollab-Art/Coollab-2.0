@@ -11,6 +11,7 @@ use crate::document::{AuthoredSceneSpec, SceneId};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
 use crate::placeable::PlaceAt;
+use crate::project::LargeFile;
 use crate::project::{
     FolderState, Opened, Origins, PreviewView, Project, ProjectView, SavingAs, Session,
     UnsavedChanges, encode_view, session,
@@ -147,7 +148,7 @@ impl EditorState {
     pub fn ask_about_large_files(
         &mut self,
         paths: Vec<PathBuf>,
-        large: Vec<PathBuf>,
+        large: Vec<LargeFile>,
         place_at: Option<PlaceAt>,
     ) {
         self.large_import = Some(LargeImport {
