@@ -28,8 +28,13 @@ use utils::FloatBits;
 /// Takes every error the editor reported, each a user error - what the step
 /// just done is expected to report, `expected` - never a bug of ours.
 fn take_user_errors(editor: &mut TestEditor, expected: &str) {
+    take_errors_of_kind(editor, ErrorKind::User, expected);
+}
+
+/// Takes every error the editor reported, each of `kind`.
+fn take_errors_of_kind(editor: &mut TestEditor, kind: ErrorKind, expected: &str) {
     while let Some(error) = editor.take_error() {
-        assert_eq!(error.kind(), ErrorKind::User, "{expected}: {error:?}");
+        assert_eq!(error.kind(), kind, "{expected}: {error:?}");
     }
 }
 
@@ -287,8 +292,10 @@ fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
             quick_fix: Some(QuickFix::SampleImage),
         })
         .unwrap();
-    take_user_errors(
+    // A feature we lack, not the user's error: the stand-in has no build.
+    take_errors_of_kind(
         &mut editor,
+        ErrorKind::Unsupported,
         "the stand-in for Sample Image in the tests does not compile",
     );
     let added: Vec<NodeId> = (super::nodes(&editor).difference(&before.0))
@@ -310,7 +317,11 @@ fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
     );
 
     undo(&mut editor);
-    take_user_errors(&mut editor, "the stand-in, gone, still reported");
+    take_errors_of_kind(
+        &mut editor,
+        ErrorKind::Unsupported,
+        "the stand-in, gone, still reported",
+    );
     assert_eq!((all_nodes(&editor), all_wires(&editor)), before);
 }
 
