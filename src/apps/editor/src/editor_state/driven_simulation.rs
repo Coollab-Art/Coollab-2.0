@@ -204,7 +204,7 @@ fn fill_authored_tables(
 
 /// What the editor shows and exports of a render's `outputs`: the first
 /// image - the preview's graph gives one output, the scene's output the
-/// user picked or the UiNode they preview (`NodeGraphState::previewed_ui_node`) -
+/// user picked (`NodeGraphState::previewed_output`) -
 /// `None` when it is no image.
 pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
     outputs.into_iter().find_map(|output| match output {

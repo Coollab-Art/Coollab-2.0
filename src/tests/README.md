@@ -241,8 +241,8 @@ which the kind builds as the editor's preview does (`build_preview_graph`).
    `Project` is:
    - `graph`, the graph scene shown, as a `UiGraph`, the form the editor
      flattens its document into;
-   - `shown`, the UiNode the preview shows: an Output, or any other, as
-     `preview.show_node` does - the only way to show a Table;
+   - `shown`, the UiNode the preview shows: an Output, or any other UiNode -
+     the only way to show a Table, which no Output holds yet;
    - `scenes`, what the UiNodes run, each from the source a project copies:
      an ISF or a CSV beside the test, read with `CopySource::read`; a built-in
      scene by its id (with the ones only tests place, `test.*`); an

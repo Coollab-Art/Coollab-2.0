@@ -1,8 +1,6 @@
 //! The last frame the graph produced, and the widget that draws it.
 
-use crate::command::commands::preview::{
-    Restart, Seek, SeekBy, SetSpeed, ShowOutput, TogglePlayback,
-};
+use crate::command::commands::preview::{Restart, Seek, SeekBy, SetSpeed, TogglePlayback};
 use crate::command::{CommandId, CommandQueue, commands, keymap};
 use crate::command_button::command_button;
 use crate::document::output_ui_nodes;
@@ -323,7 +321,7 @@ fn show_empty_preview_hint(
                 TableUse::Spawner.name()
             )
         }
-        Some(AuthoredSceneKind::Graph) | None => match node_graph.previewed_ui_node(document) {
+        Some(AuthoredSceneKind::Graph) | None => match node_graph.rendered_ui_node(document) {
             None => {
                 "Add an Output node to the scene, and wire what it makes into it, to see it here."
                     .to_owned()
@@ -374,8 +372,7 @@ fn show_unwired_output_hint(ui: &mut egui::Ui, output: NodeId, commands: &mut Co
     }
 }
 
-/// What the preview shows: the node "Preview this node" picked, and the
-/// way back to the output; or, of a scene of several outputs, which one.
+/// Which output the preview shows, of a scene of several.
 fn show_preview_bar(
     ui: &mut egui::Ui,
     document: &Document,
@@ -383,16 +380,6 @@ fn show_preview_bar(
     graph: &Graph<UiNode, NodeId>,
     commands: &mut CommandQueue,
 ) {
-    let inspected = node_graph
-        .previewed()
-        .node
-        .and_then(|node| graph.node(node))
-        .map(|node| node.payload.name(document.entries()));
-    if let Some(name) = inspected {
-        ui.label(format!("Previewing {name}"));
-        command_button::<ShowOutput>(ui, commands, egui::Button::new("Preview the output"));
-        return;
-    }
     let outputs = output_ui_nodes(graph);
     if outputs.len() <= 1 {
         return;
@@ -407,7 +394,7 @@ fn show_preview_bar(
                 let is_picked = picked.as_ref().is_some_and(|picked| picked.id == output.id);
                 if ui.selectable_label(is_picked, &output.label).clicked() {
                     commands.push(commands::preview::ShowOutput {
-                        output: Some(output.id.to_string()),
+                        output: output.id.clone(),
                     });
                 }
             }

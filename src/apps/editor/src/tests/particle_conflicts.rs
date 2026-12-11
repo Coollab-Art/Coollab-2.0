@@ -872,8 +872,8 @@ fn the_inspector_says_an_override_without_projecting_the_scene_every_frame() {
     drain_errors(&mut editor);
 }
 
-/// A toggle recompiles the particle scene the preview shows whole, nothing
-/// inspected: the compile key it starts from moves.
+/// A toggle recompiles the particle scene the preview shows whole: the
+/// compile key it starts from moves.
 #[test]
 fn a_toggle_recompiles_the_shown_particle_scene() {
     let mut editor = TestEditor::new();

@@ -76,8 +76,6 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(project::SaveAsDialog),
         Box::new(preview::Recompile),
         Box::new(preview::Restart),
-        Box::new(preview::ShowOutput::default()),
-        Box::new(preview::ShowNode::default()),
         Box::new(graph::ConvertToInput::default()),
         Box::new(graph::ConvertToLocalValue::default()),
         Box::new(image_export_dialog::Open),

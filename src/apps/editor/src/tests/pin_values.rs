@@ -1,7 +1,7 @@
 //! Values set on a UiNode's pins: they live in the document, undo like any
 //! edit, and reach the graph through the simulation's value store.
 
-use super::{connect, load_library_file_after_opening, place, preview, redo, undo};
+use super::{connect, load_library_file_after_opening, place, redo, render_node, undo};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph;
 use crate::document::NodeId;
@@ -152,7 +152,7 @@ fn a_duplicated_node_reads_its_pins_under_keys_of_its_own() {
         .map(|(id, _)| id)
         .find(|id| !before.contains(id))
         .unwrap();
-    preview(&mut editor, copy);
+    render_node(&mut editor, copy);
     assert_eq!(amount_read(&editor, copy), 0.75);
     assert!(
         editor.pin_value_read(original, "amount").is_none(),

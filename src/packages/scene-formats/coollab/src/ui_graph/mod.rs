@@ -54,8 +54,7 @@ pub use owned::{
 pub use particles::{
     INCLUDE_RENDERERS, MIN_RATE_INPUT, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff,
     build_particle_preview_graph, include_renderers_id, makes_no_particles, overridden_columns,
-    particle_role, renderer_table_input, resolve_particle_conflicts,
-    shows_only_with_its_particle_scene, turn_off_in,
+    particle_role, renderer_table_input, resolve_particle_conflicts, turn_off_in,
 };
 pub(crate) use particles::{
     ParticleSystemUiNodes, build_particle_scene_graph, driven_roles, pack_pins,

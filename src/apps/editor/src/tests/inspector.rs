@@ -4,7 +4,7 @@
 
 use super::place;
 use crate::command::commands::graph::{AddNode, SetEditingSpec, SetPinValue};
-use crate::command::commands::{Placing, canvas, preview};
+use crate::command::commands::{Placing, canvas};
 use crate::document::{NodeId, input_id};
 use crate::number_widget::POINTS_PER_CM;
 use crate::placeable::PlaceAt;
@@ -30,9 +30,7 @@ fn place_value(editor: &mut TestEditor, id: &str) -> NodeId {
         },
         input: None,
     });
-    editor
-        .run_command(preview::ShowNode { node: Some(node) })
-        .unwrap();
+    super::render_node(editor, node);
     editor.settle();
     node
 }

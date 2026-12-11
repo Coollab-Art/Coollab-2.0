@@ -1,7 +1,7 @@
 use super::ParticleSceneParts;
 use crate::particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
 use crate::ui_graph::place::is_wired;
-use crate::ui_graph::{UiGraph, UiNodeIndex, upstream_of};
+use crate::ui_graph::{UiGraph, UiNodeIndex};
 use crate::{PlacedAs, RuleId, TableUse, UiNodeKind};
 use runtime::NodeId;
 use scene_format::{InterfaceState, Scenes};
@@ -203,24 +203,6 @@ pub fn renderer_table_input(interface: &Interface) -> Option<&InputSlot> {
     }
     (interface.input_playing(ArchetypePart::RendererInput))
         .filter(|input| matches!(input.contract.slot_type(), SlotType::Bundle { .. }))
-}
-
-/// Whether the UiNode at `index` of the particle scene `parts` shows only
-/// with the whole scene: a rule, a Table of particles or a pack, which have no
-/// output, a renderer, drawing the system's particles, or a UiNode reading
-/// one.
-pub fn shows_only_with_its_particle_scene(parts: ParticleSceneParts, index: UiNodeIndex) -> bool {
-    let ui_graph = parts.ui_graph;
-    let Ok(upstream) = upstream_of(ui_graph, &[index]) else {
-        return false; // A cycle, which the preview of the UiNode reports.
-    };
-    (upstream
-        .iter()
-        .filter_map(|index| Some((*index, ui_graph.nodes.get(index.0)?))))
-    .any(|(index, node)| match parts.role_of(&node.kind) {
-        ParticleRole::Renderer { particles } => draws_particles(ui_graph, index, &particles),
-        role => role.is_system_part(),
-    })
 }
 
 /// The UiNodes of the particle scene `parts` a filter may name as its sources

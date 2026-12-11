@@ -7,7 +7,7 @@ use super::library_copies::render;
 use super::project::{files_under, folder};
 use super::{built_in, redo, reload_entry, undo};
 use crate::command::commands::graph::{AddNode, Connect, SetPinValue};
-use crate::command::commands::{canvas, preview, project, table};
+use crate::command::commands::{canvas, project, table};
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::{DISK_BRICK, KEYED_BRICK, brick_entry, input};
 use crate::document::{NodeId, SceneId, TableAt, output_id};
@@ -238,9 +238,7 @@ fn a_column_retyped_converts_its_cells() {
     let mut editor = TestEditor::new();
     let scene = new_table(&mut editor);
     let node = node_placing(&editor, scene);
-    editor
-        .run_command(preview::ShowNode { node: Some(node) })
-        .unwrap();
+    super::render_node(&mut editor, node);
     editor.settle();
     let old = cell(&editor, scene, 1, "y");
 
@@ -452,7 +450,7 @@ fn components_merge_into_one_column_read_from_the_file_or_the_document() {
     };
     let scene = import_csv_placed(&mut editor, CSV, Some(place_at));
     let placed = node_placing(&editor, scene);
-    super::preview(&mut editor, placed);
+    super::render_node(&mut editor, placed);
     editor.settle();
     let compiles = editor.compiles_ended();
     assert!(compiles > 0, "the preview reads the file");
@@ -682,7 +680,7 @@ fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> No
             wires: Default::default(),
         })
         .unwrap();
-    super::preview(editor, placed);
+    super::render_node(editor, placed);
     editor.settle();
     placed
 }
@@ -848,7 +846,7 @@ fn a_built_in_scene_is_there_again_after_a_restart() {
             wires: Default::default(),
         })
         .unwrap();
-    super::preview(&mut editor, first_rows);
+    super::render_node(&mut editor, first_rows);
     editor.settle();
     assert_eq!(preview_rows(&mut editor), 1);
 }

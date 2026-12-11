@@ -46,7 +46,6 @@ mod wires;
 
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{AddNode, Connect};
-use crate::command::commands::preview::ShowNode;
 use crate::document::test_support::{
     entry_id, image_output, input, isf_entry, isf_entry_with_vertex_shader, location, rule_entry,
 };
@@ -79,7 +78,7 @@ fn place(editor: &mut TestEditor, name: &str, pos: Pos2) -> NodeId {
         },
         input: None,
     });
-    preview(editor, node);
+    render_node(editor, node);
     node
 }
 
@@ -91,9 +90,16 @@ fn built_in(id: &str) -> LibraryEntryId {
     scene.entry_id().unwrap()
 }
 
-/// Previews `node` rather than its scene's output.
-fn preview(editor: &mut TestEditor, node: NodeId) {
-    editor.run_command(ShowNode { node: Some(node) }).unwrap();
+/// Renders `node` rather than its scene's output.
+fn render_node(editor: &mut TestEditor, node: NodeId) {
+    editor.render_in_tests(Some(node));
+    editor.settle();
+}
+
+/// Renders the shown scene's output again, after [`render_node`].
+fn render_output(editor: &mut TestEditor) {
+    editor.render_in_tests(None);
+    editor.settle();
 }
 
 /// `from`'s image output into `to`'s input named `input_name`.
@@ -229,8 +235,8 @@ fn forget_library_files(
     editor.scene_library_mut().apply(changes);
 }
 
-fn previewed_ui_node(editor: &TestEditor) -> Option<NodeId> {
-    editor.node_graph().previewed_ui_node(editor.document())
+fn rendered_ui_node(editor: &TestEditor) -> Option<NodeId> {
+    editor.node_graph().rendered_ui_node(editor.document())
 }
 
 /// The UiNodes the canvas shows of the shown scene: not those another owns, the functions

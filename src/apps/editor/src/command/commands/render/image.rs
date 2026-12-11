@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// The previewed node's output rendered at exactly `size`, as a PNG - handed
+/// What the preview shows, rendered at exactly `size`, as a PNG - handed
 /// back rather than written to a path: a driver wants to *look* at it, an MCP
 /// client shows an image it is handed, and a browser has no filesystem
 /// anyway; `render.export_image` writes a file. A render of the frame the

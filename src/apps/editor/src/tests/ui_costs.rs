@@ -7,7 +7,7 @@ use super::preview::export;
 use super::reload_rule_file;
 use super::rule_reflection::reflection_of;
 use super::tables::keys_of;
-use super::{node_pos, place, preview, reload_entries, reload_library_file_with_vertex_shader};
+use super::{node_pos, place, reload_entries, reload_library_file_with_vertex_shader, render_node};
 use crate::command::commands::canvas::Select;
 use crate::command::commands::{graph, table};
 use crate::document::test_support::{SPRAY_SIZED, location};
@@ -185,7 +185,7 @@ fn editing_a_module_recompiles_only_the_shaders_importing_it() {
             })
             .unwrap();
     }
-    preview(&mut editor, isf);
+    render_node(&mut editor, isf);
     editor.settle();
     let before_the_edit = editor.runtime().counter_snapshot();
 
@@ -395,7 +395,7 @@ fn switching_a_colour_space_recompiles_nothing() {
     for brick in ["Bricks/Mix Colors.clbbrick", "Bricks/Color Ramp.clbbrick"] {
         let mut editor = TestEditor::new();
         let node = place(&mut editor, brick, Pos2::ZERO);
-        preview(&mut editor, node);
+        render_node(&mut editor, node);
         editor.settle();
         if brick == "Bricks/Color Ramp.clbbrick" {
             // Halfway along the default black-to-white keys.

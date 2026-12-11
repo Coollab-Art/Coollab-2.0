@@ -1,4 +1,4 @@
-//! The `render.*` group: the previewed node's output rendered at a size of
+//! The `render.*` group: what the preview shows, rendered at a size of
 //! the caller's choosing, handed back as a PNG or written to a file - each a
 //! task, off the UI thread (`preview_png.rs`).
 

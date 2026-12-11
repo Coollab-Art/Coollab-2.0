@@ -8,35 +8,29 @@ use serde::Deserialize;
 use slots::SlotId;
 use utils::Result;
 
-/// Preview the output: show what the scene on the canvas outputs again,
-/// rather than the node `preview.show_node` picked. A scene of several
-/// outputs shows the one named, or the one picked last, or else the first
-/// by label.
-#[derive(Default, Deserialize, JsonSchema)]
+/// Pick which Output node of the scene on the canvas the preview shows, of
+/// a scene of several; until one is picked, it shows the first by label.
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShowOutput {
     /// The output's id, as the scene's Output node declares it.
-    #[serde(default)]
-    pub output: Option<String>,
+    pub output: SlotId,
 }
 
 impl Command for ShowOutput {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let output = self.output.as_deref().map(SlotId::new).transpose()?;
-        ctx.node_graph.preview_output(output);
+        ctx.node_graph.pick_output(self.output);
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(output) = &self.output else {
-            return Availability::Available;
-        };
+        let output = &self.output;
         let outputs = ctx
             .node_graph
             .shown_graph(ctx.document)
             .map(output_ui_nodes)
             .unwrap_or_default();
-        if outputs.iter().any(|shown| shown.id.as_str() == output) {
+        if outputs.iter().any(|shown| shown.id == *output) {
             Availability::Available
         } else {
             Availability::unavailable(format!(
