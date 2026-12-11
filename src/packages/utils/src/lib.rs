@@ -6,6 +6,7 @@ mod base36;
 mod clamped;
 mod code_blocks;
 mod debug_option;
+mod duration_text;
 mod error;
 mod float_bits;
 // Native only: a browser has no filesystem to watch or list.
@@ -38,6 +39,7 @@ pub use base36::*;
 pub use clamped::*;
 pub use code_blocks::*;
 pub use debug_option::*;
+pub use duration_text::*;
 pub use error::*;
 pub use float_bits::*;
 #[cfg(not(target_arch = "wasm32"))]
