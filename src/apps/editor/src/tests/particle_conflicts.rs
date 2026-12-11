@@ -14,6 +14,8 @@ use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::commands::{canvas, history, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
+use crate::document::output_ui_node_pin;
+use crate::document::test_support::input_ui_node_pin;
 use crate::document::test_support::{
     CLICK, SPHERE_FARTHER, SPRAY, SPRAY_POSITIONED, entry_id, rule_entry,
 };
@@ -24,8 +26,8 @@ use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::particles::Dimension;
+use coollab_formats::PlacedScene;
 use coollab_formats::ui_graph::ParticleHint;
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene};
 use egui::Pos2;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_noodle::{InPin, NodeMove, OutPin};
@@ -737,10 +739,7 @@ fn a_rule_completing_a_wire_turns_off_what_conflicts() {
     editor.node(AddNode {
         placing: entry_id("sphere.clbbrick").into(),
         place_at: PlaceAt::CompletingWire {
-            dangling: DanglingWire::FromOutput(OutPin {
-                node: value,
-                output: output_id(GRAPH_UI_NODE_PIN),
-            }),
+            dangling: DanglingWire::FromOutput(input_ui_node_pin(value)),
             top_left: Pos2::new(300.0, 0.0),
         },
         input: None,
@@ -794,10 +793,7 @@ fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneI
                 node: table_node,
                 output: output_id("table"),
             },
-            to: InPin {
-                node: population,
-                input: input_id(GRAPH_UI_NODE_PIN),
-            },
+            to: output_ui_node_pin(population),
             quick_fix: None,
         })
         .unwrap();
@@ -928,10 +924,7 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
     });
     editor
         .run_command(Connect {
-            from: OutPin {
-                node: strength,
-                output: output_id(GRAPH_UI_NODE_PIN),
-            },
+            from: input_ui_node_pin(strength),
             to: InPin {
                 node: gravity,
                 input: input_id("strength"),

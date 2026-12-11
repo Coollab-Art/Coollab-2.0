@@ -10,10 +10,12 @@ use crate::command::commands::graph::{
 };
 use crate::command::commands::scene::{self, NewScene};
 use crate::command::commands::{Placing, SceneToRun};
+use crate::document::output_ui_node_pin;
+use crate::document::test_support::input_ui_node_pin;
 use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
-use coollab_formats::{DEFAULT_FUNCTION_INPUT, GRAPH_UI_NODE_PIN, GraphTemplate};
+use coollab_formats::{DEFAULT_FUNCTION_INPUT, GraphTemplate};
 use egui::{Key, Pos2, vec2};
 use egui_noodle::{InPin, OutPin, Wire};
 use slots::ArchetypePart;
@@ -78,14 +80,8 @@ fn delete_and_cut_leave_the_nodes_playing_parts() {
         node: post,
         input: input_id("input_image"),
     };
-    let into_output = InPin {
-        node: output,
-        input: input_id(GRAPH_UI_NODE_PIN),
-    };
-    let out_of_input = OutPin {
-        node: input,
-        output: output_id(GRAPH_UI_NODE_PIN),
-    };
+    let into_output = output_ui_node_pin(output);
+    let out_of_input = input_ui_node_pin(input);
     let out_of_post = OutPin {
         node: post,
         output: output_id("image"),

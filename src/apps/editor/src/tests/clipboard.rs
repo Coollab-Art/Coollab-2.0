@@ -6,11 +6,11 @@ use super::{
     reload_library_file_with_vertex_shader, selection, undo, wires,
 };
 use crate::command::commands::{graph, project};
+use crate::document::test_support::input_ui_node_pin;
 use crate::document::test_support::{DISK_BRICK, brick_entry, entry_id};
 use crate::document::{NodeId, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
-use coollab_formats::GRAPH_UI_NODE_PIN;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use slots::{Conversion, Fit, ResolutionSource, Rounding, WireReading};
@@ -295,10 +295,7 @@ fn a_wire_s_conversion_is_pasted_and_duplicated_with_it() {
         input: input_id("count"),
     };
     let wire = Wire {
-        from: OutPin {
-            node: number,
-            output: output_id(GRAPH_UI_NODE_PIN),
-        },
+        from: input_ui_node_pin(number),
         to: into_count(rings),
     };
     editor

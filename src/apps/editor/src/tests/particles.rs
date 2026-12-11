@@ -16,6 +16,8 @@ use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun, debug_options, preview};
 use crate::command::commands::{canvas, history, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
+use crate::document::output_ui_node_pin;
+use crate::document::test_support::input_ui_node_pin;
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{
     NodeId, PinKind, PortableNode, PortableNodes, SceneId, TableAt, UiNodeKind, input_id, output_id,
@@ -438,10 +440,7 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
         .find(|pin| pin.path.slot.as_str() == "particles");
     assert_eq!(drawn.map(|pin| pin.kind), Some(PinKind::Inherited));
     let refused = editor.try_run_command(graph::Connect {
-        from: OutPin {
-            node: number,
-            output: output_id(GRAPH_UI_NODE_PIN),
-        },
+        from: input_ui_node_pin(number),
         to: InPin {
             node: sprites,
             input: input_id("particles"),
@@ -849,10 +848,7 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
                 node: placed,
                 output: output_id("image"),
             },
-            to: InPin {
-                node: output,
-                input: input_id(GRAPH_UI_NODE_PIN),
-            },
+            to: output_ui_node_pin(output),
             quick_fix: None,
         })
         .unwrap();
@@ -928,10 +924,7 @@ fn a_particle_scene_wired_to_a_graph_output_renders() {
                 });
                 editor
                     .run_command(graph::Connect {
-                        from: OutPin {
-                            node: speed,
-                            output: output_id(GRAPH_UI_NODE_PIN),
-                        },
+                        from: input_ui_node_pin(speed),
                         to: InPin {
                             node: spray,
                             input: input_id("speed"),
@@ -1105,10 +1098,7 @@ fn graph_scene_showing(editor: &mut TestEditor, particles: SceneId) -> SceneId {
                 node: placed,
                 output: output_id("image"),
             },
-            to: InPin {
-                node: output,
-                input: input_id(GRAPH_UI_NODE_PIN),
-            },
+            to: output_ui_node_pin(output),
             quick_fix: None,
         })
         .unwrap();
@@ -1133,10 +1123,7 @@ fn table_into_a_population(editor: &mut TestEditor, particles: SceneId) {
                 node: table_node,
                 output: output_id("table"),
             },
-            to: InPin {
-                node: population,
-                input: input_id(GRAPH_UI_NODE_PIN),
-            },
+            to: output_ui_node_pin(population),
             quick_fix: None,
         })
         .unwrap();

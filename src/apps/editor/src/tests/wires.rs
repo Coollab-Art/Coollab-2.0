@@ -10,14 +10,15 @@ use super::{add_intrinsic, all_nodes, all_wires, built_in, place, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{AddNode, Connect, ResetWireConversion, SetWireConversion};
+use crate::document::output_ui_node_pin;
+use crate::document::test_support::input_ui_node_pin;
 use crate::document::test_support::{image_output, input};
-use crate::document::{NodeId, WirePlug, input_id, output_id};
+use crate::document::{NodeId, WirePlug, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
-use coollab_formats::GRAPH_UI_NODE_PIN;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
-use egui_noodle::{InPin, OutPin, Wire};
+use egui_noodle::{OutPin, Wire};
 use slots::{
     Application, Conversion, QuickFix, RadianceToColor, Rounding, TruthThreshold, ValueTypeStep,
     WireReading,
@@ -98,10 +99,7 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
     let double = place_built_in(&mut editor, "test.double_x", Pos2::ZERO);
     let shown = add_intrinsic(&mut editor, scene, "output.bool", Pos2::new(300.0, 0.0));
     let into_number = Wire {
-        from: OutPin {
-            node: truth,
-            output: output_id(GRAPH_UI_NODE_PIN),
-        },
+        from: input_ui_node_pin(truth),
         to: input(double, "x"),
     };
     let into_bool = Wire {
@@ -109,10 +107,7 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
             node: double,
             output: output_id("twice"),
         },
-        to: InPin {
-            node: shown,
-            input: input_id(GRAPH_UI_NODE_PIN),
-        },
+        to: output_ui_node_pin(shown),
     };
     connect_wire(&mut editor, into_number);
     connect_wire(&mut editor, into_bool);

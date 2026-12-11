@@ -5,10 +5,11 @@ use crate::command::commands::preview::{
 };
 use crate::command::{CommandId, CommandQueue, commands, keymap};
 use crate::command_button::command_button;
+use crate::document::output_ui_nodes;
 use crate::document::{Document, EntryInProject, NodeId, UiNode};
 use crate::editor_state::{Playback, PreviewClock};
 use crate::errors::{Errors, StatusKey, highlight_nodes, show_error_body, show_location_link};
-use crate::node_graph::{NodeGraphState, output_ui_nodes};
+use crate::node_graph::NodeGraphState;
 use crate::number_widget::{NumberWidget, POINTS_PER_CM, Shown};
 use coollab_formats::ui_graph::makes_no_particles;
 use coollab_formats::{AuthoredSceneKind, TableUse};

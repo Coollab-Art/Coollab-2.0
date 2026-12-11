@@ -5,17 +5,16 @@ use super::{
     add_intrinsic, is_shown, nodes, open_nodes_menu as open, place, set_sidecar as describe,
 };
 use crate::command::commands::scene;
-use crate::document::output_id;
+use crate::document::test_support::input_ui_node_pin;
 use crate::document::test_support::{image_output, input};
 use crate::nodes_menu::import_files_entry_name;
-use coollab_scenes::Format;
 use crate::placeable::{DanglingWire, WireToFit};
 use crate::test_harness::TestEditor;
-use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, UiNodeKind};
+use coollab_formats::{AuthoredSceneKind, UiNodeKind};
+use coollab_scenes::Format;
 use coollab_scenes::{Category, GroupBox, SpotPlace};
 use egui::{Key, Pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
-use egui_noodle::OutPin;
 use scene_format::EntryMetadata;
 use std::collections::BTreeSet;
 
@@ -257,10 +256,9 @@ fn a_colour_or_a_radiance_wire_is_offered_mix_colors() {
         editor.add_blank_graph_scene();
         let scene = editor.shown_scene();
         let source = add_intrinsic(&mut editor, scene, value, Pos2::ZERO);
-        let dragged = Some(WireToFit::Dangling(DanglingWire::FromOutput(OutPin {
-            node: source,
-            output: output_id(GRAPH_UI_NODE_PIN),
-        })));
+        let dragged = Some(WireToFit::Dangling(DanglingWire::FromOutput(
+            input_ui_node_pin(source),
+        )));
         open(&mut editor, dragged);
         super::click_label(&mut editor, "Transitions");
         assert!(is_shown(&editor, "Other"), "{value}");

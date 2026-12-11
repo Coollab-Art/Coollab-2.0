@@ -8,7 +8,9 @@ use crate::command::commands::graph::{
     AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetEditingSpec, SetPinValue,
 };
 use crate::command::commands::{Placing, SceneToRun, preview, scene};
+use crate::document::output_ui_node_pin;
 use crate::document::test_support::input;
+use crate::document::test_support::input_ui_node_pin;
 use crate::document::{
     NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
     own_value_input,
@@ -72,10 +74,7 @@ fn doubling_scene(editor: &mut TestEditor) -> SceneId {
     });
     for (from, to) in [
         (
-            OutPin {
-                node: x,
-                output: output_id(GRAPH_UI_NODE_PIN),
-            },
+            input_ui_node_pin(x),
             InPin {
                 node: double,
                 input: input_id("x"),
@@ -86,10 +85,7 @@ fn doubling_scene(editor: &mut TestEditor) -> SceneId {
                 node: double,
                 output: output_id("twice"),
             },
-            InPin {
-                node: twice,
-                input: input_id(GRAPH_UI_NODE_PIN),
-            },
+            output_ui_node_pin(twice),
         ),
     ] {
         editor
@@ -200,10 +196,7 @@ fn an_input_pasted_beside_itself_gets_an_id_of_its_own() {
 fn wire_from_own(editor: &mut TestEditor, from: NodeId, to: NodeId, input: &str) {
     editor
         .run_command(Connect {
-            from: OutPin {
-                node: from,
-                output: output_id(GRAPH_UI_NODE_PIN),
-            },
+            from: input_ui_node_pin(from),
             to: InPin {
                 node: to,
                 input: input_id(input),
@@ -221,10 +214,7 @@ fn wire_into_output(editor: &mut TestEditor, from: NodeId, output: &str, to: Nod
                 node: from,
                 output: output_id(output),
             },
-            to: InPin {
-                node: to,
-                input: input_id(GRAPH_UI_NODE_PIN),
-            },
+            to: output_ui_node_pin(to),
             quick_fix: None,
         })
         .unwrap();
@@ -519,10 +509,7 @@ fn a_wire_into_a_value_s_own_input_is_refused() {
     let into = add_intrinsic(&mut editor, scene, "value.number", Pos2::new(200.0, 0.0));
     let outcome = editor
         .try_run_command(Connect {
-            from: OutPin {
-                node: from,
-                output: output_id(GRAPH_UI_NODE_PIN),
-            },
+            from: input_ui_node_pin(from),
             to: InPin {
                 node: into,
                 input: own_value_input(),

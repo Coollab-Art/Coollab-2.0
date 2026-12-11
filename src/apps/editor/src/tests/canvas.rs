@@ -2,13 +2,16 @@
 //! event into, and the undo entry that command lands in.
 
 use super::{
-    click_at, click_label, connect, double_click_at, drag, generator_into_post, node_pos, nodes,
-    on_screen, place, previewed_ui_node, undo, wire_on_screen, wires,
+    add_intrinsic, click_at, click_label, connect, double_click_at, drag, generator_into_post,
+    node_pos, nodes, on_screen, place, previewed_ui_node, undo, wire_on_screen, wires,
 };
 use crate::command::commands::canvas::Select;
+use crate::command::commands::graph::ConnectToOutput;
+use crate::command::commands::preview::ShowOutput;
+use crate::command::{CommandCompletion, Refusal};
 use crate::document::NodeId;
+use crate::document::output_ui_nodes;
 use crate::document::test_support::wire;
-use crate::node_graph::output_ui_nodes;
 use crate::test_harness::TestEditor;
 use egui::accesskit::Role;
 use egui::{Key, Modifiers, PointerButton, Pos2, Vec2};
@@ -117,26 +120,67 @@ fn a_node_inserted_by_double_clicking_a_wire_goes_with_one_undo() {
 #[test]
 fn a_double_clicked_node_is_wired_into_the_scene_output() {
     let mut editor = TestEditor::new();
-    let [output] = output_ui_nodes(editor.shown_graph())
-        .into_iter()
-        .map(|output| output.node)
-        .collect::<Vec<_>>()
-        .try_into()
-        .expect("the new project's scene has one Output node");
+    let output = output_ui_nodes(editor.shown_graph())[0].node;
     let generator = place(&mut editor, "generator.fs", Pos2::new(-400.0, 200.0));
     let wires_before = wires(&editor);
 
     let header = editor.header_on_screen(generator);
     double_click_at(&mut editor, header);
-    let into_output = wires(&editor)
-        .into_iter()
-        .filter(|wire| wire.to.node == output)
-        .collect::<Vec<_>>();
-    assert_eq!(into_output.len(), 1);
-    assert_eq!(into_output[0].from.node, generator);
+    assert_eq!(fed_from(&editor, output), [generator]);
 
     undo(&mut editor);
     assert_eq!(wires(&editor), wires_before);
+}
+
+/// Of a scene's Outputs, the one the preview shows takes the wire, though
+/// the scene lists another first.
+#[test]
+fn a_node_is_wired_into_the_output_the_preview_shows() {
+    let mut editor = TestEditor::new();
+    let scene = editor.add_blank_graph_scene();
+    let first = add_intrinsic(&mut editor, scene, "output.image", Pos2::new(400.0, 0.0));
+    let second = add_intrinsic(&mut editor, scene, "output.image", Pos2::new(400.0, 200.0));
+    let generator = place(&mut editor, "generator.fs", Pos2::new(-400.0, 0.0));
+    let picked = (output_ui_nodes(editor.shown_graph()).into_iter())
+        .find(|output| output.node == second)
+        .expect("the second Output is in the scene");
+    assert_ne!(output_ui_nodes(editor.shown_graph())[0].node, second);
+    editor
+        .run_command(ShowOutput {
+            output: Some(picked.id.to_string()),
+        })
+        .unwrap();
+
+    editor
+        .run_command(ConnectToOutput {
+            node: Some(generator),
+        })
+        .unwrap();
+    assert_eq!(fed_from(&editor, second), [generator]);
+    assert!(fed_from(&editor, first).is_empty());
+}
+
+/// Double-clicking an Output UiNode does nothing, and says nothing.
+#[test]
+fn an_output_node_is_not_wired_into_an_output() {
+    let mut editor = TestEditor::new();
+    let output = output_ui_nodes(editor.shown_graph())[0].node;
+    let outcome = editor.try_run_command(ConnectToOutput { node: Some(output) });
+    assert!(matches!(
+        outcome,
+        Ok(CommandCompletion::Unavailable {
+            refusal: Refusal::NothingToDo,
+            ..
+        })
+    ));
+}
+
+/// The UiNodes wired into the Output UiNode `output`.
+fn fed_from(editor: &TestEditor, output: NodeId) -> Vec<NodeId> {
+    (wires(editor).into_iter())
+        .filter(|wire| wire.to.node == output)
+        .map(|wire| wire.from.node)
+        .collect()
 }
 
 /// Cutting the middle of a chain bridges its ends, and undo restores it.

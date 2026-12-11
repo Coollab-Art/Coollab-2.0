@@ -5,14 +5,14 @@ use super::{built_in, connect, nodes, place, reload_library_file, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{AddNode, MoveNodeIntoWire};
+use crate::document::test_support::input_ui_node_pin;
 use crate::document::test_support::{entry_id, image_output};
 use crate::document::{NodeId, input_id, output_id};
 use crate::placeable::{self, Fits};
 use crate::placeable::{DanglingWire, PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
-use coollab_formats::GRAPH_UI_NODE_PIN;
 use egui::Pos2;
-use egui_noodle::{InPin, OutPin, Wire};
+use egui_noodle::{InPin, Wire};
 use slots::SlotId;
 use utils::Result;
 
@@ -112,10 +112,7 @@ fn a_number_wire_into_an_entry_with_no_archetype_connects_its_first_number_input
     let compare = editor.node(AddNode {
         placing: built_in("test.x_greater_than_y").into(),
         place_at: PlaceAt::CompletingWire {
-            dangling: DanglingWire::FromOutput(OutPin {
-                node: value,
-                output: output_id(GRAPH_UI_NODE_PIN),
-            }),
+            dangling: DanglingWire::FromOutput(input_ui_node_pin(value)),
             top_left: Pos2::new(300.0, 0.0),
         },
         input: None,

@@ -18,21 +18,22 @@ pub use content::{GraphContent, PerformanceBadges, node_toggles};
 use crate::command::commands::Placing;
 use crate::command::keymap::Chord;
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::document::{Document, NodeId, Pin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug};
+use crate::document::{
+    Document, NodeId, OutputUiNode, Pin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
+    output_ui_nodes,
+};
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::placeable::PlaceAt;
 use crate::placeable::{DanglingWire, WireToFit};
 use crate::project::Origins;
 use crate::theme::Theme;
 use crate::widgets::{self, Enabled};
-use coollab_formats::sort_in_interface_order;
 use egui::{Key, Modifiers, Stroke, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Selection,
     keyboard_is_free,
 };
 use slots::{QuickFix, Side, SlotId, SlotPath, SlotType};
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use style::v1_style;
@@ -223,6 +224,17 @@ impl NodeGraphState {
             .as_ref()
             .and_then(|picked| outputs.iter().position(|output| &output.id == picked));
         outputs.into_iter().nth(picked.unwrap_or(0))
+    }
+
+    /// The output picked in the Preview tab for `scene`, shown or not;
+    /// `None` for its first.
+    pub fn picked_output_of(&self, scene: SceneId) -> Option<&SlotId> {
+        let previewed = if self.shown == Some(scene) {
+            &self.previewed
+        } else {
+            &self.stashed.get(&scene)?.previewed
+        };
+        previewed.output.as_ref()
     }
 
     /// The last UiNode selected on its own, while it is still in the
@@ -869,33 +881,6 @@ fn menu_items_of<Id>(drawn: Pin<Id>) -> Vec<PinMenuItem> {
         items.push(PinMenuItem::Recompose(parent));
     }
     items
-}
-
-/// An Output UiNode of a scene: the output it declares, and its label.
-pub struct OutputUiNode {
-    pub node: NodeId,
-    pub id: SlotId,
-    pub label: String,
-}
-
-/// The Output UiNodes of `graph`, in the order the scene's interface lists
-/// its outputs.
-pub fn output_ui_nodes(graph: &Graph<UiNode, NodeId>) -> Vec<OutputUiNode> {
-    let mut outputs: Vec<OutputUiNode> = graph
-        .nodes()
-        .filter_map(|(node, ui_node)| {
-            let output = ui_node.payload.kind().as_output()?;
-            Some(OutputUiNode {
-                node,
-                id: output.id.clone(),
-                label: output.label.clone(),
-            })
-        })
-        .collect();
-    sort_in_interface_order(&mut outputs, |output| {
-        (Cow::Borrowed(&output.label), &output.id)
-    });
-    outputs
 }
 
 /// The one element of a set, if it has exactly one.
