@@ -102,6 +102,7 @@ From PowerShell: `Invoke-RestMethod -Uri http://127.0.0.1:1509/command -Method P
 
 ## Gotchas
 
+- **A command a widget pushes reaches the document only after the frame**: a widget naming what it just added (the key a click on the colour ramp adds, selected) does not find it in the document that frame, and whatever it shows of it vanishes for one frame - a flash. Hold what was added in the widget's memory until the document has it (`color_ramp::Memory::added`).
 - **An overlay drawn over a tab's content takes no room in its `Ui`: draw it in `ui.new_child(UiBuilder::new().max_rect(..))`.** `ui.put` and `ui.scope_builder` advance the parent's cursor by the rect they are given, so what the tab lays out after them - the Preview tab's errors - lands below it, off the tab, and its links stop taking clicks.
 - **Widget ids inside a dock tab must not be positional** - `egui_dock` keys each tab's content `Ui` off `TabViewer::id` (mandatory since 0.21). Return something derived from the tab's identity, never from where it currently sits: a positional id flips between egui's two render passes when the dock re-lays-out, and every widget id nested inside the tab flips with it, producing a `Widget rect changed id between passes` warning per widget.
 - **`egui_dock` no longer calls `TabViewer::closeable`**, deprecated for `is_closeable(&self, &Tab)`: an override of the old one is silently dead, and implementing a deprecated trait method warns about nothing. Check the `TabViewer` overrides against the trait after each `egui_dock` update.

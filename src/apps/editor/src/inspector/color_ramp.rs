@@ -6,17 +6,18 @@
 //! widget, and right-clicked for its menu.
 
 use super::keys::{
-    AxisMapping, Key, KeyEdits, cached_keys, interpolation_before, key_before, key_menu_head,
-    key_of, menu_key, nearest_within, on_pixels, span_of, widget_size,
+    AxisMapping, Key, KeyEdits, cached_keys, interpolation_before, key_menu_head, key_of, menu_key,
+    nearest_within, on_pixels, span_of, widget_size,
 };
 use super::value_widgets::color_picker;
 use crate::command::CommandQueue;
-use crate::command::commands::table::{AddRow, new_row_id};
+use crate::command::commands::table::new_row_id;
 use crate::document::TableAt;
 use crate::editor_state::{PlotView, WidgetImage, WidgetRenders, WidgetRequest};
 use crate::errors::show_error_body;
 use crate::number_widget::{NumberWidget, gesture_ended};
 use crate::preview::paint_checkerboard;
+use crate::random::random_u64;
 use coollab_formats::DrawnBy;
 use egui::{Color32, Pos2, Rect, Response, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
 use slots::prelude::glam::DVec2;
@@ -34,13 +35,14 @@ pub(crate) const RAMP_LABEL: &str = "Colour ramp";
 const GRAB_RADIUS: f32 = 9.0;
 
 /// What the ramp keeps between frames: the marks selected, dragged, and whose menu is open.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Memory {
     selected: Option<RowId>,
     dragged: Option<RowId>,
     menu_on: Option<RowId>,
-    /// The key added by the last press, until its row is read: selected and dragged before then.
-    added: Option<RowId>,
+    /// The key added by the last press, until its row is read: selected, dragged and edited
+    /// before then, so the widgets editing it do not vanish for the frame between.
+    added: Option<Key>,
 }
 
 pub(super) fn color_ramp(
@@ -55,10 +57,7 @@ pub(super) fn color_ramp(
     let edits = KeyEdits { at, table };
     let id = egui::Id::new(("color_ramp", at));
     let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
-    if memory
-        .added
-        .is_some_and(|added| key_of(&keys, added).is_some())
-    {
+    if (memory.added.as_ref()).is_some_and(|added| key_of(&keys, added.id).is_some()) {
         memory.added = None;
     }
     let span = ramp_span(&keys);
@@ -109,10 +108,10 @@ pub(super) fn color_ramp(
     if let Some(failure) = failure {
         ui.vertical(|ui| show_error_body(ui, &failure));
     }
-    if let Some(selected) = memory.selected.and_then(|selected| key_of(&keys, selected)) {
-        edit_selected_key(ui, selected, &edits, commands)?;
-    } else if memory.selected != memory.added {
-        memory.selected = None;
+    let added = (memory.added.as_ref()).filter(|added| memory.selected == Some(added.id));
+    match (memory.selected).and_then(|selected| key_of(&keys, selected).or(added)) {
+        Some(selected) => edit_selected_key(ui, selected, &edits, commands)?,
+        None => (memory.selected, memory.added) = (None, None),
     }
     ui.data_mut(|data| data.insert_temp(id, memory));
     Ok(())
@@ -209,9 +208,10 @@ fn press(
         return Ok(());
     };
     memory.selected = if bar.contains(origin) {
-        let id = new_row_id()?;
-        commands.push(add_key(id, keys, along.to_data(origin.x), edits)?);
-        memory.added = Some(id);
+        let key = new_key(keys, along.to_data(origin.x))?;
+        commands.push(edits.add(Some(key.id), key.position, &key.value, key.interpolation)?);
+        let id = key.id;
+        memory.added = Some(key);
         Some(id)
     } else {
         mark_at(along, keys, origin)
@@ -222,18 +222,20 @@ fn press(
     Ok(())
 }
 
-/// The key `id` at `position`, held between 0 and 1, of the colour of the key before it - the
-/// first key's before them all, white with none - its segment as that key's.
-fn add_key(id: RowId, keys: &[Key], position: f64, edits: &KeyEdits) -> Result<AddRow> {
+/// A key at `position`, held between 0 and 1, of a random opaque colour, its segment as the one
+/// it falls in: the user picks its colour next, as V1's gradient had it.
+fn new_key(keys: &[Key], position: f64) -> Result<Key> {
     let position = on_ramp(position);
-    let near = key_before(keys, position).or(keys.first());
-    let value = near.map_or(Value::Color(ColorValue::WHITE), |key| key.value.clone());
-    edits.add(
-        Some(id),
+    let bits = random_u64()?;
+    let channel = |shift: u32| f32::from((bits >> shift) as u16) / f32::from(u16::MAX);
+    Ok(Key {
+        id: new_row_id()?,
         position,
-        &value,
-        interpolation_before(keys, position),
-    )
+        value: Value::Color(ColorValue::new(channel(0), channel(16), channel(32), 1.0)),
+        interpolation: interpolation_before(keys, position),
+        left_handle: DVec2::ZERO,
+        right_handle: DVec2::ZERO,
+    })
 }
 
 /// `position` held where a key is put with the mouse: between 0 and 1, the ramp's own positions,

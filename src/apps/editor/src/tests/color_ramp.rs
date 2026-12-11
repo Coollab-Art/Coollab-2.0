@@ -1,5 +1,5 @@
 //! The Inspector's colour ramp of a Color Ramp's keys: a click on the ramp adds a key there, the
-//! one its widgets then edit, and a mark dragged stays between 0 and 1.
+//! one its widgets then edit from the frame of the click, and a mark dragged stays between 0 and 1.
 
 use super::tables::keys_of;
 use super::{click_at, place};
@@ -123,4 +123,28 @@ fn drag(editor: &mut TestEditor, press: Pos2, by: f32) {
         editor.step();
     }
     editor.settle();
+}
+
+/// The widgets editing the selected key stay shown, every frame, while a click adds another:
+/// they edit the new key from the frame of the click, before its row is read.
+#[test]
+fn the_selected_key_s_widgets_stay_while_a_key_is_added() {
+    let mut editor = TestEditor::new();
+    selected_ramp(&mut editor);
+    let first_mark = on_mark(&editor, 0.0);
+    click_at(&mut editor, first_mark, PointerButton::Primary);
+    let shown = editor.number_widgets().len();
+
+    let middle = on_ramp(&editor, 0.5);
+    let mut events = vec![
+        egui::Event::PointerMoved(middle),
+        primary_button(middle, true),
+        primary_button(middle, false),
+    ];
+    events.extend((0..3).map(|_| egui::Event::PointerMoved(middle)));
+    for event in events {
+        editor.ui().event(event);
+        editor.step();
+        assert_eq!(editor.number_widgets().len(), shown);
+    }
 }
