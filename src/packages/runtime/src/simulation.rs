@@ -177,4 +177,19 @@ impl Simulation {
     pub fn values_mut(&mut self) -> &mut ValueStore {
         &mut self.values
     }
+
+    /// How many steps it ran: 0 for one instantiated or restarted since, which has nothing to
+    /// render yet. A recompile keeps it (`take_state_from`).
+    pub fn step_count(&self) -> u64 {
+        self.state.step_count
+    }
+
+    /// Applies the values written since its last step without stepping, as a step begins by
+    /// doing: what a paused driver renders an edit with. Nothing while a step is unfinished,
+    /// which must end on the values it began with.
+    pub fn apply_value_edits(&mut self) {
+        if !self.unfinished_step {
+            self.values.apply_queued_writes();
+        }
+    }
 }

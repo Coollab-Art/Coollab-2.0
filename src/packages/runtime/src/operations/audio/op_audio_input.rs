@@ -8,6 +8,8 @@ use std::time::Duration;
 /// `channels`, in order, then the sample rate. No input pins: it reads the
 /// audio device ambiently, keyed by the capture's version
 /// (`KeyKind::AudioCapture`). See `56-ISF Audio.md`.
+// TODO(Time) a paused preview still hears the device, read at each render: sampled at the step,
+// a pause would freeze it as it freezes the state (`Time.md`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAudioInput {
     /// The Table's channel layout, fixed when compiling: the device's

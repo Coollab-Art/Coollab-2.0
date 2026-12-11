@@ -18,8 +18,7 @@ pub struct Clock {
     /// counts from 0 again (`ClockRole::StepIndex`).
     pub step_index: i64,
     pub frame_rate_in_hertz: f64,
-    /// The frame comes after a seek or a loop.
-    // TODO(Time) no driver seeks or loops yet, so nothing sets it.
+    /// The frame comes after a seek or a loop ([`Self::jump_to`]).
     pub time_jump: bool,
 }
 
@@ -81,16 +80,21 @@ impl Clock {
         }
     }
 
-    /// The most a live driver moves its clock by in one frame: past it - a
-    /// hitch, a breakpoint - the whole simulation's time slows together, and
-    /// no call substeps or ticks to catch up. Only `next_live` applies it;
-    /// `next` moves by the delta given (`272-Substepped Calls.md`).
+    /// The most a live driver moves its clock by in one frame of real time: past it - a hitch, a
+    /// breakpoint - the whole simulation's time slows together, and no call substeps or ticks to
+    /// catch up. The driver caps the real delta with it before scaling it by its speed; `next`
+    /// moves by the delta given (`272-Substepped Calls.md`).
     pub const MAX_LIVE_FRAME_DELTA: Duration = Duration::from_millis(50);
 
-    /// The frame after this one, as a live driver moves it: `real_delta`
-    /// later, at most [`Self::MAX_LIVE_FRAME_DELTA`].
-    pub fn next_live(&self, real_delta: Duration) -> Self {
-        self.next(real_delta.min(Self::MAX_LIVE_FRAME_DELTA))
+    /// It, its time moved to `current_time_in_nanoseconds` at once: a seek. The step it leads to
+    /// is told so (`ClockRole::TimeJump`) and moves by no delta; its frame and step counts stay.
+    pub fn jump_to(&self, current_time_in_nanoseconds: i64) -> Self {
+        Self {
+            current_time_in_nanoseconds,
+            frame_delta: Duration::ZERO,
+            time_jump: true,
+            ..*self
+        }
     }
 
     /// What it gives a scene reading `role`.
@@ -161,7 +165,7 @@ mod tests {
     }
 
     /// A frame of no delta is still a step: its index moves on, so a seed
-    /// drawn from it changes while paused, as the simulation still steps.
+    /// drawn from it changes.
     #[test]
     fn every_frame_is_one_more_step() {
         let paused = Clock::starting_at(0, 60.0)
@@ -185,16 +189,20 @@ mod tests {
         );
     }
 
+    /// A seek is told to the step it leads to, and only to it.
     #[test]
-    fn a_live_frame_moves_by_at_most_the_live_cap() {
-        let hitch = Duration::from_secs(2);
-        let clock = Clock::starting_at(0, 60.0);
+    fn a_jump_is_told_to_its_frame_only() {
+        let jumped = Clock::starting_at(0, 60.0).next(FRAME).jump_to(-5_000);
         assert_eq!(
-            clock.next_live(hitch).frame_delta,
-            Clock::MAX_LIVE_FRAME_DELTA
+            jumped.value_of(ClockRole::TimeJump),
+            Value::Event(EventValue::triggered_if(true))
         );
-        assert_eq!(clock.next_live(FRAME).frame_delta, FRAME);
-        assert_eq!(clock.next(hitch).frame_delta, hitch);
+        assert_eq!(jumped.current_time_in_nanoseconds, -5_000);
+        assert_eq!(jumped.frame_delta, Duration::ZERO);
+        assert_eq!(jumped.step_index, 1);
+        let after = jumped.next(FRAME);
+        assert!(!after.time_jump);
+        assert_eq!(after.current_time_in_nanoseconds, -5_000 + 16_666_667);
     }
 
     /// A paused clock still runs at its rate: the rate is not one over the

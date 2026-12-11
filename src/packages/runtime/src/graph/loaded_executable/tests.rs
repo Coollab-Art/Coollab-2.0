@@ -702,6 +702,21 @@ fn a_render_reads_the_values_its_step_ran_with() {
     assert_eq!(first_pixel(&mut runtime, &stepped), [255, 0, 0, 255]);
 }
 
+/// A paused preview shows an edit: its values applied without a step reach the render.
+#[test]
+fn values_applied_without_a_step_reach_the_render() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(executable_of(constant_size_variable_color()))
+        .unwrap();
+    set(&mut simulation, "tint", green());
+    step(&mut runtime, &mut simulation);
+    set(&mut simulation, "tint", red());
+    simulation.apply_value_edits();
+    let rendered = render_at(&mut runtime, &simulation, size());
+    assert_eq!(first_pixel(&mut runtime, &rendered), [255, 0, 0, 255]);
+}
+
 /// Restarting starts the states over, never the values set.
 #[test]
 fn a_restart_keeps_the_values() {
