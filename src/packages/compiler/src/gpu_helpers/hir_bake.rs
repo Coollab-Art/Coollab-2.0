@@ -103,7 +103,7 @@ impl HirBake {
     }
 
     /// The bake of a ValueFunction of `function` into the data a pin of `reader` reads
-    /// ([`baked_function_type`]: a shape drawn, as a colour), stored in one of `formats` when
+    /// ([`baked_function_type`]: a shape drawn, as a colour or its coverage), stored in one of `formats` when
     /// given.
     pub fn read_by(
         function: &ValueFunctionType,

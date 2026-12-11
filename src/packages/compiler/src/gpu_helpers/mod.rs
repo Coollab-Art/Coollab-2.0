@@ -33,7 +33,7 @@ pub(crate) use function_shader::{
     BakeReader, FOOTPRINT_IMPORTS, FunctionCode, FunctionDilation, FunctionLeaf, FunctionShader,
     HEIGHT_FIELD, ImageSpanNames, LeafBinding, LeafBindingKind, LeafKind, LeafName, LeafNames,
     REFERENCE_FRAME_HEIGHT_IN_PIXELS, UNIFORM_STRUCT, UNIFORM_VARIABLE, WIDTH_FIELD,
-    bake_setting_wired_into, bind_image_span, conversions_wgsl, encoding_read_as,
+    bake_setting_wired_into, bind_image_span, conversions_wgsl, encoding_read_as, is_read_as,
     needs_the_fragment_stage_error, reads_images_of, set_footprint_wgsl, subtype_read_as_colour,
 };
 pub use hir_all_in_one_compute_pass::*;

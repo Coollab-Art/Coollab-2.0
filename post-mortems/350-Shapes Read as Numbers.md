@@ -1,0 +1,13 @@
+# Shapes Read as Numbers
+
+*2026 December 11*
+
+A shape, a function of a position computing a `SignedDistance` (a Disk), could only be wired into a colour, which drew it (`ValueTypeStep::Drawn`, `308-Called and Inlined Scenes.md`). The user wanted to plug a Disk into a Checkerboard's Size. Now a shape wired into anything an `Opacity` reaches keeping its number - a `Number`, a `Percentage`, a `Length`, an `Opacity`, a colour - is drawn first into its coverage (1 inside, 0 outside, antialiased over a pixel), then read as that opacity is (`value_type_step.rs`'s `is_drawn_into`). The coverage is in [0, 1], so its wire offers no fit; an input whose domain leaves out part of it refuses the wire. Its raw distance takes a UiNode saying so: the Distance to Shape Brick, a `Number` lifted over its shape's position, in 2D and 3D.
+
+## Alternatives considered
+
+**The coverage, vs the raw distance.** The first fix read a signed distance as a `Length` as is (a `Relabel`): the same numbers in the same unit, and the old reason against it - "negative inside, it is no Length" - no longer held, since a `Length` may be negative (`guidelines/GENERAL.md`, the domain rule). The user rejected it: "When Shape2D is plugged where a Number or Color is expected, we should first convert it to an Opacity with the default renderer [...] and then turn that into a number. To get the actual raw distance, the user should use an explicit node". A shape is what the user sees drawn: wired anywhere, it should act as what it shows, the same whether it reaches a colour or a number. The distance is a technical reading of it, asked for explicitly.
+
+**Every ValueType an `Opacity` converts into, vs only those keeping its number.** Drawn into a `Number` only, a Disk still could not size a Checkerboard: its Size is a `Length`, which a number reaches only by `NumberAsLength`. So a shape is drawn into whatever an opacity reaches by a subtype, a `Relabel` or `NumberAsLength` - all of which keep the number. An `Integer` (rounded) or a `Bool` (thresholded) is left out: rounding a coverage reads nothing more of a shape than the coverage does, so no conversion is offered there yet. Chaining any two steps in general (`ValueTypeStep` holding a list) was not needed: the steps kept are the identity on the number, so the shader writes the coverage in the encoding read (`ValueRead::Drawn`).
+
+**Distance to Shape gives a `Number`, vs a `Length`.** A signed distance measures a length, which `guidelines/library.md` would declare as one. But a `Length` reaches no `Number` (it would forget what it measures), so the distance could not feed what reads numbers - a Smoothstep, a Color Ramp - which is what the raw distance is asked for; a number still reaches a length.

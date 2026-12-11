@@ -3,7 +3,7 @@ use crate::hir_graph::HirGraph;
 use crate::ir::{HirConstant, HirParameterDyn, RowLayout};
 use crate::pin::{InputPinGroup, IntoOutputPin};
 use crate::test_utils::{
-    compile_blocking_under, function_of_one, image_function, image_function_type,
+    compile_blocking_under, function_of_one, image_function, image_function_type, run_on_the_gpu,
 };
 use crate::{BakeDecision, CompileDebugOptions};
 use runtime::operations::prelude::Operation;
@@ -110,66 +110,56 @@ fn function_of_a_position(
     wgsl: &str,
     encoding: Encoding,
 ) -> OutputPin<TypedAtConstruction> {
-    graph
-        .add_node(
-            HirValueFunction::new(
-                wgsl,
-                "main",
-                image_function_type(encoding),
-                vec![],
-                CodeEnvironment::none(),
-            )
-            .unwrap(),
-        )
-        .unwrap()
+    graph.add_node(image_function(wgsl, encoding)).unwrap()
 }
 
 const COLOR: Encoding = Encoding::linear_color(AlphaEncoding::Premultiplied);
+
+/// A disk of radius 0.5, as the signed distance to its edge.
+const DISK_DISTANCE: &str = "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }";
 
 /// Its fill reads the footprint, never a derivative, so it composes in a compute kernel.
 #[test]
 fn a_shape_drawn_needs_no_fragment_stage() {
     let mut graph = IrGraph::new();
-    let disk = function_of_a_position(
-        &mut graph,
-        "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
-        Encoding::SignedDistance,
-    );
+    let disk = function_of_a_position(&mut graph, DISK_DISTANCE, Encoding::SignedDistance);
     let drawn = read_as(&mut graph, disk, &image_function_type(COLOR));
     assert!(drawn.fragment_stage_uses().unwrap().is_empty());
 }
 
-/// Read as a number, a shape is its coverage, 1 inside and 0 outside, never its distance.
+/// Read as a number or a length, a shape is its coverage, 1 inside and 0 outside, never its
+/// distance.
 #[test]
-fn a_shape_read_as_a_number_is_its_coverage() {
-    let mut graph = IrGraph::new();
-    let disk = function_of_a_position(
-        &mut graph,
-        "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
-        Encoding::SignedDistance,
-    );
-    let shader = read_as(&mut graph, disk, &image_function_type(NUMBER));
-    let prelude = format!("{}{}", FOOTPRINT_IMPORTS, conversions_wgsl());
-    let mut composer = WgslComposer::new(&prelude).unwrap();
-    let names = LeafNames {
-        uniform_variable: "parameters",
-        prefix: "disk_".to_owned(),
-    };
-    let root = shader.add_to(&mut composer, &names).unwrap();
-    let declarations = composer
-        .finish(|written| {
+fn a_shape_read_as_a_number_or_a_length_is_its_coverage() {
+    for read_encoding in [NUMBER, Encoding::Length] {
+        let mut graph = IrGraph::new();
+        let disk = function_of_a_position(&mut graph, DISK_DISTANCE, Encoding::SignedDistance);
+        let shader = read_as(&mut graph, disk, &image_function_type(read_encoding));
+        assert_eq!(
+            floats_at(&shader, &["vec2f(0.0)", "vec2f(0.9, 0.0)"]),
+            [1.0, 0.0],
+            "read as {read_encoding:?}"
+        );
+    }
+}
+
+/// What `shader`, a function of a position computing a float, gives at each of `points`, WGSL
+/// expressions, run on the GPU with a footprint of 0.01.
+fn floats_at(shader: &FunctionShader, points: &[&str]) -> Vec<f32> {
+    let composed = shader
+        .compose(&[], |written, root| {
             Ok(format!(
-                // An entry point keeps `coverage` from being compacted away.
-                "fn coverage(position: vec2f) -> f32 {{ {} = vec2f(0.01); return {}(position); }}\n@compute @workgroup_size(1) fn keep() {{ _ = coverage(vec2f()); }}",
-                footprint_variable(written)?,
-                written.function(root)?
+                // An entry point keeps `evaluated` from being compacted away.
+                "fn evaluated(position: vec2f) -> f32 {{ {} return {root}(position); }}\n@compute @workgroup_size(1) fn keep() {{ _ = evaluated(vec2f()); }}",
+                set_footprint_wgsl(written, "vec2f(0.01)")?,
             ))
         })
         .unwrap();
-    let body = "results[0] = bitcast<u32>(coverage(vec2f(0.0)));\nresults[1] = bitcast<u32>(coverage(vec2f(0.9, 0.0)));";
-    let words = crate::test_utils::run_on_the_gpu(&declarations.wgsl, &[], body, 2);
-    let [inside, outside] = [f32::from_bits(words[0]), f32::from_bits(words[1])];
-    assert_eq!((inside, outside), (1.0, 0.0));
+    let body: String = (points.iter().enumerate())
+        .map(|(index, point)| format!("results[{index}] = bitcast<u32>(evaluated({point}));\n"))
+        .collect();
+    let words = run_on_the_gpu(&composed.wgsl, &[], &body, points.len());
+    words.into_iter().map(f32::from_bits).collect()
 }
 
 #[test]
@@ -190,11 +180,7 @@ fn a_function_calling_a_derivative_needs_the_fragment_stage() {
 #[test]
 fn a_function_composes_into_a_compute_kernel_of_its_caller() {
     let mut graph = IrGraph::new();
-    let disk = function_of_a_position(
-        &mut graph,
-        "fn main(position: vec2f) -> f32 { return length(position) - 0.5; }",
-        Encoding::SignedDistance,
-    );
+    let disk = function_of_a_position(&mut graph, DISK_DISTANCE, Encoding::SignedDistance);
     let shader = read_as(&mut graph, disk, &image_function_type(COLOR));
     let prelude = format!(
         "{}struct Parameters {{ x: f32 }}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n@group(0) @binding(1) var<storage, read_write> out: array<vec4<f32>>;\n{}",

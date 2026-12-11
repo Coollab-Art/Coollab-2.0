@@ -15,7 +15,7 @@ pub(crate) use sample::ImageReading;
 pub(crate) use sample::reads_images_of;
 use sample::{SampledTexels, premultiplied, sample_body_wgsl};
 use value_read::{RuntimeSpaces, converted, read_as};
-pub(crate) use value_read::{encoding_read_as, subtype_read_as_colour};
+pub(crate) use value_read::{encoding_read_as, is_read_as, subtype_read_as_colour};
 
 use super::texture_reading::{
     CapturedTexture, ReadAdapters, SampledRegion, add_texture_reading_part, texture_read_size,

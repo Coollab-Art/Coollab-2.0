@@ -28,8 +28,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 💥 The preview and exports show an image as any node reading it sees it: its Outside fills what lies past it (mirrored, repeated...) instead of always transparent bars, and an image wider than the frame fills its height and is cropped at the sides instead of shrunk to fit. Projects outputting an image straight away may look different.
 - 🐛 An image shown smaller than its size is sharp, instead of blurred when shrunk a little or shimmering when shrunk a lot: in the preview, in exports, and in every node reading it.
 - 🐛 The text on a wire's badge, such as a conversion's, stays sharp when zoomed in instead of blurry.
-- ✨ A shape wired into a number, like Smoothstep's input, gives its coverage, 1 inside and 0 outside with a smooth edge: what it shows when wired into a colour.
-- 🟦 Distance to Shape: a shape's raw signed distance as a number, negative inside, for when you want the distance rather than the shape.
+- ✨ A shape wired into a number or a length, like Smoothstep's input or a Checkerboard's Size, gives its coverage, 1 inside and 0 outside with a smooth edge: what it shows when wired into a colour.
+- 🟦 New node Distance to Shape: a shape's raw signed distance as a number, negative inside, in 2D and 3D, for when you want the distance rather than the shape.
 - 🐛 A Value node wired into a node storing the image it reads, like an ISF filter, fills that image with its value, instead of failing to build.
 - 🐛 A conversion chosen on a wire carrying an image (its alpha removed, an HDR image shown as colours, colours read as numbers) works whatever node it goes into, and an image converted into a node storing it keeps every one of its pixels. An HDR image read by an effect is shown as colours after it is filtered, so a bright sun glows a little wider than before.
 

@@ -65,7 +65,7 @@ impl PinType {
     /// one reading a `Color` (`is_radiance_image_into_color_image`), an integer into a count
     /// (`is_integer_into_count`). A single value into a ValueFunction likewise, as a single value
     /// of its ValueType, which its consumer calls as a constant function. A ValueFunction into
-    /// one of a supertype as it is, into one it reaches drawn (`is_drawn`: a shape as a colour)
+    /// one of a supertype as it is, into one it reaches drawn (`is_drawn`: a shape as a colour or a number)
     /// converted in the shader composing them; and into an ImageData, which the graph holding the
     /// reader bakes it into (`insert_bakes`, [`baked_value_type`]), never into other data.
     /// A number into a length is no connection: it takes a conversion its wire chooses
@@ -217,7 +217,8 @@ fn is_stored_read_as_function(produced: &DataType, expected: &ValueFunctionType)
     }
 }
 
-/// Whether `produced` reaches `expected` drawn: a shape read as a colour, the step `slots::plug`
+/// Whether `produced` reaches `expected` drawn: a shape read as a colour or a number, into its
+/// coverage, the step `slots::plug`
 /// offers between them without asking (`ValueTypeStep::Drawn`, for a function of a position
 /// only).
 fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
@@ -235,8 +236,8 @@ fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
 /// into ([`baked_function_type`]): the function's own, for a pin reading ImageData of it; a colour
 /// for a shape, drawn, an opacity, white at that alpha, or a level, an opaque grey, into a pin
 /// reading colours or any ImageData - a shape stored in an ImageData could only be drawn per texel,
-/// and a level is what a colour input reads a number as; else its own, into a pin reading any
-/// ImageData. A constant function fills the ImageData. A function of one float is stored keeping
+/// and a level is what a colour input reads a number as; a shape's coverage into a pin reading
+/// ImageData of numbers, of that ValueType; else its own, into a pin reading any ImageData. A constant function fills the ImageData. A function of one float is stored keeping
 /// its form, in a row of texels (`GridShape::Texture1D`): its own ValueType, into a pin reading
 /// data of that form only. `None` where it is baked into nothing: a function of no grid, a pin of
 /// ImageData of another ValueType or of other data. See `329-Functions Across Calls.md`.
@@ -281,17 +282,20 @@ pub(crate) fn baked_value_type(
                 computed
                     .is_subtype_of(image)
                     .then_some(*computed.value_type())
-            } else if shown.is_color() && shown.is_subtype_of(image.value_type()) {
-                // Drawn, white at its alpha, or a colour of a narrower ValueType, which its
-                // encoding tells.
-                Some(shown)
+            } else if is_drawn(
+                &computed,
+                &LeafType::of(*image.value_type(), computed.form().clone()),
+            ) {
+                // A shape drawn into its coverage: white at its alpha into colours.
+                Some(if image.value_type().is_color() {
+                    ValueType::Color
+                } else {
+                    *image.value_type()
+                })
             } else {
-                // A shape drawn into the coverage of an ImageData of numbers.
-                is_drawn(
-                    &computed,
-                    &LeafType::of(*image.value_type(), computed.form().clone()),
-                )
-                .then_some(*image.value_type())
+                // White at its alpha, a grey, or a colour of a narrower ValueType, which its
+                // encoding tells.
+                (shown.is_color() && shown.is_subtype_of(image.value_type())).then_some(shown)
             }
         }
     }
@@ -1280,11 +1284,10 @@ mod tests {
         );
     }
 
-    /// A shape reaches a colour or a number drawn, as a function or once baked into an image; a
-    /// length, which would read its distance, not; a single distance, which no pixel spreads, is
-    /// drawn into nothing.
+    /// A shape reaches a colour, a number or a length drawn, as a function or once baked into an
+    /// image of them; a single distance, which no pixel spreads, is drawn into nothing.
     #[test]
-    fn a_shape_is_converted_into_a_colour_or_a_number_drawn() {
+    fn a_shape_is_converted_into_what_an_opacity_reads_as_drawn() {
         use slots::{AlphaEncoding, Encoding};
         let function = |encoding: Encoding, form| {
             PinType::ValueFunction(ValueFunctionType {
@@ -1295,28 +1298,20 @@ mod tests {
         let distance = Encoding::SignedDistance;
         let color = Encoding::linear_color(AlphaEncoding::Premultiplied);
         let shape = function(distance, Form::FUNCTION_OF_A_POSITION_2D);
-        let converted = Some(Connection::Converted);
-
-        assert_eq!(
-            shape.connection_into(&function(color, Form::FUNCTION_OF_A_POSITION_2D)),
-            converted
-        );
-        assert_eq!(
-            shape.connection_into(&PinType::Data(DataType::COLOR_IMAGE)),
-            converted
-        );
-        assert_eq!(
-            shape.connection_into(&PinType::Data(DataType::ANY_IMAGE)),
-            converted
-        );
-        assert_eq!(
-            shape.connection_into(&function(Encoding::Number, Form::FUNCTION_OF_A_POSITION_2D)),
-            converted
-        );
-        assert_eq!(
-            shape.connection_into(&function(Encoding::Length, Form::FUNCTION_OF_A_POSITION_2D)),
-            None
-        );
+        for into in [
+            function(color, Form::FUNCTION_OF_A_POSITION_2D),
+            function(Encoding::Number, Form::FUNCTION_OF_A_POSITION_2D),
+            function(Encoding::Length, Form::FUNCTION_OF_A_POSITION_2D),
+            PinType::Data(DataType::COLOR_IMAGE),
+            PinType::Data(DataType::NUMBER_IMAGE),
+            PinType::Data(DataType::ANY_IMAGE),
+        ] {
+            assert_eq!(
+                shape.connection_into(&into),
+                Some(Connection::Converted),
+                "into {into}"
+            );
+        }
         assert_eq!(
             function(distance, Form::Value).connection_into(&function(color, Form::Value)),
             None
@@ -1360,8 +1355,8 @@ mod tests {
     }
 
     /// A shape, or any image, is baked into what an image reader takes: drawn as a colour, into
-    /// a reader of colours, of light, or of any image - a stored shape nothing could read; a
-    /// constant function filling the image.
+    /// a reader of colours, of light, or of any image - a stored shape nothing could read - and
+    /// its coverage into a reader of numbers; a constant function filling the image.
     #[test]
     fn a_bake_s_value_type_is_what_its_reader_reads() {
         use slots::{AlphaEncoding, Encoding};
@@ -1381,6 +1376,10 @@ mod tests {
                 "{reader}"
             );
         }
+        assert_eq!(
+            baked_value_type(&shape, &DataType::NUMBER_IMAGE),
+            Some(ValueType::Number)
+        );
         // A level is baked as the grey a colour input reads it as.
         let numbers = function(Encoding::Number, Form::FUNCTION_OF_A_POSITION_2D);
         assert_eq!(

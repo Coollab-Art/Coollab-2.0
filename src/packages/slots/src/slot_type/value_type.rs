@@ -42,7 +42,8 @@ pub enum ValueType {
     /// is half the image's height in 2D, a meter in 3D.
     Length,
     /// The distance to a shape's edge, negative inside. No `Length`, which is a size: the two
-    /// differ in meaning, not in range. Drawn when read as a `Color` (`ValueTypeStep::Drawn`).
+    /// differ in meaning, not in range. Drawn into its coverage when read as a number, a length or
+    /// a colour (`ValueTypeStep::Drawn`).
     SignedDistance,
     /// A point of the scene frame (`slots`'s `frame.rs`): the image's centre at the origin,
     /// `y` up, 1 half the image's height.
