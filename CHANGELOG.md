@@ -38,6 +38,12 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 Particles, a Table or an image too large for the graphics card, such as one particle on each pixel of a big image, say so and ask for a smaller one, instead of failing with an internal error.
 - 🐛 A grey taken into Oklch has a hue of 0 on every computer, so giving it some chroma turns it the same colour everywhere.
 - 🐛 Kuwahara gives the same image on every graphics card.
+- 🟦 New node Spawn from Image: scatters particles over an image, more where it is opaque, each taking the image's colour where it lands, once at the start or each time an event fires.
+- 💥 Spawn from Table is no longer in the nodes menu: spawning every row of its Table at every frame, it easily filled the graphics card. Projects that use one keep it.
+- 🟦 New node On First Frame: an event firing once, when the preview starts or restarts.
+- 💥 Spawn Burst on Event bursts once at the start unless another event is wired into it or picked for it, instead of waiting for one. Its Burst no longer shows a Trigger button. Projects keep their Spawn Burst as it was until they take the library's new version.
+- 🐛 Particles that keep being born and never die stop multiplying once the graphics card is full, with a warning, instead of running it out of memory and freezing Coollab.
+- 🐛 When the graphics card runs out of memory, the preview stops and shows the error until you change the graph or restart it, instead of freezing Coollab trying again at every frame.
 
 ## 2.0.0-alpha.3 Modulation
 
