@@ -13,6 +13,8 @@ shift 3
 
 export PKG_CONFIG_PATH="$dav1d_prefix/lib/pkgconfig"
 cd "$source_dir"
+# What configure tried last, which its own message does not say.
+trap '[ -f ffbuild/config.log ] && tail -n 80 ffbuild/config.log' ERR
 ./configure \
     --prefix="$install_prefix" \
     --disable-gpl --disable-nonfree --disable-autodetect \

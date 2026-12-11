@@ -139,6 +139,8 @@ jobs:
           meson install -C dav1d/build
           # The name FFmpeg's MSVC toolchain turns `-ldav1d` into.
           Copy-Item dav1d-prefix/lib/libdav1d.a dav1d-prefix/lib/dav1d.lib
+          Get-ChildItem dav1d-prefix/lib
+          Get-Content dav1d-prefix/lib/pkgconfig/dav1d.pc
       - name: FFmpeg
         shell: msys2 {0}
         run: |
