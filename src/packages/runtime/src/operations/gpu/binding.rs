@@ -371,6 +371,7 @@ pub(crate) fn create_bind_groups(
         ));
     }
     verify_no_misread_length(resources)?;
+    verify_storage_buffers_fit(gpu, resources)?;
     let _scope = tracing::info_span!("create bind groups").entered();
     gpu.catch_errors("create a bind group", || {
         layouts
@@ -439,4 +440,31 @@ fn verify_no_misread_length(resources: &[(BindingLocation, BoundResource)]) -> R
                 location.group_index, location.binding_index
             )),
     )
+}
+
+/// Errs when a pass binds a storage buffer larger than the GPU binds at once
+/// (`max_storage_buffer_binding_size`, 128 MiB on some): the user's to shrink,
+/// where wgpu's validation would call it a bug.
+fn verify_storage_buffers_fit(
+    gpu: &GpuDevice,
+    resources: &[(BindingLocation, BoundResource)],
+) -> Result<()> {
+    let limit_in_bytes = gpu.device.limits().max_storage_buffer_binding_size;
+    let too_large = resources.iter().find_map(|(location, resource)| match resource {
+        BoundResource::StorageBuffer { size_in_bytes, .. } if *size_in_bytes > limit_in_bytes => {
+            Some((location, *size_in_bytes))
+        }
+        _ => None,
+    });
+    let Some((location, size_in_bytes)) = too_large else {
+        return Ok(());
+    };
+    Err(user_error!(
+        "a buffer of {size_in_bytes} bytes is larger than this GPU binds at once ({limit_in_bytes} bytes)"
+    )
+    .fix("use fewer particles or rows, or a smaller image")
+    .context(format!(
+        "binding the storage buffer at group {}, binding {}",
+        location.group_index, location.binding_index
+    )))
 }
