@@ -34,6 +34,7 @@ use crate::whos_here::show_whos_here;
 use egui::{Align, Button, Context, Layout, MenuBar, Panel, RichText, Ui, UiBuilder};
 use machine_info::Bottleneck;
 use runtime::Simulation;
+use slots::ResolutionScale;
 use std::mem::take;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -919,9 +920,15 @@ impl EditorState {
             .fix(fix),
             // TODO(Profiling) a UiNode another owns is timed apart from its owner, whose badge shows
             // its own cost alone: the owner's badge to add up the UiNodes it owns.
-            Some(Location::CostliestNodes(
-                (costliest.into_iter()).map(|(node, _, _)| node).collect(),
-            )),
+            Some(Location::CostliestNodes {
+                halved: (costliest.first())
+                    .and_then(|(node, _, _)| self.document.node(*node))
+                    .and_then(|node| {
+                        ResolutionScale::new(node.payload.quality().resolution_scale.get() / 2.0)
+                            .ok()
+                    }),
+                nodes: (costliest.into_iter()).map(|(node, _, _)| node).collect(),
+            }),
         )
     }
 }

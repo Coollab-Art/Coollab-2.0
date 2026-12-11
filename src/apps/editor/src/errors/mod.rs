@@ -27,7 +27,7 @@ use crate::document::{AssetId, Document, NodeId};
 use crate::node_graph::shown_nodes;
 use coollab_formats::ui_graph::ParticleHint;
 use coollab_scenes::EntryLocation;
-use slots::ColorsMixInAPickedSpace;
+use slots::{ColorsMixInAPickedSpace, ResolutionScale};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use utils::{Error, ErrorKind, session_hash};
@@ -40,9 +40,14 @@ pub enum Location {
     /// ([`shown_nodes`]).
     Nodes(Vec<NodeId>),
     ExportDialog,
-    /// The few UiNodes that cost the preview the most: its link turns the
+    /// The few UiNodes that cost the preview the most, the costliest first: its link turns the
     /// performance badges on, and shows them.
-    CostliestNodes(Vec<NodeId>),
+    CostliestNodes {
+        nodes: Vec<NodeId>,
+        /// The costliest's resolution scale halved, which another link sets: a quarter of its
+        /// pixels to compute. `None` when the costliest is in no graph.
+        halved: Option<ResolutionScale>,
+    },
 }
 
 /// An ongoing condition, one at a time per key.
@@ -110,7 +115,7 @@ impl Report {
         match &self.location {
             Some(Location::Nodes(nodes)) => nodes,
             // Slow is no fault of the UiNode's: no badge on it.
-            Some(Location::ExportDialog | Location::CostliestNodes(_)) | None => &[],
+            Some(Location::ExportDialog | Location::CostliestNodes { .. }) | None => &[],
         }
     }
 }
@@ -355,7 +360,7 @@ impl Errors {
             // Before the details, which run over several lines.
             Some(Location::Nodes(nodes)) => format!("at nodes {nodes:?}: "),
             Some(Location::ExportDialog) => "in the export dialog: ".to_owned(),
-            Some(Location::CostliestNodes(nodes)) => format!("costliest nodes {nodes:?}: "),
+            Some(Location::CostliestNodes { nodes, .. }) => format!("costliest nodes {nodes:?}: "),
             None => String::new(),
         };
         // Two macros rather than one `event!`: tracing needs the level at
