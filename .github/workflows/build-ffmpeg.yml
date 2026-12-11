@@ -147,7 +147,8 @@ jobs:
           # MSYS's `link` would shadow MSVC's linker.
           rm -f /usr/bin/link.exe
           workspace=$(cygpath -u "$GITHUB_WORKSPACE")
-          bash .github/scripts/build-ffmpeg.sh ffmpeg "$workspace/dav1d-prefix" "$workspace/prefix" --toolchain=msvc
+          # The DLL C runtime, as dav1d (`b_vscrt=md`) and Rust use.
+          bash .github/scripts/build-ffmpeg.sh ffmpeg "$workspace/dav1d-prefix" "$workspace/prefix" --toolchain=msvc --extra-cflags=-MD
       - name: Package
         shell: bash
         # The DLLs beside their import libraries.
