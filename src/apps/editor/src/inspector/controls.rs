@@ -3,12 +3,15 @@
 //! beside it - a broken one saying why, one waiting to pick the value up where
 //! it is - and Learn mode's cell selecting it for the next control moved.
 
-use crate::command::CommandQueue;
 use crate::command::commands::controllers;
-use crate::controllers::{Controllers, LearnTarget};
+use crate::command::keymap::chords_label;
+use crate::command::{CommandId, CommandQueue};
+use crate::command_button::command_button_with;
+use crate::controllers::Controllers;
 use crate::document::{ControllerMapping, Document, MappingId, NodeId};
+use crate::errors::show_error_body;
 use control::pickup_position;
-use egui::{Label, RichText, Sense, Ui};
+use egui::{Button, Label, RichText, Sense, Ui};
 use slots::SlotId;
 use slots::prelude::Value;
 
@@ -29,8 +32,9 @@ pub(super) fn mappable_label(
     label: &str,
     commands: &mut CommandQueue,
 ) {
-    let mappings: Vec<(MappingId, &ControllerMapping)> =
-        document.controller_mappings_of(target.node, target.pin).collect();
+    let mappings: Vec<(MappingId, &ControllerMapping)> = document
+        .controller_mappings_of(target.node, target.pin)
+        .collect();
     ui.horizontal(|ui| {
         let response = ui.add(Label::new(label).sense(Sense::click()));
         response
@@ -39,8 +43,10 @@ pub(super) fn mappable_label(
         for (id, mapping) in &mappings {
             mapping_badge(ui, document, controllers, *id, mapping, target.value);
         }
-        if is_learning(controllers, target.node, target.pin) && !controllers.learn_mode {
-            ui.label(RichText::new("Move a control... (Esc cancels)").weak());
+        if controllers.is_learning(target.node, target.pin) && !controllers.learn_mode {
+            let cancel = chords_label(ui.ctx(), controllers::StopLearning::ID)
+                .map_or_else(String::new, |chords| format!(" ({chords} cancels)"));
+            ui.label(RichText::new(format!("Move a control...{cancel}")).weak());
         }
     });
 }
@@ -55,7 +61,7 @@ pub(super) fn learn_mode_cell(
     pin: &SlotId,
     commands: &mut CommandQueue,
 ) {
-    let selected = is_learning(controllers, node, pin);
+    let selected = controllers.is_learning(node, pin);
     let mapped = document.controller_mappings_of(node, pin).next().is_some();
     let text = match (selected, mapped) {
         (true, _) => "Move a control to map it",
@@ -76,19 +82,17 @@ fn controller_menu(
     mappings: &[(MappingId, &ControllerMapping)],
     commands: &mut CommandQueue,
 ) {
-    if ui.button("Map to a controller").clicked() {
-        commands.push(controllers::Learn {
-            node: target.node,
-            pin: target.pin.clone(),
-        });
+    let learn = controllers::Learn {
+        node: target.node,
+        pin: target.pin.clone(),
+    };
+    if command_button_with(ui, commands, Button::new("Map to a controller"), learn).clicked() {
         ui.close();
     }
     for (id, mapping) in mappings {
-        if ui
-            .button(format!("Remove mapping ({})", mapping.mapping.control))
-            .clicked()
+        let remove = Button::new(format!("Remove mapping ({})", mapping.mapping.control));
+        if command_button_with(ui, commands, remove, controllers::Remove { mapping: *id }).clicked()
         {
-            commands.push(controllers::Remove { mapping: *id });
             ui.close();
         }
     }
@@ -108,7 +112,10 @@ fn mapping_badge(
     let warn = ui.visuals().warn_fg_color;
     if let Err(error) = document.verify_controller_mapping(mapping) {
         ui.label(RichText::new(format!("{} (broken)", control.kind)).color(warn))
-            .on_hover_text(format!("{control} drives nothing: {error}"));
+            .on_hover_ui(|ui| {
+                ui.label(format!("{control} drives nothing:"));
+                show_error_body(ui, &error);
+            });
         return;
     }
     let waiting = (controllers.takeover(id))
@@ -126,11 +133,4 @@ fn mapping_badge(
                 .on_hover_text(control.to_string());
         }
     }
-}
-
-fn is_learning(controllers: &Controllers, node: NodeId, pin: &SlotId) -> bool {
-    controllers.learning.as_ref() == Some(&LearnTarget {
-        node,
-        pin: pin.clone(),
-    })
 }

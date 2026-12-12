@@ -14,7 +14,7 @@ use utils::Result;
 /// nothing is wired into, as `controllers.map` does - the virtual controller's
 /// included. `controllers.stop_learning` cancels it; learning another value
 /// replaces it.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Hash, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Learn {
     pub node: NodeId,

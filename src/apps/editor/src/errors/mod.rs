@@ -23,7 +23,7 @@ mod window;
 pub use widget::{highlight_nodes, show_error_body, show_location_link, take_highlighted_nodes};
 pub use window::{show_errors_menu, show_errors_window};
 
-use crate::document::{AssetId, Document, NodeId};
+use crate::document::{AssetId, Document, MappingId, NodeId};
 use crate::node_graph::shown_nodes;
 use coollab_formats::ui_graph::ParticleHint;
 use coollab_scenes::EntryLocation;
@@ -58,6 +58,10 @@ pub enum StatusKey {
     GpuDevice,
     /// The audio input the graph needs could not be opened, or stopped.
     AudioDevice,
+    /// The MIDI ports cannot be heard: a system without MIDI, a port another app holds.
+    MidiDevice,
+    /// The controller mapping's last move could not drive its value.
+    ControllerMapping(MappingId),
     /// A library file on disk does not parse, or loaded with warnings.
     LibraryFile(EntryLocation),
     /// A library file's path is not valid UTF-8, so it names no entry.

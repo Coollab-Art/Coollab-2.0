@@ -5,7 +5,7 @@
 use super::project::folder;
 use super::{add_intrinsic, click_label, is_shown, place, undo};
 use crate::command::commands::graph::{CollapseIntoInput, Connect};
-use crate::command::commands::{canvas, controllers, project};
+use crate::command::commands::{canvas, controllers, project, virtual_controller};
 use crate::document::test_support::input;
 use crate::document::{MappingId, NodeId, output_id};
 use crate::project::MANIFEST;
@@ -13,24 +13,9 @@ use crate::test_harness::TestEditor;
 use control::{Action, ControlKind, MappedRange, Takeover, VirtualController};
 use coollab_formats::value_input_id;
 use egui::Pos2;
+use slots::SlotId;
 use slots::prelude::{BoolValue, NumberValue, Value};
-use slots::{SlotId, SlotPath};
 use std::collections::BTreeSet;
-
-/// Maps the virtual controller's slider `index` onto the input `pin` of `node`.
-fn map_slider(editor: &mut TestEditor, node: NodeId, pin: &str, index: u8) -> MappingId {
-    let answer = editor.run_command_json(controllers::Map {
-        node,
-        pin: SlotId::new(pin).unwrap(),
-        control: VirtualController::control(ControlKind::Slider(index)),
-    });
-    serde_json::from_value(answer["mapping"].clone()).unwrap()
-}
-
-/// The UiNode the mapping `id` drives.
-fn target(editor: &TestEditor, id: MappingId) -> NodeId {
-    editor.document().controller_mapping(id).unwrap().node
-}
 
 /// A Square wired into an Outline's shape alone, its size mapped, collapses into it with its
 /// mapping, which undo puts back onto the Square.
@@ -70,79 +55,6 @@ fn a_collapsed_node_keeps_its_mappings() {
     assert_eq!(target(&editor, mapping), square);
 }
 
-/// A Number Value UiNode, placed at `x`.
-fn number_value(editor: &mut TestEditor, x: f32) -> NodeId {
-    let scene = editor.shown_scene();
-    let node = add_intrinsic(editor, scene, "value.number", Pos2::new(x, 0.0));
-    editor.settle();
-    node
-}
-
-/// What the compiled graph reads for the value of the Value UiNode `node`.
-fn value_of(editor: &TestEditor, node: NodeId) -> Value {
-    let node = editor.document().node(node).unwrap();
-    let (value, _) = node.payload.unwired_value(&SlotPath::of_slot(value_input_id())).unwrap();
-    value.into_owned()
-}
-
-fn number_of(editor: &TestEditor, node: NodeId) -> f64 {
-    let Value::Number(NumberValue(number)) = value_of(editor, node) else {
-        panic!("not a Number")
-    };
-    number
-}
-
-/// Waits for a control moved onto the value of the Value UiNode `node`.
-fn learn(editor: &mut TestEditor, node: NodeId) {
-    editor
-        .run_command(controllers::Learn {
-            node,
-            pin: value_input_id(),
-        })
-        .unwrap();
-}
-
-fn move_slider(editor: &mut TestEditor, slider: usize, position: f64) {
-    editor
-        .run_command(controllers::MoveVirtualSlider { slider, position })
-        .unwrap();
-    editor.settle();
-}
-
-fn press_button(editor: &mut TestEditor, button: usize, pressed: bool) {
-    editor
-        .run_command(controllers::PressVirtualButton { button, pressed })
-        .unwrap();
-    editor.settle();
-}
-
-/// The mappings onto the value of the Value UiNode `node`.
-fn mappings_of(editor: &TestEditor, node: NodeId) -> Vec<MappingId> {
-    let pin = value_input_id();
-    (editor.document().controller_mappings_of(node, &pin))
-        .map(|(id, _)| id)
-        .collect()
-}
-
-/// The mapping onto `node` makes its control's position win at once, and its range.
-fn jump(editor: &mut TestEditor, node: NodeId) -> (f64, f64) {
-    let mapping = mappings_of(editor, node)[0];
-    editor
-        .run_command(controllers::SetTakeover {
-            mapping,
-            takeover: Takeover::Jump,
-        })
-        .unwrap();
-    let Action::Continuous {
-        range: MappedRange::Numbers { range, .. },
-        ..
-    } = &editor.document().controller_mapping(mapping).unwrap().mapping.action
-    else {
-        panic!("not a range of numbers")
-    };
-    (range.min.0, range.max.0)
-}
-
 /// Learning maps the next control moved, which then sets the value: its moves one undo entry.
 #[test]
 fn a_learned_slider_drives_its_value_one_undo_entry_per_gesture() {
@@ -175,7 +87,9 @@ fn learn_mode_maps_values_in_a_row() {
     let values: Vec<NodeId> = (0..3)
         .map(|index| number_value(&mut editor, index as f32 * 200.0))
         .collect();
-    editor.run_command(controllers::ToggleLearnMode).unwrap();
+    editor
+        .run_command(controllers::SetLearnMode { on: true })
+        .unwrap();
     for (slider, value) in values.iter().enumerate() {
         learn(&mut editor, *value);
         move_slider(&mut editor, slider, 0.5);
@@ -197,7 +111,12 @@ fn mappings_are_many_to_many() {
     map_slider(&mut editor, first, value_input_id().as_str(), 0);
     map_slider(&mut editor, first, value_input_id().as_str(), 1);
     map_slider(&mut editor, second, value_input_id().as_str(), 1);
-    for mapping in editor.document().controller_mappings().map(|(id, _)| id).collect::<Vec<_>>() {
+    for mapping in editor
+        .document()
+        .controller_mappings()
+        .map(|(id, _)| id)
+        .collect::<Vec<_>>()
+    {
         editor
             .run_command(controllers::SetTakeover {
                 mapping,
@@ -245,7 +164,9 @@ fn the_inspector_s_learn_mode_selects_a_value_for_the_next_control() {
             wires: BTreeSet::new(),
         })
         .unwrap();
-    editor.run_command(controllers::ToggleLearnMode).unwrap();
+    editor
+        .run_command(controllers::SetLearnMode { on: true })
+        .unwrap();
     editor.settle();
     click_label(&mut editor, "Click, then move a control");
     move_slider(&mut editor, 0, 0.5);
@@ -272,4 +193,102 @@ fn a_reopened_project_keeps_its_mappings() {
         .unwrap();
     editor.settle();
     assert_eq!(target(&editor, mapping), value);
+}
+
+/// Maps the virtual controller's slider `index` onto the input `pin` of `node`.
+fn map_slider(editor: &mut TestEditor, node: NodeId, pin: &str, index: u8) -> MappingId {
+    let answer = editor.run_command_json(controllers::Map {
+        node,
+        pin: SlotId::new(pin).unwrap(),
+        control: VirtualController::control(ControlKind::Slider(index)),
+    });
+    serde_json::from_value(answer["mapping"].clone()).unwrap()
+}
+
+/// The UiNode the mapping `id` drives.
+fn target(editor: &TestEditor, id: MappingId) -> NodeId {
+    editor.document().controller_mapping(id).unwrap().node
+}
+
+/// A Number Value UiNode, placed at `x`.
+fn number_value(editor: &mut TestEditor, x: f32) -> NodeId {
+    let scene = editor.shown_scene();
+    let node = add_intrinsic(editor, scene, "value.number", Pos2::new(x, 0.0));
+    editor.settle();
+    node
+}
+
+/// What the compiled graph reads for the value of the Value UiNode `node`.
+fn value_of(editor: &TestEditor, node: NodeId) -> Value {
+    let (value, _) = editor
+        .document()
+        .node(node)
+        .unwrap()
+        .payload
+        .own_value()
+        .unwrap();
+    value.into_owned()
+}
+
+fn number_of(editor: &TestEditor, node: NodeId) -> f64 {
+    let Value::Number(NumberValue(number)) = value_of(editor, node) else {
+        panic!("not a Number")
+    };
+    number
+}
+
+/// Waits for a control moved onto the value of the Value UiNode `node`.
+fn learn(editor: &mut TestEditor, node: NodeId) {
+    editor
+        .run_command(controllers::Learn {
+            node,
+            pin: value_input_id(),
+        })
+        .unwrap();
+}
+
+fn move_slider(editor: &mut TestEditor, slider: usize, position: f64) {
+    editor
+        .run_command(virtual_controller::MoveSlider { slider, position })
+        .unwrap();
+    editor.settle();
+}
+
+fn press_button(editor: &mut TestEditor, button: usize, pressed: bool) {
+    editor
+        .run_command(virtual_controller::PressButton { button, pressed })
+        .unwrap();
+    editor.settle();
+}
+
+/// The mappings onto the value of the Value UiNode `node`.
+fn mappings_of(editor: &TestEditor, node: NodeId) -> Vec<MappingId> {
+    let pin = value_input_id();
+    (editor.document().controller_mappings_of(node, &pin))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The mapping onto `node` makes its control's position win at once, and its range.
+fn jump(editor: &mut TestEditor, node: NodeId) -> (f64, f64) {
+    let mapping = mappings_of(editor, node)[0];
+    editor
+        .run_command(controllers::SetTakeover {
+            mapping,
+            takeover: Takeover::Jump,
+        })
+        .unwrap();
+    let Action::Continuous {
+        range: MappedRange::Numbers { range, .. },
+        ..
+    } = &editor
+        .document()
+        .controller_mapping(mapping)
+        .unwrap()
+        .mapping
+        .action
+    else {
+        panic!("not a range of numbers")
+    };
+    (range.min.0, range.max.0)
 }

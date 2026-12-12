@@ -271,6 +271,7 @@ const OUR_TARGETS: &[&str] = &[
     "coollab",
     "editor",
     "runtime",
+    "control",
     "compiler",
     "coollab_formats",
     "coollab_scenes",

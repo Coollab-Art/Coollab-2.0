@@ -33,10 +33,14 @@ use crate::node_graph::NodeGraphState;
 use compiler::BakeDecisions;
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
-use node::show_node;
+use node::{InspectorContext, show_node};
 use scene::show_scene;
 use wire::show_wire;
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the tab viewer's handles, each independent: a struct bundling them would be built only here"
+)]
 pub fn show_inspector(
     ui: &mut Ui,
     document: &Document,
@@ -50,11 +54,15 @@ pub fn show_inspector(
     let selection = node_graph.canvas.selection();
     match (selection.nodes.first(), selection.wires.first()) {
         (Some(node), None) if selection.nodes.len() == 1 => {
-            show_node(
-                ui,
+            let context = InspectorContext {
                 document,
                 controllers,
                 library,
+                depth: 0,
+            };
+            show_node(
+                ui,
+                &context,
                 *node,
                 widget_renders,
                 bake_decisions,

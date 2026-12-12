@@ -2,21 +2,25 @@
 //! and what their moves do: each frame, the controls moved since the last one
 //! become commands, a value set as a slider drag sets it, an Event triggered as
 //! its button triggers it, or a control learned onto the value waiting for one.
-//! See `58-MIDI Controller.md`.
+//! See `355-Controller Mappings.md`.
 
 use crate::command::commands::{controllers, preview};
 use crate::command::{Command, CommandContext};
 use crate::document::{Document, MappingId, NodeId};
-use control::{Devices, OpenMidi, TakeoverState, evaluate, learned_control};
+use crate::errors::{Errors, Location, StatusKey};
+use control::{Devices, Mapping, OpenMidi, Router, TakeoverState};
 use slots::prelude::Value;
 use slots::{SlotId, SlotPath};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeSet;
+use utils::Result;
 
 /// The devices, and what the session remembers of them: never saved.
 pub struct Controllers {
     devices: Devices,
-    /// Where each mapping's control was, for its takeover.
-    takeovers: HashMap<MappingId, TakeoverState>,
+    /// What each mapping's control did last, for its takeover.
+    router: Router<MappingId>,
+    /// The mappings whose last move failed, each shown as a status until one succeeds.
+    failing: BTreeSet<MappingId>,
     /// The value the next control moved maps onto, if one waits for it.
     pub learning: Option<LearnTarget>,
     /// Learn mode: a click on a value selects it for `learning` instead of
@@ -38,12 +42,11 @@ pub struct LearnTarget {
 impl Controllers {
     /// Hears the MIDI ports when `open_midi` says so, calling `wake` on each
     /// control moved, from the thread it arrives on.
-    pub fn new(open_midi: OpenMidi, wake: impl Fn() + Send + 'static) -> Self {
-        let devices = Devices::new(open_midi);
-        devices.set_wake_hook(wake);
+    pub fn new(open_midi: OpenMidi, wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
-            devices,
-            takeovers: HashMap::new(),
+            devices: Devices::new(open_midi, wake),
+            router: Router::new(),
+            failing: BTreeSet::new(),
             learning: None,
             learn_mode: false,
             window_open: false,
@@ -62,71 +65,104 @@ impl Controllers {
     /// Where the control of the mapping `id` was last, if it has moved this
     /// session.
     pub fn takeover(&self, id: MappingId) -> Option<&TakeoverState> {
-        self.takeovers.get(&id)
+        self.router.takeover(id)
+    }
+
+    /// Whether the next control moved maps onto the input `pin` of `node`.
+    pub fn is_learning(&self, node: NodeId, pin: &SlotId) -> bool {
+        (self.learning.as_ref()).is_some_and(|target| target.node == node && target.pin == *pin)
     }
 }
 
-/// The commands the controls moved since the last frame issue: the mapping
-/// learned, or each value their mappings set - two moves of one value in a
-/// frame each starting from where the one before left it. A broken mapping
-/// drives nothing. The devices' errors go to the error sink.
+/// The commands the controls moved since the last frame issue, against the document as this
+/// frame's other commands left it: the mapping learned, the value each target ends the frame at,
+/// each Event triggered. A broken mapping drives nothing; one failing to drive its value, and
+/// the MIDI ports failing, are statuses.
 pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>> {
-    for error in ctx.controllers.devices.drain_errors() {
-        ctx.errors.report(error, None);
-    }
-    let events = ctx.controllers.devices.drain_events();
-    if events.is_empty() {
-        return Vec::new();
-    }
-    if let Some(target) = &ctx.controllers.learning
-        && let Some(learned) = learned_control(&events)
-    {
-        let map = controllers::Map {
+    let controllers = &mut *ctx.controllers;
+    ctx.errors.set_status_from(
+        StatusKey::MidiDevice,
+        controllers.devices.midi_problem().map_or(Ok(()), Err),
+    );
+    let events = controllers.devices.drain_events();
+    let document: &Document = ctx.document;
+    let usable: Vec<(MappingId, (NodeId, SlotId), &Mapping)> = (document.controller_mappings())
+        .filter(|(_, mapping)| document.verify_controller_mapping(mapping).is_ok())
+        .map(|(id, mapping)| (id, (mapping.node, mapping.pin.clone()), &mapping.mapping))
+        .collect();
+    let routed = controllers.router.route(
+        &events,
+        controllers.learning.is_some(),
+        &usable,
+        |(node, pin)| current_value(document, *node, pin),
+    );
+    show_failures(
+        ctx.errors,
+        &mut controllers.failing,
+        document,
+        routed.outcomes,
+    );
+    let mut commands: Vec<Box<dyn Command>> = Vec::new();
+    if let (Some(control), Some(target)) = (routed.learned, &controllers.learning) {
+        commands.push(Box::new(controllers::Map {
             node: target.node,
             pin: target.pin.clone(),
-            control: learned.control.clone(),
-        };
-        ctx.controllers.learning = None;
-        // What the control did to be learned drives nothing.
-        return vec![Box::new(map)];
+            control,
+        }));
     }
-    let document: &Document = ctx.document;
-    let mut set: BTreeMap<(NodeId, SlotId), Value> = BTreeMap::new();
-    let mut commands: Vec<Box<dyn Command>> = Vec::new();
-    for event in &events {
-        let mappings = (document.controller_mappings())
-            .filter(|(_, mapping)| mapping.mapping.control == event.control)
-            .filter(|(_, mapping)| document.verify_controller_mapping(mapping).is_ok());
-        for (id, mapping) in mappings {
-            let target = (mapping.node, mapping.pin.clone());
-            let Some(current) = (set.get(&target).cloned()).or_else(|| {
-                let node = &document.node(mapping.node)?.payload;
-                let (value, _) = node.unwired_value(&SlotPath::of_slot(mapping.pin.clone()))?;
-                Some(value.into_owned())
-            }) else {
-                continue;
-            };
-            let takeover = ctx.controllers.takeovers.entry(id).or_default();
-            match evaluate(event.motion, &mapping.mapping.action, &current, takeover) {
-                Ok(None) => {}
-                Ok(Some(Value::Event(_))) => commands.push(Box::new(preview::TriggerEvent {
-                    node: mapping.node,
-                    pin: mapping.pin.clone(),
-                })),
-                Ok(Some(value)) => {
-                    commands.push(Box::new(controllers::DriveValue {
-                        node: mapping.node,
-                        pin: mapping.pin.clone(),
-                        value: value.clone(),
-                    }));
-                    set.insert(target, value);
-                }
-                Err(error) => ctx.errors.report(
-                    error.context(format!("driving \"{}\" with {}", mapping.pin, event.control)),
-                    None,
-                ),
-            }
-        }
+    for ((node, pin), value) in routed.values {
+        commands.push(Box::new(controllers::DriveValue { node, pin, value }));
+    }
+    for (node, pin) in routed.triggers {
+        commands.push(Box::new(preview::TriggerEvent { node, pin }));
     }
     commands
+}
+
+/// The value the input `pin` of `node` takes while nothing is wired into it.
+fn current_value(document: &Document, node: NodeId, pin: &SlotId) -> Option<Value> {
+    let node = &document.node(node)?.payload;
+    let (value, _) = node.unwired_value(&SlotPath::of_slot(pin.clone()))?;
+    Some(value.into_owned())
+}
+
+/// Each mapping whose move failed as a status on its UiNode, cleared once one succeeds or the
+/// mapping no longer drives anything.
+fn show_failures(
+    errors: &mut Errors,
+    failing: &mut BTreeSet<MappingId>,
+    document: &Document,
+    outcomes: Vec<(MappingId, Result<()>)>,
+) {
+    failing.retain(|id| {
+        let drives = (document.controller_mapping(*id))
+            .is_some_and(|mapping| document.verify_controller_mapping(mapping).is_ok());
+        if !drives {
+            errors.clear_status(&StatusKey::ControllerMapping(*id));
+        }
+        drives
+    });
+    for (id, outcome) in outcomes {
+        let key = StatusKey::ControllerMapping(id);
+        match (outcome, document.controller_mapping(id)) {
+            (Ok(()), _) => {
+                if failing.remove(&id) {
+                    errors.clear_status(&key);
+                }
+            }
+            (Err(error), Some(mapping)) => {
+                let context = format!(
+                    "driving \"{}\" with {}",
+                    mapping.pin, mapping.mapping.control
+                );
+                errors.set_status(
+                    key,
+                    error.context(context),
+                    Some(Location::Nodes(vec![mapping.node])),
+                );
+                failing.insert(id);
+            }
+            (Err(_), None) => {}
+        }
+    }
 }

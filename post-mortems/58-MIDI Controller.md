@@ -2,6 +2,8 @@
 
 *2026 April 5*
 
+*The MIDI backend now lives in the `control` package, and mappings in the project document: see [355-Controller Mappings.md](355-Controller%20Mappings.md). The library choices and the port decisions below still stand.*
+
 ## Goal
 
 Allow users to map physical MIDI controllers (knobs, faders, buttons, pads) to control Blackboard variables and switch scenes in real-time.
@@ -25,6 +27,8 @@ Alternative: **parse manually** - the byte protocol is simple (`status_byte & 0x
 ## Architecture decisions
 
 ### MidiManager is independent of Runtime
+
+(The manager below is gone: `control::Devices` watches the ports on a thread of its own, owned by the editor's `Controllers`; `355-Controller Mappings.md`.)
 
 Initially we put MidiManager inside Runtime, but this caused lock contention: the MIDI polling loop needed the Runtime lock just to drain events, while the render thread also holds it. Since MIDI is purely a control surface (writes to Blackboard variables, doesn't flow through the render graph), it has no reason to share Runtime's lock.
 
@@ -63,7 +67,7 @@ The mapping table is a `HashMap<MidiEventId, MidiAction>`. `MidiEventId` is an e
 - ~~`SetValue { variable_id, value: VariableData }` - write a typed value directly~~
 - ~~`MapContinuous { variable_id }` - interpolate the event's normalized value into the variable's min..max range~~
 
-(Since step 7 of the slots plan, which removed the `variables` crate, an action names a `ValueKey` and writes the simulation's value store through `set(.., Origin::Midi)`, its range read from the entry's editing spec. Nothing calls `midi.rs` until step 8 moves it into the `control` package.)
+~~(Since step 7 of the slots plan, which removed the `variables` crate, an action names a `ValueKey` and writes the simulation's value store through `set(.., Origin::Midi)`, its range read from the entry's editing spec. Nothing calls `midi.rs` until step 8 moves it into the `control` package.)~~ A `control::Mapping` is a control and an `Action` owning its range; the host routes what `control::evaluate` returns (`355-Controller Mappings.md`).
 
 ## Variable system refactor (done alongside MIDI)
 

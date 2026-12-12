@@ -274,8 +274,7 @@ pub enum Edit {
         mapping: ControllerMapping,
     },
     /// Replaces the mapping `id`, which must be there: its range, its
-    /// takeover or its action edited, or the UiNode it targets moved to
-    /// another id. Recompiles nothing.
+    /// takeover or its action edited. Recompiles nothing.
     SetControllerMapping {
         id: MappingId,
         mapping: ControllerMapping,
@@ -882,7 +881,7 @@ mod tests {
             control,
             &Value::Number(NumberValue(0.5)),
             &slots::EditingSpec::of_soft_range(0.0, 1.0),
-            None,
+            slots::SoftRange::default(),
         )
         .unwrap();
         ControllerMapping {
@@ -932,16 +931,12 @@ mod tests {
         let mut document = Document::new();
         let generator = place(&mut document, &mut minter, "generator.fs");
         let post = place(&mut document, &mut minter, "float_then_image.fs");
-        assert!(
-            (document.verify_controller_mapping(&mapping_onto(post, "amount"))).is_ok()
-        );
+        assert!((document.verify_controller_mapping(&mapping_onto(post, "amount"))).is_ok());
         assert!(
             (document.verify_controller_mapping(&mapping_onto(post, "missing_input"))).is_err()
         );
         add_wire(&mut document, wire(generator, post, "amount"));
-        assert!(
-            (document.verify_controller_mapping(&mapping_onto(post, "amount"))).is_err()
-        );
+        assert!((document.verify_controller_mapping(&mapping_onto(post, "amount"))).is_err());
     }
 
     /// The preconditions a command owes the edit layer, reported as bugs.

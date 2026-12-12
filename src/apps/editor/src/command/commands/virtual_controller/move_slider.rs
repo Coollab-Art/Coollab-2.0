@@ -11,14 +11,14 @@ use utils::Result;
 /// controller: what it is mapped onto follows at the next frame.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct MoveVirtualSlider {
-    /// From 0 to 7.
+pub struct MoveSlider {
+    /// Which slider, from 0 to 7: the virtual controller shows them numbered 1 to 8.
     pub slider: usize,
     /// From 0 to 1.
     pub position: f64,
 }
 
-impl Command for MoveVirtualSlider {
+impl Command for MoveSlider {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         (ctx.controllers.devices_mut().virtual_controller_mut())
             .move_slider(self.slider, self.position);
@@ -48,6 +48,6 @@ impl Command for MoveVirtualSlider {
 }
 
 /// It moves the virtual controller, which undo does not record; what that drives it does.
-impl StaticRisk for MoveVirtualSlider {
+impl StaticRisk for MoveSlider {
     const RISK: Risk = Risk::NonDestructive;
 }

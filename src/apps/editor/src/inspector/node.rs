@@ -1,8 +1,8 @@
+use super::controls::{Target, learn_mode_cell, mappable_label};
 use super::editing_spec::editing_spec_editor;
 use super::hint;
 use super::quality::quality_editor;
 use super::table_input::table_inputs;
-use super::controls::{Target, learn_mode_cell, mappable_label};
 use super::value_widgets::value_widget;
 use crate::command::commands::graph::{PLAYS_A_PART, SetPlacedAs, placed_as_label};
 use crate::command::commands::{SceneToRun, graph, history, preview};
@@ -32,14 +32,17 @@ use std::sync::Arc;
 
 pub(super) fn show_node(
     ui: &mut Ui,
-    document: &Document,
-    controllers: &Controllers,
-    library: &SceneLibrary,
+    context: &InspectorContext,
     id: NodeId,
     widget_renders: &mut WidgetRenders,
     bake_decisions: &BakeDecisions,
     commands: &mut CommandQueue,
 ) {
+    let InspectorContext {
+        document,
+        controllers,
+        ..
+    } = *context;
     let Some(node) = document.node(id) else {
         return hint(ui, "That node is gone.");
     };
@@ -125,13 +128,7 @@ pub(super) fn show_node(
     match why_nothing_loaded(node) {
         Some(why) => hint(ui, why),
         None => {
-            let context = InspectorContext {
-                document,
-                controllers,
-                library,
-                depth: 0,
-            };
-            let shown = show_inputs(ui, &context, (id, node), wired, widget_renders, commands);
+            let shown = show_inputs(ui, context, (id, node), wired, widget_renders, commands);
             if shown == 0 {
                 hint(
                     ui,
@@ -157,12 +154,12 @@ fn why_nothing_loaded(node: &UiNode) -> Option<&'static str> {
 
 /// What the inspector of a UiNode, or of one nested in it, reads.
 #[derive(Clone, Copy)]
-struct InspectorContext<'a> {
-    document: &'a Document,
-    controllers: &'a Controllers,
-    library: &'a SceneLibrary,
+pub(super) struct InspectorContext<'a> {
+    pub document: &'a Document,
+    pub controllers: &'a Controllers,
+    pub library: &'a SceneLibrary,
     /// How deep in [`nested_inspector`]s it is shown: 0 for a UiNode shown on its own.
-    depth: usize,
+    pub depth: usize,
 }
 
 /// Each input of `node` set in the inspector: the picks of its function inputs, the inputs of
@@ -288,15 +285,17 @@ fn value_grid(
                 };
                 let value: &Value = in_dimension.as_ref().unwrap_or(held);
                 let mappable = is_mappable(node, slot);
-                if mappable {
+                let label = slot.label(node.dimension());
+                // A mapping its input no longer suits still shows, saying why it drives nothing.
+                if mappable || document.controller_mappings_of(id, pin).next().is_some() {
                     let target = Target {
                         node: id,
                         pin,
                         value,
                     };
-                    mappable_label(ui, document, controllers, &target, &slot.label(node.dimension()), commands);
+                    mappable_label(ui, document, controllers, &target, &label, commands);
                 } else {
-                    ui.label(slot.label(node.dimension()));
+                    ui.label(label);
                 }
                 if mappable && controllers.learn_mode {
                     learn_mode_cell(ui, document, controllers, id, pin, commands);

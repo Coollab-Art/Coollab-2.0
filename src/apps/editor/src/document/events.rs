@@ -2,7 +2,9 @@
 //! the containers and keys it touched, for the document to project only
 //! those. See `242-Projection from Change Events.md`.
 
-use super::store::wire_key_input;
+use super::store::{
+    ASSETS, CONTROLLER_MAPPINGS, MISSING, NODES, SCENES, SESSIONS, WIRES, wire_key_input,
+};
 use super::{NodeId, SceneId};
 use egui_noodle::InPin;
 use loro::event::{Diff, DiffEvent};
@@ -40,16 +42,7 @@ pub(super) struct Touched {
 
 impl Touched {
     pub fn is_empty(&self) -> bool {
-        self.scenes.is_empty()
-            && self.nodes.is_empty()
-            && self.wires.is_empty()
-            && self.table_rows.is_empty()
-            && self.metadata.is_empty()
-            && !self.assets
-            && !self.sessions
-            && !self.missing
-            && !self.controller_mappings
-            && !self.unknown
+        self.nodes.is_empty() && self.only_nodes()
     }
 
     /// Whether nothing but UiNodes changed.
@@ -103,33 +96,33 @@ impl Touched {
             }
         };
         match path.as_slice() {
-            ["scenes"] => {
+            [SCENES] => {
                 for scene in updated()? {
                     self.scenes.insert(parse(scene)?);
                 }
             }
             // A table's columns are what its interface is derived from.
-            ["scenes", scene] | ["scenes", scene, "columns" | "column_order", ..] => {
+            [SCENES, scene] | [SCENES, scene, "columns" | "column_order", ..] => {
                 self.scenes.insert(parse(scene)?);
             }
-            ["scenes", scene, "metadata", ..] => {
+            [SCENES, scene, "metadata", ..] => {
                 self.metadata.insert(parse(scene)?);
             }
-            ["scenes", scene, "rows" | "row_order", ..] => {
+            [SCENES, scene, "rows" | "row_order", ..] => {
                 self.table_rows.insert(parse(scene)?);
             }
-            ["scenes", scene, "nodes"] => {
+            [SCENES, scene, NODES] => {
                 let nodes = updated()?
                     .into_iter()
                     .map(parse)
                     .collect::<Option<Vec<NodeId>>>()?;
                 self.nodes.entry(parse(scene)?).or_default().extend(nodes);
             }
-            ["scenes", scene, "nodes", node, ..] => {
+            [SCENES, scene, NODES, node, ..] => {
                 let node = parse(node)?;
                 self.nodes.entry(parse(scene)?).or_default().insert(node);
             }
-            ["scenes", scene, "wires"] => {
+            [SCENES, scene, WIRES] => {
                 let inputs = updated()?
                     .into_iter()
                     .map(|key| wire_key_input(key).ok())
@@ -137,14 +130,14 @@ impl Touched {
                 self.wires.entry(parse(scene)?).or_default().extend(inputs);
             }
             // Its source, or its conversion.
-            ["scenes", scene, "wires", key, ..] => {
+            [SCENES, scene, WIRES, key, ..] => {
                 let input = wire_key_input(key).ok()?;
                 self.wires.entry(parse(scene)?).or_default().insert(input);
             }
-            ["assets", ..] => self.assets = true,
-            ["sessions", ..] => self.sessions = true,
-            ["missing", ..] => self.missing = true,
-            ["controller_mappings", ..] => self.controller_mappings = true,
+            [ASSETS, ..] => self.assets = true,
+            [SESSIONS, ..] => self.sessions = true,
+            [MISSING, ..] => self.missing = true,
+            [CONTROLLER_MAPPINGS, ..] => self.controller_mappings = true,
             _ => return None,
         }
         Some(())

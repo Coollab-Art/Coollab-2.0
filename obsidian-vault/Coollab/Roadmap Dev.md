@@ -275,8 +275,6 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - Output cleanup:
   - remove or fix Screen mode
   - configure color space
-- Midi cleanup:
-  - reintroduce "emulate midi controller"
 - Save cleanup
   - [ ] save ndi path (as a user setting, not project setting)
 - faire la vue où on peut voir toutes les variables, avec les trois onglets "Custom", "Core" et "Parameters" (pas sûr du nom du dernier)

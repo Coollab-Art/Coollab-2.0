@@ -38,7 +38,7 @@ mod wires;
 
 pub(super) use assets::{assets, insert_asset, missing, remove_asset, set_missing, update_asset};
 pub(super) use controller_mappings::{
-    controller_mappings, insert_controller_mapping, remove_controller_mapping,
+    CONTROLLER_MAPPINGS, controller_mappings, insert_controller_mapping, remove_controller_mapping,
     set_controller_mapping,
 };
 pub(super) use nodes::{
@@ -76,7 +76,7 @@ use tables::TableFields;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 use wires::{WireFields, parse_wire};
 
-const SCENES: &str = "scenes";
+pub(in crate::document) const SCENES: &str = "scenes";
 const NAME: &str = "name";
 const ORDER: &str = "order";
 const KIND: &str = "kind";
@@ -90,8 +90,8 @@ const SHAPE: &str = "shape";
 const FILE_SCENE: &str = "file";
 const SOURCE: &str = "source";
 const ORIGIN: &str = "origin";
-const NODES: &str = "nodes";
-const WIRES: &str = "wires";
+pub(in crate::document) const NODES: &str = "nodes";
+pub(in crate::document) const WIRES: &str = "wires";
 /// What a UiNode is (`UiNodeKind`): `StoredNode`'s field of that name, which
 /// serde reads by it.
 const NODE_KIND: &str = "kind";
@@ -110,9 +110,9 @@ const BAKE_SETTING: &str = "bake_setting";
 const OWNER: &str = "owner";
 /// The values its owner's default sets on an owned UiNode's inputs.
 const VALUES_SET_BY_OWNER: &str = "values_set_by_owner";
-const ASSETS: &str = "assets";
-const SESSIONS: &str = "sessions";
-const MISSING: &str = "missing";
+pub(in crate::document) const ASSETS: &str = "assets";
+pub(in crate::document) const SESSIONS: &str = "sessions";
+pub(in crate::document) const MISSING: &str = "missing";
 const FILE: &str = "file";
 const COPY_FROM: &str = "copy_from";
 const REVISION: &str = "revision";
@@ -401,7 +401,8 @@ fn write_copy(
 }
 
 /// Each field of `value` under its own key, so two peers changing different
-/// ones both keep theirs.
+/// ones both keep theirs; a field holding the same value already is left
+/// unwritten, so it is no edit to merge.
 fn write_fields<T: Serialize>(map: &LoroMap, value: &T) -> Result<BTreeSet<String>> {
     let serde_json::Value::Object(fields) =
         serde_json::to_value(value).internal_context("could not serialize for the document")?
@@ -412,8 +413,16 @@ fn write_fields<T: Serialize>(map: &LoroMap, value: &T) -> Result<BTreeSet<Strin
     };
     let mut written = BTreeSet::new();
     for (key, value) in fields {
-        map.insert(&key, to_loro(&value)?)
-            .internal_context("could not write to the document")?;
+        let value = to_loro(&value)?;
+        if map
+            .get(&key)
+            .and_then(|stored| stored.into_value().ok())
+            .as_ref()
+            != Some(&value)
+        {
+            map.insert(&key, value)
+                .internal_context("could not write to the document")?;
+        }
         written.insert(key);
     }
     Ok(written)

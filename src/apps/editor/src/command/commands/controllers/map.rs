@@ -45,8 +45,12 @@ impl Command for Map {
             self.control,
             &current,
             &slot.fields(dimension).editing_spec,
-            slot.domain(dimension).as_ref(),
+            slot.display_range(dimension),
         )?;
+        // Learned: what it waited for came.
+        if ctx.controllers.is_learning(self.node, &self.pin) {
+            ctx.controllers.learning = None;
+        }
         let id = MappingId::new()?;
         ctx.apply(Edit::AddControllerMapping {
             id,

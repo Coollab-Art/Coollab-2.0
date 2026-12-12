@@ -44,7 +44,7 @@ Walk down this list; stop at the first match:
 Length and contract-vs-implementation rules live in `guidelines/comments.md` - follow them. The conventions specific to writing docs:
 
 - **Cross-link to post-mortems** when an item has non-trivial design rationale - don't repeat the rationale, just point.
-- **Reference files with relative paths** (e.g. `runtime/src/midi.rs`).
+- **Reference files with relative paths** (e.g. `control/src/devices/midi.rs`).
 
 ## After writing
 

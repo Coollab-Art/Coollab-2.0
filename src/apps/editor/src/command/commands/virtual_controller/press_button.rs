@@ -11,16 +11,17 @@ use utils::Result;
 /// MIDI controller: what it is mapped onto follows at the next frame.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PressVirtualButton {
-    /// From 0 to 7.
+pub struct PressButton {
+    /// Which button, from 0 to 7: the virtual controller shows them numbered 1 to 8.
     pub button: usize,
     /// `false` releases it.
     pub pressed: bool,
 }
 
-impl Command for PressVirtualButton {
+impl Command for PressButton {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        (ctx.controllers.devices_mut().virtual_controller_mut()).set_pressed(self.button, self.pressed);
+        (ctx.controllers.devices_mut().virtual_controller_mut())
+            .set_pressed(self.button, self.pressed);
         Ok(CommandOutput::Nothing.into())
     }
 
@@ -33,19 +34,18 @@ impl Command for PressVirtualButton {
         }
         let virtual_controller = ctx.controllers.devices().virtual_controller();
         if virtual_controller.is_pressed(self.button) == self.pressed {
-            return Availability::nothing_to_do(match self.pressed {
-                true => "the button is already pressed",
-                false => "the button is not pressed",
+            return Availability::nothing_to_do(if self.pressed {
+                "the button is already pressed"
+            } else {
+                "the button is not pressed"
             });
         }
         Availability::Available
     }
 
     fn display_name(&self) -> String {
-        match self.pressed {
-            true => format!("Press virtual button {}", self.button + 1),
-            false => format!("Release virtual button {}", self.button + 1),
-        }
+        let verb = if self.pressed { "Press" } else { "Release" };
+        format!("{verb} virtual button {}", self.button + 1)
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
@@ -54,6 +54,6 @@ impl Command for PressVirtualButton {
 }
 
 /// It moves the virtual controller, which undo does not record; what that drives it does.
-impl StaticRisk for PressVirtualButton {
+impl StaticRisk for PressButton {
     const RISK: Risk = Risk::NonDestructive;
 }

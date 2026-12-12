@@ -1,11 +1,11 @@
-// See `58-MIDI Controller.md`
+// See `58-MIDI Controller.md` and `355-Controller Mappings.md`
 use super::Events;
 use crate::{Control, ControlEvent, ControlKind, DeviceName, Motion};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
-use utils::{Error, Result, ResultExt, lock, user_error};
+use utils::{Error, Result, internal_error, lock};
 
 /// The computer's MIDI ports, each opened as it is plugged in, watched on a
 /// thread of its own: listing and opening a port can block, never the frame.
@@ -19,7 +19,9 @@ pub(super) struct MidiPorts {
 #[derive(Default)]
 struct Watched {
     connected: Mutex<Vec<DeviceName>>,
-    errors: Mutex<Vec<Error>>,
+    /// What keeps the ports from being heard, as of the last listing: a state,
+    /// not a log of each second's failure.
+    problem: Mutex<Option<Error>>,
 }
 
 /// How often the ports are listed again, to open those plugged in since.
@@ -42,8 +44,9 @@ impl MidiPorts {
         let thread = match thread {
             Ok(thread) => Some(thread),
             Err(error) => {
-                lock(&watched.errors)
-                    .push(Error::from(error).context("could not start watching the MIDI ports"));
+                *lock(&watched.problem) = Some(internal_error!(
+                    "could not start the thread watching the MIDI ports: {error}"
+                ));
                 None
             }
         };
@@ -58,8 +61,8 @@ impl MidiPorts {
         lock(&self.watched.connected).clone()
     }
 
-    pub(super) fn drain_errors(&self) -> Vec<Error> {
-        lock(&self.watched.errors).drain(..).collect()
+    pub(super) fn problem(&self) -> Option<Error> {
+        lock(&self.watched.problem).clone()
     }
 }
 
@@ -81,21 +84,20 @@ fn watch_ports(events: &Events, watched: &Watched, stop: &AtomicBool) {
     while !stop.load(Ordering::Relaxed) {
         match port_names() {
             Ok(names) if opened_names.as_ref() != Some(&names) => {
+                // Closed before opening again: a port is opened by one connection at a time.
                 connections.clear();
                 let (opened, errors) = open_ports(events);
                 connections = opened;
                 *lock(&watched.connected) = connected_devices(&names);
-                lock(&watched.errors).extend(errors);
+                *lock(&watched.problem) = errors.into_iter().next();
                 opened_names = Some(names);
             }
             Ok(_) => {}
             Err(error) => {
-                // Reported once, not every second.
-                if opened_names.is_some() || lock(&watched.connected).is_empty() {
-                    lock(&watched.errors).push(error);
-                }
                 connections.clear();
                 lock(&watched.connected).clear();
+                *lock(&watched.problem) = Some(error);
+                // Whatever the next listing finds is then opened.
                 opened_names = Some(Vec::new());
             }
         }
@@ -109,10 +111,11 @@ fn watch_ports(events: &Events, watched: &Watched, stop: &AtomicBool) {
 
 fn port_names() -> Result<Vec<String>> {
     let input = new_input()?;
+    // A port whose name can't be read has no identity to map: skipped, here and when opening.
     Ok(input
         .ports()
         .iter()
-        .map(|port| input.port_name(port).unwrap_or_else(|_| "Unknown".into()))
+        .filter_map(|port| input.port_name(port).ok())
         .collect())
 }
 
@@ -147,9 +150,9 @@ fn open_ports(events: &Events) -> (Vec<midir::MidiInputConnection<()>>, Vec<Erro
         let Some(port) = ports.get(port_index) else {
             continue; // Unplugged since it was listed
         };
-        let port_name = input
-            .port_name(port)
-            .unwrap_or_else(|_| "Unknown".to_string());
+        let Ok(port_name) = input.port_name(port) else {
+            continue;
+        };
         let device = DeviceName(sanitized_device_name(&port_name));
         let events = events.clone();
         match input.connect(
@@ -167,7 +170,8 @@ fn open_ports(events: &Events) -> (Vec<midir::MidiInputConnection<()>>, Vec<Erro
                 connections.push(connection);
             }
             Err(error) => errors.push(
-                user_error!("could not open the MIDI port '{port_name}': {error}")
+                Error::from(error)
+                    .context(format!("could not open the MIDI port '{port_name}'"))
                     .fix("close the other app using it, then reconnect the device"),
             ),
         }
@@ -176,7 +180,11 @@ fn open_ports(events: &Events) -> (Vec<midir::MidiInputConnection<()>>, Vec<Erro
 }
 
 fn new_input() -> Result<midir::MidiInput> {
-    midir::MidiInput::new("coollab").context("could not start MIDI input")
+    midir::MidiInput::new("coollab").map_err(|error| {
+        Error::from(error)
+            .context("could not start MIDI input")
+            .fix("check that the system's MIDI service runs (ALSA on Linux)")
+    })
 }
 
 /// What raw MIDI bytes say a control did, for the messages a mapping reads.

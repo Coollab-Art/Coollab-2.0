@@ -60,7 +60,7 @@ pub enum DragSpeed {
 /// The grid `origin + k * size` a drag snaps to (`size: 2, origin: 1` for an
 /// odd kernel size). A typed value is taken as typed. Its size is positive
 /// and finite, its origin finite, whatever builds it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "StepFields", into = "StepFields")]
 pub struct Step {
     size: FloatBits<f64>,
@@ -79,16 +79,6 @@ impl TryFrom<StepFields> for Step {
 
     fn try_from(fields: StepFields) -> Result<Self> {
         Step::new(fields.size, fields.origin)
-    }
-}
-
-impl schemars::JsonSchema for Step {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "Step".into()
-    }
-
-    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        StepFields::json_schema(generator)
     }
 }
 
@@ -488,6 +478,16 @@ mod tests {
 
     fn spec(json: &str) -> Result<EditingSpec> {
         Ok(serde_json::from_str(json)?)
+    }
+
+    /// A command taking a step documents the fields it is written with, not its bits.
+    #[test]
+    fn a_step_s_schema_is_its_serialized_form() {
+        let schema = serde_json::to_string(&schemars::schema_for!(Step)).unwrap();
+        assert!(
+            schema.contains("\"size\"") && schema.contains("\"origin\""),
+            "{schema}"
+        );
     }
 
     /// A mapping saves its step on its own, outside a spec.

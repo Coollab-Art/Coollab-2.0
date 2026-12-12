@@ -9,6 +9,7 @@ pub mod canvas;
 pub mod commands_registry;
 pub mod conflicts;
 pub mod controllers;
+pub mod controllers_window;
 pub mod debug_options;
 pub mod document;
 pub mod errors;
@@ -33,6 +34,7 @@ mod show_in_file_manager;
 pub mod table;
 pub mod tasks;
 pub mod user_settings;
+pub mod virtual_controller;
 pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};

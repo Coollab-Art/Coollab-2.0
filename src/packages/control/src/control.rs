@@ -71,8 +71,8 @@ impl fmt::Display for ControlKind {
             ControlKind::Note(number) => write!(formatter, "Note {number}"),
             ControlKind::PitchBend => write!(formatter, "Pitch bend"),
             ControlKind::ProgramChange(number) => write!(formatter, "Program {number}"),
-            ControlKind::Slider(index) => write!(formatter, "Slider {}", index + 1),
-            ControlKind::Button(index) => write!(formatter, "Button {}", index + 1),
+            ControlKind::Slider(index) => write!(formatter, "Slider {}", u16::from(*index) + 1),
+            ControlKind::Button(index) => write!(formatter, "Button {}", u16::from(*index) + 1),
         }
     }
 }
@@ -82,7 +82,7 @@ impl fmt::Display for Control {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         write!(formatter, "{}", self.kind)?;
         if self.channel != 0 {
-            write!(formatter, " (channel {})", self.channel + 1)?;
+            write!(formatter, " (channel {})", u16::from(self.channel) + 1)?;
         }
         write!(formatter, ", {}", self.device.0)
     }

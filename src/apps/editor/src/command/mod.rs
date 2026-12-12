@@ -28,11 +28,11 @@ pub use history::{EntryStamp, History, StampedEntry};
 pub use palette::{Palette, PaletteRow};
 
 use crate::command::commands::table::RowAt;
+use crate::controllers::Controllers;
 use crate::document::{
     Changes, Document, Edit, MappingId, NodeId, NodeIdMinter, ParticleChanges, SceneId, TableAt,
 };
 use crate::editor_state::PreviewClock;
-use crate::controllers::Controllers;
 use crate::errors::Errors;
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;

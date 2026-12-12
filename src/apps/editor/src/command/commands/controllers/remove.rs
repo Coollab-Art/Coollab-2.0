@@ -9,7 +9,7 @@ use serde::Deserialize;
 use utils::Result;
 
 /// Remove a controller mapping: its control no longer drives the value.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Hash, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Remove {
     pub mapping: MappingId,

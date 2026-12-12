@@ -1,6 +1,6 @@
 use crate::{Action, ButtonAction, ControlEvent, MappedRange, Motion, Takeover};
-use slots::prelude::*;
 use slots::ValueRange;
+use slots::prelude::*;
 use utils::{Clamped, Result, user_error};
 
 /// What a mapping remembers of its control between events, for its takeover:
@@ -35,8 +35,9 @@ pub fn evaluate(
 }
 
 /// Where a control that picks its value up is, while it waits to pass it:
-/// `None` once it follows the control, or for a control not yet moved, whose
-/// position is unknown.
+/// `None` once it follows the control, for a control not yet moved, whose
+/// position is unknown, or for a value with no place along the range (an Enum
+/// off its options), which its next move takes at once.
 pub fn pickup_position(action: &Action, current: &Value, state: &TakeoverState) -> Option<f64> {
     let Action::Continuous {
         range,
@@ -46,6 +47,7 @@ pub fn pickup_position(action: &Action, current: &Value, state: &TakeoverState) 
         return None;
     };
     let position = state.last_position?;
+    position_of(range, current).ok()??;
     let in_sync = value_at(range, position, current).ok()? == *current;
     (!in_sync).then_some(position)
 }
@@ -80,16 +82,24 @@ fn continuous(
                 Some(last) => value_at(range, last, current)? == *current,
                 None => false,
             };
+            // A value past an end of the range is caught at that end; one with no place along it
+            // (an Enum off its options) at once.
             let crossed = match (last, position_of(range, current)?) {
+                (_, None) => true,
                 (Some(last), Some(value)) => {
+                    let value = value.clamped(0.0, 1.0);
                     last.min(position) <= value && value <= last.max(position)
                 }
-                _ => false,
+                (None, Some(_)) => false,
             };
             (in_sync || crossed || at_position == *current).then_some(at_position)
         }
         Takeover::ValueScaling => {
-            let (Some(last), Some(value)) = (last, position_of(range, current)?) else {
+            let Some(value) = position_of(range, current)? else {
+                // No place along the range to scale from: the control takes it at once.
+                return Ok(Some(at_position));
+            };
+            let Some(last) = last else {
                 return Ok(None);
             };
             let value = value.clamped(0.0, 1.0);
@@ -138,7 +148,7 @@ fn pressed(button: &ButtonAction, current: &Value) -> Result<Option<Value>> {
             value.clone()
         }
         (ButtonAction::NextOption(options), Value::Enum(selected)) => {
-            let next = option_index(options, selected).map_or(0, |index| (index + 1) % options.len());
+            let next = (selected.index_in(options)).map_or(0, |index| (index + 1) % options.len());
             Value::Enum(EnumValue::from_index(next, options)?)
         }
         (button, current) => return Err(cannot_drive(button, current)),
@@ -167,8 +177,11 @@ fn cannot_drive(button: &ButtonAction, current: &Value) -> utils::Error {
         ButtonAction::Set(_) => "set",
         ButtonAction::NextOption(_) => "step through options",
     };
-    user_error!("a button cannot {action} a {} value", current.variant_name())
-        .fix("map the control again")
+    user_error!(
+        "a button cannot {action} a {} value",
+        current.variant_name()
+    )
+    .fix("map the control again")
 }
 
 /// The value of `current`'s ValueType at `position` along `range`.
@@ -176,11 +189,8 @@ fn value_at(range: &MappedRange, position: f64, current: &Value) -> Result<Value
     let mut value = current.clone();
     match (range, &mut value) {
         (MappedRange::Numbers { range, step }, Value::Integer(IntegerValue(integer))) => {
-            let (min, max) = integer_ends(range);
-            *integer = min + (position * (max - min) as f64).round() as i64;
-            if let Some(step) = step {
-                *integer = step.snapped(*integer as f64).round() as i64;
-            }
+            let at = range.from_unit().applied(position).round();
+            *integer = step.map_or(at, |step| step.snapped(at).round()) as i64;
         }
         (MappedRange::Numbers { range, step }, value) => {
             let Some(scalar) = value.scalar_mut() else {
@@ -202,20 +212,15 @@ fn value_at(range: &MappedRange, position: f64, current: &Value) -> Result<Value
 /// options.
 fn position_of(range: &MappedRange, current: &Value) -> Result<Option<f64>> {
     Ok(match (range, current) {
-        (MappedRange::Numbers { range, .. }, Value::Integer(IntegerValue(integer))) => {
-            let (min, max) = integer_ends(range);
-            Some(if max == min {
-                0.0
-            } else {
-                (*integer - min) as f64 / (max - min) as f64
-            })
-        }
         (MappedRange::Numbers { range, .. }, current) => {
-            let scalar = current.scalar().ok_or_else(|| not_in_range(current))?;
+            let scalar = match current {
+                Value::Integer(IntegerValue(integer)) => *integer as f64,
+                current => current.scalar().ok_or_else(|| not_in_range(current))?,
+            };
             Some(range.onto(ValueRange::new(0.0, 1.0)).applied(scalar))
         }
         (MappedRange::Options(options), Value::Enum(selected)) => {
-            option_index(options, selected).map(|index| match options.len() {
+            selected.index_in(options).map(|index| match options.len() {
                 1 => 0.0,
                 count => index as f64 / (count - 1) as f64,
             })
@@ -226,21 +231,29 @@ fn position_of(range: &MappedRange, current: &Value) -> Result<Option<f64>> {
 }
 
 /// `current` moved by `detents` along `range`: one per step of an integer or
-/// an option, one 128th of the span of a number.
+/// an option, one 127th of the span of a number, as a MIDI control steps.
 fn stepped(range: &MappedRange, detents: i64, current: &Value) -> Result<Value> {
     let mut value = current.clone();
     match (range, &mut value) {
         (MappedRange::Numbers { range, .. }, Value::Integer(IntegerValue(integer))) => {
             let (min, max) = integer_ends(range);
-            *integer = integer.saturating_add(detents).clamped(min.min(max), max.max(min));
+            *integer = integer
+                .saturating_add(detents)
+                .clamped(min.min(max), max.max(min));
         }
         (MappedRange::Numbers { .. }, _) => {
             let position = position_of(range, current)?.unwrap_or(0.0);
-            return value_at(range, (position + detents as f64 / 127.0).clamped(0.0, 1.0), current);
+            return value_at(
+                range,
+                (position + detents as f64 / 127.0).clamped(0.0, 1.0),
+                current,
+            );
         }
         (MappedRange::Options(options), Value::Enum(selected)) => {
-            let index = option_index(options, selected).unwrap_or(0) as i64;
-            let index = index.saturating_add(detents).clamped(0, options.len() as i64 - 1);
+            let index = selected.index_in(options).unwrap_or(0) as i64;
+            let index = index
+                .saturating_add(detents)
+                .clamped(0, options.len() as i64 - 1);
             *selected = EnumValue::from_index(index as usize, options)?;
         }
         (MappedRange::Bool, Value::Bool(BoolValue(checked))) => *checked = detents > 0,
@@ -259,16 +272,12 @@ fn option_at(options: &[EnumOption], position: f64) -> usize {
     ((position * options.len() as f64) as usize).min(last)
 }
 
-fn option_index(options: &[EnumOption], selected: &EnumValue) -> Option<usize> {
-    options.iter().position(|option| match selected.as_int() {
-        Some(as_int) => option.as_int == as_int,
-        None => selected.as_str() == Some(option.as_string.as_str()),
-    })
-}
-
 fn not_in_range(current: &Value) -> utils::Error {
-    user_error!("the mapped range cannot set a {} value", current.variant_name())
-        .fix("map the control again")
+    user_error!(
+        "the mapped range cannot set a {} value",
+        current.variant_name()
+    )
+    .fix("map the control again")
 }
 
 #[cfg(test)]

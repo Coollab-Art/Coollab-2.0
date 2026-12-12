@@ -87,6 +87,8 @@ Each crate's `lib.rs` (`main.rs` for an app without a library) says what it is f
 
 3. **Runtime** (`src/packages/runtime`) - the environment functions run in: it instantiates an `Executable` into a `Simulation` (the executable loaded, with its state and its clock), owned by the caller that steps it (the one call that changes it, besides `restart` and a fresh simulation taking its state from the one it replaces, `take_state_from`) and renders it (a pure read of it) each frame through the shared `Runtime` (the preview, an export, a test). As simple as possible, "close to the metal": a plain executor, so UI preferences (e.g. device selection) belong to the UI layer, not the Runtime. **All low-level real-time rendering features belong here** (NDI output, GPU readback, etc.).
 
+**`src/packages/control`** (beside them) - MIDI and the virtual controller, giving values its host routes.
+
 ### Code is plain data
 
 An op is its own data (`Operation`, one variant per `Op*` struct in `runtime/src/operations/`), run through the `Execute` trait with `&self`: it keeps nothing between runs - what lasts is the simulation's state, reached through the context. A `*Desc` is only the description of a wgpu object an op creates (`BindGroupLayoutDesc`, `VertexBufferLayoutDesc`). **IR-level description types carry no `Desc` suffix** - `shader_interface::BindGroupLayout`, `UboLayout`. See `222-Flat Module.md`.

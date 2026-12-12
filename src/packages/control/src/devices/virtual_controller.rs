@@ -1,9 +1,10 @@
 use super::Events;
 use crate::{Control, ControlEvent, ControlKind, DeviceName, Motion};
+use utils::Clamped;
 
-/// A window of sliders and buttons standing in for a controller, so mappings
-/// can be tried without one: a device like any other, its moves queued with
-/// theirs.
+/// Sliders and buttons standing in for a controller, so mappings can be tried
+/// without one: a device like any other, its moves queued with theirs. Its
+/// window is the host's.
 pub struct VirtualController {
     events: Events,
     slider_positions: [f64; SLIDER_COUNT],
@@ -39,7 +40,7 @@ impl VirtualController {
         let Some(slot) = self.slider_positions.get_mut(index) else {
             return;
         };
-        let position = position.clamp(0.0, 1.0);
+        let position = position.clamped(0.0, 1.0);
         *slot = position;
         self.send(ControlKind::Slider(index as u8), Motion::Position(position));
     }
@@ -53,11 +54,16 @@ impl VirtualController {
             return;
         }
         *slot = pressed;
-        let motion = if pressed { Motion::Press } else { Motion::Release };
+        let motion = if pressed {
+            Motion::Press
+        } else {
+            Motion::Release
+        };
         self.send(ControlKind::Button(index as u8), motion);
     }
 
-    /// The control slider `index`, or button `index`, is.
+    /// The control of the virtual controller of this `kind`: `Slider(index)` or
+    /// `Button(index)`, indexed from 0.
     pub fn control(kind: ControlKind) -> Control {
         Control {
             device: device_name(),

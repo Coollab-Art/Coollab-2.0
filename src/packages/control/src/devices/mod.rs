@@ -27,11 +27,10 @@ pub enum OpenMidi {
 }
 
 /// The queue every device pushes its events into, from its own thread.
-#[derive(Default)]
 struct EventQueue {
     events: Mutex<VecDeque<ControlEvent>>,
     /// Called on each event, so whoever reads them runs a frame.
-    wake: Mutex<Option<Box<dyn Fn() + Send>>>,
+    wake: Box<dyn Fn() + Send + Sync>,
 }
 
 type Events = Arc<EventQueue>;
@@ -39,17 +38,19 @@ type Events = Arc<EventQueue>;
 impl EventQueue {
     fn push(&self, event: ControlEvent) {
         lock(&self.events).push_back(event);
-        if let Some(wake) = &*lock(&self.wake) {
-            wake();
-        }
+        (self.wake)();
     }
 }
 
 impl Devices {
     /// Watches the MIDI ports on a thread of its own, opening each one plugged in,
-    /// when `open_midi` says so.
-    pub fn new(open_midi: OpenMidi) -> Self {
-        let events = Events::default();
+    /// when `open_midi` says so. Calls `wake` on each event a device sends, from
+    /// the thread it arrives on: an app idle between frames runs one to read it.
+    pub fn new(open_midi: OpenMidi, wake: impl Fn() + Send + Sync + 'static) -> Self {
+        let events = Arc::new(EventQueue {
+            events: Mutex::default(),
+            wake: Box::new(wake),
+        });
         Self {
             midi: match open_midi {
                 OpenMidi::Yes => Some(MidiPorts::watch(events.clone())),
@@ -65,12 +66,6 @@ impl Devices {
         lock(&self.events.events).drain(..).collect()
     }
 
-    /// Calls `wake` on each event a device sends from then on, from the thread
-    /// it arrives on: an app idle between frames runs one to read it.
-    pub fn set_wake_hook(&self, wake: impl Fn() + Send + 'static) {
-        *lock(&self.events.wake) = Some(Box::new(wake));
-    }
-
     /// The devices connected now, the virtual controller first.
     pub fn connected(&self) -> Vec<DeviceName> {
         let mut connected = vec![virtual_controller::device_name()];
@@ -80,12 +75,10 @@ impl Devices {
         connected
     }
 
-    /// What went wrong opening the MIDI ports since the last call: a port another
+    /// What keeps the MIDI ports from being heard now, if anything: a port another
     /// app holds, a system without MIDI. The other devices still work.
-    pub fn drain_errors(&self) -> Vec<Error> {
-        self.midi
-            .as_ref()
-            .map_or_else(Vec::new, MidiPorts::drain_errors)
+    pub fn midi_problem(&self) -> Option<Error> {
+        self.midi.as_ref().and_then(MidiPorts::problem)
     }
 
     pub fn virtual_controller(&self) -> &VirtualController {

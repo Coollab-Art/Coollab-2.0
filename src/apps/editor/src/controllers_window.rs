@@ -2,28 +2,41 @@
 //! controller mapping of the project with what it does, editable - and the
 //! virtual controller's window, both opened from the View menu.
 
-use crate::command::commands::{controllers, history};
+use crate::command::commands::{controllers, controllers_window, history, virtual_controller};
 use crate::command::{CoalesceKey, CommandQueue};
+use crate::command_button::{command_button, command_button_with};
 use crate::controllers::Controllers;
 use crate::document::{ControllerMapping, Document, MappingId, input_id};
+use crate::errors::show_error_body;
+use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use control::{
-    Action, BUTTON_COUNT, ButtonAction, Control, ControlKind, MappedRange, SLIDER_COUNT, Takeover,
-    VirtualController,
+    Action, BUTTON_COUNT, ButtonAction, Control, ControlKind, MappedRange, Mapping, SLIDER_COUNT,
+    Takeover, VirtualController,
 };
-use egui::{Button, ComboBox, DragValue, Grid, RichText, Sense, Slider, Ui, Window};
-use slots::ValueRange;
+use egui::{Button, ComboBox, Grid, RichText, Sense, Ui, Window};
+use slots::{Domain, DragSpeed, ValueRange, ValueType};
 
+/// The View menu: each window of the editor, opened or closed.
 pub fn show_view_menu(ui: &mut Ui, commands: &mut CommandQueue, controllers: &Controllers) {
-    if ui.selectable_label(controllers.window_open, "Controllers").clicked() {
-        commands.push(controllers::ToggleWindow);
+    let controllers_window = if controllers.window_open {
+        command_button::<controllers_window::Close>(ui, commands, selected("Controllers"))
+    } else {
+        command_button::<controllers_window::Open>(ui, commands, Button::new("Controllers"))
+    };
+    let label = "Virtual controller";
+    let virtual_controller = if controllers.virtual_controller_open {
+        command_button::<virtual_controller::Close>(ui, commands, selected(label))
+    } else {
+        command_button::<virtual_controller::Open>(ui, commands, Button::new(label))
+    };
+    if controllers_window.clicked() || virtual_controller.clicked() {
         ui.close();
     }
-    if (ui.selectable_label(controllers.virtual_controller_open, "Virtual controller"))
-        .clicked()
-    {
-        commands.push(controllers::ToggleVirtualController);
-        ui.close();
-    }
+}
+
+/// A menu item for a window open, which clicking closes.
+fn selected(label: &str) -> Button<'_> {
+    Button::new(label).selected(true)
 }
 
 pub fn show_controllers_window(
@@ -38,13 +51,20 @@ pub fn show_controllers_window(
     let mut open = true;
     Window::new("Controllers").open(&mut open).show(ctx, |ui| {
         ui.horizontal(|ui| {
-            let learn_mode = (ui.selectable_label(controllers.learn_mode, "Learn mode"))
-                .on_hover_text("Click a value in the Inspector, then move a control to map it; again for the next value");
-            if learn_mode.clicked() {
-                commands.push(controllers::ToggleLearnMode);
-            }
-            if ui.button("Virtual controller").clicked() {
-                commands.push(controllers::ToggleVirtualController);
+            let learn_mode = controllers.learn_mode;
+            command_button_with(
+                ui,
+                commands,
+                Button::new("Learn mode").selected(learn_mode),
+                controllers::SetLearnMode { on: !learn_mode },
+            )
+            .on_hover_text("Click a value in the Inspector, then move a control to map it; again for the next value");
+            if !controllers.virtual_controller_open {
+                command_button::<virtual_controller::Open>(
+                    ui,
+                    commands,
+                    Button::new("Virtual controller"),
+                );
             }
         });
         ui.label(RichText::new("Devices").strong());
@@ -69,7 +89,7 @@ pub fn show_controllers_window(
             });
     });
     if !open {
-        commands.push(controllers::ToggleWindow);
+        commands.push(controllers_window::Close);
     }
 }
 
@@ -88,12 +108,17 @@ fn mapping_row(
         Ok(()) => ui.label("Drives it"),
         Err(error) => ui
             .colored_label(ui.visuals().warn_fg_color, "Broken")
-            .on_hover_text(error.to_string()),
+            .on_hover_ui(|ui| {
+                show_error_body(ui, &error);
+            }),
     };
-    ui.horizontal(|ui| action_editor(ui, id, &mapping.mapping.action, commands));
-    if ui.button("Remove").clicked() {
-        commands.push(controllers::Remove { mapping: id });
-    }
+    ui.horizontal(|ui| action_editor(ui, id, &mapping.mapping, commands));
+    command_button_with(
+        ui,
+        commands,
+        Button::new("Remove"),
+        controllers::Remove { mapping: id },
+    );
 }
 
 /// "Blur - radius": the UiNode and the input a mapping drives.
@@ -112,15 +137,17 @@ fn target_label(document: &Document, mapping: &ControllerMapping) -> String {
 
 /// What a mapping does, edited: a continuous control's range and takeover, a
 /// button's action onto a Bool.
-fn action_editor(ui: &mut Ui, id: MappingId, action: &Action, commands: &mut CommandQueue) {
-    match action {
+fn action_editor(ui: &mut Ui, id: MappingId, mapping: &Mapping, commands: &mut CommandQueue) {
+    match &mapping.action {
         Action::Continuous { range, takeover } => {
-            range_editor(ui, id, range, commands);
+            range_editor(ui, id, range, mapping.learned_for, commands);
             ComboBox::from_id_salt(("takeover", id))
                 .selected_text(takeover_label(*takeover))
                 .show_ui(ui, |ui| {
                     for option in [Takeover::Pickup, Takeover::Jump, Takeover::ValueScaling] {
-                        if ui.selectable_label(option == *takeover, takeover_label(option)).clicked()
+                        if ui
+                            .selectable_label(option == *takeover, takeover_label(option))
+                            .clicked()
                             && option != *takeover
                         {
                             commands.push(controllers::SetTakeover {
@@ -138,7 +165,9 @@ fn action_editor(ui: &mut Ui, id: MappingId, action: &Action, commands: &mut Com
                 .selected_text(button_label(button))
                 .show_ui(ui, |ui| {
                     for option in [ButtonAction::Toggle, ButtonAction::Hold] {
-                        if ui.selectable_label(option == *button, button_label(&option)).clicked()
+                        if ui
+                            .selectable_label(option == *button, button_label(&option))
+                            .clicked()
                             && option != *button
                         {
                             commands.push(controllers::SetAction {
@@ -155,29 +184,57 @@ fn action_editor(ui: &mut Ui, id: MappingId, action: &Action, commands: &mut Com
     }
 }
 
-/// A range of numbers' ends, dragged as one undo entry each.
-fn range_editor(ui: &mut Ui, id: MappingId, range: &MappedRange, commands: &mut CommandQueue) {
-    let MappedRange::Numbers { range: span, step } = range else {
-        ui.label(match range {
-            MappedRange::Options(_) => "Through its options",
-            MappedRange::Bool | MappedRange::Numbers { .. } => "On past the middle",
-        });
-        return;
+/// A range of numbers' ends, onto a value of `value_type`, dragged as one undo entry each.
+fn range_editor(
+    ui: &mut Ui,
+    id: MappingId,
+    range: &MappedRange,
+    value_type: ValueType,
+    commands: &mut CommandQueue,
+) {
+    let (span, step) = match range {
+        MappedRange::Numbers { range, step } => (*range, *step),
+        MappedRange::Options(_) => {
+            ui.label("Through its options");
+            return;
+        }
+        MappedRange::Bool => {
+            ui.label("On past the middle");
+            return;
+        }
     };
-    let (mut min, mut max) = (span.min.0, span.max.0);
-    let from = ui.add(DragValue::new(&mut min).speed(0.01)).on_hover_text("At one end of the control");
-    ui.label("to");
-    let to = ui.add(DragValue::new(&mut max).speed(0.01)).on_hover_text("At the other end");
-    if from.changed() || to.changed() {
+    let speed = DragSpeed::across(span);
+    let mut ends = [span.min.0, span.max.0];
+    let mut released = false;
+    for (end, hover) in ends
+        .iter_mut()
+        .zip(["At one end of the control", "At the other end"])
+    {
+        let response = if value_type.is_integer() {
+            let mut integer = end.round() as i64;
+            let response = ui.add(NumberWidget::new(&mut integer).speed(speed));
+            *end = integer as f64;
+            response
+        } else {
+            ui.add(
+                NumberWidget::new(end)
+                    .speed(speed)
+                    .shown(Shown::of(Some(value_type))),
+            )
+        };
+        released |= gesture_ended(&response.on_hover_text(hover));
+    }
+    let [min, max] = ends;
+    if (min, max) != (span.min.0, span.max.0) {
         commands.push(controllers::SetRange {
             mapping: id,
             range: MappedRange::Numbers {
                 range: ValueRange::new(min, max),
-                step: *step,
+                step,
             },
         });
     }
-    if from.drag_stopped() || to.drag_stopped() || from.lost_focus() || to.lost_focus() {
+    if released {
         commands.push(history::EndEntry {
             key: CoalesceKey::ControllerMapping(id),
         });
@@ -222,12 +279,15 @@ pub fn show_virtual_controller(
             ui.horizontal(|ui| {
                 for slider in 0..SLIDER_COUNT {
                     ui.vertical(|ui| {
-                        let mut position = virtual_controller.slider_position(slider).unwrap_or(0.0);
-                        let response = ui
-                            .add(Slider::new(&mut position, 0.0..=1.0).vertical().show_value(false))
+                        let mut position =
+                            virtual_controller.slider_position(slider).unwrap_or(0.0);
+                        let widget = NumberWidget::new(&mut position)
+                            .domain(Some(Domain::UNIT))
+                            .shown(Shown::InPercent);
+                        let response = (ui.add(widget))
                             .on_hover_text(drives(document, ControlKind::Slider(slider as u8)));
                         if response.changed() {
-                            commands.push(controllers::MoveVirtualSlider { slider, position });
+                            commands.push(virtual_controller::MoveSlider { slider, position });
                         }
                         ui.label((slider + 1).to_string());
                     });
@@ -245,7 +305,7 @@ pub fn show_virtual_controller(
                         .on_hover_text(drives(document, ControlKind::Button(button as u8)));
                     let down = response.is_pointer_button_down_on();
                     if down != pressed {
-                        commands.push(controllers::PressVirtualButton {
+                        commands.push(virtual_controller::PressButton {
                             button,
                             pressed: down,
                         });
@@ -254,7 +314,7 @@ pub fn show_virtual_controller(
             });
         });
     if !open {
-        commands.push(controllers::ToggleVirtualController);
+        commands.push(virtual_controller::Close);
     }
 }
 

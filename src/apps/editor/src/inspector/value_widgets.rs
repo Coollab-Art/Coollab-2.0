@@ -253,12 +253,8 @@ fn enum_dropdown(
     selected: &mut EnumValue,
     options: &[EnumOption],
 ) -> bool {
-    // An Enum held by its integer alone (an ISF `long`'s default) has no label to compare.
-    let is_selected = |selected: &EnumValue, option: &EnumOption| match selected.as_str() {
-        Some(label) => label == option.as_string,
-        None => selected.as_int() == Some(option.as_int),
-    };
-    let shown = match options.iter().find(|option| is_selected(selected, option)) {
+    let selected_index = selected.index_in(options);
+    let shown = match selected_index.and_then(|index| options.get(index)) {
         Some(option) => option.shown().to_owned(),
         None => match (selected.as_str(), selected.as_int()) {
             (Some(label), _) => label.to_owned(),
@@ -270,8 +266,8 @@ fn enum_dropdown(
     egui::ComboBox::from_id_salt(id)
         .selected_text(shown)
         .show_ui(ui, |ui| {
-            for option in options {
-                let is_selected = is_selected(selected, option);
+            for (index, option) in options.iter().enumerate() {
+                let is_selected = selected_index == Some(index);
                 if ui.selectable_label(is_selected, option.shown()).clicked() && !is_selected {
                     *selected = EnumValue::from_option(option);
                     picked = true;

@@ -50,4 +50,4 @@ Delete candidates without asking the user first.
 
 ## After cleanup
 
-Tell the user what was deleted and from where (e.g. "Removed 4 bullets from `Roadmap Dev.md`, 2 TODO comments from `runtime/src/midi.rs`, no whole files deleted"). Flag any HACK comment deletions separately - HACKs can be workarounds for unrelated problems still present, so the user may want to give those extra attention in the git diff.
+Tell the user what was deleted and from where (e.g. "Removed 4 bullets from `Roadmap Dev.md`, 2 TODO comments from `control/src/devices/midi.rs`, no whole files deleted"). Flag any HACK comment deletions separately - HACKs can be workarounds for unrelated problems still present, so the user may want to give those extra attention in the git diff.

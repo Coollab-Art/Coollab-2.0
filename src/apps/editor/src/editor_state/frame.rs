@@ -537,11 +537,6 @@ impl EditorState {
         quit.update(tasks);
         quit.show_dialog(ui.ctx(), tasks, commands);
         keymap::issue_shortcut_commands(ui, commands);
-        if (controllers.learning.is_some() || controllers.learn_mode)
-            && ui.input(|input| input.key_pressed(egui::Key::Escape))
-        {
-            commands.push(commands::controllers::StopLearning);
-        }
         node_graph.issue_nudge_commands(ui, commands);
         node_graph.issue_view_commands(ui, commands);
         node_graph.issue_clipboard_commands(ui, document, commands);
@@ -622,11 +617,8 @@ impl EditorState {
             controllers,
             history,
         );
-        // After the commands the widgets issued: a control moved this frame acts on what they
-        // left.
-        let from_controls = commands_from_controls(&mut ctx);
-        for command in commands.drain().into_iter().chain(from_controls) {
-            match execute_and_publish(command, None, "ui", &mut ctx, server, command_log) {
+        let mut run_from_ui = |command, ctx: &mut CommandContext| {
+            match execute_and_publish(command, None, "ui", ctx, server, command_log) {
                 Ok(CommandCompletion::Done(_)) => {}
                 // Kept for its error, which nobody else would read.
                 Ok(CommandCompletion::Pending(handle)) => ui_answers.push(handle),
@@ -637,6 +629,14 @@ impl EditorState {
                 },
                 Err(error) => ctx.errors.report(error, None),
             }
+        };
+        for command in commands.drain() {
+            run_from_ui(command, &mut ctx);
+        }
+        // Once the widgets' commands ran: a control moved this frame acts on the values they
+        // left.
+        for command in commands_from_controls(&mut ctx) {
+            run_from_ui(command, &mut ctx);
         }
         for (command, reply) in requests.drain(..) {
             reply.send(execute_and_publish(

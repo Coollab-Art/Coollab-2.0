@@ -6,24 +6,26 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Open the Controllers window, or close it: the devices connected and every
-/// controller mapping of the project, with what it does.
+/// Close the Controllers window.
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ToggleWindow;
+pub struct Close;
 
-impl Command for ToggleWindow {
+impl Command for Close {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        ctx.controllers.window_open = !ctx.controllers.window_open;
+        ctx.controllers.window_open = false;
         Ok(CommandOutput::Nothing.into())
     }
 
-    fn availability(&self, _ctx: &CommandContext) -> Availability {
+    fn availability(&self, ctx: &CommandContext) -> Availability {
+        if !ctx.controllers.window_open {
+            return Availability::nothing_to_do("The Controllers window is already closed");
+        }
         Availability::Available
     }
 
     fn display_name(&self) -> String {
-        "Toggle the Controllers window".to_owned()
+        "Close the Controllers window".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
@@ -31,6 +33,6 @@ impl Command for ToggleWindow {
     }
 }
 
-impl StaticRisk for ToggleWindow {
+impl StaticRisk for Close {
     const RISK: Risk = Risk::NonDestructive;
 }

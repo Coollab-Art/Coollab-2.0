@@ -4,15 +4,15 @@ use utils::ImageSize;
 
 use crate::command::CommandQueue;
 use crate::command::commands::table::shown_table;
+use crate::controllers::Controllers;
 use crate::document::Document;
 use crate::editor_state::WidgetRenders;
 use crate::errors::Errors;
-use crate::controllers::Controllers;
 use crate::inspector::show_inspector;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::preview::{
-    BoundTexture, Busy, PLAYBACK_BAR_HEIGHT, PlaybackShown, show_playback_bar,
-    show_preview, show_preview_overlay,
+    BoundTexture, Busy, PLAYBACK_BAR_HEIGHT, PlaybackShown, show_playback_bar, show_preview,
+    show_preview_overlay,
 };
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;

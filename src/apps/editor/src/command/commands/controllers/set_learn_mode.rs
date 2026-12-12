@@ -10,24 +10,33 @@ use utils::Result;
 /// on, every value a control can drive in the Inspector shows the controls
 /// mapped to it, and a click on one selects it instead of editing it; the next
 /// control moved maps onto the selected value, and the selection clears.
-#[derive(Default, Deserialize, JsonSchema)]
+#[derive(Hash, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ToggleLearnMode;
+pub struct SetLearnMode {
+    pub on: bool,
+}
 
-impl Command for ToggleLearnMode {
+impl Command for SetLearnMode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let controllers = &mut ctx.controllers;
-        controllers.learn_mode = !controllers.learn_mode;
-        controllers.learning = None;
+        ctx.controllers.learn_mode = self.on;
+        ctx.controllers.learning = None;
         Ok(CommandOutput::Nothing.into())
     }
 
-    fn availability(&self, _ctx: &CommandContext) -> Availability {
+    fn availability(&self, ctx: &CommandContext) -> Availability {
+        if ctx.controllers.learn_mode == self.on {
+            return Availability::nothing_to_do(if self.on {
+                "Learn mode is already on"
+            } else {
+                "Learn mode is already off"
+            });
+        }
         Availability::Available
     }
 
     fn display_name(&self) -> String {
-        "Toggle the controllers' Learn mode".to_owned()
+        let state = if self.on { "on" } else { "off" };
+        format!("Turn the controllers' Learn mode {state}")
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
@@ -35,6 +44,6 @@ impl Command for ToggleLearnMode {
     }
 }
 
-impl StaticRisk for ToggleLearnMode {
+impl StaticRisk for SetLearnMode {
     const RISK: Risk = Risk::NonDestructive;
 }

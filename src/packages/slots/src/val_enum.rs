@@ -83,6 +83,15 @@ impl EnumValue {
         }
     }
 
+    /// Which of `options` it selects: by its label, else (held by its int alone, an ISF
+    /// `long`'s default) by its int. `None` off the list.
+    pub fn index_in(&self, options: &[EnumOption]) -> Option<usize> {
+        options.iter().position(|option| match self.as_str() {
+            Some(label) => label == option.as_string,
+            None => self.as_int == Some(option.as_int),
+        })
+    }
+
     /// The underlying int sent to shaders, if known. `None` for a label-only
     /// selection (a rust-native enum, or a label with no matching option).
     pub fn as_int(&self) -> Option<i64> {

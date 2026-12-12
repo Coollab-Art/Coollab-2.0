@@ -9,11 +9,12 @@ use super::rule_reflection::reflection_of;
 use super::tables::keys_of;
 use super::{node_pos, place, reload_entries, reload_library_file_with_vertex_shader, render_node};
 use crate::command::commands::canvas::Select;
-use crate::command::commands::{graph, table};
+use crate::command::commands::{controllers, graph, table, virtual_controller};
 use crate::document::test_support::{SPRAY_SIZED, location};
 use crate::document::{NodeId, output_id};
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
+use control::{ControlKind, Takeover, VirtualController};
 use coollab_scenes::LibraryEntry;
 use egui::{Modifiers, PointerButton, Pos2, Vec2};
 use egui_noodle::testing;
@@ -428,4 +429,70 @@ fn switching_a_colour_space_recompiles_nothing() {
         assert_ne!(in_oklab[(2, 2)], in_linear[(2, 2)], "{brick}");
         assert!(editor.take_error().is_none(), "{brick}");
     }
+}
+
+/// A virtual slider mapped onto `amount` of a `float_then_image.fs`, following it at once.
+fn slider_driving_amount(editor: &mut TestEditor) -> NodeId {
+    let node = place(editor, "float_then_image.fs", Pos2::ZERO);
+    editor.settle();
+    let answer = editor.run_command_json(controllers::Map {
+        node,
+        pin: SlotId::new("amount").unwrap(),
+        control: VirtualController::control(ControlKind::Slider(0)),
+    });
+    let mapping = serde_json::from_value(answer["mapping"].clone()).unwrap();
+    editor
+        .run_command(controllers::SetTakeover {
+            mapping,
+            takeover: Takeover::Jump,
+        })
+        .unwrap();
+    editor.settle();
+    node
+}
+
+/// A controller moves a value every frame of its gesture, as a slider does.
+#[test]
+fn driving_a_value_with_a_controller_recompiles_nothing() {
+    let mut editor = TestEditor::new();
+    slider_driving_amount(&mut editor);
+    let compiles = editor.compiles_ended();
+    for step in 0..100 {
+        editor
+            .run_command(virtual_controller::MoveSlider {
+                slider: 0,
+                position: f64::from(step) / 100.0,
+            })
+            .unwrap();
+        editor.step();
+    }
+    editor.settle();
+    assert_eq!(editor.compiles_ended(), compiles);
+}
+
+/// A control's move reaches the editor between two frames: the next frame takes it into the
+/// document, the one after renders it, as a pin value set by a command is.
+#[test]
+fn a_control_moved_shows_in_the_preview_the_frame_after_it_is_read() {
+    let mut editor = TestEditor::new();
+    slider_driving_amount(&mut editor);
+    editor.step();
+    assert!(!preview_ran_ops(&editor), "a still preview runs nothing");
+    let mut answer = editor.queue_command(virtual_controller::MoveSlider {
+        slider: 0,
+        position: 0.75,
+    });
+    // The slider moves after the frame's controls were read.
+    editor.step();
+    answer
+        .try_recv()
+        .expect("the command ran in that frame")
+        .unwrap();
+    editor.step();
+    assert!(
+        !preview_ran_ops(&editor),
+        "the value is set after the preview rendered"
+    );
+    editor.step();
+    assert!(preview_ran_ops(&editor), "the next frame renders with it");
 }

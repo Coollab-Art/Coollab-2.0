@@ -6,24 +6,27 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Open the virtual controller, or close it: 8 sliders and 8 buttons standing
-/// in for a controller, to try mappings without one.
+/// Open the virtual controller: 8 sliders and 8 buttons standing in for a
+/// controller, to try mappings without one.
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ToggleVirtualController;
+pub struct Open;
 
-impl Command for ToggleVirtualController {
+impl Command for Open {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        ctx.controllers.virtual_controller_open = !ctx.controllers.virtual_controller_open;
+        ctx.controllers.virtual_controller_open = true;
         Ok(CommandOutput::Nothing.into())
     }
 
-    fn availability(&self, _ctx: &CommandContext) -> Availability {
+    fn availability(&self, ctx: &CommandContext) -> Availability {
+        if ctx.controllers.virtual_controller_open {
+            return Availability::nothing_to_do("The virtual controller is already open");
+        }
         Availability::Available
     }
 
     fn display_name(&self) -> String {
-        "Toggle the virtual controller".to_owned()
+        "Open the virtual controller".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
@@ -31,6 +34,6 @@ impl Command for ToggleVirtualController {
     }
 }
 
-impl StaticRisk for ToggleVirtualController {
+impl StaticRisk for Open {
     const RISK: Risk = Risk::NonDestructive;
 }

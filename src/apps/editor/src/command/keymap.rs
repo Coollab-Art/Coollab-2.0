@@ -11,7 +11,7 @@
 //! on AZERTY, where the letters differ. The choice belongs to the binding,
 //! not the command: a command has no intrinsic preference.
 
-use super::{Command, CommandId, CommandQueue, commands};
+use super::{Availability, Command, CommandId, CommandQueue, commands};
 use egui::{Key, Modifiers};
 use egui_noodle::keyboard_is_free;
 
@@ -104,6 +104,7 @@ const EXPORT_IMAGE: Chord = Chord::logical(Modifiers::COMMAND, Key::E);
 const ADD_NODE: Chord = Chord::logical(Modifiers::NONE, Key::A);
 const DUPLICATE: Chord = Chord::logical(Modifiers::COMMAND, Key::D);
 const TOGGLE_PLAYBACK: Chord = Chord::logical(Modifiers::NONE, Key::Space);
+const STOP_LEARNING: Chord = Chord::logical(Modifiers::NONE, Key::Escape);
 
 const BINDINGS: &[Binding] = &[
     Binding::new::<commands::history::Undo>(&[UNDO], WhileTyping::Yields),
@@ -114,6 +115,11 @@ const BINDINGS: &[Binding] = &[
     Binding::new::<commands::nodes_menu::Open>(&[ADD_NODE], WhileTyping::Yields),
     Binding::new::<commands::graph::Duplicate>(&[DUPLICATE], WhileTyping::Yields),
     Binding::new::<commands::preview::TogglePlayback>(&[TOGGLE_PLAYBACK], WhileTyping::Yields),
+    // Escape is everyone's: taken only while a control is being learned.
+    Binding::while_available::<commands::controllers::StopLearning>(
+        &[STOP_LEARNING],
+        WhileTyping::Yields,
+    ),
 ];
 
 /// Chords bound to one command, primary first.
@@ -122,6 +128,9 @@ struct Binding {
     command_id: &'static str,
     build: fn() -> Box<dyn Command>,
     while_typing: WhileTyping,
+    /// Whether its chords are its own only while its command can run, as the last judging
+    /// found: `None` for a binding they always are.
+    available: Option<fn(&mut CommandQueue) -> bool>,
 }
 
 /// What a binding does while a text field or a modal dialog has the
@@ -144,6 +153,18 @@ impl Binding {
             command_id: C::ID,
             build: build::<C>,
             while_typing,
+            available: None,
+        }
+    }
+
+    /// [`Self::new`], its chords left to others while `C` cannot run.
+    const fn while_available<C: Command + CommandId + Default + 'static>(
+        chords: &'static [Chord],
+        while_typing: WhileTyping,
+    ) -> Self {
+        Self {
+            available: Some(is_available::<C>),
+            ..Self::new::<C>(chords, while_typing)
         }
     }
 }
@@ -152,11 +173,21 @@ fn build<C: Command + Default + 'static>() -> Box<dyn Command> {
     Box::new(C::default())
 }
 
+fn is_available<C: Command + CommandId + Default + 'static>(commands: &mut CommandQueue) -> bool {
+    matches!(commands.shown::<C>(), Some(Availability::Available))
+}
+
 /// Reads this frame's keys and issues the commands they are bound to.
 pub fn issue_shortcut_commands(ui: &egui::Ui, commands: &mut CommandQueue) {
     let keyboard_is_free = keyboard_is_free(ui.ctx());
     for binding in BINDINGS {
         if !keyboard_is_free && binding.while_typing == WhileTyping::Yields {
+            continue;
+        }
+        if binding
+            .available
+            .is_some_and(|available| !available(commands))
+        {
             continue;
         }
         if binding.chords.iter().any(|chord| chord.consume(ui)) {

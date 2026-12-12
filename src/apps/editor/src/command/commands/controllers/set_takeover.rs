@@ -1,4 +1,4 @@
-use super::{action_of, require_mapping, set_action};
+use super::{continuous_of, found_continuous, set_action};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -7,7 +7,7 @@ use crate::document::MappingId;
 use control::{Action, Takeover};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::{Result, internal_error};
+use utils::Result;
 
 /// Set what a controller mapping's continuous control does when its position
 /// and the value disagree, after the value was set otherwise (a mouse edit,
@@ -23,11 +23,7 @@ pub struct SetTakeover {
 
 impl Command for SetTakeover {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let Action::Continuous { range, .. } = action_of(ctx, self.mapping)?.clone() else {
-            return Err(internal_error!(
-                "setting the takeover of a button action, which availability refuses"
-            ));
-        };
+        let (range, _) = found_continuous(ctx, self.mapping)?;
         set_action(
             ctx,
             self.mapping,
@@ -40,15 +36,12 @@ impl Command for SetTakeover {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match action_of(ctx, self.mapping) {
-            Err(_) => require_mapping(ctx, self.mapping),
-            Ok(Action::Button(_)) => Availability::unavailable(
-                "this mapping acts on presses, which never disagree with the value",
-            ),
-            Ok(Action::Continuous { takeover, .. }) if *takeover == self.takeover => {
-                Availability::nothing_to_do("the mapping already takes over so")
+        match continuous_of(ctx, self.mapping) {
+            Err(unavailable) => unavailable,
+            Ok((_, takeover)) if takeover == self.takeover => {
+                Availability::nothing_to_do("the mapping already takes over this way")
             }
-            Ok(Action::Continuous { .. }) => Availability::Available,
+            Ok(_) => Availability::Available,
         }
     }
 

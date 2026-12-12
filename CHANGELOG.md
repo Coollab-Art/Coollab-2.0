@@ -13,10 +13,14 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### Highlights
 
+- **MIDI controllers are back**: map a knob or a pad to any value from its right-click menu, and play it live.
 - **Videos are back**: import a video file, drag it in, or pick Import Video File in the nodes menu, and it plays with the preview's time, smoothly even far into a long clip.
 
 ### All changes
 
+- ✨ MIDI controllers drive any number, integer, checkbox, dropdown or event: right-click a value in the Inspector, pick Map to a controller, and move a knob, a fader or a pad. A knob picks the value up when it passes it, so nothing jumps after a mouse edit. Mappings are saved with the project and undone like any edit; the Controllers window (View menu) lists them, with their range and what a button does.
+- ✨ Learn mode, in the Controllers window, maps many values in a row: click a value in the Inspector, move a control, then the next.
+- ✨ The virtual controller (View menu), 8 sliders and 8 buttons, tries mappings without a controller.
 - ✨ Double-click a node to wire it into its scene's output, such as a generator scene's Image.
 - 💥 "Preview this node" is gone from a node's menu: double-click the node to wire it into the scene's output and see it.
 - 💥 Projects made with 2.0.0-alpha.3 open in this version, but once opened here, 2.0.0-alpha.3 can't open them any more: everyone sharing a project needs to update.
