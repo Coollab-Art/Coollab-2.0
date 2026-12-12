@@ -4,7 +4,7 @@ tags:
   - Makes_users_happy
 ---
 
-- Video frames are decoded and carried through the graph at the video's native resolution; only the root's fit to the [[Render Size]] downscales it (`253-Root Fitted to the Render Size.md`). Could be worthwhile to downscale the decoded frames *earlier* to avoid carrying oversized frame data - but only as a deliberate user choice, or a [[Compiler]] optimization confident it won't degrade visuals (e.g. final output much smaller than the source). See [[Reduce the render size of any runtime node]]. ([[Performance]])
+- Video frames are decoded and carried through the graph at the video's native resolution; only the root's read over the frame at the [[Render Size]] downscales it (`356-Root Read Over the Frame.md`). Could be worthwhile to downscale the decoded frames *earlier* to avoid carrying oversized frame data - but only as a deliberate user choice, or a [[Compiler]] optimization confident it won't degrade visuals (e.g. final output much smaller than the source). See [[Reduce the render size of any runtime node]]. ([[Performance]])
 - Port the video player to the [[Web]]: until then the op fails with `unsupported_in_browser!` on wasm. The native snapshot tests (`tests/src/coollab_tests/video/`) already play a VP9/WebM clip (open-source Chromium has no H.264), so the same clips serve the browser run
 	- A decoder trait returning `ImageData`: ffmpeg gives `ImageData::from_cpu`, the browser backend `ImageData::from_gpu`, and consumers convert lazily as they already do
 	- Browser backend: an `HTMLVideoElement` copied onto the GPU with `queue.copy_external_image_to_texture` (hardware decode, no CPU copy). WebCodecs + a demuxer instead if the timeline needs frame accuracy

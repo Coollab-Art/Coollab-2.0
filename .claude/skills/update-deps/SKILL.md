@@ -15,7 +15,7 @@ Collect what is outdated, without changing anything:
 - **Lockfile-only bumps**: `cargo update --dry-run`. These are semver-compatible and mostly transitive - give a count and the names, no changelog.
 - **wgpu fork** (`src-external/wgpu`): `git fetch upstream --tags`, then the newest `v*` release tag against the base `trunk` sits on (`git describe --tags --abbrev=0 trunk`). The fork must match the crates.io `wgpu` version (`guidelines/glsl.md`), so it moves only together with `wgpu`.
 - **assimp fork** (`src-external/assimp`): `git fetch upstream` and `git fetch killian`; how far `upstream/master` is past `git merge-base origin/trunk upstream/master`; which carried branches landed upstream (`gh pr list -R assimp/assimp --author killianguilland --state all`); whether Killian pushed newer versions of them (`killian/<branch>` vs `origin/<branch>`); the assimp version `asset-importer-sys` binds against (`assimp-version.txt` in its registry source).
-- **FFmpeg**: the bundled version is in `src/packages/ffmpeg-prebuilt/include/libavutil/ffversion.h`; compare with the latest release on BtbN/FFmpeg-Builds.
+- **FFmpeg**: `FFMPEG_TAG` and `DAV1D_TAG` in `.github/workflows/build-ffmpeg.yml` against the latest FFmpeg and dav1d releases.
 - **GitHub Actions**: major versions of each `uses:` in `.github/workflows/*.yml`.
 - **Toolchain**: the `channel` pinned in `src/rust-toolchain.toml` against the latest stable (`rustup check`). CI uses the pin too, so a new stable only reaches it through this command.
 
@@ -44,7 +44,7 @@ In this order, building (`cargo build`) after each group and fixing breakage bef
 
 1. The toolchain (the new `channel` in `src/rust-toolchain.toml`) and `cargo update`, built together: each rebuilds almost everything, so one build covers both. Fix the toolchain's new warnings (CI denies them), deprecations included.
 2. Each chosen major bump, one coupled group at a time: `cargo upgrade --incompatible -p <crate>...`. These builds are incremental, and one per group says which bump broke what.
-3. FFmpeg: `python src/packages/ffmpeg-prebuilt/update.py <major.minor>`, then the matching `ffmpeg-the-third`. It only builds with `runtime`'s `video` feature, so build that too.
+3. FFmpeg: the Upgrading steps of `src/packages/ffmpeg-prebuilt/README.md` (a new release built by CI, then `update.py --pin`), then the matching `ffmpeg-the-third`.
 4. GitHub Action version bumps, which need no build.
 
 A bump that brings in a new crate goes through the dependency rules of `guidelines/GENERAL.md` - check its license (`cargo tree -e normal -i <crate>`), copyleft is not acceptable.

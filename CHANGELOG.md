@@ -31,6 +31,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🤏 Importing a big file shows its size, lists copying it as the first choice, and explains what each choice costs: copying takes the disk space twice, leaving it in place breaks the project if the file moves, moving it takes it away from where it was. The Clean up dialog's sizes read in KB or GB too, not only MB.
 - 💥 The preview and exports show an image as any node reading it sees it: its Outside fills what lies past it (mirrored, repeated...) instead of always transparent bars, and an image wider than the frame fills its height and is cropped at the sides instead of shrunk to fit. Projects outputting an image straight away may look different.
 - 🐛 An image shown smaller than its size is sharp, instead of blurred when shrunk a little or shimmering when shrunk a lot: in the preview, in exports, and in every node reading it.
+- 🐛 The preview is sharp at any display scale, instead of slightly blurred when it fell between two screen pixels.
 - 🐛 The text on a wire's badge, such as a conversion's, stays sharp when zoomed in instead of blurry.
 - ✨ A shape wired into a number or a length, like Smoothstep's input or a Checkerboard's Size, gives its coverage, 1 inside and 0 outside with a smooth edge: what it shows when wired into a colour.
 - 🟦 New node Distance to Shape: a shape's raw signed distance as a number, negative inside, in 2D and 3D, for when you want the distance rather than the shape.

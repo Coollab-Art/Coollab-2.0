@@ -10,7 +10,6 @@ Libraries and tooling - Boost Software License 1.0 (see LICENSE-BSL-1.0):
   src/packages/ (except the two above)
   src/tests/isf-reference-compare/
   src/tests/test-pattern-generator/
-  src/xtask/
 
 Each crate's `license` field in its Cargo.toml says which one applies to it.
 

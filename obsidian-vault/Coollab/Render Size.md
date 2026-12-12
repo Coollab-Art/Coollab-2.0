@@ -1,4 +1,4 @@
-The root graph a driver renders fits its own image to the render size it gives (`compiler::compile_root`, Fit/letterbox, Linear), and `Runtime::render` returns the output as it is: see `253-Root Fitted to the Render Size.md`. A scene placed in a graph keeps its own size (an image file its native resolution) until it reaches the root.
+The root graph a driver renders brings its own image to the render size it gives (`compiler::compile_root`): a colour image read over the frame as any node reads it (`356-Root Read Over the Frame.md`), any other fitted (`253-Root Fitted to the Render Size.md`); `Runtime::render` returns the output as it is. A scene placed in a graph keeps its own size (an image file its native resolution) until it reaches the root.
 
 - See also [[Reduce the render size of any runtime node]] for the user-facing feature of lowering the render size of individual nodes to trade quality for speed.
 

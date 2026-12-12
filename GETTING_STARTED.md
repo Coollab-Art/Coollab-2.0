@@ -23,7 +23,7 @@ The `git config` line skips `private-notes`, a private repo of the maintainers' 
 **FFmpeg**, which plays videos, is fetched rather than installed - our own build, for your platform only:
 
 ```sh
-python src/packages/ffmpeg-prebuilt/update.py
+python src/packages/ffmpeg-prebuilt/update.py   # python3 on Linux and macOS
 ```
 
 Run it again whenever the build says the FFmpeg fetched is not the one pinned (after a pull that moved `release.json`). A build without it fails in `ffmpeg-sys-the-third`, or in `ffmpeg-prebuilt` with this same command as the fix.

@@ -2,7 +2,7 @@
 
 - TODO support multiple outputs (projector, preview, Spout, NDI, etc.)
 
-- Every output receives exactly the size it asks for: the root graph fits its own image to the render size the driver gives (`253-Root Fitted to the Render Size.md`). Choosing the fit policy per output (letterbox, crop, stretch) is deferred to the Sizes plan ([[Render Size]]).
+- Every output receives exactly the size it asks for: the root graph reads a colour image over the render frame the driver gives as any node reads it, its Outside filling past it and a wider image cropped (`356-Root Read Over the Frame.md`), and fits any other image (`253-Root Fitted to the Render Size.md`). Choosing the policy per output (letterbox, crop, stretch) is deferred to the Sizes plan ([[Render Size]]).
 
 - [ ] Need to handle several outputs:
 	- [ ] each  can customize it's resolution and framerate and color & alpha spaces (nice for image export, or if a given screen needs specific color)
