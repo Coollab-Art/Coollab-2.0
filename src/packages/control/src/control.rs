@@ -5,11 +5,13 @@ use std::fmt;
 /// it into another port. Two identical controllers share one.
 // TODO(MIDI) two identical controllers share their mappings: midir gives no identity that survives
 // replugging.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub struct DeviceName(pub String);
 
 /// One knob, fader, key or button of a device.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Control {
     pub device: DeviceName,
     /// A MIDI channel (0-15), which tells apart the layers of one device.
@@ -17,7 +19,7 @@ pub struct Control {
     pub kind: ControlKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum ControlKind {
     /// A MIDI knob or fader, by its controller number.
     ControlChange(u8),

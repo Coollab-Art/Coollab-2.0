@@ -68,7 +68,7 @@ pub struct Step {
 }
 
 /// The serialized form of a [`Step`], verified when read.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
 struct StepFields {
     size: f64,
     origin: f64,
@@ -79,6 +79,16 @@ impl TryFrom<StepFields> for Step {
 
     fn try_from(fields: StepFields) -> Result<Self> {
         Step::new(fields.size, fields.origin)
+    }
+}
+
+impl schemars::JsonSchema for Step {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Step".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        StepFields::json_schema(generator)
     }
 }
 

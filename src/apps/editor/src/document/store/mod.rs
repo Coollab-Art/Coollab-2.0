@@ -23,18 +23,24 @@
 //! the assets - the files they use - keyed by id, one of the sessions that
 //! wrote to the document - who each is - keyed by session, one of who misses
 //! which linked file, keyed by `<asset>/<machine>` so each machine writes
-//! keys of its own. See
+//! keys of its own, and one of the controller mappings, keyed by id, each a
+//! map of its fields, written only when they change. See
 //! `207-Project Document and Sync.md`, `208-Project Assets.md`,
 //! `211-Scenes and Library Copies.md` and
 //! `257-Authored Tables in the Document.md`.
 
 mod assets;
+mod controller_mappings;
 mod nodes;
 mod tables;
 mod undo;
 mod wires;
 
 pub(super) use assets::{assets, insert_asset, missing, remove_asset, set_missing, update_asset};
+pub(super) use controller_mappings::{
+    controller_mappings, insert_controller_mapping, remove_controller_mapping,
+    set_controller_mapping,
+};
 pub(super) use nodes::{
     StoredNode, insert_node, kind_with_field, node_read, parse_node, remove_node, set_bake,
     set_enabled, set_filter, set_kind, set_owner, set_pin_value, set_pos, set_resolution_scale,

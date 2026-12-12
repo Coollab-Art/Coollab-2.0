@@ -1298,6 +1298,7 @@ name = "control"
 version = "0.0.0"
 dependencies = [
  "midir",
+ "schemars",
  "serde",
  "slots",
  "tracing",
@@ -1925,6 +1926,7 @@ dependencies = [
  "chrono",
  "clap",
  "compiler",
+ "control",
  "coollab-formats",
  "coollab-scenes",
  "derivative",

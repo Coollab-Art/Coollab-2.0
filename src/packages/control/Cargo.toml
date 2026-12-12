@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 midir = {workspace = true}
+schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 slots = {path = "../slots"}
 tracing = {workspace = true}

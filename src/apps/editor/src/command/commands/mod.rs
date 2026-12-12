@@ -8,6 +8,7 @@ pub mod asset;
 pub mod canvas;
 pub mod commands_registry;
 pub mod conflicts;
+pub mod controllers;
 pub mod debug_options;
 pub mod document;
 pub mod errors;
@@ -701,8 +702,8 @@ fn pasted_ids(
 
 /// Gives the UiNode `id` the id `new_id`, and what `change` makes of it: removed with the UiNodes
 /// it owns, then added again as they were, each it owns under the id derived from its new owner's
-/// (`ui_graph::owned_id`), the wires into and out of them and the filters naming them following
-/// them. An owned UiNode's id derives from its owner, so one expanded into a UiNode of its own, or
+/// (`ui_graph::owned_id`), the wires into and out of them, the filters naming them and the
+/// controller mappings driving them following them. An owned UiNode's id derives from its owner, so one expanded into a UiNode of its own, or
 /// collapsed into an input, takes another, which no UiNode placed there later can take again.
 fn add_again_under_id(
     ctx: &mut CommandContext,
@@ -729,6 +730,11 @@ fn add_again_under_id(
         .filter(|(node, _)| !moved.contains(node))
         .filter(|(_, node)| (node.payload.filter().sources.iter()).any(|it| moved.contains(it)))
         .map(|(node, it)| (node, it.payload.filter().clone()))
+        .collect();
+    // Removing a UiNode removes its mappings: they are added back, onto the UiNode as it is now.
+    let mappings: Vec<_> = (ctx.document.controller_mappings())
+        .filter(|(_, mapping)| moved.contains(&mapping.node))
+        .map(|(id, mapping)| (id, mapping.clone()))
         .collect();
     for node in &moved {
         ctx.apply(Edit::RemoveNode(*node))?;
@@ -766,6 +772,10 @@ fn add_again_under_id(
     for (node, mut filter) in filters {
         filter.sources = filter.sources.into_iter().map(renamed).collect();
         ctx.apply(Edit::SetFilter { id: node, filter })?;
+    }
+    for (id, mut mapping) in mappings {
+        mapping.node = renamed(mapping.node);
+        ctx.apply(Edit::AddControllerMapping { id, mapping })?;
     }
     Ok(())
 }

@@ -12,6 +12,7 @@ mod asset;
 mod authored_scenes;
 mod compilable;
 mod conflicts;
+mod controller_mappings;
 mod copy;
 mod dependencies;
 mod edit;
@@ -45,6 +46,7 @@ pub use compilable::{
     DerivedEntries, Landed, RuleToReflect, SceneToDerive, ToLand, derive_entries, table_id,
 };
 pub use conflicts::{Conflict, Field};
+pub use controller_mappings::{ControllerMapping, MappingId, is_mappable};
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
 pub use edit::Edit;
@@ -107,6 +109,8 @@ pub struct Document {
     sessions: BTreeMap<String, Person>,
     /// Who misses which linked file: the persons, by machine, by asset.
     missing: BTreeMap<AssetId, BTreeMap<String, String>>,
+    /// Which control of which device drives which value.
+    controller_mappings: BTreeMap<MappingId, ControllerMapping>,
     /// Bumped by every projection but one that only moved UiNodes: what tells a
     /// cache of something derived from the document to derive it again. Where a
     /// UiNode sits means nothing, and the canvas reads it from the graph.
@@ -199,6 +203,7 @@ impl Document {
             table_changed_at: BTreeMap::new(),
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
+            controller_mappings: BTreeMap::new(),
             revision: 0,
             interfaces_read: BTreeSet::new(),
             default_failures: None,

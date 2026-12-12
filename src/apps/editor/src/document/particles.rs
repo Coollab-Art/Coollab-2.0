@@ -135,6 +135,9 @@ impl Document {
             | Edit::RemoveAsset(_)
             | Edit::AddTable { .. }
             | Edit::AddNodeTable { .. }
+            | Edit::AddControllerMapping { .. }
+            | Edit::SetControllerMapping { .. }
+            | Edit::RemoveControllerMapping(_)
             | Edit::AddRow { .. }
             | Edit::RemoveRow { .. }
             | Edit::SetCell { .. }

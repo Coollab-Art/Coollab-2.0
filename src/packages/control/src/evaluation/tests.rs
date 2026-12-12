@@ -276,3 +276,35 @@ fn a_continuous_control_learned_on_a_number_spans_its_soft_range() {
         }
     );
 }
+
+#[test]
+fn an_action_must_suit_the_value_it_was_learned_for() {
+    let mapping = Mapping::learned(
+        control(ControlKind::Button(0)),
+        &Value::Bool(BoolValue(false)),
+        &EditingSpec::default(),
+        None,
+    )
+    .unwrap();
+    assert!(mapping.verify_action(&Action::Button(ButtonAction::Hold)).is_ok());
+    assert!(mapping.verify_action(&Action::Button(ButtonAction::Trigger)).is_err());
+    assert!(mapping.verify_action(&numbers(0.0, 1.0, Takeover::Jump)).is_err());
+    assert!(mapping.verify_action(&Action::Button(ButtonAction::Set(number(1.0)))).is_err());
+    assert!(
+        (mapping.verify_action(&Action::Button(ButtonAction::Set(Value::Bool(BoolValue(true))))))
+            .is_ok()
+    );
+}
+
+#[test]
+fn an_action_stepping_through_no_option_is_refused() {
+    let mapping = Mapping::learned(
+        control(ControlKind::Button(0)),
+        &selected(0),
+        &EditingSpec::of_options(options()),
+        None,
+    )
+    .unwrap();
+    assert!(mapping.verify_action(&Action::Button(ButtonAction::NextOption(options()))).is_ok());
+    assert!(mapping.verify_action(&Action::Button(ButtonAction::NextOption(Vec::new()))).is_err());
+}

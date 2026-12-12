@@ -33,6 +33,7 @@ pub(super) struct Touched {
     pub assets: bool,
     pub sessions: bool,
     pub missing: bool,
+    pub controller_mappings: bool,
     /// Something this version doesn't place: read everything again.
     pub unknown: bool,
 }
@@ -47,6 +48,7 @@ impl Touched {
             && !self.assets
             && !self.sessions
             && !self.missing
+            && !self.controller_mappings
             && !self.unknown
     }
 
@@ -61,6 +63,7 @@ impl Touched {
             assets,
             sessions,
             missing,
+            controller_mappings,
             unknown,
         } = self;
         scenes.is_empty()
@@ -70,6 +73,7 @@ impl Touched {
             && !assets
             && !sessions
             && !missing
+            && !controller_mappings
             && !unknown
     }
 
@@ -140,6 +144,7 @@ impl Touched {
             ["assets", ..] => self.assets = true,
             ["sessions", ..] => self.sessions = true,
             ["missing", ..] => self.missing = true,
+            ["controller_mappings", ..] => self.controller_mappings = true,
             _ => return None,
         }
         Some(())

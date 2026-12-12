@@ -15,7 +15,7 @@ pub struct Mapping {
     pub learned_for: ValueType,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum Action {
     /// A position of the control sets the value at that place of `range`.
     Continuous { range: MappedRange, takeover: Takeover },
@@ -27,7 +27,7 @@ pub enum Action {
 /// The values a control's travel spans: the mapping's own, copied from the
 /// input's when it is learned, so editing the input's range later never
 /// moves it (`58-MIDI Controller.md`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum MappedRange {
     /// For a number or an integer: from `range.min` at one end to `range.max`
     /// at the other, on `step` if it has one, an integer rounded.
@@ -43,7 +43,7 @@ pub enum MappedRange {
 
 /// What an absolute control does when its position and the value disagree,
 /// after the value was set otherwise (a mouse edit, another control).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum Takeover {
     /// Nothing, until the control passes the value; then it follows. A
     /// control not yet moved has not caught it.
@@ -55,7 +55,7 @@ pub enum Takeover {
     ValueScaling,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum ButtonAction {
     /// Triggers an Event on each press.
     Trigger,
@@ -197,6 +197,47 @@ impl Mapping {
                 value_type.label()
             )
             .fix("map the control again"));
+        }
+        Ok(())
+    }
+
+    /// Why `action` cannot drive the value it was learned for, if it can't: a range of options
+    /// for a number, a toggle for an Enum, a value of another ValueType to set...
+    pub fn verify_action(&self, action: &Action) -> Result<()> {
+        let value_type = self.learned_for;
+        let kind = MappableKind::of(value_type).ok_or_else(|| {
+            user_error!("a {} value cannot be driven by a controller", value_type.label())
+        })?;
+        let suits = match (action, kind) {
+            (Action::Continuous { .. }, MappableKind::Event) => false,
+            (Action::Continuous { range, .. }, _) => matches!(
+                (range, kind),
+                (MappedRange::Numbers { .. }, MappableKind::Scalar | MappableKind::Integer)
+                    | (MappedRange::Options(_), MappableKind::Enum)
+                    | (MappedRange::Bool, MappableKind::Bool)
+            ),
+            (Action::Button(ButtonAction::Trigger), kind) => kind == MappableKind::Event,
+            (Action::Button(ButtonAction::Toggle | ButtonAction::Hold), kind) => {
+                kind == MappableKind::Bool
+            }
+            (Action::Button(ButtonAction::Set(value)), kind) => {
+                kind != MappableKind::Event && value.value_type() == value_type
+            }
+            (Action::Button(ButtonAction::NextOption(_)), kind) => kind == MappableKind::Enum,
+        };
+        let empty_options = match action {
+            Action::Continuous {
+                range: MappedRange::Options(options),
+                ..
+            }
+            | Action::Button(ButtonAction::NextOption(options)) => options.is_empty(),
+            Action::Continuous { .. } | Action::Button(_) => false,
+        };
+        if !suits {
+            return Err(user_error!("this action cannot drive a {} value", value_type.label()));
+        }
+        if empty_options {
+            return Err(user_error!("an action stepping through no option drives nothing"));
         }
         Ok(())
     }

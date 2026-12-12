@@ -4,8 +4,8 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, AuthoredSceneSpec, Dependencies, Document, NodeId, Origin, Person, PinAddress,
-    PortableScene, SceneId, TableAt, UiNodeKind, store,
+    Asset, AssetId, AuthoredSceneSpec, ControllerMapping, Dependencies, Document, MappingId,
+    NodeId, Origin, Person, PinAddress, PortableScene, SceneId, TableAt, UiNodeKind, store,
 };
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
@@ -268,6 +268,19 @@ pub enum Edit {
         pin: PinAddress,
         split: bool,
     },
+    /// A control mapped onto a value. Recompiles nothing.
+    AddControllerMapping {
+        id: MappingId,
+        mapping: ControllerMapping,
+    },
+    /// Replaces the mapping `id`, which must be there: its range, its
+    /// takeover or its action edited, or the UiNode it targets moved to
+    /// another id. Recompiles nothing.
+    SetControllerMapping {
+        id: MappingId,
+        mapping: ControllerMapping,
+    },
+    RemoveControllerMapping(MappingId),
 }
 
 impl Edit {
@@ -333,6 +346,12 @@ impl Edit {
             }
             Edit::RemoveScene(id) => {
                 verify_scene(id, "removing")?;
+                // Its UiNodes go with it, and the mappings onto them with them.
+                for mapping in (document)
+                    .controller_mappings_targeting(|node| document.scene_of(node) == Some(id))
+                {
+                    store::remove_controller_mapping(loro, mapping)?;
+                }
                 store::remove_scene(loro, id)?;
             }
             Edit::RenameScene { id, name } => {
@@ -549,6 +568,9 @@ impl Edit {
                         store::remove_wire(loro, scene, *wire)?;
                     }
                 }
+                for mapping in document.controller_mappings_targeting(|node| node == id) {
+                    store::remove_controller_mapping(loro, mapping)?;
+                }
                 store::remove_node(loro, scene, id)?;
             }
             Edit::AddWire { wire, conversion } => {
@@ -663,6 +685,30 @@ impl Edit {
             }
             Edit::SetSplit { id, pin, split } => {
                 store::set_split(loro, scene_of(id, "splitting a pin of")?, id, &pin, split)?;
+            }
+            Edit::AddControllerMapping { id, mapping } => {
+                if document.controller_mapping(id).is_some() {
+                    return Err(internal_error!(
+                        "adding controller mapping {id}, which is already there"
+                    ));
+                }
+                store::insert_controller_mapping(loro, id, &mapping)?;
+            }
+            Edit::SetControllerMapping { id, mapping } => {
+                if document.controller_mapping(id).is_none() {
+                    return Err(internal_error!(
+                        "editing controller mapping {id}, which is not there"
+                    ));
+                }
+                store::set_controller_mapping(loro, id, &mapping)?;
+            }
+            Edit::RemoveControllerMapping(id) => {
+                if document.controller_mapping(id).is_none() {
+                    return Err(internal_error!(
+                        "removing controller mapping {id}, which is not there"
+                    ));
+                }
+                store::remove_controller_mapping(loro, id)?;
             }
         }
         document.commit_edit()
@@ -824,6 +870,78 @@ mod tests {
         let scene = scene.graph_source().unwrap();
         assert!(scene.graph().wires().is_empty());
         assert!(scene.stored_wires.is_empty());
+    }
+
+    fn mapping_onto(node: NodeId, pin: &str) -> ControllerMapping {
+        let control = control::Control {
+            device: control::DeviceName("Test".into()),
+            channel: 0,
+            kind: control::ControlKind::ControlChange(14),
+        };
+        let mapping = control::Mapping::learned(
+            control,
+            &Value::Number(NumberValue(0.5)),
+            &slots::EditingSpec::of_soft_range(0.0, 1.0),
+            None,
+        )
+        .unwrap();
+        ControllerMapping {
+            node,
+            pin: SlotId::new(pin).unwrap(),
+            mapping,
+        }
+    }
+
+    /// A mapping lives as long as its UiNode, and one undo brings both back.
+    #[test]
+    fn removing_a_node_removes_its_mappings_and_undo_restores_them() {
+        let mut minter = NodeIdMinter::new().unwrap();
+        let mut document = Document::new();
+        let post = place(&mut document, &mut minter, "float_then_image.fs");
+        let other = place(&mut document, &mut minter, "float_then_image.fs");
+        let mut history = History::new(&document);
+        let id = MappingId::from_raw(1);
+        let kept = MappingId::from_raw(2);
+        for (id, node) in [(id, post), (kept, other)] {
+            Edit::AddControllerMapping {
+                id,
+                mapping: mapping_onto(node, "amount"),
+            }
+            .apply(&mut document)
+            .unwrap();
+        }
+
+        history.begin_entry(&mut document, None, 0.0).unwrap();
+        Edit::RemoveNode(post).apply(&mut document).unwrap();
+        history.commit_entry(&mut document).unwrap();
+        assert!(document.controller_mapping(id).is_none());
+        assert!(document.controller_mapping(kept).is_some());
+
+        history.undo(&mut document).unwrap();
+        assert_eq!(
+            document.controller_mapping(id),
+            Some(&mapping_onto(post, "amount"))
+        );
+    }
+
+    /// Wired, gone or of another type, a mapping is kept and says why it drives
+    /// nothing.
+    #[test]
+    fn a_mapping_onto_a_wired_or_missing_input_is_broken() {
+        let mut minter = NodeIdMinter::new().unwrap();
+        let mut document = Document::new();
+        let generator = place(&mut document, &mut minter, "generator.fs");
+        let post = place(&mut document, &mut minter, "float_then_image.fs");
+        assert!(
+            (document.verify_controller_mapping(&mapping_onto(post, "amount"))).is_ok()
+        );
+        assert!(
+            (document.verify_controller_mapping(&mapping_onto(post, "missing_input"))).is_err()
+        );
+        add_wire(&mut document, wire(generator, post, "amount"));
+        assert!(
+            (document.verify_controller_mapping(&mapping_onto(post, "amount"))).is_err()
+        );
     }
 
     /// The preconditions a command owes the edit layer, reported as bugs.

@@ -43,6 +43,7 @@ egui_kittest = {workspace = true, optional = true}
 tempfile = {workspace = true, optional = true}
 # Internal
 compiler = {path = "../../packages/compiler"}
+control = {path = "../../packages/control"}
 coollab-formats = {path = "../../packages/scene-formats/coollab"}
 coollab-scenes = {path = "../../packages/coollab-scenes"}
 shader-utils = {path = "../../packages/shader-utils"}
