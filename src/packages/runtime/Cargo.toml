@@ -20,7 +20,6 @@ etagere = {workspace = true}
 half = {workspace = true, features = ["bytemuck"]}
 image = {workspace = true}
 meval = {workspace = true}
-midir = {workspace = true}
 pastey = {workspace = true}
 pollster = {workspace = true}
 raw-window-handle = {workspace = true}
@@ -33,7 +32,6 @@ sys-locale = {workspace = true}
 tracing = {workspace = true}
 web-time = {workspace = true}# `std::time::Instant` panics in a browser
 wgpu = {workspace = true, features = ["counters"]}
-wmidi = {workspace = true}
 # nokhwa = {workspace = true, features = ["input-native"]}
 
 # Native only: none of these build for a browser, and the code using them is

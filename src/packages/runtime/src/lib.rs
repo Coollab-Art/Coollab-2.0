@@ -29,7 +29,6 @@ mod graph;
 mod image_data;
 mod index_buffer_data;
 mod jobs;
-pub mod midi;
 mod node_id;
 mod op_profiler;
 // Native only: loads the NDI runtime as a native library.

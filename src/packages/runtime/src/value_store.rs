@@ -74,8 +74,6 @@ impl fmt::Display for ValueKey {
 pub enum WriteOrigin {
     /// The document: an edit, a teammate's, an undo, a load.
     Document,
-    /// A MIDI controller, through its mappings (`midi.rs`).
-    Midi,
     /// A test giving the value it renders with.
     Test,
     /// A control of the app's own, outside the document.
@@ -435,7 +433,7 @@ mod tests {
     fn a_write_starts_from_the_one_queued_before_it() {
         let mut store = store();
         assert_eq!(store.pending_or_current(&key("amount")), Some(&number(0.0)));
-        set(&mut store, number(0.5), WriteOrigin::Midi);
+        set(&mut store, number(0.5), WriteOrigin::Ui);
         assert_eq!(store.pending_or_current(&key("amount")), Some(&number(0.5)));
         assert_eq!(store.value(&key("amount")), Some(&number(0.0)));
     }
@@ -445,12 +443,12 @@ mod tests {
     #[test]
     fn the_applied_writes_are_recorded_and_bounded() {
         let mut store = store();
-        set(&mut store, number(0.25), WriteOrigin::Midi);
+        set(&mut store, number(0.25), WriteOrigin::Ui);
         store.apply_queued_writes();
         assert!(
             store
                 .applied_writes()
-                .all(|write| write.origin == WriteOrigin::Midi)
+                .all(|write| write.origin == WriteOrigin::Ui)
         );
 
         for step in 0..APPLIED_WRITES_KEPT {
@@ -479,7 +477,7 @@ mod tests {
             set(
                 &mut store,
                 Value::Event(EventValue::triggered_if(true)),
-                WriteOrigin::Midi,
+                WriteOrigin::Ui,
             );
             store.apply_queued_writes();
             assert!(triggered(&store));
@@ -508,7 +506,7 @@ mod tests {
     #[test]
     fn a_recompile_keeps_the_writes_still_queued() {
         let mut previous = store();
-        set(&mut previous, number(0.5), WriteOrigin::Midi);
+        set(&mut previous, number(0.5), WriteOrigin::Ui);
         let mut next = store();
         next.take_values_from(previous);
         assert_eq!(next.value(&key("amount")), Some(&number(0.0)));

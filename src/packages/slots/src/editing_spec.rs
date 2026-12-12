@@ -60,10 +60,35 @@ pub enum DragSpeed {
 /// The grid `origin + k * size` a drag snaps to (`size: 2, origin: 1` for an
 /// odd kernel size). A typed value is taken as typed. Its size is positive
 /// and finite, its origin finite, whatever builds it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "StepFields", into = "StepFields")]
 pub struct Step {
     size: FloatBits<f64>,
     origin: FloatBits<f64>,
+}
+
+/// The serialized form of a [`Step`], verified when read.
+#[derive(Serialize, Deserialize)]
+struct StepFields {
+    size: f64,
+    origin: f64,
+}
+
+impl TryFrom<StepFields> for Step {
+    type Error = utils::Error;
+
+    fn try_from(fields: StepFields) -> Result<Self> {
+        Step::new(fields.size, fields.origin)
+    }
+}
+
+impl From<Step> for StepFields {
+    fn from(step: Step) -> Self {
+        Self {
+            size: step.size(),
+            origin: step.origin(),
+        }
+    }
 }
 
 /// What a type's widget needs beyond a range and a step.
@@ -453,6 +478,15 @@ mod tests {
 
     fn spec(json: &str) -> Result<EditingSpec> {
         Ok(serde_json::from_str(json)?)
+    }
+
+    /// A mapping saves its step on its own, outside a spec.
+    #[test]
+    fn a_saved_step_is_verified_when_read() {
+        let step = Step::new(2.0, 1.0).unwrap();
+        let saved = serde_json::to_string(&step).unwrap();
+        assert_eq!(serde_json::from_str::<Step>(&saved).unwrap(), step);
+        assert!(serde_json::from_str::<Step>(r#"{"size": 0, "origin": 0}"#).is_err());
     }
 
     #[test]
