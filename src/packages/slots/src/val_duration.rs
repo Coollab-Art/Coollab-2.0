@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use utils::{Result, nanoseconds_of_seconds, seconds_of_nanoseconds, user_error};
 
 /// A length of time, in nanoseconds.
+// TODO(Slots) A time slot's editing spec (range, step) is in seconds, but a default written in a
+// Brick file deserializes as nanoseconds: an author can get it wrong. Read defaults in seconds,
+// still taking the nanoseconds saved files hold.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct DurationValue(pub i64);
 
