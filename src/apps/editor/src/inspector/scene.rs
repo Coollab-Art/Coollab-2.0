@@ -40,7 +40,7 @@ pub fn show_scene(
         metadata,
     };
     ui.label("Categories");
-    let suggestions_id = ui.id().with("category_suggestions");
+    let suggestions_id = ui.scope_id().with("category_suggestions");
     let ctx = ui.ctx().clone();
     let suggest = || {
         let key = (document.revision(), library.revision(), id);
@@ -74,7 +74,7 @@ pub fn show_scene(
         }));
     }
     ui.label("Description");
-    let draft_id = ui.id().with(("scene_description", id));
+    let draft_id = ui.scope_id().with(("scene_description", id));
     let (_, committed) = text_field_committed_on_blur(
         ui,
         draft_id,
@@ -92,7 +92,7 @@ pub fn show_scene(
 
 /// The scene's name, renamed once the field loses the keyboard.
 fn name_field(ui: &mut Ui, shown: &EntryInProject, id: SceneId, commands: &mut CommandQueue) {
-    let draft_id = ui.id().with(("scene_name", id));
+    let draft_id = ui.scope_id().with(("scene_name", id));
     let (_, committed) =
         text_field_committed_on_blur(ui, draft_id, shown.name(), Lines::One, "Name");
     if let Some(name) = committed.filter(|name| !name.is_empty()) {
@@ -113,7 +113,7 @@ fn particle_fields(
         ui.label("Shape").on_hover_text(
             "What its particles are for its physics, which Sprites draws by default: a Disk, stretched into an ellipse when their sides differ, or a Square, stretched into a rectangle",
         );
-        let dropdown_id = ui.id().with(("particle_shape", id));
+        let dropdown_id = ui.scope_id().with(("particle_shape", id));
         if let Some(shape) = typed_enum_dropdown(ui, dropdown_id, settings.shape) {
             commands.push(scene::SetParticleShape { scene: id, shape });
         }

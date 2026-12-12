@@ -60,7 +60,7 @@ impl Palette {
         let mut picked: Option<usize> = None;
         let ranked = self.ranked(&rows);
 
-        let response = egui::Modal::new(egui::Id::new("command_palette")).show(ctx, |ui| {
+        let response = egui::Modal::new(egui::Id::unique("command_palette")).show(ctx, |ui| {
             ui.set_width(ctx.content_rect().width() * 0.5);
             let search = widgets::text_field(
                 ui,

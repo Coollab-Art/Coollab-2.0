@@ -35,7 +35,7 @@ impl<'a, Row> SortableTable<'a, Row> {
         columns: &'a [SortableColumn<Row>],
         default_sort: Sort,
     ) -> Self {
-        let id = ui.id().with(id_salt);
+        let id = ui.scope_id().with(id_salt);
         let sort = ui
             .data(|data| data.get_temp::<Sort>(id))
             .filter(|sort| {

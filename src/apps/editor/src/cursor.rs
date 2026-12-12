@@ -34,7 +34,7 @@ impl PointerCapabilities {
 }
 
 fn id() -> Id {
-    Id::new("pointer_capabilities")
+    Id::unique("pointer_capabilities")
 }
 
 /// Records what `window`'s platform grants before anything is tried:

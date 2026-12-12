@@ -102,12 +102,12 @@ const HIGHLIGHTED_NODES: &str = "error_highlighted_nodes";
 /// The pointer is on an error that points at `nodes`: the canvas outlines
 /// them.
 pub fn highlight_nodes(ctx: &egui::Context, nodes: &[NodeId]) {
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new(HIGHLIGHTED_NODES), nodes.to_vec()));
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique(HIGHLIGHTED_NODES), nodes.to_vec()));
 }
 
 /// The UiNodes to outline, if the pointer was on an error pointing at some
 /// since the last call, which clears them.
 pub fn take_highlighted_nodes(ctx: &egui::Context) -> Vec<NodeId> {
-    ctx.data_mut(|data| data.remove_temp::<Vec<NodeId>>(egui::Id::new(HIGHLIGHTED_NODES)))
+    ctx.data_mut(|data| data.remove_temp::<Vec<NodeId>>(egui::Id::unique(HIGHLIGHTED_NODES)))
         .unwrap_or_default()
 }

@@ -24,7 +24,6 @@ mod attribute_icons;
 )]
 pub mod benchmarking;
 mod cleanup_prompt;
-mod color_emoji;
 mod command;
 mod command_button;
 mod conflicts_window;

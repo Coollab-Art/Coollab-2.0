@@ -134,7 +134,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
     /// and takes every widget id nested inside the tab with it.
     /// See `172-Editor UI Libraries.md`.
     fn id(&mut self, tab: &mut Tab) -> egui::Id {
-        egui::Id::new(match tab {
+        egui::Id::unique(match tab {
             Tab::Preview => "preview",
             Tab::NodeGraph => "node_graph",
             Tab::Inspector => "inspector",

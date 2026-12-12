@@ -63,7 +63,7 @@ pub fn show_large_import_prompt(
         return;
     };
     let mut answer = None;
-    let response = egui::Modal::new(egui::Id::new("large_import_prompt")).show(ctx, |ui| {
+    let response = egui::Modal::new(egui::Id::unique("large_import_prompt")).show(ctx, |ui| {
         ui.set_width(460.0);
         ui.heading("Big file");
         ui.label(match import.large.len() {

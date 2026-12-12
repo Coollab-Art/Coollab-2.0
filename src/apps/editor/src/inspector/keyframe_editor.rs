@@ -82,7 +82,7 @@ pub(super) fn keyframe_editor(
 ) -> Result<()> {
     let keys = cached_keys(ui, at, revision, table)?;
     let edits = KeyEdits { at, table };
-    let id = egui::Id::new(("keyframe_editor", at));
+    let id = egui::Id::unique(("keyframe_editor", at));
     let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::click_and_drag());

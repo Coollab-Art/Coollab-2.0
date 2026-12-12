@@ -220,7 +220,7 @@ pub fn chips_field(
 ) -> Option<BTreeSet<String>> {
     const SUGGESTIONS_SHOWN: usize = 6;
     const MIN_SIMILARITY: f64 = 0.5;
-    let id = ui.id().with(id_salt);
+    let id = ui.scope_id().with(id_salt);
     let mut changed = None;
     ui.horizontal_wrapped(|ui| {
         for value in values {
@@ -299,7 +299,7 @@ pub fn icon_toggle(
     let response = ui
         .add(egui::Button::new(RichText::new(icon).color(ink)).frame(false))
         .on_hover_text(hover);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, name));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, name));
     response
 }
 
@@ -320,8 +320,7 @@ pub fn read_only_icon_toggle(
         why,
         egui::Button::new(RichText::new(icon).color(ink)).frame(false),
     );
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, false, true, name));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, false, true, name));
     response
 }
 
@@ -332,7 +331,7 @@ pub fn help_icon(ui: &mut Ui, explanation: &str) -> Response {
         .selectable(false)
         .sense(egui::Sense::hover());
     let response = ui.add(icon);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, explanation));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, explanation));
     response
         .on_hover_cursor(egui::CursorIcon::Help)
         .on_hover_text(explanation)

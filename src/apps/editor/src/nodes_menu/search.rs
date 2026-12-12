@@ -29,7 +29,7 @@ pub(super) fn show_search_results(
 ) -> Option<MenuAction> {
     let query = memory.query.trim().to_owned();
     let key = (query.clone(), view.entries_key.clone());
-    let results = cached(ui.ctx(), egui::Id::new("nodes_menu_search"), key, || {
+    let results = cached(ui.ctx(), egui::Id::unique("nodes_menu_search"), key, || {
         Arc::new(ranked_results(&query, entries))
     });
     if results.is_empty() {
@@ -76,7 +76,7 @@ pub(super) fn show_search_results(
                     ),
                 };
                 row.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, result.fits, &entry.name)
+                    egui::WidgetInfo::labeled(egui::Role::Button, result.fits, &entry.name)
                 });
                 if result.fits {
                     view.show_hover(&row, entry, &result.other_paths);

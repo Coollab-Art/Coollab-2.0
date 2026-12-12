@@ -35,9 +35,6 @@ impl EditorState {
     ) {
         self.frame_times.enter(Phase::Tessellate);
         let began = Instant::now();
-        let shapes = self
-            .color_emoji
-            .paint_over(ctx, shapes, &mut textures_delta);
         let paint_jobs = {
             let _scope = tracing::info_span!("tessellate").entered();
             ctx.tessellate(shapes, pixels_per_point)

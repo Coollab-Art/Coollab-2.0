@@ -72,7 +72,7 @@ fn show_imported(ui: &mut Ui, document: &Document, origins: &Origins, commands: 
 
 /// [`ByFolder`] of `document`, filed again only when it changed.
 fn imported_by_folder(ui: &Ui, document: &Document) -> Arc<ByFolder> {
-    let id = ui.id().with("project_tab_by_folder");
+    let id = ui.scope_id().with("project_tab_by_folder");
     let revision = document.revision();
     if let Some((filed_at, by_folder)) = ui.data(|data| data.get_temp::<(u64, Arc<ByFolder>)>(id))
         && filed_at == revision
@@ -102,7 +102,7 @@ fn show_entry(
     (scene, name): (SceneId, &str),
 ) {
     ui.horizontal(|ui| {
-        let id = egui::Id::new(("project_tab_entry", scene));
+        let id = egui::Id::unique(("project_tab_entry", scene));
         let refreshed_by = document
             .assets_of(scene)
             .into_iter()

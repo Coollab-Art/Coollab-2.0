@@ -22,7 +22,7 @@ use crate::preview::paint_checkerboard;
 use crate::random::random_u64;
 use crate::widgets::{Enabled, add_enabled};
 use coollab_formats::DrawnBy;
-use egui::{Color32, Pos2, Rect, Response, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Color32, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use egui_phosphor::regular;
 use slots::prelude::glam::DVec2;
 use slots::prelude::{ColorValue, Value};
@@ -72,7 +72,7 @@ pub(super) fn color_ramp(
 ) -> Result<()> {
     let keys = cached_keys(ui, at, revision, table)?;
     let edits = KeyEdits { at, table };
-    let id = egui::Id::new(("color_ramp", at));
+    let id = egui::Id::unique(("color_ramp", at));
     let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
     if (memory.added.as_ref()).is_some_and(|added| key_of(&keys, added.id).is_some()) {
         memory.added = None;
@@ -85,7 +85,7 @@ pub(super) fn color_ramp(
         vec2(ui.available_width(), BAR_HEIGHT + MARK_BODY_HEIGHT),
         Sense::click_and_drag(),
     );
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, ui.is_enabled(), RAMP_LABEL));
+    response.widget_info(|| WidgetInfo::labeled(Role::Unknown, ui.is_enabled(), RAMP_LABEL));
     // Half a mark in from either side, so the marks of keys at 0 and 1 show whole.
     let (bar, strip) =
         (rect.shrink2(vec2(MARK_HALF_WIDTH, 0.0))).split_top_bottom_at_y(rect.top() + BAR_HEIGHT);
@@ -215,7 +215,7 @@ pub(crate) const ADD_LABEL: &str = "Add a key in the widest gap";
 fn icon_button(ui: &mut Ui, enabled: Enabled, icon: &str, label: &'static str) -> Response {
     let is_enabled = matches!(enabled, Enabled::Yes);
     let response = add_enabled(ui, enabled, egui::Button::new(icon));
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, is_enabled, label));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, is_enabled, label));
     response.on_hover_text(label)
 }
 

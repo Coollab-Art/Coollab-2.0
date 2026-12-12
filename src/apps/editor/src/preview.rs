@@ -155,7 +155,7 @@ pub(crate) fn paint_checkerboard(ui: &egui::Ui, rect: egui::Rect) {
 /// Two squares of each grey, crossed, sampled nearest and repeated: loaded once, then kept in
 /// egui's memory.
 fn checkerboard_texture(ctx: &egui::Context) -> egui::TextureHandle {
-    let id = egui::Id::new("preview_checkerboard");
+    let id = egui::Id::unique("preview_checkerboard");
     if let Some(texture) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id)) {
         return texture;
     }

@@ -307,7 +307,7 @@ fn value_grid(
                     ui.end_row();
                     continue;
                 }
-                let widget_id = egui::Id::new(("inspector_value", id, pin));
+                let widget_id = egui::Id::unique(("inspector_value", id, pin));
                 let enabled = Enabled::when(!node.is_function_argument(pin), ARGUMENT_HINT)
                     .and_when(
                         document.is_input_used(id, slot),
@@ -425,7 +425,7 @@ fn filter_editor(
             ui.label("When");
             widgets::text_field_committed_on_blur(
                 ui,
-                egui::Id::new(("inspector_filter_condition", id)),
+                egui::Id::unique(("inspector_filter_condition", id)),
                 &condition,
                 widgets::Lines::One,
                 "always, or a condition such as age > 2.0",
@@ -469,7 +469,7 @@ fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueu
     let (_, committed) = ui
         .horizontal(|ui| {
             ui.label("Label");
-            let draft_id = egui::Id::new(("inspector_label", id));
+            let draft_id = egui::Id::unique(("inspector_label", id));
             widgets::text_field_committed_on_blur(ui, draft_id, label, widgets::Lines::One, "Label")
         })
         .inner;
@@ -656,7 +656,7 @@ fn pick_dropdown(
     };
     // Asked each frame while open: every scene is fit again only once the document or the
     // library changed.
-    let cache = egui::Id::new(("scenes_fitting", id, pick.slot.as_str()));
+    let cache = egui::Id::unique(("scenes_fitting", id, pick.slot.as_str()));
     let revisions = (document.revision(), library.revision());
     let mut listed = None;
     ui.horizontal(|ui| {

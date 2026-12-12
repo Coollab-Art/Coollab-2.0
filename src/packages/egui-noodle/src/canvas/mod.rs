@@ -169,9 +169,12 @@ impl<I: NodeIdentifier> Canvas<I> {
         // siblings in the order first seen, while nested sublayers are
         // unspecified.
         let parent_layer = ui.layer_id();
-        let base_layer = LayerId::new(parent_layer.order, ui.id().with("egui_noodle_canvas"));
-        let nodes_layer = LayerId::new(parent_layer.order, ui.id().with("egui_noodle_nodes"));
-        let overlay_layer = LayerId::new(parent_layer.order, ui.id().with("egui_noodle_overlay"));
+        let base_layer = LayerId::new(parent_layer.order, ui.scope_id().with("egui_noodle_canvas"));
+        let nodes_layer = LayerId::new(parent_layer.order, ui.scope_id().with("egui_noodle_nodes"));
+        let overlay_layer = LayerId::new(
+            parent_layer.order,
+            ui.scope_id().with("egui_noodle_overlay"),
+        );
         for layer in [base_layer, nodes_layer, overlay_layer] {
             ui.ctx().set_sublayer(parent_layer, layer);
         }
@@ -244,12 +247,12 @@ impl<I: NodeIdentifier> Canvas<I> {
                 let response = canvas_ui
                     .interact(
                         badge.rect,
-                        canvas_ui.id().with(("wire_badge", wire)),
+                        canvas_ui.scope_id().with(("wire_badge", wire)),
                         Sense::click(),
                     )
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &badge.text)
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, &badge.text)
                 });
                 (wire, response)
             })
@@ -263,8 +266,11 @@ impl<I: NodeIdentifier> Canvas<I> {
                     .insert_button_rect(style.insert_button_size)
             })
             .map(|rect| {
-                let response =
-                    canvas_ui.interact(rect, canvas_ui.id().with("insert_button"), Sense::click());
+                let response = canvas_ui.interact(
+                    rect,
+                    canvas_ui.scope_id().with("insert_button"),
+                    Sense::click(),
+                );
                 (rect, response)
             });
 

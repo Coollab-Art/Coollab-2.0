@@ -1,4 +1,3 @@
-use crate::color_emoji;
 use egui::style::*;
 use egui::{Color32, FontData, FontDefinitions, FontFamily, Shadow, Stroke};
 use serde::{Deserialize, Serialize};
@@ -118,7 +117,10 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
         window_fill: palette.medium,
         extreme_bg_color: palette.background,
         faint_bg_color: palette.medium,
-        code_bg_color: palette.medium,
+        code: CodeVisuals {
+            bg_color: palette.medium,
+            ..CodeVisuals::default()
+        },
 
         // Selection
         selection: Selection {
@@ -156,7 +158,11 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
         disabled_alpha: 0.38, // v1: DisabledAlpha
 
         collapsing_header_frame: true,
-        striped: true,
+        // Striped like tables, which egui stripes by default.
+        grid: GridStyle {
+            striped: true,
+            ..GridStyle::default()
+        },
         handle_shape: HandleShape::Circle, // v1: GrabRounding = 9 (fully round)
         slider_trailing_fill: true,
 
@@ -258,17 +264,20 @@ pub fn install_fonts(ctx: &egui::Context) {
             "../res/fonts/RobotoMono-Regular.ttf"
         ))),
     );
-    let emoji = color_emoji::FONT_NAME.to_owned();
-    fonts
-        .font_data
-        .insert(emoji.clone(), Arc::new(color_emoji::font_data()));
+    // Holds only colour bitmaps, which epaint draws (its `color_fonts`).
+    let emoji = "NotoColorEmoji".to_owned();
+    fonts.font_data.insert(
+        emoji.clone(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../res/fonts/NotoColorEmoji.ttf"
+        ))),
+    );
     // Satoshi as primary proportional font, then the colour emoji, then
-    // egui's default as fallback for missing glyphs
-    fonts
-        .families
-        .entry(FontFamily::Proportional)
-        .or_default()
-        .splice(0..0, ["Satoshi".to_owned(), emoji.clone()]);
+    // egui's default as fallback for missing glyphs, then its monospace font
+    // for the box drawing of a compile error.
+    let proportional = fonts.families.entry(FontFamily::Proportional).or_default();
+    proportional.splice(0..0, ["Satoshi".to_owned(), emoji.clone()]);
+    proportional.push("Hack".to_owned());
     fonts
         .families
         .entry(FontFamily::Monospace)
@@ -295,4 +304,43 @@ pub fn install_fonts(ctx: &egui::Context) {
         ]);
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
     ctx.set_fonts(fonts);
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Color32, FontFamily, FontId};
+
+    /// The bug report block says "🙏", in every family the editor writes in.
+    #[test]
+    fn an_emoji_is_drawn_in_colour() {
+        let ctx = egui::Context::default();
+        super::install_fonts(&ctx);
+        let families = [
+            FontFamily::Proportional,
+            FontFamily::Monospace,
+            FontFamily::Name("Bold".into()),
+            FontFamily::Name("Italic".into()),
+        ];
+        let mut is_color = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            is_color = families
+                .iter()
+                .map(|family| {
+                    let galley = ui.painter().layout_no_wrap(
+                        "🙏".to_owned(),
+                        FontId::new(14.0, family.clone()),
+                        Color32::WHITE,
+                    );
+                    galley
+                        .rows
+                        .iter()
+                        .flat_map(|row| &row.glyphs)
+                        .any(|glyph| glyph.is_color)
+                })
+                .collect();
+        });
+        // No renderer takes the font atlas.
+        output.textures_delta.clear();
+        assert_eq!(is_color, [true; 4]);
+    }
 }

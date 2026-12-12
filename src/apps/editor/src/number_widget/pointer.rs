@@ -22,7 +22,7 @@ struct HiddenCursor {
 }
 
 fn id() -> Id {
-    Id::new("number_widget_hidden_cursor")
+    Id::unique("number_widget_hidden_cursor")
 }
 
 /// Hides the cursor for the drag `owner` began at `press`, when the platform

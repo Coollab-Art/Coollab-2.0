@@ -16,7 +16,7 @@ const BADGE_RADIUS: f32 = 5.0;
 pub fn show(ui: &mut egui::Ui, entry: &MenuEntry) -> (egui::Response, Option<MenuAction>) {
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(TILE_WIDTH, TILE_HEIGHT), egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &entry.name));
     let thumbnail = egui::Rect::from_min_size(rect.min, egui::Vec2::splat(THUMBNAIL_SIZE));
     paint_thumbnail(ui, thumbnail, &entry.name);
     if entry.belongs_to_project {

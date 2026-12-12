@@ -16,8 +16,8 @@ use utils::DurationSummary;
 const ID_COLUMN: usize = 0;
 
 pub fn show_tasks_monitor(ui: &mut Ui, tasks: &Tasks, commands: &mut CommandQueue) {
-    let show_finished_id = ui.id().with("show_finished");
-    let show_slices_id = ui.id().with("show_slices");
+    let show_finished_id = ui.scope_id().with("show_finished");
+    let show_slices_id = ui.scope_id().with("show_slices");
     let mut show_finished = ui.data(|data| data.get_temp(show_finished_id).unwrap_or(true));
     let mut show_slices = ui.data(|data| data.get_temp(show_slices_id).unwrap_or(false));
 

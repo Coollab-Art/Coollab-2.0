@@ -294,6 +294,8 @@ impl EditorWindow {
                 // The editor takes its screenshots from the frame it paints
                 // (`window.screenshot`), never through egui.
                 egui_winit::ActionRequested::Screenshot(_) => None,
+                // A hidden editor already runs its UI every frame (`--hidden`).
+                egui_winit::ActionRequested::PaintWhileHidden => None,
             };
             if let Some(event) = event {
                 self.egui_winit_state.egui_input_mut().events.push(event);

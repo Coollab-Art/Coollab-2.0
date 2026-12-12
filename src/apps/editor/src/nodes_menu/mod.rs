@@ -202,11 +202,11 @@ pub fn show_nodes_menu_modal(
     };
     let entries = cached(
         ctx,
-        egui::Id::new("nodes_menu_entries"),
+        egui::Id::unique("nodes_menu_entries"),
         entries_key.clone(),
         || Arc::new(menu_entries(document, scene_library, scene, wire)),
     );
-    let memory_id = egui::Id::new("nodes_menu_memory");
+    let memory_id = egui::Id::unique("nodes_menu_memory");
     let mut memory: MenuMemory = ctx
         .data(|data| data.get_temp(memory_id))
         .unwrap_or_default();
@@ -223,7 +223,7 @@ pub fn show_nodes_menu_modal(
         .and_then(EntryInProject::authored_kind);
     let size = ctx.content_rect().size() * SCREEN_FRACTION;
     let mut action = None;
-    let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
+    let response = egui::Modal::new(egui::Id::unique("nodes_menu_modal")).show(ctx, |ui| {
         ui.set_width(size.x);
         ui.set_height(size.y);
         let search = text_field(
@@ -810,7 +810,7 @@ impl MenuView<'_> {
             });
         }
         let tiles_top = ui.cursor().min.y;
-        egui::Grid::new(ui.id().with("tiles")).show(ui, |ui| {
+        egui::Grid::new(ui.scope_id().with("tiles")).show(ui, |ui| {
             for (index, entry) in entries.iter().enumerate() {
                 if index % TILES_ACROSS == 0 && index != 0 {
                     ui.end_row();
@@ -863,8 +863,7 @@ impl MenuView<'_> {
             self.theme,
         );
         let response = show_node(ui, &mut content, imagined_node(), node, &self.canvas_style);
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &entry.name));
         self.show_hover(&response, entry, &[]);
         if response.clicked() {
             entry.action(None)
@@ -913,7 +912,7 @@ impl MenuView<'_> {
                 );
             }
             if let Some(description) = &entry.description {
-                let cache_id = egui::Id::new("nodes_menu_description");
+                let cache_id = egui::Id::unique("nodes_menu_description");
                 let cache = ui.data_mut(|data| {
                     data.get_temp_mut_or_insert_with(cache_id, || {
                         Arc::new(Mutex::new(CommonMarkCache::default()))
@@ -1077,7 +1076,7 @@ fn rule_placing_notes(
     (rule, rule_key): (Arc<RuleDeclaration>, u64),
 ) {
     let key = (rule_key, document.compiled_scene_key(into).ok());
-    let id = egui::Id::new(("nodes_menu_rule_placing", rule_key));
+    let id = egui::Id::unique(("nodes_menu_rule_placing", rule_key));
     // Nothing to say when the scene does not project, which its compile
     // reports.
     let placing: PlacingRule = cached(ui.ctx(), id, key, || {

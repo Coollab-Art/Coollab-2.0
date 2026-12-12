@@ -84,16 +84,17 @@ csv = "1.4"
 derivative = "2"
 dhat = "0.3"
 dirs = "7.0"
-eframe = "0.36"
-egui = "0.36"
-egui-wgpu = "0.36"
-egui-winit = "0.36"
-egui_dock = "0.21"
-egui_extras = "0.36"
-egui-phosphor = "0.14"
-# 0.26 is on egui 0.37.
-egui_commonmark = { version = "0.25", default-features = false }
-egui_kittest = "0.36"
+eframe = "0.38"
+egui = "0.38"
+# egui's own, for a feature egui does not forward: keep it on egui's version.
+epaint = "0.38"
+egui-wgpu = "0.38"
+egui-winit = "0.38"
+egui_dock = "0.23"
+egui_extras = "0.38"
+egui-phosphor = "0.15"
+egui_commonmark = { version = "0.27", default-features = false }
+egui_kittest = "0.38"
 etagere = "0.3"
 # Its `+ffmpeg-X.Y` is the FFmpeg `ffmpeg-prebuilt` ships (`update.py`).
 ffmpeg = {package = "ffmpeg-the-third", version = "6", default-features = false}
@@ -165,11 +166,6 @@ flate2 = "1.1"
 # The handler that writes the log out on a hard crash, on Windows.
 windows-sys = "0.101"
 zip = {version = "9.0", default-features = false}
-# Colour emoji: Noto Color Emoji's bitmaps, and an emoji sequence shaped into
-# its glyph. The versions egui's own text layout uses, so no second copy of
-# the font crates is built.
-skrifa = "0.44"
-harfrust = "0.12"
 
 # Enable more optimization in the release profile at the cost of compile time.
 # No debug info for dependencies: we never step into them, and assimp's (built

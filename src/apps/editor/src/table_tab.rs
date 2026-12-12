@@ -170,7 +170,7 @@ fn show_header(
 fn show_rename(ui: &mut Ui, column: &Column, slot_id: &SlotId) -> Option<String> {
     ui.label(format!("Pin id: {slot_id}"))
         .on_hover_text("Its name, as a pin's id: a name another column has too gets a suffix");
-    let rename_id = ui.id().with(("rename", column.id));
+    let rename_id = ui.scope_id().with(("rename", column.id));
     let mut name = ui
         .data(|data| data.get_temp::<String>(rename_id))
         .unwrap_or_else(|| column.name.clone());

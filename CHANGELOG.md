@@ -61,6 +61,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 Sending the report Coollab offers after it closed unexpectedly works without writing anything, instead of being refused.
 - 🐛 Coollab no longer reports itself frozen when it was waiting for a slow preview, or coming back after its window was hidden.
 - 🤏 When the preview is slow, its warning offers to render the costliest node at half its resolution.
+- 🐛 Emoji show in colour in text fields too, and a compile error draws its box lines instead of empty squares.
 
 ## 2.0.0-alpha.3 Modulation
 

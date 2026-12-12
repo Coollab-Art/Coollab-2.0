@@ -326,7 +326,7 @@ mod tests {
                 (NodeId(5), button("Debug")),
                 (NodeId(6), label),
             ],
-            tree: Some(egui::accesskit::Tree::new(NodeId(1))),
+            tree: Some(egui::accesskit::TreeInfo::new(NodeId(1))),
             tree_id: TreeId::ROOT,
             focus: NodeId(1),
         })

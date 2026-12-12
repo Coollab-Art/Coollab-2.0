@@ -64,7 +64,8 @@ impl NodeContent for Content<'_> {
     }
 
     fn body(&mut self, ui: &mut egui::Ui, _id: u32, _node: &()) {
-        ui.add(egui::DragValue::new(self.value));
+        ui.add(egui::DragValue::new(self.value))
+            .on_hover_text("Value");
     }
 
     fn may_connect(&mut self, _from: OutPin<u32>, _to: InPin<u32>) -> bool {

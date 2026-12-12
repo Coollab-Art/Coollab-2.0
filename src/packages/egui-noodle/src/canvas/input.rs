@@ -53,7 +53,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                 id,
                 nodes_ui.interact(
                     to_scaled * node.rect,
-                    nodes_ui.id().with(("frame", id)),
+                    nodes_ui.scope_id().with(("frame", id)),
                     frame_sense,
                 ),
             ));
@@ -62,7 +62,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                     pin,
                     nodes_ui.interact(
                         to_scaled * rect.expand(style.pin_hit_expansion),
-                        nodes_ui.id().with(("pin", pin)),
+                        nodes_ui.scope_id().with(("pin", pin)),
                         Sense::click_and_drag(),
                     ),
                 ));

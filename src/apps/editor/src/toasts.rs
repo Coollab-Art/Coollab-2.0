@@ -201,7 +201,7 @@ pub fn show_toasts(ui: &mut Ui, toasts: &mut Toasts, commands: &mut CommandQueue
     }
     let now = ui.input(|input| input.time);
     let mut dismissed = Vec::new();
-    let area = egui::Area::new(egui::Id::new("toasts"))
+    let area = egui::Area::new(egui::Id::unique("toasts"))
         .anchor(Align2::RIGHT_BOTTOM, egui::vec2(-12.0, -12.0))
         .order(egui::Order::Foreground)
         .show(ui.ctx(), |ui| {
@@ -210,9 +210,9 @@ pub fn show_toasts(ui: &mut Ui, toasts: &mut Toasts, commands: &mut CommandQueue
                 // Each toast its own id scope, or two toasts' "Details"
                 // headers would share one open state.
                 let id = match toast {
-                    Toast::Notice { .. } => egui::Id::new(("notice", index)),
-                    Toast::Error { report, .. } => egui::Id::new(("error", report.id)),
-                    Toast::Crash { .. } => egui::Id::new("crash"),
+                    Toast::Notice { .. } => egui::Id::unique(("notice", index)),
+                    Toast::Error { report, .. } => egui::Id::unique(("error", report.id)),
+                    Toast::Crash { .. } => egui::Id::unique("crash"),
                 };
                 let dismiss = ui
                     .push_id(id, |ui| show_toast(ui, toast, now, commands, tasks))
@@ -322,7 +322,7 @@ fn close_button(ui: &mut Ui, toast: egui::Rect) -> egui::Response {
     let response = ui
         .put(rect, egui::Button::new("🗙").frame(false))
         .on_hover_text("Close");
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Close"));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Close"));
     response
 }
 

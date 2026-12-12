@@ -57,7 +57,7 @@ impl Quit {
         }
         let waiting = matches!(self, Quit::WhenDone);
         let mut keep_working = false;
-        let response = egui::Modal::new(egui::Id::new("quit_dialog")).show(ctx, |ui| {
+        let response = egui::Modal::new(egui::Id::unique("quit_dialog")).show(ctx, |ui| {
             if waiting {
                 ui.heading("Quitting once these are done");
             } else {

@@ -63,7 +63,12 @@ tasks = {path = "../../packages/tasks"}
 utils = {path = "../../packages/utils"}
 slots = {path = "../../packages/slots"}
 # External
-egui = {workspace = true, features = ["serde"]}
+# `default_fonts` and `monochrome_emoji_fonts`: the fallback for what the
+# editor's own fonts lack - the box drawing of a compile error, the symbols of
+# key names (⏷).
+egui = {workspace = true, features = ["serde", "default_fonts", "monochrome_emoji_fonts"]}
+# `color_fonts`: draws colour glyphs, Noto Color Emoji's bitmaps.
+epaint = {workspace = true, features = ["color_fonts"]}
 egui-wgpu = {workspace = true}
 # `accesskit`: describes the UI to screen readers.
 egui-winit = {workspace = true, features = ["accesskit"]}
@@ -72,8 +77,6 @@ egui-phosphor = {workspace = true}
 # The extra formats widen egui_extras' image loaders to gif/webp (feature
 # unification).
 image = { workspace = true, features = ["jpeg", "png", "gif", "webp"] }
-skrifa = {workspace = true}
-harfrust = {workspace = true}
 egui_dock = {workspace = true}
 egui_commonmark = {workspace = true, features = ["pulldown_cmark"]}
 # The Math expression node's evaluator, for a number typed as an expression.

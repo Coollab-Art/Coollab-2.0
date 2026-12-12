@@ -37,7 +37,7 @@ pub fn show_feedback_dialog(
     if !dialog.open {
         return;
     }
-    let response = egui::Modal::new(egui::Id::new("feedback_dialog")).show(ctx, |ui| {
+    let response = egui::Modal::new(egui::Id::unique("feedback_dialog")).show(ctx, |ui| {
         ui.set_width(460.0);
         ui.heading("Send feedback");
         ui.label("Suggest a feature, tell us what you don't like, or report a bug.");

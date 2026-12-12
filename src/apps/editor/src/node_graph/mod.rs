@@ -455,7 +455,7 @@ impl NodeGraphState {
         };
         let items = pin_menu_items(document, menu.pin);
         let shown = egui::Popup::new(
-            ui.id().with("pin_menu"),
+            ui.scope_id().with("pin_menu"),
             ui.ctx().clone(),
             egui::PopupAnchor::PointerFixed,
             ui.layer_id(),
@@ -503,7 +503,7 @@ impl NodeGraphState {
             return;
         };
         let shown = egui::Popup::new(
-            ui.id().with("node_menu"),
+            ui.scope_id().with("node_menu"),
             ui.ctx().clone(),
             egui::PopupAnchor::PointerFixed,
             ui.layer_id(),
@@ -539,7 +539,7 @@ impl NodeGraphState {
             return;
         }
         let shown = egui::Popup::new(
-            ui.id().with("update_menu"),
+            ui.scope_id().with("update_menu"),
             ui.ctx().clone(),
             egui::PopupAnchor::PointerFixed,
             ui.layer_id(),
@@ -568,7 +568,7 @@ impl NodeGraphState {
         let fixes = menu.fixes.clone();
         let unplug = menu.unplug.clone();
         let shown = egui::Popup::new(
-            ui.id().with("quick_fix_menu"),
+            ui.scope_id().with("quick_fix_menu"),
             ui.ctx().clone(),
             egui::PopupAnchor::PointerFixed,
             ui.layer_id(),

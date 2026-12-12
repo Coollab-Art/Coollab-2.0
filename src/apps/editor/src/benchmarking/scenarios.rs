@@ -68,6 +68,7 @@ fn pan_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
             delta: Vec2::new(0.0, delta),
             modifiers: Modifiers::NONE,
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
         });
         editor.step();
     })

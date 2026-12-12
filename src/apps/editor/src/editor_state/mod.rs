@@ -58,7 +58,6 @@ use utils::{ImageSize, Result, foldwatch};
 use web_time::Instant;
 
 use crate::cleanup_prompt::Cleanup;
-use crate::color_emoji::ColorEmoji;
 use crate::command::server::{Server, task_event};
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::controllers::Controllers;
@@ -267,8 +266,6 @@ pub struct EditorState {
     pub toasts: Toasts,
     /// The feedback dialog and the About window.
     feedback: Feedback,
-    /// Paints the colour emoji over the text egui laid out.
-    pub color_emoji: ColorEmoji,
     #[cfg(not(target_arch = "wasm32"))]
     library_events: LibraryEvents,
     /// What the nodes menu is open for. `None` while it is closed.
@@ -554,7 +551,6 @@ impl EditorState {
             toasts,
             #[cfg(not(target_arch = "wasm32"))]
             library_events,
-            color_emoji: ColorEmoji::default(),
             feedback: Feedback {
                 endpoint: feedback_endpoint,
                 ..Feedback::default()

@@ -10,7 +10,7 @@ pub fn show_profiler_frame_times(ui: &mut Ui, frame_times: &EditorFrameTimes) {
     const REFRESH_INTERVAL: Duration = Duration::from_millis(500);
     ui.ctx().request_repaint_after(REFRESH_INTERVAL);
     // Thousands of frames sorted per phase: not every repaint.
-    let id = ui.id().with("profiler_frame_times_summary");
+    let id = ui.scope_id().with("profiler_frame_times_summary");
     let now = web_time::Instant::now();
     let cached: Option<(web_time::Instant, Arc<FrameTimesSummary>)> =
         ui.data(|data| data.get_temp(id));

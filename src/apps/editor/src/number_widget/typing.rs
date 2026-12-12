@@ -35,7 +35,7 @@ impl<T: Numeric> Field<'_, '_, T> {
             rect,
             TextEdit::singleline(&mut typing.text)
                 .id(id.with("edit"))
-                .horizontal_align(egui::Align::Center)
+                .align(egui::Align2::CENTER_CENTER)
                 .background_color(ui.visuals().extreme_bg_color),
         );
         if let Some(refused) = &typing.refused {

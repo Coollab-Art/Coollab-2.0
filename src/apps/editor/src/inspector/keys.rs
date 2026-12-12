@@ -96,7 +96,7 @@ pub(super) fn cached_keys(
     revision: u64,
     table: &AuthoredTable,
 ) -> Result<Arc<Vec<Key>>> {
-    let id = egui::Id::new(("keys", at));
+    let id = egui::Id::unique(("keys", at));
     let cached: Option<(u64, Arc<Vec<Key>>)> = ui.data(|data| data.get_temp(id));
     if let Some((read_at, keys)) = cached
         && read_at == revision

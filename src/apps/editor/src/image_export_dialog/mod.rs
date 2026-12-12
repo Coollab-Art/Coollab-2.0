@@ -137,7 +137,7 @@ impl ImageExportDialog {
             picking_file,
             ..
         } = self;
-        let response = egui::Modal::new(egui::Id::new("image_export_dialog")).show(ctx, |ui| {
+        let response = egui::Modal::new(egui::Id::unique("image_export_dialog")).show(ctx, |ui| {
             ui.heading("Export image");
             ui.horizontal(|ui| show_size(ui, settings.size, commands));
             ui.horizontal(|ui| {

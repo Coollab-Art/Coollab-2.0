@@ -111,7 +111,7 @@ pub fn show_cleanup_prompt(
         return;
     };
     let mut done = false;
-    let response = egui::Modal::new(egui::Id::new("cleanup_prompt")).show(ctx, |ui| {
+    let response = egui::Modal::new(egui::Id::unique("cleanup_prompt")).show(ctx, |ui| {
         ui.set_width(460.0);
         ui.heading("Clean up the project");
         ui.strong("Files you imported");
