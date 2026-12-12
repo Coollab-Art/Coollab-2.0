@@ -488,7 +488,7 @@ impl<'a> CallPull<'a> {
             return Err(OpStatus::Failed(error));
         }
         if pending {
-            return Err(self.stand_in(op, state.read(), shared));
+            return Err(self.stand_in(op, state.read(), shared, Duration::ZERO));
         }
         Ok(output_keys)
     }

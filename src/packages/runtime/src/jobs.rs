@@ -494,6 +494,7 @@ pub struct JobHandle(Arc<JobShared>);
 
 struct JobShared {
     slot: Mutex<JobSlot>,
+    started_at: Instant,
     /// What keeps the job running, which its spawner gave: dropped with the
     /// last handle, it may cancel the job (the editor's task handle).
     held_while_wanted: Mutex<Option<Box<dyn Any + Send>>>,
@@ -532,6 +533,7 @@ impl JobHandle {
                 state: SlotState::Running,
                 wakers: Vec::new(),
             }),
+            started_at: Instant::now(),
             held_while_wanted: Mutex::new(None),
         });
         let completer = JobCompleter(Some(Arc::downgrade(&shared)));
@@ -551,6 +553,10 @@ impl JobHandle {
             SlotState::Done(Err(error)) => JobStatus::Failed(error.clone()),
             SlotState::Cancelled => JobStatus::NotStarted,
         }
+    }
+
+    fn running_for(&self) -> Duration {
+        self.0.started_at.elapsed()
     }
 
     pub(crate) fn is_running(&self) -> bool {
@@ -783,12 +789,31 @@ pub(crate) struct PullJobs<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum StandIn {
     /// Its last job, done, of an op keeping one in flight
-    /// (`JobSuccession::OneInFlight`): a frame behind, as a video playing or
+    /// (`JobSuccession::OneInFlight`), while the job it waits on has run no
+    /// longer than `LAGGING_AT_MOST`: a frame behind, as a video playing or
     /// a readback every step always is - nothing is loading
     /// (`348-Video Decoding as Jobs.md`).
     Lagging,
     /// Anything else: what the user waits for.
     Loading,
+}
+
+/// How long the job an op keeping one in flight waits on may run before
+/// its last done job standing in is loading rather than a frame behind:
+/// longer than a slow frame, shorter than a seek far into a video or
+/// opening another one.
+const LAGGING_AT_MOST: Duration = Duration::from_millis(300);
+
+impl StandIn {
+    /// What `op`'s last done job is, standing in while the job it waits on
+    /// has been running for `waited_on_for`.
+    pub(crate) fn of_a_done_job(keeps_one_job_in_flight: bool, waited_on_for: Duration) -> Self {
+        if keeps_one_job_in_flight && waited_on_for <= LAGGING_AT_MOST {
+            StandIn::Lagging
+        } else {
+            StandIn::Loading
+        }
+    }
 }
 
 impl<'a> PullJobs<'a> {
@@ -814,6 +839,15 @@ impl<'a> PullJobs<'a> {
         }
         self.statuses.borrow_mut().insert(key, status.clone());
         status
+    }
+
+    /// How long the job computing `key`'s outputs has been running, `None`
+    /// when it isn't.
+    pub fn running_for(&self, key: Key) -> Option<Duration> {
+        match self.status(key) {
+            JobStatus::Running => self.held.borrow().get(&key).map(JobHandle::running_for),
+            JobStatus::Done(_) | JobStatus::Failed(_) | JobStatus::NotStarted => None,
+        }
     }
 
     /// Whether the spawner runs a job on the spot, which a pull can count
@@ -874,6 +908,20 @@ impl<'a> PullJobs<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A video playing a frame behind shows no spinner, one seeking far or
+    /// opening another file does once its job runs past a slow frame.
+    #[test]
+    fn a_done_job_standing_in_lags_only_while_the_job_it_waits_on_is_recent() {
+        let slow_frame = Duration::from_millis(100);
+        let seek = Duration::from_secs(2);
+        assert_eq!(StandIn::of_a_done_job(true, slow_frame), StandIn::Lagging);
+        assert_eq!(StandIn::of_a_done_job(true, seek), StandIn::Loading);
+        assert_eq!(
+            StandIn::of_a_done_job(false, Duration::ZERO),
+            StandIn::Loading
+        );
+    }
 
     fn failed_once(key: Key, now: Instant) -> JobTableEntries {
         let mut jobs = JobTableEntries::default();

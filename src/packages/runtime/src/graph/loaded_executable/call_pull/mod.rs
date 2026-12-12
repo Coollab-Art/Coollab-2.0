@@ -841,7 +841,7 @@ impl<'a> CallPull<'a> {
             return Some(OpStatus::Failed(error));
         }
         self.reads_pending_operand(op)
-            .then(|| self.stand_in(op, state, shared))
+            .then(|| self.stand_in(op, state, shared, Duration::ZERO))
     }
 
     /// The error of `op`'s first operand that failed.
@@ -895,16 +895,24 @@ impl<'a> CallPull<'a> {
         match shared.jobs.status(key) {
             JobStatus::Done(_) => OpStatus::Current(key),
             JobStatus::Failed(error) => OpStatus::Failed(error),
-            JobStatus::Running => self.stand_in(op, state, shared),
+            JobStatus::Running => {
+                let waited_on_for = shared.jobs.running_for(key).unwrap_or_default();
+                self.stand_in(op, state, shared, waited_on_for)
+            }
             JobStatus::NotStarted => match self.job_in_flight(op, shared) {
-                JobInFlight::Running => self.stand_in(op, state, shared),
+                JobInFlight::Running => {
+                    let waited_on_for = self.memory.last_started_jobs[op.0]
+                        .and_then(|started| shared.jobs.running_for(started.key))
+                        .unwrap_or_default();
+                    self.stand_in(op, state, shared, waited_on_for)
+                }
                 JobInFlight::Failed(error) => OpStatus::Failed(error),
                 JobInFlight::None => {
                     self.ops[op.0].job_to_start = Some(key);
                     if shared.jobs.runs_jobs_at_once() {
                         OpStatus::Current(key)
                     } else {
-                        self.stand_in(op, state, shared)
+                        self.stand_in(op, state, shared, Duration::ZERO)
                     }
                 }
             },
@@ -942,12 +950,14 @@ impl<'a> CallPull<'a> {
     /// it derives from started another run, it is that run's
     /// (`Lineage`). When something stands in, marks the pull stood in, and
     /// loading unless `op` keeps one job in flight and stands in with its last
-    /// done job (always a frame behind).
+    /// done job while the job it waits on, running for `waited_on_for`, is no
+    /// more than a frame behind (`StandIn::of_a_done_job`).
     fn stand_in(
         &mut self,
         op: OpIndex,
         state: &SimulationState,
         shared: &SharedContext<'_>,
+        waited_on_for: Duration,
     ) -> OpStatus {
         if shared.jobs.mode == ModeKind::Await {
             return OpStatus::Pending;
@@ -971,13 +981,10 @@ impl<'a> CallPull<'a> {
                     warnings: Vec::new(),
                 }));
                 self.ops[op.0].stands_in_with_a_done_job = true;
-                shared
-                    .jobs
-                    .mark_stood_in(if self.keeps_one_job_in_flight(op) {
-                        StandIn::Lagging
-                    } else {
-                        StandIn::Loading
-                    });
+                shared.jobs.mark_stood_in(StandIn::of_a_done_job(
+                    self.keeps_one_job_in_flight(op),
+                    waited_on_for,
+                ));
                 return OpStatus::Previous(job.key);
             }
         }
