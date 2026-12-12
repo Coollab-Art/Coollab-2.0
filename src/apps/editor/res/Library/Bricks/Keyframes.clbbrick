@@ -22,7 +22,8 @@ Wired the time, it animates; wired any number, it reshapes it; with nothing wire
 ```
 
 ```wgsl
-import coollab::keyframe_table::{keyframe_bezier, keyframe_fraction, keyframe_ping_ponged, keyframe_repeated};
+import coollab::extrapolation::{ping_ponged, repeated};
+import coollab::keyframe_table::{keyframe_bezier, keyframe_fraction};
 
 fn main() -> f32 {
     let count = keys_count();
@@ -60,10 +61,10 @@ fn main() -> f32 {
 fn extrapolated(x: f32, first: f32, last: f32) -> f32 {
     let extrapolation = extrapolation();
     if extrapolation == extrapolation_REPEAT {
-        return keyframe_repeated(x, first, last);
+        return repeated(x, first, last);
     }
     if extrapolation == extrapolation_PING_PONG {
-        return keyframe_ping_ponged(x, first, last);
+        return ping_ponged(x, first, last);
     }
     return clamp(x, first, last);
 }

@@ -9,6 +9,7 @@
         {id: "d", label: "Phase", type: "Vector3", default: [0, 0.33, 0.67]},
         {id: "scale", label: "Scale", type: "Number", default: 1.0},
         {id: "shift", label: "Shift", type: "Number", default: 0.0},
+        {id: "extrapolation", type: "Enum", options: ["clamp", "repeat", "ping_pong"], default: "repeat", description: "Beyond `t` from 0 to 1: held at the end colours, the palette repeated, or repeated back and forth."},
     ],
     outputs: [{id: "main", type: "Color", space: "srgb", role: "modifier.output"}],
     categories: ["Color"],
@@ -18,9 +19,22 @@
 
 ```wgsl
 import coollab::angle::TAU;
+import coollab::extrapolation::{ping_ponged, repeated};
 fn main() -> vec4f {
     let tau = TAU;
-    let color = a().rgb + b().rgb * cos(tau * (c() * t()*scale() +shift()+ d()));
+    let color = a().rgb + b().rgb * cos(tau * (c() * extrapolated(t())*scale() +shift()+ d()));
     return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0);
+}
+
+/// `x` brought between 0 and 1 as `extrapolation` extends them.
+fn extrapolated(x: f32) -> f32 {
+    let extrapolation = extrapolation();
+    if extrapolation == extrapolation_REPEAT {
+        return repeated(x, 0.0, 1.0);
+    }
+    if extrapolation == extrapolation_PING_PONG {
+        return ping_ponged(x, 0.0, 1.0);
+    }
+    return clamp(x, 0.0, 1.0);
 }
 ```

@@ -12,3 +12,4 @@ The library of entries the user places and the modules their code imports (`cool
 ## A library file that does not load
 
 - A UiNode placed from a library entry whose file no longer loads keeps running the last good version, with no sign on the UiNode: only the [[Nodes Menu, Categories]] hover and the Errors window say so. The `LibraryFile` status could point at the UiNodes using that entry (`Location::Nodes`), so the canvas shows it on them?
+- Friction (adding `coollab::extrapolation`): a new shipped module must be added by hand to `coollab_formats::shipped_modules()` and to the editor's test library (`document/test_support.rs`), or the tests of the Bricks importing it fail on a module they lack; reading the `Modules/` folder would keep both whole? And each Brick offering the choice (Keyframes, Color Ramp, Palette) copies the same `extrapolated` dispatch, since a module cannot read its importer's Enum (the accessors gap above).

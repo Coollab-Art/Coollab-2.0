@@ -656,6 +656,10 @@ pub fn library() -> SceneLibrary {
             "Modules/keyframe_table.wgsl",
             include_str!("../../res/Library/Modules/keyframe_table.wgsl"),
         ),
+        (
+            "Modules/extrapolation.wgsl",
+            include_str!("../../res/Library/Modules/extrapolation.wgsl"),
+        ),
     ] {
         library.add_or_replace_entry(LibraryEntry::of_module(&location(path), text).unwrap());
     }
