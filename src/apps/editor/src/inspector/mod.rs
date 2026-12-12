@@ -6,11 +6,13 @@
 //! (`table_input`); a Value UiNode its label, its value and the range a drag
 //! of it spans, an Input its label, default and range, an Output its label.
 //! A Value's value and an Input's default are inputs of their own nobody
-//! wires (`coollab_formats::VALUE_INPUT`), edited like any other. A hint
+//! wires (`coollab_formats::VALUE_INPUT`), edited like any other. A value a
+//! controller can drive shows the controls mapped onto it (`controls`). A hint
 //! when several things are selected; with nothing selected, the shown
 //! scene's name, categories and keywords.
 
 mod color_ramp;
+mod controls;
 #[cfg(test)]
 pub(crate) use color_ramp::{ADD_LABEL, DELETE_LABEL, MARK_HALF_WIDTH, RAMP_LABEL};
 mod editing_spec;
@@ -24,6 +26,7 @@ mod value_widgets;
 mod wire;
 
 use crate::command::CommandQueue;
+use crate::controllers::Controllers;
 use crate::document::Document;
 use crate::editor_state::WidgetRenders;
 use crate::node_graph::NodeGraphState;
@@ -37,6 +40,7 @@ use wire::show_wire;
 pub fn show_inspector(
     ui: &mut Ui,
     document: &Document,
+    controllers: &Controllers,
     node_graph: &NodeGraphState,
     library: &SceneLibrary,
     widget_renders: &mut WidgetRenders,
@@ -49,6 +53,7 @@ pub fn show_inspector(
             show_node(
                 ui,
                 document,
+                controllers,
                 library,
                 *node,
                 widget_renders,

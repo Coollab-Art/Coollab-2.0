@@ -34,6 +34,22 @@ pub fn evaluate(
     Ok(new.filter(|new| new != current))
 }
 
+/// Where a control that picks its value up is, while it waits to pass it:
+/// `None` once it follows the control, or for a control not yet moved, whose
+/// position is unknown.
+pub fn pickup_position(action: &Action, current: &Value, state: &TakeoverState) -> Option<f64> {
+    let Action::Continuous {
+        range,
+        takeover: Takeover::Pickup,
+    } = action
+    else {
+        return None;
+    };
+    let position = state.last_position?;
+    let in_sync = value_at(range, position, current).ok()? == *current;
+    (!in_sync).then_some(position)
+}
+
 /// The first control `events` moved, for a mapping being learned: a release
 /// never starts one, a button learns on its press.
 pub fn learned_control(events: &[ControlEvent]) -> Option<&ControlEvent> {

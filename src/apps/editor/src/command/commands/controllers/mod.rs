@@ -15,6 +15,8 @@ pub(in crate::command) mod set_range;
 pub(in crate::command) mod set_takeover;
 pub(in crate::command) mod stop_learning;
 pub(in crate::command) mod toggle_learn_mode;
+pub(in crate::command) mod toggle_virtual_controller;
+pub(in crate::command) mod toggle_window;
 
 pub use drive_value::DriveValue;
 pub use learn::Learn;
@@ -27,6 +29,8 @@ pub use set_range::SetRange;
 pub use set_takeover::SetTakeover;
 pub use stop_learning::StopLearning;
 pub use toggle_learn_mode::ToggleLearnMode;
+pub use toggle_virtual_controller::ToggleVirtualController;
+pub use toggle_window::ToggleWindow;
 
 use crate::command::commands::require_nodes;
 use crate::command::{Availability, CommandContext};

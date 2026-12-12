@@ -12,6 +12,7 @@ use crate::command::{
 use crate::command_button::command_button;
 use crate::conflicts_window::show_conflicts_window;
 use crate::controllers::commands_from_controls;
+use crate::controllers_window::{show_controllers_window, show_view_menu, show_virtual_controller};
 use crate::debug_options::{
     self, FAULT_AUDIO_DEVICE, FAULT_GPU_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
 };
@@ -408,6 +409,7 @@ impl EditorState {
                 ui.menu_button("File", |ui| {
                     show_file_menu(ui, commands, projects, settings)
                 });
+                ui.menu_button("View", |ui| show_view_menu(ui, commands, controllers));
                 ui.menu_button("Help", |ui| {
                     show_help_menu(
                         ui,
@@ -485,6 +487,7 @@ impl EditorState {
             busy,
             performance_badges,
             playback: PlaybackShown::of(preview_source.clock),
+            controllers,
         };
         egui_dock::DockArea::new(dock_state)
             .style(style)
@@ -515,6 +518,8 @@ impl EditorState {
         if let Some(project) = &projects.current {
             show_conflicts_window(ui.ctx(), document, project.session(), commands);
         }
+        show_controllers_window(ui.ctx(), document, controllers, commands);
+        show_virtual_controller(ui.ctx(), document, controllers, commands);
         show_cleanup_prompt(
             ui.ctx(),
             cleanup,
@@ -532,6 +537,11 @@ impl EditorState {
         quit.update(tasks);
         quit.show_dialog(ui.ctx(), tasks, commands);
         keymap::issue_shortcut_commands(ui, commands);
+        if (controllers.learning.is_some() || controllers.learn_mode)
+            && ui.input(|input| input.key_pressed(egui::Key::Escape))
+        {
+            commands.push(commands::controllers::StopLearning);
+        }
         node_graph.issue_nudge_commands(ui, commands);
         node_graph.issue_view_commands(ui, commands);
         node_graph.issue_clipboard_commands(ui, document, commands);

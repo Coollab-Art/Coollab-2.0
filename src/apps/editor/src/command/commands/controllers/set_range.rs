@@ -1,7 +1,7 @@
 use super::{action_of, require_action_suits, set_action};
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
-    StaticRisk,
+    Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext,
+    CommandOutput, Risk, StaticRisk,
 };
 use crate::document::MappingId;
 use control::{Action, MappedRange, Takeover};
@@ -10,7 +10,8 @@ use serde::Deserialize;
 use utils::{Result, internal_error};
 
 /// Set the values a controller mapping's continuous control spans, its own:
-/// editing the input's range never moves it.
+/// editing the input's range never moves it. Consecutive ranges of one mapping
+/// merge into one undo entry, which `history.end_entry` closes.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetRange {
@@ -67,7 +68,10 @@ impl Command for SetRange {
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
-        None
+        Some(Coalesce {
+            key: CoalesceKey::ControllerMapping(self.mapping),
+            idle_timeout: None,
+        })
     }
 }
 

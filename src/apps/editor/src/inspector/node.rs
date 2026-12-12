@@ -2,13 +2,15 @@ use super::editing_spec::editing_spec_editor;
 use super::hint;
 use super::quality::quality_editor;
 use super::table_input::table_inputs;
+use super::controls::{Target, learn_mode_cell, mappable_label};
 use super::value_widgets::value_widget;
 use crate::command::commands::graph::{PLAYS_A_PART, SetPlacedAs, placed_as_label};
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
+use crate::controllers::Controllers;
 use crate::document::{
-    Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, input_id,
+    Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, input_id, is_mappable,
 };
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
@@ -31,6 +33,7 @@ use std::sync::Arc;
 pub(super) fn show_node(
     ui: &mut Ui,
     document: &Document,
+    controllers: &Controllers,
     library: &SceneLibrary,
     id: NodeId,
     widget_renders: &mut WidgetRenders,
@@ -77,7 +80,7 @@ pub(super) fn show_node(
         }
         UiNodeKind::Value(value) => {
             label_editor(ui, id, &value.label, commands);
-            value_grid(ui, document, id, node, wired, commands);
+            value_grid(ui, document, controllers, id, node, wired, commands);
             return editing_spec_editor(ui, id, node, &value.editing_spec, commands);
         }
         UiNodeKind::Input(input) => {
@@ -101,7 +104,7 @@ pub(super) fn show_node(
                     ),
                 );
             }
-            value_grid(ui, document, id, node, wired, commands);
+            value_grid(ui, document, controllers, id, node, wired, commands);
             return editing_spec_editor(ui, id, node, &input.editing_spec, commands);
         }
         UiNodeKind::Output(output) => {
@@ -124,6 +127,7 @@ pub(super) fn show_node(
         None => {
             let context = InspectorContext {
                 document,
+                controllers,
                 library,
                 depth: 0,
             };
@@ -155,6 +159,7 @@ fn why_nothing_loaded(node: &UiNode) -> Option<&'static str> {
 #[derive(Clone, Copy)]
 struct InspectorContext<'a> {
     document: &'a Document,
+    controllers: &'a Controllers,
     library: &'a SceneLibrary,
     /// How deep in [`nested_inspector`]s it is shown: 0 for a UiNode shown on its own.
     depth: usize,
@@ -172,7 +177,7 @@ fn show_inputs(
 ) -> usize {
     let document = context.document;
     show_picks(ui, context, (id, node), widget_renders, commands)
-        + value_grid(ui, document, id, node, wired, commands)
+        + value_grid(ui, document, context.controllers, id, node, wired, commands)
         + table_inputs(ui, document, id, node, wired, widget_renders, commands)
 }
 
@@ -229,11 +234,14 @@ fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
 /// placed scene's inputs, a Value's value, an Input's default. One its
 /// `used_when` says is unused is greyed out; a particle scene's minimum
 /// rate says the rate it applies. An Event shows a button triggering it
-/// for the preview's next frame (its first step). Returns how many it
-/// shows.
+/// for the preview's next frame (its first step). One a controller can drive
+/// says the controls mapped onto it, and its label's menu maps another; in
+/// Learn mode it is selected for the next control moved instead of edited.
+/// Returns how many it shows.
 fn value_grid(
     ui: &mut Ui,
     document: &Document,
+    controllers: &Controllers,
     id: NodeId,
     node: &UiNode,
     wired: &BTreeSet<InputId>,
@@ -267,18 +275,34 @@ fn value_grid(
                 };
                 let held = node.pin_value_as_set(slot).unwrap_or(default);
                 shown += 1;
-                ui.label(slot.label(node.dimension()));
+                let pin = &slot.contract.id;
                 // A value following the dimension is held in 3D, shown in its UiNode's.
                 let in_dimension = match node.value_in_bound_dimension(slot, held) {
                     Ok(in_dimension) => in_dimension,
                     Err(error) => {
+                        ui.label(slot.label(node.dimension()));
                         ui.vertical(|ui| show_error_body(ui, &error));
                         ui.end_row();
                         continue;
                     }
                 };
                 let value: &Value = in_dimension.as_ref().unwrap_or(held);
-                let pin = &slot.contract.id;
+                let mappable = is_mappable(node, slot);
+                if mappable {
+                    let target = Target {
+                        node: id,
+                        pin,
+                        value,
+                    };
+                    mappable_label(ui, document, controllers, &target, &slot.label(node.dimension()), commands);
+                } else {
+                    ui.label(slot.label(node.dimension()));
+                }
+                if mappable && controllers.learn_mode {
+                    learn_mode_cell(ui, document, controllers, id, pin, commands);
+                    ui.end_row();
+                    continue;
+                }
                 if slot.contract.slot_type().is_event() {
                     trigger_button(ui, id, pin, commands);
                     ui.end_row();

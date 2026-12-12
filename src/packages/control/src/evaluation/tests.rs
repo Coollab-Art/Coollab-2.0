@@ -308,3 +308,16 @@ fn an_action_stepping_through_no_option_is_refused() {
     assert!(mapping.verify_action(&Action::Button(ButtonAction::NextOption(options()))).is_ok());
     assert!(mapping.verify_action(&Action::Button(ButtonAction::NextOption(Vec::new()))).is_err());
 }
+
+#[test]
+fn a_pickup_shows_where_its_control_waits_until_it_follows() {
+    let action = numbers(0.0, 10.0, Takeover::Pickup);
+    let mut state = TakeoverState::default();
+    assert_eq!(pickup_position(&action, &number(5.0), &state), None);
+    evaluate(Motion::Position(0.2), &action, &number(5.0), &mut state).unwrap();
+    assert_eq!(pickup_position(&action, &number(5.0), &state), Some(0.2));
+    // Crossing the value catches it.
+    let caught = evaluate(Motion::Position(0.6), &action, &number(5.0), &mut state).unwrap();
+    assert_eq!(caught, Some(number(6.0)));
+    assert_eq!(pickup_position(&action, &number(6.0), &state), None);
+}

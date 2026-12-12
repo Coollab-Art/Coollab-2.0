@@ -2,17 +2,20 @@
 //! virtual controller, the mappings following their UiNode in the document,
 //! and a control moved setting the value as a slider drag does.
 
-use super::{add_intrinsic, place, undo};
-use crate::command::commands::controllers;
+use super::project::folder;
+use super::{add_intrinsic, click_label, is_shown, place, undo};
 use crate::command::commands::graph::{CollapseIntoInput, Connect};
+use crate::command::commands::{canvas, controllers, project};
 use crate::document::test_support::input;
 use crate::document::{MappingId, NodeId, output_id};
+use crate::project::MANIFEST;
 use crate::test_harness::TestEditor;
 use control::{Action, ControlKind, MappedRange, Takeover, VirtualController};
 use coollab_formats::value_input_id;
 use egui::Pos2;
 use slots::prelude::{BoolValue, NumberValue, Value};
 use slots::{SlotId, SlotPath};
+use std::collections::BTreeSet;
 
 /// Maps the virtual controller's slider `index` onto the input `pin` of `node`.
 fn map_slider(editor: &mut TestEditor, node: NodeId, pin: &str, index: u8) -> MappingId {
@@ -228,4 +231,45 @@ fn a_button_toggles_a_bool() {
     assert_eq!(value_of(&editor, value), Value::Bool(BoolValue(true)));
     press_button(&mut editor, 0, true);
     assert_eq!(value_of(&editor, value), Value::Bool(BoolValue(false)));
+}
+
+/// In Learn mode, the Inspector shows a value a controller can drive as a cell
+/// selecting it: clicked, the next control moved maps onto it.
+#[test]
+fn the_inspector_s_learn_mode_selects_a_value_for_the_next_control() {
+    let mut editor = TestEditor::new();
+    let value = number_value(&mut editor, 0.0);
+    editor
+        .run_command(canvas::Select {
+            nodes: BTreeSet::from([value]),
+            wires: BTreeSet::new(),
+        })
+        .unwrap();
+    editor.run_command(controllers::ToggleLearnMode).unwrap();
+    editor.settle();
+    click_label(&mut editor, "Click, then move a control");
+    move_slider(&mut editor, 0, 0.5);
+    assert_eq!(mappings_of(&editor, value).len(), 1);
+    assert!(is_shown(&editor, "Mapped - click to map another control"));
+}
+
+/// The mappings are saved with the project.
+#[test]
+fn a_reopened_project_keeps_its_mappings() {
+    let mut editor = TestEditor::new();
+    let value = number_value(&mut editor, 0.0);
+    let mapping = map_slider(&mut editor, value, value_input_id().as_str(), 0);
+    editor.settle();
+    let saved = folder(&editor);
+
+    editor.run_command(project::New).unwrap();
+    editor.settle();
+    assert!(editor.document().controller_mapping(mapping).is_none());
+    editor
+        .run_command(project::Open {
+            path: saved.join(MANIFEST),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(target(&editor, mapping), value);
 }

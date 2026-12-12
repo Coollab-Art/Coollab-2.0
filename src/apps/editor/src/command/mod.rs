@@ -29,7 +29,7 @@ pub use palette::{Palette, PaletteRow};
 
 use crate::command::commands::table::RowAt;
 use crate::document::{
-    Changes, Document, Edit, NodeId, NodeIdMinter, ParticleChanges, SceneId, TableAt,
+    Changes, Document, Edit, MappingId, NodeId, NodeIdMinter, ParticleChanges, SceneId, TableAt,
 };
 use crate::editor_state::PreviewClock;
 use crate::controllers::Controllers;
@@ -456,6 +456,8 @@ pub enum CoalesceKey {
     ResolutionScale(NodeId),
     /// What an authored scene renders at, times its render size.
     SceneResolutionScale(SceneId),
+    /// What a controller mapping does: a drag of its range.
+    ControllerMapping(MappingId),
     /// A row of a table: a drag of a key moves its position and its value at once, one undo
     /// entry.
     TableRow {

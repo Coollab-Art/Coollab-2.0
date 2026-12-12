@@ -145,6 +145,8 @@ registry! {
     entry!(controllers::set_takeover::SetTakeover),
     entry!(controllers::stop_learning::StopLearning),
     entry!(controllers::toggle_learn_mode::ToggleLearnMode),
+    entry!(controllers::toggle_virtual_controller::ToggleVirtualController),
+    entry!(controllers::toggle_window::ToggleWindow),
     entry!(table::new::New),
     entry!(table::make_editable::MakeEditable),
     entry!(table::made_editable::MadeEditable),

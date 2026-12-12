@@ -29,6 +29,7 @@ mod command;
 mod command_button;
 mod conflicts_window;
 mod controllers;
+mod controllers_window;
 mod cursor;
 mod debug_options;
 mod directories;

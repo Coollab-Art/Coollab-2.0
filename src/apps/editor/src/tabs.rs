@@ -7,6 +7,7 @@ use crate::command::commands::table::shown_table;
 use crate::document::Document;
 use crate::editor_state::WidgetRenders;
 use crate::errors::Errors;
+use crate::controllers::Controllers;
 use crate::inspector::show_inspector;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::preview::{
@@ -53,6 +54,9 @@ pub struct TabViewerImpl<'a> {
     pub performance_badges: Option<PerformanceBadges<'a>>,
     /// What the bar under the preview shows.
     pub playback: PlaybackShown,
+    /// The controls mapped onto the values the Inspector shows, and Learn
+    /// mode.
+    pub controllers: &'a Controllers,
 }
 
 impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
@@ -108,6 +112,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             Tab::Inspector => show_inspector(
                 ui,
                 self.document,
+                self.controllers,
                 self.node_graph,
                 self.library,
                 self.widget_renders,

@@ -22,6 +22,10 @@ pub struct Controllers {
     /// Learn mode: a click on a value selects it for `learning` instead of
     /// editing it, for mapping many values in a row.
     pub learn_mode: bool,
+    /// Whether the Controllers window is open.
+    pub window_open: bool,
+    /// Whether the virtual controller's window is open.
+    pub virtual_controller_open: bool,
 }
 
 /// An input of a UiNode, waiting for a control to be mapped onto it.
@@ -42,6 +46,8 @@ impl Controllers {
             takeovers: HashMap::new(),
             learning: None,
             learn_mode: false,
+            window_open: false,
+            virtual_controller_open: false,
         }
     }
 
