@@ -36,12 +36,15 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 /// change older builds would misread or refuse, a new variant included. A
 /// project records the newest that read it (`upgrade_format`), which older builds refuse
 /// rather than misread; this build reads every older one's shapes as they
-/// are, never rewriting them (`guidelines/GENERAL.md`).
+/// are, never rewriting them (`guidelines/GENERAL.md`), but where a note below
+/// says an older value is read otherwise.
 /// - 2: `WireReading::NumberToDuration`.
 /// - 3: a graph scene's image Input UiNode owns its stand-in, wired into its `default_function`
 ///   input, which an older Input lacks.
 /// - 4: `SceneCopySource::Video`, a video file as a scene.
-pub const DOCUMENT_FORMAT: u32 = 4;
+/// - 5: a `Duration` or a `TimePoint` value written in seconds, which an older build, reading
+///   integer nanoseconds, refuses. An older project's nanoseconds are read as seconds.
+pub const DOCUMENT_FORMAT: u32 = 5;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

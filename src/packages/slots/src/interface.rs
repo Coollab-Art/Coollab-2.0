@@ -494,7 +494,8 @@ impl Interface {
         self.verify_values()
     }
 
-    /// Errors on an input whose domain holds no value of its ValueType, or whose
+    /// Errors on an input whose editing spec its ValueType's widget cannot follow
+    /// ([`EditingSpec::verify_for`]), whose domain holds no value of its ValueType, or whose
     /// default or identity is outside its domain, in each dimension it follows: what any format
     /// declares is refused when its scene is read, never fitted each frame.
     pub fn verify_values(&self) -> Result<()> {
@@ -506,9 +507,7 @@ impl Interface {
                 &[Dimension::Two]
             };
             for &dimension in dimensions {
-                let (Some(domain), Some(leaf)) =
-                    (input.domain(dimension), input.contract.leaf_in(dimension))
-                else {
+                let Some(leaf) = input.contract.leaf_in(dimension) else {
                     continue;
                 };
                 let in_input = || {
@@ -519,10 +518,16 @@ impl Interface {
                         format!("in input \"{label}\"")
                     }
                 };
+                let fields = input.fields(dimension);
+                (fields.editing_spec)
+                    .verify_for(*leaf.slot_type.value_type())
+                    .with_context(in_input)?;
+                let Some(domain) = input.domain(dimension) else {
+                    continue;
+                };
                 domain
                     .default_fit(*leaf.slot_type.value_type())
                     .with_context(in_input)?;
-                let fields = input.fields(dimension);
                 for (what, value) in [("default", &fields.default), ("identity", &fields.identity)]
                 {
                     let Some(value) = value else {

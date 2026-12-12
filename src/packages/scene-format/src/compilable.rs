@@ -111,8 +111,9 @@ impl Scene {
                 };
             }
         };
-        // A default or an identity outside its input's domain is refused
-        // here, whatever the format: the scene does not load.
+        // A default or an identity outside its input's domain, or an editing spec its
+        // ValueType's widget cannot follow, is refused here, whatever the format: the scene does
+        // not load.
         let interface = (interface.verify_values().map(|()| Arc::new(interface))).into();
         let callees = Self::new_callees(id, &name, hashes, source);
         Self {

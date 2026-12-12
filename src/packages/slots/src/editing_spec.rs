@@ -132,6 +132,18 @@ impl EditingSpec {
         }
     }
 
+    /// Errors on what a widget of a `value_type` cannot do: a precision on a time, whose text
+    /// shows its units (`13m 41s`), with no decimals to set.
+    pub fn verify_for(&self, value_type: ValueType) -> Result<()> {
+        if self.precision.is_some()
+            && matches!(value_type, ValueType::Duration | ValueType::TimePoint)
+        {
+            return Err(user_error!("a {value_type:?} declares a precision")
+                .fix("remove `precision`: a time is shown in its units, with no decimals to set"));
+        }
+        Ok(())
+    }
+
     /// An Enum's dropdown entries; none for any other spec.
     pub fn options(&self) -> &[EnumOption] {
         match &self.hint {
@@ -509,6 +521,18 @@ mod tests {
         let saved = serde_json::to_string(&step).unwrap();
         assert_eq!(serde_json::from_str::<Step>(&saved).unwrap(), step);
         assert!(serde_json::from_str::<Step>(r#"{"size": 0, "origin": 0}"#).is_err());
+    }
+
+    /// A time's text shows its units, with no decimals for a precision to set.
+    #[test]
+    fn a_precision_is_refused_on_a_time() {
+        let two_decimals = spec(r#"{"precision": 2}"#).unwrap();
+        two_decimals.verify_for(ValueType::Number).unwrap();
+        assert!(two_decimals.verify_for(ValueType::Duration).is_err());
+        assert!(two_decimals.verify_for(ValueType::TimePoint).is_err());
+        EditingSpec::default()
+            .verify_for(ValueType::Duration)
+            .unwrap();
     }
 
     #[test]
