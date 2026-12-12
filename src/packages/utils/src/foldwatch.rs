@@ -235,9 +235,9 @@ impl Watcher {
     }
 
     /// Scans the watched folders for what the native watcher missed; the
-    /// safety net, run every few seconds. notify compares modification times
-    /// in whole seconds and reports only one that went up, so a second save
-    /// within the same second is caught by the next one at the latest.
+    /// safety net, run every few seconds. notify reports a file whose size or
+    /// modification time changed since the last scan: a save that keeps both
+    /// is missed.
     pub fn poll(&self) -> notify::Result<()> {
         self.polling.poll()
     }
@@ -299,6 +299,8 @@ impl Watcher {
 /// resolves it to: a native watcher reports the resolved paths (macOS's FSEvents reports
 /// `/private/var/..` for a folder watched as `/var/..`), which neither the filter nor the
 /// caller would recognize.
+// TODO(Library) notify 9 says its events keep the path a folder was watched by: on macOS, check
+// FSEvents does, and delete this if so.
 struct ResolvedFolders(Vec<(PathBuf, PathBuf)>);
 
 impl ResolvedFolders {
@@ -584,8 +586,8 @@ mod tests {
         events
     }
 
-    /// The poll compares modification times in whole seconds, and only
-    /// reports one that went up: set it rather than wait for the clock.
+    /// The poll reports a file whose size or modification time changed: set
+    /// the time rather than rely on the clock moving between two writes.
     fn write_later(path: &Path, content: &str) {
         let modified = std::fs::metadata(path).unwrap().modified().unwrap();
         std::fs::write(path, content).unwrap();

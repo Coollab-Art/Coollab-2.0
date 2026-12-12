@@ -1,3 +1,9 @@
+#![expect(
+    clippy::panic,
+    clippy::expect_used,
+    reason = "a build script fails the build, saying why, by panicking"
+)]
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,12 +27,13 @@ fn main() {
     }
 
     let out_dir = std::env::var("OUT_DIR").expect("cargo sets OUT_DIR");
-    // OUT_DIR is `target/<profile>/build/ffmpeg-prebuilt-<hash>/out`, the
-    // executables `target/<profile>/`.
+    // OUT_DIR lies under `target/<profile>/build/`, how deep depending on the
+    // cargo version; the executables are in `target/<profile>/`.
     let target_dir = Path::new(&out_dir)
         .ancestors()
-        .nth(3)
-        .expect("OUT_DIR lies 3 folders below the target directory");
+        .find(|folder| folder.file_name().is_some_and(|name| name == "build"))
+        .and_then(Path::parent)
+        .expect("OUT_DIR lies under the profile's `build` folder");
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     for (library, loaded_as) in libraries_to_load(&library_dir, &target_os) {
         let destination = target_dir.join(loaded_as);

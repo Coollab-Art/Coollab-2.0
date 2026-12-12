@@ -32,7 +32,7 @@ sys-locale = {workspace = true}
 tracing = {workspace = true}
 web-time = {workspace = true}# `std::time::Instant` panics in a browser
 wgpu = {workspace = true, features = ["counters"]}
-# nokhwa = {workspace = true, features = ["input-native"]}
+# nokhwa = {version = "0.10", features = ["input-native"]}, its version moved to the workspace once used
 
 # Native only: none of these build for a browser, and the code using them is
 # behind `#[cfg(not(target_arch = "wasm32"))]`, returning an

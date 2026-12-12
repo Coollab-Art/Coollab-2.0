@@ -62,7 +62,11 @@ map_err_ignore = "warn"
 ab_glyph = "0.2.32"
 async-task = "4.7"
 loom = "0.7"
-loro = "1.17"
+# TODO(Collaboration) 1.20 lets a later write that undo does not record (`History::rollback_entry`'s
+# revert, origin `not-undoable:`) take every key it set from the entries before it, which undo then
+# skips as changing nothing: a command that fails would wipe the undo of the ones before. Kept
+# below 1.20 until the rollback no longer writes such a revert (`a_rolled_back_entry_costs_no_undo`).
+loro = "~1.19"
 asset-importer = { version = "0.8.0", default-features = false }
 # Only for the `DEP_ASSIMP_INCLUDE` it exports to `compiler`'s build.rs. Keep in step with asset-importer.
 asset-importer-sys = "0.8.0"
@@ -106,8 +110,7 @@ libloading = "0.9"
 meval = "0.2"
 midir = "0.11"
 naga = {path = "../src-external/wgpu/naga"}# TODO switch back to using the official naga once our fixes are merged upstream 
-nokhwa = "0.10"
-notify = "8.2"
+notify = "9.0"
 num-traits = "0.2"
 okhsl = "1"
 pastey = "0.2"
@@ -118,7 +121,6 @@ quote = "1"
 rapidfuzz = "0.5"
 raw-window-handle = "0.6"
 realfft = "3"
-ref-cast = "1.0.27"
 rfd = "0.18"
 rmcp = { version = "3.5", default-features = false }
 schemars = "1.2"
@@ -141,7 +143,7 @@ sysinfo = "0.40"
 # Shows a file in the system's file manager.
 opener = "0.9"
 url = "2.5"
-walkdir = "2.5"
+walkdir = "3.1"
 pathdiff = "0.2"
 trash = "5.2"
 web-time = "1.1"
@@ -161,7 +163,7 @@ rustls = {version = "0.23", default-features = false}
 # A bug report's log, compressed; the report saved as a .zip when it can't be sent.
 flate2 = "1.1"
 # The handler that writes the log out on a hard crash, on Windows.
-windows-sys = "0.61"
+windows-sys = "0.101"
 zip = {version = "9.0", default-features = false}
 # Colour emoji: Noto Color Emoji's bitmaps, and an emoji sequence shaped into
 # its glyph. The versions egui's own text layout uses, so no second copy of

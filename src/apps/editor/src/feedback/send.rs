@@ -157,7 +157,12 @@ fn post(endpoint: &str, report: &Report) -> Result<(String, Option<u64>)> {
     };
     let serialized = serialized_of(&body)?;
     // The process's TLS provider: installed once, ignored when it already is.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    #[expect(
+        deprecated,
+        reason = "ring has no post-quantum key exchange, which a bug report does not need; aws-lc-rs, which has, builds C with CMake and NASM"
+    )]
+    let provider = rustls::crypto::ring::default_provider();
+    let _ = provider.install_default();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .tls_config(
             ureq::tls::TlsConfig::builder()

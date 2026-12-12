@@ -92,11 +92,7 @@ impl Filters {
         // can ask for "all graph tests" without that meaning "include the
         // broken ones").
         let has_failing_unlock = !self.groups.is_empty() || !self.tests.is_empty();
-        if test.is_in_failing_group() && !has_failing_unlock {
-            return false;
-        }
-
-        true
+        !test.is_in_failing_group() || has_failing_unlock
     }
 
     /// Only the *inclusive* filters are validated. A `--group`/`--test` that
