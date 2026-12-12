@@ -68,7 +68,8 @@ pub struct Draft {
     /// impossible to reproduce.
     #[serde(default = "attach_project_by_default")]
     pub attach_project: bool,
-    /// The error the report is about, its details, when it comes from one.
+    /// The error the report is about, its details, when it comes from one,
+    /// or the crash the crash prompt reports.
     #[serde(default)]
     pub about: Option<String>,
     /// Sends the log of the session that crashed instead of this one's.

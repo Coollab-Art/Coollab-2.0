@@ -83,9 +83,9 @@ pub struct FrameWork {
     pub window: WindowPresence,
     /// Whether the frame before was [`WindowPresence::Unseen`]: the first back on screen.
     pub follows_unseen: bool,
-    /// What the preview's last frame counted took, its UiNodes' GPU time where the device has
-    /// timestamps: the work the UI's draw queues behind on the GPU.
-    pub preview_time: Duration,
+    /// The UiNodes' time in the preview's last counted frame (GPU time where the device has
+    /// timestamps), zero for a preview not animating: the work the UI's draw queues behind.
+    pub preview_nodes_time: Duration,
 }
 
 impl FrameWork {
@@ -111,6 +111,26 @@ impl FrameWork {
 
     fn phase(&self, phase: Phase) -> Duration {
         self.phases[phase as usize]
+    }
+}
+
+/// A phase of the frame under way, from [`EditorFrameTimes::begin_phase`].
+#[must_use = "a phase is timed once ended with `end_phase`"]
+pub struct PhaseTimer {
+    phase: Phase,
+    began: Instant,
+}
+
+/// The UI thread's CPU time now: unknown when the OS does not say, a freeze then judged on its
+/// wall time alone.
+pub fn thread_cpu_time() -> Option<Duration> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        machine_info::thread_cpu_time().ok()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        None
     }
 }
 
@@ -147,31 +167,36 @@ impl EditorFrameTimes {
     /// Ends the frame before - a frame lasts until the next one starts, so
     /// one that painted nothing still ends - and starts one, in
     /// [`Phase::BeforeFrame`]. `thread_cpu_time` is the UI thread's, when the
-    /// OS says; `window` is where the window is now.
+    /// OS says; `window` is where the window is now; `preview_nodes_time` as
+    /// [`FrameWork::preview_nodes_time`].
     pub fn begin_frame(
         &mut self,
         now: Instant,
         thread_cpu_time: Option<Duration>,
         window: WindowPresence,
+        preview_nodes_time: Duration,
     ) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(watchdog) = &self.watchdog {
             watchdog.frame_began();
         }
         self.enter(Phase::BeforeFrame);
-        let mut follows_unseen = false;
-        if let Some(mut done) = self.current.take() {
+        let follows_unseen = if let Some(mut done) = self.current.take() {
+            // Not ended by `end_frame`: its CPU time counts up to this start.
             if done.cpu.is_none() {
                 done.cpu = self.cpu_since_start(thread_cpu_time);
             }
             // A window hidden halfway through counts as hidden.
             done.window = done.window.min(window);
-            follows_unseen = done.window == WindowPresence::Unseen;
+            let was_unseen = done.window == WindowPresence::Unseen;
             if done.froze() {
                 self.pending_freezes.push_back((done.clone(), now));
             }
             self.frames.push_back(done);
-        }
+            was_unseen
+        } else {
+            false
+        };
         self.current = Some(FrameWork {
             started: now,
             phases: [Duration::ZERO; Phase::COUNT],
@@ -179,7 +204,7 @@ impl EditorFrameTimes {
             cpu: None,
             window,
             follows_unseen,
-            preview_time: Duration::ZERO,
+            preview_nodes_time,
         });
         self.cpu_at_current_start = thread_cpu_time;
         while self
@@ -228,16 +253,22 @@ impl EditorFrameTimes {
             .map(|(now, at_start)| now.saturating_sub(at_start))
     }
 
-    /// What the preview's last frame counted took, as the frame under way runs.
-    pub fn note_preview_time(&mut self, preview_time: Duration) {
-        if let Some(current) = &mut self.current {
-            current.preview_time = preview_time;
-        }
-    }
-
     /// The frames started over the second before this one began.
     pub fn frames_per_second(&self) -> f64 {
         self.frames_per_second
+    }
+
+    /// The frame under way enters `phase`, timed until [`Self::end_phase`].
+    pub fn begin_phase(&self, phase: Phase) -> PhaseTimer {
+        self.enter(phase);
+        PhaseTimer {
+            phase,
+            began: Instant::now(),
+        }
+    }
+
+    pub fn end_phase(&mut self, timer: PhaseTimer) {
+        self.add_phase_time(timer.phase, timer.began.elapsed());
     }
 
     pub fn add_phase_time(&mut self, phase: Phase, took: Duration) {

@@ -46,6 +46,10 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 Closing Coollab no longer hangs now and then.
 - 🐛 A project no longer warns, at random, that some changes made elsewhere could not be read.
 - 🐛 When the graphics card runs out of memory, the preview stops and shows the error until you change the graph or restart it, instead of freezing Coollab trying again at every frame.
+- 🐛 Projects made with 2.0.0-alpha.1 open, instead of failing with an internal error. A project this version can't open is left as it was, so the version that made it still opens it.
+- 🐛 Sending the report Coollab offers after it closed unexpectedly works without writing anything, instead of being refused.
+- 🐛 Coollab no longer reports itself frozen when it was waiting for a slow preview, or coming back after its window was hidden.
+- 🤏 When the preview is slow, its warning offers to render the costliest node at half its resolution.
 
 ## 2.0.0-alpha.3 Modulation
 

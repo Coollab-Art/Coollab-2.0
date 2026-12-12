@@ -147,7 +147,7 @@ mod tests {
 
     /// A frame begun at `at`, the window frontmost, the CPU time unknown.
     fn begin(frame_times: &mut EditorFrameTimes, at: Instant) {
-        frame_times.begin_frame(at, None, WindowPresence::Frontmost);
+        frame_times.begin_frame(at, None, WindowPresence::Frontmost, Duration::ZERO);
     }
 
     /// Frames 16 ms apart, each taking its milliseconds in the UI phase, the

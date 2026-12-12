@@ -68,20 +68,14 @@ pub fn show_location_link(ui: &mut Ui, report: &Report, commands: &mut CommandQu
                 commands.push(commands::image_export_dialog::Open);
             }
         }
-        Some(Location::CostliestNodes { nodes, halved }) => {
-            if let (Some(costliest), Some(halved)) = (nodes.first(), halved) {
-                let halve = ui.link(format!(
-                    "Render the costliest node at {:.0}% of its resolution",
-                    halved.get() * 100.0
-                ));
+        Some(Location::CostliestNodes(nodes)) => {
+            if let Some(costliest) = nodes.first() {
+                let halve = ui.link("Render the costliest node at half its resolution");
                 if halve.contains_pointer() {
                     highlight_nodes(ui.ctx(), &[*costliest]);
                 }
                 if halve.clicked() {
-                    commands.push(commands::graph::SetResolutionScale {
-                        node: *costliest,
-                        scale: *halved,
-                    });
+                    commands.push(commands::graph::HalveResolutionScale { node: *costliest });
                 }
             }
             let show = ui.link("Show what each node costs");

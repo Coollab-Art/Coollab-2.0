@@ -17,7 +17,9 @@ use crate::debug_options::{
 use crate::document::NodeId;
 use crate::errors::{Location, StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
-use crate::frame_times::{Freeze, FreezeCause, Phase, UiFroze, WindowPresence};
+use crate::frame_times::{
+    Freeze, FreezeCause, Phase, PhaseTimer, UiFroze, WindowPresence, thread_cpu_time,
+};
 use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::PerformanceBadges;
 use crate::nodes_menu::show_nodes_menu_modal;
@@ -34,7 +36,6 @@ use crate::whos_here::show_whos_here;
 use egui::{Align, Button, Context, Layout, MenuBar, Panel, RichText, Ui, UiBuilder};
 use machine_info::Bottleneck;
 use runtime::Simulation;
-use slots::ResolutionScale;
 use std::mem::take;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -62,10 +63,15 @@ impl EditorState {
     #[tracing::instrument(skip_all)]
     pub fn before_frame(&mut self, window: WindowPresence) {
         let began = Instant::now();
+        // A still preview queues nothing for the UI's draw to wait behind, whatever its last
+        // frame cost.
+        let preview_nodes_time = if self.preview_profile.is_animating(began) {
+            self.preview_profile.last_counted_frame_time()
+        } else {
+            Duration::ZERO
+        };
         self.frame_times
-            .begin_frame(began, thread_cpu_time(), window);
-        self.frame_times
-            .note_preview_time(self.preview_profile.last_counted_frame_time());
+            .begin_frame(began, thread_cpu_time(), window, preview_nodes_time);
         self.report_freezes();
         let in_task_slices = self.before_frame_untimed();
         self.frame_times.add_phase_time(
@@ -74,15 +80,14 @@ impl EditorState {
         );
     }
 
-    /// A part of the frame its host times, outside the editor's own: the frame times' `phase`
-    /// begins.
-    pub fn enter_phase(&self, phase: Phase) {
-        self.frame_times.enter(phase);
+    /// A part of the frame its host runs, outside the editor's own, begins: ended by
+    /// [`Self::end_phase`].
+    pub fn begin_phase(&self, phase: Phase) -> PhaseTimer {
+        self.frame_times.begin_phase(phase)
     }
 
-    /// The part of the frame its host timed took `took`.
-    pub fn add_phase_time(&mut self, phase: Phase, took: Duration) {
-        self.frame_times.add_phase_time(phase, took);
+    pub fn end_phase(&mut self, timer: PhaseTimer) {
+        self.frame_times.end_phase(timer);
     }
 
     fn report_freezes(&mut self) {
@@ -118,7 +123,7 @@ impl EditorState {
             return;
         }
         let waited = match freeze.cause {
-            FreezeCause::Work | FreezeCause::WakingFromBackground => "",
+            FreezeCause::Work | FreezeCause::BackFromUnseen => "",
             FreezeCause::WaitWhileWatched
             | FreezeCause::WaitInBackground
             | FreezeCause::WaitWhileMachineBusy(_)
@@ -314,10 +319,9 @@ impl EditorState {
     /// asked for.
     #[tracing::instrument(skip_all)]
     pub fn ui(&mut self, ui: &mut Ui) {
-        self.frame_times.enter(Phase::Ui);
-        let began = Instant::now();
+        let timer = self.frame_times.begin_phase(Phase::Ui);
         self.ui_untimed(ui);
-        self.frame_times.add_phase_time(Phase::Ui, began.elapsed());
+        self.frame_times.end_phase(timer);
     }
 
     fn ui_untimed(&mut self, ui: &mut Ui) {
@@ -656,8 +660,7 @@ impl EditorState {
     /// Once the frame has run.
     #[tracing::instrument(skip_all)]
     pub fn after_frame(&mut self) {
-        self.frame_times.enter(Phase::AfterFrame);
-        let began = Instant::now();
+        let timer = self.frame_times.begin_phase(Phase::AfterFrame);
         self.apply_debug_option_changes();
         self.save_view_soon();
         self.answer_ui_tree_requests();
@@ -669,8 +672,7 @@ impl EditorState {
         if let Err(error) = self.projects.save_soon(&self.document) {
             self.errors.report(error, None);
         }
-        self.frame_times
-            .add_phase_time(Phase::AfterFrame, began.elapsed());
+        self.frame_times.end_phase(timer);
     }
 
     /// A task that failed with nobody to read its output: the error would
@@ -920,15 +922,9 @@ impl EditorState {
             .fix(fix),
             // TODO(Profiling) a UiNode another owns is timed apart from its owner, whose badge shows
             // its own cost alone: the owner's badge to add up the UiNodes it owns.
-            Some(Location::CostliestNodes {
-                halved: (costliest.first())
-                    .and_then(|(node, _, _)| self.document.node(*node))
-                    .and_then(|node| {
-                        ResolutionScale::new(node.payload.quality().resolution_scale.get() / 2.0)
-                            .ok()
-                    }),
-                nodes: (costliest.into_iter()).map(|(node, _, _)| node).collect(),
-            }),
+            Some(Location::CostliestNodes(
+                (costliest.into_iter()).map(|(node, _, _)| node).collect(),
+            )),
         )
     }
 }
@@ -980,13 +976,4 @@ impl EditorState {
             .unwrap_or(FrameBudget::DEFAULT_REFRESH_RATE_IN_MILLIHERTZ);
         self.frame_budget = FrameBudget::new(refresh_rate_in_millihertz, Some(Instant::now()));
     }
-}
-
-/// The UI thread's CPU time now: unknown when the OS does not say, a freeze then judged on its
-/// wall time alone.
-pub(super) fn thread_cpu_time() -> Option<Duration> {
-    #[cfg(not(target_arch = "wasm32"))]
-    return machine_info::thread_cpu_time().ok();
-    #[cfg(target_arch = "wasm32")]
-    None
 }

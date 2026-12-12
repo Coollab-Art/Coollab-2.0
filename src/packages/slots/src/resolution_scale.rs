@@ -29,6 +29,11 @@ impl ResolutionScale {
         self == Self::ONE
     }
 
+    /// A quarter of the pixels. Refused where half is no scale, too small to be greater than 0.
+    pub fn halved(self) -> Result<Self> {
+        Self::new(self.0 / 2.)
+    }
+
     /// This scale applied over `outer`: a UiNode's within its scene's. Refused where the product
     /// is no scale, too large to be finite.
     pub fn within(self, outer: Self) -> Result<Self> {

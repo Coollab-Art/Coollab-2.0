@@ -34,7 +34,7 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 
 /// The layout of the document this build reads and writes: bumped by a
 /// change older builds would misread or refuse, a new variant included. A
-/// project records the newest that opened it, which older builds refuse
+/// project records the newest that read it (`upgrade_format`), which older builds refuse
 /// rather than misread; this build reads every older one's shapes as they
 /// are, never rewriting them (`guidelines/GENERAL.md`).
 /// - 2: `WireReading::NumberToDuration`.
@@ -255,7 +255,7 @@ pub fn bring_assets(from: &Path, to: &Path, moving: bool) -> Result<()> {
 /// A project as opening it found it.
 pub struct Opened {
     pub id: String,
-    /// The [`DOCUMENT_FORMAT`] its manifest records, until [`upgrade_format`].
+    /// The [`DOCUMENT_FORMAT`] its manifest recorded when it was opened.
     pub format: u32,
     /// Whether its folder exists: a new project's is created by its first
     /// change, so one left empty leaves nothing behind.
@@ -449,9 +449,9 @@ pub fn open(folder: &Path) -> Result<Opened> {
 }
 
 /// Records this build's format in the manifest of the project `opened` read from `folder`: from
-/// now on it may hold what an older build would misread, which they then refuse. Called once its
-/// document was read, so a project this build cannot read stays openable by the build that wrote it.
-pub fn upgrade_format(folder: &Path, opened: &mut Opened) -> Result<()> {
+/// now on it may hold what an older build would misread, which they then refuse. Only once its
+/// document has been read: a project this build cannot read must keep its format.
+pub fn upgrade_format(folder: &Path, opened: &Opened) -> Result<()> {
     if opened.format >= DOCUMENT_FORMAT {
         return Ok(());
     }
@@ -463,9 +463,7 @@ pub fn upgrade_format(folder: &Path, opened: &mut Opened) -> Result<()> {
         },
     )
     .with_context(|| format!("could not upgrade '{}'", folder.display()))
-    .fix("check the project's folder is writable")?;
-    opened.format = DOCUMENT_FORMAT;
-    Ok(())
+    .fix("check the project's folder is writable")
 }
 
 /// What failing to consolidate, or to delete what a consolidation covers,

@@ -2,8 +2,8 @@
 //! read back for `window.screenshot`.
 
 use super::EditorState;
-use super::frame::thread_cpu_time;
 use crate::frame_times::Phase;
+use crate::frame_times::thread_cpu_time;
 use crate::theme;
 use runtime::gpu::cache_store::{PooledTexture, TextureSpec};
 use runtime::{ImageData, ImageSpan, Key};

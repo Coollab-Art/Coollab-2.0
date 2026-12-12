@@ -97,6 +97,7 @@ registry! {
     entry!(graph::set_filter::SetFilter),
     entry!(graph::set_bake::SetBake),
     entry!(graph::set_resolution_scale::SetResolutionScale),
+    entry!(graph::halve_resolution_scale::HalveResolutionScale),
     entry!(graph::set_label::SetLabel),
     entry!(graph::set_placed_as::SetPlacedAs),
     entry!(graph::convert_to_input::ConvertToInput),

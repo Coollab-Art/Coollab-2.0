@@ -3,7 +3,6 @@
 
 use egui_winit::accesskit_winit;
 use std::sync::Arc;
-use web_time::Instant;
 use utils::{ImageSize, Result, ResultExt, UiThreadScope, internal_error};
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::monitor::MonitorHandle;
@@ -247,11 +246,9 @@ impl EditorWindow {
             self.apply_viewport_commands(viewport.commands);
         }
         let surface_texture = if self.may_draw() {
-            let began = Instant::now();
-            self.editor.enter_phase(Phase::AcquireSurface);
+            let timer = self.editor.begin_phase(Phase::AcquireSurface);
             let texture = self.surface_texture();
-            self.editor
-                .add_phase_time(Phase::AcquireSurface, began.elapsed());
+            self.editor.end_phase(timer);
             texture
         } else {
             None

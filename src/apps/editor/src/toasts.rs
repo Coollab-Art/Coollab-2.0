@@ -170,12 +170,12 @@ impl Default for BugReportDraft {
 
 impl BugReportDraft {
     /// What `feedback.send` takes: a bug, with the session's log.
-    fn to_draft(&self, about: Option<String>, crashed_session: bool) -> Draft {
+    fn to_draft(&self, about: String, crashed_session: bool) -> Draft {
         Draft {
             kind: FeedbackKind::Bug,
             message: self.message.clone(),
             attach_project: self.attach_project && !crashed_session,
-            about,
+            about: Some(about),
             crashed_session,
             ..Draft::default()
         }
@@ -344,7 +344,7 @@ fn show_error(
             ui.separator();
             if show_report_block(ui, bug_report, true) {
                 commands.push(commands::feedback::Send {
-                    draft: bug_report.to_draft(Some(details.to_owned()), false),
+                    draft: bug_report.to_draft(details.to_owned(), false),
                 });
                 sent = true;
             }
@@ -390,7 +390,7 @@ fn show_crash_prompt(
     bug_report: &mut BugReportDraft,
     commands: &mut CommandQueue,
 ) -> bool {
-    ui.label(RichText::new(CRASHED).strong());
+    ui.label(RichText::new(CRASH_HEADLINE).strong());
     ui.separator();
     // This session's project is not the one that crashed.
     let sent = show_report_block(ui, bug_report, false);
@@ -402,12 +402,12 @@ fn show_crash_prompt(
     sent
 }
 
-const CRASHED: &str = "Coollab closed unexpectedly last time";
+const CRASH_HEADLINE: &str = "Coollab closed unexpectedly last time";
 
 /// The crash prompt's report: about the crash, so it says something when the user adds nothing,
 /// which the endpoint would refuse (report 2026-12-10-8b002623).
 fn crash_draft(bug_report: &BugReportDraft) -> Draft {
-    bug_report.to_draft(Some(CRASHED.to_owned()), true)
+    bug_report.to_draft(CRASH_HEADLINE.to_owned(), true)
 }
 
 /// "Please report this bug", what the user may add, and Send. Returns
