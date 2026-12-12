@@ -2,7 +2,7 @@ use super::{TABLE, member_of, rows_picked};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirConstant, HirPackRows, HirSortOrder, IrGraph, RowLayout};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::prelude::{DataType, DtyEnum};
+use runtime::operations::prelude::{DataType, DtyEnum, SortRuns};
 use slots::prelude::{BoolValue, TextValue};
 use utils::{OptionExt, Result};
 
@@ -70,7 +70,8 @@ impl TypedHirNode for HirPackTable {
         let label = self.label.as_deref();
         let order = match self.layout.sorted_member() {
             Some(sorted) => Some({
-                let mut order = HirSortOrder::new(table_type.clone());
+                // A KeyframeTable's keys are placed by hand: few enough for the frame.
+                let mut order = HirSortOrder::new(table_type.clone(), SortRuns::InFrame);
                 order.label = self.label.clone();
                 order.table.connect(table.clone())?;
                 order

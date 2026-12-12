@@ -175,6 +175,9 @@ pub(crate) struct OpDecision<'a> {
     /// It stands in with what a job it started earlier gave, done since,
     /// which the run keeps as its output (`CallPull::stand_in`).
     stands_in_with_a_done_job: bool,
+    /// What stands in for it is from before something it derives from was loading
+    /// (`StandIn::Loading`): its readers then stand in too, never mixing it with what is current.
+    stands_in_while_loading: bool,
     /// Its key was asked for in an earlier step: what its output is
     /// published on (`CacheStore::get_and_record_ask`).
     asked_before: bool,
@@ -830,7 +833,13 @@ impl<'a> CallPull<'a> {
     }
 
     /// `op`'s status when an operand failed - failed too - or is pending -
-    /// what stands in for it. `None` when every operand is at hand.
+    /// what stands in for it. And when an operand stands in while something
+    /// loads, `op`'s own outputs from before, if it has some, rather than it
+    /// run on that operand's old outputs beside the others' current ones: a
+    /// frame never mixes two (an order sorted before a row was removed,
+    /// gathering the column it was removed from). Only for an op keyed by its
+    /// inputs alone (`KeyKind::Pure`): a state's read or write, a call, run
+    /// as they always do. `None` when `op` runs on what its operands hold.
     fn status_from_operands(
         &mut self,
         op: OpIndex,
@@ -840,8 +849,25 @@ impl<'a> CallPull<'a> {
         if let Some(error) = self.failed_operand(op) {
             return Some(OpStatus::Failed(error));
         }
-        self.reads_pending_operand(op)
-            .then(|| self.stand_in(op, state, shared))
+        if self.reads_pending_operand(op) {
+            return Some(self.stand_in(op, state, shared));
+        }
+        let is_pure = matches!(
+            self.function.function.code.operations[op.0].key_kind(),
+            Some(KeyKind::Pure)
+        );
+        if is_pure && self.reads_operand_standing_in_while_loading(op) {
+            return self.previous_of_its_own(op, state, shared);
+        }
+        None
+    }
+
+    /// Whether an operand of `op` stands in while something it derives from
+    /// loads.
+    fn reads_operand_standing_in_while_loading(&self, op: OpIndex) -> bool {
+        self.function.analysis.operands[op.0]
+            .iter()
+            .any(|operand| self.ops[operand.0].stands_in_while_loading)
     }
 
     /// The error of `op`'s first operand that failed.
@@ -954,6 +980,27 @@ impl<'a> CallPull<'a> {
         if shared.jobs.mode == ModeKind::Await {
             return OpStatus::Pending;
         }
+        if let Some(previous) = self.previous_of_its_own(op, state, shared) {
+            return previous;
+        }
+        self.stood_in_while_loading(op, shared);
+        match self.function.function.code.operations[op.0].placeholder_while_pending() {
+            Some(placeholder) => OpStatus::Placeholder(placeholder),
+            None => OpStatus::Pending,
+        }
+    }
+
+    /// `op`'s own outputs from before, in `Live`, as `stand_in` takes them:
+    /// the last job it started, done since, first.
+    fn previous_of_its_own(
+        &mut self,
+        op: OpIndex,
+        state: &SimulationState,
+        shared: &SharedContext<'_>,
+    ) -> Option<OpStatus> {
+        if shared.jobs.mode == ModeKind::Await {
+            return None;
+        }
         let lineage = self.ops[op.0].lineage;
         let of_this_lineage = |recorded: Option<KeyInLineage>| {
             recorded.filter(|recorded| recorded.lineage == lineage)
@@ -973,30 +1020,35 @@ impl<'a> CallPull<'a> {
                     warnings: Vec::new(),
                 }));
                 self.ops[op.0].stands_in_with_a_done_job = true;
-                shared
-                    .jobs
-                    .mark_stood_in(if self.keeps_one_job_in_flight(op) {
-                        StandIn::Lagging
-                    } else {
-                        StandIn::Loading
-                    });
-                return OpStatus::Previous(job.key);
+                if self.keeps_one_job_in_flight(op) {
+                    shared.jobs.mark_stood_in(StandIn::Lagging);
+                } else {
+                    self.stood_in_while_loading(op, shared);
+                }
+                return Some(OpStatus::Previous(job.key));
             }
         }
-        shared.jobs.mark_stood_in(StandIn::Loading);
         if let Some(previous) = self.root_output_of_this_lineage(op) {
-            return OpStatus::Previous(previous.key);
+            let key = previous.key;
+            self.stood_in_while_loading(op, shared);
+            return Some(OpStatus::Previous(key));
         }
         if let Some(recorded) = of_this_lineage(self.memory.last_output_keys[op.0])
             && let Some(found) = state.find_in(shared.store, recorded.key)
         {
             self.ops[op.0].found = Some(found);
-            return OpStatus::Previous(recorded.key);
+            self.stood_in_while_loading(op, shared);
+            return Some(OpStatus::Previous(recorded.key));
         }
-        match self.function.function.code.operations[op.0].placeholder_while_pending() {
-            Some(placeholder) => OpStatus::Placeholder(placeholder),
-            None => OpStatus::Pending,
-        }
+        None
+    }
+
+    /// Records that what stands in for `op` is from before something loading:
+    /// for its readers to stand in too, but for an op keeping one job in
+    /// flight, a frame behind by design, which they read as it is.
+    fn stood_in_while_loading(&mut self, op: OpIndex, shared: &SharedContext<'_>) {
+        shared.jobs.mark_stood_in(StandIn::Loading);
+        self.ops[op.0].stands_in_while_loading = !self.keeps_one_job_in_flight(op);
     }
 
     /// `op`'s root output, when it was kept under the lineage `op` has now.

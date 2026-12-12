@@ -2,7 +2,7 @@ use super::{TABLE, member_of, rows_picked, same_table_spec, table_of};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirSortOrder, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::prelude::{DataType, DtyBool, DtyText};
+use runtime::operations::prelude::{DataType, DtyBool, DtyText, SortRuns};
 use slots::Table;
 use utils::Result;
 
@@ -57,7 +57,8 @@ impl TypedHirNode for HirSortRows {
         let table = self.table.require_producer()?;
         let table_type = &self.table_type;
         let order = {
-            let mut order = HirSortOrder::new(table_type.clone());
+            // A Table of any size, a CSV's.
+            let mut order = HirSortOrder::new(table_type.clone(), SortRuns::InBackground);
             order.label = self.label.clone();
             order.table.connect(table.clone())?;
             order.key.connect(self.key.require_producer()?);

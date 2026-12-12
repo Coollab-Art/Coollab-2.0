@@ -16,6 +16,17 @@ pub struct OpSortOrder {
     pub columns: Vec<NamedColumn>,
     pub key: InputPin<DtyText>,
     pub descending: InputPin<DtyBool>,
+    pub runs: SortRuns,
+}
+
+/// Where a sort runs: what the compiler knows of the Table's size decides it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SortRuns {
+    /// Within the frame, for a Table small by nature - the keys of a colour ramp, which a user
+    /// places by hand - whose readers then never wait a frame for its order.
+    InFrame,
+    /// In a job, for a Table of any size - a CSV's - which would drop frames sorted in the frame.
+    InBackground,
 }
 
 /// A column of a Table, and its id.
@@ -25,19 +36,22 @@ pub struct NamedColumn {
     pub column: InputPin<DtyAnyBuffer>,
 }
 
-/// A whole Table sorted is slow work: a job.
+/// A small Table sorted in the frame (`SortRuns::InFrame`).
+impl Execute for OpSortOrder {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        let (key, column, descending) = self.resolve_key_column(ctx)?;
+        let order = sort_order(&column, descending)
+            .with_context(|| format!("sorting the rows by `{key}`"))?;
+        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
+            BufferData::from_cpu(ctx.output_key(0), order),
+        )]))
+    }
+}
+
+/// A Table of any size sorted is slow work: a job (`SortRuns::InBackground`).
 impl ExecuteJob for OpSortOrder {
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
-        let TextValue(key) = ctx.resolve(&self.key)?;
-        let BoolValue(descending) = ctx.resolve(&self.descending)?;
-        let Some(named) = self.columns.iter().find(|named| named.id == key) else {
-            let ids: Vec<&str> = self.columns.iter().map(|named| named.id.as_str()).collect();
-            return Err(
-                user_error!("the Table has no column `{key}` to sort its rows by")
-                    .fix(format!("name one of its columns: {}", ids.join(", "))),
-            );
-        };
-        let column = ctx.resolve(&named.column)?;
+        let (key, column, descending) = self.resolve_key_column(ctx)?;
         let output_key = ctx.output_key(0);
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
@@ -52,6 +66,23 @@ impl ExecuteJob for OpSortOrder {
 
     fn succession(&self) -> JobSuccession {
         JobSuccession::StartAtOnce
+    }
+}
+
+impl OpSortOrder {
+    /// The name of the column sorted by, that column, and whether descending.
+    fn resolve_key_column(&self, ctx: &mut GpuContext) -> Result<(String, BufferData, bool)> {
+        let TextValue(key) = ctx.resolve(&self.key)?;
+        let BoolValue(descending) = ctx.resolve(&self.descending)?;
+        let Some(named) = self.columns.iter().find(|named| named.id == key) else {
+            let ids: Vec<&str> = self.columns.iter().map(|named| named.id.as_str()).collect();
+            return Err(
+                user_error!("the Table has no column `{key}` to sort its rows by")
+                    .fix(format!("name one of its columns: {}", ids.join(", "))),
+            );
+        };
+        let column = ctx.resolve(&named.column)?;
+        Ok((key, column, descending))
     }
 }
 
@@ -131,19 +162,22 @@ impl OpTraits for OpSortOrder {
 mod tests {
     use super::*;
 
-    /// Sorting a whole Table is slow work, which never runs inside the frame.
+    /// Sorting a Table of any size is slow work, which never runs inside the frame; a small one's
+    /// sort does, for its readers not to wait for it.
     #[test]
-    fn a_sort_runs_as_a_job() {
+    fn only_a_sort_in_the_background_runs_as_a_job() {
         let pin = |index| Operand::Parameter(index);
-        let sort = OpSortOrder {
+        let sort = |runs| OpSortOrder {
             columns: vec![NamedColumn {
                 id: "x".to_owned(),
                 column: InputPin::new(pin(0)),
             }],
             key: InputPin::new(pin(1)),
             descending: InputPin::new(pin(2)),
+            runs,
         };
-        assert!(Operation::SortOrder(sort).is_job());
+        assert!(Operation::SortOrder(sort(SortRuns::InBackground)).is_job());
+        assert!(!Operation::SortOrder(sort(SortRuns::InFrame)).is_job());
     }
 
     /// Equal keys keep their rows' order, ascending and descending alike.

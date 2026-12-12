@@ -142,10 +142,7 @@ fn a_mark_released_well_below_the_widget_deletes_its_key() {
     let last_mark = on_mark(&editor, 1.0);
     drag(&mut editor, last_mark, vec2(0.0, 4.0 * height));
     assert_eq!(positions(&editor, node), vec![0.0]);
-    // TODO(Tables): no error once the sort of the keys by position, a job, no longer hands its
-    // order of the 2 rows before to the gather of the 1 left, for a frame ("element 1 of a buffer
-    // of 1 is gathered"): any row removed does it, the key menu's "Delete the key" too.
-    editor.take_error();
+    assert!(editor.take_error().is_none());
 }
 
 /// Presses at `press`, moves the mouse by `by` in a few frames, and releases.
@@ -213,7 +210,7 @@ fn plus_adds_a_key_in_the_widest_gap_which_minus_then_deletes() {
     editor.ui().get_by_label(DELETE_LABEL).click();
     editor.settle();
     assert_eq!(positions(&editor, node), vec![0.0, 1.0]);
-    editor.take_error();
+    assert!(editor.take_error().is_none());
 }
 
 /// "-" deletes the key selected, then selects the nearest: pressed again and again, it deletes
@@ -229,9 +226,7 @@ fn minus_deletes_the_selected_key_then_the_nearest_until_none_is_left() {
         editor.ui().get_by_label(DELETE_LABEL).click();
         editor.settle();
         assert_eq!(positions(&editor, node), left);
-        // TODO(Tables): no error once a row removed no longer races the sort of the keys (see
-        // `a_mark_released_well_below_the_widget_deletes_its_key`).
-        editor.take_error();
+        assert!(editor.take_error().is_none());
     }
     let delete = editor.ui().get_by_label(DELETE_LABEL);
     assert!(delete.accesskit_node().is_disabled());

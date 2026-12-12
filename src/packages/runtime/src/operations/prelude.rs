@@ -39,7 +39,7 @@ pub use crate::operations::state::{OpStateRead, OpStateWrite, StateDeclaration, 
 pub use crate::operations::table::{
     CsvColumn, NamedColumn, OpElementCount, OpForEachRow, OpGatherElements, OpIndicesOfTrue,
     OpKeepFirstElements, OpPackRows, OpPairRows, OpParseCsv, OpReadTable, OpSortOrder,
-    PackedColumn, RowArgument, RowTable, TableColumn,
+    PackedColumn, RowArgument, RowTable, SortRuns, TableColumn,
 };
 pub use crate::operations::text::{
     DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFall, OpAnimateTextRotate,

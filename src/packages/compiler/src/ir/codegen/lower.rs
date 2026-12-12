@@ -510,6 +510,7 @@ impl Lower for HirSortOrder {
             columns,
             key: codegen.lower_pin(&self.key)?,
             descending: codegen.lower_pin(&self.descending)?,
+            runs: self.runs(),
         };
         Ok(codegen.add_operation(Operation::SortOrder(operation), self.label.clone()))
     }
