@@ -8,8 +8,10 @@ use crate::coollab_tests::{Project, add_shipped_brick, image_output_node, ui_nod
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
+use runtime::ValueKey;
 use runtime::{AuthoredTables, TableId};
 use scene_format::{SceneId, Scenes};
+use slots::prelude::{EnumOption, EnumValue, Value};
 use slots::{NamedTable, SlotId, SlotPath, TableRows, ValueType};
 use table::AuthoredTable;
 
@@ -17,12 +19,31 @@ const ROOT: SceneId = SceneId::from_raw(0);
 const COLOR_RAMP: SceneId = SceneId::from_raw(1);
 
 pub fn test() -> Result<Project> {
+    red_to_blue_alone((0.0, 1.0), (0, "clamp"))
+}
+
+/// The Color Ramp alone into the image Output, from opaque red at the position `from` to opaque
+/// blue at `to`, extended beyond them as the option `extrapolation` (its number, its id) says.
+pub(super) fn red_to_blue_alone(
+    (from, to): (f64, f64),
+    (as_int, extrapolation): (i64, &str),
+) -> Result<Project> {
     let ramp = ui_node("ramp", UiNodeKind::Scene(PlacedScene::new(COLOR_RAMP)));
     let named = NamedTable::KeyframeTable(ValueType::Color);
     let keys = serde_json::json!([
-        {"position": 0, "value": {"r": 1, "g": 0, "b": 0, "a": 1}, "interpolation": "Linear"},
-        {"position": 1, "value": {"r": 0, "g": 0, "b": 1, "a": 1}, "interpolation": "Linear"},
+        {"position": from, "value": {"r": 1, "g": 0, "b": 0, "a": 1}, "interpolation": "Linear"},
+        {"position": to, "value": {"r": 0, "g": 0, "b": 1, "a": 1}, "interpolation": "Linear"},
     ]);
+    let extrapolation = EnumValue::from_option(&EnumOption {
+        as_int,
+        as_string: extrapolation.to_owned(),
+        shown_as: None,
+    });
+    let extrapolation_key = ValueKey::UnwiredNodeInput {
+        scene: ROOT,
+        node: ramp.id,
+        slot: SlotPath::of_slot(SlotId::new("extrapolation")?),
+    };
     let mut tables = AuthoredTables::new();
     tables.set(
         TableId::of_unwired_input(ROOT, ramp.id, &SlotPath::of_slot(SlotId::new("keys")?)),
@@ -39,7 +60,7 @@ pub fn test() -> Result<Project> {
         shown: UiNodeIndex(1),
         scenes,
         authored: Authored {
-            values: Default::default(),
+            values: vec![(extrapolation_key, Value::Enum(extrapolation))],
             tables,
         },
     })

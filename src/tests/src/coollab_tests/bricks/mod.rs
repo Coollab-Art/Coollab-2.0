@@ -21,6 +21,7 @@ use slots::{ClockRole, InheritedRole, SlotId, SlotPath};
 coollab_tests!(
     angular_gradient,
     checkerboard_into_isf_texture_lod,
+    color_ramp_ping_ponged,
     color_ramp_unwired,
     colors_mixed_toward_transparent,
     colour_into_a_function_without_alpha,

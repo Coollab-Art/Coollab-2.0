@@ -19,6 +19,7 @@ Passed as a function of a number, it is the ramp itself, for whatever reads one:
                 {position: 1, value: {r: 1, g: 1, b: 1, a: 1}, interpolation: "Linear"},
             ],
         },
+        {id: "extrapolation", type: "Enum", options: ["clamp", "repeat", "ping_pong"], description: "Before the first colour and after the last: held at the nearest one, the ramp repeated, or repeated back and forth."},
         {id: "space", label: "Color Space", type: "ColorSpace", default: "oklab", description: "The space the colours are blended in: switching it recolours the ramp without recompiling."},
     ],
     outputs: [{id: "main", type: "Color", space: {input: "space"}, alpha: "Premultiplied", role: "modifier.output"}],
@@ -28,7 +29,7 @@ Passed as a function of a number, it is the ramp itself, for whatever reads one:
 ```
 
 ```wgsl
-import coollab::keyframe_table::keyframe_fraction;
+import coollab::keyframe_table::{keyframe_fraction, keyframe_ping_ponged, keyframe_repeated};
 import builtin::mix::mix_values;
 
 fn main() -> vec4<f32> {
@@ -39,7 +40,7 @@ fn main() -> vec4<f32> {
     // The rows are packed sorted by position.
     let first = keys_position(0u);
     let last = keys_position(count - 1u);
-    let x = clamp(t(), first, last);
+    let x = extrapolated(t(), first, last);
     // The last key at or before `x`: keys at one position jump there.
     let before = keys_segment(x);
     let after = before + 1u;
@@ -48,5 +49,17 @@ fn main() -> vec4<f32> {
     }
     let fraction = keyframe_fraction(x, keys_position(before), keys_position(after));
     return mix_values(keys_value(before), keys_value(after), fraction);
+}
+
+/// `x` brought between the first and the last keys as `extrapolation` extends them.
+fn extrapolated(x: f32, first: f32, last: f32) -> f32 {
+    let extrapolation = extrapolation();
+    if extrapolation == extrapolation_REPEAT {
+        return keyframe_repeated(x, first, last);
+    }
+    if extrapolation == extrapolation_PING_PONG {
+        return keyframe_ping_ponged(x, first, last);
+    }
+    return clamp(x, first, last);
 }
 ```
