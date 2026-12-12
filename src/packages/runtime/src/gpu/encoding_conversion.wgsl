@@ -146,16 +146,15 @@ fn texel_from_oklab(texel: vec4<f32>) -> vec4<f32> {
 // Oklab in polar coordinates, its hue in degrees in [0, 360): `slots::oklch_from_oklab`.
 fn texel_to_oklch(texel: vec4<f32>) -> vec4<f32> {
     let chroma = length(texel.gb);
-    // A grey's hue is 0, under `slots::GREY_CHROMA`: WGSL leaves `atan2(0, 0)` undefined.
-    if (chroma < 1e-5) {
-        return vec4<f32>(texel.r, chroma, 0.0, texel.a);
-    }
     // Not `degrees`/`radians`: a shader may declare its own of those names, which shadow them.
     var hue = atan2(texel.b, texel.g) * (180.0 / 3.14159265358979);
     if (hue < 0.0) {
         hue += 360.0;
     }
-    return vec4<f32>(texel.r, chroma, hue, texel.a);
+    // A grey's hue is 0, under `slots::GREY_CHROMA`: WGSL leaves `atan2(0, 0)` undefined. A
+    // `select`, not an early return: WARP miscompiled the return under that threshold
+    // (`png_mixed_toward_transparent`).
+    return vec4<f32>(texel.r, chroma, select(hue, 0.0, chroma < 1e-5), texel.a);
 }
 
 fn texel_from_oklch(texel: vec4<f32>) -> vec4<f32> {
