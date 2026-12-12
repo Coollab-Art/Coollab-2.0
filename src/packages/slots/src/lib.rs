@@ -86,7 +86,6 @@ mod val_signed_percentage;
 mod val_size2d;
 mod val_text;
 mod val_time_point;
-pub use val_time_point::NANOSECONDS_PER_SECOND;
 mod val_vector2;
 mod val_vector3;
 mod val_vector4;

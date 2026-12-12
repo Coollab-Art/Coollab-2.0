@@ -1,11 +1,8 @@
 //! The number widget's arithmetic, apart from egui: what a drag does to the
 //! value, how fast it goes, where the fill runs.
 
-use slots::{DragSpeed, SoftRange, ValueRange};
+use slots::{DragSpeed, POINTS_PER_CM, SoftRange, ValueRange};
 use utils::Clamped;
-
-/// A CSS cm, in points: what a drag speed per cm is measured against.
-pub const POINTS_PER_CM: f64 = 96.0 / 2.54;
 
 /// Vertical travel, in points, around the press height that leaves the
 /// speed at x1, so a slightly diagonal drag does not change it.

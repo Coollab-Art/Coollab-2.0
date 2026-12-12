@@ -635,7 +635,7 @@ fn hovering_a_rule_in_the_nodes_menu_shows_its_doc_and_what_it_turns_off() {
 
 fn disabled_spin_buttons(editor: &TestEditor) -> usize {
     editor
-        .number_widgets()
+        .inspector_number_widgets()
         .into_iter()
         .filter(|button| button.accesskit_node().is_disabled())
         .count()

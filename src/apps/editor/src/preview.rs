@@ -7,16 +7,15 @@ use crate::document::output_ui_nodes;
 use crate::document::{Document, EntryInProject, NodeId, UiNode};
 use crate::errors::{Errors, StatusKey, highlight_nodes, show_error_body, show_location_link};
 use crate::node_graph::NodeGraphState;
-use crate::number_widget::{NumberWidget, POINTS_PER_CM, Shown};
+use crate::number_widget::{NumberWidget, Shown, time_field};
 use crate::project::PreviewView;
 use coollab_formats::ui_graph::makes_no_particles;
 use coollab_formats::{AuthoredSceneKind, TableUse};
 use egui_noodle::Graph;
 use egui_phosphor::regular as icons;
 use runtime::ImageData;
-use slots::prelude::DurationValue;
 use slots::{Domain, DragSpeed};
-use utils::{ImageSize, Milliseconds, Result};
+use utils::{ImageSize, MillisecondsShown, Result};
 
 /// Why the preview shows a spinner: the last good frame stays up while the
 /// next one compiles, and a file still loading shows what stands in for it.
@@ -186,13 +185,12 @@ fn checkerboard_texture(ctx: &egui::Context) -> egui::TextureHandle {
 pub const PLAYBACK_BAR_HEIGHT: f32 = 28.0;
 
 /// What the playback bar is named for a screen reader.
-pub const PLAYBACK_BAR_LABEL: &str = "Playback";
+const PLAYBACK_BAR_LABEL: &str = "Playback";
 
 /// Under the preview: reset, play or pause, the speed, and the time, each a command. `shown` is
 /// read from the preview's clock before the frame's commands move it.
 pub fn show_playback_bar(ui: &mut egui::Ui, shown: PreviewView, commands: &mut CommandQueue) {
-    // A named group, so a screen reader names it, and a test tells its number widgets from the
-    // Inspector's.
+    // A named group, so a screen reader names it.
     ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
         node.set_role(egui::accesskit::Role::Group);
         node.set_label(PLAYBACK_BAR_LABEL);
@@ -210,50 +208,36 @@ pub fn show_playback_bar(ui: &mut egui::Ui, shown: PreviewView, commands: &mut C
     }
 
     let mut speed = shown.playback.speed.get();
+    // Tinted off x1, so a preview playing slower or faster is no surprise: off what its decimals
+    // show as 1, a drag rarely landing on 1 exactly.
+    let shown_as = |speed: f64| Shown::AsIs.format(speed, Some(SPEED_DECIMALS));
+    let off_x1 = shown_as(speed) != shown_as(1.0);
     let response = ui
-        .scope(|ui| {
-            // Tinted off x1, so a preview playing slower or faster is no surprise: off what its two
-            // decimals show as 1.00, a drag rarely landing on 1 exactly.
-            if (shown.playback.speed.get() - 1.0).abs() >= 0.005 {
-                let warn = ui.visuals().warn_fg_color;
-                let widgets = &mut ui.visuals_mut().widgets;
-                for state in [
-                    &mut widgets.inactive,
-                    &mut widgets.hovered,
-                    &mut widgets.active,
-                ] {
-                    state.bg_fill = state.bg_fill.lerp_to_gamma(warn, 0.3);
-                }
-            }
-            ui.add(
-                NumberWidget::new(&mut speed)
-                    .speed(DragSpeed::Logarithmic {
-                        decades_per_cm: 0.1,
-                    })
-                    // Strictly positive: pausing is how time stops.
-                    .domain(Some(Domain::POSITIVE))
-                    .precision(Some(2))
-                    .suffix("x")
-                    .width(64.0),
-            )
-        })
-        .inner
+        .add(
+            NumberWidget::new(&mut speed)
+                .speed(DragSpeed::Logarithmic {
+                    decades_per_cm: 0.1,
+                })
+                // Strictly positive: pausing is how time stops.
+                .domain(Some(Domain::POSITIVE))
+                .precision(Some(SPEED_DECIMALS))
+                .suffix("x")
+                .warned(off_x1)
+                .width(64.0),
+        )
         .on_hover_text("Speed");
-    if response.changed() && speed != shown.playback.speed.get() {
+    if response.changed() {
         commands.push(SetSpeed { speed });
     }
 
-    let mut seconds = DurationValue(shown.time_in_nanoseconds).in_seconds_f64();
-    let response = ui.add(
-        NumberWidget::new(&mut seconds)
-            // A hundredth of a second per pixel, as Coollab 1 dragged a time.
-            .speed(DragSpeed::Linear {
-                per_cm: 0.01 * POINTS_PER_CM,
-            })
-            .shown(Shown::AsDuration(Milliseconds::Always))
+    let mut time_in_nanoseconds = shown.time_in_nanoseconds;
+    let width = ui.available_width();
+    let response = time_field(ui, &mut time_in_nanoseconds, |widget| {
+        widget
+            .shown(Shown::AsDuration(MillisecondsShown::Always))
             .monospace()
-            .width(ui.available_width()),
-    );
+            .width(width)
+    });
     if response.changed() {
         let by = if response.dragged() {
             SeekBy::Stepping
@@ -261,11 +245,14 @@ pub fn show_playback_bar(ui: &mut egui::Ui, shown: PreviewView, commands: &mut C
             SeekBy::Jump
         };
         commands.push(Seek {
-            time_in_nanoseconds: DurationValue::from_seconds_f64(seconds).0,
+            time_in_nanoseconds,
             by,
         });
     }
 }
+
+/// The decimals the playback bar shows the speed with.
+const SPEED_DECIMALS: u8 = 2;
 
 /// What the preview shows of the scene, over it: a hint over an empty
 /// preview, and along its bottom edge what it shows.

@@ -157,8 +157,8 @@ fn remap_label(
 pub fn range_label(range: ValueRange, shown: Shown) -> String {
     format!(
         "{} to {}",
-        shown.format(range.min.0),
-        shown.format(range.max.0)
+        shown.label(range.min.0),
+        shown.label(range.max.0)
     )
 }
 

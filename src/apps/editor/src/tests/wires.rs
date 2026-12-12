@@ -346,7 +346,7 @@ fn the_inspector_shows_the_value_inputs_of_the_selected_node() {
     let mut editor = TestEditor::new();
     let post = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     editor.settle();
-    let value_widgets = |editor: &TestEditor| editor.number_widgets().len();
+    let value_widgets = |editor: &TestEditor| editor.inspector_number_widgets().len();
     // `amount`, and the UiNode's resolution scale.
     assert_eq!(value_widgets(&editor), 2, "selected once placed");
 

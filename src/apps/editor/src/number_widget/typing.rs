@@ -1,9 +1,9 @@
-use super::{Field, Shown};
+use super::Field;
 use egui::emath::Numeric;
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{Context, Event, Id, Key, Rect, Response, Stroke, TextEdit, Ui};
-use utils::{Error, Result, ResultExt, parse_duration, user_error};
+use utils::Error;
 
 /// The text being typed, in the widget's memory, and why the last try did
 /// not evaluate.
@@ -72,7 +72,7 @@ impl<T: Numeric> Field<'_, '_, T> {
         if escaped {
             return (None, response);
         }
-        match evaluated(&typing.text, self.widget.shown) {
+        match self.widget.shown.parse(&typing.text) {
             Ok(_) if typing.text == typing.initial_text => (None, response),
             Ok(typed) => {
                 let typed = self.typed_written(typed);
@@ -99,52 +99,4 @@ fn select_all(ctx: &Context, edit_id: Id, text: &str) {
     let all = CCursorRange::two(CCursor::new(0), CCursor::new(text.chars().count()));
     state.cursor.set_char_range(Some(all));
     state.store(ctx, edit_id);
-}
-
-/// `text` as a math expression (`1e3`, `46/3`, `pi*2`, `sqrt(2)`): the
-/// syntax of the Math expression node, read by the same evaluator. Shown in percent, the text is
-/// in percent, a trailing `%` optional: `90` and `90%` both give 0.9. A duration is read with
-/// its units (`2m 30`), in seconds.
-fn evaluated(text: &str, shown: Shown) -> Result<f64> {
-    let text = text.trim();
-    if let Shown::AsDuration(_) = shown {
-        return Ok(parse_duration(text)? as f64 / 1e9);
-    }
-    let expression = text.strip_suffix(shown.suffix()).unwrap_or(text);
-    let value = meval::eval_str(expression)
-        .with_context(|| format!("\"{text}\" is no number nor math expression"))?;
-    if !value.is_finite() {
-        return Err(user_error!("\"{text}\" is not a finite number")
-            .fix("type a finite number, or an expression giving one"));
-    }
-    Ok(shown.value_of(value))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Shown, evaluated};
-
-    #[test]
-    fn a_typed_expression_is_evaluated() {
-        let as_is = |text| evaluated(text, Shown::AsIs);
-        assert_eq!(as_is("1e3").unwrap(), 1000.0);
-        assert!((as_is("46/3").unwrap() - 46.0 / 3.0).abs() < 1e-12);
-        assert!((as_is(" pi*2 ").unwrap() - std::f64::consts::TAU).abs() < 1e-12);
-        assert!(as_is("1/0").is_err());
-        assert!(as_is("two").is_err());
-    }
-
-    #[test]
-    fn a_percentage_is_typed_in_percent_its_percent_sign_optional() {
-        assert!((evaluated("90", Shown::InPercent).unwrap() - 0.9).abs() < 1e-12);
-        assert!((evaluated(" 45*2% ", Shown::InPercent).unwrap() - 0.9).abs() < 1e-12);
-        assert!(evaluated("90%", Shown::AsIs).is_err());
-    }
-
-    #[test]
-    fn a_duration_is_typed_with_its_units_in_seconds() {
-        let duration = Shown::AsDuration(utils::Milliseconds::WhenNonZero);
-        assert_eq!(evaluated("2m 30", duration).unwrap(), 150.0);
-        assert!(evaluated("2 fortnights", duration).is_err());
-    }
 }

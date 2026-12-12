@@ -7,7 +7,8 @@ use utils::{FloatBits, Result, user_error};
 /// (`270-Editing Specs and Authored Defaults.md`, `298-Editing Specs and Periodic Domains.md`). What the
 /// compiled code receives is the slot's type and domain, where it starts its
 /// default (`InputSlot::default`), so editing a spec never changes what
-/// renders. The Player reads none.
+/// renders. The Player reads none. A time's numbers - its soft range, step and drag speed - are
+/// in seconds, as its widget edits it, not in the nanoseconds it holds.
 #[derive(
     Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize, schemars::JsonSchema,
 )]
@@ -40,8 +41,8 @@ pub struct SoftRange {
 /// A missing speed is decided by [`EditingSpec::drag_speed`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Scale {
-    /// `drag_speed`: a difference in the value's unit per CSS cm (96 / 2.54
-    /// points).
+    /// `drag_speed`: a difference in the value's unit per CSS cm
+    /// ([`POINTS_PER_CM`]).
     Linear { drag_speed: Option<FloatBits<f64>> },
     /// The magnitude moves by powers of ten: `drag_log_speed` in decades per
     /// CSS cm, the value multiplied by 10 to that power per cm.
@@ -108,6 +109,9 @@ pub enum EditingHint {
 /// declares no speed.
 const CM_TO_CROSS_A_RANGE: f64 = 20.0;
 
+/// A CSS cm, in points: what a drag speed per cm is measured against.
+pub const POINTS_PER_CM: f64 = 96.0 / 2.54;
+
 impl EditingSpec {
     /// The most decimals a widget shows.
     pub const MAX_PRECISION: u8 = 12;
@@ -172,6 +176,14 @@ impl EditingSpec {
                     match range.filter(|range| range.max.0 > range.min.0) {
                         Some(range) => (range.max.0 - range.min.0) / CM_TO_CROSS_A_RANGE,
                         None if value_type.is_integer() => 0.25,
+                        // A hundredth of a second per point, as Coollab 1 dragged a time.
+                        None if matches!(
+                            value_type,
+                            ValueType::Duration | ValueType::TimePoint
+                        ) =>
+                        {
+                            0.01 * POINTS_PER_CM
+                        }
                         None => 0.025,
                     }
                 }),

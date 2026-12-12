@@ -73,7 +73,7 @@ fn a_click_on_the_ramp_adds_a_key_there_which_is_then_selected() {
     );
 
     // The selected key's position widget shows the new key's.
-    let position = (editor.number_widgets().into_iter())
+    let position = (editor.inspector_number_widgets().into_iter())
         .find(|widget| {
             (widget.accesskit_node().numeric_value()).is_some_and(|value| value == added[2])
         })
@@ -185,7 +185,7 @@ fn the_selected_key_s_widgets_stay_while_a_key_is_added() {
     selected_ramp(&mut editor);
     let first_mark = on_mark(&editor, 0.0);
     click_at(&mut editor, first_mark, PointerButton::Primary);
-    let shown = editor.number_widgets().len();
+    let shown = editor.inspector_number_widgets().len();
 
     let middle = on_ramp(&editor, 0.5);
     let mut events = vec![
@@ -197,7 +197,7 @@ fn the_selected_key_s_widgets_stay_while_a_key_is_added() {
     for event in events {
         editor.ui().event(event);
         editor.step();
-        assert_eq!(editor.number_widgets().len(), shown);
+        assert_eq!(editor.inspector_number_widgets().len(), shown);
     }
 }
 

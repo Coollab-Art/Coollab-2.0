@@ -12,17 +12,24 @@ mod math;
 mod pointer;
 mod typing;
 
-pub use math::POINTS_PER_CM;
 pub use pointer::install_cursor_guard;
 
 use drag::Drag;
 use egui::emath::Numeric;
 use egui::{CursorIcon, Id, Rect, Response, Sense, Stroke, Ui, Widget, WidgetInfo, vec2};
 use math::{LogMapping, fill, fill_anchor, near_zero, travel_in_position};
-use slots::prelude::DurationValue;
-use slots::{Domain, DragSpeed, EditingSpec, ResolvedFit, SoftRange, Step, ValueType};
+use slots::{
+    Domain, DragSpeed, EditingSpec, POINTS_PER_CM, ResolvedFit, SoftRange, Step, ValueType,
+};
 use typing::Typing;
-use utils::{Error, Milliseconds, format_duration};
+use utils::{
+    Error, MillisecondsShown, Result, ResultExt, format_duration, nanoseconds_of_seconds,
+    parse_duration, seconds_of_nanoseconds, user_error,
+};
+
+/// How far a warning colour tints a field's background: a value past its range, a field
+/// [`NumberWidget::warned`].
+const WARNING_TINT: f32 = 0.35;
 
 /// A number dragged or typed. Edits stay inside `domain` (clamped, or
 /// wrapped round a cycle), and a drag inside `range` too, where a typed value
@@ -41,6 +48,7 @@ pub struct NumberWidget<'a, T: Numeric> {
     shown: Shown,
     width_in_points: Option<f32>,
     text_style: egui::TextStyle,
+    warned: bool,
 }
 
 /// Whether the gesture editing a number ended this frame - a drag released,
@@ -67,6 +75,7 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
             shown: Shown::AsIs,
             width_in_points: None,
             text_style: egui::TextStyle::Button,
+            warned: false,
         }
     }
 
@@ -124,6 +133,31 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
             ..self
         }
     }
+
+    /// Its background tinted with the warning colour when `warned`, as a value past its range
+    /// is: for a value set off where it usually is, which should not go unnoticed.
+    pub fn warned(self, warned: bool) -> Self {
+        Self { warned, ..self }
+    }
+}
+
+/// A [`NumberWidget`] editing `nanoseconds`, a duration or a point in time, in seconds: dragged
+/// and shown as a time is ([`EditingSpec::drag_speed`], [`Shown::of`]) unless `configure`, which
+/// sets the rest up, says otherwise. Its response.
+pub fn time_field(
+    ui: &mut Ui,
+    nanoseconds: &mut i64,
+    configure: impl FnOnce(NumberWidget<'_, f64>) -> NumberWidget<'_, f64>,
+) -> Response {
+    let mut seconds = seconds_of_nanoseconds(*nanoseconds);
+    let widget = NumberWidget::new(&mut seconds)
+        .speed(EditingSpec::default().drag_speed(None, ValueType::Duration))
+        .shown(Shown::of(Some(ValueType::Duration)));
+    let response = ui.add(configure(widget));
+    if response.changed() {
+        *nanoseconds = nanoseconds_of_seconds(seconds);
+    }
+    response
 }
 
 // TODO(Editor) A length shown in a unit the user picks, as a percentage is in percent: in
@@ -137,32 +171,37 @@ pub enum Shown {
     InPercent,
     /// A duration in seconds, shown in days, hours, minutes and seconds (`13m 41s`), its
     /// milliseconds as it says, and typed with units (`2m 30`, `utils::parse_duration`).
-    AsDuration(Milliseconds),
+    AsDuration(MillisecondsShown),
 }
 
 impl Shown {
     /// As a number of `value_type` is: in percent for a percentage of a range or an opacity
-    /// (`ValueType::fraction_range`), as is for any other ValueType or an unknown one.
+    /// (`ValueType::fraction_range`), as a duration for a time, as is for any other ValueType or
+    /// an unknown one.
     pub fn of(value_type: Option<ValueType>) -> Self {
-        match value_type.and_then(ValueType::fraction_range) {
-            Some(_) => Shown::InPercent,
-            None => Shown::AsIs,
+        match value_type {
+            Some(ValueType::Duration | ValueType::TimePoint) => {
+                Shown::AsDuration(MillisecondsShown::WhenNonZero)
+            }
+            Some(value_type) if value_type.fraction_range().is_some() => Shown::InPercent,
+            Some(_) | None => Shown::AsIs,
         }
     }
 
-    /// `value` as shown: 0.9 as 90 in percent.
-    pub fn shown_of(self, value: f64) -> f64 {
+    /// `value` as shown, without its suffix: with `precision` decimals, else as many as it has up
+    /// to six, rounded off the float noise (0.07 * 100 being 7.000000000000001); 0.9 as `90` in
+    /// percent. A duration shows its units (`13m 41s`), whatever the precision.
+    pub fn format(self, value: f64, precision: Option<u8>) -> String {
+        let with_decimals = |number: f64| match precision {
+            Some(decimals) => format!("{number:.0$}", usize::from(decimals)),
+            None => egui::emath::format_with_decimals_in_range(number, 0..=6),
+        };
         match self {
-            Shown::InPercent => value * 100.0,
-            Shown::AsIs | Shown::AsDuration(_) => value,
-        }
-    }
-
-    /// The value `shown` shows: 90 in percent as 0.9.
-    pub fn value_of(self, shown: f64) -> f64 {
-        match self {
-            Shown::InPercent => shown / 100.0,
-            Shown::AsIs | Shown::AsDuration(_) => shown,
+            Shown::AsIs => with_decimals(value),
+            Shown::InPercent => with_decimals(value * 100.0),
+            Shown::AsDuration(show_milliseconds) => {
+                format_duration(nanoseconds_of_seconds(value), show_milliseconds)
+            }
         }
     }
 
@@ -174,19 +213,33 @@ impl Shown {
         }
     }
 
-    /// `value` as a label reads it: "90%" in percent, rounded off the float noise `* 100` leaves
-    /// (0.07 * 100 being 7.000000000000001).
-    pub fn format(self, value: f64) -> String {
-        let number = match self {
-            Shown::InPercent => {
-                egui::emath::format_with_decimals_in_range(self.shown_of(value), 0..=4)
+    /// `value` as a label reads it, suffixed: "90%" in percent.
+    pub fn label(self, value: f64) -> String {
+        format!("{}{}", self.format(value, None), self.suffix())
+    }
+
+    /// The value `text` shows. A math expression (`1e3`, `46/3`, `pi*2`, `sqrt(2)`), the syntax of
+    /// the Math expression node, read by the same evaluator; in percent, the text is in percent, a
+    /// trailing `%` optional: `90` and `90%` both give 0.9. A duration is typed with its units
+    /// (`2m 30`), and read in seconds.
+    pub fn parse(self, text: &str) -> Result<f64> {
+        let text = text.trim();
+        let expression = |expression: &str| {
+            let value = meval::eval_str(expression)
+                .with_context(|| format!("\"{text}\" is no number nor math expression"))?;
+            if !value.is_finite() {
+                return Err(user_error!("\"{text}\" is not a finite number")
+                    .fix("type a finite number, or an expression giving one"));
             }
-            Shown::AsIs => value.to_string(),
-            Shown::AsDuration(milliseconds) => {
-                format_duration(DurationValue::from_seconds_f64(value).0, milliseconds)
-            }
+            Ok(value)
         };
-        format!("{number}{}", self.suffix())
+        match self {
+            Shown::AsIs => expression(text),
+            Shown::InPercent => {
+                Ok(expression(text.strip_suffix(self.suffix()).unwrap_or(text))? / 100.0)
+            }
+            Shown::AsDuration(_) => Ok(seconds_of_nanoseconds(parse_duration(text)?)),
+        }
     }
 }
 
@@ -230,18 +283,11 @@ impl<T: Numeric> NumberWidget<'_, T> {
         text
     }
 
-    /// `value` with the input's precision, as shown and as typing starts: in percent where it
-    /// is shown so, without the `%`.
+    /// `value` as shown ([`Shown::format`]) with the input's precision, no decimals for an
+    /// integer, and as typing starts: without the suffix.
     fn formatted_number(&self, value: f64) -> String {
-        if let Shown::AsDuration(milliseconds) = self.shown {
-            return format_duration(DurationValue::from_seconds_f64(value).0, milliseconds);
-        }
-        let value = self.shown.shown_of(value);
-        match self.precision {
-            Some(decimals) => format!("{value:.0$}", usize::from(decimals)),
-            None if T::INTEGRAL => format!("{value}"),
-            None => egui::emath::format_with_decimals_in_range(value, 0..=6),
-        }
+        let precision = (self.precision).or(T::INTEGRAL.then_some(0));
+        self.shown.format(value, precision)
     }
 }
 
@@ -380,7 +426,12 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
         let visuals = ui.style().interact(response);
         let rect = response.rect;
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, visuals.corner_radius, visuals.bg_fill);
+        let background = if self.widget.warned {
+            (visuals.bg_fill).lerp_to_gamma(ui.visuals().warn_fg_color, WARNING_TINT)
+        } else {
+            visuals.bg_fill
+        };
+        painter.rect_filled(rect, visuals.corner_radius, background);
         if let Some(range) = self.shown_range.both_ends() {
             let periodic = (self.widget.domain).is_some_and(|domain| domain.is_periodic());
             let logarithmic = self.log_mapping.is_some();
@@ -405,7 +456,7 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
                 // or dragged - does not change its colour.
                 let color = if fill.past_the_range {
                     let resting = ui.visuals().widgets.inactive.bg_fill;
-                    resting.lerp_to_gamma(ui.visuals().warn_fg_color, 0.35)
+                    resting.lerp_to_gamma(ui.visuals().warn_fg_color, WARNING_TINT)
                 } else {
                     ui.visuals().selection.bg_fill
                 };
@@ -454,5 +505,35 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             builder.clear_label();
             builder.set_value(self.widget.formatted_with_suffix(value));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Shown;
+    use utils::MillisecondsShown;
+
+    #[test]
+    fn a_typed_expression_is_evaluated() {
+        let as_is = |text| Shown::AsIs.parse(text);
+        assert_eq!(as_is("1e3").unwrap(), 1000.0);
+        assert!((as_is("46/3").unwrap() - 46.0 / 3.0).abs() < 1e-12);
+        assert!((as_is(" pi*2 ").unwrap() - std::f64::consts::TAU).abs() < 1e-12);
+        assert!(as_is("1/0").is_err());
+        assert!(as_is("two").is_err());
+    }
+
+    #[test]
+    fn a_percentage_is_typed_in_percent_its_percent_sign_optional() {
+        assert!((Shown::InPercent.parse("90").unwrap() - 0.9).abs() < 1e-12);
+        assert!((Shown::InPercent.parse(" 45*2% ").unwrap() - 0.9).abs() < 1e-12);
+        assert!(Shown::AsIs.parse("90%").is_err());
+    }
+
+    #[test]
+    fn a_duration_is_typed_with_its_units_in_seconds() {
+        let duration = Shown::AsDuration(MillisecondsShown::WhenNonZero);
+        assert_eq!(duration.parse("2m 30").unwrap(), 150.0);
+        assert!(duration.parse("2 fortnights").is_err());
     }
 }

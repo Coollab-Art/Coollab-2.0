@@ -5,10 +5,10 @@ use crate::jobs::ModeKind;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::{EventValue, FrequencyValue, PercentageValue, TimePointValue, Value};
-use slots::{ClockRole, InheritedRole, NANOSECONDS_PER_SECOND};
+use slots::{ClockRole, InheritedRole};
 use std::num::NonZeroU32;
 use std::time::Duration;
-use utils::Clamped;
+use utils::{Clamped, NANOSECONDS_PER_SECOND};
 
 /// Calls `function` with its arguments, each read from a pin: a scene placed
 /// in a graph, whose code is a function of the executable rather than pasted into
@@ -335,7 +335,7 @@ fn verify_min_rate(&FrequencyValue(rate_in_hertz): &FrequencyValue) -> Result<()
 const MIN_PERIOD_IN_NANOSECONDS: f64 = 1.0;
 
 /// The highest rate a call steps at.
-pub const MAX_RATE_IN_HERTZ: f64 = NANOSECONDS_PER_SECOND / MIN_PERIOD_IN_NANOSECONDS;
+pub const MAX_RATE_IN_HERTZ: f64 = NANOSECONDS_PER_SECOND as f64 / MIN_PERIOD_IN_NANOSECONDS;
 
 /// A user error unless a call can step at `rate`: its period neither
 /// shorter than a nanosecond nor longer than a time holds.
@@ -350,12 +350,12 @@ fn period_in_nanoseconds(
     &FrequencyValue(rate_in_hertz): &FrequencyValue,
     round: fn(f64) -> f64,
 ) -> Result<i64> {
-    let period = NANOSECONDS_PER_SECOND / rate_in_hertz;
+    let period = NANOSECONDS_PER_SECOND as f64 / rate_in_hertz;
     // A rate of 0, negative or not finite gives a period out of the range
     // too, a NaN included.
     let longest_period = i64::MAX as f64;
     if !(MIN_PERIOD_IN_NANOSECONDS..longest_period).contains(&period) {
-        let lowest_rate = NANOSECONDS_PER_SECOND / longest_period;
+        let lowest_rate = NANOSECONDS_PER_SECOND as f64 / longest_period;
         return Err(
             user_error!("a rate of {rate_in_hertz} Hz is not supported").fix(format!(
                 "give a rate above {lowest_rate:.1e} Hz, up to {MAX_RATE_IN_HERTZ:e} Hz"

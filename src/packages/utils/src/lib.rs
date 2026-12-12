@@ -20,6 +20,7 @@ mod histogram;
 mod image_size;
 mod iter;
 mod math;
+mod nanoseconds;
 mod path;
 #[cfg(not(target_arch = "wasm32"))]
 mod process;
@@ -50,6 +51,7 @@ pub use histogram::*;
 pub use image_size::*;
 pub use iter::*;
 pub use math::*;
+pub use nanoseconds::*;
 pub use path::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use process::*;

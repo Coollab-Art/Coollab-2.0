@@ -1,11 +1,11 @@
-use crate::number_widget::{NumberWidget, POINTS_PER_CM, Shown, gesture_ended};
+use crate::number_widget::{NumberWidget, Shown, gesture_ended, time_field};
 use egui::{Response, RichText, Ui};
 use slots::prelude::*;
 use slots::{
     Dimension, DragSpeed, InputSlot, SoftRange, ValueRange, ValueType, srgb_channel_from_linear,
     srgb_channel_to_linear,
 };
-use utils::{Clamped, Milliseconds};
+use utils::Clamped;
 
 /// A widget editing `value`, of `slot`, as its editing spec in `dimension` says, what it
 /// holds once edited, and whether the gesture ended (a drag released, a
@@ -66,7 +66,7 @@ pub(super) fn value_widget(
             }
             Value::Duration(DurationValue(nanoseconds))
             | Value::TimePoint(TimePointValue(nanoseconds)) => {
-                duration_widget(ui, nanoseconds, slot, dimension)
+                time_widget(ui, nanoseconds, value.value_type(), slot, dimension)
             }
             // A number or a vector of them, edited above, or a type no
             // widget edits yet.
@@ -124,31 +124,28 @@ fn component_widgets<T: egui::emath::Numeric>(
     .unwrap_or_else(|| ui.label(""))
 }
 
-/// A duration or a point in time, of `nanoseconds`, dragged in seconds and typed with units
-/// (`2m 30`), within `slot`'s domain and range in `dimension`: whether the gesture ended.
-fn duration_widget(
+/// A duration or a point in time, of `nanoseconds` and `value_type`, dragged in seconds and typed
+/// with units (`2m 30`), as `slot`'s editing spec in `dimension` says, its numbers in seconds:
+/// whether the gesture ended.
+fn time_widget(
     ui: &mut Ui,
     nanoseconds: &mut i64,
+    value_type: ValueType,
     slot: &InputSlot,
     dimension: Dimension,
 ) -> bool {
-    let mut seconds = DurationValue(*nanoseconds).in_seconds_f64();
-    let fields = slot.fields(dimension);
-    let response = ui.add(
-        NumberWidget::new(&mut seconds)
-            // A hundredth of a second per pixel, as Coollab 1 dragged a time.
-            .speed(DragSpeed::Linear {
-                per_cm: 0.01 * POINTS_PER_CM,
-            })
+    let spec = &slot.fields(dimension).editing_spec;
+    let domain = slot.domain(dimension);
+    let width = ui.available_width().clamped(96.0, 200.0);
+    let response = time_field(ui, nanoseconds, |widget| {
+        widget
+            .speed(spec.drag_speed(domain.as_ref(), value_type))
             .range(slot.display_range(dimension))
-            .domain(slot.domain(dimension))
-            .step(fields.editing_spec.step)
-            .shown(Shown::AsDuration(Milliseconds::WhenNonZero))
-            .width(ui.available_width().clamped(96.0, 200.0)),
-    );
-    if response.changed() {
-        *nanoseconds = DurationValue::from_seconds_f64(seconds).0;
-    }
+            .domain(domain)
+            .step(spec.step)
+            .shown(Shown::of(Some(value_type)))
+            .width(width)
+    });
     gesture_ended(&response)
 }
 

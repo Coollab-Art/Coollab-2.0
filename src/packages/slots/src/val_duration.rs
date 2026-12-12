@@ -1,6 +1,5 @@
-use crate::val_time_point::{nanoseconds_of_seconds, seconds_of_nanoseconds};
 use serde::{Deserialize, Serialize};
-use utils::{Result, user_error};
+use utils::{Result, nanoseconds_of_seconds, seconds_of_nanoseconds, user_error};
 
 /// A length of time, in nanoseconds.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]

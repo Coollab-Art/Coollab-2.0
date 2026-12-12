@@ -6,7 +6,6 @@ use super::place;
 use crate::command::commands::graph::{AddNode, SetEditingSpec, SetPinValue};
 use crate::command::commands::{Placing, canvas};
 use crate::document::{NodeId, input_id};
-use crate::number_widget::POINTS_PER_CM;
 use crate::placeable::PlaceAt;
 use crate::test_harness::{TestEditor, primary_button};
 use coollab_formats::VALUE_INPUT;
@@ -16,7 +15,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use slots::prelude::{
     ColorValue, EnumValue, IntegerValue, NumberValue, PercentageValue, Value, Vector3Value,
 };
-use slots::{EditingSpec, SlotId};
+use slots::{EditingSpec, POINTS_PER_CM, SlotId};
 
 /// A Value UiNode of the type `id` names in the nodes menu (`value.color`),
 /// placed and selected.
@@ -46,14 +45,14 @@ fn set_on(editor: &TestEditor, node: NodeId, input: &str) -> Option<Value> {
 }
 
 fn spin_buttons(editor: &TestEditor) -> usize {
-    editor.number_widgets().len()
+    editor.inspector_number_widgets().len()
 }
 
 /// Sets the drag `index` among the Inspector's to `value`, as a screen
 /// reader does.
 fn set_spin_button(editor: &mut TestEditor, index: usize, value: f64) {
     let (target_node, target_tree) = editor
-        .number_widgets()
+        .inspector_number_widgets()
         .into_iter()
         .nth(index)
         .unwrap()
@@ -92,7 +91,7 @@ const CM: f32 = POINTS_PER_CM as f32;
 /// Where the first number widget is, on screen: the value's own, the
 /// Inspector also showing its editing spec's numbers below it.
 fn first_number(editor: &TestEditor) -> Pos2 {
-    let mut numbers = editor.number_widgets().into_iter();
+    let mut numbers = editor.inspector_number_widgets().into_iter();
     numbers.next().unwrap().rect().center()
 }
 
@@ -448,7 +447,7 @@ fn a_drag_released_in_the_colour_picker_ends_its_undo_step() {
     assert!(first.is_some());
 
     let channel = editor
-        .number_widgets()
+        .inspector_number_widgets()
         .into_iter()
         .next()
         .unwrap()

@@ -1,12 +1,11 @@
 //! Durations written for people: `13m 41s 280ms` shown, `2m 30` typed.
 
-use crate::{Result, ResultExt, user_error};
-
-const NANOSECONDS_PER_SECOND: i64 = 1_000_000_000;
+use crate::{NANOSECONDS_PER_SECOND, Result, ResultExt, user_error};
+use std::fmt::Write as _;
 
 /// Whether [`format_duration`] shows the milliseconds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Milliseconds {
+pub enum MillisecondsShown {
     /// Always, zero-padded: a width that stays put while the time runs.
     Always,
     /// Only where there are some.
@@ -15,61 +14,62 @@ pub enum Milliseconds {
 
 /// `nanoseconds` as days, hours, minutes and seconds, as many as its magnitude needs (`41s`,
 /// `13m 41s`, `2h 03m 41s`, `1d 02h 03m 41s`), the leading unit unpadded, then its milliseconds
-/// as `milliseconds` says (` 280ms`).
-pub fn format_duration(nanoseconds: i64, milliseconds: Milliseconds) -> String {
-    let sign = if nanoseconds < 0 { "-" } else { "" };
+/// as `show_milliseconds` says (` 280ms`).
+pub fn format_duration(nanoseconds: i64, show_milliseconds: MillisecondsShown) -> String {
     let magnitude = nanoseconds.unsigned_abs();
-    let seconds = magnitude / NANOSECONDS_PER_SECOND.unsigned_abs();
-    let millis = (magnitude / 1_000_000) % 1000;
+    let seconds = magnitude / NANOSECONDS_PER_SECOND as u64;
+    let milliseconds = (magnitude / 1_000_000) % 1000;
     let (minutes, hours, days) = (seconds / 60, seconds / 3600, seconds / 86_400);
-    let whole = if days > 0 {
-        format!(
-            "{days}d {:02}h {:02}m {:02}s",
-            hours % 24,
-            minutes % 60,
-            seconds % 60
-        )
-    } else if hours > 0 {
-        format!("{hours}h {:02}m {:02}s", minutes % 60, seconds % 60)
-    } else if minutes > 0 {
-        format!("{minutes}m {:02}s", seconds % 60)
-    } else {
-        format!("{seconds}s")
-    };
-    match milliseconds {
-        Milliseconds::Always => format!("{sign}{whole} {millis:03}ms"),
-        Milliseconds::WhenNonZero if millis == 0 => format!("{sign}{whole}"),
-        Milliseconds::WhenNonZero if seconds == 0 => format!("{sign}{millis}ms"),
-        Milliseconds::WhenNonZero => format!("{sign}{whole} {millis}ms"),
+    let mut text = String::new();
+    if nanoseconds < 0 {
+        text.push('-');
     }
+    let shows_whole = match show_milliseconds {
+        MillisecondsShown::Always => true,
+        MillisecondsShown::WhenNonZero => milliseconds == 0 || seconds > 0,
+    };
+    if shows_whole {
+        let _ = if days > 0 {
+            write!(
+                text,
+                "{days}d {:02}h {:02}m {:02}s",
+                hours % 24,
+                minutes % 60,
+                seconds % 60
+            )
+        } else if hours > 0 {
+            write!(text, "{hours}h {:02}m {:02}s", minutes % 60, seconds % 60)
+        } else if minutes > 0 {
+            write!(text, "{minutes}m {:02}s", seconds % 60)
+        } else {
+            write!(text, "{seconds}s")
+        };
+    }
+    let _ = match show_milliseconds {
+        MillisecondsShown::Always => write!(text, " {milliseconds:03}ms"),
+        MillisecondsShown::WhenNonZero if milliseconds == 0 => Ok(()),
+        MillisecondsShown::WhenNonZero if seconds == 0 => write!(text, "{milliseconds}ms"),
+        MillisecondsShown::WhenNonZero => write!(text, " {milliseconds}ms"),
+    };
+    text
 }
 
 /// The duration `text` says, in nanoseconds: numbers each followed by a unit (`4w 8d 13h 47s
-/// 318ms`), spaces anywhere, decimals, a sign per number (`3m-2s` is 178 s), a number with none
-/// taking the sign of the one before (`-2m 05s` is -125 s, as it is shown). A number with no
-/// unit is in seconds at first, and after a unit in the next smaller one (`1m 30` is 90 s).
-/// Errors on a number it can't read, a unit it doesn't know, or nothing.
+/// 318ms`), the units in any case (`1M` is a minute), decimals, a sign per number (`3m-2s` is
+/// 178 s), a number with none taking the sign of the one before (`-2m 05s` is -125 s, as it is
+/// shown). Spaces go anywhere, but digits apart are one number (`1 30` is 130 s). A number with
+/// no unit is in seconds at first, and after a unit in the next smaller one (`1m 30` is 90 s).
+/// Errors on a number it can't read, a unit it doesn't know, nothing, or a duration past the
+/// 292 years an `i64` of nanoseconds holds.
 pub fn parse_duration(text: &str) -> Result<i64> {
-    let is_number = |c: char| c.is_ascii_digit() || matches!(c, '.' | '+' | '-');
-    let mut seconds = 0.0;
-    let mut implicit = Unit::Second;
-    let mut negative = false;
-    let mut rest = text.trim();
-    if rest.is_empty() {
+    let text = text.trim();
+    if text.is_empty() {
         return Err(user_error!("no duration was typed").fix("type one, like `2m 30s`"));
     }
-    while !rest.is_empty() {
-        let number_end = rest
-            .find(|c: char| !is_number(c) && !c.is_whitespace())
-            .unwrap_or(rest.len());
-        let number: String = rest[..number_end]
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        rest = &rest[number_end..];
-        let word_end = rest.find(is_number).unwrap_or(rest.len());
-        let word = rest[..word_end].trim().to_lowercase();
-        rest = &rest[word_end..];
+    let mut seconds = 0.0;
+    let mut implicit_unit = Unit::Second;
+    let mut negative = false;
+    for (number, word) in tokens(text) {
         if number.is_empty() {
             return Err(
                 user_error!("`{word}` in the duration `{text}` has no number before it")
@@ -85,7 +85,7 @@ pub fn parse_duration(text: &str) -> Result<i64> {
             .with_context(|| format!("`{number}` in the duration `{text}` is no number"))
             .fix("type numbers each followed by a unit, like `2m 30s`")?;
         let unit = match word.as_str() {
-            "" => implicit,
+            "" => implicit_unit,
             word => Unit::named(word).ok_or_else(|| {
                 user_error!("`{word}` in the duration `{text}` is no unit")
                     .fix("use ms, s, m, h, d, w, month or y")
@@ -93,9 +93,43 @@ pub fn parse_duration(text: &str) -> Result<i64> {
         };
         let sign = if negative { -1. } else { 1. };
         seconds += sign * magnitude * unit.seconds();
-        implicit = unit.next_smaller();
+        implicit_unit = unit.next_smaller();
     }
-    Ok((seconds * NANOSECONDS_PER_SECOND as f64).round() as i64)
+    let nanoseconds = (seconds * NANOSECONDS_PER_SECOND as f64).round();
+    // `i64::MAX as f64` is 2^63, one past the largest `i64`.
+    if !(i64::MIN as f64..i64::MAX as f64).contains(&nanoseconds) {
+        return Err(
+            user_error!("the duration `{text}` is longer than the 292 years one can be")
+                .fix("type a shorter one"),
+        );
+    }
+    Ok(nanoseconds as i64)
+}
+
+/// Each number of `text`, its spaces dropped, and the word after it, lowercased: `("2", "m")`
+/// then `("30", "")` for `2m 30`.
+fn tokens(text: &str) -> impl Iterator<Item = (String, String)> + '_ {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let number_end = rest
+            .find(|c: char| !is_number_char(c) && !c.is_whitespace())
+            .unwrap_or(rest.len());
+        let (number, after) = rest.split_at(number_end);
+        let word_end = after.find(is_number_char).unwrap_or(after.len());
+        let (word, after) = after.split_at(word_end);
+        rest = after;
+        Some((
+            number.chars().filter(|c| !c.is_whitespace()).collect(),
+            word.trim().to_lowercase(),
+        ))
+    })
+}
+
+fn is_number_char(c: char) -> bool {
+    c.is_ascii_digit() || matches!(c, '.' | '+' | '-')
 }
 
 #[derive(Clone, Copy)]
@@ -114,7 +148,8 @@ enum Unit {
 impl Unit {
     fn named(word: &str) -> Option<Self> {
         Some(match word {
-            "us" | "µs" | "microsecond" | "microseconds" => Unit::Microsecond,
+            // `\u{b5}s` is `µs`, the micro sign, kept out of the source's ASCII.
+            "us" | "\u{b5}s" | "microsecond" | "microseconds" => Unit::Microsecond,
             "ms" | "milli" | "millis" | "millisecond" | "milliseconds" => Unit::Millisecond,
             "s" | "sec" | "secs" | "second" | "seconds" => Unit::Second,
             "m" | "min" | "mins" | "minute" | "minutes" => Unit::Minute,
@@ -164,7 +199,7 @@ mod tests {
 
     #[test]
     fn a_duration_shows_the_units_its_magnitude_needs() {
-        let shown = |nanoseconds| format_duration(nanoseconds, Milliseconds::WhenNonZero);
+        let shown = |nanoseconds| format_duration(nanoseconds, MillisecondsShown::WhenNonZero);
         assert_eq!(shown(41 * S), "41s");
         assert_eq!(shown(13 * 60 * S + 41 * S), "13m 41s");
         assert_eq!(shown(2 * 3600 * S + 3 * 60 * S + 41 * S), "2h 03m 41s");
@@ -178,25 +213,32 @@ mod tests {
     #[test]
     fn a_negative_duration_takes_its_units_from_its_magnitude() {
         assert_eq!(
-            format_duration(-125 * S, Milliseconds::WhenNonZero),
+            format_duration(-125 * S, MillisecondsShown::WhenNonZero),
             "-2m 05s"
+        );
+        assert_eq!(
+            format_duration(-500 * MS, MillisecondsShown::WhenNonZero),
+            "-500ms"
         );
     }
 
     #[test]
     fn milliseconds_show_always_padded_or_only_when_there_are_some() {
         assert_eq!(
-            format_duration(13 * 60 * S + 41 * S + 280 * MS, Milliseconds::Always),
+            format_duration(13 * 60 * S + 41 * S + 280 * MS, MillisecondsShown::Always),
             "13m 41s 280ms"
         );
-        assert_eq!(format_duration(5 * MS, Milliseconds::Always), "0s 005ms");
-        assert_eq!(format_duration(S, Milliseconds::WhenNonZero), "1s");
         assert_eq!(
-            format_duration(500 * MS, Milliseconds::WhenNonZero),
+            format_duration(5 * MS, MillisecondsShown::Always),
+            "0s 005ms"
+        );
+        assert_eq!(format_duration(S, MillisecondsShown::WhenNonZero), "1s");
+        assert_eq!(
+            format_duration(500 * MS, MillisecondsShown::WhenNonZero),
             "500ms"
         );
         assert_eq!(
-            format_duration(2 * S + 500 * MS, Milliseconds::WhenNonZero),
+            format_duration(2 * S + 500 * MS, MillisecondsShown::WhenNonZero),
             "2s 500ms"
         );
     }
@@ -204,6 +246,8 @@ mod tests {
     #[test]
     fn each_unit_is_read() {
         for (text, seconds) in [
+            ("1us", 0.000_001),
+            ("1\u{b5}s", 0.000_001),
             ("1ms", 0.001),
             ("1millis", 0.001),
             ("1s", 1.),
@@ -241,6 +285,11 @@ mod tests {
     }
 
     #[test]
+    fn digits_apart_are_one_number() {
+        assert_eq!(parse_duration("1 30").unwrap(), 130 * S);
+    }
+
+    #[test]
     fn decimals_are_read() {
         assert_eq!(parse_duration("3.5m").unwrap(), 210 * S);
         assert_eq!(parse_duration("0.25").unwrap(), 250 * MS);
@@ -265,6 +314,13 @@ mod tests {
     }
 
     #[test]
+    fn a_duration_past_what_nanoseconds_hold_is_refused() {
+        assert!(parse_duration("300y").is_err());
+        assert!(parse_duration("-300y").is_err());
+        assert!(parse_duration("290y").is_ok());
+    }
+
+    #[test]
     fn a_shown_duration_reads_back() {
         for nanoseconds in [
             0,
@@ -273,7 +329,7 @@ mod tests {
             -125 * S,
             90_061 * S,
         ] {
-            let shown = format_duration(nanoseconds, Milliseconds::Always);
+            let shown = format_duration(nanoseconds, MillisecondsShown::Always);
             assert_eq!(parse_duration(&shown).unwrap(), nanoseconds, "{shown}");
         }
     }

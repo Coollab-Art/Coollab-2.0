@@ -15,9 +15,9 @@ use crate::document::{NodeId, SceneId, UiNode};
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::Errors;
 use crate::frame_times::WindowPresence;
+use crate::inspector::INSPECTOR_LABEL;
 use crate::logging::LibraryEvents;
 use crate::logging::test_support::LogCapture;
-use crate::preview::PLAYBACK_BAR_LABEL;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use egui_kittest::{Harness, Node};
@@ -190,22 +190,17 @@ impl TestEditor {
         &self.harness
     }
 
-    /// The number widgets shown, in order, but the preview's playback bar's, always there.
-    pub fn number_widgets(&self) -> Vec<egui_kittest::Node<'_>> {
+    /// The number widgets the Inspector shows, in order; none while its tab is closed.
+    pub fn inspector_number_widgets(&self) -> Vec<egui_kittest::Node<'_>> {
         use egui::accesskit::Role;
-        use egui_kittest::kittest::NodeT as _;
-        // The preview tab may be closed.
-        let bar: Vec<_> = (self.harness)
-            .query_by_role_and_label(Role::Group, PLAYBACK_BAR_LABEL)
+        (self.harness)
+            .query_by_role_and_label(Role::Group, INSPECTOR_LABEL)
             .into_iter()
-            .flat_map(|bar| {
-                (bar.query_all_by_role(Role::SpinButton))
-                    .map(|widget| widget.accesskit_node().id())
+            .flat_map(|inspector| {
+                inspector
+                    .query_all_by_role(Role::SpinButton)
                     .collect::<Vec<_>>()
             })
-            .collect();
-        (self.harness.query_all_by_role(Role::SpinButton))
-            .filter(|widget| !bar.contains(&widget.accesskit_node().id()))
             .collect()
     }
 
