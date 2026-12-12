@@ -32,7 +32,6 @@ use crate::controllers::Controllers;
 use crate::document::{
     Changes, Document, Edit, MappingId, NodeId, NodeIdMinter, ParticleChanges, SceneId, TableAt,
 };
-use crate::editor_state::PreviewClock;
 use crate::errors::Errors;
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -52,7 +51,7 @@ use crate::ui_tree::{UiTreeRequest, WidgetQuery};
 use coollab_scenes::SceneLibrary;
 use egui::Ui;
 use egui_noodle::InPin;
-use runtime::{CounterSnapshot, ValueKey};
+use runtime::{CounterSnapshot, LiveClock, ValueKey};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, Serializer};
 use slots::SlotId;
@@ -200,8 +199,10 @@ pub trait PreviewSource {
     fn has_preview(&self) -> bool;
     /// Whether a compile has landed.
     fn has_simulation(&self) -> bool;
+    /// The clock the preview plays on.
+    fn clock(&self) -> &LiveClock;
     /// The clock the preview plays on, which the playback commands move.
-    fn clock_mut(&mut self) -> &mut PreviewClock;
+    fn clock_mut(&mut self) -> &mut LiveClock;
     /// Whether the preview's simulation reads the value `key`.
     fn reads_value(&self, key: &ValueKey) -> bool;
     /// The task that hands back a PNG of the last rendered frame, whose
@@ -513,10 +514,10 @@ pub struct CommandContext<'a> {
     pub frame_times: &'a EditorFrameTimes,
     /// Recompile the preview once this frame's commands have run.
     pub recompile_requested: bool,
-    /// Restart the preview once this frame's commands have run.
+    /// Reset the preview's time once this frame's commands have run.
     pub restart_requested: bool,
     /// The Events of the preview's simulation to trigger once this frame's
-    /// commands have run, for its next frame (its first step).
+    /// commands have run, for its next step.
     pub events_to_trigger: Vec<ValueKey>,
     /// `window.screenshot`s waiting for this frame to be painted.
     window_captures: Vec<WindowCaptureSender>,

@@ -2,7 +2,7 @@
 
 *2026 November 20*
 
-A call could step its callee every frame, or at a fixed rate with `tick_progress` for interpolating between ticks (`251-Fixed-Rate Calls.md`), the fixed rate a constant baked into the call at compile time. The particle system, the first planned consumer of a rate, needs neither: its rules are written dt-independent, and a few of them (collisions, stiff forces) only need each step to stay short enough. Now a call can also step its callee every frame in substeps no longer than one period of a minimum rate (`CallRate::Min(MinRate)`, placed by `DtnCall::new` at `UpdateRate::Min`), both rates are read from an input pin of the call when it is planned, and a live driver's root clock moves by at most `Clock::MAX_LIVE_FRAME_DELTA` (50 ms) a frame (`Clock::next_live`).
+A call could step its callee every frame, or at a fixed rate with `tick_progress` for interpolating between ticks (`251-Fixed-Rate Calls.md`), the fixed rate a constant baked into the call at compile time. The particle system, the first planned consumer of a rate, needs neither: its rules are written dt-independent, and a few of them (collisions, stiff forces) only need each step to stay short enough. Now a call can also step its callee every frame in substeps no longer than one period of a minimum rate (`CallRate::Min(MinRate)`, placed by `DtnCall::new` at `UpdateRate::Min`), both rates are read from an input pin of the call when it is planned, and a live driver's root clock moves by at most ~~`Clock::MAX_LIVE_FRAME_DELTA` (50 ms) a frame (`Clock::next_live`)~~ `LiveClock::MAX_REAL_FRAME_DELTA` (50 ms) of real time a frame, capped before the playback speed scales it (`LiveClock::next`, `354-Preview Playback.md`).
 
 ## Alternatives considered
 

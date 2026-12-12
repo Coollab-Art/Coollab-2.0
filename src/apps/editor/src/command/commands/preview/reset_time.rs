@@ -8,13 +8,14 @@ use utils::Result;
 
 /// Reset time to 0: start the preview over, as it was compiled - its feedback trails and its
 /// other states emptied, its clock back to frame 0 at time 0, playing or paused as it was. Unlike
-/// a recompile, which keeps both.
+/// a recompile, which keeps its states and its clock.
 #[derive(Default, Deserialize, JsonSchema)]
-pub struct Restart;
+pub struct ResetTime;
 
-impl Command for Restart {
+impl Command for ResetTime {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         ctx.restart_requested = true;
+        ctx.projects.view_changed()?;
         Ok(CommandOutput::Nothing.into())
     }
 
@@ -23,7 +24,7 @@ impl Command for Restart {
             Availability::Available
         } else {
             Availability::unavailable(
-                "nothing is compiled yet: the preview restarts once its graph compiles",
+                "nothing is compiled yet: the preview's time resets once its graph compiles",
             )
         }
     }
@@ -39,6 +40,6 @@ impl Command for Restart {
 
 /// It loses the trails, which a running scene draws again; nothing of the
 /// project is lost.
-impl StaticRisk for Restart {
+impl StaticRisk for ResetTime {
     const RISK: Risk = Risk::NonDestructive;
 }

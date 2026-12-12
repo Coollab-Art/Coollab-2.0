@@ -1,3 +1,4 @@
+use crate::Clock;
 use crate::audio::{AudioDeviceInfo, AudioService};
 use crate::counters::CounterSnapshot;
 use crate::files::Files;
@@ -9,7 +10,7 @@ use crate::gpu::resource_report::{GpuAllocatorTotals, HeldResources};
 use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
 use crate::image_data::{ImageData, PendingImageReadback};
-use crate::jobs::{EvaluationMode, HeldJobs, InlineSpawn, JobTable, PullJobs, Spawn};
+use crate::jobs::{EvaluationMode, HeldJobs, InlineSpawn, JobTable, Live, PullJobs, Spawn};
 use crate::op_profiler::{OpProfiler, OpSamples, PullGpuTime};
 use crate::output::*;
 use crate::prelude::*;
@@ -463,6 +464,34 @@ impl Runtime {
         }
         simulation.unfinished_step = evaluation.as_ref().is_ok_and(M::is_pending);
         evaluation
+    }
+
+    /// What a live driver does each frame before rendering `simulation`: steps it on `clock` - the
+    /// frame `arguments` answers the clock roles from - unless its last step ran on that clock
+    /// already, a paused driver's frame. Then it only applies the values written since, so an edit
+    /// shows, a trigger waiting for the next step, as do the events the last step triggered
+    /// (`ValueStore::apply_queued_writes_but_triggers`). A simulation never stepped, instantiated
+    /// or restarted since, steps. Returns the clock its renders read until the next frame:
+    /// `clock`, or held, `clock` with its jump told already ([`Clock::held`]).
+    // TODO(Perf) A held frame renders an identical image every frame: it could keep the last
+    // image and render again only on a value write, a change of the roles (the size, the plot
+    // view, a jump), a compile or a reset, or a Loading evaluation. The audio input and the date
+    // move while paused (the `TODO(Time)`s where the editor reads them), so they would have to
+    // count as changes.
+    pub fn advance_to(
+        &mut self,
+        simulation: &mut Simulation,
+        clock: Clock,
+        arguments: ArgumentProvider<'_>,
+        profiler: Option<&mut OpProfiler>,
+    ) -> Result<Clock> {
+        if simulation.stepped_on == Some(clock) {
+            simulation.values.apply_queued_writes_but_triggers();
+            return Ok(clock.held());
+        }
+        self.step::<Live>(simulation, arguments, profiler)?;
+        simulation.stepped_on = Some(clock);
+        Ok(clock)
     }
 
     /// Renders `simulation` as its last step left it - its values as that

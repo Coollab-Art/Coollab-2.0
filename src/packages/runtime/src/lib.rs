@@ -32,6 +32,7 @@ mod graph;
 mod image_data;
 mod index_buffer_data;
 mod jobs;
+mod live_clock;
 mod node_id;
 mod op_profiler;
 // Native only: loads the NDI runtime as a native library.
@@ -78,6 +79,7 @@ pub use jobs::{
     Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane, JobPriority,
     JobSuccession, JobWork, Live, LiveEvaluation, PendingJobs, Placeholder, ReadbackJob, Spawn,
 };
+pub use live_clock::{LiveClock, PlaybackSpeed};
 pub use node_id::{NodeId, UiNodePath, attached_to_ui_node};
 pub use op_profiler::{
     NodeCost, OpCallId, OpOutcome, OpProfiler, OpSample, OpStatistics, PullGpuTime, PullOutcome,

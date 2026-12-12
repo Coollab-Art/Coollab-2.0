@@ -231,7 +231,7 @@ fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
 /// placed scene's inputs, a Value's value, an Input's default. One its
 /// `used_when` says is unused is greyed out; a particle scene's minimum
 /// rate says the rate it applies. An Event shows a button triggering it
-/// for the preview's next frame (its first step). One a controller can drive
+/// for the preview's next step. One a controller can drive
 /// says the controls mapped onto it, and its label's menu maps another; in
 /// Learn mode it is selected for the next control moved instead of edited.
 /// Returns how many it shows.
@@ -357,8 +357,9 @@ fn trigger_button(ui: &mut Ui, id: NodeId, pin: &SlotId, commands: &mut CommandQ
         node: id,
         pin: pin.clone(),
     };
-    command_button_with(ui, commands, egui::Button::new("Trigger"), trigger)
-        .on_hover_text("Fires the event for the preview's next frame (its first step).");
+    command_button_with(ui, commands, egui::Button::new("Trigger"), trigger).on_hover_text(
+        "Fires the event at the preview's next step: paused, once it plays or its time moves.",
+    );
 }
 
 /// Each column of the Table into the population or the Table spawner `id` a

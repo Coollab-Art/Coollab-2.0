@@ -1,8 +1,7 @@
 //! Switching the editor to another project, and the steps of saving it that
 //! need the editor: what the tasks in `project` call on the Main lane.
 
-use super::PreviewClock;
-use super::{EditorState, NEW_PROJECT_TEMPLATE};
+use super::{EditorState, NEW_PROJECT_TEMPLATE, PREVIEW_FRAME_RATE_IN_HERTZ};
 use crate::cleanup_prompt::Cleanup;
 use crate::command::History;
 use crate::document::{AssetId, DerivedEntries, Document, Edit, graph_scene_edits, new_scene_id};
@@ -16,7 +15,6 @@ use crate::project::{
     FolderState, Opened, Origins, PreviewView, Project, ProjectView, SavingAs, Session,
     UnsavedChanges, encode_view, session,
 };
-use crate::settings::SaveSettingsFile;
 #[cfg(test)]
 use scene_format::EntryMetadata;
 use std::collections::BTreeMap;
@@ -46,7 +44,8 @@ impl EditorState {
 
     /// Replaces the document with the project in `folder`, which holds
     /// `loro`, and tells the user `warnings`. Its preview starts over at the time `view` says,
-    /// playing as it did.
+    /// playing as it did - the project open already, as it is now: the view read from its file
+    /// predates it.
     pub fn install_project(
         &mut self,
         folder: PathBuf,
@@ -64,6 +63,10 @@ impl EditorState {
             heartbeats,
             consolidation,
         } = opened;
+        let view = match &self.projects.current {
+            Some(open) if open.id() == id => self.view(),
+            _ => view,
+        };
         let mut document = Document::from_loro(loro, derived)?;
         let written = document.own_change_count();
         // Who this session is, for the others; a scene to place UiNodes in,
@@ -98,6 +101,7 @@ impl EditorState {
             }
         };
         let project = Project::new(
+            &self.tasks,
             folder,
             folder_state,
             is_untitled,
@@ -105,12 +109,12 @@ impl EditorState {
             session,
             written,
             self.tasks.now(),
+            &self.projects.views_folder,
         );
         // A project not on disk is not one to open again yet.
         if on_disk {
             self.settings.remember_project(project.folder(), None)?;
         }
-        self.flush_view();
         self.end_session();
         self.history = History::new(&document);
         self.document = document;
@@ -119,12 +123,7 @@ impl EditorState {
         // Its first compile takes no state from the other project's, and
         // happens even when the same project is opened again.
         self.drop_simulation();
-        let PreviewView {
-            time_in_nanoseconds,
-            playback,
-        } = view.preview;
-        self.gpu_lane.clock = PreviewClock::starting_at(time_in_nanoseconds, playback);
-        self.saved_view = view;
+        self.gpu_lane.clock = view.preview.clock(PREVIEW_FRAME_RATE_IN_HERTZ);
         self.brought_in_assets.clear();
         self.bring_ins_looked_for_at = None;
         self.show_every_interface_failure();
@@ -201,72 +200,22 @@ impl EditorState {
     }
 
     /// What the user sees of the open project now (`project::view`).
-    fn view(&self) -> ProjectView {
-        let clock = &self.gpu_lane.clock;
+    pub(super) fn view(&self) -> ProjectView {
         ProjectView {
-            preview: PreviewView {
-                time_in_nanoseconds: clock.time_in_nanoseconds(),
-                playback: clock.playback,
-            },
+            preview: PreviewView::of(&self.gpu_lane.clock),
         }
     }
 
-    /// Where the open project's view goes, and its content: `None` while its folder is not
-    /// created.
-    pub(super) fn encoded_view(&self) -> Result<Option<(PathBuf, Vec<u8>)>> {
-        let Some(path) = self.projects.view_file() else {
+    /// What the view file `path` is to hold now: the open project's view, while `path` is its
+    /// view file to save (`Projects::view_file_to_save`); otherwise `None`, its project's end
+    /// having saved it.
+    pub(crate) fn view_to_save(&self, path: &Path) -> Result<Option<Vec<u8>>> {
+        if self.projects.view_file_to_save() != Some(path) {
             return Ok(None);
-        };
-        Ok(Some((path, encode_view(&self.view())?)))
-    }
-
-    /// Arms the view's save when it changed, called each frame. A playing preview's time is no
-    /// change of its own: it is saved with the next change, a pause included, when the project
-    /// closes, and when the app quits (`354-Preview Playback.md`).
-    pub(super) fn save_view_soon(&mut self) {
-        if self.is_quitting() {
-            if !self.view_flushed_on_quit {
-                self.view_flushed_on_quit = true;
-                self.flush_view();
-            }
-            return;
         }
-        let view = self.view();
-        // Armed again once the folder is created, the view differing still.
-        if same_but_for_a_playing_time(view, self.saved_view)
-            || self.projects.view_file().is_none()
-        {
-            return;
-        }
-        self.saved_view = view;
-        if let Err(error) = self.view_saver.arm() {
-            self.errors.report(
-                error.internal_context("the view of the project could not be scheduled for saving"),
-                None,
-            );
-        }
-    }
-
-    /// Writes the view of the project being closed now, when it differs from what was saved or a
-    /// save is pending: the saver writes the file of the project open when it runs.
-    fn flush_view(&mut self) {
-        if self.view() == self.saved_view && !self.view_saver.is_armed() {
-            return;
-        }
-        let flushed = self.encoded_view().and_then(|encoded| {
-            let Some((path, bytes)) = encoded else {
-                return Ok(());
-            };
-            let save = SaveSettingsFile::holding("view of the project", path, bytes);
-            self.tasks.spawn(save).map(drop)
-        });
-        self.saved_view = self.view();
-        if let Err(error) = flushed {
-            self.errors.report(
-                error.context("could not save where the preview was in the project closed"),
-                None,
-            );
-        }
+        encode_view(&self.view())
+            .internal_context("could not encode where the preview was")
+            .map(Some)
     }
 
     pub fn prepare_save_as(&self) -> Result<SavingAs> {
@@ -292,6 +241,7 @@ impl EditorState {
             session.carry_conflicts(previous.session_mut());
         }
         self.make_current(Project::new(
+            &self.tasks,
             folder,
             FolderState::Created,
             false,
@@ -299,12 +249,10 @@ impl EditorState {
             session,
             written,
             self.tasks.now(),
+            &self.projects.views_folder,
         ));
         // A copy is a project of its own, whose view no file holds yet.
-        self.view_saver
-            .arm()
-            .internal_context("the view of the project could not be scheduled for saving")?;
-        Ok(())
+        self.projects.view_changed()
     }
 
     /// The files the preview reads by a relative path are relative to the
@@ -313,11 +261,4 @@ impl EditorState {
         self.gpu_lane.runtime.set_files_root(project.folder());
         self.projects.current = Some(project);
     }
-}
-
-/// Whether `view` is `saved`, or differs from it only by the time of a preview playing in both.
-fn same_but_for_a_playing_time(view: ProjectView, saved: ProjectView) -> bool {
-    let mut at_the_saved_time = view;
-    at_the_saved_time.preview.time_in_nanoseconds = saved.preview.time_in_nanoseconds;
-    at_the_saved_time == saved && (view == saved || view.preview.playback.playing)
 }

@@ -2,9 +2,10 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
+use runtime::PlaybackSpeed;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::{Result, user_error};
+use utils::Result;
 
 /// Set how fast the preview plays: how many seconds of the scene's time a second of real time
 /// is. Strictly positive - pause it to stop time. This user's, never the project's: nothing to
@@ -17,13 +18,9 @@ pub struct SetSpeed {
 
 impl Command for SetSpeed {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        if !(self.speed > 0.0 && self.speed.is_finite()) {
-            return Err(
-                user_error!("a speed of {} is not a speed to play at", self.speed)
-                    .fix("give a positive speed, or pause the preview to stop its time"),
-            );
-        }
-        ctx.preview.clock_mut().playback.speed = self.speed;
+        let speed = PlaybackSpeed::new(self.speed)?;
+        ctx.preview.clock_mut().set_speed(speed);
+        ctx.projects.view_changed()?;
         Ok(CommandOutput::Nothing.into())
     }
 

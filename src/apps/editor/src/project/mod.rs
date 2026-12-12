@@ -40,8 +40,11 @@ pub use view::{PreviewView, ProjectView, encode_view};
 pub(crate) use folder::{DOCUMENT_FORMAT, ProjectFile, read_document};
 #[cfg(test)]
 pub(crate) use sessions::{Heartbeat, write_heartbeat};
+#[cfg(test)]
+pub(crate) use view::{Playback, read_view};
 
 use crate::document::Document;
+use crate::settings::SaveEditorFile;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -80,12 +83,28 @@ impl Projects {
         }
     }
 
-    /// Where the open project's view is saved (`view`): `None` while its folder is not created,
-    /// so a new project left untouched leaves nothing behind.
-    pub fn view_file(&self) -> Option<PathBuf> {
-        let project = self.current.as_ref()?;
-        (project.folder_state == FolderState::Created)
-            .then(|| view::view_file(&self.views_folder, &project.id))
+    /// The user changed what they see of the open project (`view`): it is saved soon.
+    pub fn view_changed(&self) -> Result<()> {
+        let Some(project) = &self.current else {
+            return Ok(());
+        };
+        (project.view_saver.arm())
+            .internal_context("the view of the project could not be scheduled for saving")
+    }
+
+    /// Whether a save of the open project's view is to come.
+    pub fn is_saving_view(&self) -> bool {
+        (self.current.as_ref()).is_some_and(|project| project.view_saver.is_armed())
+    }
+
+    /// The open project's view file, while the view saved there is its own: its folder created,
+    /// so a new project left untouched leaves nothing behind, and not ended, the view then being
+    /// the next project's.
+    pub fn view_file_to_save(&self) -> Option<&Path> {
+        self.current
+            .as_ref()
+            .filter(|project| project.folder_state == FolderState::Created && !project.ended)
+            .map(|project| project.view_file.as_path())
     }
 
     /// The session of the project in `folder` named `name`, while it is the
@@ -239,12 +258,23 @@ pub struct Project {
     /// Held while a save appends to the folder, and while "Save as" removes
     /// an untitled one: a save never recreates a folder that is going away.
     writes: Arc<Mutex<()>>,
+    /// Where what this user sees of it is saved (`view`).
+    view_file: PathBuf,
+    /// Writes its view, off the UI thread, once the user changed it.
+    view_saver: Trigger<SaveEditorFile>,
+    /// Its session ended, its view written: it is closing.
+    ended: bool,
 }
 
 impl Project {
     /// The project in `folder`, which holds `written` of this session's
-    /// changes, as `session` sees it, from `now`.
+    /// changes, as `session` sees it, from `now`, its view saved under `views_folder`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "what a project is made of, each given by its caller"
+    )]
     pub fn new(
+        tasks: &Tasks,
         folder: PathBuf,
         folder_state: FolderState,
         is_untitled: bool,
@@ -252,8 +282,13 @@ impl Project {
         session: Session,
         written: i32,
         now: Instant,
+        views_folder: &Path,
     ) -> Self {
+        let view_file = view::view_file(views_folder, &id);
         Self {
+            view_saver: view::view_saver(tasks, view_file.clone()),
+            view_file,
+            ended: false,
             folder,
             folder_state,
             is_untitled,
@@ -269,6 +304,10 @@ impl Project {
 
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     pub fn session(&self) -> &Session {
@@ -290,9 +329,19 @@ impl Project {
         self.session.update(tasks, &self.folder, document)
     }
 
-    /// Ends this session of the project (`Session::end`).
-    pub fn end_session(&mut self, tasks: &Tasks) -> Result<()> {
-        self.session.end(tasks, &self.folder)
+    /// Ends this session of the project (`Session::end`) and writes `view`, what the user sees of
+    /// it now, whether it changed or not - a playing time is no change to save until then. Once:
+    /// as the editor quits, or another project takes its place.
+    pub fn end(&mut self, tasks: &Tasks, view: &ProjectView) -> Result<()> {
+        if std::mem::replace(&mut self.ended, true) {
+            return Ok(());
+        }
+        let saved = match self.folder_state {
+            FolderState::Created => view::save_view_now(tasks, self.view_file.clone(), view)
+                .internal_context("could not save where the preview was"),
+            FolderState::NotCreatedYet { .. } => Ok(()),
+        };
+        self.session.end(tasks, &self.folder).and(saved)
     }
 
     fn segment(&self) -> PathBuf {

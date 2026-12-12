@@ -202,15 +202,14 @@ impl EditorState {
             render.fill_failure = projected.table_failures.into_iter().next();
         }
         let runtime = &mut self.gpu_lane.runtime;
-        let roles = role_values(
-            request.size,
-            PNG_STORAGE,
-            runtime::wall_clock_date(),
-            self.gpu_lane.clock.last,
-            request.view,
-        );
-        let advance = self.gpu_lane.clock.last_advance();
-        let Some(rendered) = render.driven.render_image(runtime, &roles, advance, None) else {
+        let date = runtime::wall_clock_date();
+        let roles =
+            |clock| role_values(request.size, PNG_STORAGE, date.clone(), clock, request.view);
+        let clock = self.gpu_lane.clock.current();
+        let Some(rendered) = render
+            .driven
+            .advance_and_render_image(runtime, clock, roles, None)
+        else {
             return; // Nothing compiled yet.
         };
         let bound = match rendered {

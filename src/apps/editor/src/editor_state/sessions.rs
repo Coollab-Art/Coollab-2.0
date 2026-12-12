@@ -114,13 +114,14 @@ impl EditorState {
         self.document.loro().oplog_vv()
     }
 
-    /// Ends the open project's session (`Project::end_session`): as the
-    /// editor quits, or another project takes its place.
+    /// Ends the open project's session and writes its view (`Project::end`): as the editor
+    /// quits, or another project takes its place.
     pub(super) fn end_session(&mut self) {
+        let view = self.view();
         let Some(project) = &mut self.projects.current else {
             return;
         };
-        if let Err(error) = project.end_session(&self.tasks) {
+        if let Err(error) = project.end(&self.tasks, &view) {
             self.errors.report(error, None);
         }
     }

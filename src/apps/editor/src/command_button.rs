@@ -1,7 +1,7 @@
 //! A button or menu item that issues one command and is greyed, with why on
 //! hover, while the command can't run. One that stands on its own issues a
 //! command that takes no arguments, named by its type, and shows the chords
-//! bound to it (`command_button`). One tied to its item - an input of the
+//! bound to it (`command_button`), an icon's on hover (`command_icon_button`). One tied to its item - an input of the
 //! Inspector - carries the item as the command's arguments and has no chord
 //! (`command_button_with`); a list judging its rows itself, the palette,
 //! pushes its command directly. See `191-Command Buttons and Key Bindings.md`.
@@ -26,6 +26,32 @@ pub fn command_button<C: Command + CommandId + Default + 'static>(
         commands.push(C::default());
     }
     response
+}
+
+/// [`command_button`] for an icon button, beside which its chords would be wider than it:
+/// `action`, and its chords, on hover.
+pub fn command_icon_button<C: Command + CommandId + Default + 'static>(
+    ui: &mut Ui,
+    commands: &mut CommandQueue,
+    button: Button,
+    action: &str,
+) -> Response {
+    let enabled = enabled(commands.shown::<C>());
+    let response = widgets::add_enabled(ui, enabled, button).on_hover_ui(|ui| {
+        ui.label(with_chords_text(ui.ctx(), action, C::ID));
+    });
+    if response.clicked() {
+        commands.push(C::default());
+    }
+    response
+}
+
+/// `text`, then the chords bound to `command_id` in brackets, when it has some: "Pause (Space)".
+pub fn with_chords_text(ctx: &egui::Context, text: &str, command_id: &str) -> String {
+    match keymap::chords_label(ctx, command_id) {
+        Some(chords) => format!("{text} ({chords})"),
+        None => text.to_owned(),
+    }
 }
 
 /// `button` issuing `command`, which takes arguments, greyed as

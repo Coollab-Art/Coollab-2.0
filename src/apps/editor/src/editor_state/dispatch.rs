@@ -47,10 +47,15 @@ pub(super) fn execute_and_publish(
                 (_, Some(task)) => format!(" (task #{task})"),
                 _ => String::new(),
             };
-            command_log.command(format!(
+            let line = format!(
                 "{origin}: {described} -> {status}{detail} ({} ms)",
                 started.elapsed().as_millis()
-            ));
+            );
+            if matches!(outcome, Ok(CommandCompletion::Done(_))) {
+                command_log.done(&name, origin, now, line);
+            } else {
+                command_log.command(line);
+            }
         }
     }
     if let Some(server) = server {

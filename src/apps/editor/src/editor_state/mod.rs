@@ -27,7 +27,6 @@ mod graph;
 mod landing;
 mod library_reload;
 mod painting;
-mod preview_clock;
 mod project;
 mod project_files;
 mod sessions;
@@ -40,7 +39,6 @@ mod widget_renders;
 pub use driven_simulation::PlotView;
 pub(crate) use driven_simulation::{first_image, role_values};
 pub use painting::PaintTarget;
-pub(crate) use preview_clock::{Playback, PreviewClock};
 pub use widget_renders::{WidgetImage, WidgetRenders, WidgetRequest};
 
 use compiler::BakeDecisions;
@@ -53,7 +51,7 @@ use winit::window::Window;
 use coollab_scenes::SceneLibrary;
 use frame::FrameBudget;
 use profiler::ScopeRecorder;
-use runtime::Runtime;
+use runtime::{LiveClock, Runtime};
 use utils::{ImageSize, Result, foldwatch};
 use web_time::Instant;
 
@@ -87,7 +85,7 @@ use crate::resource_monitor::ResourceMonitor;
 use crate::runtime_jobs::TaskSpawn;
 use crate::scene_library::{StartWatchingLibraryFiles, keep_watching_library_files};
 use crate::scope_recordings::ScopeRecordings;
-use crate::settings::{SaveSettingsFile, Settings, chosen_file_saver};
+use crate::settings::{SaveEditorFile, Settings};
 use crate::slow_preview::SlowPreviewDetector;
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme::{self, Theme};
@@ -97,9 +95,7 @@ use control::OpenMidi;
 pub use driven_simulation::DrivenSimulation;
 use graph::{CompileKey, Compiling};
 use runtime::FramesInFlight;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Duration;
-use tasks::{Coalesce, Trigger};
+use tasks::Trigger;
 use tasks::{Lane, TaskHandle, Tasks, Wake};
 
 use ui_automation::UiAutomation;
@@ -188,14 +184,7 @@ pub struct EditorState {
     saved_debug_options: Vec<&'static str>,
     /// Writes them, off the UI thread.
     #[cfg(not(target_arch = "wasm32"))]
-    debug_options_saver: Trigger<SaveSettingsFile>,
-    /// What the user saw of the open project when last saved (`project::view`), to save again
-    /// when it differs.
-    saved_view: ProjectView,
-    /// Writes it, off the UI thread.
-    view_saver: Trigger<SaveSettingsFile>,
-    /// Whether the quit has written the view as it was then, which it does once.
-    view_flushed_on_quit: bool,
+    debug_options_saver: Trigger<SaveEditorFile>,
     settings: Settings,
     /// `None` when it could not start - the editor works without it, and
     /// says so once in the log.
@@ -505,20 +494,6 @@ impl EditorState {
             saved_debug_options: debug_options::options_on(),
             #[cfg(not(target_arch = "wasm32"))]
             debug_options_saver: debug_options::options_saver(&tasks, &directories.user),
-            saved_view: ProjectView::default(),
-            view_flushed_on_quit: false,
-            view_saver: chosen_file_saver(
-                &tasks,
-                "view of the project",
-                // Written a second after a change settles - a speed dragged, a time scrubbed - and
-                // every few seconds while one goes on.
-                Coalesce {
-                    settle: Duration::from_secs(1),
-                    min_interval: Duration::ZERO,
-                    max_delay: Duration::from_secs(5),
-                },
-                EditorState::encoded_view,
-            ),
             settings,
             server,
             node_graph: NodeGraphState::new(),
@@ -541,7 +516,9 @@ impl EditorState {
             gpu_lane: GpuLane {
                 runtime,
                 preview: DrivenSimulation::default(),
-                clock: PreviewClock::default(),
+                clock: ProjectView::default()
+                    .preview
+                    .clock(PREVIEW_FRAME_RATE_IN_HERTZ),
             },
             preview_texture: None,
             widget_renders: WidgetRenders::default(),
@@ -661,9 +638,15 @@ pub struct GpuLane {
     pub runtime: Runtime,
     /// The preview's simulation, and what of the document it holds.
     pub preview: DrivenSimulation,
-    /// A recompile keeps it; a restart starts it over.
-    pub clock: PreviewClock,
+    /// The clock every simulation it drives steps on, moved on once a frame: a recompile keeps
+    /// it; a reset starts it over.
+    pub clock: LiveClock,
 }
+
+/// The rate the preview gives its clock: a nominal one, since one over each
+/// frame's real delta would re-key every scene reading it with each jitter.
+// TODO(Time) the display's refresh rate, or the root clock's setting.
+const PREVIEW_FRAME_RATE_IN_HERTZ: f64 = 60.0;
 
 impl GpuLane {
     /// `GpuDevice::catch_errors`, around a callback that needs the whole lane.

@@ -12,7 +12,7 @@
 
 mod save;
 
-pub use save::{SaveSettingsFile, chosen_file_saver, settings_saver, written_within};
+pub use save::{SaveEditorFile, editor_file_saver, written_within};
 
 use crate::directories::Directories;
 use crate::random::random_id;
@@ -35,7 +35,7 @@ pub trait SettingsFile: Serialize + DeserializeOwned + Default + Clone + 'static
     const MIGRATIONS: &'static [Migration];
     fn folder(directories: &Directories) -> &Path;
     fn of(settings: &Settings) -> &Self;
-    fn of_mut(settings: &mut Settings) -> (&mut Self, &Trigger<SaveSettingsFile>);
+    fn of_mut(settings: &mut Settings) -> (&mut Self, &Trigger<SaveEditorFile>);
 }
 
 /// Follows the person from machine to machine.
@@ -70,7 +70,7 @@ impl SettingsFile for UserSettings {
         &settings.user
     }
 
-    fn of_mut(settings: &mut Settings) -> (&mut Self, &Trigger<SaveSettingsFile>) {
+    fn of_mut(settings: &mut Settings) -> (&mut Self, &Trigger<SaveEditorFile>) {
         (&mut settings.user, &settings.user_saver)
     }
 }
@@ -97,7 +97,7 @@ impl SettingsFile for MachineSettings {
         &settings.machine
     }
 
-    fn of_mut(settings: &mut Settings) -> (&mut Self, &Trigger<SaveSettingsFile>) {
+    fn of_mut(settings: &mut Settings) -> (&mut Self, &Trigger<SaveEditorFile>) {
         (&mut settings.machine, &settings.machine_saver)
     }
 }
@@ -132,11 +132,11 @@ pub struct Settings {
     /// once: on a machine in a company domain, asking can take a while.
     os_user_name: String,
     os_machine_name: String,
-    user_saver: Trigger<SaveSettingsFile>,
-    machine_saver: Trigger<SaveSettingsFile>,
-    machine_id_saver: Trigger<SaveSettingsFile>,
-    recent_projects_saver: Trigger<SaveSettingsFile>,
-    window_placement_saver: Trigger<SaveSettingsFile>,
+    user_saver: Trigger<SaveEditorFile>,
+    machine_saver: Trigger<SaveEditorFile>,
+    machine_id_saver: Trigger<SaveEditorFile>,
+    recent_projects_saver: Trigger<SaveEditorFile>,
+    window_placement_saver: Trigger<SaveEditorFile>,
 }
 
 impl Settings {
@@ -178,7 +178,7 @@ impl Settings {
                 .unwrap_or_else(|_| "this machine".to_owned()),
             user_saver: saver::<UserSettings>(tasks, directories),
             machine_saver: saver::<MachineSettings>(tasks, directories),
-            machine_id_saver: settings_saver(
+            machine_id_saver: editor_file_saver(
                 tasks,
                 "machine id",
                 machine_id_path,
@@ -190,7 +190,7 @@ impl Settings {
                     )
                 },
             ),
-            recent_projects_saver: settings_saver(
+            recent_projects_saver: editor_file_saver(
                 tasks,
                 "recent projects",
                 recent_projects_path,
@@ -202,7 +202,7 @@ impl Settings {
                     )
                 },
             ),
-            window_placement_saver: settings_saver(
+            window_placement_saver: editor_file_saver(
                 tasks,
                 "window placement",
                 window_placement_path,
@@ -372,8 +372,8 @@ fn read_file<S: SettingsFile>(directories: &Directories, problems: &mut Vec<Erro
     .unwrap_or_default()
 }
 
-fn saver<S: SettingsFile>(tasks: &Tasks, directories: &Directories) -> Trigger<SaveSettingsFile> {
-    settings_saver(
+fn saver<S: SettingsFile>(tasks: &Tasks, directories: &Directories) -> Trigger<SaveEditorFile> {
+    editor_file_saver(
         tasks,
         S::WHAT,
         S::folder(directories).join(S::FILE),

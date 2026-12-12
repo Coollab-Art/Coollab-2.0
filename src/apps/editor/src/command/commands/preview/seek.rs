@@ -19,11 +19,11 @@ pub struct Seek {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SeekBy {
-    /// As the time field is dragged: forward, the preview steps by the change, as if time flew,
-    /// playing or paused; backward, a jump.
-    Drag,
-    /// At once, as a time typed: the scenes are told time jumped (`time_jump`), and a paused
-    /// preview shows the new time without stepping.
+    /// Step by step, as the time field is dragged: forward, the preview steps by the change, as
+    /// if time flew, playing or paused; backward, a jump.
+    Stepping,
+    /// At once, as a time typed: the preview's next step is told time jumped (`time_jump`) and
+    /// moves by nothing; paused, the frames after it hold.
     Jump,
 }
 
@@ -31,9 +31,10 @@ impl Command for Seek {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let clock = ctx.preview.clock_mut();
         match self.by {
-            SeekBy::Drag => clock.drag_to(self.time_in_nanoseconds),
+            SeekBy::Stepping => clock.step_to(self.time_in_nanoseconds),
             SeekBy::Jump => clock.jump_to(self.time_in_nanoseconds),
         }
+        ctx.projects.view_changed()?;
         Ok(CommandOutput::Nothing.into())
     }
 

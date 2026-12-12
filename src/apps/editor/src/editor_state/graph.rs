@@ -9,7 +9,6 @@
 use super::EditorState;
 use super::GpuLane;
 use super::driven_simulation::{PlotView, bind_texture, role_values};
-use super::preview_clock::PreviewClock;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
 use crate::document::{NodeId, SceneId, TableAt, TranslatedParticleScene};
@@ -25,8 +24,8 @@ use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, P
 use runtime::debug_options::FAULT_CALL;
 use runtime::{DeviceLost, OutOfGpuMemory};
 use runtime::{
-    LiveEvaluation, Runtime, RuntimeHandle, SetOutcome, Simulation, ValueKey, ValueStore,
-    WriteOrigin,
+    LiveClock, LiveEvaluation, Runtime, RuntimeHandle, SetOutcome, Simulation, ValueKey,
+    ValueStore, WriteOrigin,
 };
 use scene_format::Scenes;
 use slots::prelude::{EventValue, Value};
@@ -566,7 +565,7 @@ impl EditorState {
             self.preview_captures.no_frame();
             return Ok(()); // Nothing compiled yet.
         }
-        let (clock, advance) = clock.next(Instant::now());
+        let clock = clock.current();
         // A frame every frame: what is loading shows what stands in for it.
         // TODO(Profiling) Capture the next export too, a Gpu-lane task of its own
         // (`236-GPU Captures.md`).
@@ -578,14 +577,19 @@ impl EditorState {
         // TODO(Editor) the preview's plot view panned and zoomed by the user.
         // TODO(Time) a pause freezes no live input: the date read here, the audio input and a
         // future webcam each sampled at the step would be (`Time.md`).
-        let roles = role_values(
-            render_size,
-            PNG_STORAGE,
-            runtime::wall_clock_date(),
-            clock,
-            PlotView::default(),
-        );
-        let Some(rendered) = preview.render_image(runtime, &roles, advance, Some(profiler)) else {
+        let date = runtime::wall_clock_date();
+        let roles = |clock| {
+            role_values(
+                render_size,
+                PNG_STORAGE,
+                date.clone(),
+                clock,
+                PlotView::default(),
+            )
+        };
+        let Some(rendered) =
+            preview.advance_and_render_image(runtime, clock, roles, Some(profiler))
+        else {
             return Ok(());
         };
         self.preview_captures.after_frame(runtime, frame_capture);
@@ -614,7 +618,7 @@ impl EditorState {
                 return Err(error);
             }
             Err(error) if error.find::<OutOfGpuMemory>().is_some() => {
-                return Err(error.fix("restart the preview"));
+                return Err(error.fix("reset the preview's time to 0"));
             }
             Err(error) => return Err(error),
         };
@@ -676,7 +680,7 @@ pub(super) struct Previewed {
 }
 
 impl GpuLane {
-    /// Starts the preview over on the executable it runs, its values kept.
+    /// Starts the preview over on the executable it runs, its values kept, its clock back to 0.
     pub(super) fn restart_preview(&mut self) {
         if self.preview.restart() {
             self.clock.restart();
@@ -684,7 +688,7 @@ impl GpuLane {
     }
 
     /// Triggers the Event `key` of the preview's simulation for its next
-    /// frame (its first step).
+    /// step: a paused preview's comes once it plays or its time is stepped.
     pub(super) fn trigger_event(&mut self, key: ValueKey) -> Result<()> {
         let simulation = self
             .preview
@@ -707,7 +711,7 @@ pub(super) struct RuntimePreview<'a> {
     pub preview_texture: Option<&'a BoundTexture>,
     /// The values its simulation reads; `None` until a compile lands.
     pub values: Option<&'a ValueStore>,
-    pub clock: &'a mut PreviewClock,
+    pub clock: &'a mut LiveClock,
 }
 
 impl PreviewSource for RuntimePreview<'_> {
@@ -719,7 +723,11 @@ impl PreviewSource for RuntimePreview<'_> {
         self.values.is_some()
     }
 
-    fn clock_mut(&mut self) -> &mut PreviewClock {
+    fn clock(&self) -> &LiveClock {
+        self.clock
+    }
+
+    fn clock_mut(&mut self) -> &mut LiveClock {
         self.clock
     }
 

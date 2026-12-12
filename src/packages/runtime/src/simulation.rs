@@ -1,3 +1,4 @@
+use crate::Clock;
 use crate::audio::AudioLease;
 use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{LoadedExecutable, SimulationState};
@@ -40,6 +41,9 @@ pub struct Simulation {
     /// The last step was pending (`AwaitedEvaluation::Pending`): the next one finishes it, with
     /// the simulation's step not begun again.
     pub(crate) unfinished_step: bool,
+    /// The clock its last step ran on (`Runtime::advance_to`): `None` for one instantiated or
+    /// restarted since, which has nothing to render yet.
+    pub(crate) stepped_on: Option<Clock>,
 }
 
 impl Simulation {
@@ -61,6 +65,7 @@ impl Simulation {
             values,
             _audio: audio,
             unfinished_step: false,
+            stepped_on: None,
         }
     }
 
@@ -81,9 +86,9 @@ impl Simulation {
     /// allocations are gone. Otherwise takes what of `previous` - the simulation this
     /// one replaces, its graph edited and compiled again - still has a place
     /// in this one, not stepped yet: the states of the calls it still makes
-    /// and the steps those calls ran, its jobs in flight, and its step count.
-    /// Its clock is its driver's, which a recompile does not touch
-    /// (`229-State Across Recompiles.md`).
+    /// and the steps those calls ran, its jobs in flight, its step count, and
+    /// the clock its last step ran on. Its clock is its driver's, which a
+    /// recompile does not touch (`229-State Across Recompiles.md`).
     pub fn take_state_from(&mut self, previous: Simulation) -> Result<()> {
         let Simulation {
             loaded,
@@ -91,6 +96,7 @@ impl Simulation {
             generation,
             tables,
             values,
+            stepped_on,
             ..
         } = previous;
         self.tables = tables;
@@ -98,6 +104,7 @@ impl Simulation {
         if generation != self.generation {
             return Ok(());
         }
+        self.stepped_on = stepped_on;
         self.state
             .carry_over(state, loaded.executable(), self.loaded.executable())
     }
@@ -120,11 +127,12 @@ impl Simulation {
             values: self.values.clone(),
             _audio: None,
             unfinished_step: self.unfinished_step,
+            stepped_on: self.stepped_on,
         }
     }
 
     /// Starts over on the same executable: its states and its step count as at
-    /// instantiation. The jobs it holds go on, for a step still wanting them,
+    /// instantiation, never stepped. The jobs it holds go on, for a step still wanting them,
     /// and so do its tables and its values. Its clock is the caller's to
     /// restart.
     pub fn restart(&mut self) {
@@ -133,6 +141,7 @@ impl Simulation {
         self.state.jobs = jobs;
         self.warnings.clear();
         self.unfinished_step = false;
+        self.stepped_on = None;
     }
 
     /// What the simulation was instantiated from: what to instantiate again
@@ -178,18 +187,9 @@ impl Simulation {
         &mut self.values
     }
 
-    /// How many steps it ran: 0 for one instantiated or restarted since, which has nothing to
-    /// render yet. A recompile keeps it (`take_state_from`).
-    pub fn step_count(&self) -> u64 {
-        self.state.step_count
-    }
-
-    /// Applies the values written since its last step without stepping, as a step begins by
-    /// doing: what a paused driver renders an edit with. Nothing while a step is unfinished,
-    /// which must end on the values it began with.
-    pub fn apply_value_edits(&mut self) {
-        if !self.unfinished_step {
-            self.values.apply_queued_writes();
-        }
+    /// The clock its last step ran on: `None` for one instantiated or restarted since. A
+    /// recompile keeps it (`take_state_from`).
+    pub fn stepped_on(&self) -> Option<Clock> {
+        self.stepped_on
     }
 }

@@ -80,19 +80,21 @@ impl Clock {
         }
     }
 
-    /// The most a live driver moves its clock by in one frame of real time: past it - a hitch, a
-    /// breakpoint - the whole simulation's time slows together, and no call substeps or ticks to
-    /// catch up. The driver caps the real delta with it before scaling it by its speed; `next`
-    /// moves by the delta given (`272-Substepped Calls.md`).
-    pub const MAX_LIVE_FRAME_DELTA: Duration = Duration::from_millis(50);
-
-    /// It, its time moved to `current_time_in_nanoseconds` at once: a seek. The step it leads to
-    /// is told so (`ClockRole::TimeJump`) and moves by no delta; its frame and step counts stay.
+    /// It, its time moved to `current_time_in_nanoseconds` at once: a seek. The frame after this
+    /// one, as [`Self::next`] by no delta, its time replaced, and told so (`ClockRole::TimeJump`).
     pub fn jump_to(&self, current_time_in_nanoseconds: i64) -> Self {
         Self {
             current_time_in_nanoseconds,
-            frame_delta: Duration::ZERO,
             time_jump: true,
+            ..self.next(Duration::ZERO)
+        }
+    }
+
+    /// This frame as the renders after its step read it again while its driver holds it: a jump
+    /// is told to its step's frame only.
+    pub fn held(&self) -> Self {
+        Self {
+            time_jump: false,
             ..*self
         }
     }
@@ -199,7 +201,8 @@ mod tests {
         );
         assert_eq!(jumped.current_time_in_nanoseconds, -5_000);
         assert_eq!(jumped.frame_delta, Duration::ZERO);
-        assert_eq!(jumped.step_index, 1);
+        assert_eq!((jumped.frame_index, jumped.step_index), (2, 2));
+        assert!(!jumped.held().time_jump);
         let after = jumped.next(FRAME);
         assert!(!after.time_jump);
         assert_eq!(after.current_time_in_nanoseconds, -5_000 + 16_666_667);

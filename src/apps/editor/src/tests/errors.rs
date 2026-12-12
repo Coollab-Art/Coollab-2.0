@@ -127,7 +127,7 @@ fn a_fault_option_shows_its_error_until_turned_off() {
 /// try dropping the whole cache: its error stays once the memory would be there, until a restart
 /// (report 2026-12-09-6cbd7d58).
 #[test]
-fn a_preview_out_of_gpu_memory_halts_until_a_restart() {
+fn a_preview_out_of_gpu_memory_halts_until_its_time_is_reset() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
@@ -142,7 +142,7 @@ fn a_preview_out_of_gpu_memory_halts_until_a_restart() {
     assert!(editor.errors.status(&StatusKey::Render).is_some());
     while editor.take_error().is_some() {}
 
-    editor.run_command(commands::preview::Restart).unwrap();
+    editor.run_command(commands::preview::ResetTime).unwrap();
     editor.settle();
     assert!(editor.errors.status(&StatusKey::Render).is_none());
 }

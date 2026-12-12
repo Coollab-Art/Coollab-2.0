@@ -11,8 +11,8 @@ use crate::operations::{
 use crate::operations::{EncodedField, OpUniformBuffer, Uniform};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{
-    EntryDeclaration, EntryParameter, NodeId, OpProfiler, OpSample, Runtime, SceneId, SetOutcome,
-    Simulation, StoredRead, ValueKey, WriteOrigin, roles_only,
+    Clock, EntryDeclaration, EntryParameter, NodeId, OpProfiler, OpSample, Runtime, SceneId,
+    SetOutcome, Simulation, StoredRead, ValueKey, WriteOrigin, roles_only,
 };
 use slots::prelude::*;
 use slots::{InheritedRole, Role};
@@ -702,6 +702,31 @@ fn a_render_reads_the_values_its_step_ran_with() {
     assert_eq!(first_pixel(&mut runtime, &stepped), [255, 0, 0, 255]);
 }
 
+/// Advances `simulation` to `clock`, at `size()`, and how many steps it ran since instantiated.
+fn advance(runtime: &mut Runtime, simulation: &mut Simulation, clock: Clock) -> u64 {
+    runtime
+        .advance_to(simulation, clock, &roles_at(size()), None)
+        .unwrap();
+    simulation.state.step_count
+}
+
+/// A live driver steps once per frame of its clock: a paused one gives the same frame again,
+/// which steps nothing; one never stepped, or restarted since, steps on it.
+#[test]
+fn a_simulation_steps_once_per_clock() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(executable_of(constant_size_variable_color()))
+        .unwrap();
+    let frame_0 = Clock::starting_at(0, 60.0);
+    assert_eq!(advance(&mut runtime, &mut simulation, frame_0), 1);
+    assert_eq!(advance(&mut runtime, &mut simulation, frame_0), 1);
+    let frame_1 = frame_0.next(std::time::Duration::ZERO);
+    assert_eq!(advance(&mut runtime, &mut simulation, frame_1), 2);
+    simulation.restart();
+    assert_eq!(advance(&mut runtime, &mut simulation, frame_1), 1);
+}
+
 /// A paused preview shows an edit: its values applied without a step reach the render.
 #[test]
 fn values_applied_without_a_step_reach_the_render() {
@@ -709,12 +734,64 @@ fn values_applied_without_a_step_reach_the_render() {
     let mut simulation = runtime
         .instantiate(executable_of(constant_size_variable_color()))
         .unwrap();
+    let clock = Clock::starting_at(0, 60.0);
     set(&mut simulation, "tint", green());
-    step(&mut runtime, &mut simulation);
+    advance(&mut runtime, &mut simulation, clock);
     set(&mut simulation, "tint", red());
-    simulation.apply_value_edits();
+    assert_eq!(advance(&mut runtime, &mut simulation, clock), 1);
     let rendered = render_at(&mut runtime, &simulation, size());
     assert_eq!(first_pixel(&mut runtime, &rendered), [255, 0, 0, 255]);
+}
+
+/// A Trigger clicked while the preview is paused fires at its next step, not lost to the frames
+/// holding meanwhile.
+#[test]
+fn a_trigger_written_without_a_step_fires_at_the_next_step() {
+    let untriggered = Value::Event(EventValue::default());
+    let mut pool = Pool::default();
+    stored(&mut pool, "fire", DataType::of_value(&untriggered));
+    let function = DataFunctionCode {
+        stored_reads: pool.stored_reads,
+        ..DataFunctionCode::default()
+    };
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(executable_of(function)).unwrap();
+    let is_triggered = |simulation: &Simulation| matches!(simulation.values().value(&value_key("fire")), Some(Value::Event(event)) if event.triggered());
+    let clock = Clock::starting_at(0, 60.0);
+    advance(&mut runtime, &mut simulation, clock);
+    set(
+        &mut simulation,
+        "fire",
+        Value::Event(EventValue::triggered_if(true)),
+    );
+    for _ in 0..2 {
+        advance(&mut runtime, &mut simulation, clock);
+        assert!(!is_triggered(&simulation));
+    }
+    advance(
+        &mut runtime,
+        &mut simulation,
+        clock.next(std::time::Duration::ZERO),
+    );
+    assert!(is_triggered(&simulation));
+}
+
+/// A held frame after a jump renders as the frame after the jump: told to the jump's step only.
+#[test]
+fn a_held_frame_is_no_jump() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(executable_of(constant_size_variable_color()))
+        .unwrap();
+    let jumped = Clock::starting_at(0, 60.0).jump_to(5_000);
+    let stepped_on = runtime
+        .advance_to(&mut simulation, jumped, &roles_at(size()), None)
+        .unwrap();
+    assert!(stepped_on.time_jump);
+    let held = runtime
+        .advance_to(&mut simulation, jumped, &roles_at(size()), None)
+        .unwrap();
+    assert!(!held.time_jump);
 }
 
 /// Restarting starts the states over, never the values set.

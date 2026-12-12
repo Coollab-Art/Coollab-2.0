@@ -11,10 +11,9 @@ use crate::errors::Errors;
 use crate::inspector::show_inspector;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::preview::{
-    BoundTexture, Busy, PLAYBACK_BAR_HEIGHT, PlaybackShown, show_playback_bar, show_preview,
-    show_preview_overlay,
+    BoundTexture, Busy, PLAYBACK_BAR_HEIGHT, show_playback_bar, show_preview, show_preview_overlay,
 };
-use crate::project::Origins;
+use crate::project::{Origins, PreviewView};
 use crate::project_tab::show_project_tab;
 use crate::table_tab::show_table_tab;
 use compiler::BakeDecisions;
@@ -53,7 +52,7 @@ pub struct TabViewerImpl<'a> {
     /// Each UiNode's time, while `graph.show_performance` is on.
     pub performance_badges: Option<PerformanceBadges<'a>>,
     /// What the bar under the preview shows.
-    pub playback: PlaybackShown,
+    pub playback: PreviewView,
     /// The controls mapped onto the values the Inspector shows, and Learn
     /// mode.
     pub controllers: &'a Controllers,

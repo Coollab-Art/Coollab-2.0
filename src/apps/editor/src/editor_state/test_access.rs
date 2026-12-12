@@ -129,7 +129,7 @@ impl EditorState {
             || self.settings.is_saving()
             || self.projects.current.is_none()
             || self.projects.saver.is_armed()
-            || self.view_saver.is_armed()
+            || self.projects.is_saving_view()
             // The files an edit left to copy in, spawned next frame.
             || (self.projects.current.is_some()
                 && self.bring_ins_looked_for_at != Some(self.document.revision()))
@@ -143,28 +143,34 @@ impl EditorState {
         &self.gpu_lane.runtime
     }
 
-    pub fn preview_clock(&self) -> &super::PreviewClock {
+    pub fn preview_clock(&self) -> &runtime::LiveClock {
         &self.gpu_lane.clock
     }
 
-    /// How many steps the preview's simulation ran; `None` while nothing is compiled.
-    pub fn preview_step_count(&self) -> Option<u64> {
+    /// The clock the preview's simulation last stepped on; `None` while nothing is compiled, or
+    /// before its first step.
+    pub fn preview_stepped_on(&self) -> Option<runtime::Clock> {
         self.gpu_lane
             .preview
             .simulation()
-            .map(Simulation::step_count)
+            .and_then(Simulation::stepped_on)
     }
 
-    /// Moves the preview's clock to `last`, as if its last frame were there:
-    /// its next frames go on from it at the real time elapsed.
-    pub fn set_preview_clock(&mut self, last: runtime::Clock) {
-        self.gpu_lane.clock.last = last;
+    /// Moves the preview's clock to frame 0 at `time_in_nanoseconds`, playing or paused and at
+    /// the speed it was: its next frame is that one.
+    pub fn set_preview_time(&mut self, time_in_nanoseconds: i64) {
+        let clock = &self.gpu_lane.clock;
+        self.gpu_lane.clock = runtime::LiveClock::starting_at(
+            time_in_nanoseconds,
+            clock.is_playing(),
+            clock.speed(),
+            clock.current().frame_rate_in_hertz,
+        );
     }
 
-    /// What the preview's simulation outputs, stepped and rendered once more
-    /// as the preview renders it: one `Data` per part of its output, a
-    /// Table's columns each. `None` while nothing is compiled or the Preview
-    /// tab is not laid out.
+    /// What the preview's simulation outputs, advanced to the frame's clock and rendered as the
+    /// preview renders it: one `Data` per part of its output, a Table's columns each. `None`
+    /// while nothing is compiled or the Preview tab is not laid out.
     pub fn render_preview_outputs(&mut self) -> Option<utils::Result<Vec<runtime::Data>>> {
         let render_size = self.preview_size?;
         let super::GpuLane {
@@ -172,19 +178,18 @@ impl EditorState {
             preview,
             clock,
         } = &mut self.gpu_lane;
-        let simulation = preview.simulation_mut()?;
-        let roles = super::role_values(
-            render_size,
-            crate::preview_png::PNG_STORAGE,
-            runtime::wall_clock_date(),
-            clock.next(web_time::Instant::now()).0,
-            super::PlotView::default(),
-        );
-        let rendered = executor
-            .step::<runtime::Live>(simulation, &roles, None)
-            .and_then(|_| executor.render::<runtime::Live>(simulation, &roles, None))
-            .map(runtime::LiveEvaluation::into_value);
-        Some(rendered)
+        let date = runtime::wall_clock_date();
+        let roles = |clock| {
+            super::role_values(
+                render_size,
+                crate::preview_png::PNG_STORAGE,
+                date.clone(),
+                clock,
+                super::PlotView::default(),
+            )
+        };
+        let rendered = preview.advance_and_render(executor, clock.current(), roles, None)?;
+        Some(rendered.map(runtime::LiveEvaluation::into_value))
     }
 
     /// The preview compiles that ended this session, cancelled ones

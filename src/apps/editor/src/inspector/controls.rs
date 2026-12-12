@@ -4,9 +4,8 @@
 //! it is - and Learn mode's cell selecting it for the next control moved.
 
 use crate::command::commands::controllers;
-use crate::command::keymap::chords_label;
 use crate::command::{CommandId, CommandQueue};
-use crate::command_button::command_button_with;
+use crate::command_button::{command_button_with, with_chords_text};
 use crate::controllers::Controllers;
 use crate::document::{ControllerMapping, Document, MappingId, NodeId};
 use crate::errors::show_error_body;
@@ -44,9 +43,12 @@ pub(super) fn mappable_label(
             mapping_badge(ui, document, controllers, *id, mapping, target.value);
         }
         if controllers.is_learning(target.node, target.pin) && !controllers.learn_mode {
-            let cancel = chords_label(ui.ctx(), controllers::StopLearning::ID)
-                .map_or_else(String::new, |chords| format!(" ({chords} cancels)"));
-            ui.label(RichText::new(format!("Move a control...{cancel}")).weak());
+            let text = with_chords_text(
+                ui.ctx(),
+                "Move a control, or cancel",
+                controllers::StopLearning::ID,
+            );
+            ui.label(RichText::new(text).weak());
         }
     });
 }

@@ -257,8 +257,25 @@ impl ValueStore {
                 entry.content_hash = Key::of(&entry.value);
             }
         }
+        let queued = std::mem::take(&mut self.queued);
+        self.apply(queued);
+    }
+
+    /// Between two steps: applies the queued writes but the triggers, which wait for the next
+    /// step, as do the events the last step triggered - an event is a step's.
+    pub(crate) fn apply_queued_writes_but_triggers(&mut self) {
+        let (triggers, others) = std::mem::take(&mut self.queued)
+            .into_iter()
+            .partition(|write| matches!(write.value, Value::Event(_)));
+        self.queued = triggers;
+        self.apply(others);
+    }
+
+    /// Applies `writes` in order, skipping those that change nothing, and records each one
+    /// applied.
+    fn apply(&mut self, writes: Vec<Write>) {
         let applied_at = Instant::now();
-        for write in std::mem::take(&mut self.queued) {
+        for write in writes {
             // Its entry exists: `set` checked it, and no entry leaves a store.
             let Some(entry) = self.entries.get_mut(&write.key) else {
                 continue;
@@ -484,6 +501,27 @@ mod tests {
             store.apply_queued_writes();
             assert!(!triggered(&store));
         }
+    }
+
+    /// A trigger written between two steps - a paused preview's - waits for the next step, and
+    /// the one a step applied holds until the next step ends it.
+    #[test]
+    fn a_trigger_waits_for_a_step() {
+        let mut store = seeded_with(Value::Event(EventValue::default()));
+        let triggered = |store: &ValueStore| matches!(store.value(&key("amount")), Some(Value::Event(event)) if event.triggered());
+        set(
+            &mut store,
+            Value::Event(EventValue::triggered_if(true)),
+            WriteOrigin::Ui,
+        );
+        store.apply_queued_writes_but_triggers();
+        assert!(!triggered(&store));
+        store.apply_queued_writes();
+        assert!(triggered(&store));
+        store.apply_queued_writes_but_triggers();
+        assert!(triggered(&store));
+        store.apply_queued_writes();
+        assert!(!triggered(&store));
     }
 
     /// The editor writes every value again at each edit, an Event's

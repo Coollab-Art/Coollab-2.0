@@ -103,7 +103,7 @@ const PALETTE: Chord = Chord::logical(Modifiers::COMMAND.plus(Modifiers::SHIFT),
 const EXPORT_IMAGE: Chord = Chord::logical(Modifiers::COMMAND, Key::E);
 const ADD_NODE: Chord = Chord::logical(Modifiers::NONE, Key::A);
 const DUPLICATE: Chord = Chord::logical(Modifiers::COMMAND, Key::D);
-const TOGGLE_PLAYBACK: Chord = Chord::logical(Modifiers::NONE, Key::Space);
+const PLAY_OR_PAUSE: Chord = Chord::logical(Modifiers::NONE, Key::Space);
 const STOP_LEARNING: Chord = Chord::logical(Modifiers::NONE, Key::Escape);
 
 const BINDINGS: &[Binding] = &[
@@ -114,7 +114,9 @@ const BINDINGS: &[Binding] = &[
     Binding::new::<commands::image_export_dialog::Open>(&[EXPORT_IMAGE], WhileTyping::Yields),
     Binding::new::<commands::nodes_menu::Open>(&[ADD_NODE], WhileTyping::Yields),
     Binding::new::<commands::graph::Duplicate>(&[DUPLICATE], WhileTyping::Yields),
-    Binding::new::<commands::preview::TogglePlayback>(&[TOGGLE_PLAYBACK], WhileTyping::Yields),
+    // Each available only while it changes something, so Space does what the button shows.
+    Binding::while_available::<commands::preview::Play>(&[PLAY_OR_PAUSE], WhileTyping::Yields),
+    Binding::while_available::<commands::preview::Pause>(&[PLAY_OR_PAUSE], WhileTyping::Yields),
     // Escape is everyone's: taken only while a control is being learned.
     Binding::while_available::<commands::controllers::StopLearning>(
         &[STOP_LEARNING],
@@ -215,7 +217,8 @@ mod tests {
     use super::*;
 
     /// A second binding for the same command would never be shown, and one
-    /// chord bound twice would issue both commands.
+    /// chord bound twice would issue both commands - unless each binding takes
+    /// it only while its command can run, as Play and Pause share Space.
     #[test]
     fn no_command_and_no_chord_is_bound_twice() {
         let mut ids: Vec<&str> = BINDINGS.iter().map(|binding| binding.command_id).collect();
@@ -224,15 +227,23 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), binding_count);
 
-        let chords: Vec<Chord> = BINDINGS
+        let chords: Vec<(Chord, bool)> = BINDINGS
             .iter()
-            .flat_map(|binding| binding.chords.iter().copied())
+            .flat_map(|binding| {
+                let conditional = binding.available.is_some();
+                binding
+                    .chords
+                    .iter()
+                    .map(move |chord| (*chord, conditional))
+            })
             .collect();
-        for (index, chord) in chords.iter().enumerate() {
-            assert!(
-                !chords[index + 1..].contains(chord),
-                "{chord:?} is bound twice"
-            );
+        for (index, (chord, conditional)) in chords.iter().enumerate() {
+            for (other, other_conditional) in &chords[index + 1..] {
+                assert!(
+                    other != chord || (*conditional && *other_conditional),
+                    "{chord:?} is bound twice"
+                );
+            }
         }
     }
 }

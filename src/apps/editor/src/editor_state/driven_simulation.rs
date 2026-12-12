@@ -6,9 +6,8 @@ use crate::debug_options::{self, FAULT_OUT_OF_GPU_MEMORY};
 use crate::document::{Document, NodeId, TableAt};
 use crate::preview::BoundTexture;
 use runtime::{
-    ArgumentProvider, Clock, Data, DeviceLost, EntryParameter, ImageData, Key, Live,
-    LiveEvaluation, OpProfiler, OutOfGpuMemory, Runtime, SetOutcome, Simulation, TableId, ValueKey,
-    WriteOrigin, roles_only,
+    Clock, Data, DeviceLost, EntryParameter, ImageData, Key, Live, LiveEvaluation, OpProfiler,
+    OutOfGpuMemory, Runtime, SetOutcome, Simulation, TableId, ValueKey, WriteOrigin, roles_only,
 };
 use slots::prelude::{
     DateValue, ImageSizeValue, ImageStorageValue, IntegerValue, Value, Vector2Value, glam::DVec2,
@@ -140,40 +139,45 @@ impl DrivenSimulation {
         })
     }
 
-    /// Steps the simulation as `advance` says and renders its first image; `None` when nothing is
-    /// compiled. Held, only the values written since are applied - and a simulation never stepped
-    /// is stepped once, to have a state to show. On a lost device the simulation is dropped, built
-    /// for the device gone: its owner compiles again. Out of GPU memory, it halts
-    /// ([`Self::halted_by`]).
-    pub(super) fn render_image(
+    /// [`Self::advance_and_render`], its first image.
+    pub(super) fn advance_and_render_image<R: Fn(EntryParameter<'_>) -> Result<Value>>(
         &mut self,
         runtime: &mut Runtime,
-        roles: ArgumentProvider<'_>,
-        advance: Advance,
-        mut profiler: Option<&mut OpProfiler>,
+        clock: Clock,
+        roles: impl Fn(Clock) -> R,
+        profiler: Option<&mut OpProfiler>,
     ) -> Option<Result<LiveEvaluation<Option<ImageData>>>> {
+        let rendered = self.advance_and_render(runtime, clock, roles, profiler)?;
+        Some(rendered.map(|rendered| rendered.map(first_image)))
+    }
+
+    /// Steps the simulation on `clock` unless it stepped on it already, a paused frame
+    /// (`Runtime::advance_to`), and renders it, `roles` answering the roles for the clock it
+    /// renders on; `None` when nothing is compiled. On a lost device the simulation is dropped,
+    /// built for the device gone: its owner compiles again. Out of GPU memory, it halts
+    /// ([`Self::halted_by`]).
+    pub(super) fn advance_and_render<R: Fn(EntryParameter<'_>) -> Result<Value>>(
+        &mut self,
+        runtime: &mut Runtime,
+        clock: Clock,
+        roles: impl Fn(Clock) -> R,
+        mut profiler: Option<&mut OpProfiler>,
+    ) -> Option<Result<LiveEvaluation<Vec<Data>>>> {
         let simulation = self.simulation.as_mut()?;
         if let Some(halted_by) = &self.halted_by {
             return Some(Err(halted_by.clone()));
         }
-        let stepped = match advance {
-            Advance::Hold if simulation.step_count() > 0 => {
-                simulation.apply_value_edits();
-                Ok(())
-            }
-            Advance::Hold | Advance::Step => runtime
-                .step::<Live>(simulation, roles, profiler.as_deref_mut())
-                .map(drop),
-        };
+        let advanced =
+            runtime.advance_to(simulation, clock, &roles(clock), profiler.as_deref_mut());
         // Halts it as a real one does: turning the option off leaves it halted.
-        let stepped = debug_options::or_pretend(&FAULT_OUT_OF_GPU_MEMORY, stepped, || {
+        let advanced = debug_options::or_pretend(&FAULT_OUT_OF_GPU_MEMORY, advanced, || {
             user_error!("out of GPU memory (pretend, from the Debug menu)")
                 .attach(OutOfGpuMemory)
                 .fix("turn off Fault: Out of GPU memory in the Debug menu")
         });
-        let rendered = stepped
-            .and_then(|()| runtime.render::<Live>(simulation, roles, profiler))
-            .map(|rendered| rendered.map(first_image));
+        let rendered = advanced.and_then(|rendered_on| {
+            runtime.render::<Live>(simulation, &roles(rendered_on), profiler)
+        });
         let rendered = match rendered {
             Err(error) if error.find::<DeviceLost>().is_some() => {
                 self.drop_simulation();
@@ -188,13 +192,6 @@ impl DrivenSimulation {
         };
         Some(rendered)
     }
-}
-
-/// Whether a frame moves a driven simulation on, or shows it as its last step left it: paused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Advance {
-    Step,
-    Hold,
 }
 
 /// What [`DrivenSimulation::project`] wrote that did not fit.

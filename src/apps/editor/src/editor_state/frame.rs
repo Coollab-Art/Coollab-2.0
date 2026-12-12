@@ -26,8 +26,9 @@ use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::PerformanceBadges;
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::performance_report::{LONGEST_RECORDING, PerformanceBundle, PerformanceRecording};
-use crate::preview::{Busy, PlaybackShown};
+use crate::preview::Busy;
 use crate::progress_bars::show_progress_bars;
+use crate::project::PreviewView;
 use crate::project::{Project, Projects};
 use crate::settings::Settings;
 use crate::slow_preview::{PreviewFrame, SlowPreviewChange};
@@ -238,6 +239,8 @@ impl EditorState {
         // The document's values reach the simulation even in a frame that
         // renders nothing: its next step applies them.
         self.project_authored_document();
+        // Every simulation it drives steps on the frame's clock, whether or not one renders.
+        self.gpu_lane.clock.next(Instant::now());
         // A frame the GPU is behind on submits nothing (`FramesInFlight`,
         // report `2026-12-09-edeca033`). Polled first, to see the last
         // frame's end: the poll below reports a failure.
@@ -486,7 +489,7 @@ impl EditorState {
             frames_per_second,
             busy,
             performance_badges,
-            playback: PlaybackShown::of(preview_source.clock),
+            playback: PreviewView::of(preview_source.clock),
             controllers,
         };
         egui_dock::DockArea::new(dock_state)
@@ -679,7 +682,6 @@ impl EditorState {
     pub fn after_frame(&mut self) {
         let timer = self.frame_times.begin_phase(Phase::AfterFrame);
         self.apply_debug_option_changes();
-        self.save_view_soon();
         self.answer_ui_tree_requests();
         // Start deriving the scenes and reflecting the rules this frame edited: its commands, and
         // the hot reloads and merges its Main slices applied. Once a frame, as for saving: the

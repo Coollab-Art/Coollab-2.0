@@ -44,7 +44,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
             let simulation = lane.preview.simulation().ok_or_else(|| {
                 user_error!("nothing is compiled yet").fix("wait for the preview to compile")
             })?;
-            Ok((simulation.fork(), lane.clock.last))
+            Ok((simulation.fork(), lane.clock.current()))
         })
         .await??;
     // Once: a render again after a load must find what the last one asked.

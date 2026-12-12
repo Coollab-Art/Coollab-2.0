@@ -1,5 +1,5 @@
 use super::all_options;
-use crate::settings::{SaveSettingsFile, settings_saver, written_within};
+use crate::settings::{SaveEditorFile, editor_file_saver, written_within};
 use persistence::Migration;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,8 +22,8 @@ pub fn load_options(user_directory: &Path) -> Result<Vec<String>> {
 }
 
 /// What saves the debug options once armed, as they are when it runs.
-pub fn options_saver(tasks: &Tasks, user_directory: &Path) -> Trigger<SaveSettingsFile> {
-    settings_saver(
+pub fn options_saver(tasks: &Tasks, user_directory: &Path) -> Trigger<SaveEditorFile> {
+    editor_file_saver(
         tasks,
         "debug options",
         options_file(user_directory),

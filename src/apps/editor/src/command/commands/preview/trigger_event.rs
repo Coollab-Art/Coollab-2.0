@@ -11,9 +11,9 @@ use slots::SlotId;
 use utils::{OptionExt, Result};
 
 /// Trigger an Event input of a node nothing is wired into, an Event Value
-/// node's value among them, for the preview's next frame (its first step).
-/// A moment, not a value: nothing of the project changes, and there is
-/// nothing to undo.
+/// node's value among them, for the preview's next step: a paused preview
+/// fires it once it plays or its time is stepped. A moment, not a value:
+/// nothing of the project changes, and there is nothing to undo.
 #[derive(Clone, Hash, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TriggerEvent {

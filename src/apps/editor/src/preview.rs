@@ -1,14 +1,14 @@
 //! The last frame the graph produced, and the widget that draws it.
 
-use crate::command::commands::preview::{Restart, Seek, SeekBy, SetSpeed, TogglePlayback};
-use crate::command::{CommandId, CommandQueue, commands, keymap};
-use crate::command_button::command_button;
+use crate::command::commands::preview::{Pause, Play, ResetTime, Seek, SeekBy, SetSpeed};
+use crate::command::{CommandQueue, commands};
+use crate::command_button::{command_button, command_icon_button};
 use crate::document::output_ui_nodes;
 use crate::document::{Document, EntryInProject, NodeId, UiNode};
-use crate::editor_state::{Playback, PreviewClock};
 use crate::errors::{Errors, StatusKey, highlight_nodes, show_error_body, show_location_link};
 use crate::node_graph::NodeGraphState;
 use crate::number_widget::{NumberWidget, POINTS_PER_CM, Shown};
+use crate::project::PreviewView;
 use coollab_formats::ui_graph::makes_no_particles;
 use coollab_formats::{AuthoredSceneKind, TableUse};
 use egui_noodle::Graph;
@@ -182,63 +182,39 @@ fn checkerboard_texture(ctx: &egui::Context) -> egui::TextureHandle {
     texture
 }
 
-/// What the playback bar under the preview shows, read from its clock before the frame's
-/// commands move it.
-#[derive(Clone, Copy, Debug)]
-pub struct PlaybackShown {
-    pub time_in_nanoseconds: i64,
-    pub playback: Playback,
-}
-
-impl PlaybackShown {
-    pub fn of(clock: &PreviewClock) -> Self {
-        Self {
-            time_in_nanoseconds: clock.time_in_nanoseconds(),
-            playback: clock.playback,
-        }
-    }
-}
-
-/// Its height, in points, below the preview image.
+/// The playback bar's height, in points, below the preview image.
 pub const PLAYBACK_BAR_HEIGHT: f32 = 28.0;
 
 /// What the playback bar is named for a screen reader.
 pub const PLAYBACK_BAR_LABEL: &str = "Playback";
 
-/// Under the preview: reset, play or pause, the speed, and the time, each a command.
-pub fn show_playback_bar(ui: &mut egui::Ui, shown: PlaybackShown, commands: &mut CommandQueue) {
+/// Under the preview: reset, play or pause, the speed, and the time, each a command. `shown` is
+/// read from the preview's clock before the frame's commands move it.
+pub fn show_playback_bar(ui: &mut egui::Ui, shown: PreviewView, commands: &mut CommandQueue) {
     // A named group, so a screen reader names it, and a test tells its number widgets from the
     // Inspector's.
     ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
         node.set_role(egui::accesskit::Role::Group);
         node.set_label(PLAYBACK_BAR_LABEL);
     });
-    command_button::<Restart>(
+    command_button::<ResetTime>(
         ui,
         commands,
         egui::Button::new(icons::ARROW_COUNTER_CLOCKWISE),
     )
     .on_hover_text("Reset time to 0");
-    let (icon, action) = if shown.playback.playing {
-        (icons::PAUSE, "Pause")
+    if shown.playback.playing {
+        command_icon_button::<Pause>(ui, commands, egui::Button::new(icons::PAUSE), "Pause");
     } else {
-        (icons::PLAY, "Play")
-    };
-    // Its chord on hover only: beside an icon, "Space" would be wider than the button.
-    let tooltip = match keymap::chords_label(ui.ctx(), TogglePlayback::ID) {
-        Some(chords) => format!("{action} ({chords})"),
-        None => action.to_owned(),
-    };
-    if ui.button(icon).on_hover_text(tooltip).clicked() {
-        commands.push(TogglePlayback);
+        command_icon_button::<Play>(ui, commands, egui::Button::new(icons::PLAY), "Play");
     }
 
-    let mut speed = shown.playback.speed;
+    let mut speed = shown.playback.speed.get();
     let response = ui
         .scope(|ui| {
             // Tinted off x1, so a preview playing slower or faster is no surprise: off what its two
             // decimals show as 1.00, a drag rarely landing on 1 exactly.
-            if (shown.playback.speed - 1.0).abs() >= 0.005 {
+            if (shown.playback.speed.get() - 1.0).abs() >= 0.005 {
                 let warn = ui.visuals().warn_fg_color;
                 let widgets = &mut ui.visuals_mut().widgets;
                 for state in [
@@ -263,7 +239,7 @@ pub fn show_playback_bar(ui: &mut egui::Ui, shown: PlaybackShown, commands: &mut
         })
         .inner
         .on_hover_text("Speed");
-    if response.changed() && speed != shown.playback.speed {
+    if response.changed() && speed != shown.playback.speed.get() {
         commands.push(SetSpeed { speed });
     }
 
@@ -280,7 +256,7 @@ pub fn show_playback_bar(ui: &mut egui::Ui, shown: PlaybackShown, commands: &mut
     );
     if response.changed() {
         let by = if response.dragged() {
-            SeekBy::Drag
+            SeekBy::Stepping
         } else {
             SeekBy::Jump
         };

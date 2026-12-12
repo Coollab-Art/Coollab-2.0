@@ -142,11 +142,11 @@ pub fn options_on() -> Vec<&'static str> {
 /// `result`, or while `option` is on, the error `pretend` makes: how a
 /// `fault.*` option stands in for a real failure, where the real result goes,
 /// so turning it off clears the error as fixing the cause would.
-pub fn or_pretend(
+pub fn or_pretend<T>(
     option: &DebugOption,
-    result: Result<()>,
+    result: Result<T>,
     pretend: impl FnOnce() -> Error,
-) -> Result<()> {
+) -> Result<T> {
     if option.is_on() {
         Err(pretend())
     } else {

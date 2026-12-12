@@ -1,14 +1,22 @@
 //! What one user last saw of a project, kept on their machine and never in its document, which
 //! its collaborators share: where the preview's time stood and how it played. Reopening the
 //! project comes back to it. Per machine: the same person on two machines finds each one's own.
+//! The shape saved, converted to and from the preview's clock (`runtime::LiveClock`).
 
-use crate::editor_state::Playback;
+use crate::editor_state::EditorState;
+use crate::settings::SaveEditorFile;
 use persistence::Migration;
+use runtime::{LiveClock, PlaybackSpeed};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tasks::{Coalesce, Tasks, Trigger};
 use utils::Result;
 
 const MIGRATIONS: &[Migration] = &[];
+
+/// For the save's task name and its errors.
+const WHAT: &str = "view of the project";
 
 /// The home of every view state a project keeps per user: the canvas's pan and zoom can join it
 /// (`354-Preview Playback.md`).
@@ -17,10 +25,51 @@ pub struct ProjectView {
     pub preview: PreviewView,
 }
 
+/// Where the preview's time stands, and how it plays.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct PreviewView {
     pub time_in_nanoseconds: i64,
     pub playback: Playback,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Playback {
+    pub playing: bool,
+    /// A file holding one that is not positive and finite does not read.
+    pub speed: PlaybackSpeed,
+}
+
+/// A project never opened on this machine plays, at the real speed.
+impl Default for Playback {
+    fn default() -> Self {
+        Self {
+            playing: true,
+            speed: PlaybackSpeed::REAL_TIME,
+        }
+    }
+}
+
+impl PreviewView {
+    /// What `clock` shows now.
+    pub fn of(clock: &LiveClock) -> Self {
+        Self {
+            time_in_nanoseconds: clock.time_in_nanoseconds(),
+            playback: Playback {
+                playing: clock.is_playing(),
+                speed: clock.speed(),
+            },
+        }
+    }
+
+    /// Frame 0 of a clock at this time, playing as this says: where a project reopens.
+    pub fn clock(&self, frame_rate_in_hertz: f64) -> LiveClock {
+        LiveClock::starting_at(
+            self.time_in_nanoseconds,
+            self.playback.playing,
+            self.playback.speed,
+            frame_rate_in_hertz,
+        )
+    }
 }
 
 /// The view of the project `project_id` saved under `views_folder`; `None` for a project never
@@ -37,6 +86,38 @@ pub fn encode_view(view: &ProjectView) -> Result<Vec<u8>> {
 /// separator included.
 pub fn view_file(views_folder: &Path, project_id: &str) -> PathBuf {
     views_folder.join(format!("{:016x}.json5", utils::stable_hash(project_id)))
+}
+
+/// What saves the view of the project whose view file is `path` once armed - by the user
+/// changing it, never by a time playing on: the view as it is when the save runs, while that
+/// project is the open one (`EditorState::view_to_save`).
+pub fn view_saver(tasks: &Tasks, path: PathBuf) -> Trigger<SaveEditorFile> {
+    Trigger::new(
+        tasks,
+        // Written a second after a change settles - a speed dragged, a time scrubbed - and every
+        // few seconds while one goes on.
+        Coalesce {
+            settle: Duration::from_secs(1),
+            min_interval: Duration::ZERO,
+            max_delay: Duration::from_secs(5),
+        },
+        move || {
+            let read_at = path.clone();
+            SaveEditorFile::new(WHAT, path.clone(), move |editor: &EditorState| {
+                editor.view_to_save(&read_at)
+            })
+        },
+    )
+}
+
+/// Writes `view` at `path` as it is now: what a project's end saves, the project open after it
+/// having another view.
+pub fn save_view_now(tasks: &Tasks, path: PathBuf, view: &ProjectView) -> Result<()> {
+    let bytes = encode_view(view)?;
+    tasks.spawn(SaveEditorFile::new(WHAT, path, move |_: &EditorState| {
+        Ok(Some(bytes))
+    }))?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -58,7 +139,7 @@ mod tests {
                     time_in_nanoseconds: 821_280_000_000,
                     playback: Playback {
                         playing: false,
-                        speed: 0.5,
+                        speed: PlaybackSpeed::new(0.5).unwrap(),
                     },
                 },
             }

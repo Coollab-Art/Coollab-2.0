@@ -5,12 +5,12 @@ use crate::command::commands;
 use crate::command::commands::preview::SeekBy;
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
-use crate::editor_state::Playback;
 use crate::errors::StatusKey;
-use crate::project::{MANIFEST, ProjectView};
+use crate::project::{MANIFEST, Playback, PreviewView, read_view};
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use image::GenericImageView;
+use runtime::PlaybackSpeed;
 use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
 
@@ -94,10 +94,10 @@ fn screenshots_answer_a_png_of_the_expected_size() {
     );
 }
 
-/// An edit of the graph keeps the trail the preview drew; a restart starts
+/// An edit of the graph keeps the trail the preview drew; a reset of its time starts
 /// it over.
 #[test]
-fn an_edit_keeps_the_previews_state_and_a_restart_empties_it() {
+fn an_edit_keeps_the_previews_state_and_a_reset_empties_it() {
     let mut editor = TestEditor::new();
     let unrelated = place(&mut editor, "generator.fs", Pos2::new(-300.0, 0.0));
     let trail = place(&mut editor, "trail.fs", Pos2::ZERO);
@@ -116,8 +116,9 @@ fn an_edit_keeps_the_previews_state_and_a_restart_empties_it() {
     editor.settle();
     assert!(trail_red(&mut editor, trail) >= drawn);
 
-    editor.run_command(commands::preview::Restart).unwrap();
-    editor.settle();
+    // Paused, so the frames the command's settling runs - its view saved - draw nothing back.
+    editor.run_command(commands::preview::Pause).unwrap();
+    editor.run_command(commands::preview::ResetTime).unwrap();
     assert!(trail_red(&mut editor, trail) < drawn);
 }
 
@@ -166,12 +167,12 @@ fn reopening_the_open_project_compiles_its_preview_again() {
     trail_red(&mut editor, trail);
 }
 
-/// A restart with nothing compiled would do nothing, so it says why instead.
+/// A reset with nothing compiled would do nothing, so it says why instead.
 #[test]
-fn restarting_before_anything_compiled_is_unavailable() {
+fn resetting_the_time_before_anything_compiled_is_unavailable() {
     let mut editor = TestEditor::new();
     assert!(matches!(
-        editor.try_run_command(commands::preview::Restart),
+        editor.try_run_command(commands::preview::ResetTime),
         Ok(CommandCompletion::Unavailable { .. })
     ));
 }
@@ -187,7 +188,7 @@ fn an_export_shows_the_previews_state_rather_than_a_replay() {
         editor.step();
     }
     let drawn = trail_red(&mut editor, trail);
-    editor.set_preview_clock(runtime::Clock::starting_at(0, 60.0));
+    editor.set_preview_time(0);
     let exported = export(&mut editor, 4, 4);
     assert!(exported.get_pixel(0, 0).0[0] >= drawn);
 }
@@ -199,7 +200,7 @@ fn an_export_ten_hours_into_the_preview_renders_once() {
     const TEN_HOURS_IN_NANOSECONDS: i64 = 10 * 3600 * 1_000_000_000;
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
-    editor.set_preview_clock(runtime::Clock::starting_at(TEN_HOURS_IN_NANOSECONDS, 60.0));
+    editor.set_preview_time(TEN_HOURS_IN_NANOSECONDS);
     editor.step();
     assert_eq!(export(&mut editor, 3, 2).dimensions(), (3, 2));
 }
@@ -213,21 +214,19 @@ fn a_paused_preview_stands_still() {
         editor.step();
     }
     trail_red(&mut editor, trail);
-    editor
-        .run_command(commands::preview::TogglePlayback)
-        .unwrap();
+    editor.run_command(commands::preview::Pause).unwrap();
     editor.step();
     let paused = (
-        editor.preview_step_count(),
-        editor.preview_clock().last,
+        editor.preview_stepped_on(),
+        editor.preview_clock().current(),
         trail_red(&mut editor, trail),
     );
     for _ in 0..8 {
         editor.step();
     }
     let later = (
-        editor.preview_step_count(),
-        editor.preview_clock().last,
+        editor.preview_stepped_on(),
+        editor.preview_clock().current(),
         trail_red(&mut editor, trail),
     );
     assert_eq!(paused, later);
@@ -239,11 +238,9 @@ fn a_paused_preview_takes_an_edit() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     editor.settle();
-    editor
-        .run_command(commands::preview::TogglePlayback)
-        .unwrap();
+    editor.run_command(commands::preview::Pause).unwrap();
     editor.step();
-    let steps = editor.preview_step_count();
+    let stepped_on = editor.preview_stepped_on();
     editor
         .run_command(commands::graph::SetPinValue {
             node,
@@ -256,54 +253,48 @@ fn a_paused_preview_takes_an_edit() {
         editor.pin_value_read(node, "amount"),
         Some(Value::Number(NumberValue(0.25)))
     );
-    assert_eq!(editor.preview_step_count(), steps);
+    assert_eq!(editor.preview_stepped_on(), stepped_on);
 }
 
-/// Paused, dragging the time forward steps the preview once by the change, its state kept;
-/// dragging it back or typing a time jumps there without a step.
+/// Paused, stepping the time forward steps the preview once by the change, its state kept;
+/// stepping it back or typing a time jumps there, told to one step, the frames after holding.
 #[test]
-fn a_drag_forward_steps_and_a_jump_does_not() {
+fn a_step_forward_moves_by_the_change_and_a_jump_is_told_once() {
     let mut editor = TestEditor::new();
     let trail = place(&mut editor, "trail.fs", Pos2::ZERO);
     trail_red(&mut editor, trail);
-    editor
-        .run_command(commands::preview::TogglePlayback)
-        .unwrap();
+    editor.run_command(commands::preview::Pause).unwrap();
     editor.step();
-    let (steps, time) = (
-        editor.preview_step_count().unwrap(),
-        editor.preview_clock().time_in_nanoseconds(),
-    );
+    let time = editor.preview_clock().time_in_nanoseconds();
+    let stepped_on = |editor: &TestEditor| editor.preview_stepped_on().unwrap();
     let seek = |time, by| commands::preview::Seek {
         time_in_nanoseconds: time,
         by,
     };
 
     editor
-        .run_command(seek(time + 2_000_000_000, SeekBy::Drag))
+        .run_command(seek(time + 2_000_000_000, SeekBy::Stepping))
         .unwrap();
     editor.step();
-    assert_eq!(editor.preview_step_count(), Some(steps + 1));
-    assert_eq!(
-        editor.preview_clock().last.frame_delta,
-        std::time::Duration::from_secs(2)
-    );
+    let stepped = stepped_on(&editor);
+    assert_eq!(stepped.frame_delta, std::time::Duration::from_secs(2));
+    assert!(!stepped.time_jump);
 
-    editor.run_command(seek(time, SeekBy::Drag)).unwrap();
+    editor.run_command(seek(time, SeekBy::Stepping)).unwrap();
     editor.step();
-    assert_eq!(editor.preview_step_count(), Some(steps + 1));
-    assert_eq!(editor.preview_clock().time_in_nanoseconds(), time);
-    assert!(editor.preview_clock().last.time_jump);
+    let jumped = stepped_on(&editor);
+    assert_eq!(jumped.current_time_in_nanoseconds, time);
+    assert!(jumped.time_jump);
+    assert_eq!(jumped.step_index, stepped.step_index + 1);
 
     editor
         .run_command(seek(time + 60_000_000_000, SeekBy::Jump))
         .unwrap();
     editor.step();
-    assert_eq!(editor.preview_step_count(), Some(steps + 1));
-    assert_eq!(
-        editor.preview_clock().time_in_nanoseconds(),
-        time + 60_000_000_000
-    );
+    let typed = stepped_on(&editor);
+    assert_eq!(typed.current_time_in_nanoseconds, time + 60_000_000_000);
+    editor.step();
+    assert_eq!(stepped_on(&editor), typed);
 }
 
 /// A speed stops nothing: pausing is how time stops.
@@ -317,26 +308,51 @@ fn a_speed_of_zero_is_refused() {
     );
 }
 
-/// Reset while paused shows frame 0, stepped once to have a state to show.
+/// Play and Pause each do one thing: playing a playing preview has nothing to do.
 #[test]
-fn a_reset_while_paused_shows_frame_0() {
+fn play_and_pause_are_available_only_to_change_something() {
+    let mut editor = TestEditor::new();
+    assert!(matches!(
+        editor.try_run_command(commands::preview::Play),
+        Ok(CommandCompletion::Unavailable { .. })
+    ));
+    editor.run_command(commands::preview::Pause).unwrap();
+    assert!(!editor.preview_clock().is_playing());
+    assert!(matches!(
+        editor.try_run_command(commands::preview::Pause),
+        Ok(CommandCompletion::Unavailable { .. })
+    ));
+    editor.run_command(commands::preview::Play).unwrap();
+    assert!(editor.preview_clock().is_playing());
+}
+
+/// Reset while paused shows frame 0, stepped once to have a state to show; playing then moves
+/// on from it rather than stepping frame 0 again.
+#[test]
+fn a_reset_while_paused_shows_frame_0_and_plays_on_from_it() {
     let mut editor = TestEditor::new();
     let trail = place(&mut editor, "trail.fs", Pos2::ZERO);
     for _ in 0..16 {
         editor.step();
     }
     let drawn = trail_red(&mut editor, trail);
-    editor
-        .run_command(commands::preview::TogglePlayback)
-        .unwrap();
-    editor.run_command(commands::preview::Restart).unwrap();
+    editor.run_command(commands::preview::Pause).unwrap();
+    editor.run_command(commands::preview::ResetTime).unwrap();
     for _ in 0..4 {
         editor.step();
     }
-    assert_eq!(editor.preview_clock().last.frame_index, 0);
     assert_eq!(editor.preview_clock().time_in_nanoseconds(), 0);
-    assert_eq!(editor.preview_step_count(), Some(1));
+    let frame_0 = editor.preview_stepped_on().unwrap();
+    assert_eq!((frame_0.frame_index, frame_0.step_index), (0, 0));
     assert!(trail_red(&mut editor, trail) < drawn);
+
+    // Pushed rather than run, which would settle over many frames.
+    editor.push_command(commands::preview::Play);
+    editor.step();
+    assert_eq!(editor.preview_stepped_on(), Some(frame_0));
+    editor.step();
+    let played = editor.preview_stepped_on().unwrap();
+    assert_eq!((played.frame_index, played.step_index), (1, 1));
 }
 
 /// Reopening a project comes back to where its preview's time was, and to how it played.
@@ -346,9 +362,7 @@ fn reopening_a_project_restores_its_playback() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
-    editor
-        .run_command(commands::preview::TogglePlayback)
-        .unwrap();
+    editor.run_command(commands::preview::Pause).unwrap();
     editor
         .run_command(commands::preview::Seek {
             time_in_nanoseconds: TIME,
@@ -359,29 +373,60 @@ fn reopening_a_project_restores_its_playback() {
         .run_command(commands::preview::SetSpeed { speed: 0.5 })
         .unwrap();
     let first = folder(&editor);
-    let view_file = editor.projects().view_file().unwrap();
+    let views_folder = editor.projects().views_folder.clone();
+    let id = editor.projects().current.as_ref().unwrap().id().to_owned();
     let expected = Playback {
         playing: false,
-        speed: 0.5,
+        speed: PlaybackSpeed::new(0.5).unwrap(),
     };
     editor.step_until("the view saved", |_| {
-        let saved = persistence::read_versioned::<ProjectView>(&view_file, &[]);
-        saved.ok().flatten().is_some_and(|view| {
-            view.preview.time_in_nanoseconds == TIME && view.preview.playback == expected
-        })
+        read_view(&views_folder, &id)
+            .ok()
+            .flatten()
+            .is_some_and(|view| {
+                view.preview.time_in_nanoseconds == TIME && view.preview.playback == expected
+            })
     });
 
     editor.run_command(commands::project::New).unwrap();
     editor.settle();
-    assert_eq!(editor.preview_clock().playback, Playback::default());
+    assert!(editor.preview_clock().is_playing());
     editor
         .run_command(commands::project::Open {
             path: first.join(MANIFEST),
         })
         .unwrap();
     editor.settle();
-    assert_eq!(editor.preview_clock().playback, expected);
+    assert_eq!(
+        PreviewView::of(editor.preview_clock()),
+        PreviewView {
+            time_in_nanoseconds: TIME,
+            playback: expected
+        }
+    );
+}
+
+/// Opening the project open already keeps where its preview is, not where it was last saved.
+#[test]
+fn opening_the_open_project_again_keeps_its_time() {
+    const TIME: i64 = 42_000_000_000;
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    editor.run_command(commands::preview::Pause).unwrap();
+    editor
+        .run_command(commands::preview::Seek {
+            time_in_nanoseconds: TIME,
+            by: SeekBy::Jump,
+        })
+        .unwrap();
+    let path = folder(&editor).join(MANIFEST);
+    editor
+        .run_command(commands::project::Open { path })
+        .unwrap();
+    editor.settle();
     assert_eq!(editor.preview_clock().time_in_nanoseconds(), TIME);
+    assert!(!editor.preview_clock().is_playing());
 }
 
 /// The image `render.export_image` writes at `width` by `height`.

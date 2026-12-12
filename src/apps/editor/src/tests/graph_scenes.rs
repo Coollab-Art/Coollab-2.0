@@ -595,7 +595,9 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
     );
     super::render_node(&mut editor, placed);
     editor.settle();
+    // The preview's clock moves on once per frame, so each read takes a frame.
     let mut previewed_time = || {
+        editor.step();
         let outputs = editor.render_preview_outputs().unwrap().unwrap();
         let [Data::Value(Value::TimePoint(TimePointValue(nanoseconds)))] = &outputs[..] else {
             panic!("the preview outputs one time, not {outputs:?}");
