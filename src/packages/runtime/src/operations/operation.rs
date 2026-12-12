@@ -10,7 +10,7 @@ use crate::graph::{
     CallPlan, Execute, ExecuteJob, ExternalLeaf, Key, KeyKind, Keying, OpTraits, PlanContext,
     PlanStateChange, Planned,
 };
-use crate::jobs::Placeholder;
+use crate::jobs::{JobSuccession, Placeholder};
 use crate::operations::prelude::*;
 use utils::{Result, internal_error};
 
@@ -295,6 +295,14 @@ impl Operation {
     /// Whether the op's work is slow, and so a job (`ExecuteJob`).
     pub(crate) fn is_job(&self) -> bool {
         matches!(self.runs_as(), RunsAs::Job(_))
+    }
+
+    /// How its jobs follow each other; `None` when it is no job.
+    pub(crate) fn succession(&self) -> Option<JobSuccession> {
+        match self.runs_as() {
+            RunsAs::Job(job_op) => Some(job_op.succession()),
+            RunsAs::Inline(_) => None,
+        }
     }
 
     /// See `Traits::unsupported`.

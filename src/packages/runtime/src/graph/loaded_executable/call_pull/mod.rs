@@ -387,7 +387,7 @@ impl<'a> CallPull<'a> {
         let ran = self.run(executable, state.reborrow(), shared);
         // What stands in for a pending op, here or in a call it made, moves
         // once the job is done.
-        // TODO(Runtime) the loading flag is the whole pull's: a call put back
+        // TODO(Runtime) the stood-in flag is the whole pull's: a call put back
         // after another one stood in for a job settles nothing either, related
         // or not. Carry it per call (`stand_in`, `MadeCall`) if it ever costs.
         self.settles_nothing = ran.is_err() || shared.jobs.has_stood_in();
@@ -931,10 +931,8 @@ impl<'a> CallPull<'a> {
     /// Whether `op` is a job op keeping one job in flight
     /// (`JobSuccession::OneInFlight`).
     fn keeps_one_job_in_flight(&self, op: OpIndex) -> bool {
-        match self.function.function.code.operations[op.0].runs_as() {
-            RunsAs::Job(job_op) => job_op.succession() == JobSuccession::OneInFlight,
-            RunsAs::Inline(_) => false,
-        }
+        self.function.function.code.operations[op.0].succession()
+            == Some(JobSuccession::OneInFlight)
     }
 
     /// What stands in for `op`'s outputs while it is pending, and its key:
@@ -942,9 +940,9 @@ impl<'a> CallPull<'a> {
     /// done since, first - else its placeholder. Pending otherwise. Only
     /// what was recorded under the lineage `op` has now: from before a state
     /// it derives from started another run, it is that run's
-    /// (`Lineage`). Marks the pull's jobs loading when something stands in,
-    /// but for an op keeping one job in flight standing in with its last,
-    /// done: a frame behind, as it always is.
+    /// (`Lineage`). When something stands in, marks the pull stood in, and
+    /// loading unless `op` keeps one job in flight and stands in with its last
+    /// done job (always a frame behind).
     fn stand_in(
         &mut self,
         op: OpIndex,
@@ -983,20 +981,21 @@ impl<'a> CallPull<'a> {
                 return OpStatus::Previous(job.key);
             }
         }
-        shared.jobs.mark_stood_in(StandIn::Loading);
-        if let Some(previous) = self.root_output_of_this_lineage(op) {
-            return OpStatus::Previous(previous.key);
-        }
-        if let Some(recorded) = of_this_lineage(self.memory.last_output_keys[op.0])
+        let status = if let Some(previous) = self.root_output_of_this_lineage(op) {
+            OpStatus::Previous(previous.key)
+        } else if let Some(recorded) = of_this_lineage(self.memory.last_output_keys[op.0])
             && let Some(found) = state.find_in(shared.store, recorded.key)
         {
             self.ops[op.0].found = Some(found);
-            return OpStatus::Previous(recorded.key);
-        }
-        match self.function.function.code.operations[op.0].placeholder_while_pending() {
-            Some(placeholder) => OpStatus::Placeholder(placeholder),
-            None => OpStatus::Pending,
-        }
+            OpStatus::Previous(recorded.key)
+        } else {
+            match self.function.function.code.operations[op.0].placeholder_while_pending() {
+                Some(placeholder) => OpStatus::Placeholder(placeholder),
+                None => return OpStatus::Pending,
+            }
+        };
+        shared.jobs.mark_stood_in(StandIn::Loading);
+        status
     }
 
     /// `op`'s root output, when it was kept under the lineage `op` has now.

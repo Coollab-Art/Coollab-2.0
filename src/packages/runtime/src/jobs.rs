@@ -303,7 +303,8 @@ pub enum ModeKind {
 /// What a [`Live`] evaluation gave.
 #[derive(Debug)]
 pub enum LiveEvaluation<T> {
-    /// Everything it computed from was current.
+    /// Nothing it computed from is loading: at most a frame behind, from an
+    /// op keeping one job in flight.
     Done(T),
     /// Computed, in part, from what stands in for jobs not done - a
     /// previous output, a placeholder.
@@ -331,16 +332,15 @@ impl EvaluationMode for Live {
 
     const KIND: ModeKind = ModeKind::Live;
 
-    /// A pending output leaves the call showing its previous one: nothing
-    /// to finish.
+    /// A pending output, with nothing standing in, is loading too.
     fn outcome<T>(
-        _pending: bool,
+        pending: bool,
         loading: bool,
         _held: &HashMap<Key, JobHandle>,
         finish_output: impl FnOnce() -> Result<T>,
     ) -> Result<LiveEvaluation<T>> {
         let finished = finish_output()?;
-        Ok(if loading {
+        Ok(if pending || loading {
             LiveEvaluation::Loading(finished)
         } else {
             LiveEvaluation::Done(finished)
@@ -773,18 +773,19 @@ pub(crate) struct PullJobs<'a> {
     pub mode: ModeKind,
     statuses: RefCell<HashMap<Key, JobStatus>>,
     held: RefCell<HeldJobs>,
-    /// Something this pull computed from stands in for a pending op.
-    stood_in: Cell<bool>,
-    /// What stands in is loading (`StandIn::Loading`).
-    loading: Cell<bool>,
+    /// The most the user waits on of what this pull computed from in place
+    /// of a pending op, `None` when nothing stood in.
+    stood_in: Cell<Option<StandIn>>,
 }
 
-/// What stands in for a pending op, as the user sees it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What stands in for a pending op, as the user sees it, ordered by how
+/// much the user waits on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum StandIn {
     /// Its last job, done, of an op keeping one in flight
     /// (`JobSuccession::OneInFlight`): a frame behind, as a video playing or
-    /// a readback every step always is - nothing is loading.
+    /// a readback every step always is - nothing is loading
+    /// (`348-Video Decoding as Jobs.md`).
     Lagging,
     /// Anything else: what the user waits for.
     Loading,
@@ -798,8 +799,7 @@ impl<'a> PullJobs<'a> {
             mode,
             statuses: RefCell::default(),
             held: RefCell::default(),
-            stood_in: Cell::new(false),
-            loading: Cell::new(false),
+            stood_in: Cell::new(None),
         }
     }
 
@@ -849,23 +849,20 @@ impl<'a> PullJobs<'a> {
     }
 
     /// Says the pull computed something from what stands in for a pending
-    /// op, as `stand_in`.
-    pub fn mark_stood_in(&self, stand_in: StandIn) {
-        self.stood_in.set(true);
-        if stand_in == StandIn::Loading {
-            self.loading.set(true);
-        }
+    /// op, as `kind`.
+    pub fn mark_stood_in(&self, kind: StandIn) {
+        self.stood_in.set(self.stood_in.get().max(Some(kind)));
     }
 
     /// Something stood in for a pending op: what the pull computed moves
     /// once its job is done.
     pub fn has_stood_in(&self) -> bool {
-        self.stood_in.get()
+        self.stood_in.get().is_some()
     }
 
     /// Something standing in is loading: what a `Live` pull says it is.
     pub fn is_loading(&self) -> bool {
-        self.loading.get()
+        self.stood_in.get() == Some(StandIn::Loading)
     }
 
     /// The jobs the pull holds.

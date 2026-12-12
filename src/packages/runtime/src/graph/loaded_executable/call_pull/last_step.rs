@@ -123,8 +123,10 @@ impl CallPull<'_> {
         // key of its own to compare: two steps in a row, it may stand in
         // with two different jobs.
         let operands_kept = self.function.analysis.operands[op.0].iter().all(|operand| {
-            let now = self.ops[operand.0].status.current_key();
-            now.is_some() && now == self.memory.keys_in_last_step[operand.0]
+            is_same_known_key(
+                self.ops[operand.0].status.current_key(),
+                self.memory.keys_in_last_step[operand.0],
+            )
         });
         operands_kept.then_some(key)
     }
@@ -149,6 +151,8 @@ impl CallPull<'_> {
                 .ops
                 .iter()
                 .zip(&self.memory.keys_in_last_step)
+                // Whether the keys it remembers would change, not whether an
+                // op kept its key: one unknown in both steps changes nothing.
                 .any(|(decision, kept)| decision.status.current_key() != *kept);
         if !moved {
             return;
@@ -194,4 +198,10 @@ impl CallPull<'_> {
             is_current && is_kept
         })
     }
+}
+
+/// Two unknown keys are never the same: an op standing in may stand in with
+/// another job each step.
+fn is_same_known_key(now: Option<Key>, before: Option<Key>) -> bool {
+    now.is_some() && now == before
 }

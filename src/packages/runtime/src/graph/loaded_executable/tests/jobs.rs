@@ -272,7 +272,7 @@ fn live_serves_the_previous_file_under_its_old_key_while_the_next_one_loads() {
 
 /// The frame of the test clip at the time the `time` variable holds, given
 /// its span.
-fn video_frame_spanned() -> Arc<Executable> {
+fn video_frame_with_a_span() -> Arc<Executable> {
     let mut pool = Pool::default();
     let path = constant(
         &mut pool,
@@ -309,15 +309,13 @@ fn video_frame_spanned() -> Arc<Executable> {
     })
 }
 
-/// A reader of an op standing in two steps in a row, each time with
-/// another done job, computes again from the second: the key it had in the
-/// first names what the first stood in with. A video playing stands in
-/// every frame with the frame before, and its readers kept what stood in
-/// for it the first time: its placeholder, every other frame.
+/// A playing video stands in each frame with the frame before; its readers
+/// must compute again each time, not keep the key from the first frame,
+/// which showed its placeholder every other frame.
 #[test]
 fn a_reader_follows_an_op_standing_in_with_another_done_job() {
     let (mut runtime, spawner) = runtime_holding_jobs();
-    let mut simulation = runtime.instantiate(video_frame_spanned()).unwrap();
+    let mut simulation = runtime.instantiate(video_frame_with_a_span()).unwrap();
     let mut frame = |simulation: &mut Simulation, tenths_of_a_second: i64| {
         set(
             simulation,
