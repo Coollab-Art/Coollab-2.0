@@ -47,8 +47,8 @@ utils::hex_id!(
     "shared value"
 );
 
-/// The app's own values, which its own controls show: none yet (the root
-/// clock's speed and pause come with its settings, `TODO(Time)`).
+/// The app's own values, which its own controls show: none yet. A preview's
+/// speed and pause are its clock's, not values a graph reads.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]

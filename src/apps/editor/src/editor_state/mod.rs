@@ -505,8 +505,8 @@ impl EditorState {
             view_saver: chosen_file_saver(
                 &tasks,
                 "view of the project",
-                // A playing preview's time changes every frame: written a second after it stops,
-                // and every few seconds while it plays.
+                // Written a second after a change settles - a speed dragged, a time scrubbed - and
+                // every few seconds while one goes on.
                 Coalesce {
                     settle: Duration::from_secs(1),
                     min_interval: Duration::ZERO,

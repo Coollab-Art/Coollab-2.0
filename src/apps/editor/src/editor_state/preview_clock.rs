@@ -8,7 +8,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 /// The clock the preview runs on, and how it plays: every simulation it drives - the preview's,
-/// the widget renders' - steps on it, and none while it is paused.
+/// the widget renders' - steps on it, and none while it is paused (`354-Preview Playback.md`).
 #[derive(Debug)]
 pub struct PreviewClock {
     /// The last frame's: frame 0 before the first.

@@ -17,6 +17,7 @@ use crate::errors::Errors;
 use crate::frame_times::WindowPresence;
 use crate::logging::LibraryEvents;
 use crate::logging::test_support::LogCapture;
+use crate::preview::PLAYBACK_BAR_LABEL;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use egui_kittest::{Harness, Node};
@@ -192,10 +193,15 @@ impl TestEditor {
     pub fn number_widgets(&self) -> Vec<egui_kittest::Node<'_>> {
         use egui::accesskit::Role;
         use egui_kittest::kittest::NodeT as _;
+        // The preview tab may be closed.
         let bar: Vec<_> = (self.harness)
-            .get_by_role_and_label(Role::Group, crate::preview::PLAYBACK_BAR_LABEL)
-            .query_all_by_role(Role::SpinButton)
-            .map(|widget| widget.accesskit_node().id())
+            .query_by_role_and_label(Role::Group, PLAYBACK_BAR_LABEL)
+            .into_iter()
+            .flat_map(|bar| {
+                (bar.query_all_by_role(Role::SpinButton))
+                    .map(|widget| widget.accesskit_node().id())
+                    .collect::<Vec<_>>()
+            })
             .collect();
         (self.harness.query_all_by_role(Role::SpinButton))
             .filter(|widget| !bar.contains(&widget.accesskit_node().id()))

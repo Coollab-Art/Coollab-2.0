@@ -129,6 +129,7 @@ impl EditorState {
             || self.settings.is_saving()
             || self.projects.current.is_none()
             || self.projects.saver.is_armed()
+            || self.view_saver.is_armed()
             // The files an edit left to copy in, spawned next frame.
             || (self.projects.current.is_some()
                 && self.bring_ins_looked_for_at != Some(self.document.revision()))
@@ -152,12 +153,6 @@ impl EditorState {
             .preview
             .simulation()
             .map(Simulation::step_count)
-    }
-
-    /// Whether the open project's view waits to be written: never part of [`Self::is_busy`],
-    /// since a playing preview's time keeps it armed.
-    pub fn is_saving_the_view(&self) -> bool {
-        self.view_saver.is_armed()
     }
 
     /// Moves the preview's clock to `last`, as if its last frame were there:

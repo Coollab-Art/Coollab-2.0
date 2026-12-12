@@ -220,10 +220,9 @@ impl EditorState {
         Ok(Some((path, encode_view(&self.view())?)))
     }
 
-    /// Has the open project's view saved when it changed. Once a frame. A playing preview's time
-    /// is no change of its own: armed again each frame it moves, the save never settled, which
-    /// held the app's exit and every test waiting for the editor to settle. That time is saved
-    /// with the next change, a pause included, and when the project closes or the app quits.
+    /// Arms the view's save when it changed, called each frame. A playing preview's time is no
+    /// change of its own: it is saved with the next change, a pause included, when the project
+    /// closes, and when the app quits (`354-Preview Playback.md`).
     pub(super) fn save_view_soon(&mut self) {
         if self.is_quitting() {
             if !self.view_flushed_on_quit {
@@ -316,10 +315,9 @@ impl EditorState {
     }
 }
 
-/// Whether `view` differs from `saved` only by the time of a preview playing in both.
+/// Whether `view` is `saved`, or differs from it only by the time of a preview playing in both.
 fn same_but_for_a_playing_time(view: ProjectView, saved: ProjectView) -> bool {
-    let playing = view.preview.playback.playing && saved.preview.playback.playing;
     let mut at_the_saved_time = view;
     at_the_saved_time.preview.time_in_nanoseconds = saved.preview.time_in_nanoseconds;
-    view == saved || (playing && at_the_saved_time == saved)
+    at_the_saved_time == saved && (view == saved || view.preview.playback.playing)
 }

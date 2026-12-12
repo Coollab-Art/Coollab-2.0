@@ -4,6 +4,8 @@
 //! executable on its own.
 
 fn main() {
+    // Else any file of the package would run it again.
+    println!("cargo:rerun-if-changed=build.rs");
     let rpath = match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("linux") => "$ORIGIN",
         Ok("macos") => "@executable_path",

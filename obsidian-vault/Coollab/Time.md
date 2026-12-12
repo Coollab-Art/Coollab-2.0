@@ -25,3 +25,5 @@ Local timers could also be paused individually, this gives user control for some
 - [ ] There are no system variables anymore: time and date are role parameters the driver answers (`250-Clock Roles.md`). Still open: giving each scene its own clock
 	- Date is annoying, what if we want to apply a global override that moves us 50 years in the past? And have all dates variables see that offset ?
 	- And what if the user wants to control global Time via OSC? Should we apply all the reset events and all the delta time of the global time automatically to all the local times?
+- The global play, pause, speed and jump exist: the playback bar under the preview (`354-Preview Playback.md`), per user, never in the document.
+- [ ] A pause freezes the state but no live input: the audio input, the date, a future webcam keep moving. Sampling each at the step would freeze them for free; deferred by the user, to rediscuss (`TODO(Time)` in `editor_state/graph.rs` and `op_audio_input.rs`). Related: [[Runtime]].

@@ -146,17 +146,25 @@ impl Watcher {
         let on_change: Arc<OnceLock<OnChange>> = Arc::new(OnceLock::new());
         let filter = Arc::new(filter);
         let resolved = Arc::new(ResolvedFolders::of(folders.iter().map(|(path, _)| path)));
-        let watched_folders = folders.iter().map(|(path, _)| path.clone()).collect();
+        let folder_paths = folders.iter().map(|(path, _)| path.clone()).collect();
         let handler = |sender: Sender<notify::Result<notify::Event>>| {
             let (on_change, filter, resolved) =
                 (on_change.clone(), filter.clone(), resolved.clone());
             move |event: notify::Result<notify::Event>| {
-                let event = event.map(|mut event| {
-                    for path in &mut event.paths {
-                        resolved.as_watched(path);
-                    }
-                    event
-                });
+                // An error's paths too: which watched folder it names decides whether it is one.
+                let event = event
+                    .map(|mut event| {
+                        for path in &mut event.paths {
+                            resolved.as_watched(path);
+                        }
+                        event
+                    })
+                    .map_err(|mut error| {
+                        for path in &mut error.paths {
+                            resolved.as_watched(path);
+                        }
+                        error
+                    });
                 // Only for a file reported, or an error: a change to anything
                 // else would wake the consumer for nothing.
                 let is_reported = event.as_ref().map_or(true, |event| {
@@ -215,7 +223,7 @@ impl Watcher {
             }),
             filter,
             on_change,
-            folders: watched_folders,
+            folders: folder_paths,
         })
     }
 
@@ -320,8 +328,8 @@ impl ResolvedFolders {
 
 /// A file or subfolder deleted between a scan listing it and reading it: the
 /// poll's scan and the first walk race every temporary file written beside
-/// what they watch (a `write_atomically`'s). Not a failure - had the file been
-/// reported, its removal is reported as an event. A watched folder gone is one.
+/// what they watch (a `write_atomically`'s). Not a failure: a file already
+/// reported has its removal reported as an event. A watched folder gone is one.
 fn is_an_entry_gone_mid_scan(error: &notify::Error, folders: &[PathBuf]) -> bool {
     let is_not_found = match &error.kind {
         notify::ErrorKind::Io(io_error) => io_error.kind() == std::io::ErrorKind::NotFound,

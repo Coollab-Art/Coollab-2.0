@@ -194,6 +194,12 @@ pub const PLAYBACK_BAR_LABEL: &str = "Playback";
 
 /// Under the preview: reset, play or pause, the speed, and the time, each a command.
 pub fn show_playback_bar(ui: &mut egui::Ui, shown: PlaybackShown, commands: &mut CommandQueue) {
+    // A named group, so a screen reader names it, and a test tells its number widgets from the
+    // Inspector's.
+    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+        node.set_role(egui::accesskit::Role::Group);
+        node.set_label(PLAYBACK_BAR_LABEL);
+    });
     command_button::<Restart>(
         ui,
         commands,

@@ -43,6 +43,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🟦 New node On First Frame: an event firing once, when the preview starts or restarts.
 - 💥 Spawn Burst on Event bursts once at the start unless another event is wired into it or picked for it, instead of waiting for one. Its Burst no longer shows a Trigger button. Projects keep their Spawn Burst as it was until they take the library's new version.
 - 🐛 Particles that keep being born and never die stop multiplying once the graphics card is full, with a warning, instead of running it out of memory and freezing Coollab.
+- 🐛 Closing Coollab no longer hangs now and then.
+- 🐛 A project no longer warns, at random, that some changes made elsewhere could not be read.
 - 🐛 When the graphics card runs out of memory, the preview stops and shows the error until you change the graph or restart it, instead of freezing Coollab trying again at every frame.
 
 ## 2.0.0-alpha.3 Modulation

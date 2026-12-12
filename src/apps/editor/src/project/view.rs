@@ -10,7 +10,8 @@ use utils::Result;
 
 const MIGRATIONS: &[Migration] = &[];
 
-/// The home of every view state a project keeps per user: the canvas's pan and zoom can join it.
+/// The home of every view state a project keeps per user: the canvas's pan and zoom can join it
+/// (`354-Preview Playback.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct ProjectView {
     pub preview: PreviewView,

@@ -148,8 +148,8 @@ struct Queue {
     /// one - forever on a quiet lane, which also hangs `shutdown`'s join.
     generation: u64,
     /// Set by the shutdown, under the lock `wait` reads it under, so a worker
-    /// never goes to sleep past it. A flag outside the lock, read before the
-    /// scan, let a worker read the generation the shutdown had already
+    /// never goes to sleep past it: a flag read outside the lock, before the
+    /// scan, would let a worker read the generation the shutdown already
     /// bumped and sleep through it, hanging the shutdown's join.
     closed: bool,
 }
