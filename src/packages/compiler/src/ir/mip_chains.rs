@@ -16,11 +16,16 @@ use utils::{Error, OptionExt, Result, internal_error};
 
 /// Gives one `HirMipmapped` to each image that some pass reads above level
 /// 0 in an encoding, its chain built in that encoding - the pass's
-/// conversion of that image, then, none other inserted before it - and
+/// conversion of that image, then, none other inserted before it - or in the
+/// image's own storage for a pass taking any (`ReadAs::AsStored`), and
 /// binds it in the image's place wherever a pass samples that image in that
 /// encoding, at level 0 too, so both read one texture rather than the image
 /// beside its mipmapped copy. Runs before the other conversions
 /// (`insert_conversions`), which then leave the bindings it rewired alone.
+// TODO(Perf) a function reading an image of the scene picks its level from its footprint at
+// runtime, so every such image gets a chain, rebuilt each step it changes, though a reader about
+// as dense as it reads level 0 everywhere: a chain built only once a reader shrinks it to half
+// or less (`runtime::gpu::mip_level::unclamped_mip_level`, as the blit decides) would skip it.
 pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
     // In the order the passes read them, so the graph comes out the same every
     // time.
@@ -36,16 +41,11 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
         let (read, runtime_clamp_warning) = read;
         let image_type = output_spec(&graph.nodes, read.image)?.pin_type;
         let mut mipmapped = match &read.read_as {
-            Some(read_as) => {
-                let mut mipmapped = HirMipmapped::new(&read_as.target);
-                (mipmapped.target_mut())
-                    .internal_context("a chain built in a target has no target pin")?
-                    .connect(graph.add_atomic(HirConstant::new(ImageStorageValue(read_as.target))));
-                mipmapped.also_accepted = read_as.also_accepted.clone();
-                mipmapped.losses = read_as.losses;
-                mipmapped
-            }
-            None => HirMipmapped::as_stored(
+            ReadAs::Converted(conversion) => HirMipmapped::new(
+                conversion,
+                graph.add_atomic(HirConstant::new(ImageStorageValue(conversion.target))),
+            ),
+            ReadAs::AsStored => HirMipmapped::in_own_storage(
                 (image_type.as_data_slot())
                     .and_then(SlotType::as_leaf)
                     .with_internal_context(|| format!("a chain of a {image_type}"))?
@@ -74,8 +74,11 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
             let read = with_runtime_clamp_warning(graph, node, &slot.name, read);
             if let Some((_, mipmapped)) = mipmapped_of.iter().find(|(of, _)| *of == read) {
                 let (read, _) = read;
-                if let Some(read_as) = &read.read_as {
-                    warnings.extend(clamp_warning(graph, node, &slot.name, read.image, read_as));
+                match &read.read_as {
+                    ReadAs::Converted(conversion) => warnings.extend(clamp_warning(
+                        graph, node, &slot.name, read.image, conversion,
+                    )),
+                    ReadAs::AsStored => {}
                 }
                 rewires.push((node_index, slot_index, *mipmapped));
             }
@@ -96,15 +99,22 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
     Ok(warnings)
 }
 
-/// An image a pass reads, and how: in its own encoding when the pass
-/// accepts it, otherwise converted to the best accepted, the others passed
-/// through as they are when the image's own is known only at runtime;
-/// `read_as` `None` where it takes any, its texels converted by flags read at
-/// runtime.
+/// An image a pass reads, and how.
 #[derive(Clone, PartialEq, Eq)]
 struct TextureRead {
     image: OutputPinAddress,
-    read_as: Option<ImageConversion>,
+    read_as: ReadAs,
+}
+
+/// How a pass reads an image it binds.
+#[derive(Clone, PartialEq, Eq)]
+enum ReadAs {
+    /// As it is stored, whatever that is: the pass takes any encoding, its texels converted by
+    /// flags read at runtime.
+    AsStored,
+    /// In its own encoding when the pass accepts it, otherwise converted to the best accepted,
+    /// the others passed through as they are when the image's own is known only at runtime.
+    Converted(ImageConversion),
 }
 
 /// How `slot`'s pass reads what it binds there; `None` for a binding
@@ -120,7 +130,7 @@ fn texture_read(
     if *accepts == AcceptedEncodings::Any {
         return Ok(Some(TextureRead {
             image,
-            read_as: None,
+            read_as: ReadAs::AsStored,
         }));
     }
     let pin_type = output_spec(&graph.nodes, image)?.pin_type;
@@ -156,7 +166,7 @@ fn texture_read(
     };
     Ok(Some(TextureRead {
         image,
-        read_as: Some(read_as),
+        read_as: ReadAs::Converted(read_as),
     }))
 }
 
@@ -169,9 +179,9 @@ fn with_runtime_clamp_warning(
     input: &str,
     read: TextureRead,
 ) -> (TextureRead, Option<ClampedReading>) {
-    let warning = (read.read_as.as_ref())
-        .is_some_and(|read_as| read_as.overshoot_loss == OvershootLoss::OnlyItsDataTells)
-        .then(|| clamped_reading(graph, reader, input, read.image));
+    let warning = matches!(&read.read_as,
+        ReadAs::Converted(conversion) if conversion.overshoot_loss == OvershootLoss::OnlyItsDataTells)
+    .then(|| clamped_reading(graph, reader, input, read.image));
     (read, warning)
 }
 

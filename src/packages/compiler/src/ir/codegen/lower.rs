@@ -577,6 +577,28 @@ impl Lower for HirConvertImage {
     }
 }
 
+impl Lower for HirMipmapped {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let conversion = match &self.conversion {
+            Some(conversion) => Some(MipConversion {
+                target: codegen.lower_pin(&conversion.target)?,
+                also_accepted: conversion.also_accepted.clone(),
+                losses: conversion.losses,
+            }),
+            None => None,
+        };
+        let operation = OpMipmapped {
+            image: codegen.lower_pin(&self.image)?,
+            conversion,
+            runtime_clamp_warning: self.runtime_clamp_warning.clone(),
+        };
+        Ok(codegen.add_operation(Operation::Mipmapped(operation), self.label.clone()))
+    }
+}
+
 impl Lower for HirColumnsToImage {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation

@@ -10,6 +10,7 @@ use crate::gpu_helpers::{enum_position_constants_wgsl, option_constant};
 use crate::ir::argument_name;
 use crate::uniform_field::shader_type_of;
 use runtime::gpu::bilinear_filter::{FilterOutside, bilinear_filter_wgsl};
+use runtime::gpu::mip_level::mip_level_wgsl;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::FlagsFiltering;
 use runtime::operations::prelude::Outside;
@@ -76,9 +77,8 @@ pub(crate) enum SampledTexels<'a> {
 /// wraps as its address modes say, read from the same span, and fades to the texel an image
 /// transparent outside it holds there - nothing, or its backdrop - as the hand filter does. Read
 /// as the scene reads it, at the level its footprint gives, else at its base level, its texels
-/// filtered as `reading` says. A
-/// row of texels (`GridShape::Texture1D`, a function of one float stored) is read at its point
-/// along it, from 0 to 1, its edge texels past them.
+/// filtered as `reading` says. A row of texels (`GridShape::Texture1D`, a function of one float
+/// stored) is read at its point along it, from 0 to 1, its edge texels past them.
 pub(crate) fn sample_body_wgsl(
     texture: &str,
     span: &ImageSpanNames,
@@ -111,38 +111,11 @@ pub(crate) fn sample_body_wgsl(
         transparent_texel: &transparent_texel,
     };
     let (min, max) = (field(&span.region_min), field(&span.region_max));
-    // The level, and the statements binding it. Read as the scene reads it, the finest level at
-    // most twice as fine as the footprint, read alone, as `blit.wgsl` picks one: a shrunk image
-    // neither shimmers nor blurs. Read as a texture, its base level, as a foreign host reads one.
-    // A sampler clamps the level to the texture's own, so its mode alone decides whether the
-    // texture gets levels (`place_mip_chains`); the hand filter loads one that must exist.
-    let (level_statements, level, level_float) = match (grid, reading) {
-        (GridShape::Texture2D, ImageReading::OfTheScene) => {
-            let clamped = match span.sampler {
-                Some(_) => "max(sample_finest_level, 0.0)".to_owned(),
-                None => format!(
-                    "clamp(sample_finest_level, 0.0, f32(textureNumLevels({texture}) - 1u))"
-                ),
-            };
-            (
-                format!(
-                    r"    let sample_texels_per_unit = vec2<f32>(textureDimensions({texture})) / ({max} - {min});
-    let sample_footprint_in_texels = footprint_per_axis() * abs(sample_texels_per_unit);
-    let sample_finest_level = floor(log2(max(sample_footprint_in_texels.x, sample_footprint_in_texels.y)));
-    let sample_level = {clamped};
-"
-                ),
-                "i32(sample_level)",
-                "sample_level",
-            )
-        }
-        (GridShape::Texture1D, _) | (GridShape::Texture2D, ImageReading::AsATexture) => {
-            (String::new(), "0", "0.0")
-        }
-    };
+    let level_statements = level_wgsl(texture, grid, reading, &min, &max);
+    let level = "i32(sample_level)";
     let filtered = match &span.sampler {
         Some(sampler) => format!(
-            r"    let sampled = textureSampleLevel({texture}, {sampler}, uv, {level_float});
+            r"    let sampled = textureSampleLevel({texture}, {sampler}, uv, sample_level);
     let size = vec2<f32>(textureDimensions({texture}));
     let at = uv * size;
     let coverage = clamp(at + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * clamp(size + 0.5 - at, vec2<f32>(0.0), vec2<f32>(1.0));
@@ -204,6 +177,33 @@ pub(crate) fn sample_body_wgsl(
         enum_position_constants_wgsl::<Outside>(OUTSIDE_PREFIX),
         format!("let uv = {uv};\n{level_statements}{filtered}    return {result};"),
     ))
+}
+
+/// The statements binding `sample_level`, the `f32` level of `texture` a sample reads, the
+/// texture's region from `min` to `max`. Read as the scene reads it, the level its footprint
+/// gives (`mip_level_wgsl`), as a blit picks one; read as a texture, its base level, as a
+/// foreign host reads one.
+fn level_wgsl(
+    texture: &str,
+    grid: GridShape,
+    reading: ImageReading,
+    min: &str,
+    max: &str,
+) -> String {
+    match (grid, reading) {
+        // The texture has the level it reads: a sampler's mode decides whether it gets levels
+        // (`place_mip_chains`), and the hand filter loads one only as far as they go.
+        (GridShape::Texture2D, ImageReading::OfTheScene) => format!(
+            r"    let sample_texels_per_unit = vec2<f32>(textureDimensions({texture})) / ({max} - {min});
+    let sample_footprint_in_texels = footprint_per_axis() * abs(sample_texels_per_unit);
+    let sample_level = {};
+",
+            mip_level_wgsl(texture, "sample_footprint_in_texels")
+        ),
+        (GridShape::Texture1D, _) | (GridShape::Texture2D, ImageReading::AsATexture) => {
+            "    let sample_level = 0.0;\n".to_owned()
+        }
+    }
 }
 
 /// The components of a filtered texel a function of `encoding` reads, as a swizzle; `None` for

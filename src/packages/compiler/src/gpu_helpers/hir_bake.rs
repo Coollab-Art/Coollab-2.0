@@ -303,7 +303,7 @@ mod tests {
         assert!(compiled.is_ok(), "{:?}", compiled.err());
     }
 
-    /// Baked at its root (`fitted_to_render_size`).
+    /// Baked at its root (`brought_to_render_size`).
     #[test]
     fn a_function_calling_another_compiles() {
         let mut graph = HirGraph::new();

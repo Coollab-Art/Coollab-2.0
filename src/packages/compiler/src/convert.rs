@@ -278,7 +278,7 @@ fn is_single_value(data: &DataType) -> bool {
 /// The function ImageData of `leaf` is read as by the code converting it: in linear light for a
 /// colour, premultiplied where it has alpha, else as a shader holds its ValueType. An unsupported
 /// error for another ValueType.
-fn image_read_as_function(leaf: &LeafType) -> Result<ValueFunctionType> {
+pub(crate) fn image_read_as_function(leaf: &LeafType) -> Result<ValueFunctionType> {
     let alpha = if leaf.wrappers().with_alpha {
         AlphaEncoding::Premultiplied
     } else {

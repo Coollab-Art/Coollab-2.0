@@ -586,7 +586,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 .collect();
             assert_eq!(mipmapped.len(), 1);
             assert_eq!(
-                constant_stored(&executable, mipmapped[0].target.as_ref().unwrap().from).encoding(),
+                constant_stored(
+                    &executable,
+                    mipmapped[0].conversion.as_ref().unwrap().target.from
+                )
+                .encoding(),
                 accepted.narrowed_into_range()
             );
             assert!(
@@ -644,7 +648,10 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                     _ => None,
                 })
                 .unwrap();
-            assert_eq!(chain.losses.alpha, alpha_removal);
+            assert_eq!(
+                chain.conversion.as_ref().unwrap().losses.alpha,
+                alpha_removal
+            );
         }
     }
 

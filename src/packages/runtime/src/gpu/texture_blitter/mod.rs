@@ -4,6 +4,7 @@
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
 use crate::gpu::bilinear_filter::{FilterOutside, bilinear_filter_wgsl};
+use crate::gpu::mip_level::mip_level_wgsl;
 use crate::gpu::texel_conversion::{TexelConversion, TexelParams, texel_conversion_shader};
 use crate::image_data::Outside;
 use utils::{ImageSize, Rect, Result};
@@ -130,8 +131,9 @@ impl TextureBlitter {
         let filtered = bilinear_filter_wgsl("source_texture", "uv", "level", clamped, |texel| {
             format!("converted({texel}, params.per_texel_steps, params.texel)")
         });
+        let level = mip_level_wgsl("source_texture", "footprint_in_texels");
         let source = format!(
-            "{}fn sample_bilinear_at_level(uv: vec2<f32>, level: i32) -> vec4<f32> {{\n{filtered}    return filtered;\n}}\n",
+            "{}fn source_level(footprint_in_texels: vec2<f32>) -> f32 {{\n    return {level};\n}}\nfn sample_bilinear_at_level(uv: vec2<f32>, level: i32) -> vec4<f32> {{\n{filtered}    return filtered;\n}}\n",
             include_str!("blit.wgsl")
         );
         let shader = texel_conversion_shader(device, "blit.wgsl", &source)?;

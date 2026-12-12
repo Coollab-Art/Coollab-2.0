@@ -34,15 +34,11 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
 }
 
 fn sample_linear(uv: vec2<f32>) -> vec4<f32> {
-    // Blits are axis-aligned scales, so the level is uniform over the whole rect: the
-    // finest one at most twice the destination's size, read alone. Blending it with the
-    // next, as trilinear filtering does, blurs a slight shrink with a level of half the
-    // resolution (`blitted`).
-    let src_size = vec2<f32>(textureDimensions(source_texture));
-    let scale = src_size / params.rect.zw;
-    let max_level = f32(textureNumLevels(source_texture) - 1u);
-    let level = clamp(floor(log2(max(scale.x, scale.y))), 0.0, max_level);
-    return sample_bilinear_at_level(uv, i32(level));
+    // Blits are axis-aligned scales, so the level is uniform over the whole rect: the one
+    // `mip_level_wgsl` picks, read alone, which `ImageData::blitted` agrees with to give the
+    // source its levels.
+    let footprint_in_texels = vec2<f32>(textureDimensions(source_texture)) / params.rect.zw;
+    return sample_bilinear_at_level(uv, i32(source_level(footprint_in_texels)));
 }
 
 fn sample_nearest(uv: vec2<f32>) -> vec4<f32> {
@@ -67,5 +63,6 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     return converted(blit_color(position.xy), params.after_filtering_steps, params.texel);
 }
 
+// `source_level(footprint_in_texels)`, written by `mip_level_wgsl`,
 // `sample_bilinear_at_level(uv, level)`, filtered by `bilinear_filter_wgsl`, then
 // `texel_conversion.wgsl` follow, appended by `TextureBlitter::new`.

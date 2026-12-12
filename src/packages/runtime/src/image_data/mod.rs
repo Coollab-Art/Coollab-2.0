@@ -11,6 +11,7 @@ pub use readback::*;
 pub(crate) use upload::*;
 
 use crate::counters::Counter;
+use crate::gpu::mip_level::unclamped_mip_level;
 use crate::prelude::*;
 use image::GenericImageView;
 use runtime_derive::EnumDataType;
@@ -378,10 +379,12 @@ impl ImageData {
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
         // Shrinking to half or less with a Linear filter, the blit reads a coarser level of the
         // source (`blit.wgsl`).
-        let shrinks_by_half = source_size.width() as f32 >= 2. * destination_rect.w
-            || source_size.height() as f32 >= 2. * destination_rect.h;
+        let shrinks_to_half_or_less = unclamped_mip_level((
+            source_size.width() as f32 / destination_rect.w,
+            source_size.height() as f32 / destination_rect.h,
+        )) >= 1.0;
         // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
-        let source = if shrinks_by_half && settings.filter == InterpolationFilter::Linear {
+        let source = if shrinks_to_half_or_less && settings.filter == InterpolationFilter::Linear {
             self.mipmapped(
                 Key::of(&("mipmapped", self.key)),
                 &self.stored,

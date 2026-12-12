@@ -3,6 +3,7 @@
 //! (`258-Scenes Hand Out a Graph.md`).
 
 use crate::bakes::insert_bakes;
+use crate::convert::image_read_as_function;
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::{
     HirBake, HirColorPlot, HirPlot, is_read_as, is_shown_as_a_color_plot, is_shown_as_a_plot,
@@ -23,8 +24,8 @@ use runtime::operations::prelude::{
 };
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts,
-    ColorLosses, ColorParts, ColorSpaceId, Encoding, Form, GridShape, InheritedRole, LeafType,
-    Part, RadianceToColor, RadianceUnit, SlotType, ValueType,
+    ColorLosses, ColorParts, ColorSpaceId, Form, GridShape, InheritedRole, LeafType, Part,
+    RadianceToColor, SlotType, ValueType,
 };
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -46,7 +47,7 @@ pub async fn compile_root(
     options: CompileDebugOptions,
     task: &TaskContext,
 ) -> Result<Compiled> {
-    compile_unit(fitted_to_render_size(root)?, options, task).await
+    compile_unit(brought_to_render_size(root)?, options, task).await
 }
 
 /// **The whole compiler**, and the only way to an executable: build the callees `node` calls,
@@ -181,9 +182,10 @@ pub(crate) async fn compile_expanded(mut graph: IrGraph, task: &TaskContext) -> 
     })
 }
 
-/// `root`, each image it outputs fitted to the render size - drawn first where it is a
-/// ValueFunction ([`Rendered`]) - its own inputs still the first parameters, in order.
-fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn ErasedHirNode>> {
+/// `root`, each image output brought to the render size: a colour ImageData read over the frame
+/// as any reader reads it, any other fitted - drawn first where it is a ValueFunction
+/// ([`Rendered`]) - its own inputs still the first parameters, in order.
+fn brought_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn ErasedHirNode>> {
     let rendered = (root.output_pin_specs().iter())
         .map(|spec| Rendered::of(&spec.name, &spec.pin_type))
         .collect::<Result<Vec<_>>>()?;
@@ -215,13 +217,18 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
                 fitted_and_encoded(&mut graph, baked, name)?
             }
             Rendered::ReadOverTheFrame(function_type) => {
-                let read = {
+                // TODO(Perf) two passes where one would do: the bake could write straight into
+                // the output's storage, known only at runtime, so `fitted_and_encoded`'s same-size
+                // conversion goes; and an image already at the render size spanning the frame,
+                // read 1:1, needs no bake at all (a choice at runtime, its size and span unknown
+                // here).
+                let over_the_frame = {
                     let mut bake = HirBake::new(function_type)?;
                     bake.label = Some("The image over the frame".into());
                     bake.function.connect(output.clone())?;
                     graph.add_node(bake)
                 };
-                fitted_and_encoded(&mut graph, read, name)?
+                fitted_and_encoded(&mut graph, over_the_frame, name)?
             }
             Rendered::Fitted => fitted_and_encoded(&mut graph, output.clone(), name)?,
             Rendered::AsIs => output.clone(),
@@ -231,9 +238,9 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
     Ok(Box::new(graph))
 }
 
-/// The data type the root's output `spec` has once rendered, before it is fitted to the render
-/// size: a ValueFunction plotted, as a ramp or baked. Errors as [`compile_root`] does on
-/// what the root cannot render.
+/// The data type the root's output `spec` has once rendered, before it is brought to the render
+/// size: a ValueFunction plotted, as a ramp or baked, a colour ImageData read over the frame.
+/// Errors as [`compile_root`] does on what the root cannot render.
 pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
     match Rendered::of(&spec.name, &spec.pin_type)? {
         Rendered::Drawn(drawing) => Ok(drawing.data_type),
@@ -256,9 +263,10 @@ enum Rendered {
     /// A ValueFunction baked into an image of this type at the render size, then fitted.
     Baked(DataType),
     /// A colour ImageData read as a function of the point over the render frame, as any reader
-    /// of it reads it: placed where its span says, what it is outside it filling the rest.
+    /// of it reads it: placed where its span says, what it is outside it filling the rest
+    /// (`356-Root Read Over the Frame.md`).
     ReadOverTheFrame(ValueFunctionType),
-    /// An ImageData of anything else, fitted.
+    /// An ImageData of anything else, or of a type known only at runtime, fitted.
     // TODO(Compiler) read every ImageData over the frame, once a function of a point reads one
     // of numbers or depths.
     Fitted,
@@ -360,7 +368,7 @@ impl Rendered {
                     .connection_into(&DataType::ANY_IMAGE.into())
                     .is_some() =>
             {
-                Ok(read_over_the_frame(data_type)
+                Ok(function_type_over_the_frame(data_type)?
                     .map_or(Rendered::Fitted, Rendered::ReadOverTheFrame))
             }
             PinType::Data(_) => Ok(Rendered::AsIs),
@@ -368,25 +376,21 @@ impl Rendered {
     }
 }
 
-/// The function a colour ImageData of `data_type` is read as over the frame: of a `Position2D`,
-/// premultiplied, as `sample.rs` filters it. `None` for an ImageData of anything else.
-fn read_over_the_frame(data_type: &DataType) -> Option<ValueFunctionType> {
-    let (value_type, form) = match data_type.as_slot().and_then(SlotType::as_leaf) {
-        Some(leaf) => (*leaf.value_type(), leaf.form().clone()),
-        None => (ValueType::Color, Form::FUNCTION_OF_A_POSITION_2D),
+/// The function a colour ImageData of `data_type` is read as over the frame, as code reads one
+/// (`image_read_as_function`); `None` for an ImageData of anything else, or of a type known only
+/// at runtime.
+fn function_type_over_the_frame(data_type: &DataType) -> Result<Option<ValueFunctionType>> {
+    let Some(leaf) = data_type.as_slot().and_then(SlotType::as_leaf) else {
+        return Ok(None);
     };
-    let encoding = match value_type {
-        ValueType::Color => Encoding::linear_color(AlphaEncoding::Premultiplied),
-        ValueType::Radiance => Encoding::Radiance {
-            unit: RadianceUnit::Relative,
-            alpha: AlphaEncoding::Premultiplied,
-        },
-        _ => return None,
-    };
-    Some(ValueFunctionType {
-        encoding: encoding.into(),
-        form,
-    })
+    match leaf.value_type() {
+        // With alpha even where the image has none: past its extent it is what its span says,
+        // transparent unless told otherwise.
+        ValueType::Color | ValueType::Radiance => {
+            image_read_as_function(&leaf.clone().with_alpha()).map(Some)
+        }
+        _ => Ok(None),
+    }
 }
 
 /// A Bundle with an ImageData among its leaves.
@@ -546,7 +550,7 @@ mod tests {
     fn an_image_root_is_fitted_to_the_render_size() {
         let unfitted = compile_blocking(Box::new(fixed_size_image())).unwrap();
         assert!(!reads_the_render_size(&unfitted));
-        let fitted = fitted_to_render_size(Box::new(fixed_size_image())).unwrap();
+        let fitted = brought_to_render_size(Box::new(fixed_size_image())).unwrap();
         let executable = compile_blocking(fitted).unwrap();
         assert!(reads_the_render_size(&executable));
         assert!(
@@ -571,7 +575,8 @@ mod tests {
         graph.add_output("red", red);
         graph.add_output("number", number);
         graph.add_output("green", green);
-        let executable = compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
+        let executable =
+            compile_blocking(brought_to_render_size(Box::new(graph)).unwrap()).unwrap();
         let function = executable.entry_function();
         assert_eq!(function.code.outputs.len(), 3);
         let fits = function
@@ -598,7 +603,7 @@ mod tests {
             graph.add_node(flat_color)
         };
         graph.set_output(image);
-        let root = fitted_to_render_size(Box::new(graph)).unwrap();
+        let root = brought_to_render_size(Box::new(graph)).unwrap();
         let executable = compile_blocking(root).unwrap();
         let own: Vec<Option<&str>> = executable
             .entry_function()
@@ -618,7 +623,7 @@ mod tests {
         let mut graph = HirGraph::new();
         let number = graph.add_node(HirConstant::new(NumberValue(1.0)));
         graph.set_output(number);
-        let root = fitted_to_render_size(Box::new(graph)).unwrap();
+        let root = brought_to_render_size(Box::new(graph)).unwrap();
         assert!(!reads_the_render_size(&compile_blocking(root).unwrap()));
     }
 
@@ -642,7 +647,7 @@ mod tests {
             graph.add_node(bundle)
         };
         graph.set_output(bundle);
-        assert!(fitted_to_render_size(Box::new(graph)).is_err());
+        assert!(brought_to_render_size(Box::new(graph)).is_err());
     }
 
     /// The root shows an output declared `Radiance` tonemapped, as a sink
@@ -659,7 +664,7 @@ mod tests {
             };
             graph.set_output(image);
             let executable =
-                compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
+                compile_blocking(brought_to_render_size(Box::new(graph)).unwrap()).unwrap();
             executable
                 .entry_function()
                 .code
@@ -704,7 +709,7 @@ mod tests {
                 .unwrap(),
         );
         graph.set_output(function);
-        compile_blocking(fitted_to_render_size(Box::new(graph))?)
+        compile_blocking(brought_to_render_size(Box::new(graph))?)
     }
 
     /// A function of a number computing one is plotted over the arguments and values its driver

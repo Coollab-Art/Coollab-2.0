@@ -6,9 +6,9 @@
 use super::*;
 use crate::Counter;
 use crate::operations::{
-    ClampedReading, ColorTargetDesc, OpColorAttachment, OpConvertImage, OpCountFromInteger,
-    OpJoinImageStorage, OpMipmapped, OpRenderPass, OpRenderPipeline, OpUninitializedImage,
-    StorageSource, TargetFormat,
+    ClampedReading, ColorTargetDesc, MipConversion, OpColorAttachment, OpConvertImage,
+    OpCountFromInteger, OpJoinImageStorage, OpMipmapped, OpRenderPass, OpRenderPipeline,
+    OpUninitializedImage, StorageSource, TargetFormat,
 };
 use slots::{
     AlphaEncoding, ColorLosses, ColorRange, ColorSpace, Encoding, Format, SlotType, Stored,
@@ -215,9 +215,11 @@ fn a_clamp_known_only_at_runtime_warns_at_runtime() {
     let mipmapping = |image, target| {
         Operation::Mipmapped(OpMipmapped {
             image: InputPin::new(image),
-            target: Some(InputPin::new(target)),
-            also_accepted: None,
-            losses: ColorLosses::default(),
+            conversion: Some(MipConversion {
+                target: InputPin::new(target),
+                also_accepted: None,
+                losses: ColorLosses::default(),
+            }),
             runtime_clamp_warning: Some(clamped_reading()),
         })
     };
