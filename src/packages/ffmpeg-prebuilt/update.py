@@ -66,7 +66,7 @@ def pin(tag: str) -> None:
     with tempfile.TemporaryDirectory(prefix="ffmpeg-prebuilt-pin-") as temporary:
         for name in PLATFORMS:
             checksums[name] = sha256(download(tag, name, Path(temporary)))
-    RELEASE_JSON.write_text(json.dumps({"tag": tag, "sha256": checksums}, indent=2) + "\n")
+    RELEASE_JSON.write_text(json.dumps({"tag": tag, "sha256": checksums}, indent=2) + "\n", newline="\n")
 
 
 def this_platform() -> str:
