@@ -32,13 +32,13 @@ use utils::{Clamped, Error, Result};
 
 const BAR_HEIGHT: f32 = 24.0;
 /// A mark's body, under the ramp.
-const MARK_BODY_HEIGHT: f32 = 17.0;
+const MARK_BODY_HEIGHT: f32 = 13.0;
 /// Half a mark's width, which the ramp is inset by on either side.
-pub(crate) const MARK_HALF_WIDTH: f32 = 7.0;
+pub(crate) const MARK_HALF_WIDTH: f32 = 5.0;
 /// A mark's roof, the triangle pointing at its position, over the ramp's bottom.
-const MARK_ROOF_HEIGHT: f32 = 8.0;
+const MARK_ROOF_HEIGHT: f32 = 6.0;
 /// The edge of a mark around its colour.
-const MARK_MARGIN: f32 = 3.0;
+const MARK_MARGIN: f32 = 2.0;
 /// What a screen reader, or a test, calls the ramp and its marks.
 pub(crate) const RAMP_LABEL: &str = "Colour ramp";
 /// How far below the widget, in widget heights, a mark dragged is deleted as it is released: far
@@ -280,17 +280,17 @@ fn draw_marks(
     let painter =
         ui.painter_at(strip.expand2(vec2(MARK_HALF_WIDTH, MARK_ROOF_HEIGHT) + vec2(2.0, 2.0)));
     let visuals = ui.visuals();
-    // Lighter than the panel, so the marks stand out of it.
-    let body = (visuals.widgets.inactive.bg_fill).lerp_to_gamma(visuals.text_color(), 0.45);
+    // Lighter than the panel, so the marks stand out of it; the selected one's as strong as text.
+    let edge = (visuals.widgets.inactive.bg_fill).lerp_to_gamma(visuals.text_color(), 0.45);
     let pixels_per_point = ui.pixels_per_point();
     for key in keys.iter().filter(|key| Some(key.id) != hidden) {
         let x = (along.to_screen(key.position) * pixels_per_point).round() / pixels_per_point;
         let (eaves, bottom) = (strip.top(), strip.bottom());
         let top = eaves - MARK_ROOF_HEIGHT;
-        let stroke = if selected == Some(key.id) {
-            Stroke::new(1.5, visuals.strong_text_color())
+        let body = if selected == Some(key.id) {
+            visuals.strong_text_color()
         } else {
-            Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color)
+            edge
         };
         painter.add(egui::Shape::convex_polygon(
             vec![
@@ -301,7 +301,7 @@ fn draw_marks(
                 pos2(x - MARK_HALF_WIDTH, eaves),
             ],
             body,
-            stroke,
+            Stroke::NONE,
         ));
         // The mark's shape, MARK_MARGIN in from its sides: its roof's too.
         let half_width = MARK_HALF_WIDTH - MARK_MARGIN;
@@ -500,6 +500,7 @@ fn edit_selected_key(
     commands: &mut CommandQueue,
 ) -> Result<()> {
     ui.label("Position");
+    ui.add_space(2.5);
     let mut position = key.position;
     let dragged = ui.add(
         NumberWidget::new(&mut position)
