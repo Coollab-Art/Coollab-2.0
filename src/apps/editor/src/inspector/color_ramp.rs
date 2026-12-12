@@ -283,9 +283,18 @@ fn draw_marks(
     // Lighter than the panel, so the marks stand out of it; the selected one's as strong as text.
     let edge = (visuals.widgets.inactive.bg_fill).lerp_to_gamma(visuals.text_color(), 0.45);
     let pixels_per_point = ui.pixels_per_point();
+    // On whole pixels, so no edge is blended into the panel half a pixel off: a selected mark's
+    // bottom row, half white, would look grey.
+    let on_pixel = |coordinate: f32| (coordinate * pixels_per_point).round() / pixels_per_point;
+    let (eaves, bottom) = (on_pixel(strip.top()), on_pixel(strip.bottom()));
+    // Lengths on whole pixels too, so each side lands on one from a mark's x.
+    let (mark_half_width, swatch_half_width) = (
+        on_pixel(MARK_HALF_WIDTH),
+        on_pixel(MARK_HALF_WIDTH - MARK_MARGIN),
+    );
+    let swatch_bottom = bottom - on_pixel(MARK_MARGIN);
     for key in keys.iter().filter(|key| Some(key.id) != hidden) {
-        let x = (along.to_screen(key.position) * pixels_per_point).round() / pixels_per_point;
-        let (eaves, bottom) = (strip.top(), strip.bottom());
+        let x = on_pixel(along.to_screen(key.position));
         let top = eaves - MARK_ROOF_HEIGHT;
         let body = if selected == Some(key.id) {
             visuals.strong_text_color()
@@ -295,26 +304,24 @@ fn draw_marks(
         painter.add(egui::Shape::convex_polygon(
             vec![
                 pos2(x, top),
-                pos2(x + MARK_HALF_WIDTH, eaves),
-                pos2(x + MARK_HALF_WIDTH, bottom),
-                pos2(x - MARK_HALF_WIDTH, bottom),
-                pos2(x - MARK_HALF_WIDTH, eaves),
+                pos2(x + mark_half_width, eaves),
+                pos2(x + mark_half_width, bottom),
+                pos2(x - mark_half_width, bottom),
+                pos2(x - mark_half_width, eaves),
             ],
             body,
             Stroke::NONE,
         ));
         // The mark's shape, MARK_MARGIN in from its sides: its roof's too.
-        let half_width = MARK_HALF_WIDTH - MARK_MARGIN;
         let peak = top + MARK_MARGIN * MARK_HALF_WIDTH.hypot(MARK_ROOF_HEIGHT) / MARK_HALF_WIDTH;
-        let swatch_eaves = peak + MARK_ROOF_HEIGHT * half_width / MARK_HALF_WIDTH;
-        let swatch_bottom = bottom - MARK_MARGIN;
+        let swatch_eaves = peak + MARK_ROOF_HEIGHT * swatch_half_width / mark_half_width;
         painter.add(egui::Shape::convex_polygon(
             vec![
                 pos2(x, peak),
-                pos2(x + half_width, swatch_eaves),
-                pos2(x + half_width, swatch_bottom),
-                pos2(x - half_width, swatch_bottom),
-                pos2(x - half_width, swatch_eaves),
+                pos2(x + swatch_half_width, swatch_eaves),
+                pos2(x + swatch_half_width, swatch_bottom),
+                pos2(x - swatch_half_width, swatch_bottom),
+                pos2(x - swatch_half_width, swatch_eaves),
             ],
             color32_of(&key.value),
             Stroke::NONE,
