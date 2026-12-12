@@ -6,7 +6,7 @@
 
 use super::keys::{
     AxisMapping, Key, KeyEdits, cached_keys, interpolation_before, key_menu_head, key_of, menu_key,
-    nearest_within, span_of, widget_size,
+    nearest_within, on_pixels, span_of, widget_size,
 };
 use crate::command::CommandQueue;
 use crate::command::commands::history::Batch;
@@ -86,6 +86,7 @@ pub(super) fn keyframe_editor(
     let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::click_and_drag());
+    let rect = on_pixels(ui, rect);
     let view = PlotView {
         arguments: memory.arguments.unwrap_or_else(|| padded_positions(&keys)),
         values: (memory.drag.map(|drag| drag.values)).unwrap_or_else(|| values_of(&keys)),
@@ -319,7 +320,7 @@ fn add_on_double_click(
         // Where it is clicked, never sampled from the curve: a key is what the user puts there.
         let at = mapping.to_data(pointer);
         let value = Value::Number(NumberValue(at.y));
-        commands.push(edits.add(at.x, &value, interpolation_before(keys, at.x))?);
+        commands.push(edits.add(None, at.x, &value, interpolation_before(keys, at.x))?);
     }
     Ok(())
 }

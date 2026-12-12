@@ -18,8 +18,9 @@ const KEPT_FRAMES: usize = 120;
 pub struct PreviewProfile {
     profiler: OpProfiler,
     /// Each UiNode's time in each of the last frames counted, the latest last:
-    /// zero in a frame it did not run in.
-    recent_node_times: HashMap<NodeId, VecDeque<Duration>>,
+    /// `None` in a frame it did not run in. A UiNode can run in no time at all
+    /// - its code composed into another's pass - and still runs.
+    recent_node_times: HashMap<NodeId, VecDeque<Option<Duration>>>,
     /// The latest step and render pulls seen, by their index: what tells a
     /// frame's pulls from the earlier ones.
     last_seen: (Option<u64>, Option<u64>),
@@ -146,9 +147,15 @@ impl PreviewProfile {
             .collect()
     }
 
-    /// Over the last frames counted.
+    /// Over the last frames counted, zero in those it did not run in.
     pub fn node_timing(&self, node: NodeId) -> Option<DurationSummary> {
-        DurationSummary::of(self.recent_node_times.get(&node)?.iter().copied().collect())
+        DurationSummary::of(
+            self.recent_node_times
+                .get(&node)?
+                .iter()
+                .map(|time| time.unwrap_or_default())
+                .collect(),
+        )
     }
 
     /// Each UiNode's times over the last frames counted, and each op of the
@@ -275,19 +282,22 @@ impl PreviewProfile {
         }
     }
 
-    /// One frame into every UiNode's recent times, zero for a UiNode not in it;
-    /// a UiNode whose kept frames are all zeros is forgotten.
+    /// One frame into every UiNode's recent times; a UiNode that ran in none
+    /// of the kept frames is forgotten. Never on its times being zero: a
+    /// UiNode composed into another's pass takes none of its own, and would
+    /// be forgotten and found again every frame, its badge flashing.
     fn count_frame(&mut self, mut frame: HashMap<NodeId, Duration>) {
         for (node, times) in &mut self.recent_node_times {
-            times.push_back(frame.remove(node).unwrap_or_default());
+            times.push_back(frame.remove(node));
             if times.len() > KEPT_FRAMES {
                 times.pop_front();
             }
         }
         self.recent_node_times
-            .retain(|_, times| times.iter().any(|time| !time.is_zero()));
+            .retain(|_, times| times.iter().any(Option::is_some));
         for (node, time) in frame {
-            self.recent_node_times.insert(node, VecDeque::from([time]));
+            self.recent_node_times
+                .insert(node, VecDeque::from([Some(time)]));
         }
     }
 }
@@ -390,5 +400,28 @@ mod tests {
     #[test]
     fn no_time_names_no_node() {
         assert!(costliest_of(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_node_running_in_no_time_keeps_its_timing_every_frame() {
+        let node = NodeId::new(1, 0);
+        let mut profile = PreviewProfile::default();
+        for _ in 0..3 {
+            profile.count_frame(HashMap::from([(node, Duration::ZERO)]));
+            assert!(profile.node_timing(node).is_some());
+        }
+    }
+
+    #[test]
+    fn a_node_is_forgotten_once_it_ran_in_none_of_the_kept_frames() {
+        let node = NodeId::new(1, 0);
+        let mut profile = PreviewProfile::default();
+        profile.count_frame(HashMap::from([(node, Duration::from_millis(1))]));
+        for _ in 0..KEPT_FRAMES - 1 {
+            profile.count_frame(HashMap::new());
+        }
+        assert!(profile.node_timing(node).is_some());
+        profile.count_frame(HashMap::new());
+        assert!(profile.node_timing(node).is_none());
     }
 }

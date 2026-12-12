@@ -244,6 +244,11 @@ fn new_id() -> Result<u64> {
     random_u64().context("could not draw a random id for a table's column or row")
 }
 
+/// A fresh id for a row (`new_id`).
+pub fn new_row_id() -> Result<RowId> {
+    new_id().map(RowId::from_raw)
+}
+
 /// Writes the authored table at `scene` as a CSV at `path`, encoded and
 /// written off the UI thread.
 fn start_csv_export(
