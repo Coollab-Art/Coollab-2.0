@@ -43,12 +43,12 @@ jobs:
         run: |
           mkdir -p out/lib
           cp -r prefix/include out/
-          # The SONAME the loader asks for, and a linker script under the name
-          # the linker looks for, instead of symlinks a Windows checkout loses.
+          # Each library under its SONAME, which the loader asks for, and the
+          # name the linker looks for a symlink to it.
           for library in $FFMPEG_LIBRARIES; do
             soname=$(readelf -d "prefix/lib/lib$library.so" | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p')
             cp -L "prefix/lib/$soname" out/lib/
-            echo "INPUT($soname)" > "out/lib/lib$library.so"
+            ln -s "$soname" "out/lib/lib$library.so"
           done
       - uses: ./.github/actions/package-ffmpeg
         with:
@@ -93,10 +93,12 @@ jobs:
         run: |
           mkdir -p out/lib
           cp -r prefix-arm64/include out/
-          # One universal file per library, under its unversioned name: the
-          # loader asks for the install name, which `build.rs` copies it as.
+          # One universal file per library, under its install name, which the
+          # loader asks for, and the name the linker looks for a symlink to it.
           for library in $FFMPEG_LIBRARIES; do
-            lipo -create "prefix-arm64/lib/lib$library.dylib" "prefix-x86_64/lib/lib$library.dylib" -output "out/lib/lib$library.dylib"
+            loaded_as=$(basename "$(otool -D "prefix-arm64/lib/lib$library.dylib" | tail -n 1)")
+            lipo -create "prefix-arm64/lib/lib$library.dylib" "prefix-x86_64/lib/lib$library.dylib" -output "out/lib/$loaded_as"
+            ln -s "$loaded_as" "out/lib/lib$library.dylib"
           done
       - uses: ./.github/actions/package-ffmpeg
         with:

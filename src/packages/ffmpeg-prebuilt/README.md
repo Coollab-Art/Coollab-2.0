@@ -5,10 +5,10 @@ The FFmpeg Coollab decodes videos with: a minimal LGPL build of FFmpeg, with dav
 `python src/packages/ffmpeg-prebuilt/update.py` fetches the pinned release's archive for the machine it runs on, and unpacks it here:
 
 - `include/` - the headers.
-- `lib/` - the libraries: the DLLs and import libraries on Windows, the `.so.N` under its SONAME (and a linker script as `.so`) on Linux, one universal `.dylib` per library on macOS. A copy of `release.json` says which release they are.
+- `lib/` - the libraries: the DLLs and import libraries on Windows, on Linux and macOS each library under the name the loader asks for (its SONAME, `libavcodec.so.63`, or its install name, a universal `libavcodec.63.dylib`), with a symlink to it under the name the linker looks for, as FFmpeg installs them. A copy of `release.json` says which release they are.
 - `licenses/` and `SOURCE.txt` - the licenses, and the versions and configure line, which the release ships.
 
-`src/.cargo/config.toml` sets `FFMPEG_DIR` to this folder, so `ffmpeg-sys-the-third` links it, with nothing installed. The crate's `build.rs` refuses to build when the `release.json` fetched differs from the pinned one, and copies the libraries into `target/<profile>/`, under the names the loader asks for; the release workflow packages them from there. A package whose binaries run video calls `ffmpeg_prebuilt::link_beside_the_executable` from its own build script, for the rpath they find the libraries by. CI fetches it in `.github/actions/setup-rust`, cached until `release.json` changes.
+`src/.cargo/config.toml` sets `FFMPEG_DIR` to this folder, so `ffmpeg-sys-the-third` links it, with nothing installed. The crate's `build.rs` refuses to build when the `release.json` fetched differs from the pinned one, and copies the libraries into `target/<profile>/`, without the symlinks; the release workflow packages them from there. A package whose binaries run video calls `ffmpeg_prebuilt::link_beside_the_executable` from its own build script, for the rpath they find the libraries by. CI fetches it in `.github/actions/setup-rust`, cached until `release.json` changes.
 
 Sizes of `lib/` for FFmpeg n9.0.3 and dav1d 1.5.5: Windows 13.7 MB, Linux 9.9 MB, macOS 18 MB.
 
