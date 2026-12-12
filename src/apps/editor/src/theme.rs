@@ -264,7 +264,7 @@ pub fn install_fonts(ctx: &egui::Context) {
             "../res/fonts/RobotoMono-Regular.ttf"
         ))),
     );
-    // Holds only colour bitmaps, which epaint draws (its `color_fonts`).
+    // Its COLRv1 version: vector colour glyphs, which epaint draws (its `color_fonts`).
     let emoji = "NotoColorEmoji".to_owned();
     fonts.font_data.insert(
         emoji.clone(),

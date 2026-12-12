@@ -2,7 +2,7 @@
 
 *2026 October 18*
 
-*Superseded by egui 0.37's colour glyphs - epaint draws COLR, sbix and CBDT glyphs itself, behind its `color_fonts` feature, which the editor turns on. The paint-over (`color_emoji.rs`) and the `skrifa` and `harfrust` dependencies are removed; Noto Color Emoji stays one of the editor's fonts (`theme.rs`), now drawn by epaint.*
+*Superseded by egui 0.37's colour glyphs - epaint draws COLR, sbix and CBDT glyphs itself, behind its `color_fonts` feature, which the editor turns on. The paint-over (`color_emoji.rs`) and the `skrifa` and `harfrust` dependencies are removed; Noto Color Emoji stays one of the editor's fonts (`theme.rs`), now drawn by epaint - in its COLRv1 version (5 MB), since epaint renders vector colour glyphs too (with `vello_cpu`), which the rejection of COLRv1 below no longer holds against.*
 
 The bug report block reads "🙏🙏🙏 Please report this bug", and egui drew the hands as a white outline: epaint renders every glyph as a white path (skrifa outlines), so it has no colour emoji at all - no COLR, no sbix, no CBDT. The user asked for it to be generic, so that every emoji renders properly, not only that one. Noto Color Emoji (OFL-1.1, the CBDT version, 10.7 MB) is now one of egui's fonts, after the primary one in every family. It has bitmaps and no outlines, so egui lays an emoji out at its width - epaint shapes with harfrust, so a flag, a skin tone or a ZWJ family is one glyph followed by zero-width continuations - and draws nothing there. Before tessellation, `color_emoji.rs` walks every text shape of the frame, finds the blank glyphs that font left, shapes their cluster again to find the glyph, and paints its PNG bitmap over it.
 

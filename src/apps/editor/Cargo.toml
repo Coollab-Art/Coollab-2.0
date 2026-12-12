@@ -67,7 +67,7 @@ slots = {path = "../../packages/slots"}
 # editor's own fonts lack - the box drawing of a compile error, the symbols of
 # key names (⏷).
 egui = {workspace = true, features = ["serde", "default_fonts", "monochrome_emoji_fonts"]}
-# `color_fonts`: draws colour glyphs, Noto Color Emoji's bitmaps.
+# `color_fonts`: draws colour glyphs, Noto Color Emoji's.
 epaint = {workspace = true, features = ["color_fonts"]}
 egui-wgpu = {workspace = true}
 # `accesskit`: describes the UI to screen readers.
