@@ -17,6 +17,7 @@ use std::task::{Context, Waker};
 use utils::lock;
 
 mod read_back;
+mod sorted_table;
 
 /// Holds each job it is given until `release`.
 #[derive(Debug, Default)]

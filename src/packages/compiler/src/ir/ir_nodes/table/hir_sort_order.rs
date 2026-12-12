@@ -17,11 +17,12 @@ pub struct HirSortOrder {
     pub descending: InputPin<DtyBool>,
     /// The Table it sorts.
     table_type: Table,
+    runs: SortRuns,
 }
 
 impl HirSortOrder {
-    /// Of the rows of a Table of `table`.
-    pub fn new(table: Table) -> Self {
+    /// Of the rows of a Table of `table`, sorted where `runs` says.
+    pub fn new(table: Table, runs: SortRuns) -> Self {
         Self {
             label: None,
             // Only its key column is read, which holds no encoding choice.
@@ -30,11 +31,16 @@ impl HirSortOrder {
             key: InputPin::new("key"),
             descending: InputPin::new("descending"),
             table_type: table,
+            runs,
         }
     }
 
     pub(crate) fn table_type(&self) -> &Table {
         &self.table_type
+    }
+
+    pub(crate) fn runs(&self) -> SortRuns {
+        self.runs
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.

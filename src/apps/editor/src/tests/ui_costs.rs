@@ -398,17 +398,6 @@ fn switching_a_colour_space_recompiles_nothing() {
         let node = place(&mut editor, brick, Pos2::ZERO);
         render_node(&mut editor, node);
         editor.settle();
-        if brick == "Bricks/Color Ramp.clbbrick" {
-            // Halfway along the default black-to-white keys.
-            editor
-                .run_command(graph::SetPinValue {
-                    node,
-                    pin: SlotId::new("t").unwrap(),
-                    value: Some(Value::Number(NumberValue(0.5))),
-                })
-                .unwrap();
-            editor.settle();
-        }
         let in_oklab = export(&mut editor, 4, 4);
         let compiles = editor.compiles_ended();
         let linear = EnumValue::from_option(&EnumOption {
@@ -426,6 +415,7 @@ fn switching_a_colour_space_recompiles_nothing() {
         editor.settle();
         assert_eq!(editor.compiles_ended(), compiles, "{brick}");
         let in_linear = export(&mut editor, 4, 4);
+        // Mid-ramp for the Color Ramp, its unwired `t` a Linear Gradient: a grey the space changes.
         assert_ne!(in_oklab[(2, 2)], in_linear[(2, 2)], "{brick}");
         assert!(editor.take_error().is_none(), "{brick}");
     }

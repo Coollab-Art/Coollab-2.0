@@ -18,7 +18,7 @@ use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::fmt;
 use strum::IntoEnumIterator;
-use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
+use utils::{OptionExt, Result, ResultExt, to_title_case, unsupported_error, user_error};
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1034,12 +1034,13 @@ impl DeclaredInput {
         }
     }
 
-    /// Its options, each with the label the dropdown shows where it is not its id: those it lists;
+    /// Its options, each with the label the dropdown shows: those it lists, labelled by their ids
+    /// in title case, as an input is (`ping_pong` shows "Ping Pong");
     /// for a `ColorSpace`, which lists none, the colour spaces, labelled by their names, in the
     /// order of `ColorSpaceId::iter` - the conversions of a colour in a space picked at runtime
     /// index them by their number (`CodeEncoding::possible_encodings`). A user error for a
     /// `ColorSpace` listing its own.
-    fn declared_options(&self) -> Result<Vec<(OptionId, Option<&'static str>)>> {
+    fn declared_options(&self) -> Result<Vec<(OptionId, String)>> {
         let is_color_space = matches!(
             self.declared_type,
             DeclaredType::Value(DeclaredLeaf {
@@ -1049,7 +1050,7 @@ impl DeclaredInput {
         );
         if !is_color_space {
             return Ok((self.options.iter())
-                .map(|option| (option.clone(), None))
+                .map(|option| (option.clone(), to_title_case(option.as_str())))
                 .collect());
         }
         if !self.options.is_empty() {
@@ -1057,7 +1058,7 @@ impl DeclaredInput {
                 .fix("remove `options`: its options are the colour spaces"));
         }
         ColorSpaceId::iter()
-            .map(|space| Ok((OptionId::new(space.option_id())?, Some(space.label()))))
+            .map(|space| Ok((OptionId::new(space.option_id())?, space.label().to_owned())))
             .collect()
     }
 
@@ -1079,7 +1080,7 @@ impl DeclaredInput {
             .map(|((option, shown_as), as_int)| EnumOption {
                 as_int,
                 as_string: option.as_str().to_owned(),
-                shown_as: shown_as.map(str::to_owned),
+                shown_as: (shown_as != option.as_str()).then_some(shown_as),
             })
             .collect())
     }

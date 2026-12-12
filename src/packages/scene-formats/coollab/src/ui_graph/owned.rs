@@ -12,7 +12,8 @@ use crate::{PlacedAs, PlacedScene, UiNodeKind};
 use runtime::NodeId;
 use scene_format::{Scene, SceneId, Scenes};
 use slots::{
-    DefaultFunction, Dimension, InputSlot, Interface, LibraryEntryId, SlotId, SlotPath, TableRows,
+    DefaultFunction, Dimension, InputSlot, Interface, LibraryEntryId, PassableScene, SlotId,
+    SlotPath, TableRows, UsersWires,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
@@ -28,6 +29,10 @@ pub trait OwnedNodesView {
 
     /// Whether `node` holds a table for its input `slot`.
     fn holds_table(&self, node: NodeId, slot: &SlotPath) -> bool;
+
+    /// Whether the input `input` of `node` is an argument of the function every wire out of it
+    /// passes it as: what reads it passes that input, so nothing is placed into it.
+    fn is_function_argument(&self, node: NodeId, input: &SlotId) -> bool;
 }
 
 /// What [`plan_owned_nodes`] reads of a UiNode.
@@ -122,7 +127,10 @@ pub fn plan_owned_nodes(
         let scene_gone = (node.kind.scene()).is_some_and(|scene| scenes.name(scene).is_none());
         scene_gone
             || match owner.fed() {
-                Some((owner, input)) => graph.wired_into(owner, input) != Some(node.id),
+                Some((owner, input)) => {
+                    graph.wired_into(owner, input) != Some(node.id)
+                        || graph.is_function_argument(owner, input)
+                }
                 None => {
                     has_renderer
                         || implicit_id != Some(node.id)
@@ -171,6 +179,7 @@ pub fn plan_owned_nodes(
     for node in kept() {
         let is_fed = |input: &SlotId| {
             node.values_set_by_owner.contains_key(input)
+                || graph.is_function_argument(node.id, input)
                 || (graph.wired_into(node.id, input)).is_some_and(|from| !removed.contains(&from))
         };
         if let UiNodeKind::Input(input) = node.kind {
@@ -287,8 +296,9 @@ fn push_owned_tree(
 }
 
 /// What a UiNode placing the scene `holder` places into each of its inputs that `is_fed` says
-/// nothing feeds - no wire, nor UiNode it owns, nor value its owner sets - and that places a
-/// function ([`places_a_function`]): its default function, nested defaults included, each entry
+/// nothing feeds - no wire, nor UiNode it owns, nor value its owner sets, nor argument of the
+/// function it is passed as - and that places a function ([`places_a_function`]): its default
+/// function, nested defaults included, but for the inputs the input it feeds passes, each entry
 /// the scene its holder resolved it to ([`Scene::default_function_copy`]). An input no function
 /// stands in for, or whose default the project holds no copy of, is left out, for the compile to
 /// say so. A user error where a default sets an input its function has not, places itself, sets a
@@ -390,13 +400,16 @@ fn defaults_of(
         let output = output_feeding(slot, interface, its_interface)
             .with_context(|| format!("'{}'", scene.name()))
             .with_context(in_its_default)?;
-        let is_set_to_a_value = |input: &SlotId| function.values().any(|(set, _)| set == input);
+        let arguments = arguments_passed_by(slot, scene.name(), its_interface)?;
+        let is_fed = |input: &SlotId| {
+            arguments.contains(input) || function.values().any(|(set, _)| set == input)
+        };
         placing.push(default);
         let nested = defaults_of(
             scenes,
             Holder::of_scene(scene)?,
             Some((function, resolved)),
-            &is_set_to_a_value,
+            &is_fed,
             placing,
         );
         placing.pop();
@@ -412,6 +425,22 @@ fn defaults_of(
         });
     }
     Ok(placed)
+}
+
+/// The inputs of the scene `name`, of `interface`, that the input `slot` passes as the arguments
+/// of the function it reads it as, placed there with nothing else wired into it: Color over Life
+/// passes a Color Ramp's `t`. None where `slot` reads its value, or refuses it, for the compile to
+/// say why.
+fn arguments_passed_by(slot: &InputSlot, name: &str, interface: &Interface) -> Result<Vec<SlotId>> {
+    let passable = PassableScene {
+        interface,
+        label: name,
+        users_wires: &UsersWires::default(),
+    };
+    Ok(match passable.read_by(&slot.contract)? {
+        Ok(Some(function)) => function.arguments,
+        Ok(None) | Err(_) => Vec::new(),
+    })
 }
 
 /// The output of a function of `candidate` wired into the input `slot` of a scene of `holder`:
@@ -511,6 +540,13 @@ impl OwnedNodesView for UiGraph {
     }
 
     fn holds_table(&self, _: NodeId, _: &SlotPath) -> bool {
+        false
+    }
+
+    // Planned once, its nested defaults' arguments left out as they are placed
+    // (`arguments_passed_by`); a UiNode wired into an input reading it as a function keeps its
+    // defaults, which that input never reads.
+    fn is_function_argument(&self, _: NodeId, _: &SlotId) -> bool {
         false
     }
 }

@@ -102,5 +102,10 @@ pub fn shipped_modules() -> compiler::SharedModuleResolver {
             None,
             include_str!("../../../../apps/editor/res/Library/Modules/keyframe_table.wgsl"),
         ),
+        (
+            "coollab::extrapolation",
+            None,
+            include_str!("../../../../apps/editor/res/Library/Modules/extrapolation.wgsl"),
+        ),
     ]))
 }

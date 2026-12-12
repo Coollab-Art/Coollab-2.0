@@ -2,28 +2,8 @@
 // module cannot call the accessors its importer reads its table through (`keys_position(i)`), so
 // each Brick finds the keys around a position (`keys_segment(x)`), then calls these on them; it
 // compares a key's `interpolation` with the constants generated beside its accessors
-// (`keys_LINEAR`). Held at the nearest key, a position beyond the table is `clamp(x, first, last)`.
-
-/// The position `x` brought between `first` and `last`, a table's first and last keys, the table
-/// repeated beyond them.
-fn keyframe_repeated(x: f32, first: f32, last: f32) -> f32 {
-    let length = last - first;
-    if length <= 0.0 {
-        return first;
-    }
-    return first + length * fract((x - first) / length);
-}
-
-/// The position `x` brought between `first` and `last`, a table's first and last keys, the table
-/// repeated back and forth beyond them.
-fn keyframe_ping_ponged(x: f32, first: f32, last: f32) -> f32 {
-    let length = last - first;
-    if length <= 0.0 {
-        return first;
-    }
-    let along = (x - first) / length;
-    return first + length * (1.0 - abs(2.0 * fract(along / 2.0) - 1.0));
-}
+// (`keys_LINEAR`). Held at the nearest key, a position beyond the table is `clamp(x, first, last)`;
+// repeated, it is `coollab::extrapolation`'s.
 
 /// How far `x` is from the position `start` to the position `end`, from 0 to 1: 0 when they are
 /// one.

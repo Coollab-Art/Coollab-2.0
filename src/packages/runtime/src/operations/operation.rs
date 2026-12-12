@@ -216,7 +216,10 @@ impl Operation {
             Operation::ParseFont(op) => RunsAs::Job(op),
             Operation::ParseCsv(op) => RunsAs::Job(op),
             Operation::ReadTable(op) => RunsAs::Job(op),
-            Operation::SortOrder(op) => RunsAs::Job(op),
+            Operation::SortOrder(op) => match op.runs {
+                SortRuns::InFrame => RunsAs::Inline(op),
+                SortRuns::InBackground => RunsAs::Job(op),
+            },
             Operation::ReadBack(op) => RunsAs::Job(op),
             Operation::VideoPlayer(op) => RunsAs::Job(op),
             Operation::RenderPass(op) => RunsAs::Inline(&**op),
