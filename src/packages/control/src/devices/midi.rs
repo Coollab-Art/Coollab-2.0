@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
-use utils::{Error, Result, internal_error, lock};
+use utils::{Error, Result, internal_error, lock, user_error};
 
 /// The computer's MIDI ports, each opened as it is plugged in, watched on a
 /// thread of its own: listing and opening a port can block, never the frame.
@@ -169,8 +169,10 @@ fn open_ports(events: &Events) -> (Vec<midir::MidiInputConnection<()>>, Vec<Erro
                 tracing::debug!("opened the MIDI port '{port_name}'");
                 connections.push(connection);
             }
+            // Its kind is its whole message; the rest is the input handed back to retry with, which
+            // on Linux (ALSA) can't be shared between threads, as an `Error`'s source must.
             Err(error) => errors.push(
-                Error::from(error)
+                user_error!("{}", error.kind())
                     .context(format!("could not open the MIDI port '{port_name}'"))
                     .fix("close the other app using it, then reconnect the device"),
             ),
