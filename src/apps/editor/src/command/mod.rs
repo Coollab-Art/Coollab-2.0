@@ -32,6 +32,7 @@ use crate::document::{
     Changes, Document, Edit, NodeId, NodeIdMinter, ParticleChanges, SceneId, TableAt,
 };
 use crate::editor_state::PreviewClock;
+use crate::controllers::Controllers;
 use crate::errors::Errors;
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -534,6 +535,9 @@ pub struct CommandContext<'a> {
     pub origins: &'a Origins,
     /// What the OS file picker is modal to. `None` without a window.
     pub dialog_parent: Option<&'a Window>,
+    /// The controllers heard, for the `controllers.*` commands learning a
+    /// mapping or moving the virtual controller.
+    pub controllers: &'a mut Controllers,
     history: &'a mut History,
     /// What the edits of the command being executed may change of the
     /// particle scenes' systems: resolved once they are all made.
@@ -570,6 +574,7 @@ impl<'a> CommandContext<'a> {
         projects: &'a mut Projects,
         origins: &'a Origins,
         dialog_parent: Option<&'a Window>,
+        controllers: &'a mut Controllers,
         history: &'a mut History,
     ) -> Self {
         Self {
@@ -603,6 +608,7 @@ impl<'a> CommandContext<'a> {
             projects,
             origins,
             dialog_parent,
+            controllers,
             history,
             particle_changes: ParticleChanges::default(),
         }

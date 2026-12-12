@@ -26,8 +26,24 @@ pub enum OpenMidi {
     No,
 }
 
-/// The queue every device pushes its events into.
-type Events = Arc<Mutex<VecDeque<ControlEvent>>>;
+/// The queue every device pushes its events into, from its own thread.
+#[derive(Default)]
+struct EventQueue {
+    events: Mutex<VecDeque<ControlEvent>>,
+    /// Called on each event, so whoever reads them runs a frame.
+    wake: Mutex<Option<Box<dyn Fn() + Send>>>,
+}
+
+type Events = Arc<EventQueue>;
+
+impl EventQueue {
+    fn push(&self, event: ControlEvent) {
+        lock(&self.events).push_back(event);
+        if let Some(wake) = &*lock(&self.wake) {
+            wake();
+        }
+    }
+}
 
 impl Devices {
     /// Watches the MIDI ports on a thread of its own, opening each one plugged in,
@@ -46,7 +62,13 @@ impl Devices {
 
     /// The events received since the last call, in order.
     pub fn drain_events(&self) -> Vec<ControlEvent> {
-        lock(&self.events).drain(..).collect()
+        lock(&self.events.events).drain(..).collect()
+    }
+
+    /// Calls `wake` on each event a device sends from then on, from the thread
+    /// it arrives on: an app idle between frames runs one to read it.
+    pub fn set_wake_hook(&self, wake: impl Fn() + Send + 'static) {
+        *lock(&self.events.wake) = Some(Box::new(wake));
     }
 
     /// The devices connected now, the virtual controller first.
@@ -66,7 +88,11 @@ impl Devices {
             .map_or_else(Vec::new, MidiPorts::drain_errors)
     }
 
-    pub fn virtual_controller(&mut self) -> &mut VirtualController {
+    pub fn virtual_controller(&self) -> &VirtualController {
+        &self.virtual_controller
+    }
+
+    pub fn virtual_controller_mut(&mut self) -> &mut VirtualController {
         &mut self.virtual_controller
     }
 }

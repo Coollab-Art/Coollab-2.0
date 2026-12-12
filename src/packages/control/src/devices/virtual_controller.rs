@@ -1,6 +1,5 @@
 use super::Events;
 use crate::{Control, ControlEvent, ControlKind, DeviceName, Motion};
-use utils::lock;
 
 /// A window of sliders and buttons standing in for a controller, so mappings
 /// can be tried without one: a device like any other, its moves queued with
@@ -68,7 +67,7 @@ impl VirtualController {
     }
 
     fn send(&self, kind: ControlKind, motion: Motion) {
-        lock(&self.events).push_back(ControlEvent {
+        self.events.push(ControlEvent {
             control: Self::control(kind),
             motion,
         });

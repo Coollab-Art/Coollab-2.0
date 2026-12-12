@@ -127,6 +127,7 @@ impl TestEditor {
             window: None,
             watch_for_freezes: false,
             build_blitters_ahead: false,
+            open_midi: control::OpenMidi::No,
             clock: Some({
                 let clock_offset = clock_offset.clone();
                 Arc::new(move || Instant::now() + *lock(&clock_offset))

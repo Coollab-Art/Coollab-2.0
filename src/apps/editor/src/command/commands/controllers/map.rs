@@ -1,9 +1,9 @@
-use crate::command::commands::require_nodes;
+use super::require_mappable;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{ControllerMapping, Edit, MappingId, NodeId, input_id, is_mappable};
+use crate::document::{ControllerMapping, Edit, MappingId, NodeId, input_id};
 use control::{Control, Mapping};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -60,38 +60,17 @@ impl Command for Map {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(node) = ctx.document.node(self.node) else {
-            return require_nodes(ctx, [&self.node]);
-        };
-        let input = input_id(self.pin.as_str());
-        let Some(slot) = node.payload.scene_input(input) else {
-            return Availability::unavailable(format!(
-                "node {} has no pin named \"{}\"",
-                self.node, self.pin
-            ));
-        };
-        if !is_mappable(&node.payload, slot) {
-            return Availability::unavailable(format!(
-                "pin \"{}\" takes a {}, which no single control can drive: map a number, an integer, a Bool, an Enum or an Event",
-                self.pin,
-                node.payload.shown_type(slot)
-            ));
-        }
-        if ctx.document.wired_inputs(self.node).contains(&input) {
-            return Availability::unavailable(format!(
-                "a wire feeds pin \"{}\": a controller drives only a value nothing is wired into",
-                self.pin
-            ));
-        }
-        if (ctx.document.controller_mappings_of(self.node, &self.pin))
-            .any(|(_, mapping)| mapping.mapping.control == self.control)
-        {
-            return Availability::nothing_to_do(format!(
-                "{} already drives pin \"{}\"",
-                self.control, self.pin
-            ));
-        }
-        Availability::Available
+        require_mappable(ctx, self.node, &self.pin).and_then(|| {
+            if (ctx.document.controller_mappings_of(self.node, &self.pin))
+                .any(|(_, mapping)| mapping.mapping.control == self.control)
+            {
+                return Availability::nothing_to_do(format!(
+                    "{} already drives pin \"{}\"",
+                    self.control, self.pin
+                ));
+            }
+            Availability::Available
+        })
     }
 
     fn display_name(&self) -> String {

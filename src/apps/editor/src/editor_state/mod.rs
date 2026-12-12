@@ -59,6 +59,8 @@ use web_time::Instant;
 
 use crate::cleanup_prompt::Cleanup;
 use crate::color_emoji::ColorEmoji;
+use crate::controllers::Controllers;
+use control::OpenMidi;
 use crate::command::server::{Server, task_event};
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
@@ -150,6 +152,9 @@ pub struct EditorEnvironment {
     /// Where the task system's "now" comes from: a test drives it by hand.
     /// `None` is the system's clock.
     pub clock: Option<tasks::Clock>,
+    /// Whether the controllers heard include the computer's MIDI ports: not
+    /// in a test, which must not hear a controller plugged into the machine.
+    pub open_midi: OpenMidi,
 }
 
 /// What the files a project uses were looked for at: the project, the
@@ -268,6 +273,8 @@ pub struct EditorState {
     library_events: LibraryEvents,
     /// What the nodes menu is open for. `None` while it is closed.
     nodes_menu_request: Option<NodesMenuRequest>,
+    /// The controllers heard, and what the session remembers of them.
+    controllers: Controllers,
     /// `window.screenshot`s waiting for this frame to be painted, which
     /// submits their readbacks.
     window_captures: Vec<WindowCaptureSender>,
@@ -349,6 +356,7 @@ impl EditorState {
             watch_for_freezes,
             build_blitters_ahead,
             clock,
+            open_midi,
         } = environment;
         let scene_library = scene_library.with_user_root(&directories.library);
         let device = runtime.gpu().device.clone();
@@ -552,6 +560,10 @@ impl EditorState {
                 ..Feedback::default()
             },
             nodes_menu_request: None,
+            controllers: Controllers::new(open_midi, {
+                let egui_ctx = egui_ctx.clone();
+                move || egui_ctx.request_repaint()
+            }),
             window_captures: Vec::new(),
             ui_answers: Vec::new(),
             ui_automation: UiAutomation::installed_on(egui_ctx),

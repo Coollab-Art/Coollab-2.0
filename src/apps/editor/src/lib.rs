@@ -28,6 +28,7 @@ mod color_emoji;
 mod command;
 mod command_button;
 mod conflicts_window;
+mod controllers;
 mod cursor;
 mod debug_options;
 mod directories;
@@ -249,6 +250,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 watch_for_freezes: true,
                 build_blitters_ahead: true,
                 clock: None,
+                open_midi: control::OpenMidi::Yes,
             };
             EditorWindow::new(window.clone(), self.window_mode, environment)
         })();

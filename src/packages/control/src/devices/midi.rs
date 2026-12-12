@@ -157,7 +157,7 @@ fn open_ports(events: &Events) -> (Vec<midir::MidiInputConnection<()>>, Vec<Erro
             &port_name,
             move |_timestamp, bytes, _| {
                 if let Some(event) = parsed_event(bytes, &device) {
-                    lock(&events).push_back(event);
+                    events.push(event);
                 }
             },
             (),

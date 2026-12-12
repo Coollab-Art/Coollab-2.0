@@ -11,6 +11,7 @@ use crate::command::{
 };
 use crate::command_button::command_button;
 use crate::conflicts_window::show_conflicts_window;
+use crate::controllers::commands_from_controls;
 use crate::debug_options::{
     self, FAULT_AUDIO_DEVICE, FAULT_GPU_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
 };
@@ -401,6 +402,7 @@ impl EditorState {
         });
         let preview_captures = &mut self.preview_captures;
         let command_log = &mut self.command_log;
+        let controllers = &mut self.controllers;
         Panel::top("menu_bar").show(ui, |ui| {
             MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
@@ -564,6 +566,7 @@ impl EditorState {
                 projects,
                 origins,
                 dialog_parent,
+                controllers,
                 history,
             );
             let rows = commands::palette_commands()
@@ -606,9 +609,13 @@ impl EditorState {
             projects,
             origins,
             dialog_parent,
+            controllers,
             history,
         );
-        for command in commands.drain() {
+        // After the commands the widgets issued: a control moved this frame acts on what they
+        // left.
+        let from_controls = commands_from_controls(&mut ctx);
+        for command in commands.drain().into_iter().chain(from_controls) {
             match execute_and_publish(command, None, "ui", &mut ctx, server, command_log) {
                 Ok(CommandCompletion::Done(_)) => {}
                 // Kept for its error, which nobody else would read.
