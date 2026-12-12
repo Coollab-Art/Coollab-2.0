@@ -12,6 +12,7 @@ use super::keys::{
     nearest_within, on_pixels, span_of, widget_size,
 };
 use super::value_widgets::color_picker;
+use egui::emath::GuiRounding;
 use crate::command::CommandQueue;
 use crate::command::commands::table::new_row_id;
 use crate::document::TableAt;
@@ -284,7 +285,7 @@ fn draw_marks(
     let body = (visuals.widgets.inactive.bg_fill).lerp_to_gamma(visuals.text_color(), 0.45);
     let pixels_per_point = ui.pixels_per_point();
     for key in keys.iter().filter(|key| Some(key.id) != hidden) {
-        let x = (along.to_screen(key.position) * pixels_per_point).round() / pixels_per_point;
+        let x = along.to_screen(key.position).round_to_pixels(pixels_per_point);
         let (eaves, bottom) = (strip.top(), strip.bottom());
         let top = eaves - MARK_ROOF_HEIGHT;
         let stroke = if selected == Some(key.id) {

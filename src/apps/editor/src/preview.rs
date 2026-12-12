@@ -45,15 +45,28 @@ pub struct BoundTexture {
     pub texture_id: egui::TextureId,
 }
 
-/// Draws the rendered graph, and records the size to render the *next* frame at
-/// (the graph is rendered before egui lays this out, so a resize takes one frame
-/// to follow).
 /// `size`, in points, in physical pixels.
 pub fn physical_size(ui: &egui::Ui, size: egui::Vec2) -> ImageSize {
     let pixels = size * ui.ctx().pixels_per_point();
     ImageSize::new_clamped(pixels.x.round() as u32, pixels.y.round() as u32)
 }
 
+/// `rect` on whole physical pixels, and its size in them: its corner rounded and its size the one
+/// [`physical_size`] gives, so an image of that size drawn over it puts one texel on each pixel.
+/// Rounding both corners instead could make it a pixel wider than that size.
+pub fn on_pixel_grid(ui: &egui::Ui, rect: egui::Rect) -> (egui::Rect, ImageSize) {
+    let pixels_per_point = ui.ctx().pixels_per_point();
+    let size = physical_size(ui, rect.size());
+    let on_pixels = egui::Rect::from_min_size(
+        ((rect.min.to_vec2() * pixels_per_point).round() / pixels_per_point).to_pos2(),
+        egui::vec2(size.width() as f32, size.height() as f32) / pixels_per_point,
+    );
+    (on_pixels, size)
+}
+
+/// Draws the rendered graph, and records the size to render the *next* frame at
+/// (the graph is rendered before egui lays this out, so a resize takes one frame
+/// to follow).
 pub fn show_preview(
     ui: &mut egui::Ui,
     preview_texture: Option<&BoundTexture>,
@@ -63,22 +76,22 @@ pub fn show_preview(
     frames_per_second: f32,
     busy: Option<Busy>,
 ) {
-    let available = ui.available_size();
-    *preview_size = Some(physical_size(ui, available));
+    // On whole physical pixels, one texel each: a rect off the pixel grid, at a fractional scale
+    // or a panel edge between pixels, filters each pixel with its neighbour, blurring the image.
+    let (on_pixels, size) = on_pixel_grid(
+        ui,
+        egui::Rect::from_min_size(ui.max_rect().min, ui.available_size()),
+    );
+    *preview_size = Some(size);
 
     if let Some(preview_texture) = preview_texture {
         paint_checkerboard(ui, ui.max_rect());
-        // On whole physical pixels, one texel each: a rect off the pixel grid, at a fractional
-        // scale or a panel edge between pixels, filters each pixel with its neighbour, blurring
-        // the whole image.
-        let pixels_per_point = ui.ctx().pixels_per_point();
-        let rect = egui::Rect::from_min_size(
-            ((ui.max_rect().min.to_vec2() * pixels_per_point).round() / pixels_per_point).to_pos2(),
-            (available * pixels_per_point).round() / pixels_per_point,
+        ui.painter().image(
+            preview_texture.texture_id,
+            on_pixels,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
         );
-        egui::Image::from_texture((preview_texture.texture_id, rect.size()))
-            .fit_to_exact_size(rect.size())
-            .paint_at(ui, rect);
     }
 
     // TODO(Editor) a corner of the preview is where it fits today, not where it
