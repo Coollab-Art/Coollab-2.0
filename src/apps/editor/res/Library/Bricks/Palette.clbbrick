@@ -1,7 +1,8 @@
 ```json5
 {
     inputs: [
-        {id: "t", type: "Number", default: 0, role: "modifier.input"},
+        // A function picker: a value would show one colour of the palette everywhere (`309-Default Functions.md`).
+        {id: "t", type: "Number", role: "modifier.input", widget: "function", default: "coollab::Linear Gradient"},
         {id: "a", label: "Offset", type: "Vector3", default: [0.5, 0.5, 0.5]},
         {id: "b", label: "Amplitude", type: "Vector3",  default: [0.5, 0.5, 0.5]},
         {id: "c", label: "Frequency", type: "Vector3", default: [1, 1, 1]},

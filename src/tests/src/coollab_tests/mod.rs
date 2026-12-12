@@ -24,10 +24,10 @@ use coollab_formats::{
 use coollab_scenes::SceneCopySource;
 use runtime::{AuthoredTables, NodeId, TableId};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
-use slots::{EditingSpec, LeafType, SlotId, SlotType, ValueType};
+use slots::{EditingSpec, LeafType, LibraryEntryId, SlotId, SlotType, ValueType};
 use std::collections::BTreeMap;
 use std::path::Path;
-use utils::ResultExt;
+use utils::{OptionExt, ResultExt, internal_error};
 
 pub fn tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
@@ -230,15 +230,59 @@ fn shipped_brick(id: SceneId, name: &str) -> Result<Scene> {
 /// The shipped Brick named `name` of the library's folder `folder`, as a project copies it, as
 /// the scene `id`.
 fn shipped_brick_in(id: SceneId, folder: &str, name: &str) -> Result<Scene> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library")
-        .join(folder)
-        .join(format!("{name}.clbbrick"));
-    let source = BrickText::read(&path)?;
+    let source = BrickText::read(&shipped_brick_path(folder, name))?;
     Ok(Scene::from_source(
         id,
         name,
         SceneHashes::of_whole_source(utils::stable_hash(source.text())),
         source.with_modules(shipped_modules()),
     ))
+}
+
+/// Adds to `scenes` the shipped Brick named `name` as the scene `id`, with a copy of each default
+/// function its inputs place, and of theirs, as a project copies them along with it.
+fn add_shipped_brick(scenes: &mut Scenes, id: SceneId, name: &str) -> Result<()> {
+    let scene = shipped_brick(id, name)?;
+    let copies = add_default_function_copies(scenes, &scene)?;
+    scenes.insert_keeping_compiles(scene.with_default_function_copies(copies));
+    Ok(())
+}
+
+/// Adds to `scenes` a copy of each shipped entry `scene`'s inputs place as their default
+/// functions, each the scene of an id of its own, derived from the entry's: the copies `scene`
+/// resolves them to.
+fn add_default_function_copies(
+    scenes: &mut Scenes,
+    scene: &Scene,
+) -> Result<BTreeMap<LibraryEntryId, SceneId>> {
+    let mut copies = BTreeMap::new();
+    let interface = scene.interface().ready_or_error()?;
+    for default in (interface.inputs.iter()).filter_map(|input| input.default_function.as_ref()) {
+        for entry in default.entries() {
+            let [id] = entry.path() else {
+                return Err(internal_error!(
+                    "the default function '{entry}' is no shipped Brick"
+                ));
+            };
+            let name = id.as_str();
+            let folder = ["Bricks", "Particles"]
+                .into_iter()
+                .find(|folder| shipped_brick_path(folder, name).exists())
+                .with_context(|| format!("no shipped Brick is named '{name}'"))?;
+            let copy = SceneId::from_raw(utils::stable_hash(&entry.to_string()));
+            let default = shipped_brick_in(copy, folder, name)?;
+            let nested = add_default_function_copies(scenes, &default)?;
+            scenes.insert_keeping_compiles(default.with_default_function_copies(nested));
+            copies.insert(entry.clone(), copy);
+        }
+    }
+    Ok(copies)
+}
+
+/// Where the shipped Brick named `name` of the library's folder `folder` is.
+fn shipped_brick_path(folder: &str, name: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../apps/editor/res/Library")
+        .join(folder)
+        .join(format!("{name}.clbbrick"))
 }

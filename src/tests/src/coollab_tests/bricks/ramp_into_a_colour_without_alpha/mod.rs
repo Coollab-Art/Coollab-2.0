@@ -9,17 +9,15 @@
 
 use crate::Result;
 use crate::coollab_tests::{
-    Project, copied_scene, image_output_node, shipped_brick, ui_node, wire,
+    Project, add_default_function_copies, copied_scene, image_output_node, ui_node, wire,
 };
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
 use scene_format::{SceneId, Scenes};
-use std::collections::BTreeMap;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const GLOW: SceneId = SceneId::from_raw(1);
-const COLOR_RAMP: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
     let graph = UiGraph::new(
@@ -38,18 +36,15 @@ pub fn test() -> Result<Project> {
     })
 }
 
-/// The Brick beside the test, and the copy of the shipped Color Ramp its default resolves to, as
-/// a project copies it along with it.
+/// The Brick beside the test, and the copies of the shipped default functions it places, as a
+/// project copies them along with it.
 fn scenes() -> Result<Scenes> {
-    let defaults = BTreeMap::from([("coollab::Color Ramp".parse()?, COLOR_RAMP)]);
     let mut scenes = Scenes::new();
-    scenes.insert_keeping_compiles(
-        copied_scene(
-            GLOW,
-            "src/coollab_tests/bricks/ramp_into_a_colour_without_alpha/glow.clbbrick",
-        )?
-        .with_default_function_copies(defaults),
-    );
-    scenes.insert_keeping_compiles(shipped_brick(COLOR_RAMP, "Color Ramp")?);
+    let glow = copied_scene(
+        GLOW,
+        "src/coollab_tests/bricks/ramp_into_a_colour_without_alpha/glow.clbbrick",
+    )?;
+    let copies = add_default_function_copies(&mut scenes, &glow)?;
+    scenes.insert_keeping_compiles(glow.with_default_function_copies(copies));
     Ok(scenes)
 }

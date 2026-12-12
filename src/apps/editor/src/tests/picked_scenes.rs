@@ -740,6 +740,40 @@ fn the_ramp_of_a_pick_is_drawn_in_its_owner_s_inspector() {
     assert!(editor.take_error().is_none());
 }
 
+/// A Color Ramp passed as a function of a number - placed as a default, or wired by the user -
+/// owns nothing for its `t`, which what reads it passes: a Linear Gradient there would show
+/// controls doing nothing. Unwired, it places one again, to show its whole ramp.
+#[test]
+fn a_ramp_passed_as_a_function_owns_nothing_for_its_argument() {
+    let mut editor = TestEditor::new();
+    reload_entries(
+        &mut editor,
+        vec![brick_entry("Bricks/Ramped.clbbrick", RAMPED_BRICK)],
+    );
+    let t = SlotId::new("t").unwrap();
+    let ramped = place(&mut editor, "Bricks/Ramped.clbbrick", Pos2::ZERO);
+    let default_ramp = owned(&editor, ramped, "color");
+    assert_eq!(editor.document().owned_at(default_ramp, &t), None);
+
+    let ramp = place(&mut editor, "Bricks/Color Ramp.clbbrick", Pos2::ZERO);
+    assert!(editor.document().owned_at(ramp, &t).is_some());
+    editor
+        .run_command(Connect {
+            from: egui_noodle::OutPin {
+                node: ramp,
+                output: output_id("main"),
+            },
+            to: input(ramped, "color"),
+            quick_fix: None,
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(editor.document().owned_at(ramp, &t), None);
+    undo(&mut editor);
+    assert!(editor.document().owned_at(ramp, &t).is_some());
+    assert!(editor.take_error().is_none());
+}
+
 /// A colour of a number, read through the function wired into its `color`, a Color Ramp by
 /// default.
 const RAMPED_BRICK: &str = r#"

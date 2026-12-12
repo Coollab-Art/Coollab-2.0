@@ -8,7 +8,7 @@
 
 use crate::Result;
 use crate::coollab_tests;
-use crate::coollab_tests::{Project, shipped_brick, wire};
+use crate::coollab_tests::{Project, add_shipped_brick, wire};
 use crate::test_definition::Authored;
 use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
@@ -119,7 +119,7 @@ fn shipped_drawn(
         UiNodeKind::Scene(PlacedScene::new(DRAWING)),
     );
     let mut scenes = Scenes::new();
-    scenes.insert_keeping_compiles(shipped_brick(SHOWN, name)?);
+    add_shipped_brick(&mut scenes, SHOWN, name)?;
     scenes.insert_keeping_compiles(drawn_by.scene(DRAWING));
     Ok(Project {
         graph: UiGraph::new(

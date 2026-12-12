@@ -623,6 +623,11 @@ pub fn library() -> SceneLibrary {
             "Bricks/Color Ramp.clbbrick",
             include_str!("../../res/Library/Bricks/Color Ramp.clbbrick"),
         ),
+        // The default function of Color Ramp's `t`.
+        (
+            "Bricks/Linear Gradient.clbbrick",
+            include_str!("../../res/Library/Bricks/Linear Gradient.clbbrick"),
+        ),
         // A modifier of a position.
         (
             "Bricks/Rotate.clbbrick",

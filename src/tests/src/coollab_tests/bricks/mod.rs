@@ -7,7 +7,7 @@
 use crate::Result;
 use crate::coollab_tests;
 use crate::coollab_tests::{
-    Project, copied_scene, image_output_node, shipped_brick, ui_node, wire,
+    Project, add_shipped_brick, copied_scene, image_output_node, shipped_brick, ui_node, wire,
 };
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
@@ -21,6 +21,7 @@ use slots::{ClockRole, InheritedRole, SlotId, SlotPath};
 coollab_tests!(
     angular_gradient,
     checkerboard_into_isf_texture_lod,
+    color_ramp_unwired,
     colors_mixed_toward_transparent,
     colour_into_a_function_without_alpha,
     combined_color_of_two_noises,
@@ -44,6 +45,7 @@ coollab_tests!(
     outline_of_a_picked_graph_scene,
     outline_aligned,
     over_of_two_images,
+    palette_unwired,
     png_mixed_toward_transparent,
     radial_gradient,
     ramp_into_a_colour_without_alpha,
@@ -205,8 +207,7 @@ fn shipped_chain(
         .collect::<Result<_>>()?;
     let mut scenes = Scenes::new();
     for (index, name) in names.iter().enumerate() {
-        let id = SceneId::from_raw(index as u64 + 1);
-        scenes.insert_keeping_compiles(shipped_brick(id, name)?);
+        add_shipped_brick(&mut scenes, SceneId::from_raw(index as u64 + 1), name)?;
     }
     Ok(Project {
         graph: UiGraph::new(ROOT, nodes, connections),

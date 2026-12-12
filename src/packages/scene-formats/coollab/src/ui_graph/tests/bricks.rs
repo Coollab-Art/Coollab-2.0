@@ -1657,6 +1657,7 @@ fn an_input_of_a_bundle_fails_alone_its_neighbours_planned() {
 
 pub(super) const COLOR_RAMP_ID: SceneId = SceneId::from_raw(70);
 pub(super) const GLOWING_ID: SceneId = SceneId::from_raw(71);
+const LINEAR_GRADIENT_ID: SceneId = SceneId::from_raw(77);
 
 /// Glows by a function of a number computing an sRGB colour without alpha, as a raymarcher reads
 /// its palette: what its input reads differs from what the Color Ramp it defaults to computes,
@@ -1676,19 +1677,30 @@ fn main(p: vec2f) -> vec4f {
 ```
 "#;
 
-/// The Glowing Brick, its unwired `color` placing the shipped Color Ramp.
+/// The Glowing Brick, its unwired `color` placing the shipped Color Ramp, whose unwired `t` places
+/// the shipped Linear Gradient.
 pub(super) fn glowing_scenes() -> Scenes {
     let mut scenes = scenes();
-    let color_ramp = BrickText::new(
-        include_str!("../../../../../../apps/editor/res/Library/Bricks/Color Ramp.clbbrick")
-            .to_owned(),
-    )
-    .with_modules(shipped_modules());
-    scenes.insert_keeping_compiles(Scene::from_source(
-        COLOR_RAMP_ID,
-        "Color Ramp",
-        SceneHashes::of_whole_source(0),
-        color_ramp,
+    let shipped_brick_scene = |id, name, text: &str| {
+        let source = BrickText::new(text.to_owned()).with_modules(shipped_modules());
+        Scene::from_source(id, name, SceneHashes::of_whole_source(0), source)
+    };
+    let ramp_defaults = BTreeMap::from([(
+        "coollab::Linear Gradient".parse().unwrap(),
+        LINEAR_GRADIENT_ID,
+    )]);
+    scenes.insert_keeping_compiles(
+        shipped_brick_scene(
+            COLOR_RAMP_ID,
+            "Color Ramp",
+            include_str!("../../../../../../apps/editor/res/Library/Bricks/Color Ramp.clbbrick"),
+        )
+        .with_default_function_copies(ramp_defaults),
+    );
+    scenes.insert_keeping_compiles(shipped_brick_scene(
+        LINEAR_GRADIENT_ID,
+        "Linear Gradient",
+        include_str!("../../../../../../apps/editor/res/Library/Bricks/Linear Gradient.clbbrick"),
     ));
     let defaults = BTreeMap::from([("coollab::Color Ramp".parse().unwrap(), COLOR_RAMP_ID)]);
     scenes.insert_keeping_compiles(
@@ -1704,6 +1716,16 @@ pub(super) fn glowing_scenes() -> Scenes {
 fn a_function_computing_a_colour_in_a_runtime_space_is_converted_on_its_wire() {
     let previewed = shown_last(vec![ui_node(GLOWING_ID, "glowing")], vec![]);
     compile_against(&previewed, &glowing_scenes()).unwrap();
+}
+
+/// The Color Ramp Glowing places into its `color` places nothing into its `t`, which Glowing
+/// passes: a Linear Gradient there would never be read, its controls doing nothing.
+#[test]
+fn a_default_places_nothing_into_the_arguments_its_reader_passes() {
+    let graph = shown_last(vec![ui_node(GLOWING_ID, "glowing")], vec![]).graph;
+    let plan = plan_owned_nodes(&graph, &BTreeMap::new(), &glowing_scenes(), None).unwrap();
+    let placed: Vec<SceneId> = plan.placed.iter().map(|owned| owned.scene).collect();
+    assert_eq!(placed, vec![COLOR_RAMP_ID]);
 }
 
 /// A colour, with alpha, wired into a function computing a colour without alpha is a constant

@@ -318,6 +318,10 @@ impl OwnedNodesView for GraphSource {
     fn holds_table(&self, node: NodeId, slot: &SlotPath) -> bool {
         (self.graph.node(node)).is_some_and(|node| node.payload.tables().contains_key(slot))
     }
+
+    fn is_function_argument(&self, node: NodeId, input: &SlotId) -> bool {
+        (self.graph.node(node)).is_some_and(|node| node.payload.is_function_argument(input))
+    }
 }
 
 impl Document {

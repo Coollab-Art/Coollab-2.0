@@ -1,11 +1,12 @@
 ```md
-With nothing wired into `t`, it is the ramp itself, for whatever reads one: Color over Life's colour, for instance.
+Passed as a function of a number, it is the ramp itself, for whatever reads one: Color over Life's colour, for instance.
 ```
 
 ```json5
 {
     inputs: [
-        {id: "t", type: "Number", default: 0, role: "modifier.input"},
+        // A function picker: a value would show one colour of the ramp everywhere (`309-Default Functions.md`).
+        {id: "t", type: "Number", role: "modifier.input", widget: "function", default: "coollab::Linear Gradient"},
         {
             id: "keys",
             label: "Colors",

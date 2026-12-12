@@ -8,6 +8,7 @@
 use super::{SPRITES, particle_scene};
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::add_default_function_copies;
 use crate::coollab_tests::add_sprites;
 use crate::coollab_tests::as_the_document_holds;
 use crate::test_definition::Authored;
@@ -22,13 +23,11 @@ use runtime::{AuthoredTables, NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{LengthValue, Value};
 use slots::{SlotId, SlotPath, SlotType};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const PARTICLES: SceneId = SceneId::from_raw(1);
-const GRADIENT: SceneId = SceneId::from_raw(2);
 const SPRAY: RuleId = RuleId::from_raw(3);
 const LIFETIME: RuleId = RuleId::from_raw(4);
 const COLOR_OVER_LIFE: RuleId = RuleId::from_raw(5);
@@ -96,10 +95,10 @@ fn root() -> Result<UiGraph> {
     ))
 }
 
-/// The shipped rules, as a project copies them from the library, the copy of the Color Ramp
-/// Color over Life's colour defaults to, and the particle scene using them. Color over Life is a
-/// scene too, as the project's entry holding it, where its function input's default is looked
-/// for.
+/// The shipped rules, as a project copies them from the library along with the default functions
+/// they place - Color over Life's colour a Color Ramp - and the particle scene using them. Color
+/// over Life is a scene too, as the project's entry holding it, where its function input's default
+/// is looked for.
 fn scenes(mut particles: UiGraph, tables: &mut AuthoredTables) -> Result<Scenes> {
     let modules = shipped_modules();
     let mut rules = ParticleRules::new();
@@ -113,16 +112,10 @@ fn scenes(mut particles: UiGraph, tables: &mut AuthoredTables) -> Result<Scenes>
     ] {
         let text = BrickText::read(&shipped(&format!("Particles/{name}")))?;
         rules.insert(id, Ok(Arc::new(text.reflect_rule(&modules)?).into()));
-        let defaults = match id {
-            COLOR_OVER_LIFE => BTreeMap::from([("coollab::Color Ramp".parse()?, GRADIENT)]),
-            _ => BTreeMap::new(),
-        };
-        scenes.insert_keeping_compiles(
-            brick_scene(id.entry(), name, text, &modules).with_default_function_copies(defaults),
-        );
+        let scene = brick_scene(id.entry(), name, text, &modules);
+        let copies = add_default_function_copies(&mut scenes, &scene)?;
+        scenes.insert_keeping_compiles(scene.with_default_function_copies(copies));
     }
-    let gradient = BrickText::read(&shipped("Bricks/Color Ramp"))?;
-    scenes.insert_keeping_compiles(brick_scene(GRADIENT, "Color Ramp", gradient, &modules));
     // As the document holds it: the rules' defaults placed into their inputs.
     as_the_document_holds(&mut particles, &scenes, tables)?;
     let particles = particle_scene(
