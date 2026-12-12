@@ -27,27 +27,23 @@ use crate::document::{
 use crate::errors::StatusKey;
 use crate::placeable;
 use crate::placeable::PlaceAt;
-use crate::scene_library::shipped_library_folder;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
-use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs};
-use coollab_scenes::{EntryLocation, LibraryEntry};
+use coollab_scenes::LibraryEntry;
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
 use slots::Archetype;
+use slots::LibraryEntryId;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{EditingSpec, ElementRole, SlotId, SlotPath, SlotType, ValueType};
-use slots::{LibraryEntryId, Package};
 use std::collections::BTreeSet;
-use std::iter::once;
 use utils::DebugOptionValue;
-use walkdir::WalkDir;
 
 pub(super) const SPRAY: &str = "spray.clbbrick";
 
@@ -616,7 +612,10 @@ fn spawn_burst_bursts_at_the_start() {
 fn spawn_from_image_scatters_particles_at_the_start() {
     const SPAWN_FROM_IMAGE: &str = "Particles/Spawn from Image.clbbrick";
     let mut editor = TestEditor::new();
-    load_shipped_entry_and_modules(&mut editor, SPAWN_FROM_IMAGE);
+    // The whole shipped library, so that a broken entry in it fails this test too.
+    load_shipped_entries(&mut editor, |entry| {
+        entry.location() == &location(SPAWN_FROM_IMAGE)
+    });
     let particles = add_particle_scene(&mut editor);
     place_rule(&mut editor, particles, SPAWN_FROM_IMAGE);
     for _ in 0..2 {
@@ -627,24 +626,6 @@ fn spawn_from_image_scatters_particles_at_the_start() {
         shows_a_particle(&mut editor),
         "no particle scattered at the start"
     );
-}
-
-/// The shipped entry of the library file `file`, read into the editor's library with every shipped
-/// module: not the whole shipped library, so that no other entry can fail it.
-fn load_shipped_entry_and_modules(editor: &mut TestEditor, file: &str) {
-    let root = shipped_library_folder().unwrap();
-    let modules = WalkDir::new(root.join("Modules"))
-        .into_iter()
-        .map(|file| file.unwrap().into_path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "wgsl")
-        })
-        .map(|path| EntryLocation::from_path(&path, Package::Coollab, &root).unwrap());
-    for location in once(location(file)).chain(modules) {
-        let entry = LibraryEntry::read(&root, &location, &shipped_modules()).unwrap();
-        reload_entry(editor, entry);
-    }
 }
 
 /// A particle scene is placed in a node graph, or in another particle scene
