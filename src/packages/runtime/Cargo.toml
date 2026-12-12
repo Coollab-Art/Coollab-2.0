@@ -71,8 +71,8 @@ static-dxc = ["wgpu/static-dxc"]
 # Sound as long as the wasm build has no threads (no `atomics` target feature).
 wgpu = {workspace = true, features = ["counters", "fragile-send-sync-non-atomic-wasm"]}
 
-# `ffmpeg-prebuilt` has no Rust API: its build.rs puts FFmpeg's libraries beside
-# what links them. Depended on for that build-time side effect.
+# `ffmpeg-prebuilt`'s build.rs puts FFmpeg's libraries beside what links them: depended
+# on for that build-time side effect, its one function being for build scripts.
 [package.metadata.cargo-machete]
 ignored = ["ffmpeg-prebuilt"]
 

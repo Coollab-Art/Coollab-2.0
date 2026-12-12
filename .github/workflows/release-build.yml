@@ -49,6 +49,8 @@ env:
   APP_ID: com.coollab_art.Coollab
   RESOURCES: src/apps/editor/app-resources
   RES: src/apps/editor/res
+  # The libraries of the FFmpeg we ship, built by build-ffmpeg.yml.
+  FFMPEG_LIBRARIES: avutil avcodec avformat swscale
 
 jobs:
   gate:
@@ -182,7 +184,9 @@ jobs:
         run: |
           cp src/target/release/editor.exe package/Coollab/Coollab.exe
           # FFmpeg's DLLs, beside the executable, where Windows looks.
-          cp src/target/release/{avcodec,avformat,avutil,swscale}-*.dll package/Coollab/
+          for library in $FFMPEG_LIBRARIES; do
+            cp src/target/release/"$library"-*.dll package/Coollab/
+          done
           cp -r "$RES" package/Coollab/res
           curl -fsSL https://raw.githubusercontent.com/microsoft/DirectXShaderCompiler/main/LICENSE.TXT -o package/Coollab/licenses/dxc.txt
           (cd package && 7z a -tzip "../Coollab-$VERSION-windows-x86_64.zip" Coollab)
@@ -236,7 +240,9 @@ jobs:
             src/target/x86_64-apple-darwin/release/editor
           # FFmpeg's dylibs, already universal, under their install names
           # (`ffmpeg-prebuilt`'s build.rs), which the executable's rpath finds.
-          cp src/target/aarch64-apple-darwin/release/lib{avcodec,avformat,avutil,swscale}.*.dylib "$app/Frameworks/"
+          for library in $FFMPEG_LIBRARIES; do
+            cp src/target/aarch64-apple-darwin/release/lib"$library".*.dylib "$app/Frameworks/"
+          done
           sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/${{ github.run_number }}/" "$RESOURCES/Info.plist" > "$app/Info.plist"
           cp "$RESOURCES/icons/Coollab.icns" "$app/Resources/"
           cp -r "$RES" "$app/Resources/res"
@@ -320,7 +326,9 @@ jobs:
           install -m 755 src/target/release/editor "$prefix/bin/Coollab"
           # FFmpeg's libraries under their SONAMEs, where the executable's rpath
           # (`$ORIGIN/../lib/coollab`) finds them.
-          cp src/target/release/lib{avcodec,avformat,avutil,swscale}.so.* "$prefix/lib/coollab/"
+          for library in $FFMPEG_LIBRARIES; do
+            cp src/target/release/lib"$library".so.* "$prefix/lib/coollab/"
+          done
           cp -r "$RES" "$prefix/share/coollab/res"
           cp -r licenses/. "$prefix/share/coollab/"
           cp -r "$RESOURCES/icons/hicolor" "$prefix/share/icons/"

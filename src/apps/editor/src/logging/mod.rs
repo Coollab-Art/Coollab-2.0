@@ -264,32 +264,12 @@ fn filter(verbose: bool) -> EnvFilter {
     EnvFilter::new(directives.collect::<Vec<_>>().join(","))
 }
 
-/// Our crates, and `coollab::*` - the sink's own lines and the native output
-/// capture's: the log's targets that are not a library's. Every crate the
-/// editor links is one (`scripts/check_log_targets.py`).
+/// Our crates that can log, and `coollab::*` - the sink's own lines and the
+/// native output capture's: the log's targets that are not a library's. Every
+/// crate the editor links with a `tracing` dependency is one
+/// (`scripts/check_log_targets.py`).
 const OUR_TARGETS: &[&str] = &[
-    "coollab",
-    "editor",
-    "runtime",
-    "control",
-    "compiler",
-    "coollab_formats",
-    "coollab_scenes",
-    "scene_format",
-    "isf",
-    "image_file",
-    "video_file",
-    "table",
-    "shader_utils",
-    "egui_noodle",
-    "editor_session",
-    "machine_info",
-    "persistence",
-    "profiler",
-    "tasks",
-    "utils",
-    "slots",
-    "ffmpeg_prebuilt",
+    "coollab", "editor", "runtime", "control", "compiler", "isf", "profiler", "tasks",
 ];
 
 #[cfg(not(target_arch = "wasm32"))]

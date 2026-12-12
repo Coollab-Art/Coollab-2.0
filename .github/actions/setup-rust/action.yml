@@ -55,7 +55,17 @@ runs:
         fi
 
     # The FFmpeg `release.json` pins, for this runner's platform: not in git
-    # (`src/packages/ffmpeg-prebuilt/README.md`).
+    # (`src/packages/ffmpeg-prebuilt/README.md`). From the cache when it holds
+    # that release, which `update.py` then finds already there.
+    - name: Cache FFmpeg
+      uses: actions/cache@v6
+      with:
+        path: |
+          src/packages/ffmpeg-prebuilt/include
+          src/packages/ffmpeg-prebuilt/lib
+          src/packages/ffmpeg-prebuilt/licenses
+          src/packages/ffmpeg-prebuilt/SOURCE.txt
+        key: ffmpeg-${{ runner.os }}-${{ hashFiles('src/packages/ffmpeg-prebuilt/release.json') }}
     - name: Fetch FFmpeg
       shell: bash
       run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} src/packages/ffmpeg-prebuilt/update.py

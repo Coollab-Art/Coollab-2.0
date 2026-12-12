@@ -7,7 +7,8 @@
 //! change, so a timestamp baked in here would only move when the branch does.
 //! `build_identity` reads the executable's own modification time instead.
 //!
-//! It gives the executable the rpath it finds FFmpeg's libraries by. On
+//! It gives the executable the rpaths it finds FFmpeg's libraries by: beside
+//! it, and where its package puts them. On
 //! Windows it also embeds the icon, the manifest (DPI awareness, long
 //! paths, Common Controls v6) and the version info into the executable.
 
@@ -28,25 +29,16 @@ fn main() {
         watch_git_path(&branch);
     }
 
-    find_ffmpeg_beside_the_executable();
+    ffmpeg_prebuilt::link_beside_the_executable(FFMPEG_IN_THE_PACKAGES);
 
     #[cfg(windows)]
     embed_windows_resources();
 }
 
-/// Where the executable finds FFmpeg's libraries (`ffmpeg-prebuilt`): beside
-/// it, as in `target/<profile>/`, and where a release puts them - Windows
-/// looks beside the executable on its own.
-fn find_ffmpeg_beside_the_executable() {
-    let rpaths: &[&str] = match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
-        Ok("linux") => &["$ORIGIN", "$ORIGIN/../lib/coollab"],
-        Ok("macos") => &["@executable_path", "@executable_path/../Frameworks"],
-        _ => &[],
-    };
-    for rpath in rpaths {
-        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,{rpath}");
-    }
-}
+/// Where `release-build.yml` puts FFmpeg's libraries in each package, relative
+/// to the executable, by target OS. A Windows package has them beside it.
+const FFMPEG_IN_THE_PACKAGES: &[(&str, &str)] =
+    &[("linux", "../lib/coollab"), ("macos", "../Frameworks")];
 
 #[cfg(windows)]
 #[expect(clippy::panic, reason = "a build script reports failure by panicking")]

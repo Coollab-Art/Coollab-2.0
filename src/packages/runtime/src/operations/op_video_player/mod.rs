@@ -10,6 +10,9 @@ mod ffmpeg;
 mod frames;
 #[cfg(not(target_arch = "wasm32"))]
 mod stream;
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+mod tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod timeline;
 
