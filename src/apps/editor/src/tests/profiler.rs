@@ -134,10 +134,12 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
             .as_array()
             .is_some_and(|nodes| !nodes.is_empty())
     });
+    // Beside the Checkerboard standing in for its unwired image, composed into its pass, which
+    // is listed at zero rather than forgotten.
     assert!(
-        profile["nodes"]
-            .as_array()
-            .is_some_and(|nodes| nodes.len() == 1),
+        profile["nodes"].as_array().is_some_and(|nodes| nodes
+            .iter()
+            .any(|listed| listed["name"] == "float_then_image")),
         "{profile}"
     );
 }
