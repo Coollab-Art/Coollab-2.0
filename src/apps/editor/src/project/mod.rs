@@ -93,6 +93,7 @@ impl Projects {
     }
 
     /// Whether a save of the open project's view is to come.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn is_saving_view(&self) -> bool {
         (self.current.as_ref()).is_some_and(|project| project.view_saver.is_armed())
     }
