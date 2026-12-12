@@ -177,9 +177,12 @@ pub struct Pin<Id> {
     pub id: Id,
     pub path: SlotPath,
     pub slot_type: SlotType,
-    /// The slot's label, then the members leading to it: `Transform.position`.
+    /// What the canvas prints beside it: the slot's pin label, then the members leading to it:
+    /// `Transform.position`. Empty for a main pin declaring no label (`InputSlot::pin_label`).
     pub label: String,
     pub kind: PinKind,
+    /// Whether its slot plays an archetype part: a main pin, drawn as an arrow.
+    pub is_main: bool,
 }
 
 /// What a pin draws.
@@ -692,8 +695,9 @@ impl UiNode {
                 let contract = &slot.contract;
                 (
                     &contract.id,
-                    slot.label(self.dimension()).into_owned(),
+                    slot.pin_label(self.dimension()).into_owned(),
                     self.shown_type(slot),
+                    contract.role.as_ref().is_some_and(Role::is_archetype_part),
                 )
             });
         let mut pins = self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()));
@@ -707,10 +711,11 @@ impl UiNode {
                 path: SlotPath::of_slot(contract.id.clone()),
                 slot_type: contract.slot_type(),
                 label: role.map_or_else(
-                    || slot.label(self.dimension()).into_owned(),
+                    || slot.pin_label(self.dimension()).into_owned(),
                     |role| role.label().to_owned(),
                 ),
                 kind: PinKind::Inherited,
+                is_main: false,
             }
         }));
         pins
@@ -725,8 +730,9 @@ impl UiNode {
                 .map(|(slot, slot_type)| {
                     (
                         &slot.contract.id,
-                        slot.label(self.dimension()).into_owned(),
+                        slot.pin_label(self.dimension()).into_owned(),
                         slot_type.clone(),
+                        (slot.contract.role.as_ref()).is_some_and(Role::is_archetype_part),
                     )
                 });
         self.pins_of(Side::Output, slots, |path| output_id(&path.to_string()))
@@ -768,11 +774,11 @@ impl UiNode {
     fn pins_of<'a, Id>(
         &self,
         side: Side,
-        slots: impl Iterator<Item = (&'a SlotId, String, SlotType)>,
+        slots: impl Iterator<Item = (&'a SlotId, String, SlotType, bool)>,
         id_of: impl Fn(&SlotPath) -> Id + Copy,
     ) -> Vec<Pin<Id>> {
         let mut pins = Vec::new();
-        for (id, label, slot_type) in slots {
+        for (id, label, slot_type, is_main) in slots {
             self.push_pins(
                 PinAddress {
                     side,
@@ -780,6 +786,7 @@ impl UiNode {
                 },
                 label,
                 slot_type,
+                is_main,
                 id_of,
                 &mut pins,
             );
@@ -793,6 +800,7 @@ impl UiNode {
         address: PinAddress,
         label: String,
         slot_type: SlotType,
+        is_main: bool,
         id_of: impl Fn(&SlotPath) -> Id + Copy,
         pins: &mut Vec<Pin<Id>>,
     ) {
@@ -819,14 +827,18 @@ impl UiNode {
             } else {
                 PinKind::Split
             },
+            is_main,
         });
         for (id, member_type) in members {
             let member = PinAddress {
                 side: address.side,
                 path: address.path.then(&id),
             };
-            let member_label = format!("{label}.{id}");
-            self.push_pins(member, member_label, member_type, id_of, pins);
+            let member_label = match label.as_str() {
+                "" => id.to_string(),
+                label => format!("{label}.{id}"),
+            };
+            self.push_pins(member, member_label, member_type, false, id_of, pins);
         }
     }
 }

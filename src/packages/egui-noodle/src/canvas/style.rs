@@ -99,6 +99,8 @@ pub enum PinShape {
     Diamond,
     /// A square with another behind it, as cards stacked.
     Stack,
+    /// A triangle pointing along the flow, to the right, on an input as on an output.
+    Arrow,
 }
 
 /// What colour marks a selected node or wire.

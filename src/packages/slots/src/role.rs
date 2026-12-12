@@ -234,6 +234,11 @@ pub enum Side {
 }
 
 impl Role {
+    /// Whether it makes its slot one of its scene's main pins.
+    pub fn is_archetype_part(&self) -> bool {
+        matches!(self, Role::Archetype(_))
+    }
+
     pub fn is_inherited(&self) -> bool {
         self.inherited().is_some()
     }
@@ -594,6 +599,40 @@ impl ArchetypePart {
             ArchetypePart::BlendOver => "Blend: Over",
             ArchetypePart::BlendUnder => "Blend: Under",
             ArchetypePart::BlendOutput => "Blend: Output",
+        }
+    }
+
+    /// What a pin playing it reads where its slot declares no label: nothing for a scene's one
+    /// main input or output, which its arrow already says; the pair's word where two main pins
+    /// must be told apart ("Over", "From").
+    pub fn default_label(self) -> &'static str {
+        match self {
+            ArchetypePart::GeneratorOutput
+            | ArchetypePart::ModifierInput
+            | ArchetypePart::ModifierOutput
+            | ArchetypePart::RendererInput
+            | ArchetypePart::RendererOutput
+            | ArchetypePart::AnalyzerInput
+            | ArchetypePart::SinkInput
+            | ArchetypePart::TransitionOutput
+            | ArchetypePart::BlendOutput => "",
+            ArchetypePart::TransitionFrom => "From",
+            ArchetypePart::TransitionTo => "To",
+            ArchetypePart::TransitionProgress => "Progress",
+            ArchetypePart::BlendOver => "Over",
+            ArchetypePart::BlendUnder => "Under",
+        }
+    }
+
+    /// What names a slot playing it in words, where its [`Self::default_label`] is empty: "Input",
+    /// "Output".
+    pub fn generic_name(self) -> &'static str {
+        match self.default_label() {
+            "" => match self.side() {
+                Side::Input => "Input",
+                Side::Output => "Output",
+            },
+            label => label,
         }
     }
 

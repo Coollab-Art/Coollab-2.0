@@ -107,12 +107,13 @@ impl NodeContent for GraphContent<'_> {
         node.input_pins()
             .into_iter()
             .map(|pin| {
-                let look = pin_look(&pin.slot_type, self.theme);
+                let look = pin_look(&pin.slot_type, pin.is_main, self.theme);
                 let is_function_argument =
                     pin.path.member.is_root() && node.is_function_argument(&pin.path.slot);
                 InputSpec {
                     id: pin.id,
                     label: match pin.kind {
+                        PinKind::Split if pin.label.is_empty() => "(rest)".to_owned(),
                         PinKind::Split => format!("{} (rest)", pin.label),
                         PinKind::Plain | PinKind::Inherited => pin.label.clone(),
                     },
@@ -135,7 +136,7 @@ impl NodeContent for GraphContent<'_> {
             .into_iter()
             .map(|pin| OutputSpec {
                 id: pin.id,
-                look: pin_look(&pin.slot_type, self.theme),
+                look: pin_look(&pin.slot_type, pin.is_main, self.theme),
                 label: pin.label,
             })
             .collect()

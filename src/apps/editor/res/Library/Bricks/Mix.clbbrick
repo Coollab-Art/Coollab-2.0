@@ -6,11 +6,11 @@ Each type is mixed its own way: two angles go around the circle the shortest way
 {
     generics: {T: "Interpolable"},
     inputs: [
-        {id: "a", type: "T"},
-        {id: "b", type: "T"},
-        {id: "t", type: "Percentage", default: 0.5},
+        {id: "a", type: "T", role: "transition.from"},
+        {id: "b", type: "T", role: "transition.to"},
+        {id: "t", type: "Percentage", default: 0.5, role: "transition.progress"},
     ],
-    outputs: [{id: "main", type: "T"}],
+    outputs: [{id: "main", type: "T", role: "transition.output"}],
     keywords: ["lerp", "blend", "interpolate"],
 }
 ```

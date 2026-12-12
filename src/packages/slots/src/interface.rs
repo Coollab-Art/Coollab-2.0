@@ -329,9 +329,23 @@ impl InputSlot {
         self
     }
 
-    /// What the user reads it as in `dimension` ([`shown_label`]).
+    /// What its pin reads in `dimension`, empty for a main pin declaring no label
+    /// ([`pin_label`]).
+    pub fn pin_label(&self, dimension: Dimension) -> Cow<'_, str> {
+        pin_label(
+            self.fields(dimension).label.as_deref(),
+            self.contract.role.as_ref(),
+            &self.contract.id,
+        )
+    }
+
+    /// What names it in words in `dimension`, never empty ([`label`]).
     pub fn label(&self, dimension: Dimension) -> Cow<'_, str> {
-        shown_label(self.fields(dimension).label.as_deref(), &self.contract.id)
+        label(
+            self.fields(dimension).label.as_deref(),
+            self.contract.role.as_ref(),
+            &self.contract.id,
+        )
     }
 
     /// A scene's input of the inherited `role`, named after it, accepting
@@ -367,18 +381,43 @@ impl OutputSlot {
         }
     }
 
-    /// What the user reads it as in `dimension` ([`shown_label`]).
+    /// What its pin reads in `dimension`, empty for a main pin declaring no label
+    /// ([`pin_label`]).
+    pub fn pin_label(&self, dimension: Dimension) -> Cow<'_, str> {
+        pin_label(
+            self.fields(dimension).label.as_deref(),
+            self.contract.role.as_ref(),
+            &self.contract.id,
+        )
+    }
+
+    /// What names it in words in `dimension`, never empty ([`label`]).
     pub fn label(&self, dimension: Dimension) -> Cow<'_, str> {
-        shown_label(self.fields(dimension).label.as_deref(), &self.contract.id)
+        label(
+            self.fields(dimension).label.as_deref(),
+            self.contract.role.as_ref(),
+            &self.contract.id,
+        )
     }
 }
 
-/// What the user reads a slot as: its declared `label`, else its `id`
-/// written as words (`input_image` reads `Input Image`).
-pub(crate) fn shown_label<'a>(label: Option<&'a str>, id: &SlotId) -> Cow<'a, str> {
-    match label {
-        Some(label) => Cow::Borrowed(label),
-        None => Cow::Owned(to_title_case(id.as_str())),
+/// What a slot's pin reads: its declared `label`, else the default label of the archetype part
+/// it plays (empty for a scene's one main input or output), else its `id` written as words
+/// (`input_image` reads `Input Image`).
+fn pin_label<'a>(label: Option<&'a str>, role: Option<&Role>, id: &SlotId) -> Cow<'a, str> {
+    match (label, role) {
+        (Some(label), _) => Cow::Borrowed(label),
+        (None, Some(Role::Archetype(part))) => Cow::Borrowed(part.default_label()),
+        (None, _) => Cow::Owned(to_title_case(id.as_str())),
+    }
+}
+
+/// What names a slot in words - an Inspector row, an error: its [`pin_label`], or its archetype
+/// part's generic name where that is empty ("Output").
+fn label<'a>(label: Option<&'a str>, role: Option<&Role>, id: &SlotId) -> Cow<'a, str> {
+    match (pin_label(label, role, id), role) {
+        (pin, Some(Role::Archetype(part))) if pin.is_empty() => Cow::Borrowed(part.generic_name()),
+        (pin, _) => pin,
     }
 }
 
@@ -633,5 +672,24 @@ mod tests {
         };
         interface(-1.0).verify_values().unwrap();
         assert!(interface(1.0).verify_values().is_err());
+    }
+
+    #[test]
+    fn a_main_pin_reads_its_role_where_no_label_is_declared() {
+        let main = SlotId::new("main").unwrap();
+        let output = Role::Archetype(ArchetypePart::ModifierOutput);
+        let over = Role::Archetype(ArchetypePart::BlendOver);
+        // A scene's one main output reads nothing on its pin, "Output" in words.
+        assert_eq!(pin_label(None, Some(&output), &main), "");
+        assert_eq!(label(None, Some(&output), &main), "Output");
+        // A pair's pin reads its word, whatever its id.
+        assert_eq!(pin_label(None, Some(&over), &main), "Over");
+        assert_eq!(label(None, Some(&over), &main), "Over");
+        // A declared label wins: a user's own scene keeps its Output's name.
+        assert_eq!(pin_label(Some("Mask"), Some(&output), &main), "Mask");
+        // A pin playing no archetype part reads its id.
+        let radius = SlotId::new("inner_radius").unwrap();
+        assert_eq!(pin_label(None, Some(&Role::Seed), &radius), "Inner Radius");
+        assert_eq!(label(None, None, &radius), "Inner Radius");
     }
 }

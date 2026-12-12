@@ -381,6 +381,14 @@ pub(super) fn draw_pin(painter: &egui::Painter, look: PinLook, rect: Rect, strok
             ];
             painter.add(egui::Shape::convex_polygon(corners, fill, stroke))
         }
+        PinShape::Arrow => {
+            let corners = vec![
+                rect.left_top(),
+                rect.right_center(),
+                rect.left_bottom(),
+            ];
+            painter.add(egui::Shape::convex_polygon(corners, fill, stroke))
+        }
         PinShape::Stack => {
             // The card behind, up and to the right, outlined in the fill.
             let offset = rect.width() * 0.3;
@@ -402,12 +410,27 @@ pub(super) fn draw_pin(painter: &egui::Painter, look: PinLook, rect: Rect, strok
             )
         }
     };
-    draw_dots(painter, rect, fill, dots);
+    // An arrow is narrower towards its tip: its dots sit closer, towards its wide end.
+    let (center_x, spacing) = match shape {
+        PinShape::Arrow => (rect.left() + rect.width() * 0.4, 0.75),
+        PinShape::Circle | PinShape::Square | PinShape::Diamond | PinShape::Stack => {
+            (rect.center().x, 1.0)
+        }
+    };
+    draw_dots(painter, rect, center_x, spacing, fill, dots);
 }
 
-/// `dots` small dots in a row across the middle of `rect`, dark on a light
-/// fill and light on a dark one, at most [`MAX_PIN_DOTS`].
-fn draw_dots(painter: &egui::Painter, rect: Rect, fill: egui::Color32, dots: u8) {
+/// `dots` small dots in a row across the middle of `rect`, centred on `center_x` and `spacing`
+/// times their usual distance apart, dark on a light fill and light on a dark one, at most
+/// [`MAX_PIN_DOTS`].
+fn draw_dots(
+    painter: &egui::Painter,
+    rect: Rect,
+    center_x: f32,
+    spacing: f32,
+    fill: egui::Color32,
+    dots: u8,
+) {
     let dots = dots.min(MAX_PIN_DOTS);
     if dots == 0 {
         return;
@@ -422,8 +445,8 @@ fn draw_dots(painter: &egui::Painter, rect: Rect, fill: egui::Color32, dots: u8)
         egui::Color32::from_white_alpha(220)
     };
     let radius = rect.width() * 0.1;
-    let step = rect.width() * 0.28;
-    let first = rect.center().x - step * f32::from(dots - 1) / 2.0;
+    let step = rect.width() * 0.28 * spacing;
+    let first = center_x - step * f32::from(dots - 1) / 2.0;
     for index in 0..dots {
         let center = egui::pos2(first + step * f32::from(index), rect.center().y);
         painter.circle_filled(center, radius, ink);

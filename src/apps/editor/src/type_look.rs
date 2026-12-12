@@ -141,13 +141,18 @@ pub fn header_color(node: &UiNode, theme: Theme) -> Color32 {
     }
 }
 
-/// How a pin of `slot_type` is drawn: its family's colour and its dots, on a
-/// circle whatever its form.
-pub fn pin_look(slot_type: &SlotType, theme: Theme) -> PinLook {
+/// How a pin of `slot_type` is drawn: its family's colour and its dots, on an arrow for a main
+/// pin (`is_main`: its slot plays an archetype part), as in Coollab 1, else a circle, whatever
+/// its form.
+pub fn pin_look(slot_type: &SlotType, is_main: bool, theme: Theme) -> PinLook {
     PinLook {
         color: Family::of(slot_type).color(theme),
         dots: pin_dots(slot_type),
-        shape: PinShape::Circle,
+        shape: if is_main {
+            PinShape::Arrow
+        } else {
+            PinShape::Circle
+        },
     }
 }
 
