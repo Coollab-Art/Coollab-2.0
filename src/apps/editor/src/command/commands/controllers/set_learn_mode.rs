@@ -7,9 +7,10 @@ use serde::Deserialize;
 use utils::Result;
 
 /// Turn Learn mode on or off, for mapping many values in a row: while it is
-/// on, every value a control can drive in the Inspector shows the controls
-/// mapped to it, and a click on one selects it instead of editing it; the next
-/// control moved maps onto the selected value, and the selection clears.
+/// on, every value a control can drive - in the Inspector, and the playback
+/// bar's speed, play and reset - shows the controls mapped to it, and a click
+/// on one selects it instead of editing it; the next control moved maps onto
+/// the selected value, and the selection clears.
 #[derive(Hash, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetLearnMode {

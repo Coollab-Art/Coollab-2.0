@@ -1,4 +1,3 @@
-use super::controls::{learn_mode_cell, mappable_label};
 use super::editing_spec::editing_spec_editor;
 use super::hint;
 use super::quality::quality_editor;
@@ -8,6 +7,7 @@ use crate::command::commands::graph::{PLAYS_A_PART, SetPlacedAs, placed_as_label
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
+use crate::controller_widgets::{MappingContext, learn_mode_cell, show_mappings};
 use crate::controllers::Controllers;
 use crate::document::{
     Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, ValueAddress, input_id,
@@ -25,7 +25,7 @@ use compiler::BakeDecisions;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse, places_a_function};
 use coollab_scenes::SceneLibrary;
-use egui::{RichText, Ui};
+use egui::{Label, RichText, Sense, Ui};
 use egui_noodle::{InPin, InputId};
 use scene_format::InterfaceState;
 use slots::prelude::{FrequencyValue, Value};
@@ -245,9 +245,12 @@ fn value_grid(
     commands: &mut CommandQueue,
 ) -> usize {
     let (document, controllers) = (context.document, context.controllers);
-    let sources = ValueSources {
-        document,
-        preview: context.preview,
+    let mapping_context = MappingContext {
+        sources: ValueSources {
+            document,
+            preview: context.preview,
+        },
+        controllers,
     };
     let mut shown = 0;
     let rules_min_rate = (node.scene())
@@ -297,12 +300,16 @@ fn value_grid(
                 };
                 // A mapping its input no longer suits still shows, saying why it drives nothing.
                 if mappable || document.controller_mappings_of(&target).next().is_some() {
-                    mappable_label(ui, sources, controllers, &target, &label, commands);
+                    ui.horizontal(|ui| {
+                        let response = (ui.add(Label::new(label).sense(Sense::click())))
+                            .on_hover_text("Right-click to map a controller to it");
+                        show_mappings(ui, mapping_context, &target, response, commands);
+                    });
                 } else {
                     ui.label(label);
                 }
                 if mappable && controllers.learn_mode {
-                    learn_mode_cell(ui, sources, controllers, &target, commands);
+                    learn_mode_cell(ui, mapping_context, &target, None, commands);
                     ui.end_row();
                     continue;
                 }

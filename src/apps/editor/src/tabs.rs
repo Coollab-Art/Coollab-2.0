@@ -4,11 +4,13 @@ use utils::ImageSize;
 
 use crate::command::CommandQueue;
 use crate::command::commands::table::shown_table;
+use crate::controller_widgets::MappingContext;
 use crate::controllers::Controllers;
 use crate::document::Document;
 use crate::editor_state::WidgetRenders;
 use crate::errors::Errors;
 use crate::inspector::show_inspector;
+use crate::mappable_value::ValueSources;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::preview::{
     BoundTexture, Busy, PLAYBACK_BAR_HEIGHT, show_playback_bar, show_preview, show_preview_overlay,
@@ -95,12 +97,14 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                         .max_rect(bar.shrink2(egui::vec2(6.0, 2.0)))
                         .layout(layout),
                 );
-                show_playback_bar(
-                    &mut bar_ui,
-                    self.playback,
-                    self.document.playback_speed(),
-                    self.commands,
-                );
+                let context = MappingContext {
+                    sources: ValueSources {
+                        document: self.document,
+                        preview: self.playback,
+                    },
+                    controllers: self.controllers,
+                };
+                show_playback_bar(&mut bar_ui, context, self.commands);
                 ui.advance_cursor_after_rect(tab);
             }
             Tab::NodeGraph => {

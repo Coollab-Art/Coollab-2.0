@@ -60,7 +60,7 @@ pub fn show_controllers_window(
                 Button::new("Learn mode").selected(learn_mode),
                 controllers::SetLearnMode { on: !learn_mode },
             )
-            .on_hover_text("Click a value in the Inspector, then move a control to map it; again for the next value");
+            .on_hover_text("Click a value in the Inspector or the playback bar, then move a control to map it; again for the next value");
             if !controllers.virtual_controller_open {
                 command_button::<virtual_controller::Open>(
                     ui,
@@ -77,13 +77,17 @@ pub fn show_controllers_window(
         ui.label(RichText::new("Mappings").strong());
         let mappings: Vec<_> = sources.document.controller_mappings().collect();
         if mappings.is_empty() {
-            ui.weak("None yet: right-click a value in the Inspector to map a controller to it.");
+            ui.weak("None yet: right-click a value in the Inspector, or the speed, play or reset of the playback bar, to map a controller to it.");
             return;
         }
         Grid::new("controller_mappings")
             .num_columns(5)
             .striped(true)
             .show(ui, |ui| {
+                for header in ["Control", "Drives", "", "What it does", ""] {
+                    ui.label(RichText::new(header).weak());
+                }
+                ui.end_row();
                 for (id, mapping) in mappings {
                     mapping_row(ui, sources, id, mapping, commands);
                     ui.end_row();
@@ -95,8 +99,8 @@ pub fn show_controllers_window(
     }
 }
 
-/// The control of `mapping`, what it drives, whether it does, what it does,
-/// and a button removing it.
+/// The control of `mapping`, what it drives - a UiNode's input, or the preview's - whether it
+/// does, what it does, and a button removing it.
 fn mapping_row(
     ui: &mut Ui,
     sources: ValueSources,
@@ -265,7 +269,10 @@ fn range_editor(
 /// user's, never revised by what the control sends.
 fn reading_editor(ui: &mut Ui, id: MappingId, reading: Reading, commands: &mut CommandQueue) {
     let selected = match reading.set_by {
-        SetBy::Detected { .. } => format!("{} (detected)", reading_label(reading.mode)),
+        SetBy::Detected { settled: false } => {
+            format!("{} (detecting)", reading_label(reading.mode))
+        }
+        SetBy::Detected { settled: true } => format!("{} (detected)", reading_label(reading.mode)),
         SetBy::Chosen => reading_label(reading.mode).to_owned(),
     };
     ComboBox::from_id_salt(("reading", id))
@@ -283,6 +290,7 @@ fn reading_editor(ui: &mut Ui, id: MappingId, reading: Reading, commands: &mut C
                 };
                 if ui
                     .selectable_label(chosen == reading, reading_label(mode))
+                    .on_hover_text(reading_hint(mode))
                     .clicked()
                     && chosen != reading
                 {
@@ -294,7 +302,7 @@ fn reading_editor(ui: &mut Ui, id: MappingId, reading: Reading, commands: &mut C
             }
         })
         .response
-        .on_hover_text("A knob or fader sends positions; an endless encoder sends steps, written as its firmware does");
+        .on_hover_text("A knob or fader sends positions; an endless encoder sends steps, written as its firmware does. Detected from what the control sends until you pick one");
 }
 
 fn scale_label(scale: RangeScale) -> &'static str {
@@ -310,6 +318,22 @@ fn reading_label(mode: ReadingMode) -> &'static str {
         ReadingMode::Relative(RelativeEncoding::TwosComplement) => "Steps (1 / 127)",
         ReadingMode::Relative(RelativeEncoding::BinaryOffset) => "Steps (65 / 63)",
         ReadingMode::Relative(RelativeEncoding::SignMagnitude) => "Steps (1 / 65)",
+    }
+}
+
+/// What each reading expects the control to send.
+fn reading_hint(mode: ReadingMode) -> &'static str {
+    match mode {
+        ReadingMode::Absolute => "A knob or a fader: each value is where it stands",
+        ReadingMode::Relative(RelativeEncoding::TwosComplement) => {
+            "An endless encoder sending 1 for a step up, 127 for a step down"
+        }
+        ReadingMode::Relative(RelativeEncoding::BinaryOffset) => {
+            "An endless encoder sending 65 for a step up, 63 for a step down"
+        }
+        ReadingMode::Relative(RelativeEncoding::SignMagnitude) => {
+            "An endless encoder sending 1 for a step up, 65 for a step down"
+        }
     }
 }
 
@@ -398,7 +422,8 @@ fn drives(document: &Document, kind: ControlKind) -> String {
         .map(|(_, mapping)| mapping.target.label(document))
         .collect();
     match targets.as_slice() {
-        [] => "Drives nothing: right-click a value in the Inspector to map it".to_owned(),
+        [] => "Drives nothing: right-click a value in the Inspector or the playback bar to map it"
+            .to_owned(),
         targets => format!("Drives {}", targets.join(", ")),
     }
 }

@@ -4,12 +4,12 @@ use crate::command::commands::history::EndEntry;
 use crate::command::commands::preview::{Pause, Play, ResetTime, Seek, SeekBy, SetSpeed};
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::command_button::{command_button, command_icon_button};
+use crate::controller_widgets::{MappingContext, learn_mode_cell, show_mappings};
 use crate::document::output_ui_nodes;
-use crate::document::{Document, EntryInProject, NodeId, UiNode};
+use crate::document::{Document, EntryInProject, NodeId, PreviewValue, UiNode, ValueAddress};
 use crate::errors::{Errors, StatusKey, highlight_nodes, show_error_body, show_location_link};
 use crate::node_graph::NodeGraphState;
 use crate::number_widget::{NumberWidget, Shown, gesture_ended, time_field};
-use crate::project::PreviewView;
 use coollab_formats::ui_graph::makes_no_particles;
 use coollab_formats::{AuthoredSceneKind, TableUse};
 use egui_noodle::Graph;
@@ -189,30 +189,79 @@ pub const PLAYBACK_BAR_HEIGHT: f32 = 28.0;
 const PLAYBACK_BAR_LABEL: &str = "Playback";
 
 /// Under the preview: reset, play or pause, the project's speed, and the time, each a command.
-/// `shown` is read from the preview's clock before the frame's commands move it.
-pub fn show_playback_bar(
-    ui: &mut egui::Ui,
-    shown: PreviewView,
-    speed: PlaybackSpeed,
-    commands: &mut CommandQueue,
-) {
+/// `context.sources.preview` is read from the preview's clock before the frame's commands move
+/// it. A controller can be mapped onto the reset, the play state and the speed, as onto a value of
+/// the Inspector; in Learn mode they select what the next control moved maps onto.
+pub fn show_playback_bar(ui: &mut egui::Ui, context: MappingContext, commands: &mut CommandQueue) {
     // A named group, so a screen reader names it.
     ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
         node.set_role(egui::accesskit::Role::Group);
         node.set_label(PLAYBACK_BAR_LABEL);
     });
-    command_button::<ResetTime>(
-        ui,
-        commands,
-        egui::Button::new(icons::ARROW_COUNTER_CLOCKWISE),
-    )
-    .on_hover_text("Reset time to 0");
-    if shown.playback.playing {
-        command_icon_button::<Pause>(ui, commands, egui::Button::new(icons::PAUSE), "Pause");
+    let reset = ValueAddress::Preview(PreviewValue::ResetTime);
+    let playing = ValueAddress::Preview(PreviewValue::Playing);
+    let speed = ValueAddress::Preview(PreviewValue::Speed);
+    let shown = context.sources.preview;
+    let play_icon = if shown.playback.playing {
+        icons::PAUSE
     } else {
-        command_icon_button::<Play>(ui, commands, egui::Button::new(icons::PLAY), "Play");
+        icons::PLAY
+    };
+    if context.controllers.learn_mode {
+        learn_mode_cell(
+            ui,
+            context,
+            &reset,
+            Some(icons::ARROW_COUNTER_CLOCKWISE),
+            commands,
+        );
+        learn_mode_cell(ui, context, &playing, Some(play_icon), commands);
+        learn_mode_cell(ui, context, &speed, Some("Speed"), commands);
+    } else {
+        let response = command_button::<ResetTime>(
+            ui,
+            commands,
+            egui::Button::new(icons::ARROW_COUNTER_CLOCKWISE),
+        )
+        .on_hover_text("Reset time to 0");
+        show_mappings(ui, context, &reset, response, commands);
+        let response = if shown.playback.playing {
+            command_icon_button::<Pause>(ui, commands, egui::Button::new(play_icon), "Pause")
+        } else {
+            command_icon_button::<Play>(ui, commands, egui::Button::new(play_icon), "Play")
+        };
+        show_mappings(ui, context, &playing, response, commands);
+        let response = speed_field(ui, context.sources.document.playback_speed(), commands);
+        show_mappings(ui, context, &speed, response, commands);
     }
 
+    let mut time_in_nanoseconds = shown.time_in_nanoseconds;
+    let width = ui.available_width();
+    let response = time_field(ui, &mut time_in_nanoseconds, |widget| {
+        widget
+            .shown(Shown::AsDuration(MillisecondsShown::Always))
+            .monospace()
+            .width(width)
+    });
+    if response.changed() {
+        let by = if response.dragged() {
+            SeekBy::Stepping
+        } else {
+            SeekBy::Jump
+        };
+        commands.push(Seek {
+            time_in_nanoseconds,
+            by,
+        });
+    }
+}
+
+/// The project's speed, dragged as one undo entry.
+fn speed_field(
+    ui: &mut egui::Ui,
+    speed: PlaybackSpeed,
+    commands: &mut CommandQueue,
+) -> egui::Response {
     let mut speed = speed.get();
     // Tinted off x1, so a preview playing slower or faster is no surprise: off what its decimals
     // show as 1, a drag rarely landing on 1 exactly.
@@ -240,26 +289,7 @@ pub fn show_playback_bar(
             key: CoalesceKey::PlaybackSpeed,
         });
     }
-
-    let mut time_in_nanoseconds = shown.time_in_nanoseconds;
-    let width = ui.available_width();
-    let response = time_field(ui, &mut time_in_nanoseconds, |widget| {
-        widget
-            .shown(Shown::AsDuration(MillisecondsShown::Always))
-            .monospace()
-            .width(width)
-    });
-    if response.changed() {
-        let by = if response.dragged() {
-            SeekBy::Stepping
-        } else {
-            SeekBy::Jump
-        };
-        commands.push(Seek {
-            time_in_nanoseconds,
-            by,
-        });
-    }
+    response
 }
 
 /// The decimals the playback bar shows the speed with.

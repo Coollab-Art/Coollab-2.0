@@ -7,12 +7,11 @@
 //! of it spans, an Input its label, default and range, an Output its label.
 //! A Value's value and an Input's default are inputs of their own nobody
 //! wires (`coollab_formats::VALUE_INPUT`), edited like any other. A value a
-//! controller can drive shows the controls mapped onto it (`controls`). A hint
+//! controller can drive shows the controls mapped onto it (`controller_widgets`). A hint
 //! when several things are selected; with nothing selected, the shown
 //! scene's name, categories and keywords.
 
 mod color_ramp;
-mod controls;
 #[cfg(test)]
 pub(crate) use color_ramp::{ADD_LABEL, DELETE_LABEL, MARK_HALF_WIDTH, RAMP_LABEL};
 mod editing_spec;

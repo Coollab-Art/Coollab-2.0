@@ -179,6 +179,20 @@ fn the_inspector_s_learn_mode_selects_a_value_for_the_next_control() {
     assert!(is_shown(&editor, "Mapped - click to map another control"));
 }
 
+/// In Learn mode, the playback bar's speed is a cell selecting it, as the Inspector's values are.
+#[test]
+fn the_playback_bar_s_learn_mode_selects_the_speed() {
+    let mut editor = TestEditor::new();
+    editor
+        .run_command(controllers::SetLearnMode { on: true })
+        .unwrap();
+    editor.settle();
+    click_label(&mut editor, "Speed");
+    move_slider(&mut editor, 0, 0.5);
+    let speed = ValueAddress::Preview(PreviewValue::Speed);
+    assert_eq!(editor.document().controller_mappings_of(&speed).count(), 1);
+}
+
 /// The mappings are saved with the project.
 #[test]
 fn a_reopened_project_keeps_its_mappings() {

@@ -27,6 +27,7 @@ mod cleanup_prompt;
 mod command;
 mod command_button;
 mod conflicts_window;
+mod controller_widgets;
 mod controllers;
 mod controllers_window;
 mod cursor;
