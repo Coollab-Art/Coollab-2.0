@@ -7,8 +7,7 @@ use crate::uniform_field::wgsl_type_of_code;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyOutside, DtyRegion2D, Outside};
 use slots::prelude::IntegerValue;
 use slots::{
-    Backdrop, CodeEncoding, Form, Format, GridShape, InheritedRole, SlotType, StorageFormats,
-    Stored,
+    CodeEncoding, Form, Format, GridShape, InheritedRole, SlotType, StorageFormats, Stored,
 };
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
@@ -37,9 +36,6 @@ pub struct HirBake {
     /// What its image is outside its region: its edge without one, the closest guess of the
     /// function.
     pub(crate) outside: Option<InputPin<DtyOutside>>,
-    /// The opaque colour its image shows past its region where `outside` is transparent
-    /// (`HirSetImageSpan::backdrop`).
-    pub(crate) backdrop: Option<Backdrop>,
     function_type: ValueFunctionType,
     stored: PassStored,
     grid: GridShape,
@@ -100,7 +96,6 @@ impl HirBake {
         Ok(hir_bake_with_pins!({
             label: None,
             function: InputPin::new_typed("function", function_type.pin_type()),
-            backdrop: None,
             function_type,
             stored,
             grid,
@@ -230,7 +225,6 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) {output} {{
         spanned.label = Some(label);
         spanned.image.connect(baked)?;
         spanned.outside.connect(outside);
-        spanned.backdrop = self.backdrop;
         if let Some(region) = region {
             spanned.set_region(region);
         }

@@ -30,8 +30,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // wgpu mip sizes halve rounding down, clamped to 1
     let dst_dims = max(src_dims / 2, vec2<i32>(1));
     let uv = position.xy / vec2<f32>(dst_dims);
-    return converted(filtered_source(uv), AFTER_FILTERING_STEPS, NO_TEXEL_PARAMS);
+    return converted(filtered_source(uv), AFTER_FILTERING_STEPS);
 }
 
 // `filtered_source(uv)`, the source level filtered by `bilinear_filter_wgsl`, then
-// `texel_conversion.wgsl` follow, appended by `MipmapShader::new`.
+// `converted(texel, steps)`, written by `texel_conversion_shader`, follow, appended by
+// `MipmapShader::new`.

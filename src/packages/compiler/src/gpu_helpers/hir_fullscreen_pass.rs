@@ -258,7 +258,7 @@ mod tests {
         ColorValue, ImageStorageValue, NumberValue, PathValue, Value, Vector4Value,
     };
     use slots::{
-        AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts,
+        AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts,
         ColorParts, ColorRange, ColorSpace, ColorSpaceId, CoordinateFrame, DirectionRemap,
         Encoding, Format, Part, RadianceToColor, Stored,
     };
@@ -618,10 +618,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 radiance_to_color: RadianceToColor::default(),
             })
         };
-        for alpha_removal in [
-            AlphaRemoval::CompositeOver(Backdrop::BLACK),
-            AlphaRemoval::Drop,
-        ] {
+        for alpha_removal in [AlphaRemoval::CompositeOverBlack, AlphaRemoval::Drop] {
             let converted =
                 compile_reading(red_image, without_alpha(alpha_removal), MipmapMode::Off).unwrap();
             let conversion = converted

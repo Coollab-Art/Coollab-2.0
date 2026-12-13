@@ -347,7 +347,12 @@ impl PassFunction<'_> {
                 ..
             }) = application_of(&field.name)
             {
-                function.apply_wired(id.as_str(), &applied.wired, applied.wired_encoding)?;
+                function.apply_wired(
+                    id.as_str(),
+                    &applied.wired,
+                    applied.wired_encoding,
+                    applied.forwarded_alpha,
+                )?;
             }
         }
         for (field, (id, encoding)) in uniforms.fields.into_iter().zip(&captures) {

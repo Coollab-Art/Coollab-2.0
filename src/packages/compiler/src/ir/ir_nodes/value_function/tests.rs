@@ -64,7 +64,12 @@ fn wired(
         panic!("data wired");
     };
     function
-        .apply_wired(input, &wired_type.leaf_type(), Some(wired_type.encoding))
+        .apply_wired(
+            input,
+            &wired_type.leaf_type(),
+            Some(wired_type.encoding),
+            None,
+        )
         .unwrap();
     function.input_pin(input).unwrap().connect(wired).unwrap();
     graph.add_node(function)
@@ -314,6 +319,7 @@ fn the_identities_of_two_parameters_lifted_make_a_function_of_both() {
             of.as_str(),
             &wired_type.leaf_type(),
             Some(wired_type.encoding),
+            None,
         ))
         .unwrap();
         difference
@@ -382,8 +388,8 @@ fn two_inputs_called_by_the_domain_rule_are_refused() {
         &["a", "b"],
     );
     let distance = Some(Encoding::SignedDistance.into());
-    two_points.apply_wired("a", &shape, distance).unwrap();
-    assert!(two_points.apply_wired("b", &shape, distance).is_err());
+    two_points.apply_wired("a", &shape, distance, None).unwrap();
+    assert!(two_points.apply_wired("b", &shape, distance, None).is_err());
 }
 
 /// Every conversion a wire from a ValueFunction applies to a number writes WGSL the shader
@@ -658,7 +664,7 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
         unit: slots::AngleUnit::Degrees,
     };
     rotate
-        .apply_wired("point", &heading, Some(degrees.into()))
+        .apply_wired("point", &heading, Some(degrees.into()), None)
         .unwrap();
 
     let code_input = |id: &str, reads: &ValueFunctionType| {

@@ -53,7 +53,16 @@ impl Brick {
             for slot in &parameters {
                 let id = &slot.contract.id;
                 if let Some(SlotType::Leaf(wired)) = bound.type_of(id) {
-                    (function.apply_wired(id.as_str(), wired, bound.applied_encoding(id)))
+                    let forwarded_alpha = (bound.forwarded_alpha())
+                        .filter(|forwarded| forwarded.subject == *id)
+                        .map(|forwarded| forwarded.conversion);
+                    function
+                        .apply_wired(
+                            id.as_str(),
+                            wired,
+                            bound.applied_encoding(id),
+                            forwarded_alpha,
+                        )
                         .with_context(|| format!("applying what is wired into `{id}`"))?;
                 }
             }

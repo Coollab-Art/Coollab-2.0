@@ -79,7 +79,7 @@ fn conversion_flags(
         FlagsFiltering::AsStored => TexelConversion::between(from, &to_encoding, losses)?,
         FlagsFiltering::ByHand => TexelConversion::through_filtering(from, &to_encoding, losses)?,
     };
-    conversion.flags_for_a_value()
+    Ok(conversion.flags())
 }
 
 impl OpTraits for OpConversionFlags {

@@ -29,7 +29,7 @@ use slots::prelude::{
     NumberValue, PathValue, PercentageValue, Position3DValue, RadianceValue, Vector4Value,
 };
 use slots::{
-    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop,
+    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, AngleUnit,
     ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorSpaceId, CoordinateFrame,
     DirectionRemap, Encoding, Form, Format, InheritedRole, LeafType, Part, RadianceParts,
     RadianceToColor, SlotType, Stored,
@@ -1142,10 +1142,7 @@ fn linear_light() -> AcceptedEncodings {
 /// `linear_light` without alpha, a colour with alpha composited over black:
 /// what the IBL maps and the albedo are read as.
 fn linear_light_without_alpha() -> AcceptedEncodings {
-    linear_light_stored(
-        AlphaEncoding::Opaque,
-        AlphaRemoval::CompositeOver(Backdrop::BLACK),
-    )
+    linear_light_stored(AlphaEncoding::Opaque, AlphaRemoval::CompositeOverBlack)
 }
 
 /// `linear_light` without alpha, a colour with alpha keeping its straight

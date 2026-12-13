@@ -4,8 +4,7 @@
 
 use crate::number_widget::Shown;
 use slots::{
-    AlphaRemoval, Backdrop, ColorToNumber, Conversion, Dimension, Fit, FitTarget, FrequencyUnit,
-    Offer, PercentageToNumber, PercentageToPercentage, RadianceToColor, ResolutionOffer,
+    ColorToNumber, Conversion, Dimension, Fit, FitTarget, FrequencyUnit, Offer, PercentageToNumber, PercentageToPercentage, RadianceToColor, ResolutionOffer,
     ResolutionSource, Rounding, TimeUnit, TruthThreshold, ValueRange, ValueType, ValueTypeStep,
     WireReading,
 };
@@ -46,13 +45,10 @@ fn length_unit_label(dimension: Dimension) -> &'static str {
 
 /// What the wire's badge reads: each part chosen, in the order they apply, of a wire plugging as
 /// `offer` offers; `None` for a conversion with nothing chosen (a subtype, an alpha removed as
-/// the input removes it).
+/// the input declares).
 fn short_label(conversion: &Conversion, offer: &Offer) -> Option<String> {
     let (from, to) = (offer.source_value_type(), offer.target_value_type());
     let mut parts = Vec::new();
-    if let Some(alpha) = conversion.alpha {
-        parts.push(alpha.label().to_owned());
-    }
     if let Some(reading) = &conversion.wire_reading {
         parts.push(reading_label(reading, from, to));
     }
@@ -224,16 +220,6 @@ impl ChoiceLabel for FrequencyUnit {
         match self {
             FrequencyUnit::Hertz => "hertz",
             FrequencyUnit::Bpm => "BPM",
-        }
-    }
-}
-
-impl ChoiceLabel for AlphaRemoval {
-    fn label(&self) -> &'static str {
-        match self {
-            AlphaRemoval::Drop => "drop alpha",
-            AlphaRemoval::CompositeOver(backdrop) if *backdrop == Backdrop::BLACK => "over black",
-            AlphaRemoval::CompositeOver(_) => "over a colour",
         }
     }
 }

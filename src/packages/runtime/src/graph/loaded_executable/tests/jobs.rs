@@ -300,7 +300,6 @@ fn video_frame_with_a_span() -> Arc<Executable> {
                 image: InputPin::new(output_of(0)),
                 outside: InputPin::new(outside),
                 region: None,
-                backdrop: None,
             }),
         ],
         constants: pool.constants,

@@ -5,9 +5,9 @@ A photographic negative: black becomes white, red becomes cyan, and the transpar
 ```json5
 {
     inputs: [
-        {id: "color", type: "Color", space: "srgb", alpha: "Straight", role: "modifier.input"},
+        {id: "color", type: "Color", space: "srgb", role: "modifier.input"},
     ],
-    outputs: [{id: "main", type: "Color", space: "srgb", alpha: "Straight", role: "modifier.output"}],
+    outputs: [{id: "main", type: "Color", space: "srgb", role: "modifier.output"}],
     categories: ["Color"],
     keywords: ["negative"],
 }
@@ -15,7 +15,6 @@ A photographic negative: black becomes white, red becomes cyan, and the transpar
 
 ```wgsl
 fn main() -> vec4f {
-    let original = color();
-    return vec4f(1.0 - original.rgb, original.a);
+    return vec4f(1.0 - color().rgb, 1.0);
 }
 ```

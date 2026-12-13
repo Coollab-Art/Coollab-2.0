@@ -13,7 +13,7 @@
 use crate::{
     AcceptedEncodings, Blocked, BoundTypes, Carrier, CodeEncoding, Dimension, Form,
     InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Parameters,
-    Plug, PlugEnd, PlugTo, ReadPoint, Refusal, Role, Side, Signature, SlotId, SlotType, ValueType, plug,
+    Plug, PlugEnd, PlugTo, ReadPoint, Refusal, ResolvedValueConversion, Role, Side, Signature, SlotId, SlotType, ValueType, plug,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, user_error};
@@ -53,6 +53,10 @@ pub struct AppliedInput {
     /// one its UiNode computes in (`BoundTypes::applied_encoding`). `None` where it lifts it, and
     /// where no placement has solved it yet.
     pub wired_encoding: Option<CodeEncoding>,
+    /// Where it is the subject whose alpha its UiNode's colour carries on
+    /// ([`Interface::forwards_alpha_through`]), what its code reads of the colour lifted into it,
+    /// read straight: the ValueType step and the fit of the wire into it.
+    pub forwarded_alpha: Option<ResolvedValueConversion>,
 }
 
 impl InputSlotContract {
@@ -90,17 +94,21 @@ impl InputSlotContract {
                 application,
                 wired: leaf.clone(),
                 wired_encoding: None,
+                forwarded_alpha: None,
             }),
             _ => None,
         }
     }
 
     /// What its code applies of what a placement binding `bound_types` binds it to
-    /// ([`Self::applied`]), with the encoding it solved for it.
+    /// ([`Self::applied`]), with the encoding it solved for it, and whether it forwards its alpha.
     pub fn applied_at(&self, bound_types: &BoundTypes) -> Option<AppliedInput> {
         let applied = self.applied(bound_types.type_of(&self.id)?, bound_types.dimension())?;
         Some(AppliedInput {
             wired_encoding: bound_types.applied_encoding(&self.id),
+            forwarded_alpha: (bound_types.forwarded_alpha())
+                .filter(|forwarded| forwarded.subject == self.id)
+                .map(|forwarded| forwarded.conversion),
             ..applied
         })
     }
@@ -222,8 +230,9 @@ pub fn point_form(own: &Form, lifted: &[(&SlotId, &Form)]) -> Result<Form> {
 
 /// The encoding code computing in `computed` gives its value in once its inputs are `applied`:
 /// that of the function a domain input applies by the domain rule, which the UiNode becomes,
-/// else `computed`. An internal error where no placement has solved that function's encoding
-/// (`BoundTypes::applied_encoding`).
+/// else `computed` - premultiplied where a subject forwards its alpha
+/// ([`CodeEncoding::with_forwarded_alpha`]). An internal error where no placement has solved
+/// that function's encoding (`BoundTypes::applied_encoding`).
 pub fn applied_code_encoding(
     computed: CodeEncoding,
     applied: &[AppliedInput],
@@ -231,7 +240,11 @@ pub fn applied_code_encoding(
     let Some(domain) =
         (applied.iter()).find(|input| input.application == Application::ByDomainRule)
     else {
-        return Ok(computed);
+        return Ok(if forwards_alpha(applied) {
+            computed.with_forwarded_alpha()
+        } else {
+            computed
+        });
     };
     domain.wired_encoding.with_internal_context(|| {
         format!(
@@ -243,7 +256,8 @@ pub fn applied_code_encoding(
 
 /// The type an output declared `declared` gives once its inputs are `applied`: the function a
 /// domain input is called as, of what the UiNode computes at; else `declared` over the point its
-/// lifted inputs read at ([`point_form`]). A user error on two inputs read by the domain
+/// lifted inputs read at ([`point_form`]) - a colour with alpha where a subject forwards its
+/// alpha ([`AppliedInput::forwarded_alpha`]). A user error on two inputs read by the domain
 /// rule, or one in a UiNode computing no single value of its parameter.
 pub fn placed_output(declared: &LeafType, applied: &[AppliedInput]) -> Result<LeafType> {
     let mut by_domain_rule =
@@ -268,7 +282,8 @@ pub fn placed_output(declared: &LeafType, applied: &[AppliedInput]) -> Result<Le
     else {
         let form = point_form(declared.form(), &lifted)?;
         verify_not_a_color_of_3d_points(declared, &form, &lifted)?;
-        return Ok(declared.clone().in_form(form));
+        let forwarded = forwards_alpha(applied) && declared.value_type().is_color();
+        return Ok(declared.clone().in_form(form).with_alpha_if(forwarded));
     };
     let computes_its_parameter = fits_the_domain_of(declared, function);
     if !computes_its_parameter {
@@ -281,6 +296,11 @@ pub fn placed_output(declared: &LeafType, applied: &[AppliedInput]) -> Result<Le
     // Only its error matters: the UiNode becomes the function its domain input is called as.
     point_form(function.form(), &lifted)?;
     Ok(function.clone())
+}
+
+/// Whether one of `applied` is a subject forwarding its alpha.
+fn forwards_alpha(applied: &[AppliedInput]) -> bool {
+    applied.iter().any(|input| input.forwarded_alpha.is_some())
 }
 
 /// Errs as the user's where lifting `lifted` makes an output declared `declared` a colour at each

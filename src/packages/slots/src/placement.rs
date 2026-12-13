@@ -4,9 +4,10 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    AppliedInput, Arriving, BoundTypes, Carrier, CodeEncoding, Dimension, Form, Interface, Offer,
-    OutputSlotContract, Plug, PlugEnd, PlugTo, QuickFix, SlotId, SlotPath, SlotType,
-    applied_code_encoding, placed_output, plug, refusal_error,
+    AppliedInput, Application, ArchetypePart, Arriving, BoundTypes, Carrier, CodeEncoding,
+    Dimension, Form, ForwardedAlpha, Interface, Offer, OutputSlotContract, Plug, PlugEnd, PlugTo,
+    QuickFix, ResolvedValueConversion, Role, SlotId, SlotPath, SlotType, applied_code_encoding,
+    placed_output, plug, refusal_error,
 };
 use utils::{Error, Result, internal_error, user_error};
 
@@ -96,12 +97,16 @@ impl Interface {
             ));
         };
         let size_inputs = self.image_size_inputs();
-        let to = PlugTo::of_input(
-            &to_type,
-            self.input_contract_at(input),
-            placement.bound_types.dimension(),
-            &size_inputs,
-        );
+        let dimension = placement.bound_types.dimension();
+        let to = PlugTo {
+            forwards_alpha: wired_whole && self.forwards_alpha_through(&input.slot, dimension),
+            ..PlugTo::of_input(
+                &to_type,
+                self.input_contract_at(input),
+                dimension,
+                &size_inputs,
+            )
+        };
         match plug(from, to) {
             Plug::Allowed(offer) => PlugInto::Allowed(offer),
             Plug::Refused(refusal) => PlugInto::Refused {
@@ -151,6 +156,14 @@ impl Interface {
             }
         }
         bound_types.applied_encodings = self.applied_encodings(&bound_types, &arriving)?;
+        if let Some(subject) = self.alpha_forwarded_of(&mut applied, bound_types.dimension()) {
+            let conversion = self.default_forwarded_conversion(subject, &bound_types)?;
+            subject.forwarded_alpha = Some(conversion);
+            bound_types.forwarded_alpha = Some(ForwardedAlpha {
+                subject: subject.id.clone(),
+                conversion,
+            });
+        }
         let output_types = self
             .outputs
             .iter()
@@ -160,6 +173,84 @@ impl Interface {
             bound_types,
             output_types,
         })
+    }
+
+    /// Whether `input` is the subject whose alpha what it computes carries on, in `dimension`: it
+    /// plays `modifier.input` - and only it, never another colour input, a palette - its code
+    /// reads one value of it, of no alpha (a Brick handling alpha itself declares alpha there), and
+    /// it computes a colour. What is lifted into it with alpha is read straight, and its colour
+    /// takes that alpha, times its own (`AppliedInput::forwarded_alpha`). A Brick sampling a
+    /// function wired into its subject forwards nothing: it handles alpha itself.
+    pub fn forwards_alpha_through(&self, input: &SlotId, dimension: Dimension) -> bool {
+        let Some(contract) = self.input(input.as_str()).map(|slot| &slot.contract) else {
+            return false;
+        };
+        let is_the_subject = contract.role == Some(Role::Archetype(ArchetypePart::ModifierInput));
+        let reads_one_value_of_no_alpha = contract.leaf_in(dimension).is_some_and(|leaf| {
+            leaf.carrier() == Carrier::Code
+                && *leaf.slot_type.form() == Form::Value
+                && !leaf.slot_type.wrappers().with_alpha
+        });
+        let computes_a_colour = (self.outputs.iter()).any(|output| {
+            (output.contract.leaf_in(dimension)).is_some_and(|leaf| {
+                leaf.carrier() == Carrier::Code && leaf.slot_type.value_type().is_color()
+            })
+        });
+        is_the_subject && reads_one_value_of_no_alpha && computes_a_colour
+    }
+
+    /// The input of `applied` whose alpha it forwards in `dimension`: its subject, a function
+    /// with alpha lifted into it ([`Self::forwards_alpha_through`]). None where it is called by
+    /// the domain rule: what it computes is then the function wired into its domain input.
+    fn alpha_forwarded_of<'a>(
+        &self,
+        applied: &'a mut [AppliedInput],
+        dimension: Dimension,
+    ) -> Option<&'a mut AppliedInput> {
+        if (applied.iter()).any(|input| input.application == Application::ByDomainRule) {
+            return None;
+        }
+        applied.iter_mut().find(|input| {
+            input.application == Application::Lifted
+                && input.wired.wrappers().with_alpha
+                && self.forwards_alpha_through(&input.id, dimension)
+        })
+    }
+
+    /// What `subject`, forwarding its alpha, reads of the colour lifted into it at a placement
+    /// binding `bound_types` where no wire chose: the default of a wire into it.
+    fn default_forwarded_conversion(
+        &self,
+        subject: &AppliedInput,
+        bound_types: &BoundTypes,
+    ) -> Result<ResolvedValueConversion> {
+        let dimension = bound_types.dimension();
+        let contract = (self.input(subject.id.as_str()).map(|slot| &slot.contract))
+            .and_then(|contract| Some((contract, contract.leaf_in(dimension)?)));
+        let Some((contract, leaf)) = contract else {
+            return Err(internal_error!(
+                "the subject '{}' forwarding its alpha reads no value",
+                subject.id
+            ));
+        };
+        let (wired, declared) = (
+            SlotType::Leaf(subject.wired.clone()),
+            SlotType::Leaf(leaf.slot_type.clone()),
+        );
+        let size_inputs = self.image_size_inputs();
+        let to = PlugTo {
+            forwards_alpha: true,
+            ..PlugTo::of_input(&declared, Some(contract), dimension, &size_inputs)
+        };
+        match plug(PlugEnd::new(&wired), to) {
+            Plug::Allowed(offer) => Ok(offer.resolved(&offer.default_choice())?.value),
+            Plug::Refused(refusal) => Err(refusal_error(
+                &wired,
+                &declared,
+                subject.id.as_str(),
+                &refusal,
+            )),
+        }
     }
 
     /// The type of its output `output` at a placement binding `bound_types`

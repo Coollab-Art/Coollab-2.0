@@ -13,7 +13,7 @@ use compiler::pin::PinType;
 use compiler::{CodeEnvironment, SharedModuleResolver};
 use runtime::operations::prelude::{DataType, Outside};
 use slots::{
-    AlphaEncoding, AlphaRemoval, Backdrop, Encoding, Form, Format, InputKind, LeafType,
+    AlphaEncoding, AlphaRemoval, Encoding, Form, Format, InputKind, LeafType,
     ResolvedConversion, SlotId, SlotType, Stored, ValueType,
 };
 use std::sync::Arc;
@@ -44,7 +44,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         pattern,
         &PinType::Data(opaque),
         ResolvedConversion {
-            alpha: Some(AlphaRemoval::CompositeOver(Backdrop::BLACK)),
+            alpha: Some(AlphaRemoval::CompositeOverBlack),
             ..ResolvedConversion::default()
         },
         |_| Stored::new(Encoding::linear_color(AlphaEncoding::Opaque), Format::F16),

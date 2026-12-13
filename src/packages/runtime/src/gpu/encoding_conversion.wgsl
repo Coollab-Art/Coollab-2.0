@@ -1,5 +1,5 @@
 // A value's steps between two encodings of its kind, one function each: what
-// `texel_conversion.wgsl`'s `converted` applies to an image's texels by its
+// `texel_conversion_wgsl`'s `converted` applies to an image's texels by its
 // flags, and what `TexelConversion::wgsl_applied_to` calls on a value whose
 // conversion is known when its shader is written.
 // `REFERENCE_WHITE_IN_NITS` and `MAX_UNBOUNDED_STRAIGHT_CHANNEL` are written
@@ -22,11 +22,6 @@ fn texel_unpremultiplied_raising_alpha(texel: vec4<f32>, max_channel: f32) -> ve
         return vec4<f32>(0.0);
     }
     return vec4<f32>(texel.rgb / alpha, alpha);
-}
-
-// A texel in linear premultiplied light over `backdrop`, in linear light.
-fn texel_composited(texel: vec4<f32>, backdrop: vec3<f32>) -> vec4<f32> {
-    return vec4<f32>(texel.rgb + backdrop * (1.0 - texel.a), texel.a);
 }
 
 fn texel_made_opaque(texel: vec4<f32>) -> vec4<f32> {

@@ -15,7 +15,8 @@ use crate::{
     Generic, GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface,
     KeyframeTable, LeafAcceptance, LeafProduction, LeafType, MemberPath, OutputContent,
     OutputSlotContract, ParameterBindings, ProducedEncoding, SlotId, SlotType, ValueType,
-    columns_added_produces, nearest_code_encoding, row_function_type, same_as_produces,
+    ResolvedValueConversion, columns_added_produces, nearest_code_encoding, row_function_type,
+    same_as_produces,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -35,6 +36,20 @@ pub struct BoundTypes {
     /// The encoding of the function wired into each input applying it by the domain rule
     /// (`Application::ByDomainRule`), which its UiNode computes in ([`Interface::placement`]).
     pub(crate) applied_encodings: BTreeMap<SlotId, CodeEncoding>,
+    /// The subject whose alpha its UiNode's colour carries on, if any
+    /// ([`Interface::forwards_alpha_through`]).
+    pub(crate) forwarded_alpha: Option<ForwardedAlpha>,
+}
+
+/// A subject whose alpha a placement forwards: its code reads straight the colour lifted into it,
+/// converted as `conversion` says, and its UiNode's colour carries the colour's alpha on. See
+/// `slots::AppliedInput::forwarded_alpha`.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct ForwardedAlpha {
+    pub subject: SlotId,
+    /// What the code reads of the colour, read straight: the ValueType step and the fit of the wire
+    /// into the subject, applied where its code reads it, past the alpha.
+    pub conversion: ResolvedValueConversion,
 }
 
 /// What a placement binds a generic parameter to.
@@ -115,6 +130,20 @@ impl BoundTypes {
     /// `None` for an input applying nothing so.
     pub fn applied_encoding(&self, input: &SlotId) -> Option<CodeEncoding> {
         self.applied_encodings.get(input).copied()
+    }
+
+    /// The subject whose alpha its UiNode's colour carries on, if any.
+    pub fn forwarded_alpha(&self) -> Option<&ForwardedAlpha> {
+        self.forwarded_alpha.as_ref()
+    }
+
+    /// What the subject forwarding its alpha reads of the colour lifted into it: the conversion of
+    /// the wire into it, where a wire chose one, in place of its default. Nothing where no subject
+    /// forwards its alpha.
+    pub fn set_forwarded_conversion(&mut self, conversion: ResolvedValueConversion) {
+        if let Some(forwarded) = &mut self.forwarded_alpha {
+            forwarded.conversion = conversion;
+        }
     }
 
     /// The ValueType the generic parameter `name` is bound to; `None` for a parameter its scene's
@@ -281,6 +310,7 @@ impl Interface {
             dimension: self.bound_dimension(placed_in, wired)?,
             parameters: self.encoded_parameters(parameters, &arriving)?,
             applied_encodings: BTreeMap::new(),
+            forwarded_alpha: None,
         })
     }
 

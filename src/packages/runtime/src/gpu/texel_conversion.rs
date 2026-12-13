@@ -1,7 +1,7 @@
 use crate::gpu::shader_module::create_shader_module;
 use crate::operations::aces_fitted;
 use slots::{
-    AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorSpaceId, DirectionRemap, Encoding,
+    AlphaEncoding, AlphaRemoval, ColorLosses, ColorSpaceId, DirectionRemap, Encoding,
     REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, ValueType, linear_srgb_from_oklab,
     oklab_from_linear_srgb, oklab_from_oklch, oklch_from_oklab, srgb_channel_from_linear,
     srgb_channel_to_linear,
@@ -19,8 +19,6 @@ use utils::{Result, internal_error, unsupported_error};
 pub struct TexelConversion {
     pub per_texel: TexelSteps,
     pub after_filtering: TexelSteps,
-    /// What a colour is composited over (`TexelSteps::composite`).
-    pub backdrop: Backdrop,
 }
 
 /// Whether a conversion clamps a colour's channels into [0, 1], losing
@@ -65,31 +63,22 @@ impl TexelConversion {
         Ok(Self {
             per_texel: TexelSteps::between(from, &filtered_in, losses)?,
             after_filtering: TexelSteps::between(&filtered_in, to, losses)?,
-            backdrop: losses.alpha.backdrop(),
         })
     }
 
-    /// `per_texel`'s flags, then `after_filtering`'s, as the shaders read them
-    /// (`texel_conversion.wgsl`).
-    pub(crate) fn flags(self) -> [u32; 2] {
+    /// `per_texel`'s flags, then `after_filtering`'s, as the shaders' `converted` reads them
+    /// ([`texel_conversion_wgsl`]), and [`converted_by_flags_wgsl`]'s function for a value whose
+    /// conversion is known only at runtime, picked among several by the encoding it is in then.
+    pub fn flags(self) -> [u32; 2] {
         [self.per_texel.flags(), self.after_filtering.flags()]
-    }
-
-    /// What `texel_conversion.wgsl`'s `TexelParams` holds.
-    pub(crate) fn params(self) -> TexelParams {
-        let [red, green, blue] = self.backdrop.in_linear_light();
-        TexelParams {
-            backdrop: [red, green, blue, 1.],
-        }
     }
 
     /// `texel` converted on the CPU as a copy's shader converts it, nothing
     /// filtered between its two sets of steps: one value, a buffer's
     /// element.
     pub fn applied_to(&self, texel: [f32; 4]) -> [f32; 4] {
-        let backdrop = self.backdrop.in_linear_light();
         self.after_filtering
-            .applied_to(self.per_texel.applied_to(texel, backdrop), backdrop)
+            .applied_to(self.per_texel.applied_to(texel))
     }
 
     /// The WGSL converting the `vec4<f32>` `texel` as [`Self::applied_to`]
@@ -97,32 +86,9 @@ impl TexelConversion {
     /// take, and nothing for a conversion taking none: for a value whose
     /// conversion is known when its shader is written.
     pub fn wgsl_applied_to(&self, texel: &str) -> String {
-        let [red, green, blue] = self.backdrop.in_linear_light();
-        let backdrop = format!("vec3<f32>({red:?}, {green:?}, {blue:?})");
         self.after_filtering
-            .wgsl_applied_to(&self.per_texel.wgsl_applied_to(texel, &backdrop), &backdrop)
+            .wgsl_applied_to(&self.per_texel.wgsl_applied_to(texel))
     }
-
-    /// Its flags, as [`converted_by_flags_wgsl`]'s function reads them: for a value whose
-    /// conversion is known only at runtime, picked among several by the encoding it is in then.
-    /// Unsupported with a backdrop other than black.
-    pub fn flags_for_a_value(&self) -> Result<[u32; 2]> {
-        if self.backdrop != Backdrop::BLACK {
-            return Err(unsupported_error!(
-                "compositing a value known only at runtime over {:?}",
-                self.backdrop
-            ));
-        }
-        Ok(self.flags())
-    }
-}
-
-/// Matches `TexelParams` in `texel_conversion.wgsl` (uniform layout: one
-/// `vec4<f32>`).
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct TexelParams {
-    backdrop: [f32; 4],
 }
 
 /// Where texels encoded as `from`, to be encoded as `to`, are filtered,
@@ -131,8 +97,7 @@ pub(crate) struct TexelParams {
 /// bleeding in - one without alpha, or whose alpha is dropped, plainly, its
 /// alpha never hiding its colour; a direction unmapped, to be renormalised
 /// once averaged (`TexelSteps::between`); plain numbers as they are. A
-/// colour composited over its backdrop is too, its
-/// alpha set to 1 once there. `Radiance` is filtered as `Radiance`, relative
+/// colour composited over black is too, its alpha set to 1 once there. `Radiance` is filtered as `Radiance`, relative
 /// to the reference white, with all it holds, and shown as a `Color` once
 /// filtered. A `Color`'s range is `from`'s: filtering colours in [0, 1]
 /// keeps them there; an overshoot is clamped afterwards if `to` is in range.
@@ -166,13 +131,13 @@ fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> E
 }
 
 /// Whether a colour encoded as `from` loses its alpha into `to` as it shows
-/// over its backdrop: its light times its alpha, plus the backdrop's.
+/// over black: its light times its alpha.
 fn is_composited_into(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> bool {
     from.has_alpha() && to.alpha() == Some(AlphaEncoding::Opaque) && alpha_removal.is_composite()
 }
 
 /// What is done to a texel, in this order ([`TexelStep::IN_ORDER`]): OkLCh to Oklab,
-/// unpremultiply, composite over its backdrop, set its alpha to 1, decode sRGB to linear, Oklab to
+/// unpremultiply, set its alpha to 1, decode sRGB to linear, Oklab to
 /// linear sRGB, raise its alpha into range, unmap a direction out of [0, 1], normalise it, take
 /// `Radiance` out of nits, tonemap it, read it (after filtering), put it in nits, clamp a colour
 /// into [0, 1], linear sRGB to Oklab, encode linear to sRGB, map a direction into [0, 1],
@@ -182,14 +147,10 @@ pub struct TexelSteps {
     /// A colour in OkLCh into Oklab.
     pub from_oklch: bool,
     pub unpremultiply: Option<Unpremultiply>,
-    /// Out of a colour in linear premultiplied light, compositing it over
-    /// `TexelConversion::backdrop` before its alpha is set to 1: adding
-    /// the backdrop where its alpha leaves room.
-    pub composite: bool,
     /// Into a colour with alpha from one without (`AlphaEncoding::Opaque`),
     /// whose alpha channel holds 1; out of one, its alpha dropped
-    /// (`AlphaRemoval::Drop`), or composited once in linear premultiplied
-    /// light (`composite`).
+    /// (`AlphaRemoval::Drop`), or composited over black: in linear
+    /// premultiplied light, its light kept as it is.
     pub make_opaque: bool,
     pub decode_srgb: bool,
     /// A colour in Oklab into linear sRGB.
@@ -250,8 +211,8 @@ impl TexelSteps {
     /// mapping - renormalised on the way, since a quantised or an averaged
     /// one is no longer of unit length. A colour losing its alpha loses it as
     /// `alpha_removal` says. Errs between two ValueTypes, and where another part
-    /// differs (a direction's frame), and where a colour composited over its
-    /// backdrop is not in linear premultiplied light already
+    /// differs (a direction's frame), and where a colour composited over
+    /// black is not in linear premultiplied light already
     /// (`TexelConversion::between` goes through it). `Radiance` into a
     /// `Color` is shown as `losses` says: tonemapped, or clamped.
     pub fn between(from: &Encoding, to: &Encoding, losses: ColorLosses) -> Result<Self> {
@@ -306,14 +267,14 @@ impl TexelSteps {
         let alpha_changes = from_alpha != to_alpha;
         let is_lab = |space| matches!(space, ColorSpaceId::Oklab | ColorSpaceId::OkLCh);
         // A colour in linear premultiplied light is its light times its
-        // alpha: compositing it adds the backdrop where alpha leaves room,
-        // and sets its alpha to 1.
+        // alpha: composited over black, it keeps its light, its alpha set
+        // to 1.
         let composites = is_composited_into(from, to, losses.alpha);
         let is_linear_premultiplied =
             (from_space, from_alpha) == (ColorSpaceId::LinearSrgb, AlphaEncoding::Premultiplied);
         if composites && !is_linear_premultiplied {
             return Err(internal_error!(
-                "{from:?} composited over its backdrop into {to:?} without going through linear premultiplied light"
+                "{from:?} composited over black into {to:?} without going through linear premultiplied light"
             ));
         }
         // An overshoot read where only [0, 1] is: clamped, in straight light.
@@ -355,7 +316,6 @@ impl TexelSteps {
                 && is_lab(from_space)
                 && !is_lab(to_space),
             make_opaque: alpha_changes && !(from_alpha.has_alpha() && to_alpha.has_alpha()),
-            composite: composites,
             decode_srgb: space_changes && from_space == ColorSpaceId::Srgb,
             from_oklab: space_changes && is_lab(from_space),
             from_nits: is_nits(from) && !is_nits(to),
@@ -387,30 +347,26 @@ impl TexelSteps {
             })
     }
 
-    /// `texel` taken through its steps on the CPU, as the shaders do,
-    /// composited over `backdrop` in linear light.
-    fn applied_to(self, texel: [f32; 4], backdrop: [f32; 3]) -> [f32; 4] {
+    /// `texel` taken through its steps on the CPU, as the shaders do.
+    fn applied_to(self, texel: [f32; 4]) -> [f32; 4] {
         self.in_order()
-            .fold(texel, |texel, step| step.applied_to(texel, backdrop))
+            .fold(texel, |texel, step| step.applied_to(texel))
     }
 
-    /// The WGSL taking the `vec4<f32>` `texel` through its steps, composited
-    /// over the `vec3<f32>` `backdrop`.
-    fn wgsl_applied_to(self, texel: &str, backdrop: &str) -> String {
-        self.in_order().fold(texel.to_owned(), |texel, step| {
-            step.wgsl_applied_to(&texel, backdrop)
-        })
+    /// The WGSL taking the `vec4<f32>` `texel` through its steps.
+    fn wgsl_applied_to(self, texel: &str) -> String {
+        self.in_order()
+            .fold(texel.to_owned(), |texel, step| step.wgsl_applied_to(&texel))
     }
 }
 
 /// One of [`TexelSteps`]' steps, each applied by its function of
-/// `encoding_conversion.wgsl` - which `texel_conversion.wgsl` calls by its
-/// flag - and on the CPU by [`TexelStep::applied_to`].
+/// `encoding_conversion.wgsl` - which [`texel_conversion_wgsl`]'s `converted`
+/// calls by its flag - and on the CPU by [`TexelStep::applied_to`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TexelStep {
     FromOklch,
     Unpremultiply(Unpremultiply),
-    Composite,
     MakeOpaque,
     DecodeSrgb,
     FromOklab,
@@ -433,12 +389,11 @@ impl TexelStep {
     // Premultiplying scales a space's non-periodic axes alone (`slots::Axis`): OkLCh's lightness
     // and chroma, which its polar steps carry over unchanged, so they sit outside
     // (un)premultiplying, where a colour is Cartesian.
-    const IN_ORDER: [TexelStep; 20] = [
+    const IN_ORDER: [TexelStep; 19] = [
         TexelStep::FromOklch,
         TexelStep::Unpremultiply(Unpremultiply::Plainly),
         TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaIntoRange),
         TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaNearZero),
-        TexelStep::Composite,
         TexelStep::MakeOpaque,
         TexelStep::DecodeSrgb,
         TexelStep::FromOklab,
@@ -467,7 +422,6 @@ impl TexelStep {
             TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaNearZero) => {
                 "UNPREMULTIPLY_RAISING_ALPHA_NEAR_ZERO"
             }
-            TexelStep::Composite => "COMPOSITE",
             TexelStep::MakeOpaque => "MAKE_OPAQUE",
             TexelStep::DecodeSrgb => "DECODE_SRGB",
             TexelStep::FromOklab => "FROM_OKLAB",
@@ -490,7 +444,6 @@ impl TexelStep {
         match self {
             TexelStep::FromOklch => steps.from_oklch,
             TexelStep::Unpremultiply(how) => steps.unpremultiply == Some(how),
-            TexelStep::Composite => steps.composite,
             TexelStep::MakeOpaque => steps.make_opaque,
             TexelStep::DecodeSrgb => steps.decode_srgb,
             TexelStep::FromOklab => steps.from_oklab,
@@ -510,8 +463,8 @@ impl TexelStep {
     }
 
     /// The call of its function of `encoding_conversion.wgsl` on the
-    /// `vec4<f32>` `texel`, composited over the `vec3<f32>` `backdrop`.
-    fn wgsl_applied_to(self, texel: &str, backdrop: &str) -> String {
+    /// `vec4<f32>` `texel`.
+    fn wgsl_applied_to(self, texel: &str) -> String {
         match self {
             TexelStep::FromOklch => format!("texel_from_oklch({texel})"),
             TexelStep::Unpremultiply(Unpremultiply::Plainly) => {
@@ -523,7 +476,6 @@ impl TexelStep {
             TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaNearZero) => format!(
                 "texel_unpremultiplied_raising_alpha({texel}, MAX_UNBOUNDED_STRAIGHT_CHANNEL)"
             ),
-            TexelStep::Composite => format!("texel_composited({texel}, {backdrop})"),
             TexelStep::MakeOpaque => format!("texel_made_opaque({texel})"),
             TexelStep::DecodeSrgb => format!("texel_decoded_from_srgb({texel})"),
             TexelStep::FromOklab => format!("texel_from_oklab({texel})"),
@@ -545,7 +497,7 @@ impl TexelStep {
     }
 
     /// What its function of `encoding_conversion.wgsl` does, on the CPU.
-    fn applied_to(self, texel: [f32; 4], backdrop: [f32; 3]) -> [f32; 4] {
+    fn applied_to(self, texel: [f32; 4]) -> [f32; 4] {
         let [red, green, blue, alpha] = texel;
         let with_rgb = |[red, green, blue]: [f32; 3]| [red, green, blue, alpha];
         let rgb = [red, green, blue];
@@ -560,21 +512,11 @@ impl TexelStep {
             TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaNearZero) => {
                 unpremultiplied_raising_alpha(texel, MAX_UNBOUNDED_STRAIGHT_CHANNEL)
             }
-            TexelStep::Composite => {
-                let [behind_red, behind_green, behind_blue] = backdrop;
-                let over = |channel: f32, behind: f32| channel + behind * (1. - alpha);
-                [
-                    over(red, behind_red),
-                    over(green, behind_green),
-                    over(blue, behind_blue),
-                    alpha,
-                ]
-            }
             TexelStep::MakeOpaque => [red, green, blue, 1.],
             TexelStep::DecodeSrgb => with_rgb(rgb.map(srgb_channel_to_linear)),
             TexelStep::FromOklab => with_rgb(linear_srgb_from_oklab(rgb)),
             TexelStep::RaiseAlphaIntoRange => {
-                let premultiplied = TexelStep::Premultiply.applied_to(texel, backdrop);
+                let premultiplied = TexelStep::Premultiply.applied_to(texel);
                 unpremultiplied_raising_alpha(premultiplied, 1.)
             }
             TexelStep::UnmapDirection => with_rgb(rgb.map(|component| component * 2. - 1.)),
@@ -611,7 +553,7 @@ fn unpremultiplied_raising_alpha(texel: [f32; 4], max_channel: f32) -> [f32; 4] 
     [red / alpha, green / alpha, blue / alpha, alpha]
 }
 
-/// A shader module of `source`, `texel_conversion.wgsl` appended.
+/// A shader module of `source`, [`texel_conversion_wgsl`] appended.
 pub(crate) fn texel_conversion_shader(
     device: &wgpu::Device,
     label: &str,
@@ -624,9 +566,9 @@ pub(crate) fn texel_conversion_shader(
     )
 }
 
-/// `texel_conversion.wgsl`, preceded by the constants naming each of `TexelSteps`' flags, which
-/// it reads - written once, by [`TexelSteps::flags`] - and by the functions it calls, its
-/// `converted` among them, written from [`TexelStep::IN_ORDER`].
+/// `fn converted(texel, steps)`, preceded by the constants naming each of `TexelSteps`' flags,
+/// which it reads - written once, by [`TexelSteps::flags`] - and by the functions it calls, all
+/// written from [`TexelStep::IN_ORDER`].
 fn texel_conversion_wgsl() -> String {
     let constants = |names: &mut dyn Iterator<Item = &str>| -> String {
         names
@@ -637,11 +579,11 @@ fn texel_conversion_wgsl() -> String {
     constants(&mut TexelStep::IN_ORDER.iter().map(|step| step.flag_name()))
         + encoding_conversion_wgsl()
         + &converted_wgsl()
-        + include_str!("texel_conversion.wgsl")
 }
 
-/// `fn converted(texel, steps, params) -> vec4<f32>`: each step whose flag `steps` sets, in their
-/// order, each by the call [`TexelStep::wgsl_applied_to`] writes.
+/// `fn converted(texel, steps) -> vec4<f32>`: each step whose flag `steps` sets, in their order,
+/// each by the call [`TexelStep::wgsl_applied_to`] writes. [`TexelConversion::flags`] gives the
+/// steps done to each texel, then those done after filtering, each word passed to its call.
 fn converted_wgsl() -> String {
     let mut steps = String::new();
     for step in TexelStep::IN_ORDER {
@@ -651,12 +593,12 @@ fn converted_wgsl() -> String {
         texel = {};
     }}",
             step.flag_name(),
-            step.wgsl_applied_to("texel", "params.backdrop.rgb")
+            step.wgsl_applied_to("texel")
         );
     }
     format!(
         r"
-fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams) -> vec4<f32> {{
+fn converted(texel_in: vec4<f32>, steps: u32) -> vec4<f32> {{
     var texel = texel_in;{steps}
     return texel;
 }}
@@ -665,8 +607,8 @@ fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams) -> vec4<f32> 
 }
 
 /// `fn converted_by_flags(texel: vec4<f32>, flags: vec2<u32>) -> vec4<f32>`: `texel` through
-/// each step the flags of [`TexelConversion::flags_for_a_value`] set, in their order, composited
-/// over black, by the functions of [`encoding_conversion_wgsl`]: a value whose conversion is known
+/// each step the flags of [`TexelConversion::flags`] set, in their order, by the
+/// functions of [`encoding_conversion_wgsl`]: a value whose conversion is known
 /// only at runtime, as a reader of a colour in a space an input names converts it.
 // TODO(Color) each reader of a value whose space is known only at runtime carries every space's
 // conversions, so a shader's size and compile time grow with the number of spaces (4 now; step 8's
@@ -678,7 +620,7 @@ pub fn converted_by_flags_wgsl() -> &'static str {
         for component in ["x", "y"] {
             for (bit, step) in TexelStep::IN_ORDER.into_iter().enumerate() {
                 let mask = 1u32 << bit;
-                let applied = step.wgsl_applied_to("converted", "vec3<f32>(0.0)");
+                let applied = step.wgsl_applied_to("converted");
                 sets += &format!(
                     r"    if ((flags.{component} & {mask}u) != 0u) {{
         converted = {applied};
@@ -736,26 +678,22 @@ mod tests {
             [0.0, 0.0, 0.0, 0.0],
             [-0.5, 0.2, 0.8, 0.7],
         ];
-        let backdrop = [0.25, 0.5, 0.75];
-        let [red, green, blue] = backdrop;
-        let backdrop_wgsl = format!("vec3<f32>({red:?}, {green:?}, {blue:?})");
-        let params = format!("TexelParams(vec4<f32>({backdrop_wgsl}, 1.0))");
         let runtime = Runtime::new_headless().unwrap();
         for (bit, step) in TexelStep::IN_ORDER.into_iter().enumerate() {
             let on_the_cpu: Vec<[f32; 4]> = texels
                 .iter()
-                .map(|texel| step.applied_to(*texel, backdrop))
+                .map(|texel| step.applied_to(*texel))
                 .collect();
             let by_its_function = mapped_on_gpu(
                 &runtime,
                 &texel_conversion_wgsl(),
-                &step.wgsl_applied_to("source[index]", &backdrop_wgsl),
+                &step.wgsl_applied_to("source[index]"),
                 &texels,
             );
             let by_its_flag = mapped_on_gpu(
                 &runtime,
                 &texel_conversion_wgsl(),
-                &format!("converted(source[index], {}u, {params})", 1u32 << bit),
+                &format!("converted(source[index], {}u)", 1u32 << bit),
                 &texels,
             );
             for on_the_gpu in [by_its_function, by_its_flag] {
@@ -887,7 +825,7 @@ mod tests {
     }
 
     const OVER_BLACK: ColorLosses = ColorLosses {
-        alpha: AlphaRemoval::CompositeOver(Backdrop::BLACK),
+        alpha: AlphaRemoval::CompositeOverBlack,
         radiance: None,
     };
 
@@ -919,7 +857,6 @@ mod tests {
             from_straight.after_filtering,
             TexelSteps {
                 make_opaque: true,
-                composite: true,
                 encode_srgb: true,
                 ..TexelSteps::default()
             }
@@ -936,7 +873,6 @@ mod tests {
             from_linear.after_filtering,
             TexelSteps {
                 make_opaque: true,
-                composite: true,
                 ..TexelSteps::default()
             }
         );

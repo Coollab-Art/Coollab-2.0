@@ -551,7 +551,7 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 mod tests {
     use super::*;
     use slots::{
-        Affine, Backdrop, Domain, Fit, ResolvedFit, ResolvedValueConversion, Tempo, TruthThreshold,
+        Affine, Domain, Fit, ResolvedFit, ResolvedValueConversion, Tempo, TruthThreshold,
     };
     use strum::IntoEnumIterator;
 
@@ -1023,7 +1023,7 @@ mod tests {
             DataType::PERCENTAGE,
             WireReading::ColorToNumber(ColorToNumber::Lightness),
         );
-        lightness.conversion.alpha = Some(AlphaRemoval::CompositeOver(Backdrop::BLACK));
+        lightness.conversion.alpha = Some(AlphaRemoval::CompositeOverBlack);
         lightness.conversion.value.fit = Some(ResolvedFit::Clamp {
             min: 0.0.into(),
             max: 1.0.into(),

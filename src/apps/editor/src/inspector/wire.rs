@@ -1,5 +1,5 @@
 use super::hint;
-use super::value_widgets::{color_button_gesture, range_drags};
+use super::value_widgets::range_drags;
 use crate::command::commands::graph::ResetWireConversion;
 use crate::command::commands::{graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
@@ -10,9 +10,9 @@ use crate::wire_conversion::{ChoiceLabel, range_label, resolution_choice_label};
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
-    AlphaRemoval, Backdrop, ColorToNumber, Domain, DragSpeed, Fit, FitTarget, FrequencyUnit,
-    PercentageToNumber, PercentageToPercentage, RadianceToColor, ResolutionOffer, ResolutionSource,
-    Rounding, Tempo, TimeUnit, TruthThreshold, ValueRange, WireReading, srgb_channel_from_linear,
+    ColorToNumber, Domain, DragSpeed, Fit, FitTarget, FrequencyUnit, PercentageToNumber,
+    PercentageToPercentage, RadianceToColor, ResolutionOffer, ResolutionSource, Rounding, Tempo,
+    TimeUnit, TruthThreshold, ValueRange, WireReading,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
@@ -67,9 +67,6 @@ pub(super) fn show_wire(
         if let Some(reading) = &mut edited.wire_reading {
             let shown_range = || document.input_shown_range(wire.to);
             reading_editor(ui, reading, shown, shown_range, &mut released);
-        }
-        if let Some(input_removal) = offer.alpha_removal() {
-            alpha_editor(ui, &mut edited.alpha, input_removal, &mut released);
         }
         if let (Some(fit), Some(target)) = (&mut edited.fit, offer.fit_into()) {
             fit_editor(ui, fit, target, shown, &mut released);
@@ -236,63 +233,6 @@ fn labelled_number(ui: &mut Ui, label: &str, number: NumberWidget<'_, f64>, rele
         let response = ui.add(number.width(96.0));
         *released |= gesture_ended(&response);
     });
-}
-
-/// What "over a colour" starts at: a grey, which no transparent pixel
-/// mistakes for black.
-const GREY_BACKDROP: Backdrop = Backdrop::new([0.5; 3]);
-
-/// `chosen`, the alpha removal chosen on the wire: `None` for the input's
-/// own, `input_removal`, which choosing again puts it back to.
-fn alpha_editor(
-    ui: &mut Ui,
-    chosen: &mut Option<AlphaRemoval>,
-    input_removal: AlphaRemoval,
-    released: &mut bool,
-) {
-    let mut removal = chosen.unwrap_or(input_removal);
-    let backdrop = match removal {
-        AlphaRemoval::CompositeOver(backdrop) if backdrop != Backdrop::BLACK => backdrop,
-        AlphaRemoval::CompositeOver(_) | AlphaRemoval::Drop => GREY_BACKDROP,
-    };
-    let options = [
-        AlphaRemoval::Drop,
-        AlphaRemoval::CompositeOver(Backdrop::BLACK),
-        AlphaRemoval::CompositeOver(backdrop),
-    ];
-    let selected = match removal {
-        AlphaRemoval::Drop => 0,
-        AlphaRemoval::CompositeOver(backdrop) if backdrop == Backdrop::BLACK => 1,
-        AlphaRemoval::CompositeOver(_) => 2,
-    };
-    ui.horizontal(|ui| {
-        ui.label("Alpha");
-        egui::ComboBox::from_id_salt("alpha")
-            .selected_text(removal.label())
-            .show_ui(ui, |ui| {
-                for (index, option) in options.iter().enumerate() {
-                    if ui
-                        .selectable_label(index == selected, option.label())
-                        .clicked()
-                    {
-                        removal = *option;
-                    }
-                }
-            });
-        if let AlphaRemoval::CompositeOver(backdrop) = &mut removal
-            && *backdrop != Backdrop::BLACK
-        {
-            // The picker's colour is linear, a backdrop's sRGB.
-            let mut linear = backdrop.in_linear_light();
-            let (response, ended) =
-                color_button_gesture(ui, |ui| ui.color_edit_button_rgb(&mut linear));
-            if response.changed() {
-                *backdrop = Backdrop::new(linear.map(srgb_channel_from_linear));
-            }
-            *released |= ended;
-        }
-    });
-    *chosen = (removal != input_removal).then_some(removal);
 }
 
 /// `fit`, bringing what the wire carries into `target`, its values shown as `shown` says: a

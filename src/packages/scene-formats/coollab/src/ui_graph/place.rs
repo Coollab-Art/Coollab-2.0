@@ -1,6 +1,6 @@
 use super::wiring::{
-    NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image_data,
-    wired_encoding, wired_slot_type,
+    NodeWires, Target, Wire, connect_and_plug, converted_producer, set_forwarded_conversion,
+    unwired_image_data, wired_encoding, wired_slot_type,
 };
 use super::{
     InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
@@ -430,6 +430,7 @@ impl<'a> SceneLowering<'a> {
             accepts,
             // An Output UiNode requires no storage: it bakes at the render size.
             size_inputs: &[],
+            forwards_alpha: false,
         };
         let (mut producer, _, warning) = converted_producer(graph, wire, &target, &path)?;
         // A ValueFunction wired into an image Output that returns no code - something requires
@@ -515,7 +516,8 @@ impl<'a> SceneLowering<'a> {
         });
         verify_functions_wired((interface, scene), &wired, dimension)
             .map_err(pointing_to_a_particle_scene)?;
-        let placement = placement.map_err(pointing_to_a_particle_scene)?;
+        let mut placement = placement.map_err(pointing_to_a_particle_scene)?;
+        set_forwarded_conversion(&mut placement.bound_types, interface, &wired)?;
         let bound = self.bound_slots_of(index, interface, &placement)?;
         let update_rate = ui_node
             .update_rate
@@ -523,8 +525,7 @@ impl<'a> SceneLowering<'a> {
         let (mut call, scene_warnings) =
             scene.place(&ui_node.instance_label, &bound, update_rate)?;
         warnings.extend(scene_warnings);
-        let dimension = placement.bound_types.dimension();
-        let wiring = NodeWires::new(self, ui_node, interface, dimension, &wired);
+        let wiring = NodeWires::new(self, ui_node, interface, &placement.bound_types, &wired);
         // Its own scale times its scene's: what it places renders at that fraction of the render
         // size, but only its own scale stores its outputs - what the scene's alone shrinks, the
         // scene's image Outputs store (`place_output`), so a scene at 50% does not bake between
@@ -637,8 +638,7 @@ impl<'a> SceneLowering<'a> {
             .filter(|(path, _)| !arguments.contains(&path.slot))
             .map(|(path, wire)| (path.clone(), wire.clone()))
             .collect();
-        let dimension = bound.types.dimension();
-        let wiring = NodeWires::new(self, ui_node, interface, dimension, &parameters);
+        let wiring = NodeWires::new(self, ui_node, interface, &bound.types, &parameters);
         connect_and_plug(graph, &mut function, &wiring)?;
         graph.add_node(function).output_pin()
     }

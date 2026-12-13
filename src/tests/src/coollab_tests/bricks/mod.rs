@@ -10,6 +10,7 @@ use crate::coollab_tests::{
     Project, add_shipped_brick, copied_scene, image_output_node, shipped_brick, ui_node, wire,
 };
 use crate::test_definition::Authored;
+use compiler::BakeSetting;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, PlacedScene, UiNodeKind};
 use glam::DVec2;
@@ -25,6 +26,7 @@ coollab_tests!(
     color_ramp_unwired,
     colors_mixed_toward_transparent,
     colour_into_a_function_without_alpha,
+    colour_modifiers_chained_across_a_bake,
     combined_color_of_two_noises,
     disk_into_isf {
         test_by_macro,
@@ -37,6 +39,7 @@ coollab_tests!(
     fractalized_colors,
     fractalized_noise,
     image_into_a_function_of_a_number,
+    inverted_image_keeps_its_transparency,
     gradient_mapped_distances,
     isf_read_by_a_brick,
     linear_gradient,
@@ -50,6 +53,7 @@ coollab_tests!(
     png_mixed_toward_transparent,
     radial_gradient,
     ramp_into_a_colour_without_alpha,
+    ramp_of_an_image_keeps_its_transparency,
     ring_of_diamonds,
     rotated_twice,
     screen_of_two_images,
@@ -237,4 +241,47 @@ fn placing(label: &str, scene: SceneId) -> UiNode {
         label,
         UiNodeKind::Scene(PlacedScene::new(scene)),
     )
+}
+
+/// The tall test pattern file - spanning the frame's height, transparent on its sides - through the
+/// shipped colour modifiers `modifiers` in order, each wired into the input the next one modifies
+/// (`color` or `t`, by name), its UiNode read baked as its `BakeSetting` says, the last shown
+/// through an image Output.
+fn pattern_through(modifiers: &[(&str, &str, BakeSetting)]) -> Result<Project> {
+    const PATTERN: SceneId = SceneId::from_raw(1);
+    let mut scenes = Scenes::new();
+    scenes.insert_keeping_compiles(copied_scene(
+        PATTERN,
+        "test-images/test_pattern_vertical.png",
+    )?);
+    let mut nodes = vec![placing("pattern", PATTERN)];
+    let mut connections = Vec::new();
+    let mut names: Vec<&str> = Vec::new();
+    for (index, (name, subject, bake_setting)) in modifiers.iter().enumerate() {
+        let scene = match names.iter().position(|known| known == name) {
+            Some(known) => known,
+            None => {
+                names.push(name);
+                add_shipped_brick(&mut scenes, SceneId::from_raw(names.len() as u64 + 1), name)?;
+                names.len() - 1
+            }
+        };
+        let mut node = placing(
+            &format!("{name} {index}"),
+            SceneId::from_raw(scene as u64 + 2),
+        );
+        node.quality.bake_setting = *bake_setting;
+        let output = if index == 0 { "image" } else { "main" };
+        connections.push(wire(nodes.len() - 1, output, nodes.len(), subject)?);
+        nodes.push(node);
+    }
+    let image = nodes.len();
+    nodes.push(image_output_node()?);
+    connections.push(wire(image - 1, "main", image, GRAPH_UI_NODE_PIN)?);
+    Ok(Project {
+        graph: UiGraph::new(ROOT, nodes, connections),
+        shown: UiNodeIndex(image),
+        scenes,
+        authored: Authored::default(),
+    })
 }

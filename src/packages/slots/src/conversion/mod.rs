@@ -8,14 +8,15 @@ pub use offer::*;
 pub use reading::*;
 pub use value_type_step::*;
 
-use crate::{AlphaRemoval, ResolutionSource};
+use crate::ResolutionSource;
 use serde::{Deserialize, Serialize};
 
 /// The conversion chosen on a wire: what it does to what it carries, beyond
 /// passing it on, in the parts its [`Offer`] offers, each carrying only its
-/// own choices, so an invalid pair can't be written. Applied in order: the
-/// alpha step, the ValueType conversion, the fit - and for a function read as stored data, the
-/// bake, at its resolution. See `264-Wire Conversions.md`.
+/// own choices, so an invalid pair can't be written. Applied in order: the ValueType conversion,
+/// the fit - and for a function read as stored data, the bake, at its resolution. A colour losing
+/// its alpha loses it as the input it goes into declares (`Offer::alpha_removal`): the choice
+/// earlier releases stored on a wire is read and ignored. See `264-Wire Conversions.md`.
 #[derive(
     Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
 )]
@@ -23,10 +24,6 @@ pub struct Conversion {
     /// Present when its offer reads one ValueType as another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wire_reading: Option<WireReading>,
-    /// How a colour with alpha loses it, where it does: `None` for the way
-    /// the input it goes into removes it (`Offer::alpha_removal`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alpha: Option<AlphaRemoval>,
     /// Present when what arrives can leave what its offer fits it into ([`FitTarget`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<Fit>,
@@ -47,7 +44,6 @@ mod tests {
             wire_reading: Some(WireReading::DurationToNumber(TimeUnit::Beats(
                 Tempo::DEFAULT,
             ))),
-            alpha: Some(AlphaRemoval::Drop),
             fit: Some(Fit::Remap(ValueRange::new(2., 5.))),
             resolution: Some(ResolutionSource::FromInput(
                 crate::SlotId::new("size").unwrap(),
@@ -69,5 +65,27 @@ mod tests {
             serde_json::from_str::<Conversion>("{}").unwrap(),
             Conversion::default()
         );
+    }
+
+    /// The alpha removal earlier releases stored on a wire, in any of its shapes, is read and
+    /// ignored: a wire now forwards alpha, or its reader removes it as it declares.
+    #[test]
+    fn a_wire_alpha_choice_of_an_earlier_release_is_read_and_ignored() {
+        for alpha in [
+            r#""Drop""#,
+            r#"{"CompositeOver":{"red":1.0,"green":1.0,"blue":1.0}}"#,
+            r#"{"CompositeOver":{"red":0.0,"green":0.0,"blue":0.0}}"#,
+        ] {
+            let json = format!(r#"{{"alpha":{alpha},"fit":"Clamp"}}"#);
+            let read = serde_json::from_str::<Conversion>(&json).unwrap();
+            assert_eq!(
+                read,
+                Conversion {
+                    fit: Some(Fit::Clamp),
+                    ..Conversion::default()
+                },
+                "{json}"
+            );
+        }
     }
 }

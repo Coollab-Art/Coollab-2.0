@@ -23,9 +23,9 @@ use runtime::operations::prelude::{DataType, SamplerFilter};
 use shader_utils::TextureConvention;
 use slots::prelude::EnumOption;
 use slots::{
-    Application, AppliedInput, Bounds, CodeEncoding, Encoding, Form, InputKind, LeafType,
-    Parameters, SlotId, Stored, ValueType, application_of_types, applied_code_encoding,
-    placed_output,
+    AlphaEncoding, Application, AppliedInput, Bounds, CodeEncoding, Encoding, Form, InputKind,
+    LeafType, Parameters, ResolvedValueConversion, SlotId, Stored, ValueType,
+    application_of_types, applied_code_encoding, placed_output,
 };
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
@@ -252,6 +252,11 @@ pub(crate) struct ValueFunctionInput {
     /// The input naming the space it reads a colour in, known only at runtime
     /// (`CodeEncoding::ColorSpaceAtRuntime`).
     pub(crate) space: Option<SlotId>,
+    /// Where it is the subject whose alpha the ValueFunction's colour carries on
+    /// (`slots::AppliedInput::forwarded_alpha`), what its code reads of the colour lifted into
+    /// it, read straight - its pin taking that colour premultiplied, in linear light
+    /// ([`linear_light_of`]).
+    pub(crate) forwarded_alpha: Option<ResolvedValueConversion>,
 }
 
 /// A Table input of a ValueFunction: its pin, named after its id, taking the Table, whose rows its
@@ -361,6 +366,11 @@ impl ValueFunctionType {
     pub fn applied(declared: &Self, applied: &AppliedInput) -> Result<Self> {
         match applied.application {
             Application::Direct => Ok(declared.clone()),
+            // The colour itself, its alpha kept, which its code reads straight.
+            Application::Lifted if applied.forwarded_alpha.is_some() => Self::of_code(
+                &applied.wired,
+                linear_light_of(*applied.wired.value_type(), AlphaEncoding::Premultiplied)?,
+            ),
             Application::Lifted => Ok(Self {
                 encoding: declared.encoding,
                 form: applied.wired.form().clone(),
@@ -420,6 +430,21 @@ pub(crate) fn argument_name(index: usize) -> String {
     format!("argument_{index}")
 }
 
+/// A colour of `value_type` in linear light, its alpha `alpha`: premultiplied, what the pin of a
+/// subject forwarding its alpha takes it in (`ValueFunctionInput::forwarded_alpha`), so what its
+/// code reads of it is the light it emits, black where it is transparent. An internal error for
+/// no colour.
+pub(crate) fn linear_light_of(value_type: ValueType, alpha: AlphaEncoding) -> Result<Encoding> {
+    match value_type {
+        ValueType::Color => Ok(Encoding::linear_color(alpha)),
+        ValueType::Radiance => Ok(Encoding::relative_radiance(alpha)),
+        other => Err(internal_error!(
+            "the alpha of a {} forwarded, which holds none",
+            other.label()
+        )),
+    }
+}
+
 impl HirValueFunction {
     /// Feeds `hasher` what identifies its code: what it composes into, without composing it -
     /// its WGSL and the modules it imports, what it computes and how each input reads what is
@@ -460,8 +485,19 @@ impl HirValueFunction {
                 options,
                 bounds,
                 space,
+                forwarded_alpha,
             } = input;
-            (id, reads, kind, application, options, bounds, space).hash(hasher);
+            (
+                id,
+                reads,
+                kind,
+                application,
+                options,
+                bounds,
+                space,
+                forwarded_alpha,
+            )
+                .hash(hasher);
         }
         for table in tables {
             (&table.id, &table.layout, &table.space).hash(hasher);
@@ -520,6 +556,7 @@ impl HirValueFunction {
             options: Vec::new(),
             bounds: None,
             space: None,
+            forwarded_alpha: None,
         });
         Ok(())
     }
@@ -702,16 +739,25 @@ impl HirValueFunction {
 
     /// Reads what is wired into its input `input`, of `wired`, in `wired_encoding` where known -
     /// needed where it is called by the domain rule -, as [`application_of_types`] applies it,
-    /// and places what it computes again ([`placed_output`]). A user error where the parameters do
-    /// not merge, or two inputs are read by the domain rule.
+    /// and places what it computes again ([`placed_output`]). `forwarded_alpha` is what its code
+    /// reads of the colour lifted into it where it is the subject whose alpha what it computes
+    /// carries on (`slots::AppliedInput::forwarded_alpha`). A user error where the parameters do
+    /// not merge, or two inputs are read by the domain rule; an internal error on an alpha
+    /// forwarded by an input that lifts nothing.
     pub fn apply_wired(
         &mut self,
         input: &str,
         wired: &LeafType,
         wired_encoding: Option<CodeEncoding>,
+        forwarded_alpha: Option<ResolvedValueConversion>,
     ) -> Result<()> {
         let slot = self.input_mut(input)?;
         let application = application_of_types(&slot.reads.leaf_type(), slot.kind, wired);
+        if forwarded_alpha.is_some() && application != Application::Lifted {
+            return Err(internal_error!(
+                "the input `{input}` forwards the alpha of what it reads by {application:?}"
+            ));
+        }
         if application == Application::Direct {
             return Ok(());
         }
@@ -720,10 +766,12 @@ impl HirValueFunction {
             application,
             wired: wired.clone(),
             wired_encoding,
+            forwarded_alpha,
         };
         let pin_type = ValueFunctionType::applied(&slot.reads, &applied)?;
         slot.pin = InputPin::new_typed(input, pin_type.pin_type());
         slot.application = application;
+        slot.forwarded_alpha = forwarded_alpha;
         self.computed_type = self.placed_type()?;
         Ok(())
     }
@@ -739,6 +787,7 @@ impl HirValueFunction {
                     application: input.application,
                     wired: wired.leaf_type(),
                     wired_encoding: Some(wired.encoding),
+                    forwarded_alpha: input.forwarded_alpha,
                 })
             })
             .collect::<Result<_>>()?;

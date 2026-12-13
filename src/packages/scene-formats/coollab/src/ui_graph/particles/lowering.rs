@@ -347,7 +347,7 @@ fn pack_parameters(
         .filter(|input| !input.contract.compile_time)
         .map(|input| argument_pin(input, &placement.bound_types))
         .collect::<Result<_>>()?;
-    let wiring = NodeWires::new(host, node, pins, placement.bound_types.dimension(), &wired);
+    let wiring = NodeWires::new(host, node, pins, &placement.bound_types, &wired);
     let warnings = connect_and_plug(graph, &mut arguments, &wiring)?;
     let parameters = (arguments.iter())
         .map(|pin| {
@@ -509,6 +509,7 @@ fn connect_rule_inputs(
             accepts: None,
             // A rule's inputs are baked at its host's footprint, never a size of its own.
             size_inputs: &[],
+            forwards_alpha: false,
         };
         let (producer, _, warning) = converted_producer(graph, &wire, &target, &path)?;
         warnings.extend(warning);

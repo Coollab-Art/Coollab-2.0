@@ -30,8 +30,7 @@ pub struct Offer {
     /// At its default: a subtype's, a number read as a percentage, or a reading the wire may
     /// choose another of.
     value_type_step: Option<ValueTypeStep>,
-    /// How the input removes alpha, where a colour with alpha goes into
-    /// one without: the wire may remove it another way.
+    /// How the input removes alpha, where a colour with alpha goes into one without.
     alpha_removal: Option<AlphaRemoval>,
     /// Where what arrives can leave it.
     fit_into: Option<FitTarget>,
@@ -170,7 +169,6 @@ impl Offer {
                 )
                 | None => None,
             },
-            alpha: None,
             fit: self.fit_into.as_ref().map(FitTarget::default_fit),
             resolution: None,
         }
@@ -198,7 +196,7 @@ impl Offer {
         self.value_type_step
     }
 
-    /// How the input removes alpha, when the wire loses it.
+    /// How the input removes alpha, when the wire loses it: no choice of the wire's.
     pub fn alpha_removal(&self) -> Option<AlphaRemoval> {
         self.alpha_removal
     }
@@ -227,7 +225,6 @@ impl Offer {
     /// Whether there is anything to choose.
     pub fn has_choice(&self) -> bool {
         matches!(self.value_type_step, Some(ValueTypeStep::Reading(reading)) if reading.has_choice())
-            || self.alpha_removal.is_some()
             || self.fit_into.is_some()
             || self.resolution.is_some()
     }
@@ -254,10 +251,7 @@ impl Offer {
             (Some(offer), Some(_)) => offer.choices().contains(&choice.resolution),
             (None, Some(_)) => false,
         };
-        wire_reading_offered
-            && fit_offered
-            && resolution_offered
-            && (choice.alpha.is_none() || self.alpha_removal.is_some())
+        wire_reading_offered && fit_offered && resolution_offered
     }
 
     /// The conversion a wire storing `stored` applies.
@@ -298,9 +292,7 @@ impl Offer {
             }
         };
         Ok(ResolvedConversion {
-            alpha: self
-                .alpha_removal
-                .map(|removal| choice.alpha.unwrap_or(removal)),
+            alpha: self.alpha_removal,
             value: ResolvedValueConversion {
                 value_type_step,
                 fit,
@@ -454,26 +446,19 @@ mod tests {
         assert!(into(Domain::NON_NEGATIVE).applied(Some(&wrap)).fell_back());
     }
 
-    /// Its wire removes alpha as the input would remove it, unless the wire chose another way.
+    /// Its wire removes alpha as the input removes it, which no wire chooses.
     #[test]
-    fn the_input_s_own_alpha_removal_is_applied_unless_another_is_chosen() {
-        let offer = || {
-            Offer::new(
-                None,
-                Some(AlphaRemoval::Drop),
-                None,
-                value_types(ValueType::Color, ValueType::Color),
-            )
-        };
-        let over_black = Conversion {
-            alpha: Some(AlphaRemoval::default()),
-            ..Conversion::default()
-        };
-        let resolved = |choice: &Conversion| offer().resolved(choice).unwrap();
-        let default = resolved(&Conversion::default());
+    fn the_input_s_own_alpha_removal_is_applied() {
+        let offer = Offer::new(
+            None,
+            Some(AlphaRemoval::Drop),
+            None,
+            value_types(ValueType::Color, ValueType::Color),
+        );
+        assert!(!offer.has_choice());
+        let default = offer.resolved(&Conversion::default()).unwrap();
         assert_eq!(default.alpha, Some(AlphaRemoval::Drop));
         assert!(!default.converts_nothing());
-        assert_eq!(resolved(&over_black).alpha, Some(AlphaRemoval::default()));
     }
 
     /// A wire from `Radiance` into a `Color` shows it as its reader declares by default, unless

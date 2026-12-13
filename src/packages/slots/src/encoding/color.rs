@@ -2,7 +2,7 @@ use super::{Bits, Encoding, Format, Packing, Refusal};
 use crate::RadianceToColor;
 use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
-use utils::{Error, FloatBits, Result, user_error};
+use utils::{Error, Result, user_error};
 
 /// Which colours of an RGB space an encoding holds: a promise its producer makes of every
 /// channel. A unorm format holds [0, 1] only, so only an `InRange` colour sits in one
@@ -303,29 +303,42 @@ impl AlphaEncoding {
     }
 }
 
-/// How a colour with alpha loses it, for a reader of colours without
-/// (`AlphaEncoding::Opaque`), or on a wire into one (a `Conversion`'s alpha
-/// step). Either way its alpha becomes 1.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+/// How a colour with alpha loses it, for a reader of colours without (`AlphaEncoding::Opaque`),
+/// as the reader declares (`ColorAccepts::alpha_removal`). Either way its alpha becomes 1.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, schemars::JsonSchema)]
 pub enum AlphaRemoval {
-    /// What it shows over an opaque backdrop: its light times its alpha,
-    /// plus the backdrop's times the rest, mixed in linear light as a colour
-    /// is filtered. Over black by default: transparent pixels turn black, as
-    /// an opaque window shows them.
-    CompositeOver(Backdrop),
-    /// Its straight colour, as it is even where alpha is 0: for a reader that
-    /// says its alpha means nothing (a glTF material in OPAQUE mode).
+    /// What it shows over black: its light times its alpha, in linear light, where a colour is
+    /// filtered. Transparent pixels turn black, as an opaque window shows them.
+    #[default]
+    CompositeOverBlack,
+    /// Its straight colour, as it is even where alpha is 0: for a reader that says its alpha means
+    /// nothing (a glTF material in OPAQUE mode).
     Drop,
 }
 
-impl Default for AlphaRemoval {
-    fn default() -> Self {
-        AlphaRemoval::CompositeOver(Backdrop::BLACK)
+/// Reads the shape earlier releases wrote too: `CompositeOver` a backdrop of any colour, which
+/// composites over black since compositing over a colour was removed.
+impl<'de> Deserialize<'de> for AlphaRemoval {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        enum Written {
+            CompositeOverBlack,
+            Drop,
+            CompositeOver(serde::de::IgnoredAny),
+        }
+        Ok(match Written::deserialize(deserializer)? {
+            Written::CompositeOverBlack | Written::CompositeOver(_) => {
+                AlphaRemoval::CompositeOverBlack
+            }
+            Written::Drop => AlphaRemoval::Drop,
+        })
     }
 }
 
 /// How a colour converted into an encoding that can't hold all of it loses
-/// what doesn't fit, as its reader declares or a wire chose.
+/// what doesn't fit, as its reader declares.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ColorLosses {
     /// Its alpha, for an encoding without (`AlphaEncoding::Opaque`).
@@ -345,38 +358,6 @@ impl ColorLosses {
     }
 }
 
-/// The opaque colour a colour is composited over, as a picker shows it: in
-/// sRGB (`ColorValue::ENCODING`'s space). Compared and hashed by its bits,
-/// as a `Domain`'s bounds are.
-#[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
-)]
-pub struct Backdrop {
-    pub red: FloatBits<f32>,
-    pub green: FloatBits<f32>,
-    pub blue: FloatBits<f32>,
-}
-
-impl Backdrop {
-    pub const BLACK: Backdrop = Backdrop::new([0., 0., 0.]);
-
-    pub const fn new([red, green, blue]: [f32; 3]) -> Self {
-        Self {
-            red: FloatBits(red),
-            green: FloatBits(green),
-            blue: FloatBits(blue),
-        }
-    }
-
-    pub fn in_linear_light(self) -> [f32; 3] {
-        self.channels().map(srgb_channel_to_linear)
-    }
-
-    pub fn channels(self) -> [f32; 3] {
-        [self.red.0, self.green.0, self.blue.0]
-    }
-}
-
 impl AlphaRemoval {
     /// `color`, straight in `space`, without its alpha: its alpha is 1.
     pub fn removed_from(
@@ -385,30 +366,19 @@ impl AlphaRemoval {
         space: ColorSpaceId,
     ) -> [f32; 4] {
         match self {
-            AlphaRemoval::CompositeOver(backdrop) => {
-                let behind = backdrop.in_linear_light();
+            AlphaRemoval::CompositeOverBlack => {
                 let linear = space.to_linear_srgb([red, green, blue]);
-                let composited =
-                    [0, 1, 2].map(|index| linear[index] * alpha + behind[index] * (1. - alpha));
-                let [red, green, blue] = space.from_linear_srgb(composited);
+                let [red, green, blue] =
+                    space.from_linear_srgb(linear.map(|channel| channel * alpha));
                 [red, green, blue, 1.]
             }
             AlphaRemoval::Drop => [red, green, blue, 1.],
         }
     }
 
-    /// What a transparent colour becomes: its backdrop, or black, the straight colour a dropped
-    /// alpha leaves of one.
-    pub fn backdrop(self) -> Backdrop {
-        match self {
-            AlphaRemoval::CompositeOver(backdrop) => backdrop,
-            AlphaRemoval::Drop => Backdrop::BLACK,
-        }
-    }
-
     pub fn is_composite(self) -> bool {
         match self {
-            AlphaRemoval::CompositeOver(_) => true,
+            AlphaRemoval::CompositeOverBlack => true,
             AlphaRemoval::Drop => false,
         }
     }
@@ -629,20 +599,18 @@ mod tests {
         );
     }
 
-    /// Over a white backdrop, transparent black shows white and opaque red
-    /// stays red: the backdrop fills what alpha leaves.
+    /// What earlier releases wrote reads back: compositing over any colour composites over black,
+    /// since compositing over a colour was removed.
     #[test]
-    fn compositing_over_a_backdrop_fills_what_alpha_leaves() {
-        let white = AlphaRemoval::CompositeOver(Backdrop::new([1., 1., 1.]));
-        let shown = white.removed_from([0., 0., 0., 0.], ColorSpaceId::Srgb);
-        assert!(
-            shown.iter().all(|channel| (channel - 1.).abs() < 1e-6),
-            "{shown:?}"
-        );
+    fn an_alpha_removal_reads_the_shapes_earlier_releases_wrote() {
+        let read = |json: &str| serde_json::from_str::<AlphaRemoval>(json).unwrap();
         assert_eq!(
-            white.removed_from([1., 0., 0., 1.], ColorSpaceId::LinearSrgb),
-            [1., 0., 0., 1.]
+            read(r#"{"CompositeOver":{"red":1.0,"green":0.5,"blue":0.0}}"#),
+            AlphaRemoval::CompositeOverBlack
         );
+        assert_eq!(read(r#""Drop""#), AlphaRemoval::Drop);
+        let written = serde_json::to_string(&AlphaRemoval::CompositeOverBlack).unwrap();
+        assert_eq!(read(&written), AlphaRemoval::CompositeOverBlack);
     }
 
     fn linear(range: ColorRange) -> Encoding {

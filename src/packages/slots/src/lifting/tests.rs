@@ -1,7 +1,8 @@
 use super::*;
 use crate::test_support::{code_input, id};
 use crate::{
-    ArchetypePart, Arriving, Encoding, InputSlot, OutputSlot, OutputSlotContract, PlugInto,
+    AlphaEncoding, ArchetypePart, Arriving, ColorToNumber, Encoding, InputSlot, OutputSlot,
+    OutputSlotContract, PlugInto, ValueTypeStep, WireReading,
     QuickFix, SlotPath, UnplugSourceInput, ValueType, refusal_error,
 };
 
@@ -603,4 +604,108 @@ fn a_function_of_a_point_and_a_number_into_an_input_read_at_no_point_is_refused_
         plugged_into_code(&of_two, &palette, ReadPoint::NoPoint),
         Plug::Refused(Refusal::ReadAtNoPoint(_))
     ));
+}
+
+/// A colour modifier: its subject a single value of `subject` of no alpha, its palette `tint` a
+/// colour playing no role, a colour out.
+fn colour_modifier(subject: ValueType) -> Interface {
+    Interface {
+        inputs: vec![
+            brick_input(
+                "subject",
+                LeafType::single(subject),
+                Some(ArchetypePart::ModifierInput),
+            ),
+            brick_input("tint", LeafType::single(ValueType::Color), None),
+        ],
+        outputs: vec![OutputSlot::new(OutputSlotContract::computed_by_code(
+            id("main"),
+            LeafType::single(ValueType::Color),
+            Encoding::linear_color(AlphaEncoding::Opaque),
+        ))],
+    }
+}
+
+fn colour_image(with_alpha: bool) -> LeafType {
+    function_of(&[ValueType::Position2D], ValueType::Color).with_alpha_if(with_alpha)
+}
+
+/// A Number -> Color (a Color Ramp's `t`) and a Color -> Color (an Invert) given an image with
+/// alpha in their subject give a colour with alpha, premultiplied, the subject reading it straight
+/// as a wire into it would by default; given an opaque image, an opaque colour.
+#[test]
+fn a_colour_modifier_forwards_the_alpha_of_its_subject() {
+    for (subject, step) in [
+        (
+            ValueType::Number,
+            Some(ValueTypeStep::Reading(WireReading::ColorToNumber(
+                ColorToNumber::Lightness,
+            ))),
+        ),
+        (ValueType::Color, None),
+    ] {
+        let modifier = colour_modifier(subject);
+        let placed = |with_alpha| {
+            modifier
+                .placement(None, |input| {
+                    (input.as_str() == "subject").then(|| {
+                        Arriving::encoding_unknown(SlotType::Leaf(colour_image(with_alpha)))
+                    })
+                })
+                .unwrap()
+        };
+        let forwarding = placed(true);
+        assert_eq!(
+            forwarding.output_types,
+            vec![SlotType::Leaf(colour_image(true))],
+            "{subject:?}"
+        );
+        let forwarded = forwarding.bound_types.forwarded_alpha().unwrap();
+        assert_eq!(forwarded.subject, id("subject"));
+        assert_eq!(forwarded.conversion.value_type_step, step, "{subject:?}");
+        let output = &modifier.outputs[0].contract;
+        assert_eq!(
+            (modifier.arriving_encoding(output, &forwarding.bound_types))
+                .unwrap()
+                .and_then(|encoding| encoding.alpha()),
+            Some(AlphaEncoding::Premultiplied),
+            "{subject:?}"
+        );
+        let opaque = placed(false);
+        assert_eq!(
+            opaque.output_types,
+            vec![SlotType::Leaf(colour_image(false))],
+            "{subject:?}"
+        );
+        assert!(opaque.bound_types.forwarded_alpha().is_none());
+    }
+}
+
+/// A colour input playing no role - a palette - never forwards: its alpha never rides onto what
+/// the scene computes.
+#[test]
+fn a_colour_input_without_the_subject_s_role_forwards_nothing() {
+    let placed = placed_output_of(&colour_modifier(ValueType::Color), &[("tint", colour_image(true))]);
+    assert_eq!(placed.unwrap(), SlotType::Leaf(colour_image(false)));
+}
+
+/// A Brick sampling a function wired into its subject handles alpha itself: it forwards nothing.
+#[test]
+fn a_subject_taking_a_function_forwards_nothing() {
+    let fractalize = Interface {
+        inputs: vec![brick_input(
+            "image",
+            colour_image(false),
+            Some(ArchetypePart::ModifierInput),
+        )],
+        outputs: colour_modifier(ValueType::Color).outputs,
+    };
+    let placement = fractalize
+        .placement(None, |input| {
+            (input.as_str() == "image")
+                .then(|| Arriving::encoding_unknown(SlotType::Leaf(colour_image(true))))
+        })
+        .unwrap();
+    assert!(placement.bound_types.forwarded_alpha().is_none());
+    assert!(!fractalize.forwards_alpha_through(&id("image"), Dimension::Two));
 }

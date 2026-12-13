@@ -4,9 +4,10 @@
 use super::bricks::{COLOR_RAMP_ID, GLOWING_ID, brick_scene, glowing_scenes, shown_last};
 use super::*;
 use crate::{GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, ValueDeclaration};
+use compiler::pin::PinType;
 use slots::{
-    AlphaRemoval, Backdrop, ColorToNumber, Conversion, EditingSpec, Fit, LeafType, Offer, PlugEnd,
-    PlugInto, RadianceToColor, ResolutionScale, Rounding, ValueRange, ValueType, WireReading,
+    ColorToNumber, Conversion, EditingSpec, Fit, LeafType, Offer, PlugEnd, PlugInto,
+    RadianceToColor, ResolutionScale, Rounding, ValueRange, ValueType, WireReading,
 };
 use std::fmt::Write;
 
@@ -54,6 +55,36 @@ fn a_graph_scene_wrapping_an_isf_into_a_ramp_s_number_compiles() {
         vec![connection(0, "image", 1, "t")],
     );
     compile_against(&previewed, &with_wrapped_generator(glowing_scenes())).unwrap();
+}
+
+/// An image with alpha lifted into the subject of a modifier computing a colour, a single value
+/// without alpha, is read straight, and the modifier's colour carries its alpha on: a colour
+/// without alpha of its own becomes one with, premultiplied - an sRGB one lifted, a number read
+/// from the colour alike.
+#[test]
+fn a_subject_lifting_a_colour_with_alpha_gives_its_alpha() {
+    let types = typed();
+    let scenes = matrix_scenes(&types);
+    for label in ["sRGB colour without alpha", "Number"] {
+        let index = (types.iter().position(|typed| typed.label == label)).unwrap();
+        let previewed = shown_last(
+            vec![
+                ui_node(GENERATOR_ID, "generator"),
+                ui_node(reader_id(index, Reader::Subject), "reader"),
+            ],
+            vec![connection(0, "image", 1, "x")],
+        );
+        let (graph, _) = build_preview(&previewed, &scenes).unwrap();
+        let PinType::ValueFunction(shown) = &graph.output_pin_specs()[0].pin_type else {
+            panic!("the modifier of a {label} shows no function");
+        };
+        assert_eq!(
+            shown.encoding.alpha(),
+            Some(slots::AlphaEncoding::Premultiplied),
+            "the modifier of a {label} shows {shown:?}"
+        );
+        compile_against(&previewed, &scenes).unwrap();
+    }
 }
 
 /// An ISF, an image with alpha, wired into a function of a number computing an sRGB colour
@@ -208,13 +239,22 @@ enum Producer {
 }
 
 /// What a wire of the matrix goes into: an input of a Brick of one value, or of a function of
-/// one of these.
+/// one of these, or the subject of a modifier computing a colour, one value - what is lifted into
+/// it with alpha carrying its alpha on (`slots::AppliedInput::forwarded_alpha`).
 #[derive(Clone, Copy, Debug)]
 enum Reader {
     Value,
     FunctionOfANumber,
     FunctionOfAPosition,
+    Subject,
 }
+
+const READERS: [Reader; 4] = [
+    Reader::Value,
+    Reader::FunctionOfANumber,
+    Reader::FunctionOfAPosition,
+    Reader::Subject,
+];
 
 /// The scene of the Brick of each type and form, by index into [`typed`].
 fn producer_id(index: usize, function: bool) -> SceneId {
@@ -222,7 +262,7 @@ fn producer_id(index: usize, function: bool) -> SceneId {
 }
 
 fn reader_id(index: usize, reader: Reader) -> SceneId {
-    SceneId::from_raw(2000 + 3 * index as u64 + reader as u64)
+    SceneId::from_raw(2000 + READERS.len() as u64 * index as u64 + reader as u64)
 }
 
 fn producer_brick(typed: &Typed, function: bool) -> String {
@@ -270,8 +310,27 @@ fn reader_brick(typed: &Typed, reader: Reader) -> String {
         Reader::Value => (declared.to_string(), "x()"),
         Reader::FunctionOfANumber => (function("Number"), "x(0.5)"),
         Reader::FunctionOfAPosition => (function("Position2D"), "x(p)"),
+        Reader::Subject => (declared.to_string(), "x()"),
     };
     let number = typed.as_number.replace("{}", call);
+    if let Reader::Subject = reader {
+        return format!(
+            "
+```json5
+{{
+    inputs: [{{id: \"x\", {input}, role: \"modifier.input\"}}],
+    outputs: [{{id: \"main\", type: \"Color\", space: \"srgb\", role: \"modifier.output\"}}],
+}}
+```
+
+```wgsl
+fn main() -> vec4f {{
+    return vec4f(vec3f({number}), 1.0);
+}}
+```
+"
+        );
+    }
     format!(
         "
 ```json5
@@ -299,11 +358,7 @@ fn matrix_scenes(types: &[Typed]) -> Scenes {
             let text = producer_brick(typed, function);
             scenes.insert_keeping_compiles(brick_scene(id, typed.label, &text));
         }
-        for reader in [
-            Reader::Value,
-            Reader::FunctionOfANumber,
-            Reader::FunctionOfAPosition,
-        ] {
+        for reader in READERS {
             let text = reader_brick(typed, reader);
             scenes.insert_keeping_compiles(brick_scene(
                 reader_id(index, reader),
@@ -412,11 +467,7 @@ fn reads(types: &[Typed]) -> Vec<Read> {
         },
     ];
     for (index, typed) in types.iter().enumerate() {
-        for reader in [
-            Reader::Value,
-            Reader::FunctionOfANumber,
-            Reader::FunctionOfAPosition,
-        ] {
+        for reader in READERS {
             reads.push(Read {
                 label: format!("{reader:?} of {}", typed.label),
                 reader: ui_node(reader_id(index, reader), "reader"),
@@ -428,7 +479,7 @@ fn reads(types: &[Typed]) -> Vec<Read> {
 }
 
 /// Each conversion a wire offering `offer` is tested with: its default, then each part's every
-/// other choice, the others at their default - a reading's, the alpha's removal, the fit.
+/// other choice, the others at their default - a reading's, the fit.
 fn choices(offer: &Offer) -> Vec<Option<Conversion>> {
     let mut choices = vec![None];
     if !offer.has_choice() {
@@ -451,17 +502,6 @@ fn choices(offer: &Offer) -> Vec<Option<Conversion>> {
         if default.wire_reading != Some(reading) {
             choices.push(Some(Conversion {
                 wire_reading: Some(reading),
-                ..default.clone()
-            }));
-        }
-    }
-    if offer.alpha_removal().is_some() {
-        for alpha in [
-            AlphaRemoval::Drop,
-            AlphaRemoval::CompositeOver(Backdrop::BLACK),
-        ] {
-            choices.push(Some(Conversion {
-                alpha: Some(alpha),
                 ..default.clone()
             }));
         }
@@ -519,8 +559,9 @@ fn is_not_built_yet(wired: &Wired) -> bool {
 }
 
 /// Every wire `slots::plug` allows, between the ValueTypes and encodings of [`typed`] - a value
-/// or a function of a position, code or data - and an input of one value or a function of one, or
-/// one storing the image it reads, builds through the compiler with each conversion it offers to
+/// or a function of a position, code or data - and an input of one value or a function of one, one
+/// storing the image it reads, or a Modifier's subject forwarding the alpha of what it lifts,
+/// builds through the compiler with each conversion it offers to
 /// choose: what `plug` offers is what the compiler realizes.
 #[test]
 fn every_wire_plug_allows_compiles() {

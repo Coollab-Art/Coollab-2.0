@@ -68,19 +68,9 @@ impl HirValueFunction {
             })
             .collect::<Result<Vec<_>>>()?;
         let ids: Vec<String> = (0..parameters.len()).map(argument_name).collect();
-        let stepped = value_type_step_wgsl(
-            conversion.value.value_type_step,
-            conversion.alpha,
-            &from_encoding,
-            &to_encoding,
-            "computed",
-        )?;
-        let fitted = match conversion.value.fit {
-            Some(fit) => scalar_wgsl(to_type, "fitting", "stepped", |value| fit_wgsl(fit, value))?,
-            None => "stepped".to_owned(),
-        };
+        let body = conversion_body_wgsl(conversion, &from_encoding, &to_encoding, "computed")?;
         let wgsl = format!(
-            "fn main({}) -> {} {{ let computed = {CONVERTED_INPUT}({}); let stepped = {stepped}; return {fitted}; }}",
+            "fn main({}) -> {} {{ let computed = {CONVERTED_INPUT}({}); {body} }}",
             arguments.join(", "),
             to_type.wgsl(),
             ids.join(", ")
@@ -96,6 +86,30 @@ impl HirValueFunction {
         function.set_pointwise_of(converted)?;
         Ok(function)
     }
+}
+
+/// The statements returning the variable `value`, a value of `from_encoding`, converted into
+/// `to_encoding` as `conversion` says: its ValueType step, then its fit.
+pub(crate) fn conversion_body_wgsl(
+    conversion: &ResolvedConversion,
+    from_encoding: &Encoding,
+    to_encoding: &Encoding,
+    value: &str,
+) -> Result<String> {
+    let stepped = value_type_step_wgsl(
+        conversion.value.value_type_step,
+        conversion.alpha,
+        from_encoding,
+        to_encoding,
+        value,
+    )?;
+    let fitted = match conversion.value.fit {
+        Some(fit) => scalar_wgsl(shader_type_of(to_encoding)?, "fitting", "stepped", |value| {
+            fit_wgsl(fit, value)
+        })?,
+        None => "stepped".to_owned(),
+    };
+    Ok(format!("let stepped = {stepped}; return {fitted};"))
 }
 
 /// `value`, a value of `from_encoding`, as `step` reads it, in `to_encoding`'s shader type, a
@@ -287,7 +301,7 @@ mod tests {
         ColorValue, IntegerValue, NumberValue, PercentageValue, RadianceValue, Value,
     };
     use slots::{
-        Backdrop, Bound, Domain, Fit, Form, RadianceToColor, ResolvedFit, ResolvedValueConversion,
+        Bound, Domain, Fit, Form, RadianceToColor, ResolvedFit, ResolvedValueConversion,
         ValueRange, ValueType, srgb_channel_from_linear, srgb_channel_to_linear,
     };
 
@@ -422,7 +436,7 @@ mod tests {
         let middle = Domain::inclusive(0.25, 0.75).unwrap();
         let straight = Encoding::linear_color(AlphaEncoding::Straight);
         let opaque = Encoding::linear_color(AlphaEncoding::Opaque);
-        let composited_over_black = Some(AlphaRemoval::CompositeOver(Backdrop::BLACK));
+        let composited_over_black = Some(AlphaRemoval::CompositeOverBlack);
         vec![
             // The two the tonemap's highlight is checked on, first.
             radiance(

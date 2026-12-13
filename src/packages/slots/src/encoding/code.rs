@@ -53,6 +53,29 @@ impl CodeEncoding {
         self.alpha().is_some_and(AlphaEncoding::has_alpha)
     }
 
+    /// It, a colour premultiplied: what a colour carrying on the alpha of a subject it was
+    /// computed from is held in (`slots::AppliedInput::forwarded_alpha`), in its own space. As it
+    /// is for any other ValueType.
+    pub fn with_forwarded_alpha(self) -> Self {
+        let premultiplied = AlphaEncoding::Premultiplied;
+        match self {
+            CodeEncoding::Fixed(Encoding::Color { space, .. }) => CodeEncoding::Fixed(Encoding::Color {
+                space,
+                alpha: premultiplied,
+            }),
+            CodeEncoding::Fixed(Encoding::Radiance { unit, .. }) => {
+                CodeEncoding::Fixed(Encoding::Radiance {
+                    unit,
+                    alpha: premultiplied,
+                })
+            }
+            CodeEncoding::ColorSpaceAtRuntime { .. } => CodeEncoding::ColorSpaceAtRuntime {
+                alpha: premultiplied,
+            },
+            CodeEncoding::Fixed(_) => self,
+        }
+    }
+
     /// Values of its ValueType in `form`, with alpha where it holds one: the type of what code
     /// holding values in it computes, whichever encoding it is at runtime.
     pub fn leaf_type(&self, form: Form) -> LeafType {

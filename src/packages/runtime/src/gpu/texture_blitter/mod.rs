@@ -5,7 +5,7 @@
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
 use crate::gpu::bilinear_filter::{FilterOutside, bilinear_filter_wgsl};
 use crate::gpu::mip_level::mip_level_wgsl;
-use crate::gpu::texel_conversion::{TexelConversion, TexelParams, texel_conversion_shader};
+use crate::gpu::texel_conversion::{TexelConversion, texel_conversion_shader};
 use crate::image_data::Outside;
 use utils::{ImageSize, Rect, Result};
 use wgpu::{
@@ -58,14 +58,13 @@ impl BlitSettings {
             per_texel_steps,
             after_filtering_steps,
             _padding: 0,
-            texel: self.conversion.params(),
         };
         bytemuck::cast(params)
     }
 }
 
 /// Matches the `BlitParams` struct in blit.wgsl (uniform layout: `vec4<f32>` +
-/// three u32, padded to a 16-byte multiple, then the `TexelParams`).
+/// three u32, padded to a 16-byte multiple).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct BlitParams {
@@ -74,7 +73,6 @@ pub(crate) struct BlitParams {
     per_texel_steps: u32,
     after_filtering_steps: u32,
     _padding: u32,
-    texel: TexelParams,
 }
 
 /// Texture Blitting (Copying) Utility
@@ -129,7 +127,7 @@ impl TextureBlitter {
 
         let clamped = FilterOutside::Fixed(Outside::Clamp);
         let filtered = bilinear_filter_wgsl("source_texture", "uv", "level", clamped, |texel| {
-            format!("converted({texel}, params.per_texel_steps, params.texel)")
+            format!("converted({texel}, params.per_texel_steps)")
         });
         let level = mip_level_wgsl("source_texture", "footprint_in_texels");
         let source = format!(

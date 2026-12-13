@@ -14,9 +14,10 @@ use runtime::{NodeId, TableCellsSource, TableId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
-    AcceptedEncodings, Bundle, Carrier, CodeEncoding, Conversion, ConvertedInto, Dimension,
-    InputSlotContract, Interface, LeafType, Member, OutputSlotContract, Plug, PlugEnd, PlugTo,
-    ResolutionSource, SlotId, SlotPath, SlotType, StorageRequirement, Stored, plug, refusal_error,
+    AcceptedEncodings, BoundTypes, Bundle, Carrier, CodeEncoding, Conversion, ConvertedInto,
+    Dimension, InputSlotContract, Interface, LeafType, Member, Offer, OutputSlotContract, Plug,
+    PlugEnd, PlugTo, ResolutionSource, ResolvedConversion, SlotId, SlotPath, SlotType,
+    StorageRequirement, Stored, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use table::named_table_read;
@@ -281,6 +282,7 @@ pub(super) fn connect_inputs(
                         accepts: (node.input_pin_view(input.slot.as_str()).ok())
                             .and_then(|pin| pin.root_accepts().cloned()),
                         size_inputs: &size_inputs,
+                        forwards_alpha: wiring.forwarded_subject.as_ref() == Some(&input.slot),
                     };
                     let (converted, chosen, warning) =
                         converted_producer(graph, wire, &target, &input)?;
@@ -320,19 +322,21 @@ pub(super) struct NodeWires<'a> {
     interface: &'a Interface,
     /// The one its placement binds its slots following the dimension to.
     dimension: Dimension,
+    /// Its input whose alpha what it computes carries on, if any (`BoundTypes::forwarded_alpha`).
+    forwarded_subject: Option<SlotId>,
     wired: &'a BTreeMap<SlotPath, Wire>,
     composed: BTreeSet<SlotPath>,
 }
 
 impl<'a> NodeWires<'a> {
     /// What `wired` wires into `ui_node`, of the scene `lowering` lowers, placing a scene of
-    /// `interface` in `dimension`: a wire into a member composes every Bundle above it, split or
-    /// not.
+    /// `interface` as `bound_types` binds it: a wire into a member composes every Bundle above it,
+    /// split or not.
     pub(super) fn new(
         lowering: &SceneLowering,
         ui_node: &'a UiNode,
         interface: &'a Interface,
-        dimension: Dimension,
+        bound_types: &BoundTypes,
         wired: &'a BTreeMap<SlotPath, Wire>,
     ) -> Self {
         let composed = (ui_node.split_inputs.iter().cloned())
@@ -343,7 +347,9 @@ impl<'a> NodeWires<'a> {
             node: ui_node.id,
             values_set_by_owner: &ui_node.values_set_by_owner,
             interface,
-            dimension,
+            dimension: bound_types.dimension(),
+            forwarded_subject: (bound_types.forwarded_alpha())
+                .map(|forwarded| forwarded.subject.clone()),
             wired,
             composed,
         }
@@ -365,6 +371,10 @@ pub(super) struct Target<'a> {
     /// The inputs of an image's size of its scene, which a function baked for it may take its
     /// resolution from (`Interface::image_size_inputs`).
     pub(super) size_inputs: &'a [SlotId],
+    /// It is the subject whose alpha its scene forwards (`BoundTypes::forwarded_alpha`): the wire
+    /// carries the colour itself, its alpha kept, into its pin, and what the wire chose to read of
+    /// it, its code reads ([`set_forwarded_conversion`]).
+    pub(super) forwards_alpha: bool,
 }
 
 /// `wire`'s producer as `target`, at `path`, reads it: through the
@@ -374,7 +384,8 @@ pub(super) struct Target<'a> {
 /// of code is plugged as it declares, one value of it, whatever function its placement applies
 /// to it. A user error, naming its quick fixes, on a wire `plug` refuses. Also where the wire
 /// chose a function it carries to be baked at, which the target's pin is to take
-/// (`InputPinView::bake_at`).
+/// (`InputPinView::bake_at`). Into a subject forwarding its alpha, only its encoding is
+/// converted, by the encoding pass: its code converts the value ([`set_forwarded_conversion`]).
 pub(super) fn converted_producer(
     graph: &mut HirGraph,
     wire: &Wire,
@@ -389,24 +400,15 @@ pub(super) fn converted_producer(
     let Some(plugged) = plugged_types(wire, target) else {
         return unchanged;
     };
-    let from = PlugEnd::of_output(&plugged.from, wire.from_contract.as_ref());
-    let to = PlugTo::of_input(
-        &plugged.into,
+    let offer = wire_offer(
+        wire,
+        &plugged,
         target.contract,
         target.dimension,
         target.size_inputs,
-    );
-    let offer = match plug(from, to) {
-        Plug::Allowed(offer) => offer,
-        Plug::Refused(refusal) => {
-            return Err(refusal_error(
-                &plugged.from,
-                &plugged.into,
-                &path.to_string(),
-                &refusal,
-            ));
-        }
-    };
+        target.forwards_alpha,
+        path,
+    )?;
     let applied = offer.applied(wire.conversion.as_ref());
     let warning = applied.fell_back().then(|| {
         user_error!("the conversion chosen on the wire into '{path}' no longer fits its types, and is back to its default")
@@ -414,7 +416,11 @@ pub(super) fn converted_producer(
     });
     let choice = applied.conversion();
     let resolution = choice.resolution.clone();
-    let conversion = offer.resolved(choice)?;
+    let conversion = if target.forwards_alpha {
+        ResolvedConversion::default()
+    } else {
+        offer.resolved(choice)?
+    };
     if conversion.converts_nothing() {
         return Ok((wire.producer.clone(), resolution, warning));
     }
@@ -426,6 +432,79 @@ pub(super) fn converted_producer(
         |leaf| image_target_storage(leaf, target),
     )?;
     Ok((converted, resolution, warning))
+}
+
+/// What `slots::plug` offers to convert `wire` by, between `plugged`, into an input declared
+/// `contract` - in `dimension`, with the image size inputs `size_inputs` - the subject whose alpha
+/// its scene forwards where `forwards_alpha`. A user error, naming its quick fixes, on a wire it
+/// refuses, at `path`.
+fn wire_offer(
+    wire: &Wire,
+    plugged: &PluggedTypes,
+    contract: Option<&InputSlotContract>,
+    dimension: Dimension,
+    size_inputs: &[SlotId],
+    forwards_alpha: bool,
+    path: &SlotPath,
+) -> Result<Offer> {
+    let from = PlugEnd::of_output(&plugged.from, wire.from_contract.as_ref());
+    let to = PlugTo {
+        forwards_alpha,
+        ..PlugTo::of_input(&plugged.into, contract, dimension, size_inputs)
+    };
+    match plug(from, to) {
+        Plug::Allowed(offer) => Ok(offer),
+        Plug::Refused(refusal) => Err(refusal_error(
+            &plugged.from,
+            &plugged.into,
+            &path.to_string(),
+            &refusal,
+        )),
+    }
+}
+
+/// Sets what the subject whose alpha a placement of `interface` binding `bound_types` forwards
+/// reads of the colour lifted into it, if one does: what the wire into it, of `wired`, chose,
+/// else its default (`BoundTypes::set_forwarded_conversion`) - its code converting what the wire
+/// carries as it is. A user error on a wire `slots::plug` refuses.
+pub(super) fn set_forwarded_conversion(
+    bound_types: &mut BoundTypes,
+    interface: &Interface,
+    wired: &BTreeMap<SlotPath, Wire>,
+) -> Result<()> {
+    let Some(forwarded) = bound_types.forwarded_alpha() else {
+        return Ok(());
+    };
+    let path = SlotPath::of_slot(forwarded.subject.clone());
+    let dimension = bound_types.dimension();
+    let (Some(wire), Some(contract)) = (wired.get(&path), interface.input_contract_at(&path))
+    else {
+        return Ok(());
+    };
+    let (Some(from), Some(declared)) = (
+        wire.producer.pin_type().slot_type(),
+        contract.leaf_in(dimension),
+    ) else {
+        return Ok(());
+    };
+    let plugged = PluggedTypes {
+        from,
+        into: SlotType::Leaf(declared.slot_type.clone()),
+    };
+    let size_inputs = interface.image_size_inputs();
+    let offer = wire_offer(
+        wire,
+        &plugged,
+        Some(contract),
+        dimension,
+        &size_inputs,
+        true,
+        &path,
+    )?;
+    // A conversion no longer offered falls back to its default, which wiring the input warns of.
+    let applied = offer.applied(wire.conversion.as_ref());
+    bound_types.set_forwarded_conversion(offer.resolved(applied.conversion())?.value);
+    Ok(())
 }
 
 /// The types a wire is plugged between, as [`plugged_types`] finds them.
@@ -548,6 +627,7 @@ fn compose(
                         accepts: None,
                         // Only a pin's root takes a chosen resolution (`InputPinView::bake_at`).
                         size_inputs: &[],
+                        forwards_alpha: false,
                     };
                     let (converted, _, warning) =
                         converted_producer(graph, &wire, &target, &member_path)?;

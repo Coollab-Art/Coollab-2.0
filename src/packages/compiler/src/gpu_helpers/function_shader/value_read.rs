@@ -164,7 +164,7 @@ pub(crate) fn flags_switch_wgsl(
         .enumerate()
     {
         let [per_texel, after_filtering] =
-            TexelConversion::between(from, to, ColorLosses::default())?.flags_for_a_value()?;
+            TexelConversion::between(from, to, ColorLosses::default())?.flags();
         cases += &format!(
             "        case {index}u: {{ flags = vec2<u32>({per_texel}u, {after_filtering}u); }}\n"
         );

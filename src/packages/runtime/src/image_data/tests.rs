@@ -467,7 +467,7 @@ fn converted_to_rgba8(
 /// sRGB 188; transparent red is black.
 #[test]
 fn removing_alpha_over_black_shows_its_light() {
-    let over_black = AlphaRemoval::CompositeOver(slots::Backdrop::BLACK);
+    let over_black = AlphaRemoval::CompositeOverBlack;
     let composited = [[188, 0, 0, 255], [0, 0, 0, 255]];
     let straight = rgba8_image(vec![255, 0, 0, 128, 255, 0, 0, 0], Stored::SRGB_U8_STRAIGHT);
     assert_eq!(without_alpha(straight, over_black), composited);
@@ -476,16 +476,6 @@ fn removing_alpha_over_black_shows_its_light() {
         Stored::SRGB_U8_PREMULTIPLIED,
     );
     assert_eq!(without_alpha(premultiplied, over_black), composited);
-}
-
-/// Over a white backdrop, a transparent pixel shows white, whatever colour
-/// its alpha hid; an opaque one shows itself.
-#[test]
-fn compositing_over_a_backdrop_shows_it_where_alpha_leaves_room() {
-    let white = AlphaRemoval::CompositeOver(slots::Backdrop::new([1., 1., 1.]));
-    let [hidden_red, black] = without_alpha(red_hidden_beside_black(), white);
-    assert_eq!(hidden_red, [255, 255, 255, 255]);
-    assert_eq!(black, [0, 0, 0, 255]);
 }
 
 fn light_f32() -> Stored {

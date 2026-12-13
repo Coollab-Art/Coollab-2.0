@@ -15,7 +15,7 @@ use compiler::{CodeEnvironment, SharedModuleResolver};
 use runtime::operations::prelude::{DataType, Outside};
 use slots::prelude::Value;
 use slots::{
-    AlphaEncoding, AlphaRemoval, Backdrop, ElementRole, Encoding, Form, Format, InputKind,
+    AlphaEncoding, AlphaRemoval, ElementRole, Encoding, Form, Format, InputKind,
     LeafType, ResolvedConversion, SlotId, SlotType, Stored, ValueType,
 };
 use std::sync::Arc;
@@ -35,7 +35,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         pattern,
         &PinType::Data(opaque),
         ResolvedConversion {
-            alpha: Some(AlphaRemoval::CompositeOver(Backdrop::BLACK)),
+            alpha: Some(AlphaRemoval::CompositeOverBlack),
             ..ResolvedConversion::default()
         },
         |_| Stored::new(Encoding::linear_color(AlphaEncoding::Opaque), Format::F16),
@@ -45,11 +45,11 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 }
 
 pub fn check(run: &mut CheckRun) -> Result<()> {
-    verify_opaque_past_the_extent(run, [0.; 3])
+    verify_opaque_past_the_extent(run)
 }
 
 /// `test_pattern_vertical.png`, transparent outside its extent.
-pub(super) fn transparent_outside_pattern(
+fn transparent_outside_pattern(
     graph: &mut HirGraph,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let mut decode = HirDecodeImage::new();
@@ -69,7 +69,7 @@ pub(super) fn transparent_outside_pattern(
 
 /// Outputs the pixels of `image` read as a function where each pixel of the render lies, read
 /// back.
-pub(super) fn set_pixels_read_as_a_function(
+fn set_pixels_read_as_a_function(
     graph: &mut HirGraph,
     image: OutputPin<TypedAtConstruction>,
 ) -> Result<()> {
@@ -107,8 +107,9 @@ pub(super) fn set_pixels_read_as_a_function(
     Ok(())
 }
 
-/// Every pixel opaque, and `expected`, as a colour value holds it, past the file's extent.
-pub(super) fn verify_opaque_past_the_extent(run: &mut CheckRun, expected: [f32; 3]) -> Result<()> {
+/// Every pixel opaque, and black past the file's extent.
+fn verify_opaque_past_the_extent(run: &mut CheckRun) -> Result<()> {
+    let expected = [0.; 3];
     let outputs = run.advance_to(0)?;
     let positions = outputs.column(ElementRole::Position.slot_id().as_str())?;
     let colors = outputs.column(ElementRole::Color.slot_id().as_str())?;
