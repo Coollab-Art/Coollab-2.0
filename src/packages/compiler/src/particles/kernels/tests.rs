@@ -1125,7 +1125,7 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
             },
             &[
                 r#"{"id": "scale2", "type": {"value_type": "Number"}, "default": 1.0}"#,
-                r#"{"id": "texture2", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#,
+                r#"{"id": "texture2", "type": {"parameters": ["Position2D"], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#,
             ],
         ),
         Dimension::Two,

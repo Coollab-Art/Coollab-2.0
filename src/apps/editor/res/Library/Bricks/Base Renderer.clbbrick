@@ -2,12 +2,12 @@
 {
     inputs: [
         {id: "shape", 
-        type: {parameters: [{id: "position", type: "Position3D"}],
+        type: {parameters: ["Position3D"],
         returns: "SignedDistance"},
         role: "renderer.input"
         }],
     outputs: [{id: "main",
-                type: {parameters: [{id: "p", type: "Position2D"}],
+                type: {parameters: ["Position2D"],
                 returns: {type: "Color",space: "srgb"}},
                 role: "renderer.output"
             }],

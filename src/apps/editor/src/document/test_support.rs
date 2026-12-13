@@ -299,7 +299,7 @@ fn force() -> Vector { var down = Vector(); down.y = -strength(); return down; }
 pub const ATTRACT: &str = r#"
 ```json5
 {
-    inputs: [{id: "shape", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    inputs: [{id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
     outputs: [{role: "force", type: {parameters: [{role: "position"}]}}],
 }
 ```
@@ -334,7 +334,7 @@ pub const DISK_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "radius", type: {value_type: "Length"}, default: 0.5}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -394,7 +394,7 @@ pub const KEYED_BRICK: &str = r#"
             ],
         },
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
 }
 ```
 
@@ -433,7 +433,7 @@ pub const SQUARE_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "size", type: "Length", default: 0.4}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -468,8 +468,8 @@ fn main() -> f32 {
 pub const PLOT_BRICK: &str = r#"
 ```json5
 {
-    inputs: [{id: "curve", type: {parameters: [{id: "t", type: "Number"}], returns: "Number"}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    inputs: [{id: "curve", type: {parameters: ["Number"], returns: "Number"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -486,7 +486,7 @@ pub const RINGS_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "count", type: "Integer", default: 3, domain: {min: {Inclusive: 0}, max: "Unbounded"}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 

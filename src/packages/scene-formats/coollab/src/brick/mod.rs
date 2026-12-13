@@ -6,11 +6,12 @@
 //! `name`, `categories` and `keywords`. An output is declared since WGSL cannot say its ValueType
 //! (an `f32`: a `SignedDistance` or a `Number`?) nor its encoding (a colour's `space` and `alpha`,
 //! an angle's `unit`), in the shape an input is: `type: "Number"` for a single value,
-//! `type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}` for a function,
+//! `type: {parameters: ["Position2D"], returns: "SignedDistance"}` for a function,
 //! what it returns declared with its encoding where it has a choice
 //! (`returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}`). Its id names the WGSL
 //! function computing it (`main` by convention, never reserved), whose signature is its type: one
-//! argument per parameter, named after it, returning the value - `fn main(p: vec2f) -> f32`, or
+//! argument per parameter, in order and named as it likes (a function type's parameters have no
+//! name), returning the value - `fn main(p: vec2f) -> f32`, or
 //! `fn main() -> f32` for a single value (`315-Lifting and the Domain Rule.md`). Every other
 //! function is the file's own helper. Its code reads an input by calling it by its id:
 //! `radius()`, `shape(p)`.

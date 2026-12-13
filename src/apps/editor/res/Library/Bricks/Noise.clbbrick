@@ -10,7 +10,7 @@ Tip: wire it into Fractalize for finer detail.
         {id: "size", type: "Length", default: 0.25, editing: {scale: "log"}, description: "How wide a cell of the grid is."},
         {id: "seed", type: "Integer", default: 0, description: "Another seed gives other random levels."},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Percentage"}, role: "generator.output"}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "generator.output"}],
     categories: ["Noise"],
     keywords: ["random", "value noise", "clouds"],
 }

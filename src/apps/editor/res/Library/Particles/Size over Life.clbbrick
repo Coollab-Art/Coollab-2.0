@@ -11,7 +11,7 @@ Tip: Init Size gives the size it is born with, and Init Lifetime how long its li
         {
             id: "size",
             label: "Size",
-            type: {parameters: [{id: "age", type: "Percentage"}], returns: "Number"},
+            type: {parameters: ["Percentage"], returns: "Number"},
             default: {
                 function: "coollab::Keyframes",
                 inputs: {keys: [{position: 0, value: 1, interpolation: "Linear"}, {position: 1, value: 0, interpolation: "Linear"}]},

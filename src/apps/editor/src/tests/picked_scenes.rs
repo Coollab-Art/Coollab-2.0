@@ -425,8 +425,8 @@ fn what_fails_in_a_pick_is_shown_on_its_owner() {
 const ALONG_PATH_BRICK: &str = r#"
 ```json5
 {
-    inputs: [{id: "path", type: {parameters: [{id: "t", type: "Number"}], returns: "Position2D"}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    inputs: [{id: "path", type: {parameters: ["Number"], returns: "Position2D"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -779,8 +779,8 @@ fn a_ramp_passed_as_a_function_owns_nothing_for_its_argument() {
 const RAMPED_BRICK: &str = r#"
 ```json5
 {
-    inputs: [{id: "color", type: {parameters: [{id: "t", type: "Number"}], returns: {type: "Color", space: "srgb"}}, default: {function: "coollab::Color Ramp"}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+    inputs: [{id: "color", type: {parameters: ["Number"], returns: {type: "Color", space: "srgb"}}, default: {function: "coollab::Color Ramp"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "srgb"}}}],
 }
 ```
 
@@ -795,8 +795,8 @@ fn main(p: vec2f) -> vec4f {
 const PAINTED_BRICK: &str = r#"
 ```json5
 {
-    inputs: [{id: "paint", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, default: {function: "coollab::Keyed"}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
+    inputs: [{id: "paint", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, default: {function: "coollab::Keyed"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
 }
 ```
 

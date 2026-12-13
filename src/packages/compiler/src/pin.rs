@@ -205,7 +205,7 @@ fn is_stored_read_as_function(produced: &DataType, expected: &ValueFunctionType)
         return false;
     };
     match produced.as_slot().and_then(SlotType::as_leaf) {
-        Some(stored) if stored.form().is_same_as(expected.form()) => {
+        Some(stored) if stored.form() == expected.form() => {
             let (from, to) = (stored.value_type(), expected.value_type());
             from == to || (from.is_color() && to.is_color())
         }

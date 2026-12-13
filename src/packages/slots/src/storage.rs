@@ -206,7 +206,7 @@ impl GridShape {
     pub fn of_function(form: &Form) -> Option<GridShape> {
         match form {
             Form::Function { parameters } => match parameters.as_slice() {
-                [only] => Self::of_parameter(only.value_type).ok(),
+                [only] => Self::of_parameter(*only).ok(),
                 _ => None,
             },
             Form::Value | Form::List => None,

@@ -1,9 +1,8 @@
 use super::ValueType;
-use crate::SlotId;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::borrow::Cow;
 use std::fmt;
-use utils::{Result, first_duplicate, user_error};
+use utils::{Result, user_error};
 
 /// What a leaf's values are a function of, never how they are stored. See
 /// `306-Function Types.md`.
@@ -18,54 +17,27 @@ pub enum Form {
     List,
 }
 
-/// The parameters of a [`Form::Function`]: at least one, each id a valid
-/// [`SlotId`] and none repeated, which [`Parameters::new`] checks.
+/// The parameters of a [`Form::Function`], at least one ([`Parameters::new`]): their ValueTypes
+/// in order. A parameter has no name: the code calling a function passes its arguments by
+/// position, and the code of a function names its own.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct Parameters(pub(super) Cow<'static, [Parameter]>);
-
-/// A parameter of a [`Form::Function`]: named, of a type.
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct Parameter {
-    /// A string, not a [`SlotId`], so the parameters of a function of a position can be
-    /// constants; checked by [`Parameters::new`].
-    pub id: Cow<'static, str>,
-    #[serde(rename = "type")]
-    pub value_type: ValueType,
-}
-
-/// The one parameter of a function of a `Position2D`.
-const POSITION_2D: &[Parameter] = &[Parameter {
-    id: Cow::Borrowed("position"),
-    value_type: ValueType::Position2D,
-}];
-
-/// The one parameter of a function of a `Position3D`.
-const POSITION_3D: &[Parameter] = &[Parameter {
-    id: Cow::Borrowed("position"),
-    value_type: ValueType::Position3D,
-}];
-
-/// The one parameter of a function of a number: a curve's, a colour ramp's.
-const NUMBER_X: &[Parameter] = &[Parameter {
-    id: Cow::Borrowed("x"),
-    value_type: ValueType::Number,
-}];
+pub struct Parameters(pub(super) Cow<'static, [ValueType]>);
 
 impl Form {
-    /// A function of one `Number`, `x`.
+    /// A function of one `Number`.
     pub const FUNCTION_OF_A_NUMBER: Form = Form::Function {
-        parameters: Parameters(Cow::Borrowed(NUMBER_X)),
+        parameters: Parameters(Cow::Borrowed(&[ValueType::Number])),
     };
 
     /// A function of one `Position2D`, of any ValueType: of a colour, the form of an ImageFunction
     /// and of an ImageData.
     pub const FUNCTION_OF_A_POSITION_2D: Form = Form::Function {
-        parameters: Parameters(Cow::Borrowed(POSITION_2D)),
+        parameters: Parameters(Cow::Borrowed(&[ValueType::Position2D])),
     };
 
     /// A function of one `Position3D`.
     pub const FUNCTION_OF_A_POSITION_3D: Form = Form::Function {
-        parameters: Parameters(Cow::Borrowed(POSITION_3D)),
+        parameters: Parameters(Cow::Borrowed(&[ValueType::Position3D])),
     };
 
     /// Its parameters, for a function.
@@ -90,7 +62,7 @@ impl Form {
     pub fn is_function_of_a_point(&self) -> bool {
         match self {
             Form::Function { parameters } => {
-                matches!(parameters.as_slice(), [only] if only.value_type.is_position())
+                matches!(parameters.as_slice(), [only] if only.is_position())
             }
             Form::Value | Form::List => false,
         }
@@ -119,7 +91,7 @@ impl Form {
     pub fn is_function_of(&self, parameter: ValueType) -> bool {
         match self {
             Form::Function { parameters } => {
-                matches!(parameters.as_slice(), [only] if only.value_type == parameter)
+                matches!(parameters.as_slice(), [only] if *only == parameter)
             }
             Form::Value | Form::List => false,
         }
@@ -140,17 +112,6 @@ impl Form {
             (Form::Value | Form::Function { .. }, Form::List)
             | (Form::Function { .. } | Form::List, Form::Value)
             | (Form::List, Form::Function { .. }) => false,
-        }
-    }
-
-    /// The same form, a function's parameters compared by their ValueTypes in order: their ids
-    /// only name them, a function of `p` is a function of `position`.
-    pub fn is_same_as(&self, other: &Form) -> bool {
-        match (self, other) {
-            (Form::Function { parameters }, Form::Function { parameters: others }) => {
-                parameters.value_types().eq(others.value_types())
-            }
-            (own, other) => own == other,
         }
     }
 
@@ -194,37 +155,26 @@ impl Parameters {
     ) -> bool {
         let (own, passed) = (self.as_slice(), passed.as_slice());
         own.len() == passed.len()
-            && own.iter().zip(passed).all(|(own, passed)| {
-                accepts(own.value_type, passed.value_type)
-                    || reads_as_is(own.value_type, passed.value_type)
-            })
+            && (own.iter().zip(passed))
+                .all(|(&own, &passed)| accepts(own, passed) || reads_as_is(own, passed))
     }
 
-    /// Errors on none, an id breaking the [`SlotId`] convention, or two
-    /// sharing one id.
-    pub fn new(parameters: Vec<Parameter>) -> Result<Self> {
+    /// Errors on none.
+    pub fn new(parameters: Vec<ValueType>) -> Result<Self> {
         if parameters.is_empty() {
             return Err(user_error!("a function needs at least one parameter")
                 .fix("leave `parameters` out for a single value"));
         }
-        for parameter in &parameters {
-            SlotId::new(parameter.id.as_ref())?;
-        }
-        if let Some(duplicate) = first_duplicate(parameters.iter().map(|parameter| &parameter.id)) {
-            return Err(user_error!(
-                "two parameters of a function have the id `{duplicate}`"
-            ));
-        }
         Ok(Self(parameters.into()))
     }
 
-    pub fn as_slice(&self) -> &[Parameter] {
+    /// Each parameter's ValueType, in order.
+    pub fn as_slice(&self) -> &[ValueType] {
         &self.0
     }
 
-    /// Each parameter's ValueType, in order.
     pub fn value_types(&self) -> impl Iterator<Item = ValueType> + '_ {
-        self.0.iter().map(|parameter| parameter.value_type)
+        self.0.iter().copied()
     }
 }
 
@@ -237,6 +187,28 @@ impl fmt::Display for Parameters {
         match labels[..] {
             [one] => formatter.write_str(one),
             _ => write!(formatter, "({})", labels.join(", ")),
+        }
+    }
+}
+
+/// A parameter as it is written: its ValueType, `"Position2D"`. What 2.0.0-alpha.2 wrote, an
+/// object naming it, `{id: "position", type: "Position2D"}`, is still read, its id dropped.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum WrittenParameter {
+    Type(ValueType),
+    Named {
+        #[serde(rename = "type")]
+        value_type: ValueType,
+    },
+}
+
+impl WrittenParameter {
+    pub(super) fn value_type(self) -> ValueType {
+        match self {
+            WrittenParameter::Type(value_type) | WrittenParameter::Named { value_type } => {
+                value_type
+            }
         }
     }
 }

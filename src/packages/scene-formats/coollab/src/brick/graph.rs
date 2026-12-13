@@ -10,7 +10,7 @@ use compiler::{CodeEnvironment, OutputsAs, SharedModuleResolver};
 use slots::prelude::EnumOption;
 use slots::{
     BoundTypes, Bounds, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
-    DeclaredLeaf, DeclaredParameter, DeclaredType, DeclaredValue, DeclaredValueType, ElementRole,
+    DeclaredLeaf, DeclaredType, DeclaredValue, DeclaredValueType, ElementRole,
     InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot, OutputSlotContract, Role,
     SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose, declared_input_slots,
 };
@@ -347,10 +347,7 @@ fn vector_field_declaration(output: &RuleOutput) -> Option<(DeclaredType, Declar
         if !is_the_position {
             return None;
         }
-        parameters.push(DeclaredParameter {
-            id: parameter.id.as_str().to_owned(),
-            value_type: DeclaredValueType::Family(ValueTypeFamily::Position),
-        });
+        parameters.push(DeclaredValueType::Family(ValueTypeFamily::Position));
     }
     if parameters.is_empty() {
         return Some((DeclaredType::Value(returned), member.encoding.clone()));

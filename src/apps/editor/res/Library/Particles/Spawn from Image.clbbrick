@@ -7,7 +7,7 @@ Tip: an Init Color rule would colour them too, and conflict with the image's col
 ```json5
 {
     inputs: [
-        {id: "image", label: "Image", type: {parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}}, bounds: "unbounded", description: "Its height spans the particles' space from bottom to top, centred, where Image pixels places its pixels. A shape or any function of a position works too."},
+        {id: "image", label: "Image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}}, bounds: "unbounded", description: "Its height spans the particles' space from bottom to top, centred, where Image pixels places its pixels. A shape or any function of a position works too."},
         {id: "count", label: "Count", type: {value_type: "Integer"}, default: 2000, domain: {min: {Inclusive: 0}, max: "Unbounded"}, description: "How many particles each spawn scatters."},
         // TODO(Particles) as big as the image whatever its aspect, once a default can read the
         // render size.

@@ -235,7 +235,7 @@ fn producer_brick(typed: &Typed, function: bool) -> String {
     let (output, parameters) = if function {
         (
             format!(
-                r#"type: {{parameters: [{{id: "p", type: "Position2D"}}], returns: {{{declared}}}}}"#
+                r#"type: {{parameters: ["Position2D"], returns: {{{declared}}}}}"#
             ),
             "p: vec2f",
         )
@@ -277,7 +277,7 @@ fn reader_brick(typed: &Typed, reader: Reader) -> String {
 ```json5
 {{
     inputs: [{{id: \"x\", {input}}}],
-    outputs: [{{id: \"main\", type: {{parameters: [{{id: \"p\", type: \"Position2D\"}}], returns: {{type: \"Color\", space: \"srgb\"}}}}}}],
+    outputs: [{{id: \"main\", type: {{parameters: [\"Position2D\"], returns: {{type: \"Color\", space: \"srgb\"}}}}}}],
 }}
 ```
 

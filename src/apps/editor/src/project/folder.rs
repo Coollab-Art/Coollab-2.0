@@ -44,7 +44,9 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 /// - 4: `SceneCopySource::Video`, a video file as a scene.
 /// - 5: a `Duration` or a `TimePoint` value written in seconds, which an older build, reading
 ///   integer nanoseconds, refuses. An older project's nanoseconds are read as seconds.
-pub const DOCUMENT_FORMAT: u32 = 5;
+/// - 6: a function type's parameters written as their ValueTypes alone (`["Position2D"]`), where
+///   an older build requires each named (`{id, type}`): an image Input or Output UiNode's type.
+pub const DOCUMENT_FORMAT: u32 = 6;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

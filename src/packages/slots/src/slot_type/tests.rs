@@ -305,18 +305,10 @@ fn a_single_value_is_a_constant_function_but_never_a_list() {
 }
 
 fn function_of(parameters: &[ValueType], value_type: ValueType) -> LeafType {
-    let parameters: Vec<Parameter> = parameters
-        .iter()
-        .enumerate()
-        .map(|(index, value_type)| Parameter {
-            id: format!("p{index}").into(),
-            value_type: *value_type,
-        })
-        .collect();
     LeafType::new(
         value_type,
         Form::Function {
-            parameters: Parameters::new(parameters).unwrap(),
+            parameters: Parameters::new(parameters.to_vec()).unwrap(),
         },
         Wrappers::NONE,
     )
@@ -390,11 +382,21 @@ fn a_function_type_reads_as_arrows() {
 fn a_leaf_type_read_from_json_is_checked() {
     let image = serde_json::json!({
         "value_type": "Color",
-        "parameters": [{"id": "position", "type": "Position2D"}],
+        "parameters": ["Position2D"],
         "with_alpha": true,
     });
     assert_eq!(
         serde_json::from_value::<LeafType>(image).unwrap(),
+        LeafType::IMAGE
+    );
+    // As 2.0.0-alpha.2 wrote it, each parameter named.
+    let named = serde_json::json!({
+        "value_type": "Color",
+        "parameters": [{"id": "position", "type": "Position2D"}],
+        "with_alpha": true,
+    });
+    assert_eq!(
+        serde_json::from_value::<LeafType>(named).unwrap(),
         LeafType::IMAGE
     );
     let infinite_text = serde_json::json!({"value_type": "Text", "maybe_infinite": true});
@@ -403,11 +405,6 @@ fn a_leaf_type_read_from_json_is_checked() {
     assert!(serde_json::from_value::<LeafType>(both).is_err());
     let no_parameter = serde_json::json!({"value_type": "Color", "parameters": []});
     assert!(serde_json::from_value::<LeafType>(no_parameter).is_err());
-    let bad_id = serde_json::json!({
-        "value_type": "Color",
-        "parameters": [{"id": "Not Snake", "type": "Position2D"}],
-    });
-    assert!(serde_json::from_value::<LeafType>(bad_id).is_err());
 }
 
 #[test]

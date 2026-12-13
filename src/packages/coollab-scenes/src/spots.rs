@@ -782,7 +782,7 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         let generator = |returns: &str| {
             brick_spots(
                 &format!(
-                    r#"{{outputs: [{{id: "main", type: {{parameters: [{{id: "p", type: "Position2D"}}], returns: "{returns}"}}, role: "generator.output"}}]}}"#
+                    r#"{{outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: "{returns}"}}, role: "generator.output"}}]}}"#
                 ),
                 "fn main(p: vec2f) -> f32 { return p.x; }",
             )

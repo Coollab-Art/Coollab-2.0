@@ -76,7 +76,7 @@ impl HirBake {
                 PinType::ValueFunction(function_type)
             ));
         };
-        let grid = GridShape::of_parameter(only.value_type)?;
+        let grid = GridShape::of_parameter(*only)?;
         let stored = match function_type.encoding {
             CodeEncoding::Fixed(encoding) => PassStored::Known(Stored::baked(encoding, formats)?),
             // Kept in its space, so a reader in that space converts nothing: in the format of

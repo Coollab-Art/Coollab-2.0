@@ -6,16 +6,10 @@ use crate::{
 };
 
 fn function_of(parameters: &[ValueType], value_type: ValueType) -> LeafType {
-    let parameters = (parameters.iter().enumerate())
-        .map(|(index, value_type)| Parameter {
-            id: format!("x{index}").into(),
-            value_type: *value_type,
-        })
-        .collect();
     LeafType::of(
         value_type,
         Form::Function {
-            parameters: Parameters::new(parameters).unwrap(),
+            parameters: Parameters::new(parameters.to_vec()).unwrap(),
         },
     )
 }
@@ -462,7 +456,7 @@ fn an_image_into_a_function_input_is_read_at_the_reader_s_point() {
     assert_eq!(offer.application(), Application::Lifted);
 }
 
-/// A function of anything besides the point is refused, the error naming that parameter: a
+/// A function of anything besides the point is refused, the error naming that parameter's type: a
 /// function input binds no parameter to its own arguments yet.
 #[test]
 fn a_function_of_the_point_and_a_number_into_a_function_input_is_refused() {
@@ -476,7 +470,7 @@ fn a_function_of_the_point_and_a_number_into_a_function_input_is_refused() {
         panic!("a function of a point and a number plugs into a function of a number");
     };
     let error = error.to_string();
-    assert!(error.contains("'x1'"), "{error}");
+    assert!(error.contains("Number"), "{error}");
 }
 
 /// An image into a function input read at no point - a vertex shader's - is refused, offering to

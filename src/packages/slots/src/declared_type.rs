@@ -1,6 +1,6 @@
 //! A type as a file declares it, by hand: a ValueType's name for one value (`"Length"`), the
 //! object of a [`LeafType`] for a wrapped one (`{value_type: "Color", with_alpha: true}`), or a
-//! function, `{parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}`, what it
+//! function, `{parameters: ["Position2D"], returns: "SignedDistance"}`, what it
 //! returns declared with the encoding its code computes it in when it has a choice
 //! (`returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}`). A ValueType may be
 //! named without its dimension (`"Direction"`, a [`crate::ValueTypeFamily`]) - a single value's,
@@ -11,10 +11,9 @@
 
 use crate::{
     AlphaEncoding, DeclaredEncoding, DeclaredValueType, Dimension, Encoding, Form, GenericName,
-    LeafType, NamedTable, Parameter, Parameters, ValueType, ValueTypeFamily, Wrappers,
+    LeafType, NamedTable, Parameters, ValueType, ValueTypeFamily, Wrappers,
 };
 use serde::Deserialize;
-use std::borrow::Cow;
 use utils::{Result, ResultExt, unsupported_error, user_error};
 
 /// A type a file declares ([`Self::leaf_type`]).
@@ -58,27 +57,36 @@ pub struct DeclaredLeaf {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeclaredFunction {
-    pub parameters: Vec<DeclaredParameter>,
+    /// Each parameter's ValueType, maybe named without its dimension: `["Position"]`. A parameter
+    /// has no name: its code names its own.
+    #[serde(deserialize_with = "declared_parameters")]
+    pub parameters: Vec<DeclaredValueType>,
     pub returns: DeclaredValue,
 }
 
-/// A parameter of a function as a file declares it, its ValueType maybe named without its
-/// dimension: `{id: "p", type: "Position"}`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeclaredParameter {
-    pub id: String,
-    #[serde(rename = "type")]
-    pub value_type: DeclaredValueType,
-}
-
-impl DeclaredParameter {
-    fn in_dimension(&self, dimension: Dimension) -> Parameter {
-        Parameter {
-            id: Cow::Owned(self.id.clone()),
-            value_type: self.value_type.in_dimension(dimension),
-        }
+/// A function's parameters as a file declares them: each a ValueType's name, or, as
+/// 2.0.0-alpha.2 wrote them, an object naming it, `{id: "p", type: "Position2D"}`, its id dropped.
+fn declared_parameters<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Vec<DeclaredValueType>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Named {
+        #[serde(rename = "id")]
+        _id: String,
+        #[serde(rename = "type")]
+        value_type: DeclaredValueType,
     }
+    let declared = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    (declared.into_iter())
+        .map(|parameter| match parameter {
+            serde_json::Value::String(name) => DeclaredValueType::from_name(&name),
+            named => serde_json::from_value::<Named>(named)
+                .map(|named| named.value_type)
+                .map_err(utils::Error::from),
+        })
+        .collect::<Result<_>>()
+        .map_err(serde::de::Error::custom)
 }
 
 /// A value as a file declares it where it is no slot: what a function returns. Its encoding sits
@@ -261,7 +269,7 @@ impl DeclaredType {
         match self {
             DeclaredType::Value(leaf) => vec![leaf.value_type],
             DeclaredType::Function(function) => (function.parameters.iter())
-                .map(|parameter| parameter.value_type)
+                .copied()
                 .chain([function.returns.declared_leaf.value_type])
                 .collect(),
             DeclaredType::Table(table) => match table.argument() {
@@ -473,7 +481,7 @@ fn leaf_of(declared: serde_json::Value) -> Result<DeclaredLeaf> {
     let parts: DeclaredLeafObject = serde_json::from_value(declared)?;
     if parts.parameters.is_some() {
         return Err(user_error!("a function's type declares its `value_type`").fix(
-            r#"declare what it returns instead: `{parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}`"#,
+            r#"declare what it returns instead: `{parameters: ["Position2D"], returns: "SignedDistance"}`"#,
         ));
     }
     Ok(DeclaredLeaf {
@@ -534,7 +542,7 @@ mod tests {
     #[test]
     fn a_function_returns_its_value_type() {
         let shape = read(
-            r#"{"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}"#,
+            r#"{"parameters": ["Position2D"], "returns": "SignedDistance"}"#,
         )
         .unwrap();
         assert!(shape.form().is_function_of(ValueType::Position2D));
@@ -545,7 +553,7 @@ mod tests {
     #[test]
     fn a_function_returning_a_colour_declares_its_encoding_inside() {
         let declared: DeclaredType = serde_json::from_str(
-            r#"{"parameters": [{"id": "p", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Premultiplied"}}"#,
+            r#"{"parameters": ["Position2D"], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Premultiplied"}}"#,
         )
         .unwrap();
         let two = Dimension::Two;
@@ -571,7 +579,7 @@ mod tests {
     #[test]
     fn a_function_declaring_its_value_type_is_refused() {
         assert!(
-            read(r#"{"value_type": "Color", "parameters": [{"id": "p", "type": "Position2D"}]}"#)
+            read(r#"{"value_type": "Color", "parameters": ["Position2D"]}"#)
                 .is_err()
         );
     }

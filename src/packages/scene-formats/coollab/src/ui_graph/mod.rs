@@ -412,7 +412,7 @@ pub fn build_scene_graph(
         let function_parameters = interface.parameters_of(arguments, bound.types.dimension())?;
         let point = (arguments.iter().zip(function_parameters.as_slice()))
             .map(|(argument, parameter)| {
-                let encoding = value_encoding(&LeafType::single(parameter.value_type))?;
+                let encoding = value_encoding(&LeafType::single(*parameter))?;
                 Ok((argument.clone(), encoding.into()))
             })
             .collect::<Result<Vec<_>>>()?;

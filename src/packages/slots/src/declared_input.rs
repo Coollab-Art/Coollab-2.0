@@ -1188,9 +1188,9 @@ mod tests {
     fn an_image_has_straight_alpha_with_alpha_and_none_without() {
         let declared = read(
             r#"[
-                {"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}],
+                {"id": "picture", "type": {"parameters": ["Position2D"],
                  "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}},
-                {"id": "opaque", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb"}}}
+                {"id": "opaque", "type": {"parameters": ["Position2D"], "returns": {"type": "Color", "space": "linear_srgb"}}}
             ]"#,
         );
         let slots = declared_input_slots(&declared, Carrier::Data, &|_, _| Ok(None)).unwrap();
@@ -1301,7 +1301,7 @@ mod tests {
     #[test]
     fn an_image_with_a_default_is_refused() {
         let declared = read(
-            r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "srgb"}}, "default": 1}]"#,
+            r#"[{"id": "picture", "type": {"parameters": ["Position2D"], "returns": {"type": "Color", "space": "srgb"}}, "default": 1}]"#,
         );
         assert!(declared_input_slots(&declared, Carrier::Data, &|_, _| Ok(None)).is_err());
     }
@@ -1310,7 +1310,7 @@ mod tests {
     #[test]
     fn a_shape_is_read_as_a_32_bit_distance() {
         let declared = read(
-            r#"[{"id": "shape", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": "SignedDistance"}}]"#,
+            r#"[{"id": "shape", "type": {"parameters": ["Position2D"], "returns": "SignedDistance"}}]"#,
         );
         let slots = declared_input_slots(&declared, Carrier::Data, &|_, _| Ok(None)).unwrap();
         assert_eq!(accepted(&slots[0]), Encoding::SignedDistance);
@@ -1345,7 +1345,7 @@ mod tests {
             r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}}]"#,
             r#"[{"id": "tint", "type": {"value_type": "Color", "with_alpha": true}, "space": "srgb"}]"#,
             r#"[{"id": "turn", "type": {"value_type": "Angle"}}]"#,
-            r#"[{"id": "picture", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": "Color"}}]"#,
+            r#"[{"id": "picture", "type": {"parameters": ["Position2D"], "returns": "Color"}}]"#,
         ] {
             assert!(
                 declared_input_slots(&read(undeclared), Carrier::Data, &|_, _| Ok(None)).is_err(),
@@ -1359,7 +1359,7 @@ mod tests {
         for misplaced in [
             r#"[{"id": "gain", "type": "Number", "unit": "Degrees"}]"#,
             r#"[{"id": "turn", "type": {"value_type": "Angle"}, "unit": "Turns", "space": "srgb"}]"#,
-            r#"[{"id": "picture", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "Color"}, "space": "srgb"}]"#,
+            r#"[{"id": "picture", "type": {"parameters": ["Position2D"], "returns": "Color"}, "space": "srgb"}]"#,
         ] {
             assert!(
                 declared_input_slots(&read(misplaced), Carrier::Data, &|_, _| Ok(None)).is_err(),
@@ -1436,7 +1436,7 @@ mod tests {
     fn a_default_is_read_as_its_widget_says() {
         let declared = read(
             r#"[
-                {"id": "shape", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}, "default": "coollab::Disk"},
+                {"id": "shape", "type": {"parameters": ["Position2D"], "returns": "SignedDistance"}, "default": "coollab::Disk"},
                 {"id": "tint", "type": "Color", "space": "srgb", "role": "modifier.input", "default": "user::Gradient"},
                 {"id": "x", "type": "Number", "role": "transition.progress", "default": 0.25},
                 {"id": "from", "type": "Color", "space": "srgb", "alpha": "Straight", "role": "transition.from", "widget": "value", "default": {"r": 1, "g": 0, "b": 0, "a": 1}}
@@ -1454,7 +1454,7 @@ mod tests {
         assert_eq!(named(&slots[3]), None);
         assert!(slots[3].fields(Dimension::Two).default.is_some());
         let unnamed = read(
-            r#"[{"id": "shape", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}, "default": 1}]"#,
+            r#"[{"id": "shape", "type": {"parameters": ["Position2D"], "returns": "SignedDistance"}, "default": 1}]"#,
         );
         assert!(declared_input_slots(&unnamed, Carrier::Data, &|_, _| Ok(None)).is_err());
     }
@@ -1486,7 +1486,7 @@ mod tests {
             ]
         );
         let shape_as_a_value = read(
-            r#"[{"id": "shape", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "SignedDistance"}, "widget": "value"}]"#,
+            r#"[{"id": "shape", "type": {"parameters": ["Position2D"], "returns": "SignedDistance"}, "widget": "value"}]"#,
         );
         assert!(shape_as_a_value[0].widget(&|_, _| Ok(None)).is_err());
     }
@@ -1496,7 +1496,7 @@ mod tests {
     #[test]
     fn a_default_function_nests_the_defaults_of_its_function_inputs() {
         let declared = read(
-            r#"[{"id": "sprite", "type": {"parameters": [{"id": "p", "type": "Position2D"}], "returns": "Opacity"}, "default": {
+            r#"[{"id": "sprite", "type": {"parameters": ["Position2D"], "returns": "Opacity"}, "default": {
                 "function": "coollab::Soft Shape",
                 "inputs": {"align": "inside", "shape": {"function": "coollab::Particle Shape"}}
             }}]"#,
@@ -1582,7 +1582,7 @@ mod tests {
             [1.0, 2.0, 3.0]
         );
         assert!(!slots[1].contract.follows_dimension());
-        let mixed = r#"[{"id": "field", "type": {"parameters": [{"id": "p", "type": "Position"}], "returns": "Vector2"}}]"#;
+        let mixed = r#"[{"id": "field", "type": {"parameters": ["Position"], "returns": "Vector2"}}]"#;
         assert!(serde_json::from_str::<Vec<DeclaredInput>>(mixed).is_err());
     }
 
@@ -1626,7 +1626,7 @@ mod tests {
             read(r#"[{"id": "size", "type": "Number", "default": {"2d": 1, "3d": 2}}]"#);
         assert!(declared_input_slots(&same_in_both, Carrier::Data, &|_, _| Ok(None)).is_err());
         let function = read(
-            r#"[{"id": "field", "type": {"parameters": [{"id": "p", "type": "Position"}], "returns": "Vector"},
+            r#"[{"id": "field", "type": {"parameters": ["Position"], "returns": "Vector"},
                 "default": {"2d": "coollab::Disk", "3d": "coollab::Sphere"}}]"#,
         );
         assert!(declared_input_slots(&function, Carrier::Data, &|_, _| Ok(None)).is_err());

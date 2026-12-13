@@ -7,7 +7,7 @@ Tip: with Drag, particles gather on the bright lines and stay there instead of o
 ```json5
 {
     inputs: [
-        {id: "image", label: "Image", type: {parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, bounds: {dilate: "{reach}"}, description: "Its height spans the particles' space from bottom to top, centred, where Image pixels places its pixels. A shape or any function of a position works too."},
+        {id: "image", label: "Image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, bounds: {dilate: "{reach}"}, description: "Its height spans the particles' space from bottom to top, centred, where Image pixels places its pixels. A shape or any function of a position works too."},
         {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 1, description: "Negative, it pushes toward the dark."},
         {id: "reach", label: "Reach", type: {value_type: "Length"}, default: 0.05, domain: {min: {Exclusive: 0}, max: "Unbounded"}, editing: {scale: "log"}, description: "How far on each side of a particle the image is compared: larger, the push feels broad shapes and ignores fine detail."},
     ],

@@ -1,7 +1,7 @@
 ```json5
 {
-    inputs: [{id: "color", type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: "srgb"}}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+    inputs: [{id: "color", type: {parameters: ["Number"], returns: {type: "Color", space: "srgb"}}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "srgb"}}}],
 }
 ```
 

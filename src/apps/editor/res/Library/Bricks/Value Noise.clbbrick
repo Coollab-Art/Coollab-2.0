@@ -4,7 +4,7 @@
         {id: "scale", type: "Length", default: 1},
         {id: "offset", type: "Displacement3D", default: [0, 0, 0]},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position3D"}], returns: "Number"}, role: "generator.output"}],
+    outputs: [{id: "main", type: {parameters: ["Position3D"], returns: "Number"}, role: "generator.output"}],
     categories: ["Noise"],
     keywords: ["random", "clouds"],
 }

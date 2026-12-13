@@ -2,7 +2,7 @@ use crate::conversion::WireValueTypes;
 use crate::{
     AlphaRemoval, Application, Blocked, Carrier, ConvertedInto, Dimension, Domain, Feeding,
     FitTarget, Form, InputKind, InputSlotContract, LeafType, Offer, OptionId, OutputSlotContract,
-    Parameter, RadianceToColor, ReadPoint, ResolutionOffer, ResolutionSource, SlotId, SlotType,
+    RadianceToColor, ReadPoint, ResolutionOffer, ResolutionSource, SlotId, SlotType,
     StorageRequirement, ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
     parameters_besides_the_point, refused_wire_into_value_only,
 };
@@ -44,7 +44,7 @@ pub enum Refusal {
     // its arguments chosen (`Signature::inputs_matching_parameters_in`, through
     // `Interface::arguments_for`): a graph scene passed as a function of several arguments could
     // produce such a function.
-    ParametersBesidesThePoint(Vec<Parameter>),
+    ParametersBesidesThePoint(Vec<ValueType>),
     /// The scene `scene_label` wired where a function is read, which it cannot be passed as
     /// (`Interface::read_as_function_by`).
     NotPassedAs {
@@ -408,7 +408,7 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
         }
         Refusal::ParametersBesidesThePoint(parameters) => {
             let named = (parameters.iter())
-                .map(|parameter| format!("'{}', a {}", parameter.id, parameter.value_type.label()))
+                .map(|parameter| format!("a {}", parameter.label()))
                 .collect::<Vec<_>>()
                 .join(" and ");
             return user_error!(
@@ -503,7 +503,7 @@ fn type_conversion(
     to: &LeafType,
     reader: &PlugTo<'_>,
 ) -> Option<(Option<ValueTypeStep>, Option<AlphaRemoval>)> {
-    if from.is_same_type_as(to) {
+    if from == to {
         return Some((None, None));
     }
     if from.is_subtype_of(to) {
@@ -767,10 +767,7 @@ mod tests {
     #[test]
     fn a_function_plugs_into_a_function_of_another_value_type_converted() {
         let function_of = |parameter, value_type| {
-            let parameters = vec![crate::Parameter {
-                id: "x".into(),
-                value_type: parameter,
-            }];
+            let parameters = vec![parameter];
             SlotType::Leaf(LeafType::of(
                 value_type,
                 Form::Function {
@@ -797,27 +794,6 @@ mod tests {
             ),
             Plug::Refused(Refusal::Types(vec![]))
         );
-    }
-
-    /// A function's parameters are told apart by their positions: a shape of its `p` plugs into
-    /// a shape of a `position` converting nothing.
-    #[test]
-    fn a_function_plugs_into_one_naming_its_parameters_otherwise_unconverted() {
-        let shape_of = |parameter: &'static str| {
-            let parameters = vec![crate::Parameter {
-                id: parameter.into(),
-                value_type: ValueType::Position2D,
-            }];
-            SlotType::Leaf(LeafType::of(
-                ValueType::SignedDistance,
-                Form::Function {
-                    parameters: crate::Parameters::new(parameters).unwrap(),
-                },
-            ))
-        };
-        let (from, to) = (shape_of("p"), shape_of("position"));
-        let offer = allowed(plug(PlugEnd::new(&from), PlugTo::new(&to)));
-        assert!(offer.converts_nothing(), "{offer:?}");
     }
 
     #[test]

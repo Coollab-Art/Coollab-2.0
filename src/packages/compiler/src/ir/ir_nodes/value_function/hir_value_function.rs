@@ -24,7 +24,7 @@ use shader_utils::TextureConvention;
 use slots::prelude::EnumOption;
 use slots::{
     Application, AppliedInput, Bounds, CodeEncoding, Encoding, Form, InputKind, LeafType,
-    Parameter, Parameters, SlotId, Stored, ValueType, application_of_types, applied_code_encoding,
+    Parameters, SlotId, Stored, ValueType, application_of_types, applied_code_encoding,
     placed_output,
 };
 use std::collections::HashMap;
@@ -403,19 +403,11 @@ impl ValueFunctionType {
             .collect()
     }
 
-    /// Each parameter's id and ValueType, in order: none for a single value.
-    pub(crate) fn parameters(&self) -> Vec<(&str, ValueType)> {
-        (self.form.parameters().into_iter())
-            .flat_map(|parameters| parameters.as_slice())
-            .map(|parameter| (parameter.id.as_ref(), parameter.value_type))
-            .collect()
-    }
-
     pub(crate) fn parameter_wgsl_types(&self) -> Result<Vec<&'static str>> {
         match &self.form {
             Form::Value => Ok(Vec::new()),
-            Form::Function { parameters } => (parameters.as_slice().iter())
-                .map(|parameter| parameter_wgsl_type(parameter.value_type))
+            Form::Function { parameters } => (parameters.value_types())
+                .map(parameter_wgsl_type)
                 .collect(),
             Form::List => Err(unsupported_error!("a ValueFunction of a List")),
         }
@@ -783,10 +775,7 @@ impl HirValueFunction {
             });
         }
         let parameters = (taken.iter())
-            .map(|argument| Parameter {
-                id: argument.id.to_string().into(),
-                value_type: argument.reads.encoding.value_type(),
-            })
+            .map(|argument| argument.reads.encoding.value_type())
             .collect();
         let parameters =
             Parameters::new(parameters).internal_context("a ValueFunction passed as a function")?;
@@ -852,9 +841,9 @@ impl HirValueFunction {
             })
             .map(|(stub, id)| (*stub, id.clone()))
             .collect();
-        let point = (self.declared_type.parameters().iter())
-            .position(|(_, value_type)| *value_type == ValueType::Position2D);
-        let point_arguments = (0..self.declared_type.parameters().len())
+        let parameters = self.declared_type.parameter_value_types();
+        let point = (parameters.iter()).position(|value_type| *value_type == ValueType::Position2D);
+        let point_arguments = (0..parameters.len())
             .map(|index| Some(index) == point)
             .collect::<Vec<_>>();
         let module = composed.composer.module();
@@ -1093,7 +1082,7 @@ impl ValueFunctionInput {
 }
 
 /// Verifies `signature`, of `fn <function>`, takes one argument of each parameter of
-/// `declared_type`, in order and named after it, and returns a value of its encoding.
+/// `declared_type`, in order, named as it likes, and returns a value of its encoding.
 fn verify_signature(
     signature: FunctionSignature,
     function: &str,
@@ -1103,12 +1092,12 @@ fn verify_signature(
         Some(line) => error.context(format!("line {line}: in `fn {function}`")),
         None => error.context(format!("in `fn {function}`")),
     };
-    let parameters = declared_type.parameters();
+    let parameters = declared_type.parameter_value_types();
     if signature.arguments.len() != parameters.len() {
         let expected = match parameters.as_slice() {
             [] => "none: it computes a single value".to_owned(),
             parameters => (parameters.iter())
-                .map(|(id, value_type)| format!("`{id}`, a {}", value_type.label()))
+                .map(|value_type| format!("a {}", value_type.label()))
                 .collect::<Vec<_>>()
                 .join(", "),
         };
@@ -1121,22 +1110,14 @@ fn verify_signature(
             .fix("take one argument per parameter its output's type declares, in order"),
         ));
     }
-    for (SignatureArgument { name, wgsl_type }, (id, value_type)) in
+    for (SignatureArgument { name, wgsl_type }, value_type) in
         signature.arguments.iter().zip(&parameters)
     {
-        if name != id {
-            return Err(on_its_line(
-                user_error!(
-                    "it takes `{name}` where its output's type declares the parameter `{id}`"
-                )
-                .fix(format!("name it `{id}`, or declare the parameter `{name}`")),
-            ));
-        }
         let expected = parameter_wgsl_type(*value_type)?;
         if wgsl_type != expected {
             return Err(on_its_line(
                 user_error!(
-                    "it takes a `{wgsl_type}` for its parameter `{id}`, a {}",
+                    "it takes `{name}` as a `{wgsl_type}`, where its output's type declares a {}",
                     value_type.label()
                 )
                 .fix(format!("take it as a `{expected}`")),

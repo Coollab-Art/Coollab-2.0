@@ -12,7 +12,7 @@ use slots::SimulationRole;
 use slots::prelude::{EnumValue, LengthValue, NumberValue};
 use slots::{
     AlphaEncoding, CodeEncoding, ColorSpaceId, DeclaredEncoding, DeclaredSpace, ElementRole, Form,
-    InputKind, Member, NamedTable, Parameter, Parameters, SlotType,
+    InputKind, Member, NamedTable, Parameters, SlotType,
 };
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -150,7 +150,7 @@ fn a_rule_sampling_an_image_binds_it_in_its_kernel() {
     let table = words();
     let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
     let image = graph.add_parameter_dyn("image", DataType::COLOR_IMAGE);
-    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#;
+    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": ["Position2D"], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#;
     let rule = ParticleRuleInstance::new(
         ui_node_path(0, 1),
         Arc::new(test_rule(COLOR_FROM_IMAGE, &[IMAGE_INPUT])),
@@ -201,7 +201,7 @@ fn a_rule_sampling_an_image_binds_it_in_its_kernel() {
 /// rows in the space the leaf holding it gives, as a fullscreen pass does.
 #[test]
 fn a_rule_reading_a_tables_colours_in_a_runtime_space_packs_them_in_it() {
-    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#;
+    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": ["Position2D"], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#;
     let executable =
         compiled_with_wired(COLOR_FROM_IMAGE, &[IMAGE_INPUT], "image", None, |graph| {
             let space = SlotId::new("space").unwrap();
@@ -1209,14 +1209,14 @@ fn instance(
     ParticleRuleInstance::new(ui_node_path(0, counter), Arc::new(rule), Dimension::Two).unwrap()
 }
 
-const SHAPE_INPUT: &str = r#"{"id": "shape", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "SignedDistance"}}}"#;
+const SHAPE_INPUT: &str = r#"{"id": "shape", "type": {"parameters": ["Position2D"], "returns": {"type": "SignedDistance"}}}"#;
 const ATTRACTED_BY_A_SHAPE: TestRule = TestRule {
     wgsl: r"
 fn force(position: Vector) -> Vector { return -shape(position) * normalize(position + 1e-6); }
 ",
     declaration: r#"{"outputs": [{"role": "force", "type": {"parameters": [{"role": "position"}]}}]}"#,
 };
-const CURVE_INPUT: &str = r#"{"id": "curve", "type": {"parameters": [{"id": "t", "type": "Number"}], "returns": {"type": "Number"}}}"#;
+const CURVE_INPUT: &str = r#"{"id": "curve", "type": {"parameters": ["Number"], "returns": {"type": "Number"}}}"#;
 const PUSHED_ALONG_A_CURVE: TestRule = TestRule {
     wgsl: r"
 fn force() -> Vector { var pushed = Vector(); pushed.x = curve(0.5); return pushed; }
@@ -1353,7 +1353,7 @@ fn a_disk_wired_into_a_rules_shape_is_composed_into_its_kernel() {
 /// frame, and read from its image.
 #[test]
 fn a_function_calling_a_derivative_wired_into_a_rule_is_baked() {
-    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#;
+    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": ["Position2D"], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#;
     let executable =
         compiled_with_wired(COLOR_FROM_IMAGE, &[IMAGE_INPUT], "image", None, |graph| {
             function(
@@ -1376,7 +1376,7 @@ fn a_function_calling_a_derivative_wired_into_a_rule_is_baked() {
 /// Number, `reach_type`.
 fn reading_around(reach_type: &str) -> [String; 2] {
     [
-        r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}, "bounds": {"dilate": "{reach}"}}"#.to_owned(),
+        r#"{"id": "image", "type": {"parameters": ["Position2D"], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}, "bounds": {"dilate": "{reach}"}}"#.to_owned(),
         format!(r#"{{"id": "reach", "type": {{"value_type": "{reach_type}"}}, "default": 0.1}}"#),
     ]
 }
@@ -1443,10 +1443,7 @@ fn a_function_calling_a_derivative_nothing_bakes_is_refused_with_its_reason() {
         "curve",
         None,
         |graph| {
-            let parameters = Parameters::new(vec![Parameter {
-                id: "t".into(),
-                value_type: ValueType::Number,
-            }])
+            let parameters = Parameters::new(vec![ValueType::Number])
             .unwrap();
             function(
                 graph,
@@ -1464,7 +1461,7 @@ fn a_function_calling_a_derivative_nothing_bakes_is_refused_with_its_reason() {
 /// kernel declares too: it composes, with no bake.
 #[test]
 fn a_shape_drawn_into_a_particle_kernel_reads_the_systems_footprint() {
-    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#;
+    const IMAGE_INPUT: &str = r#"{"id": "image", "type": {"parameters": ["Position2D"], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#;
     let executable =
         compiled_with_wired(COLOR_FROM_IMAGE, &[IMAGE_INPUT], "image", None, |graph| {
             function(
@@ -1535,10 +1532,7 @@ fn a_rule_reading_a_lifted_input_runs_after_the_rule_setting_the_position() {
 #[test]
 fn a_function_of_a_number_lifted_into_a_value_input_is_refused() {
     let mut rule = instance(1, GRAVITY, "strength", None);
-    let parameters = Parameters::new(vec![Parameter {
-        id: "t".into(),
-        value_type: ValueType::Number,
-    }])
+    let parameters = Parameters::new(vec![ValueType::Number])
     .unwrap();
     let lifted = rule.lift_into(
         &SlotId::new("strength").unwrap(),

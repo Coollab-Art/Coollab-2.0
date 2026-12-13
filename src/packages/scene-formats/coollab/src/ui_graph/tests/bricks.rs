@@ -18,7 +18,7 @@ const DISK: &str = r#"
 ```json5
 {
     inputs: [{id: "radius", type: "Number", default: 0.5}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
 }
 ```
 
@@ -297,8 +297,8 @@ fn main() -> vec4f {
 const CURVE: &str = r#"
 ```json5
 {
-    inputs: [{id: "curve", type: {parameters: [{id: "position", type: "Position2D"}], returns: "Number"}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    inputs: [{id: "curve", type: {parameters: ["Position2D"], returns: "Number"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -459,7 +459,7 @@ const PLOT_ID: SceneId = SceneId::from_raw(39);
 const NOISE: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: {parameters: [{id: "position", type: "Position2D"}], returns: "Number"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Number"}}],
 }
 ```
 
@@ -515,8 +515,8 @@ fn main() -> f32 {
 const PLOT: &str = r#"
 ```json5
 {
-    inputs: [{id: "curve", type: {parameters: [{id: "t", type: "Number"}], returns: "Number"}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    inputs: [{id: "curve", type: {parameters: ["Number"], returns: "Number"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -754,8 +754,8 @@ const BANDS_ID: SceneId = SceneId::from_raw(42);
 const BANDS: &str = r#"
 ```json5
 {
-    inputs: [{id: "profile", type: {parameters: [{id: "d", type: "SignedDistance"}], returns: "SignedDistance"}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    inputs: [{id: "profile", type: {parameters: ["SignedDistance"], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -874,7 +874,7 @@ const SPOT: &str = r#"
 ```json5
 {
     inputs: [{id: "size", type: "Percentage", default: 0.5}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -890,7 +890,7 @@ const ROUND: &str = r#"
 ```json5
 {
     inputs: [{id: "radius", type: "Length", default: 0.5}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -957,7 +957,7 @@ const KEYED_DISK: &str = r#"
 ```json5
 {
     inputs: [{id: "keys", type: "KeyframeTable<Number>", default: [{position: 0, value: 0.5}]}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
 }
 ```
 
@@ -1093,11 +1093,11 @@ const SIZED: &str = r#"
     inputs: [
         {
             id: "size",
-            type: {parameters: [{id: "t", type: "Percentage"}], returns: "Number"},
+            type: {parameters: ["Percentage"], returns: "Number"},
             default: {function: "coollab::KeyedCurve", inputs: {keys: [{position: 0, value: 0.5}, {position: 1, value: 0}]}},
         },
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -1145,11 +1145,11 @@ const FADED: &str = r#"
     inputs: [
         {
             id: "fade",
-            type: {parameters: [{id: "age", type: "Percentage"}], returns: "Opacity"},
+            type: {parameters: ["Percentage"], returns: "Opacity"},
             default: {function: "coollab::KeyedCurve", inputs: {keys: [{position: 0, value: 1}, {position: 1, value: 0}]}},
         },
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -1390,9 +1390,9 @@ const FIELD: &str = r#"
 {
     inputs: [{
         id: "field",
-        type: {parameters: [{id: "a", type: "Number"}, {id: "b", type: "Number"}], returns: "Number"},
+        type: {parameters: ["Number", "Number"], returns: "Number"},
     }],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 
@@ -1665,8 +1665,8 @@ const LINEAR_GRADIENT_ID: SceneId = SceneId::from_raw(77);
 const GLOWING: &str = r#"
 ```json5
 {
-    inputs: [{id: "color", type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: "srgb"}}}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+    inputs: [{id: "color", type: {parameters: ["Number"], returns: {type: "Color", space: "srgb"}}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "srgb"}}}],
 }
 ```
 
@@ -1755,10 +1755,10 @@ const SPACED: &str = r#"
 ```json5
 {
     inputs: [
-        {id: "color", type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: {input: "space"}}}},
+        {id: "color", type: {parameters: ["Number"], returns: {type: "Color", space: {input: "space"}}}},
         {id: "space", type: "ColorSpace", default: "oklab"},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "srgb"}}}],
 }
 ```
 
@@ -1790,7 +1790,7 @@ const TINTED: &str = r#"
 ```json5
 {
     inputs: [{id: "tint", type: "Color", space: "srgb"}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "srgb"}}}],
 }
 ```
 
@@ -1829,7 +1829,7 @@ const FLICKERING_ID: SceneId = SceneId::from_raw(75);
 const CHECKS: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "srgb"}}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "srgb"}}}],
 }
 ```
 
@@ -1846,7 +1846,7 @@ fn main(p: vec2f) -> vec4f {
 const FLICKERING: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}, {id: "t", type: "Number"}], returns: {type: "Color", space: "srgb"}}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D", "Number"], returns: {type: "Color", space: "srgb"}}}],
 }
 ```
 
@@ -1899,7 +1899,7 @@ const UNCLOSED_ID: SceneId = SceneId::from_raw(76);
 const UNCLOSED: &str = r#"
 ```json5
 {
-    inputs: [{id: "color", type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: "srgb"}}}],
+    inputs: [{id: "color", type: {parameters: ["Number"], returns: {type: "Color", space: "srgb"}}}],
     outputs: [{id: "main", type: "Number"}],
 }
 ```

@@ -296,7 +296,7 @@ fn ring(p: vec2f) -> f32 { return abs(length(p) - 0.5) - base(); }";
 ```json5
 {{
     inputs: [],
-    outputs: [{{id: "main", type: {{parameters: [{{id: "p", type: "Position2D"}}], returns: "SignedDistance"}}}}],
+    outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: "SignedDistance"}}}}],
 }}
 ```
 

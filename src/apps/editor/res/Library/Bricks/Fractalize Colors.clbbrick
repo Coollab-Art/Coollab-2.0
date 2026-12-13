@@ -5,13 +5,13 @@ Adds finer and finer copies of the colours wired into it, turned and shifted fro
 ```json5
 {
     inputs: [
-        {id: "image", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}}, role: "modifier.input", bounds: "unbounded"},
+        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}}, role: "modifier.input", bounds: "unbounded"},
         {id: "octaves", type: "Integer", default: 5, domain: {min: {Inclusive: 1}, max: "Unbounded"}, description: "How many copies are averaged, each finer than the last."},
         {id: "lacunarity", type: "Number", default: 2, editing: {scale: "log"}, description: "How much finer each copy is than the last."},
         {id: "gain", type: "Percentage", default: 0.5, description: "How much each copy weighs against the last."},
         {id: "space", label: "Color Space", type: "ColorSpace", default: "oklab", description: "The space the copies are averaged in: switching it recolours the result without recompiling."},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}}, role: "modifier.output"}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}}, role: "modifier.output"}],
     categories: ["Color"],
     keywords: ["octaves", "fbm", "detail", "clouds"],
 }

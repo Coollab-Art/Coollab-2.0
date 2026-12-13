@@ -571,7 +571,7 @@ fn init() -> Out { return Out(gain(), 1.0); }
 }
 
 /// Read anywhere: a test calls it at a point of no particle's position.
-const IMAGE: &str = r#"{"id": "image", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}, "bounds": "unbounded"}"#;
+const IMAGE: &str = r#"{"id": "image", "type": {"parameters": ["Position2D"], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}, "bounds": "unbounded"}"#;
 
 /// A function input is called by its id, a stage calling it reading it.
 #[test]
@@ -608,7 +608,7 @@ fn evolve() -> Out { return Out(image(vec2<f32>(gain())), 1.0); }
 /// A function input's id names the function its code calls, so it may not be a built-in's.
 #[test]
 fn a_function_input_named_like_a_built_in_is_refused() {
-    let named_like_a_built_in = r#"{"id": "footprint", "type": {"parameters": [{"id": "position", "type": "Position2D"}], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#;
+    let named_like_a_built_in = r#"{"id": "footprint", "type": {"parameters": ["Position2D"], "returns": {"type": "Color", "space": "linear_srgb", "alpha": "Straight"}}}"#;
     assert!(reflect(OPACITY_INIT, &[named_like_a_built_in]).is_err());
 }
 

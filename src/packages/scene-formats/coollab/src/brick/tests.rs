@@ -27,7 +27,7 @@ A disk.
     inputs: [
         {id: "radius", type: "Number", default: 0.5},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
     categories: ["Shapes"],
     keywords: ["circle"],
 }
@@ -204,15 +204,20 @@ fn a_function_taking_another_parameter_than_declared_is_refused() {
     assert!(read(&DISK.replace("p: vec2f", "")).is_err(), "no argument");
 }
 
-/// Its parameters are matched by their ids: an argument of another name is refused, naming
-/// the parameter it should be.
+/// A function type declares its parameters' types only, so its code names its arguments as it
+/// likes; the parameters 2.0.0-alpha.2 declared named are still read.
 #[test]
-fn main_naming_its_argument_otherwise_than_its_parameter_is_refused() {
+fn a_function_names_its_arguments_as_it_likes() {
     let renamed = DISK
         .replace("p: vec2f", "q: vec2f")
         .replace("length(p)", "length(q)");
-    let error = read(&renamed).unwrap_err().to_string();
-    assert!(error.contains("`p`"), "{error}");
+    read(&renamed).unwrap();
+    let named = DISK.replace(
+        r#"parameters: ["Position2D"]"#,
+        r#"parameters: [{id: "position", type: "Position2D"}]"#,
+    );
+    let brick = read(&named).unwrap();
+    assert!(computed(&brick, "main").form.is_function_of(ValueType::Position2D));
 }
 
 #[test]
@@ -242,7 +247,7 @@ fn a_colour_output_declaring_its_alpha_has_one() {
 fn an_encoding_beside_a_function_type_is_refused() {
     let image = WHITE.replace(
             r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied""#,
-            r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: "Color"}, space: "linear_srgb""#,
+            r#"type: {parameters: ["Position2D"], returns: "Color"}, space: "linear_srgb""#,
         );
     assert!(read(&image).is_err());
 }
@@ -279,7 +284,7 @@ fn a_function_input_keeps_its_default_function() {
     let outline = DISK
             .replace(
                 r#"{id: "radius", type: "Number", default: 0.5},"#,
-                r#"{id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, default: "coollab::Disk"},
+                r#"{id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, default: "coollab::Disk"},
         {id: "thickness", type: "Number", default: 0.05},"#,
             )
             .replace("length(p) - radius()", "abs(shape(p)) - thickness()");
@@ -308,12 +313,12 @@ fn a_function_input_declaring_no_default_takes_its_types() {
     let invert = WHITE
             .replace(
                 "outputs:",
-                r#"inputs: [{id: "image", type: {parameters: [{id: "uv", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
+                r#"inputs: [{id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
     outputs:"#,
             )
             .replace(
                 r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied"}]"#,
-                r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}]"#,
+                r#"type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}]"#,
             )
             .replace("fn main()", "fn main(p: vec2f)")
             .replace("vec4f(1.0)", "image(p)");
@@ -448,7 +453,7 @@ fn main() -> f32 { return sin(x() * frequency()); }
 fn its_graph_compiles() {
     let image = WHITE.replace(
             r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied"}]"#,
-            r#"type: {parameters: [{id: "p", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}]"#,
+            r#"type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}]"#,
         )
         .replace("fn main()", "fn main(p: vec2f)");
     let brick = BrickText::new(image).with_modules(shipped_modules());
@@ -770,7 +775,7 @@ fn a_direction_declares_its_frame_for_3d() {
 #[test]
 fn a_shape_input_of_a_simulation_brick_is_read() {
     let shape = serde_json::json!({"id": "shape", "type": {
-        "parameters": [{"id": "position", "type": "Position2D"}],
+        "parameters": ["Position2D"],
         "returns": "SignedDistance"
     }});
     assert!(rule_inputs(&declared(shape), Dimension::Two).is_ok());
@@ -950,7 +955,7 @@ fn a_default_function_with_inputs_reads() {
     inputs: [
         {
             id: "size",
-            type: {parameters: [{id: "t", type: "Percentage"}], returns: "Number"},
+            type: {parameters: ["Percentage"], returns: "Number"},
             default: {function: "coollab::Keyframes", inputs: {keys: [{position: 0, value: 1}, {position: 1, value: 0}]}},
         },
     ],
@@ -1142,10 +1147,10 @@ fn blurring(bounds: &str, other: &str) -> Result<Brick> {
 ```json5
 {{
     inputs: [
-        {{id: "image", type: {{parameters: [{{id: "position", type: "Position2D"}}], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}{bounds}}},
+        {{id: "image", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}{bounds}}},
         {other},
     ],
-    outputs: [{{id: "main", type: {{parameters: [{{id: "p", type: "Position2D"}}], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}}}],
+    outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}}}],
 }}
 ```
 
@@ -1234,10 +1239,7 @@ fn a_shape_wired_into_a_brick_following_the_dimension_binds_it_by_its_parameter(
     let square = SlotType::Leaf(slots::LeafType::of(
         ValueType::SignedDistance,
         Form::Function {
-            parameters: slots::Parameters::new(vec![slots::Parameter {
-                id: "p".into(),
-                value_type: ValueType::Position2D,
-            }])
+            parameters: slots::Parameters::new(vec![slots::ValueType::Position2D])
             .unwrap(),
         },
     ));

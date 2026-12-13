@@ -1013,7 +1013,7 @@ const DISK: SceneId = SceneId::from_raw(15);
 const ATTRACTOR_RULE: &str = r#"
 ```json5
 {
-    inputs: [{id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, default: "coollab::Disk"}],
+    inputs: [{id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, default: "coollab::Disk"}],
     outputs: [{role: "force", type: {parameters: [{role: "position"}]}}],
 }
 ```
@@ -1031,7 +1031,7 @@ const DISK_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "radius", type: "Number", default: 0.5}],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
 }
 ```
 

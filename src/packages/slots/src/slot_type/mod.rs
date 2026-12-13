@@ -619,13 +619,6 @@ impl LeafType {
         self.wrappers
     }
 
-    /// The same type, whatever its parameters are named ([`Form::is_same_as`]).
-    pub fn is_same_type_as(&self, other: &LeafType) -> bool {
-        self.value_type == other.value_type
-            && self.wrappers == other.wrappers
-            && self.form.is_same_as(&other.form)
-    }
-
     /// Wrappers only added, a subtype, and a form fitting the other's
     /// ([`Form::fits_into`]): a function's ValueType is its output, covariant.
     pub fn is_subtype_of(&self, other: &LeafType) -> bool {
@@ -784,13 +777,16 @@ impl SlotType {
 
 /// The serialized form, checked by [`LeafType::new`] when read: a single
 /// value by default, a function when it lists `parameters`, a `List` when
-/// `list` is set - an ImageFunction is `{value_type: "Color", parameters: [{id:
-/// "position", type: "Position2D"}]}`.
+/// `list` is set - an ImageFunction is `{value_type: "Color", parameters: ["Position2D"]}`.
 #[derive(Serialize, Deserialize)]
 struct LeafTypeParts {
     value_type: ValueType,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    parameters: Option<Vec<Parameter>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "written_parameters"
+    )]
+    parameters: Option<Vec<ValueType>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     list: bool,
     #[serde(flatten)]
@@ -830,6 +826,18 @@ impl From<LeafType> for LeafTypeParts {
             wrappers: leaf.wrappers,
         }
     }
+}
+
+/// Each parameter as [`WrittenParameter`] reads it.
+fn written_parameters<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Vec<ValueType>>, D::Error> {
+    let written = Option::<Vec<WrittenParameter>>::deserialize(deserializer)?;
+    Ok(written.map(|parameters| {
+        (parameters.into_iter())
+            .map(WrittenParameter::value_type)
+            .collect()
+    }))
 }
 
 /// The serialized form, checked by [`Bundle::new`] when read.

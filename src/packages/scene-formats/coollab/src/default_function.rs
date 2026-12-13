@@ -456,14 +456,14 @@ mod tests {
 
     fn disk() -> Interface {
         brick(
-            r#"{outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}]}"#,
+            r#"{outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}]}"#,
             "fn main(p: vec2f) -> f32 { return length(p) - 0.5; }",
         )
     }
 
     fn checkerboard() -> Interface {
         brick(
-            r#"{outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Percentage"}}]}"#,
+            r#"{outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}}]}"#,
             "fn main(p: vec2f) -> f32 { return p.x; }",
         )
     }
@@ -613,8 +613,8 @@ mod tests {
     fn ring() -> Interface {
         brick(
             r#"{
-                inputs: [{id: "shape", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, bounds: {dilate: "0.5"}}],
-                outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+                inputs: [{id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, bounds: {dilate: "0.5"}}],
+                outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
             }"#,
             "fn main(p: vec2f) -> f32 { return shape(p - vec2f(0.5, 0.0)); }",
         )
@@ -626,8 +626,8 @@ mod tests {
     fn a_function_fits_whatever_its_parameters_are_named() {
         let holder = brick(
             r#"{
-                inputs: [{id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, bounds: {dilate: "0.5"}}],
-                outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+                inputs: [{id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, bounds: {dilate: "0.5"}}],
+                outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
             }"#,
             "fn main(p: vec2f) -> f32 { return shape(p); }",
         );

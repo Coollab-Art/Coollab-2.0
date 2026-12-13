@@ -3,7 +3,7 @@ use crate::prelude::{
     Position3DValue, Rotation2DValue, Rotation3DValue, Value, Vector2Value, Vector3Value,
 };
 use crate::{
-    AngleUnit, CoordinateFrame, DirectionRemap, ElementRole, Encoding, Form, LeafType, Parameter,
+    AngleUnit, CoordinateFrame, DirectionRemap, ElementRole, Encoding, Form, LeafType,
     Parameters, SimulationValue, SlotType, ValueRole, ValueType, names_of,
 };
 use glam::{DQuat, DVec2};
@@ -250,11 +250,8 @@ impl LeafType {
         let form = match self.form() {
             Form::Function { parameters } => Form::Function {
                 parameters: Parameters::new(
-                    (parameters.as_slice().iter())
-                        .map(|parameter| Parameter {
-                            id: parameter.id.clone(),
-                            value_type: parameter.value_type.in_dimension(dimension),
-                        })
+                    (parameters.value_types())
+                        .map(|parameter| parameter.in_dimension(dimension))
                         .collect(),
                 )?,
             },
@@ -536,11 +533,7 @@ mod tests {
     /// A function's parameters follow the dimension too.
     #[test]
     fn a_function_of_a_position_is_mapped_whole() {
-        let parameters = Parameters::new(vec![Parameter {
-            id: "p".into(),
-            value_type: ValueType::Position2D,
-        }])
-        .unwrap();
+        let parameters = Parameters::new(vec![ValueType::Position2D]).unwrap();
         let field = LeafType::of(ValueType::Displacement2D, Form::Function { parameters });
         let in_three = field.in_dimension(Dimension::Three).unwrap();
         assert_eq!(*in_three.value_type(), ValueType::Displacement3D);

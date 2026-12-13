@@ -4,7 +4,7 @@ A length varying around the middle of the image, six times a turn: what a radius
 
 ```json5
 {
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Length"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Length"}}],
 }
 ```
 

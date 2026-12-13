@@ -11,7 +11,7 @@ A diamond: a square standing on one of its corners. A test fixture importing `co
         {id: "center", type: "Position2D", default: [0.5, 0]},
         {id: "size", type: "Length", default: 0.12},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
     categories: ["Shapes"],
 }
 ```

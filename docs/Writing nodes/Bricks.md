@@ -28,7 +28,7 @@ A disk: a shape, drawn white on transparent wherever an image is read.
         {id: "center", type: "Position2D", default: [0, 0]},
         {id: "radius", type: "Length", default: 0.5},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "generator.output"}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
     categories: ["Shapes"],
     keywords: ["circle", "dot"],
 }
@@ -60,7 +60,7 @@ The json5 block refuses keys it does not know, so a misspelt key is an error rat
 A type is written one of two ways:
 
 - **a single value**: its ValueType, `"Length"`, `"Color"`, `"Position2D"`.
-- **a function**: its parameters and what it returns, `{parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}`. An image is a function of a position returning a colour, a shape one returning a signed distance.
+- **a function**: its parameters' types and what it returns, `{parameters: ["Position2D"], returns: "SignedDistance"}`. A parameter has no name: the code names its arguments as it likes. An image is a function of a position returning a colour, a shape one returning a signed distance.
 
 A colour, an angle, a 2D rotation or a 3D direction also says how its code holds it - its encoding, declared with `space`, `alpha`, `unit` and `frame` (see *Inputs*). For a single value they sit beside its `type`; for a function, on what it returns: `returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}`. A colour declaring an `alpha` has one; a colour declaring none is opaque.
 
@@ -71,7 +71,7 @@ Each input is an object:
 | Key           | What it is                                                                                                                                             |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`          | Its name in the code, in snake_case: `radius`. Required.                                                                                               |
-| `type`        | Its type (see *Types*): `"Length"`, or a function, `{parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}`. Required.       |
+| `type`        | Its type (see *Types*): `"Length"`, or a function, `{parameters: ["Position2D"], returns: "SignedDistance"}`. Required.       |
 | `role`        | The archetype part it plays, `"modifier.input"`: what it is to the node, which decides what can be wired into it (see *Roles*).                       |
 | `label`       | What the node shows; derived from the id when absent (`radius` shows "Radius").                                                                      |
 | `description` | A tooltip.                                                                                                                                             |
@@ -102,7 +102,7 @@ There is no global to declare: the call is all it takes.
 
 ### Function inputs
 
-An input whose type is a function (`{parameters: [{id: "position", type: "Position2D"}], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, a single value (a colour plugged into an image input reads as that colour everywhere), or an image, read at each point between its pixels. Left unplugged, it takes the default function of its type (a Checkerboard for an image, a Disk for a shape, a Sine for a curve of a `Number`). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
+An input whose type is a function (`{parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}`, an image) takes whatever computes it, spliced into this Brick's code: another Brick's output, a single value (a colour plugged into an image input reads as that colour everywhere), or an image, read at each point between its pixels. Left unplugged, it takes the default function of its type (a Checkerboard for an image, a Disk for a shape, a Sine for a curve of a `Number`). Declare one when the code reads it at points of its own choosing - several copies of a shape, a blur. When it only ever reads it at the point it is computed at, declare a single value with a role instead (see *Roles*): the Brick is simpler, and works on single values too.
 
 ### Reading an image elsewhere: bounds
 
@@ -123,7 +123,7 @@ Each output is declared, since WGSL cannot say what an `f32` stands for (a `Sign
 | Key     | What it is                                                                                                                                       |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`    | The name of the WGSL function computing it. `main` by convention for a single output. Required.                                                 |
-| `type`  | Its type (see *Types*): a function, `{parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}`, or a single value, `"Color"`. Required. |
+| `type`  | Its type (see *Types*): a function, `{parameters: ["Position2D"], returns: "SignedDistance"}`, or a single value, `"Color"`. Required. |
 | `role`  | The archetype part it plays, an output's: `"generator.output"`, `"modifier.output"`, `"blend.output"`.                                          |
 | `label` | What the node shows.                                                                                                                             |
 | `space`, `alpha`, `unit`, `frame`    | For a single value: the encoding its code returns it in, as an input declares it. A function's goes on what it `returns`.            |
@@ -190,7 +190,7 @@ A function of the point is lifted into a **function input** too, when it does no
 
 ### A Brick passed as a function
 
-A Brick computing a single value is also a function of its inputs, to whatever reads a function: Sine, a `Number` of its `x`, is the curve `x -> sin(x)` to an input reading a function of a `Number`. Its output is wired as usual; the wire then reads "function", and the inputs taking the reader's arguments say "<- argument". Which inputs take them is the reader's to say, never by name - names are for users, renamed and translated: for each of the reader's parameters, the input playing its role, else the input taking its type best - of the same ValueType, then a subtype read as it is (an `Integer` into a `Number`), then a value converted as it is (a `Number` into a `Percentage`), then a subtype changing what it means (a `Number` read as a grey `Color`) - the Brick's main input (the one playing a `modifier.input` or another archetype input part) first among equals. So Mix Colors wired into a reader of `(t: Number) -> Color` is the gradient from `a` to `b`, its `t` the argument: a `Percentage` taking the number beats `a`, a colour reading it as a grey. Sine's `x` beats its `frequency`, both `Number`s, `x` being its main input. Every other input keeps its value or its wire. Wiring a value into an argument makes the Brick a single value again, and wiring it as a function is then refused, with the fix "unplug `t`": a button on the refused wire in the Inspector, and an item of the menu opening where such a wire is dropped. A pick or a default in that input never blocks it.
+A Brick computing a single value is also a function of its inputs, to whatever reads a function: Sine, a `Number` of its `x`, is the curve `x -> sin(x)` to an input reading a function of a `Number`. Its output is wired as usual; the wire then reads "function", and the inputs taking the reader's arguments say "<- argument". Which inputs take them is the reader's to say, never by name - names are for users, renamed and translated: for each of the reader's parameters, the input playing its role, else the input taking its type best - of the same ValueType, then a subtype read as it is (an `Integer` into a `Number`), then a value converted as it is (a `Number` into a `Percentage`), then a subtype changing what it means (a `Number` read as a grey `Color`) - the Brick's main input (the one playing a `modifier.input` or another archetype input part) first among equals. So Mix Colors wired into a reader of `Number -> Color` is the gradient from `a` to `b`, its `t` the argument: a `Percentage` taking the number beats `a`, a colour reading it as a grey. Sine's `x` beats its `frequency`, both `Number`s, `x` being its main input. Every other input keeps its value or its wire. Wiring a value into an argument makes the Brick a single value again, and wiring it as a function is then refused, with the fix "unplug `t`": a button on the refused wire in the Inspector, and an item of the menu opening where such a wire is dropped. A pick or a default in that input never blocks it.
 
 A graph scene is passed the same way, when its Inputs are read as code all the way to its Output (a Sine, then a Smoothstep): the Inputs matched to the reader's parameters, as a Brick's inputs are, are its arguments, as many as the reader passes. A graph scene has no main input: two of its Inputs fitting a parameter equally tie by the order of their labels, the first taking it. One read as data on its way (a particle system, a bake) cannot be, the refusal naming the node in the way.
 
@@ -341,7 +341,7 @@ Prefer a Brick that is self-contained: write a module only for code several Bric
 
 ## Errors
 
-A file that does not read says why, naming the block, and for the code the line: an output declaring no function of its id, a function whose arguments are not named after the parameters, or whose return type disagrees with the declaration, a colour declaring no `space`, an encoding beside a function's `type` instead of on what it `returns`, an output playing an input's part, a default function naming no package, an unknown key, an import that does not resolve (see [Modules](Modules.md#errors)). A WGSL error is naga's, on its line of the file. A Brick that does not load shows its error on the nodes placing it; fix the file and it reloads.
+A file that does not read says why, naming the block, and for the code the line: an output declaring no function of its id, a function taking other arguments than its parameters, or whose return type disagrees with the declaration, a colour declaring no `space`, an encoding beside a function's `type` instead of on what it `returns`, an output playing an input's part, a default function naming no package, an unknown key, an import that does not resolve (see [Modules](Modules.md#errors)). A WGSL error is naga's, on its line of the file. A Brick that does not load shows its error on the nodes placing it; fix the file and it reloads.
 
 ## Examples
 
@@ -447,10 +447,10 @@ A shape read at points of its own choosing needs a function input, declaring how
 ```json5
 {
     inputs: [
-        {id: "shape", type: {parameters: [{id: "position", type: "Position2D"}], returns: "SignedDistance"}, bounds: "unbounded"},
+        {id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, bounds: "unbounded"},
         {id: "count", type: "Integer", default: 6},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
     categories: ["Shapes"],
 }
 ```

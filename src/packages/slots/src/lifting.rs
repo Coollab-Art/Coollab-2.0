@@ -12,8 +12,8 @@
 
 use crate::{
     AcceptedEncodings, Blocked, BoundTypes, Carrier, CodeEncoding, Dimension, Form,
-    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters,
-    Plug, PlugEnd, PlugTo, ReadPoint, Refusal, Role, Side, Signature, SlotId, SlotType, plug,
+    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Parameters,
+    Plug, PlugEnd, PlugTo, ReadPoint, Refusal, Role, Side, Signature, SlotId, SlotType, ValueType, plug,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, user_error};
@@ -155,7 +155,7 @@ pub(crate) fn lifted_type(declared: &LeafType, wired: &LeafType) -> Option<LeafT
 pub(crate) fn parameters_besides_the_point(
     declared: &LeafType,
     wired: &LeafType,
-) -> Vec<Parameter> {
+) -> Vec<ValueType> {
     let Some(parameters) = wired.form().parameters() else {
         return Vec::new();
     };
@@ -163,13 +163,12 @@ pub(crate) fn parameters_besides_the_point(
         return Vec::new();
     }
     let mut point_seen = false;
-    (parameters.as_slice().iter())
+    (parameters.value_types())
         .filter(|parameter| {
-            let is_the_point = !point_seen && parameter.value_type.is_position();
+            let is_the_point = !point_seen && parameter.is_position();
             point_seen |= is_the_point;
             !is_the_point
         })
-        .cloned()
         .collect()
 }
 
@@ -180,7 +179,7 @@ pub(crate) fn fits_the_domain_of(declared: &LeafType, wired: &LeafType) -> bool 
         return false;
     };
     match (declared.form(), parameters.as_slice()) {
-        (Form::Value, [parameter]) => declared.value_type().is_subtype_of(&parameter.value_type),
+        (Form::Value, [parameter]) => declared.value_type().is_subtype_of(parameter),
         _ => false,
     }
 }
@@ -201,7 +200,7 @@ pub fn point_form(own: &Form, lifted: &[(&SlotId, &Form)]) -> Result<Form> {
             point = Some((Some(input), form));
             continue;
         };
-        if !form.is_same_as(first_point) {
+        if form != first_point {
             let first = match first {
                 Some(first) => {
                     format!("'{first}', a function of {}", parameters_label(first_point))
@@ -436,8 +435,8 @@ impl Interface {
     }
 
     /// The parameters of the function of its inputs `arguments` it is passed as in `dimension`
-    /// ([`Self::as_function`]), each named for its input. An internal error on an argument it has
-    /// no single-value input of.
+    /// ([`Self::as_function`]), each of its input's ValueType. An internal error on an argument it
+    /// has no single-value input of.
     pub fn parameters_of(&self, arguments: &[SlotId], dimension: Dimension) -> Result<Parameters> {
         let parameters = (arguments.iter())
             .map(|argument| {
@@ -449,10 +448,7 @@ impl Interface {
                             "a scene passed as a function of `{argument}`, no single value it takes"
                         )
                     })?;
-                Ok(Parameter {
-                    id: argument.to_string().into(),
-                    value_type: *leaf.slot_type.value_type(),
-                })
+                Ok(*leaf.slot_type.value_type())
             })
             .collect::<Result<Vec<_>>>()?;
         Parameters::new(parameters)
@@ -552,16 +548,16 @@ impl Interface {
     }
 }
 
-/// The signature a reader of a function of `parameters` calls it with: each an input of its id
-/// and type, playing no role.
+/// The signature a reader of a function of `parameters` calls it with: each an input of its
+/// type, playing no role, named for its position (`argument_0`), since a parameter has no name.
 fn signature_of(parameters: &Parameters) -> Result<Signature> {
-    let inputs = (parameters.as_slice().iter())
-        .map(|parameter| {
-            let id = SlotId::new(parameter.id.as_ref())
+    let inputs = (parameters.value_types().enumerate())
+        .map(|(index, value_type)| {
+            let id = SlotId::new(format!("argument_{index}"))
                 .internal_context("the id of a function's parameter")?;
             Ok(InputSlotContract::new(
                 id,
-                LeafType::single(parameter.value_type),
+                LeafType::single(value_type),
                 AcceptedEncodings::Any,
             ))
         })

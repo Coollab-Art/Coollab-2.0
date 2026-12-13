@@ -7,7 +7,7 @@
     inputs: [
         {id: "size", type: "Length", default: 0.25, editing: {scale: "log"}},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "Percentage"}, role: "generator.output"}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "generator.output"}],
     categories: ["Patterns"],
     keywords: ["chessboard"],
 }

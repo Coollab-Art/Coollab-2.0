@@ -5,7 +5,7 @@
         {id: "shape2", type: "SignedDistance", role: "blend.over"},
         {id: "amount", type: "Number", default: 0., editing: {scale: "log"}},
     ],
-    outputs: [{id: "main", type: {parameters: [{id: "p", type: "Position2D"}], returns: "SignedDistance"}, role: "blend.output"}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "blend.output"}],
     keywords: ["boolean"],
 }
 ```

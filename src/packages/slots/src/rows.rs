@@ -9,7 +9,7 @@
 use crate::matching::{Ties, TypeRank, match_by_role_then_rank};
 use crate::{
     BoundTypes, Carrier, ElementRole, Form, Genericity, InputSlot, InputSlotContract, Interface,
-    LeafType, Member, OutputSlot, Parameter, Parameters, SlotId, SlotType, Table, ValueType,
+    LeafType, Member, OutputSlot, Parameters, SlotId, SlotType, Table, ValueType,
 };
 use std::collections::BTreeMap;
 use strum::IntoEnumIterator;
@@ -57,15 +57,10 @@ impl SlotType {
 
 /// The type of an input calling a scene on each row of `table` that gives values of `returns`:
 /// a function of the Table's columns, one parameter per column, of the values it holds. `None`
-/// for a Table of no column; an error where a column's id names no parameter.
+/// for a Table of no column.
 pub fn row_function_type(table: &Table, returns: &LeafType) -> Result<Option<LeafType>> {
-    let parameters: Vec<Parameter> = (table.columns())
-        .filter_map(|column| {
-            Some(Parameter {
-                id: column.id.to_string().into(),
-                value_type: *column.slot_type.column_type()?.value_type(),
-            })
-        })
+    let parameters: Vec<ValueType> = (table.columns())
+        .filter_map(|column| Some(*column.slot_type.column_type()?.value_type()))
         .collect();
     if parameters.is_empty() {
         return Ok(None);

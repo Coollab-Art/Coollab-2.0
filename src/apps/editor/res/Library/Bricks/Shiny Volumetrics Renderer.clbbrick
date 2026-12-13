@@ -2,11 +2,11 @@
 {
     inputs: [
         {id: "shape", 
-        type: {parameters: [{id: "position", type: "Position3D"}],
+        type: {parameters: ["Position3D"],
         returns: "SignedDistance"},
         role: "renderer.input"
         },
-        {id: "color", type: {parameters: [{id: "i", type: "Number"}], returns: {type: "Color", space: "srgb"}}},
+        {id: "color", type: {parameters: ["Number"], returns: {type: "Color", space: "srgb"}}},
         {id: "softness", type: "Number", default: 3., domain: {min:{Exclusive: 0}, max: "Unbounded"}},
         {id: "brightness", type: "Number", default: 0.001, domain: {min:{Inclusive: 0.000}, max: {Inclusive: 0.005}}},
         {id: "passthrough", type: "Number", default: 0.01, domain: {min:{Inclusive: 0.000}, max: {Inclusive: 0.1}}},
@@ -16,7 +16,7 @@
         ],
  
     outputs: [{id: "main",
-                type: {parameters: [{id: "p", type: "Position2D"}],
+                type: {parameters: ["Position2D"],
                 returns: {type: "Color",space: "srgb"}},
                 role: "renderer.output"
             }],
