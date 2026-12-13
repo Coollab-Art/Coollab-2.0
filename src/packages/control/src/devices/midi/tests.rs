@@ -37,21 +37,21 @@ impl Ports for FakePorts {
         &self,
         opened: &[String],
         _events: &Events,
-    ) -> (Opened<FakeConnection>, Vec<Error>) {
+    ) -> Result<(Opened<FakeConnection>, Unopened)> {
         let mut unclaimed = opened.to_vec();
-        let (mut connections, mut errors) = (Vec::new(), Vec::new());
+        let (mut connections, mut unopened) = (Vec::new(), Vec::new());
         for name in lock(&self.names).iter() {
             if let Some(index) = unclaimed.iter().position(|opened| opened == name) {
                 unclaimed.swap_remove(index);
             } else if lock(&self.held).contains(name) {
-                errors.push(user_error!("'{name}' is held by another app"));
+                unopened.push((name.clone(), user_error!("'{name}' is held by another app")));
             } else {
                 self.opening_count.fetch_add(1, Ordering::SeqCst);
                 self.open_count.fetch_add(1, Ordering::SeqCst);
                 connections.push((name.clone(), FakeConnection(self.open_count.clone())));
             }
         }
-        (connections, errors)
+        Ok((connections, unopened))
     }
 }
 
@@ -149,7 +149,7 @@ fn the_ports_are_listed_each_interval_and_opened_when_plugged_in() {
 }
 
 /// A port another app holds is opened again at each listing, until it is freed; the others stay
-/// open meanwhile, and only those it opened are connected.
+/// open meanwhile, and only those it opened are connected, the one it could not listed with why.
 #[test]
 fn a_port_that_failed_to_open_is_opened_at_the_next_listing() {
     let (tasks, now) = tasks();
@@ -158,12 +158,17 @@ fn a_port_that_failed_to_open_is_opened_at_the_next_listing() {
     let midi = MidiPorts::watch_ports(&tasks, ports.clone(), events());
     run_due(&tasks);
     assert_eq!(midi.connected(), [DeviceName("nanoKONTROL2".into())]);
+    let unopened: Vec<DeviceName> = (midi.unopened().into_iter())
+        .map(|port| port.device)
+        .collect();
+    assert_eq!(unopened, [DeviceName("Twister".into())]);
     assert!(midi.problem().is_some());
 
     lock(&ports.held).clear();
     *lock(&now) += PORT_CHECK_INTERVAL;
     run_due(&tasks);
     assert_eq!(midi.connected().len(), 2);
+    assert!(midi.unopened().is_empty());
     assert!(midi.problem().is_none());
     // The one opened at first was kept.
     assert_eq!((ports.opening_count(), ports.open_count()), (2, 2));

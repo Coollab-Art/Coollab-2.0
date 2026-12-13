@@ -1,5 +1,5 @@
-//! The Controllers window - the devices connected, Learn mode, and every
-//! controller mapping of the project with what it does, editable - and the
+//! The Controllers window - the devices connected and the MIDI ports that could not be opened,
+//! Learn mode, and every controller mapping of the project with what it does, editable - and the
 //! virtual controller's window, both opened from the View menu.
 
 use crate::command::commands::{controllers, controllers_window, history, virtual_controller};
@@ -77,6 +77,14 @@ pub fn show_controllers_window(
         ui.label(RichText::new("Devices").strong());
         for device in controllers.devices().connected() {
             ui.label(device.to_string());
+        }
+        // Beside the opened ones, so a controller missing from them says why.
+        for (index, port) in controllers.devices().unopened_midi_ports().iter().enumerate() {
+            let warn = ui.visuals().warn_fg_color;
+            ui.colored_label(warn, format!("{} (not opened)", port.device));
+            ui.indent(("unopened_midi_port", index), |ui| {
+                show_error_body(ui, &port.error);
+            });
         }
         ui.separator();
         ui.label(RichText::new("Mappings").strong());

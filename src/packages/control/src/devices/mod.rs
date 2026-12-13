@@ -3,6 +3,7 @@ mod virtual_controller;
 
 use crate::{ControlEvent, DeviceName};
 use midi::MidiPorts;
+pub use midi::UnopenedPort;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use tasks::Tasks;
@@ -89,6 +90,11 @@ impl Devices {
     /// app holds, a system without MIDI. The other devices still work.
     pub fn midi_problem(&self) -> Option<Error> {
         self.midi.as_ref().and_then(MidiPorts::problem)
+    }
+
+    /// The MIDI ports plugged in that could not be opened now, each with why.
+    pub fn unopened_midi_ports(&self) -> Vec<UnopenedPort> {
+        (self.midi.as_ref()).map_or_else(Vec::new, MidiPorts::unopened)
     }
 
     pub fn virtual_controller(&self) -> &VirtualController {
