@@ -1,10 +1,10 @@
 //! Scenes defined in Rust, each a HirNode of `compiler` built against what
 //! its placement binds (the table operations - Keep the first rows, Sort,
 //! Filter, Add columns - work on any Table, and so does the sprite renderer,
-//! drawing its rows; Image pixels makes a Table of an image's pixels; Every
-//! and Flip Flop, in `events`, fire events, keeping a state of their own;
-//! Filter calls the scene fed to its predicate on each row; Plot and Color
-//! Ramp draw a function of a number, the way to see one): the *built-in*
+//! drawing its rows; Image pixels makes a Table of an image's pixels; Every,
+//! Flip Flop and On First Frame, in `events`, fire events, keeping a state of
+//! their own; Filter calls the scene fed to its predicate on each row; Plot and
+//! Color Plot draw a function of a number, the way to see one): the *built-in*
 //! format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
 //! lists. An id this build does not know - a project saved by a newer one -
@@ -409,7 +409,8 @@ fn modifier_input_table() -> Result<InputSlotContract> {
     Ok(any_table("table")?.with_role(Role::Archetype(ArchetypePart::ModifierInput)))
 }
 
-/// `output` playing the Table a table operation gives back.
+/// `output` playing a modifier's result: the Table a table operation gives back, the Table of
+/// an image's pixels, a function drawn.
 fn as_modifier_output(output: OutputSlotContract) -> OutputSlotContract {
     output.with_role(Role::Archetype(ArchetypePart::ModifierOutput))
 }
@@ -490,7 +491,8 @@ fn add_columns_interface() -> Result<Interface> {
 }
 
 /// An image, which of its pixels to keep - by what, above which threshold - and
-/// every how many; the Table of those pixels out, their `position` and `color`.
+/// every how many; the Table of those pixels out, their `position` and `color`: a modifier of
+/// the image, analyzing it.
 fn image_pixels_interface() -> Result<Interface> {
     let image = InputSlot::new(
         InputSlotContract::new(
@@ -498,7 +500,8 @@ fn image_pixels_interface() -> Result<Interface> {
             LeafType::IMAGE,
             HirImagePixels::image_accepts(),
         )
-        .with_storage(HirImagePixels::image_storage()?),
+        .with_storage(HirImagePixels::image_storage()?)
+        .with_role(Role::Archetype(ArchetypePart::ModifierInput)),
     );
     // No default: unwired, its pin plays the render size (`HirImagePixels::resolution`).
     let resolution = InputSlot::new(InputSlotContract::new(
@@ -527,7 +530,9 @@ fn image_pixels_interface() -> Result<Interface> {
     );
     Ok(Interface {
         inputs: vec![image, keep_by, threshold, stride, resolution],
-        outputs: vec![OutputSlot::new(HirImagePixels::output_contract()?)],
+        outputs: vec![OutputSlot::new(as_modifier_output(
+            HirImagePixels::output_contract()?,
+        ))],
     })
 }
 
@@ -542,23 +547,26 @@ fn function_of_a_number(computed: Encoding) -> ValueFunctionType {
 /// A function of a number computing values of `computed`, read by code, placing its type's
 /// default function while nothing is wired into it, as every format's interface does
 /// (`with_stand_in_functions`); the image drawing it out, in `drawn`, at the render size, over
-/// what the driver views of it, `viewed`.
+/// what the driver views of it, `viewed`: a modifier of the function, rendering it.
 fn drawing_interface(
     computed: Encoding,
     drawn: Encoding,
     viewed: &[InheritedRole],
 ) -> Result<Interface> {
     let function = function_of_a_number(computed);
-    let input = InputSlot::new(InputSlotContract::read_by_code(
-        SlotId::new(DRAWN_FUNCTION_INPUT)?,
-        function.encoding.leaf_type(function.form),
-        computed,
-    ));
-    let image = OutputSlotContract::stored(
+    let input = InputSlot::new(
+        InputSlotContract::read_by_code(
+            SlotId::new(DRAWN_FUNCTION_INPUT)?,
+            function.encoding.leaf_type(function.form),
+            computed,
+        )
+        .with_role(Role::Archetype(ArchetypePart::ModifierInput)),
+    );
+    let image = as_modifier_output(OutputSlotContract::stored(
         SlotId::new("image")?,
         LeafType::holding(&drawn, Form::FUNCTION_OF_A_POSITION_2D),
         Stored::of_shader_encoding(drawn)?,
-    );
+    ));
     let mut inputs = vec![
         input,
         InputSlot::of_inherited_role(InheritedRole::render_size()),
@@ -930,30 +938,13 @@ mod tests {
 
     /// The menu files a scene by its archetype, which a built-in scene has no file to declare.
     #[test]
-    fn every_built_in_scene_but_the_listed_ones_has_an_archetype() {
-        // TODO(Library) Give these an archetype: which one each takes moves it in the menu and
-        // changes its main pins (Plot's curve becoming a subject), a choice of design. Flip
-        // Flop, an event into two events and a Bool, fits none.
-        let without_one = [
-            "table.image_pixels",
-            "view.plot",
-            "view.color_plot",
-            "events.every",
-            "events.flip_flop",
-            "events.on_first_frame",
-        ];
+    fn every_built_in_scene_has_an_archetype() {
         let shipped = BUILT_IN_SCENES
             .iter()
             .filter(|scene| scene.audience == Audience::Users);
         for scene in shipped {
             let interface = scene.interface().unwrap();
-            let has_one = interface.archetype().is_some();
-            assert_eq!(
-                has_one,
-                !without_one.contains(&scene.id),
-                "{} has one: {has_one}",
-                scene.id
-            );
+            assert!(interface.archetype().is_some(), "{} has none", scene.id);
         }
     }
 

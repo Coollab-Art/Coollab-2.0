@@ -7,8 +7,8 @@ use compiler::particles::{Field, RuleDeclaration};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
 use slots::{
-    Archetype, ArchetypePart, ElementRole, Form, Genericity, Interface, Role, SimulationRole,
-    SlotType, ValueType,
+    Archetype, ArchetypePart, ElementRole, Form, Genericity, Interface, LeafType, Role,
+    SimulationRole, SlotType, ValueType,
 };
 
 /// What an entry works on: the menu's tabs on the left.
@@ -241,10 +241,11 @@ impl SecondaryTab {
         }
     }
 
-    /// The one listing a modifier of `interface`, told by the main tabs of its subject's and its
-    /// result's types: a non-image into an image renders it, an image into a non-image analyzes
-    /// it, anything else - the same type in and out, a generic subject - modifies it
-    /// (`358-Renderer and Analyzer Folded into Modifier.md`).
+    /// The one listing a modifier of `interface`, told by whether its subject and its result are
+    /// images - functions of a position the Images tab lists, a single value lifted into one: a
+    /// non-image into an image renders it (a Color Plot's colours along a number), an image into
+    /// a non-image (a Table, a single colour) analyzes it, anything else - the same type in and
+    /// out, a generic subject - modifies it (`358-Renderer and Analyzer Folded into Modifier.md`).
     fn of_modifier(interface: &Interface) -> Self {
         let subject = interface.input_playing(ArchetypePart::ModifierInput);
         let result = interface.output_playing(ArchetypePart::ModifierOutput);
@@ -258,8 +259,18 @@ impl SecondaryTab {
             (subject.contract.slot_type(), result.contract.slot_type());
         // A single value is lifted onto the image wired into it, and its result with it.
         let lifted = subject_type.single_value_type().is_some();
-        let is_image =
-            |slot_type: &SlotType| main_tab_once_lifted(slot_type, lifted) == MainTab::Images;
+        let is_image = |slot_type: &SlotType| {
+            let is_a_function_of_a_position = |leaf: &LeafType| {
+                leaf.is_function_of_a_position_2d() || leaf.form().is_function_of_a_position_3d()
+            };
+            let is_one = match slot_type {
+                SlotType::Leaf(leaf) => {
+                    (lifted && *leaf.form() == Form::Value) || is_a_function_of_a_position(leaf)
+                }
+                SlotType::Bundle { .. } => false,
+            };
+            is_one && main_tab_once_lifted(slot_type, lifted) == MainTab::Images
+        };
         match (is_image(&subject_type), is_image(&result_type)) {
             (false, true) => SecondaryTab::Renderers,
             (true, false) => SecondaryTab::Analyzers,
@@ -953,6 +964,38 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
             "{:?}",
             sprites.spots()
         );
+        // A single colour is no image: an image into one analyzes it.
+        assert_eq!(
+            tab(image(ValueType::Color), single(ValueType::Color)),
+            SecondaryTab::Analyzers
+        );
+    }
+
+    /// An image into a Table analyzes it; a function of a number drawn renders it, a curve listed
+    /// with the numbers too, a ramp of colours only with the images; the events' generators and
+    /// modifiers alike in the Events tab, which has no secondary tabs.
+    #[test]
+    fn the_built_in_modifiers_and_generators_land_in_their_tabs() {
+        let tabs = |id: &str| -> Vec<(MainTab, Option<SecondaryTab>)> {
+            let mut tabs: Vec<_> = (built_in(id).spots().iter())
+                .map(|spot| (spot.main_tab, spot.secondary_tab))
+                .collect();
+            tabs.dedup();
+            tabs
+        };
+        let renderers = Some(SecondaryTab::Renderers);
+        assert_eq!(
+            tabs("table.image_pixels"),
+            [(MainTab::Images, Some(SecondaryTab::Analyzers))]
+        );
+        assert_eq!(
+            tabs("view.plot"),
+            [(MainTab::Images, renderers), (MainTab::Math, None)]
+        );
+        assert_eq!(tabs("view.color_plot"), [(MainTab::Images, renderers)]);
+        for id in ["events.every", "events.flip_flop", "events.on_first_frame"] {
+            assert_eq!(tabs(id), [(MainTab::Events, None)], "{id}");
+        }
     }
 
     /// A modifier's tab follows its types: the shipped Soft Shape turns a distance into an

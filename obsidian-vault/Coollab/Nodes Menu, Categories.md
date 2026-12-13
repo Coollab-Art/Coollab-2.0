@@ -145,7 +145,7 @@ Mix Colors first when browsing from a dragged colour or radiance wire (8a, `335-
 - Open the menu on the tab holding an entry taking the wire into its main input.
 - A "suggested" strip above the tabs for any dragged wire - recommended: serves every type, not only colours.
 
-A scene with no archetype - since 358 only an ISF without one derivable and the built-ins listed under "Archetypes" below, every Brick declaring one - "fits" a dragged wire through whichever input first accepts it, a side input included (the generic Mix took a colour into `t` as luminance); `Taken { IntoItsMainInput, IntoALaterInput }` only ranks around it. A main input every scene declares?
+A scene with no archetype - since 358 only an ISF without one derivable, every Brick and built-in scene declaring one - "fits" a dragged wire through whichever input first accepts it, a side input included (the generic Mix took a colour into `t` as luminance); `Taken { IntoItsMainInput, IntoALaterInput }` only ranks around it. A main input every scene declares?
 
 ## Imported ISFs' categories
 
@@ -156,5 +156,4 @@ A scene with no archetype - since 358 only an ISF without one derivable and the 
 
 ## Archetypes
 
-- Six built-in scenes have no archetype, listed under a `TODO(Library)` in `built_in.rs` (`every_built_in_scene_but_the_listed_ones_has_an_archetype`): Image Pixels, Plot, Color Plot, Every, Flip Flop, On First Frame. Which one each takes moves it in the menu and changes its main pins (Plot's curve becoming a subject). Flip Flop, an event into two events and a Bool, fits none: the "router" of [[Control Flow Nodes]]?
 - Distance to Shape moved from Modifiers to Renderers once a modifier's tab was derived from its types (`358-Renderer and Analyzer Folded into Modifier.md`): a shape's signed distance into a Number, an image once lifted. Is Renderers where a user looks for it, or should a shape into a number be filed elsewhere?

@@ -264,6 +264,28 @@ fn a_function_returning_another_type_than_declared_is_refused() {
     assert!(read(&text).is_err());
 }
 
+/// A Bool is written as a `u32` in WGSL: a `main` returning a `bool` is refused, the error naming
+/// the type to return.
+#[test]
+fn a_bool_output_returned_as_a_wgsl_bool_is_refused_naming_the_u32() {
+    let text = r#"
+```json5
+{
+    outputs: [{id: "main", type: "Bool", role: "generator.output"}],
+}
+```
+
+```wgsl
+fn main() -> bool {
+    return true;
+}
+```
+"#;
+    let error = read(text).unwrap_err();
+    assert!(format!("{error:?}").contains("`u32`"), "{error:?}");
+    assert!(read(&text.replace("-> bool", "-> u32").replace("true", "1u")).is_ok());
+}
+
 #[test]
 fn a_colour_output_declaring_no_space_is_refused() {
     assert!(read(&WHITE.replace(r#", space: "linear_srgb""#, "")).is_err());

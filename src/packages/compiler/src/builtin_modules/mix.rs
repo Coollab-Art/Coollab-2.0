@@ -1,6 +1,7 @@
 //! `builtin::mix`, written for the encoding the importing code computes its value in
 //! (`GenericBindings::computes`): its `mix_values(a, b, t)` mixes two values of that encoding, a
-//! fraction `t` of the way from `a` to `b`. See `335-Colour Spaces.md`.
+//! fraction `t` of the way from `a` to `b`. A shader holds one per encoding its importers compute.
+//! See `335-Colour Spaces.md`.
 
 use crate::uniform_field::wgsl_type_of_code;
 use slots::{AlphaEncoding, AxisKind, CodeEncoding, Encoding};

@@ -8,8 +8,8 @@ use compiler::pin::{InputPinGroup, OutputPin, PinKind};
 use runtime::operations::prelude::*;
 use slots::prelude::{BoolValue, DurationValue, EventValue, NumberValue, Value};
 use slots::{
-    AcceptedEncodings, ClockRole, EditingSpec, Encoding, InheritedRole, InputSlot,
-    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding,
+    AcceptedEncodings, ArchetypePart, ClockRole, EditingSpec, Encoding, InheritedRole, InputSlot,
+    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, ProducedEncoding, Role,
     SlotId, TimeEncodingUnit, ValueType,
 };
 use std::num::NonZeroUsize;
@@ -51,7 +51,7 @@ pub(super) const ON_FIRST_FRAME: BuiltInScene = BuiltInScene {
 const DEFAULT_PERIOD_IN_SECONDS: f64 = 1.0;
 
 /// Its period in, an event out on each step a new period starts - the first
-/// step included - reading the time it inherits.
+/// step included - reading the time it inherits: a generator.
 fn every_interface() -> Result<Interface> {
     let (default, editing_spec) = period_default_and_editing_spec();
     let period = InputSlot::new(InputSlotContract::new(
@@ -67,7 +67,7 @@ fn every_interface() -> Result<Interface> {
             period,
             InputSlot::of_inherited_role(InheritedRole::Clock(ClockRole::CurrentTime)),
         ],
-        outputs: vec![event_output("tick")?],
+        outputs: vec![generated_event("tick")?],
     })
 }
 
@@ -110,11 +110,11 @@ fn every() -> Result<Box<dyn ErasedHirNode>> {
     Ok(Box::new(graph))
 }
 
-/// Nothing in, an event out on the first step it runs.
+/// Nothing in, an event out on the first step it runs: a generator.
 fn on_first_frame_interface() -> Result<Interface> {
     Ok(Interface {
         inputs: Vec::new(),
-        outputs: vec![event_output("event")?],
+        outputs: vec![generated_event("event")?],
     })
 }
 
@@ -138,25 +138,31 @@ fn on_first_frame() -> Result<Box<dyn ErasedHirNode>> {
 }
 
 /// An event in; on every other one it fires A, on the others B, starting
-/// with A, and Is A says which it fired last.
+/// with A, and Is A says which it fired last: a modifier of its event into Is
+/// A, A and B playing no part.
 fn flip_flop_interface() -> Result<Interface> {
     // Untriggered unless wired, or fired from the Inspector's Trigger button.
-    let event = InputSlot::new(InputSlotContract::new(
-        SlotId::new("event")?,
-        event_type(),
-        AcceptedEncodings::only(Encoding::Event),
-    ))
+    let event = InputSlot::new(
+        InputSlotContract::new(
+            SlotId::new("event")?,
+            event_type(),
+            AcceptedEncodings::only(Encoding::Event),
+        )
+        .with_role(Role::Archetype(ArchetypePart::ModifierInput)),
+    )
     .with_default(Value::Event(EventValue::default()), EditingSpec::default());
+    let is_a = OutputSlotContract::new(
+        SlotId::new("is_a")?,
+        LeafType::single(ValueType::Bool),
+        ProducedEncoding::AtRuntime,
+    )
+    .with_role(Role::Archetype(ArchetypePart::ModifierOutput));
     Ok(Interface {
         inputs: vec![event],
         outputs: vec![
-            event_output("a")?,
-            event_output("b")?,
-            OutputSlot::new(OutputSlotContract::new(
-                SlotId::new("is_a")?,
-                LeafType::single(ValueType::Bool),
-                ProducedEncoding::AtRuntime,
-            )),
+            OutputSlot::new(event_output("a")?),
+            OutputSlot::new(event_output("b")?),
+            OutputSlot::new(is_a),
         ],
     })
 }
@@ -208,11 +214,18 @@ fn event_type() -> LeafType {
     LeafType::single(ValueType::Event)
 }
 
-fn event_output(id: &str) -> Result<OutputSlot> {
-    Ok(OutputSlot::new(OutputSlotContract::new(
+fn event_output(id: &str) -> Result<OutputSlotContract> {
+    Ok(OutputSlotContract::new(
         SlotId::new(id)?,
         event_type(),
         ProducedEncoding::AtRuntime,
+    ))
+}
+
+/// The event `id` out, what a generator generates.
+fn generated_event(id: &str) -> Result<OutputSlot> {
+    Ok(OutputSlot::new(event_output(id)?.with_role(
+        Role::Archetype(ArchetypePart::GeneratorOutput),
     )))
 }
 

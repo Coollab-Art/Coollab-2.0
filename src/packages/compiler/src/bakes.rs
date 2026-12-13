@@ -1,4 +1,5 @@
-//! Where a ValueFunction becomes data: [`insert_bakes`], the one place placing every bake. What a
+//! Where a ValueFunction becomes data: [`insert_bakes`], the one place placing every bake, a
+//! `HirBake` over the region its readers read (`HirBakeRegion`, evaluated each frame). What a
 //! composition reads baked it decides where it composes (`worth_baking`), reading the function
 //! through a `HirStored`; what it composes it reads through a pin of a ValueFunction, which this
 //! pass never meets. See `327-The Bake as One Mechanism.md`.

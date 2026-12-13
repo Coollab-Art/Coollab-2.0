@@ -1,11 +1,13 @@
 //! Particle systems: rules - the outputs of a Brick playing simulation roles
 //! (`slots::SimulationRole`), each a WGSL function over one particle whose parameters read it and
-//! whose returned members write it by role - reflected and analysed here, planned into a system
-//! (`plan_particle_system`) whose kernels are composed from them, run by [`HirParticleSystem`] - a
-//! fixed population, one particle per row of a Table, or a pool its spawners give birth to
-//! (`pool.rs`), its neighbour rules reading each other through the grids it builds each step
-//! (`grid.rs`) - and drawn by [`HirParticleSprites`]. The compiler never sees a Brick file: a
-//! format reads one into a [`ParticleRuleSource`]. See `274-Particle Rule Files.md`.
+//! whose returned members write it by role - reflected and analysed here, in the dimension of the
+//! system placing it, planned into a system (`plan_particle_system`) whose kernels are composed
+//! from them, run by [`HirParticleSystem`], a call stepping its attributes' states - a fixed
+//! population, one particle per row of a Table, or a pool its spawners give birth to (`pool.rs`),
+//! its neighbour rules reading each other through the spatial hash grids it builds each step
+//! (`grid.rs`) - and drawn by [`HirParticleSprites`], each particle by the ImageFunction wired
+//! into its `sprite`. The compiler never sees a Brick file: a format reads one into a
+//! [`ParticleRuleSource`]. See `274-Particle Rule Files.md`.
 
 mod bindings;
 mod derived;

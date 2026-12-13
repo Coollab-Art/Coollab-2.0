@@ -1152,30 +1152,31 @@ fn verify_signature(
     {
         let expected = parameter_wgsl_type(*value_type)?;
         if wgsl_type != expected {
+            let label = value_type.label();
             return Err(on_its_line(
                 user_error!(
-                    "it takes `{name}` as a `{wgsl_type}`, where its output's type declares a {}",
-                    value_type.label()
+                    "it takes `{name}` as a `{wgsl_type}`, but the parameter its output's type declares there, a {label}, is passed as a `{expected}`"
                 )
-                .fix(format!("take it as a `{expected}`")),
+                .fix(format!(
+                    "take it as a `{expected}`: a {label} is passed as one"
+                )),
             ));
         }
     }
     let expected = wgsl_type_of_code(&declared_type.encoding)?;
     if signature.result.as_deref() != Some(expected) {
         let computed = declared_type.encoding.value_type().label();
+        let returned = match &signature.result {
+            Some(result) => format!("a `{result}`"),
+            None => "nothing".to_owned(),
+        };
         return Err(on_its_line(
-            match &signature.result {
-                Some(result) => {
-                    user_error!(
-                        "it returns a `{result}`, but it computes a {computed}, a `{expected}`"
-                    )
-                }
-                None => {
-                    user_error!("it returns nothing, but it computes a {computed}, a `{expected}`")
-                }
-            }
-            .fix(format!("return a `{expected}`")),
+            user_error!(
+                "it returns {returned}, but its output's type, a {computed}, is written as a `{expected}` in WGSL"
+            )
+            .fix(format!(
+                "return a `{expected}`: a {computed} is written as one"
+            )),
         ));
     }
     Ok(())

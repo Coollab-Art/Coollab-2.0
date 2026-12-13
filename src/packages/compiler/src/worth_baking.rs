@@ -1,7 +1,9 @@
 //! Whether a function read where composition happens is read through a bake ([`worth_baking`]):
-//! the one rule every composition site asks, which reads the function through a `HirStored` that
-//! `insert_bakes` then places like any bake. Why a static cost, and why Auto trades detail only
-//! where code reads a texture: `336-Bakes Worth Their Cost.md`.
+//! the one rule every composition site asks (`Calls::call`, the particle kernels, the texture
+//! reads), weighing a static cost of the function and its reads per point, never baking where the
+//! reader reads finer than the bake's texels. A site baking it reads the function through a
+//! `HirStored` that `insert_bakes` then places like any bake. Why a static cost, and why Auto
+//! trades detail only where code reads a texture: `336-Bakes Worth Their Cost.md`.
 
 use crate::gpu_helpers::ImageFilter;
 use runtime::NodeId;

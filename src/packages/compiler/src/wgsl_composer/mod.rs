@@ -5,10 +5,13 @@
 //! part may call the functions of parts added before it, each bound under a name of its choosing:
 //! one part per set of bindings, so a part bound to two different functions is two copies
 //! (monomorphization, since WGSL passes no function). A part, and a module, imports items of
-//! modules at its top (`imports.rs`), each module added once per shader whatever imports it. A
-//! part written against the dimension - a Brick naming `Position` - is added in one, which
-//! declares it the aliases of the ValueType families (`family_aliases_wgsl`) and resolves its
-//! imports in it, so the modules it imports are added in it too. See `273-WGSL Composer.md`.
+//! modules at its top (`imports.rs`), each module added once per shader whatever imports it;
+//! `builtin::`, the compiler's own modules (`crate::builtin_modules`), resolves before any
+//! resolver the composer is given, so none shadows it. A part written against the dimension - a
+//! Brick naming `Position` - is added once per dimension, which declares it the aliases of the
+//! ValueType families (`family_aliases_wgsl`) and resolves its imports in it, so the modules it
+//! imports are added in it too, a module written once per dimension (a folder of `2d.wgsl` and
+//! `3d.wgsl`) by its file of that dimension. See `273-WGSL Composer.md`.
 
 mod copy;
 mod imports;
