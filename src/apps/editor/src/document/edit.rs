@@ -10,7 +10,7 @@ use super::{
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use compiler::particles::ParticleShape;
-use control::{Control, Reading};
+use control::{ControlChangeId, Reading};
 use coollab_formats::ui_graph::Owner;
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
@@ -283,7 +283,7 @@ pub enum Edit {
     RemoveControllerMapping(MappingId),
     /// How `control`'s messages are read, for every mapping of it. Recompiles nothing.
     SetControlReading {
-        control: Control,
+        control: ControlChangeId,
         reading: Reading,
     },
     /// How fast the preview plays the project. Recompiles nothing.

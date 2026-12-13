@@ -136,6 +136,15 @@ fn redo(editor: &mut TestEditor) {
         .unwrap();
 }
 
+/// `text` with `from` replaced by `to`, `from` found exactly once: a fixture or a library file
+/// edited since fails the test patching it, rather than leaving it unpatched.
+#[track_caller]
+fn replaced(text: &str, from: &str, to: &str) -> String {
+    let count = text.matches(from).count();
+    assert_eq!(count, 1, "'{from}' is in the text {count} times, not once");
+    text.replacen(from, to, 1)
+}
+
 /// `entry` read anew, with its warnings, as the watcher hands an edit of its file on: the project's
 /// copies of its version just before take it at once (hot reload).
 fn reload_entry(editor: &mut TestEditor, (entry, warnings): (LibraryEntry, Vec<Error>)) {

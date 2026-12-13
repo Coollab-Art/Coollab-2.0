@@ -2,7 +2,7 @@
 //! editor had open is there again after a restart - whatever happened to the
 //! last write. Several sessions writing one project: `sync`.
 
-use super::{connect, generator_into_post, place, wires};
+use super::{connect, generator_into_post, place, replaced, wires};
 use crate::command::commands::project;
 use crate::document::ASSETS_FOLDER;
 use crate::project::{DOCUMENT_FORMAT, MANIFEST};
@@ -105,7 +105,7 @@ fn a_project_of_a_newer_format_is_refused() {
     let id_line = text.lines().find(|line| line.contains("id")).unwrap();
     std::fs::write(
         &manifest,
-        text.replace(id_line, &format!("{id_line}\n  format: 999,")),
+        replaced(&text, id_line, &format!("{id_line}\n  format: 999,")),
     )
     .unwrap();
 
@@ -127,7 +127,7 @@ fn a_project_of_an_older_format_opens_and_takes_this_one() {
     let current = format!("format: {DOCUMENT_FORMAT},");
     let text = std::fs::read_to_string(&manifest).unwrap();
     assert!(text.contains(&current), "{text}");
-    std::fs::write(&manifest, text.replace(&current, "format: 1,")).unwrap();
+    std::fs::write(&manifest, replaced(&text, &current, "format: 1,")).unwrap();
 
     let editor = editor.restart();
     assert_eq!(folder(&editor), older);

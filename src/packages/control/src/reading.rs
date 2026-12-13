@@ -4,7 +4,6 @@
 //! detected from the first messages of the control, and goes on being detected after learn until
 //! it is sure (`355-Controller Mappings.md`).
 
-use crate::ControlKind;
 use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
 use wmidi::U7;
@@ -60,14 +59,10 @@ pub enum SetBy {
 const MAX_DETENTS: i64 = 16;
 
 impl Reading {
-    /// The reading of a control none of whose messages was heard yet: absolute, and,
-    /// for a control change, still to be detected from its messages. Any other control is read
-    /// as it says, for good.
-    pub fn unheard(kind: ControlKind) -> Self {
-        Self::detected(
-            ReadingMode::Absolute,
-            !matches!(kind, ControlKind::ControlChange(_)),
-        )
+    /// The reading of a control change none of whose messages was heard yet: absolute, still to
+    /// be detected from its messages.
+    pub fn unheard() -> Self {
+        Self::detected(ReadingMode::Absolute, false)
     }
 
     fn detected(mode: ReadingMode, settled: bool) -> Self {

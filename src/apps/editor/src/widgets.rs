@@ -283,6 +283,26 @@ pub fn chips_field(
     changed
 }
 
+/// A framed button showing `icon`, greyed with why unless `enabled` says yes: `label` is its name
+/// for a screen reader, which would otherwise read the icon's glyph. What it does is the caller's
+/// to say on hover.
+pub fn icon_button(ui: &mut Ui, enabled: Enabled, icon: &str, label: &str) -> Response {
+    let is_enabled = matches!(enabled, Enabled::Yes);
+    let response = add_enabled(ui, enabled, egui::Button::new(icon));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, is_enabled, label));
+    response
+}
+
+/// `menu` on a right-click of `response`'s widget, even greyed: a disabled widget senses no
+/// click, so egui's `Response::context_menu` would never open on it.
+pub fn context_menu(response: &Response, menu: impl FnOnce(&mut Ui)) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "this is the wrapper the lint sends callers to"
+    )]
+    response.container_context_menu(menu);
+}
+
 /// An icon standing for something on or off: no frame, only the icon, in
 /// `ink` while on and faded while off. `name` is what it toggles, for
 /// AccessKit, whatever its state; `hover` what clicking it does now.

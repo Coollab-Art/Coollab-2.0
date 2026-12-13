@@ -13,8 +13,9 @@ use crate::mappable_value::ValueSources;
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use crate::widgets::{Enabled, add_enabled};
 use control::{
-    Action, BUTTON_COUNT, ButtonAction, Control, ControlKind, MappedRange, Mapping, RangeScale,
-    Reading, ReadingMode, RelativeEncoding, SLIDER_COUNT, SetBy, Takeover, VirtualController,
+    Action, BUTTON_COUNT, ButtonAction, Control, ControlChangeId, ControlKind, MappedRange,
+    Mapping, RangeScale, Reading, ReadingMode, RelativeEncoding, SLIDER_COUNT, SetBy, Takeover,
+    VirtualController,
 };
 use egui::{Button, ComboBox, Grid, RichText, Sense, Ui, Window};
 use slots::{Domain, DragSpeed, ValueRange, ValueType};
@@ -78,7 +79,8 @@ pub fn show_controllers_window(
         for device in controllers.devices().connected() {
             ui.label(device.to_string());
         }
-        // Beside the opened ones, so a controller missing from them says why.
+        // Beside the opened ones, so a controller missing from them says why, the MIDI status
+        // saying it too while this window is closed.
         for (index, port) in controllers.devices().unopened_midi_ports().iter().enumerate() {
             let warn = ui.visuals().warn_fg_color;
             ui.colored_label(warn, format!("{} (not opened)", port.device));
@@ -134,11 +136,9 @@ fn mapping_row(
     ui.horizontal(|ui| {
         action_editor(ui, id, &mapping.mapping, commands);
         // Only a control change can be an endless encoder.
-        let control = &mapping.mapping.control;
-        if let ControlKind::ControlChange(_) = control.kind {
-            let reading = (sources.document.control_reading(control))
-                .unwrap_or(Reading::unheard(control.kind));
-            reading_editor(ui, id, control, reading, commands);
+        if let Some(control) = mapping.mapping.control.control_change() {
+            let reading = sources.document.control_reading(&control);
+            reading_editor(ui, id, &control, reading, commands);
         }
     });
     command_button_with(
@@ -283,13 +283,13 @@ fn range_editor(
         .on_hover_text("How the control's travel spreads over the range");
 }
 
-/// How `control`'s values are read, as positions or as an encoder's steps, in the row of the
-/// mapping `id`: the control's, so a pick applies to every mapping of it, and is never revised by
-/// what the control sends.
+/// How `control`'s values are read, as positions or as an encoder's steps: a pick is never revised
+/// by what the control sends. Salted by the row of the mapping `id`, since each mapping of the
+/// control shows it.
 fn reading_editor(
     ui: &mut Ui,
     id: MappingId,
-    control: &Control,
+    control: &ControlChangeId,
     reading: Reading,
     commands: &mut CommandQueue,
 ) {

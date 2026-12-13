@@ -2,7 +2,7 @@
 //! UiNode a compile error points at, and the view that goes there.
 
 use super::{
-    connect, load_library_file_after_opening, open_nodes_menu, place, reload_library_file,
+    connect, load_library_file_after_opening, open_nodes_menu, place, reload_library_file, replaced,
 };
 use crate::command::commands;
 use crate::document::test_support::location;
@@ -290,7 +290,11 @@ void main() { gl_FragColor = vec4(1.0); }"#;
     editor.settle();
     assert!(editor.take_error().is_some());
 
-    reload_library_file(&mut editor, "future.fs", &future.replace("\"3\"", "\"2\""));
+    reload_library_file(
+        &mut editor,
+        "future.fs",
+        &replaced(future, "\"3\"", "\"2\""),
+    );
     assert!(editor.errors.status(&StatusKey::LibraryFile(at)).is_none());
 }
 

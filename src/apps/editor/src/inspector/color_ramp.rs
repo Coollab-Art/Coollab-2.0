@@ -12,7 +12,6 @@ use super::keys::{
     nearest_within, on_pixels, span_of, widget_size,
 };
 use super::value_widgets::color_picker;
-use egui::emath::GuiRounding;
 use crate::command::CommandQueue;
 use crate::command::commands::table::new_row_id;
 use crate::document::TableAt;
@@ -21,8 +20,9 @@ use crate::errors::show_error_body;
 use crate::number_widget::{NumberWidget, gesture_ended};
 use crate::preview::paint_checkerboard;
 use crate::random::random_u64;
-use crate::widgets::{Enabled, add_enabled};
+use crate::widgets::{Enabled, context_menu, icon_button};
 use coollab_formats::DrawnBy;
+use egui::emath::GuiRounding;
 use egui::{Color32, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use egui_phosphor::regular;
 use slots::prelude::glam::DVec2;
@@ -192,13 +192,14 @@ fn add_and_delete_buttons(
         selected.is_some(),
         "There is no key to delete: add one with \"+\" or a click on the ramp",
     );
-    let delete = icon_button(ui, can_delete, regular::MINUS, DELETE_LABEL);
+    let delete =
+        icon_button(ui, can_delete, regular::MINUS, DELETE_LABEL).on_hover_text(DELETE_LABEL);
     if delete.clicked()
         && let Some(selected) = selected
     {
         commands.push(edits.remove(selected));
     }
-    let add = icon_button(ui, Enabled::Yes, regular::PLUS, ADD_LABEL);
+    let add = icon_button(ui, Enabled::Yes, regular::PLUS, ADD_LABEL).on_hover_text(ADD_LABEL);
     if add.clicked() {
         add_key(keys, widest_gap_middle(keys), edits, memory, commands)?;
     }
@@ -211,14 +212,6 @@ fn add_and_delete_buttons(
 pub(crate) const DELETE_LABEL: &str = "Delete the selected key";
 /// What a screen reader, a test or a tooltip calls the button adding a key.
 pub(crate) const ADD_LABEL: &str = "Add a key in the widest gap";
-
-/// A framed button showing `icon`, named `label` and telling it on hover.
-fn icon_button(ui: &mut Ui, enabled: Enabled, icon: &str, label: &'static str) -> Response {
-    let is_enabled = matches!(enabled, Enabled::Yes);
-    let response = add_enabled(ui, enabled, egui::Button::new(icon));
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, is_enabled, label));
-    response.on_hover_text(label)
-}
 
 /// The middle of the widest gap between the keys and the ends of the ramp, 0 and 1: the leftmost
 /// of gaps as wide.
@@ -492,7 +485,7 @@ fn menu(
         return Ok(());
     };
     let mut outcome = Ok(());
-    response.context_menu(|ui| {
+    context_menu(response, |ui| {
         outcome = key_menu_head(ui, key, edits, commands);
     });
     outcome

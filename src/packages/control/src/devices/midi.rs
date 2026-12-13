@@ -19,7 +19,7 @@ pub(super) struct MidiPorts {
 }
 
 /// A MIDI port listed that could not be opened, and why: mostly another app holding it.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct UnopenedPort {
     pub device: DeviceName,
     pub error: Error,
@@ -31,9 +31,10 @@ pub struct UnopenedPort {
 struct Watched {
     /// The devices of the ports opened.
     connected: Mutex<Vec<DeviceName>>,
-    /// The ports listed that could not be opened.
-    unopened: Mutex<Vec<UnopenedPort>>,
-    /// What keeps every port from being heard: the ports not listed, the task not started.
+    /// The ports listed that could not be opened: shared, so reading them clones no error.
+    unopened: Mutex<Arc<[UnopenedPort]>>,
+    /// What keeps ports from being heard, as one: the system's MIDI input not started, the task
+    /// not started, else the ports that could not be opened.
     problem: Mutex<Option<Error>>,
 }
 
@@ -44,24 +45,26 @@ const PORT_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 trait Ports: Send + Sync + 'static {
     type Connection: Send + 'static;
 
-    /// The ports' names, a port whose name can't be read left out: it has no identity to map.
-    fn names(&self) -> Result<Vec<String>>;
+    /// The ports plugged in, a port whose name can't be read left out: it has no identity to
+    /// map. Errs when the system's MIDI input can't be started.
+    fn listed(&self) -> Result<Vec<ListedPort>>;
 
-    /// Every port opened but those of `opened`, one port of each name it lists, their messages
-    /// pushed to `events`, each by its name, and the ports that could not be opened: the
-    /// others still are. Errs when none can be.
-    fn open_others(
-        &self,
-        opened: &[String],
-        events: &Events,
-    ) -> Result<(Opened<Self::Connection>, Unopened)>;
+    /// `port` opened, its messages pushed to `events`, each by its name: `None` when it was
+    /// unplugged, or the ports reordered, since it was listed. Errs when it can't be opened:
+    /// mostly another app holding it, or the system's MIDI input not started.
+    fn open(&self, port: &ListedPort, events: &Events) -> Result<Option<Self::Connection>>;
+}
+
+/// A port as it was listed: its place among the system's ports, which opening it takes, and its
+/// name.
+#[derive(Clone, Debug)]
+struct ListedPort {
+    index: usize,
+    name: String,
 }
 
 /// The ports opened, each with its name.
 type Opened<Connection> = Vec<(String, Connection)>;
-
-/// The ports that could not be opened, each with its name.
-type Unopened = Vec<(String, Error)>;
 
 impl MidiPorts {
     pub(super) fn watch(tasks: &Tasks, events: Events) -> Self {
@@ -93,16 +96,12 @@ impl MidiPorts {
         lock(&self.watched.connected).clone()
     }
 
-    pub(super) fn unopened(&self) -> Vec<UnopenedPort> {
+    pub(super) fn unopened(&self) -> Arc<[UnopenedPort]> {
         lock(&self.watched.unopened).clone()
     }
 
-    /// What keeps every port from being heard, else the ports that could not be opened, as one.
     pub(super) fn problem(&self) -> Option<Error> {
-        lock(&self.watched.problem).clone().or_else(|| {
-            let unopened = lock(&self.watched.unopened);
-            combined(unopened.iter().map(|port| port.error.clone()).collect())
-        })
+        lock(&self.watched.problem).clone()
     }
 }
 
@@ -171,7 +170,7 @@ impl<P: Ports> Task for WatchMidiPorts<P> {
     async fn run(self, task: TaskContext) -> Result<()> {
         let mut connections = Vec::new();
         loop {
-            let listed = task
+            let (opened, unopened) = task
                 .blocking({
                     let ports = self.ports.clone();
                     let events = self.events.clone();
@@ -179,51 +178,53 @@ impl<P: Ports> Task for WatchMidiPorts<P> {
                     move || list_and_reopen(&*ports, &events, opened)
                 })
                 .await?;
-            match listed {
-                Ok((opened, unopened)) => {
-                    let names: Vec<&str> = opened.iter().map(|(name, _)| name.as_str()).collect();
-                    *lock(&self.watched.connected) = connected_devices(&names);
-                    *lock(&self.watched.unopened) = (unopened.into_iter())
-                        .map(|(name, error)| UnopenedPort {
-                            device: DeviceName(sanitized_device_name(&name)),
-                            error,
-                        })
-                        .collect();
-                    *lock(&self.watched.problem) = None;
-                    connections = opened;
+            let names: Vec<&str> = opened.iter().map(|(name, _)| name.as_str()).collect();
+            *lock(&self.watched.connected) = connected_devices(&names);
+            let (unopened, problem) = match unopened {
+                Ok(unopened) => {
+                    let errors = unopened.iter().map(|port| port.error.clone()).collect();
+                    (unopened, combined(errors))
                 }
-                Err(error) => {
-                    lock(&self.watched.connected).clear();
-                    lock(&self.watched.unopened).clear();
-                    *lock(&self.watched.problem) = Some(error);
-                }
-            }
+                Err(error) => (Vec::new(), Some(error)),
+            };
+            *lock(&self.watched.unopened) = unopened.into();
+            *lock(&self.watched.problem) = problem;
+            connections = opened;
             task.sleep(PORT_CHECK_INTERVAL).await;
         }
     }
 }
 
 /// The ports listed: those of `opened` no longer listed closed, and those listed but not opened,
-/// plugged in since or failing to open the last time, opened, with those that still fail. Every
-/// port closed when they can't be listed, or none can be opened.
+/// plugged in since or failing to open the last time, opened, with those that still fail. Errs,
+/// every connection of `opened` kept, when the system's MIDI input can't be started.
 fn list_and_reopen<P: Ports>(
     ports: &P,
     events: &Events,
     mut opened: Opened<P::Connection>,
-) -> Result<(Opened<P::Connection>, Unopened)> {
-    let mut unopened = ports.names()?;
+) -> (Opened<P::Connection>, Result<Vec<UnopenedPort>>) {
+    let mut unclaimed = match ports.listed() {
+        Ok(listed) => listed,
+        Err(error) => return (opened, Err(error)),
+    };
     // One listed port of its name for each connection kept: two identical devices share one.
     opened.retain(|(name, _)| {
-        let listed = unopened.iter().position(|unopened| unopened == name);
-        listed.map(|index| unopened.swap_remove(index)).is_some()
+        let listed = unclaimed.iter().position(|port| port.name == *name);
+        listed.map(|index| unclaimed.remove(index)).is_some()
     });
-    if unopened.is_empty() {
-        return Ok((opened, Vec::new()));
+    let mut unopened = Vec::new();
+    for port in unclaimed {
+        match ports.open(&port, events) {
+            Ok(Some(connection)) => opened.push((port.name, connection)),
+            // Opened at the next listing.
+            Ok(None) => {}
+            Err(error) => unopened.push(UnopenedPort {
+                device: DeviceName(sanitized_device_name(&port.name)),
+                error: error.context(format!("could not open the MIDI port '{}'", port.name)),
+            }),
+        }
     }
-    let kept: Vec<String> = opened.iter().map(|(name, _)| name.clone()).collect();
-    let (newly_opened, unopened) = ports.open_others(&kept, events)?;
-    opened.extend(newly_opened);
-    Ok((opened, unopened))
+    (opened, Ok(unopened))
 }
 
 /// `errors` as the one problem the ports have.
@@ -243,84 +244,53 @@ struct SystemPorts;
 impl Ports for SystemPorts {
     type Connection = midir::MidiInputConnection<()>;
 
-    fn names(&self) -> Result<Vec<String>> {
+    fn listed(&self) -> Result<Vec<ListedPort>> {
         debug_assert_off_ui_thread("listing the MIDI ports");
         let input = new_input()?;
-        Ok(input
-            .ports()
-            .iter()
-            .filter_map(|port| input.port_name(port).ok())
+        let ports = input.ports();
+        Ok((ports.iter().enumerate())
+            .filter_map(|(index, port)| {
+                let name = input.port_name(port).ok()?;
+                Some(ListedPort { index, name })
+            })
             .collect())
     }
 
-    /// Each port opened with its own `MidiInput`, which opening consumes.
-    fn open_others(
-        &self,
-        opened: &[String],
-        events: &Events,
-    ) -> Result<(Opened<Self::Connection>, Unopened)> {
-        debug_assert_off_ui_thread("opening the MIDI ports");
-        let mut connections = Vec::new();
-        let mut unopened = Vec::new();
-        let listed: Vec<Option<String>> = {
-            let input = new_input()?;
-            (input.ports().iter())
-                .map(|port| input.port_name(port).ok())
-                .collect()
+    /// With a `MidiInput` of its own, which opening consumes.
+    fn open(&self, port: &ListedPort, events: &Events) -> Result<Option<Self::Connection>> {
+        debug_assert_off_ui_thread("opening a MIDI port");
+        let input = new_input()?;
+        let ports = input.ports();
+        let Some(system_port) = (ports.get(port.index)).filter(|system_port| {
+            input
+                .port_name(system_port)
+                .is_ok_and(|name| name == port.name)
+        }) else {
+            return Ok(None);
         };
-        let mut unclaimed: Vec<&String> = opened.iter().collect();
-        for (port_index, listed_name) in listed.into_iter().enumerate() {
-            // A port whose name can't be read has no identity to map.
-            let Some(listed_name) = listed_name else {
-                continue;
-            };
-            let input = match new_input() {
-                Ok(input) => input,
-                Err(error) => {
-                    let context = format!("could not open the MIDI port '{listed_name}'");
-                    unopened.push((listed_name, error.context(context)));
-                    continue;
+        let device = DeviceName(sanitized_device_name(&port.name));
+        let events = events.clone();
+        let connection = input.connect(
+            system_port,
+            &port.name,
+            move |_timestamp, bytes, _| {
+                if let Some(event) = parsed_event(bytes, &device) {
+                    events.push(event);
                 }
-            };
-            let ports = input.ports();
-            let Some(port) = ports.get(port_index) else {
-                continue; // Unplugged since it was listed
-            };
-            let Ok(port_name) = input.port_name(port) else {
-                continue;
-            };
-            if let Some(index) = unclaimed.iter().position(|name| **name == port_name) {
-                unclaimed.swap_remove(index);
-                continue;
+            },
+            (),
+        );
+        match connection {
+            Ok(connection) => {
+                tracing::debug!("opened the MIDI port '{}'", port.name);
+                Ok(Some(connection))
             }
-            let device = DeviceName(sanitized_device_name(&port_name));
-            let events = events.clone();
-            match input.connect(
-                port,
-                &port_name,
-                move |_timestamp, bytes, _| {
-                    if let Some(event) = parsed_event(bytes, &device) {
-                        events.push(event);
-                    }
-                },
-                (),
-            ) {
-                Ok(connection) => {
-                    tracing::debug!("opened the MIDI port '{port_name}'");
-                    connections.push((port_name, connection));
-                }
-                // Its kind is its whole message; the rest is the input handed back to retry with,
-                // which on Linux (ALSA) can't be shared between threads, as an `Error`'s source
-                // must.
-                Err(error) => {
-                    let error = user_error!("{}", error.kind())
-                        .context(format!("could not open the MIDI port '{port_name}'"))
-                        .fix("close the other app using it: it is opened again within a second");
-                    unopened.push((port_name, error));
-                }
-            }
+            // Its kind is its whole message; the rest is the input handed back to retry with,
+            // which on Linux (ALSA) can't be shared between threads, as an `Error`'s source
+            // must.
+            Err(error) => Err(user_error!("{}", error.kind())
+                .fix("close the other app using it: it is opened again within a second")),
         }
-        Ok((connections, unopened))
     }
 }
 

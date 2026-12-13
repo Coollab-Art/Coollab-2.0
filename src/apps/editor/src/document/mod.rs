@@ -64,7 +64,7 @@ pub use scene::*;
 pub use scene_file::*;
 pub use table_at::{TableAt, TableAtRef};
 
-use control::{Control, Reading};
+use control::{ControlChangeId, Reading};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
     AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId,
@@ -115,8 +115,8 @@ pub struct Document {
     missing: BTreeMap<AssetId, BTreeMap<String, String>>,
     /// Which control of which device drives which value.
     controller_mappings: BTreeMap<MappingId, ControllerMapping>,
-    /// How each control heard so far reads, shared by every mapping of it.
-    control_readings: BTreeMap<Control, Reading>,
+    /// How each control's messages are read, once heard or picked: shared by every mapping of it.
+    control_readings: BTreeMap<ControlChangeId, Reading>,
     /// How fast the preview plays the project: its own, undone and synced like an edit.
     playback_speed: PlaybackSpeed,
     /// Bumped by every projection but one that only moved UiNodes: what tells a

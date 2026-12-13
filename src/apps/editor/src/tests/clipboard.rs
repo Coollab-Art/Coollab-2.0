@@ -3,7 +3,7 @@
 
 use super::{
     add_intrinsic, all_nodes, connect, nodes, place, redo, reload_entries,
-    reload_library_file_with_vertex_shader, selection, undo, wires,
+    reload_library_file_with_vertex_shader, replaced, selection, undo, wires,
 };
 use crate::command::commands::{graph, project};
 use crate::document::test_support::input_ui_node_pin;
@@ -127,7 +127,7 @@ fn a_brick_pasted_beside_one_of_another_default_keeps_its_own() {
 
     editor.run_command(project::New).unwrap();
     editor.add_blank_graph_scene();
-    let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
+    let wider = replaced(DISK_BRICK, "default: 0.5", "default: 0.75");
     reload_entries(
         &mut editor,
         vec![brick_entry("Bricks/Disk.clbbrick", &wider)],

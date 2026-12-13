@@ -22,6 +22,19 @@ pub struct Control {
     pub kind: ControlKind,
 }
 
+/// A MIDI knob or fader of a device: what a [`crate::Reading`] is of, the only control whose
+/// messages may be positions or an endless encoder's steps.
+#[derive(
+    Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
+pub struct ControlChangeId {
+    pub device: DeviceName,
+    /// A MIDI channel (0-15).
+    pub channel: u8,
+    /// Its controller number.
+    pub number: u8,
+}
+
 #[derive(
     Clone,
     Copy,
@@ -67,6 +80,30 @@ pub struct ControlEvent {
     pub motion: Motion,
 }
 
+impl Control {
+    /// Its control change, for a MIDI knob or fader.
+    pub fn control_change(&self) -> Option<ControlChangeId> {
+        let ControlKind::ControlChange(number) = self.kind else {
+            return None;
+        };
+        Some(ControlChangeId {
+            device: self.device.clone(),
+            channel: self.channel,
+            number,
+        })
+    }
+}
+
+impl From<ControlChangeId> for Control {
+    fn from(control_change: ControlChangeId) -> Self {
+        Control {
+            device: control_change.device,
+            channel: control_change.channel,
+            kind: ControlKind::ControlChange(control_change.number),
+        }
+    }
+}
+
 impl ControlKind {
     /// Whether it has a position, rather than being pressed and released.
     pub fn is_continuous(self) -> bool {
@@ -98,6 +135,13 @@ impl fmt::Display for Control {
             write!(formatter, " (channel {})", u16::from(self.channel) + 1)?;
         }
         write!(formatter, ", {}", self.device.0)
+    }
+}
+
+/// As its [`Control`] displays.
+impl fmt::Display for ControlChangeId {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        Control::from(self.clone()).fmt(formatter)
     }
 }
 

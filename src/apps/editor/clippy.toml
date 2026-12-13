@@ -23,6 +23,8 @@ disallowed-methods = [
     { path = "egui::UiBuilder::disabled", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
     { path = "egui::CollapsingHeader::enabled", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
     { path = "egui::TextEdit::hint_text", reason = "egui's hint reads as text already typed in: use `widgets::text_field`" },
+    { path = "egui::Response::context_menu", reason = "a disabled widget senses no click, so its menu never opens: use `widgets::context_menu`" },
+    { path = "egui::Response::container_context_menu", reason = "use `widgets::context_menu`, the one way the editor opens a context menu" },
     # Repeated from `src/clippy.toml`.
     { path = "wgpu::CommandEncoder::begin_render_pass", reason = "begin it on the frame, `FrameEncoder::begin_render_pass`, which times it for the op profiler" },
     { path = "wgpu::CommandEncoder::begin_compute_pass", reason = "begin it on the frame, `FrameEncoder::begin_compute_pass`, which times it for the op profiler" },

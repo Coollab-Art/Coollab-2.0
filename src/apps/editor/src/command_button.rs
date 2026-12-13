@@ -8,7 +8,7 @@
 
 use crate::command::{Availability, Command, CommandId, CommandQueue, keymap};
 use crate::widgets::{self, Enabled};
-use egui::{Button, Response, Role, Ui, WidgetInfo};
+use egui::{Button, Response, Ui};
 use std::hash::Hash;
 
 /// `button` with the command's chords as its shortcut text, issuing the
@@ -33,14 +33,11 @@ pub fn command_button<C: Command + CommandId + Default + 'static>(
 pub fn command_icon_button<C: Command + CommandId + Default + 'static>(
     ui: &mut Ui,
     commands: &mut CommandQueue,
-    button: Button,
+    icon: &str,
     action: &str,
 ) -> Response {
     let enabled = enabled(commands.shown::<C>());
-    let response = widgets::add_enabled(ui, enabled, button);
-    let is_enabled = response.enabled();
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, is_enabled, action));
-    let response = response.on_hover_ui(|ui| {
+    let response = widgets::icon_button(ui, enabled, icon, action).on_hover_ui(|ui| {
         ui.label(with_chords_text(ui.ctx(), action, C::ID));
     });
     if response.clicked() {

@@ -7,6 +7,7 @@ use crate::controllers::Controllers;
 use crate::document::{ControllerMapping, MappingId, ValueAddress};
 use crate::errors::show_error_body;
 use crate::mappable_value::ValueSources;
+use crate::widgets::context_menu;
 use control::{MappableValue, pickup_position};
 use egui::{Button, Response, RichText, Ui, WidgetInfo};
 use utils::Result;
@@ -46,9 +47,11 @@ pub fn show_mappings(
     response: Response,
     commands: &mut CommandQueue,
 ) {
-    // Opened on the widget even greyed - the preview's reset before anything compiles: mapping a
-    // control onto a value never depends on whether its widget can act now.
-    response.container_context_menu(|ui| controller_menu(ui, target, mappings, commands));
+    // Opened on the widget even greyed: mapping a control onto a value never depends on whether
+    // its widget can act now.
+    context_menu(&response, |ui| {
+        controller_menu(ui, target, mappings, commands)
+    });
     if !mappings.is_empty() {
         // Resolved once for all its mappings.
         let value = target.resolve(context.sources);

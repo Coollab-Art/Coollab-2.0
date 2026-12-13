@@ -1,6 +1,6 @@
 use super::*;
 use crate::devices::EventQueue;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tasks::{Budget, Config};
 use web_time::Instant;
 
@@ -11,6 +11,8 @@ struct FakePorts {
     names: Mutex<Vec<String>>,
     /// The ports another app holds: opening them fails.
     held: Mutex<Vec<String>>,
+    /// Whether the system's MIDI input can't be started: listing fails.
+    input_fails: AtomicBool,
     listing_count: AtomicUsize,
     opening_count: AtomicUsize,
     open_count: Arc<AtomicUsize>,
@@ -28,30 +30,27 @@ impl Drop for FakeConnection {
 impl Ports for FakePorts {
     type Connection = FakeConnection;
 
-    fn names(&self) -> Result<Vec<String>> {
+    fn listed(&self) -> Result<Vec<ListedPort>> {
         self.listing_count.fetch_add(1, Ordering::SeqCst);
-        Ok(lock(&self.names).clone())
+        if self.input_fails.load(Ordering::SeqCst) {
+            return Err(user_error!("the system's MIDI input can't be started"));
+        }
+        let names = lock(&self.names);
+        Ok((names.iter().enumerate())
+            .map(|(index, name)| ListedPort {
+                index,
+                name: name.clone(),
+            })
+            .collect())
     }
 
-    fn open_others(
-        &self,
-        opened: &[String],
-        _events: &Events,
-    ) -> Result<(Opened<FakeConnection>, Unopened)> {
-        let mut unclaimed = opened.to_vec();
-        let (mut connections, mut unopened) = (Vec::new(), Vec::new());
-        for name in lock(&self.names).iter() {
-            if let Some(index) = unclaimed.iter().position(|opened| opened == name) {
-                unclaimed.swap_remove(index);
-            } else if lock(&self.held).contains(name) {
-                unopened.push((name.clone(), user_error!("'{name}' is held by another app")));
-            } else {
-                self.opening_count.fetch_add(1, Ordering::SeqCst);
-                self.open_count.fetch_add(1, Ordering::SeqCst);
-                connections.push((name.clone(), FakeConnection(self.open_count.clone())));
-            }
+    fn open(&self, port: &ListedPort, _events: &Events) -> Result<Option<FakeConnection>> {
+        if lock(&self.held).contains(&port.name) {
+            return Err(user_error!("'{}' is held by another app", port.name));
         }
-        Ok((connections, unopened))
+        self.opening_count.fetch_add(1, Ordering::SeqCst);
+        self.open_count.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(FakeConnection(self.open_count.clone())))
     }
 }
 
@@ -149,7 +148,8 @@ fn the_ports_are_listed_each_interval_and_opened_when_plugged_in() {
 }
 
 /// A port another app holds is opened again at each listing, until it is freed; the others stay
-/// open meanwhile, and only those it opened are connected, the one it could not listed with why.
+/// open meanwhile, and only those it opened are connected, the one it could not open listed with
+/// why.
 #[test]
 fn a_port_that_failed_to_open_is_opened_at_the_next_listing() {
     let (tasks, now) = tasks();
@@ -158,8 +158,8 @@ fn a_port_that_failed_to_open_is_opened_at_the_next_listing() {
     let midi = MidiPorts::watch_ports(&tasks, ports.clone(), events());
     run_due(&tasks);
     assert_eq!(midi.connected(), [DeviceName("nanoKONTROL2".into())]);
-    let unopened: Vec<DeviceName> = (midi.unopened().into_iter())
-        .map(|port| port.device)
+    let unopened: Vec<DeviceName> = (midi.unopened().iter())
+        .map(|port| port.device.clone())
         .collect();
     assert_eq!(unopened, [DeviceName("Twister".into())]);
     assert!(midi.problem().is_some());
@@ -184,4 +184,29 @@ fn the_connections_close_once_the_ports_are_dropped() {
     drop(midi);
     run_due(&tasks);
     assert_eq!(ports.open_count(), 0);
+}
+
+/// The system's MIDI input failing to start for a moment closes no port: they are kept until it
+/// lists them again.
+#[test]
+fn the_open_ports_stay_open_while_midi_input_cannot_start() {
+    let (tasks, now) = tasks();
+    let ports = FakePorts::plugged(&["nanoKONTROL2"]);
+    let midi = MidiPorts::watch_ports(&tasks, ports.clone(), events());
+    run_due(&tasks);
+    assert_eq!(ports.open_count(), 1);
+
+    ports.input_fails.store(true, Ordering::SeqCst);
+    *lock(&now) += PORT_CHECK_INTERVAL;
+    run_due(&tasks);
+    assert_eq!(ports.open_count(), 1);
+    assert_eq!(midi.connected(), [DeviceName("nanoKONTROL2".into())]);
+    assert!(midi.problem().is_some());
+
+    ports.input_fails.store(false, Ordering::SeqCst);
+    *lock(&now) += PORT_CHECK_INTERVAL;
+    run_due(&tasks);
+    assert!(midi.problem().is_none());
+    // Kept, never opened again.
+    assert_eq!((ports.opening_count(), ports.open_count()), (1, 1));
 }

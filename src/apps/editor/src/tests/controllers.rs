@@ -12,8 +12,8 @@ use crate::document::{MappingId, NodeId, PreviewEvent, PreviewValue, ValueAddres
 use crate::project::MANIFEST;
 use crate::test_harness::TestEditor;
 use control::{
-    Action, Control, ControlEvent, ControlKind, DeviceName, MappedRange, Motion, Reading,
-    ReadingMode, RelativeEncoding, SetBy, Takeover, U7, VirtualController,
+    Action, Control, ControlChangeId, ControlEvent, ControlKind, DeviceName, MappedRange, Motion,
+    Reading, ReadingMode, RelativeEncoding, SetBy, Takeover, U7, VirtualController,
 };
 use coollab_formats::value_input_id;
 use egui::Pos2;
@@ -235,11 +235,12 @@ fn a_detected_reading_is_no_undo_entry_a_chosen_one_is() {
     jump(&mut editor, value);
     // An encoder's repeated steps: mapped with no reading, it is detected all the same.
     send_control_changes(&mut editor, &control, &[1, 1]);
+    let control_change = control.control_change().unwrap();
     let detected = Reading {
         mode: ReadingMode::Relative(RelativeEncoding::TwosComplement),
         set_by: SetBy::Detected { settled: false },
     };
-    assert_eq!(reading_of(&editor, &control), detected);
+    assert_eq!(reading_of(&editor, &control_change), detected);
     // The value the steps drove, then the takeover the user set.
     undo(&mut editor);
     editor.settle();
@@ -247,11 +248,11 @@ fn a_detected_reading_is_no_undo_entry_a_chosen_one_is() {
     undo(&mut editor);
     editor.settle();
     assert_eq!(takeover_of(&editor, mapping), Takeover::Pickup);
-    assert_eq!(reading_of(&editor, &control), detected);
+    assert_eq!(reading_of(&editor, &control_change), detected);
 
     editor
         .run_command(controllers::SetReading {
-            control: control.clone(),
+            control: control_change.clone(),
             mode: ReadingMode::Absolute,
         })
         .unwrap();
@@ -259,10 +260,10 @@ fn a_detected_reading_is_no_undo_entry_a_chosen_one_is() {
         mode: ReadingMode::Absolute,
         set_by: SetBy::Chosen,
     };
-    assert_eq!(reading_of(&editor, &control), chosen);
+    assert_eq!(reading_of(&editor, &control_change), chosen);
     undo(&mut editor);
     editor.settle();
-    assert_eq!(reading_of(&editor, &control), detected);
+    assert_eq!(reading_of(&editor, &control_change), detected);
 }
 
 /// Plays `values` on the MIDI control change `control`, as a controller sends them.
@@ -289,8 +290,8 @@ fn takeover_of(editor: &TestEditor, mapping: MappingId) -> Takeover {
     takeover
 }
 
-fn reading_of(editor: &TestEditor, control: &Control) -> Reading {
-    editor.document().control_reading(control).unwrap()
+fn reading_of(editor: &TestEditor, control: &ControlChangeId) -> Reading {
+    editor.document().control_reading(control)
 }
 
 /// A slider onto the preview's speed sets it, a gesture one undo entry, which undo takes back;

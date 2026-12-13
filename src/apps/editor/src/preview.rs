@@ -206,8 +206,7 @@ pub fn show_playback_bar(ui: &mut egui::Ui, context: MappingContext, commands: &
     let mappings = [&reset, &playing, &speed].map(|target| context.mappings_of(target));
     let [onto_reset, onto_playing, onto_speed] = &mappings;
     let shown = context.sources.preview;
-    type IconButton =
-        fn(&mut egui::Ui, &mut CommandQueue, egui::Button<'_>, &str) -> egui::Response;
+    type IconButton = fn(&mut egui::Ui, &mut CommandQueue, &str, &str) -> egui::Response;
     let (play_icon, play_action, play_or_pause): (_, _, IconButton) = if shown.playback.playing {
         (icons::PAUSE, "Pause", command_icon_button::<Pause>)
     } else {
@@ -233,11 +232,11 @@ pub fn show_playback_bar(ui: &mut egui::Ui, context: MappingContext, commands: &
         let response = command_icon_button::<ResetTime>(
             ui,
             commands,
-            egui::Button::new(icons::ARROW_COUNTER_CLOCKWISE),
+            icons::ARROW_COUNTER_CLOCKWISE,
             "Reset time to 0",
         );
         show_mappings(ui, context, &reset, onto_reset, response, commands);
-        let response = play_or_pause(ui, commands, egui::Button::new(play_icon), play_action);
+        let response = play_or_pause(ui, commands, play_icon, play_action);
         show_mappings(ui, context, &playing, onto_playing, response, commands);
         let response = speed_field(ui, context.sources.document.playback_speed(), commands);
         show_mappings(ui, context, &speed, onto_speed, response, commands);

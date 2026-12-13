@@ -7,7 +7,7 @@
 use super::preview::export;
 use super::{
     built_in, forget_library_files, is_shown, load_shipped_entries, open_nodes_menu, reload_entry,
-    reload_rule_file,
+    reload_rule_file, replaced,
 };
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
@@ -549,7 +549,8 @@ fn a_pool_exports_and_renders() {
 fn the_inspector_button_triggers_an_event_for_one_step() {
     const SPAWN_BURST: &str = "Particles/Spawn Burst on Event.clbbrick";
     let mut editor = TestEditor::new();
-    let text = include_str!("../../res/Library/Particles/Spawn Burst on Event.clbbrick").replace(
+    let text = replaced(
+        include_str!("../../res/Library/Particles/Spawn Burst on Event.clbbrick"),
         r#", widget: "function", default: "coollab::events.on_first_frame""#,
         "",
     );
@@ -810,7 +811,7 @@ fn a_pool_stops_growing_at_the_gpu_budget() {
     reload_rule_file(
         &mut editor,
         SPRAY,
-        &SPRAY_TEXT.replace("return 2u;", "return 100000u;"),
+        &replaced(SPRAY_TEXT, "return 2u;", "return 100000u;"),
     );
     place_particles_previewed(&mut editor, graph, particles);
     for _ in 0..12 {

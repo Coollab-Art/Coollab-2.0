@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
-    Action, DeviceName, MappedRange, RangeScale, ReadingMode, RelativeEncoding, SetBy, Takeover,
+    Action, ControlKind, DeviceName, MappedRange, RangeScale, ReadingMode, RelativeEncoding, SetBy,
+    Takeover,
 };
 use slots::{Step, ValueRange, ValueType};
 use wmidi::U7;
@@ -19,6 +20,11 @@ fn slider(index: u8) -> Control {
 
 fn knob(number: u8) -> Control {
     control(ControlKind::ControlChange(number))
+}
+
+/// The control change of [`knob`] `number`.
+fn cc(number: u8) -> ControlChangeId {
+    knob(number).control_change().unwrap()
 }
 
 /// `control` onto a number of 0 to 10 on steps of 1, jumping.
@@ -65,9 +71,9 @@ fn detected(mode: ReadingMode, settled: bool) -> Reading {
     }
 }
 
-/// No reading of any control yet, as a host that never heard one.
-fn unread(_: &Control) -> Option<Reading> {
-    None
+/// No reading of any control change yet, as a host that never heard one.
+fn no_reading_yet(_: &ControlChangeId) -> Reading {
+    Reading::unheard()
 }
 
 /// Routes `events` at `now` through one mapping, `id` 0, onto a number now `current`, its control
@@ -77,7 +83,7 @@ fn route_one(
     events: &[ControlEvent],
     now: Instant,
     mapping: &Mapping,
-    reading: Option<Reading>,
+    reading: Reading,
     current: f64,
 ) -> Routed<u32, &'static str> {
     router.route(
@@ -92,7 +98,7 @@ fn route_one(
 
 /// Learns from `events` at `now`, with no mapping.
 fn learn(router: &mut Router<u32>, events: &[ControlEvent], now: Instant) -> Routed<u32, ()> {
-    router.route(events, true, now, &[], unread, |_| None)
+    router.route(events, true, now, &[], no_reading_yet, |_| None)
 }
 
 /// A fader's many messages in one frame set its value once, to the last.
@@ -105,7 +111,7 @@ fn a_target_is_set_once_per_frame() {
         &events,
         Instant::now(),
         &mapping,
-        None,
+        Reading::unheard(),
         0.0,
     );
     assert_eq!(routed.values, [("value", number(7.0))]);
@@ -121,7 +127,7 @@ fn learning_skips_only_the_learned_control() {
         true,
         Instant::now(),
         &[(0, "value", &mapping)],
-        unread,
+        no_reading_yet,
         |_| Some(number(0.0)),
     );
     assert_eq!(routed.learned, Some(slider(0)));
@@ -152,9 +158,14 @@ fn a_control_change_is_learned_at_its_third_message() {
     let mut events = sent(&knob(1), &[1, 1]);
     events.push(moved(&slider(0), 0.5));
     let route = |router: &mut Router<u32>, events: &[ControlEvent], current| {
-        router.route(events, true, now, &[(0, "value", &other)], unread, |_| {
-            Some(number(current))
-        })
+        router.route(
+            events,
+            true,
+            now,
+            &[(0, "value", &other)],
+            no_reading_yet,
+            |_| Some(number(current)),
+        )
     };
     let routed = route(&mut router, &events, 0.0);
     assert_eq!(routed.learned, None);
@@ -164,7 +175,7 @@ fn a_control_change_is_learned_at_its_third_message() {
     assert_eq!(
         routed.revisions,
         [(
-            knob(1),
+            cc(1),
             detected(
                 ReadingMode::Relative(RelativeEncoding::TwosComplement),
                 false
@@ -183,7 +194,7 @@ fn a_knobs_climbing_values_are_learned_absolute() {
     assert_eq!(routed.learned, Some(knob(1)));
     assert_eq!(
         routed.revisions,
-        [(knob(1), detected(ReadingMode::Absolute, true))]
+        [(cc(1), detected(ReadingMode::Absolute, true))]
     );
 }
 
@@ -217,7 +228,7 @@ fn learning_a_control_keeps_its_reading_once_sure() {
         true,
         Instant::now(),
         &[],
-        |_| Some(chosen),
+        |_| chosen,
         |_: &()| None,
     );
     assert_eq!(routed.learned, Some(knob(1)));
@@ -234,17 +245,17 @@ fn an_ambiguous_pick_is_revised_before_the_value_telling_it_is_evaluated() {
     let [(learned, reading)] = routed.revisions.as_slice() else {
         panic!("learned no reading");
     };
-    let mapping = mapping(learned.clone());
+    let mapping = mapping(learned.clone().into());
     let routed = route_one(
         &mut router,
         &sent(&knob(1), &[65]),
         now,
         &mapping,
-        Some(*reading),
+        *reading,
         5.0,
     );
     let sign_magnitude = detected(ReadingMode::Relative(RelativeEncoding::SignMagnitude), true);
-    assert_eq!(routed.revisions, [(knob(1), sign_magnitude)]);
+    assert_eq!(routed.revisions, [(cc(1), sign_magnitude)]);
     assert_eq!(routed.values, [("value", number(4.0))]);
 }
 
@@ -261,13 +272,13 @@ fn an_absolute_read_from_one_message_is_revised_by_repeats() {
         &sent(&knob(1), &[1]),
         start,
         &mapping,
-        None,
+        Reading::unheard(),
         5.0,
     );
     assert_eq!(
         routed.revisions,
         [(
-            knob(1),
+            cc(1),
             detected(
                 ReadingMode::Relative(RelativeEncoding::TwosComplement),
                 false
@@ -285,13 +296,13 @@ fn an_accelerating_encoder_is_never_revised_to_absolute() {
     let [(learned, reading)] = routed.revisions.as_slice() else {
         panic!("learned no reading");
     };
-    let mapping = mapping(learned.clone());
+    let mapping = mapping(learned.clone().into());
     let routed = route_one(
         &mut router,
         &sent(&knob(1), &[66, 67, 68]),
         now,
         &mapping,
-        Some(*reading),
+        *reading,
         0.0,
     );
     assert_eq!(routed.revisions, []);
@@ -299,23 +310,22 @@ fn an_accelerating_encoder_is_never_revised_to_absolute() {
     assert_eq!(routed.values, [("value", number(9.0))]);
 }
 
-/// Mapped by a command with no reading, never learned this session: its messages are still
-/// detected.
+/// Mapped with no reading yet, never learned this session: its messages are still detected.
 #[test]
-fn a_mapping_never_learned_this_session_is_detected() {
+fn a_control_never_learned_this_session_is_detected() {
     let mapping = mapping(knob(1));
     let routed = route_one(
         &mut Router::new(),
         &sent(&knob(1), &[1, 1]),
         Instant::now(),
         &mapping,
-        None,
+        Reading::unheard(),
         5.0,
     );
     assert_eq!(
         routed.revisions,
         [(
-            knob(1),
+            cc(1),
             detected(
                 ReadingMode::Relative(RelativeEncoding::TwosComplement),
                 false
@@ -327,7 +337,7 @@ fn a_mapping_never_learned_this_session_is_detected() {
 /// Reopened from a project with a pick still detected: the session's first message goes on
 /// telling it apart.
 #[test]
-fn a_reopened_mapping_still_detecting_is_detected() {
+fn a_reopened_control_still_detecting_is_detected() {
     let reading = detected(
         ReadingMode::Relative(RelativeEncoding::TwosComplement),
         false,
@@ -338,11 +348,11 @@ fn a_reopened_mapping_still_detecting_is_detected() {
         &sent(&knob(1), &[65]),
         Instant::now(),
         &mapping,
-        Some(reading),
+        reading,
         5.0,
     );
     let sign_magnitude = detected(ReadingMode::Relative(RelativeEncoding::SignMagnitude), true);
-    assert_eq!(routed.revisions, [(knob(1), sign_magnitude)]);
+    assert_eq!(routed.revisions, [(cc(1), sign_magnitude)]);
     assert_eq!(routed.values, [("value", number(4.0))]);
 }
 
@@ -365,7 +375,7 @@ fn a_settled_or_chosen_reading_is_never_revised() {
             &sent(&knob(1), &[1]),
             now,
             &mapping,
-            Some(reading),
+            reading,
             0.0,
         );
         assert_eq!(routed.revisions, [], "{set_by:?}");
@@ -377,7 +387,7 @@ fn a_settled_or_chosen_reading_is_never_revised() {
 fn route_two(
     events: &[ControlEvent],
     control: &Control,
-    reading: Option<Reading>,
+    reading: Reading,
     current: f64,
 ) -> Routed<u32, &'static str> {
     let (first, second) = (mapping(control.clone()), mapping(control.clone()));
@@ -395,11 +405,11 @@ fn route_two(
 /// mappings step with it.
 #[test]
 fn two_mappings_of_one_encoder_share_one_detected_reading() {
-    let routed = route_two(&sent(&knob(1), &[1, 1]), &knob(1), None, 5.0);
+    let routed = route_two(&sent(&knob(1), &[1, 1]), &knob(1), Reading::unheard(), 5.0);
     assert_eq!(
         routed.revisions,
         [(
-            knob(1),
+            cc(1),
             detected(
                 ReadingMode::Relative(RelativeEncoding::TwosComplement),
                 false
@@ -420,8 +430,8 @@ fn a_chosen_reading_applies_to_every_mapping_of_its_control() {
         mode: ReadingMode::Relative(RelativeEncoding::BinaryOffset),
         set_by: SetBy::Chosen,
     };
-    // A step up from 5, where a position would have been 65/127 of the way, 5 too.
-    let routed = route_two(&sent(&knob(1), &[65, 65]), &knob(1), Some(chosen), 5.0);
+    // Two binary-offset steps up from 5 reach 7; read as positions, 65 would leave it near 5.
+    let routed = route_two(&sent(&knob(1), &[65, 65]), &knob(1), chosen, 5.0);
     assert_eq!(routed.revisions, []);
     assert_eq!(
         routed.values,

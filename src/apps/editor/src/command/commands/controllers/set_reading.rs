@@ -3,7 +3,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::Edit;
-use control::{Control, ControlKind, Reading, ReadingMode, SetBy};
+use control::{ControlChangeId, Reading, ReadingMode, SetBy};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -14,8 +14,8 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetReading {
-    /// `{"device": "nanoKONTROL2", "channel": 0, "kind": {"ControlChange": 14}}`.
-    pub control: Control,
+    /// `{"device": "nanoKONTROL2", "channel": 0, "number": 14}`.
+    pub control: ControlChangeId,
     pub mode: ReadingMode,
 }
 
@@ -39,13 +39,7 @@ impl Command for SetReading {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let ControlKind::ControlChange(_) = self.control.kind else {
-            return Availability::unavailable(format!(
-                "{} sends no control change: only a MIDI control change can be an encoder's steps",
-                self.control
-            ));
-        };
-        if ctx.document.control_reading(&self.control) == Some(self.reading()) {
+        if ctx.document.control_reading(&self.control) == self.reading() {
             return Availability::nothing_to_do("the control is already read this way");
         }
         Availability::Available

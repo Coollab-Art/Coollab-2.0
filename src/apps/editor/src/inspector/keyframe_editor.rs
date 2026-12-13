@@ -13,6 +13,7 @@ use crate::command::commands::history::Batch;
 use crate::document::TableAt;
 use crate::editor_state::{PlotView, WidgetRenders, WidgetRequest};
 use crate::errors::show_error_body;
+use crate::widgets::context_menu;
 use coollab_formats::DrawnBy;
 use egui::{Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
 use slots::prelude::glam::DVec2;
@@ -362,7 +363,7 @@ fn menu(
         return Ok(());
     };
     let mut outcome = Ok(());
-    response.context_menu(|ui| {
+    context_menu(response, |ui| {
         outcome = key_menu(ui, key, next, edits, commands);
     });
     outcome

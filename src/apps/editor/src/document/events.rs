@@ -37,7 +37,6 @@ pub(super) struct Touched {
     pub sessions: bool,
     pub missing: bool,
     pub controller_mappings: bool,
-    /// How a control is read.
     pub control_readings: bool,
     /// How the project plays: its speed.
     pub playback: bool,

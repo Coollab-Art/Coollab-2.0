@@ -5,7 +5,8 @@
 
 use super::{
     forget_library_files, load_entries_after_opening, load_library_file_after_opening, place,
-    reload_entries, reload_entry, reload_library_file, render_node, set_sidecar_declaring, undo,
+    reload_entries, reload_entry, reload_library_file, render_node, replaced,
+    set_sidecar_declaring, undo,
 };
 use crate::command::commands::{graph, project, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
@@ -389,7 +390,7 @@ fn updating_only_one_node_leaves_the_others_offered_the_update() {
         "Bricks/Outline.clbbrick",
         Pos2::new(300.0, 0.0),
     );
-    let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
+    let wider = replaced(DISK_BRICK, "default: 0.5", "default: 0.75");
     load_entries_after_opening(
         &mut editor,
         vec![brick_entry("Bricks/Disk.clbbrick", &wider)],
@@ -532,7 +533,11 @@ fn a_brick_imported_from_a_file_hot_reloads_its_module_s_new_version() {
             .cloned()
     };
     let old_source = source(&editor);
-    std::fs::write(&path, RING_BRICK.replace("- radius()", "- 2.0 * radius()")).unwrap();
+    std::fs::write(
+        &path,
+        replaced(RING_BRICK, "- radius()", "- 2.0 * radius()"),
+    )
+    .unwrap();
     editor.step_until("the file's new text is taken", |editor| {
         source(editor) != old_source
     });
@@ -593,7 +598,11 @@ fn a_brick_imported_from_a_file_takes_its_own_edits_at_once() {
     };
     let old_source = source(&editor);
 
-    std::fs::write(&path, RING_BRICK.replace("- radius()", "- 2.0 * radius()")).unwrap();
+    std::fs::write(
+        &path,
+        replaced(RING_BRICK, "- radius()", "- 2.0 * radius()"),
+    )
+    .unwrap();
     editor.step_until("the file's new text is taken", |editor| {
         source(editor) != old_source
     });
@@ -674,8 +683,8 @@ fn updating_all_nodes_is_one_step() {
         editor.document().scene(disk).unwrap().origin().cloned()
     };
     let old_disk_origin = disk_origin(&editor);
-    let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
-    let thicker = OUTLINE_BRICK.replace("default: 0.05", "default: 0.1");
+    let wider = replaced(DISK_BRICK, "default: 0.5", "default: 0.75");
+    let thicker = replaced(OUTLINE_BRICK, "default: 0.05", "default: 0.1");
     load_entries_after_opening(
         &mut editor,
         vec![
@@ -706,8 +715,8 @@ fn updating_all_nodes_is_one_step() {
 fn a_hot_reload_of_a_brick_and_its_default_keeps_one_copy_of_the_default() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
-    let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
-    let thicker = OUTLINE_BRICK.replace("default: 0.05", "default: 0.1");
+    let wider = replaced(DISK_BRICK, "default: 0.5", "default: 0.75");
+    let thicker = replaced(OUTLINE_BRICK, "default: 0.05", "default: 0.1");
     reload_entries(
         &mut editor,
         vec![
@@ -736,7 +745,7 @@ fn a_hot_reload_leaves_a_node_kept_on_an_older_version_offered_the_update() {
         Pos2::new(300.0, 0.0),
     );
     let disk_of_radius = |radius: &str| {
-        let disk = DISK_BRICK.replace("default: 0.5", &format!("default: {radius}"));
+        let disk = replaced(DISK_BRICK, "default: 0.5", &format!("default: {radius}"));
         brick_entry("Bricks/Disk.clbbrick", &disk)
     };
     load_entries_after_opening(&mut editor, vec![disk_of_radius("0.75")]);
@@ -781,7 +790,7 @@ fn a_hot_reload_leaves_a_copy_kept_on_an_older_dependency_offered_the_update() {
         "Bricks/Outline.clbbrick",
         Pos2::new(300.0, 0.0),
     );
-    let wider = DISK_BRICK.replace("default: 0.5", "default: 0.75");
+    let wider = replaced(DISK_BRICK, "default: 0.5", "default: 0.75");
     load_entries_after_opening(
         &mut editor,
         vec![brick_entry("Bricks/Disk.clbbrick", &wider)],
@@ -799,7 +808,7 @@ fn a_hot_reload_leaves_a_copy_kept_on_an_older_dependency_offered_the_update() {
     let kept_origin = origin(&editor, kept);
     let first_origin = origin(&editor, placed_entry(&editor, first));
 
-    let thicker = OUTLINE_BRICK.replace("default: 0.05", "default: 0.1");
+    let thicker = replaced(OUTLINE_BRICK, "default: 0.05", "default: 0.1");
     reload_entries(
         &mut editor,
         vec![brick_entry("Bricks/Outline.clbbrick", &thicker)],

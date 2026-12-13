@@ -3,6 +3,7 @@
 //! it is to AccessKit.
 
 use super::{MenuAction, MenuEntry, Pick};
+use crate::widgets::context_menu;
 use utils::stable_hash;
 
 pub const TILE_WIDTH: f32 = 120.0;
@@ -51,7 +52,7 @@ pub fn show(ui: &mut egui::Ui, entry: &MenuEntry) -> (egui::Response, Option<Men
     }
     let mut reveal = false;
     if entry.has_file {
-        response.context_menu(|ui| {
+        context_menu(&response, |ui| {
             if ui.button("Reveal file").clicked() {
                 reveal = true;
                 ui.close();

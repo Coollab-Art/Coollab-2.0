@@ -9,6 +9,7 @@
 use crate::command::{CommandQueue, commands};
 use crate::command_button::command_button_with;
 use crate::document::{Document, SceneId};
+use crate::widgets::context_menu;
 use egui::{Button, Key, Ui};
 
 pub(super) fn show(
@@ -47,7 +48,7 @@ pub(super) fn show(
                     } else if response.clicked() {
                         commands.push(commands::scene::Show { scene: id });
                     }
-                    response.context_menu(|ui| {
+                    context_menu(&response, |ui| {
                         if ui.button("Rename").clicked() {
                             *renaming = Some((id, scene.name().to_owned()));
                             ui.close();
