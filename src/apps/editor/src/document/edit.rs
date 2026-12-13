@@ -739,7 +739,9 @@ mod tests {
     use crate::command::History;
     use crate::document::new_scene_id;
     use crate::document::test_support::*;
-    use crate::document::{AssetFile, NodeIdMinter, input_id};
+    use crate::document::{AssetFile, NodeIdMinter, ValueAddress, input_id};
+    use crate::mappable_value::ValueSources;
+    use crate::project::PreviewView;
     use slots::prelude::NumberValue;
     use slots::{SlotId, SlotPath};
     use std::collections::{BTreeMap, BTreeSet};
@@ -889,9 +891,19 @@ mod tests {
         )
         .unwrap();
         ControllerMapping {
-            node,
-            slot: SlotId::new(slot).unwrap(),
+            target: ValueAddress::NodeInput {
+                node,
+                slot: SlotId::new(slot).unwrap(),
+            },
             mapping,
+        }
+    }
+
+    /// What a mapping onto `document` is checked against, its preview as a new project's.
+    fn sources(document: &Document) -> ValueSources<'_> {
+        ValueSources {
+            document,
+            preview: PreviewView::default(),
         }
     }
 
@@ -935,12 +947,10 @@ mod tests {
         let mut document = Document::new();
         let generator = place(&mut document, &mut minter, "generator.fs");
         let post = place(&mut document, &mut minter, "float_then_image.fs");
-        assert!((document.verify_controller_mapping(&mapping_onto(post, "amount"))).is_ok());
-        assert!(
-            (document.verify_controller_mapping(&mapping_onto(post, "missing_input"))).is_err()
-        );
+        assert!((mapping_onto(post, "amount").verify(sources(&document))).is_ok());
+        assert!((mapping_onto(post, "missing_input").verify(sources(&document))).is_err());
         add_wire(&mut document, wire(generator, post, "amount"));
-        assert!((document.verify_controller_mapping(&mapping_onto(post, "amount"))).is_err());
+        assert!((mapping_onto(post, "amount").verify(sources(&document))).is_err());
     }
 
     /// The preconditions a command owes the edit layer, reported as bugs.

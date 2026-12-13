@@ -41,7 +41,7 @@ use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
     AssetFile, AssetId, AssetPlan, Document, Edit, NewVersion, NodeId, NodeIdMinter, PortableAsset,
     PortableNode, PortableNodes, PortableScene, PortableWire, QualityTrade, SceneId, UiNodeKind,
-    new_scene_id,
+    ValueAddress, new_scene_id,
 };
 use coollab_formats::ui_graph::{Owner, owned_id};
 use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};
@@ -737,7 +737,7 @@ fn add_again_under_id(
         .collect();
     // Removing a UiNode removes its mappings: they are added back, onto the UiNode as it is now.
     let mappings: Vec<_> = (ctx.document.controller_mappings())
-        .filter(|(_, mapping)| moved.contains(&mapping.node))
+        .filter(|(_, mapping)| (mapping.target.node()).is_some_and(|node| moved.contains(&node)))
         .map(|(id, mapping)| (id, mapping.clone()))
         .collect();
     for node in &moved {
@@ -778,7 +778,9 @@ fn add_again_under_id(
         ctx.apply(Edit::SetFilter { id: node, filter })?;
     }
     for (id, mut mapping) in mappings {
-        mapping.node = renamed(mapping.node);
+        if let ValueAddress::NodeInput { node, .. } = &mut mapping.target {
+            *node = renamed(*node);
+        }
         ctx.apply(Edit::AddControllerMapping { id, mapping })?;
     }
     Ok(())

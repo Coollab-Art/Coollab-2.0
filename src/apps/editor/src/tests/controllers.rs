@@ -1,13 +1,14 @@
-//! External control: mapping a control onto a UiNode's input through the
-//! virtual controller, the mappings following their UiNode in the document,
-//! and a control moved setting the value as a slider drag does.
+//! External control: mapping a control onto a UiNode's input or the preview's playback through
+//! the virtual controller, the mappings following their UiNode in the document, and a control
+//! moved setting the value as its widget does.
 
 use super::project::folder;
 use super::{add_intrinsic, click_label, is_shown, place, undo};
-use crate::command::commands::graph::{CollapseIntoInput, Connect};
+use crate::command::commands::graph::{CollapseIntoInput, Connect, Delete};
+use crate::command::commands::preview::{Pause, Seek, SeekBy};
 use crate::command::commands::{canvas, controllers, project, virtual_controller};
 use crate::document::test_support::input;
-use crate::document::{MappingId, NodeId, output_id};
+use crate::document::{MappingId, NodeId, PreviewValue, ValueAddress, output_id};
 use crate::project::MANIFEST;
 use crate::test_harness::TestEditor;
 use control::{
@@ -16,6 +17,7 @@ use control::{
 };
 use coollab_formats::value_input_id;
 use egui::Pos2;
+use runtime::PlaybackSpeed;
 use slots::SlotId;
 use slots::prelude::{BoolValue, NumberValue, Value};
 use std::collections::BTreeSet;
@@ -210,8 +212,7 @@ fn a_detected_reading_is_no_undo_entry_a_chosen_one_is() {
         kind: ControlKind::ControlChange(14),
     };
     let answer = editor.run_command_json(controllers::Map {
-        node: value,
-        slot: value_input_id(),
+        target: value_address(value),
         control,
         reading: None,
     });
@@ -272,20 +273,176 @@ fn reading_of(editor: &TestEditor, mapping: MappingId) -> Reading {
         .reading
 }
 
+/// A slider onto the preview's speed sets it, a gesture one undo entry, which undo takes back;
+/// its fader's middle is real time.
+#[test]
+fn a_slider_drives_the_preview_speed_one_undo_entry_per_gesture() {
+    let mut editor = TestEditor::new();
+    let mapping = map_control(
+        &mut editor,
+        ValueAddress::Preview(PreviewValue::Speed),
+        ControlKind::Slider(0),
+    );
+    editor
+        .run_command(controllers::SetTakeover {
+            mapping,
+            takeover: Takeover::Jump,
+        })
+        .unwrap();
+    move_slider(&mut editor, 0, 1.0);
+    assert!((speed(&editor) - 10.0).abs() < 1e-9);
+    move_slider(&mut editor, 0, 0.5);
+    assert!((speed(&editor) - 1.0).abs() < 1e-9);
+    move_slider(&mut editor, 0, 0.0);
+    assert!((speed(&editor) - 0.1).abs() < 1e-9);
+    assert!((editor.preview_clock().speed().get() - 0.1).abs() < 1e-9);
+    assert!(editor.take_error().is_none());
+
+    undo(&mut editor);
+    editor.settle();
+    assert_eq!(editor.document().playback_speed(), PlaybackSpeed::REAL_TIME);
+    assert!(editor.document().controller_mapping(mapping).is_some());
+}
+
+/// A button onto whether the preview plays toggles it on each press: pause, then play.
+#[test]
+fn a_button_toggles_the_preview_playing() {
+    let mut editor = TestEditor::new();
+    map_control(
+        &mut editor,
+        ValueAddress::Preview(PreviewValue::Playing),
+        ControlKind::Button(0),
+    );
+    assert!(editor.preview_clock().is_playing());
+    press_button(&mut editor, 0, true);
+    press_button(&mut editor, 0, false);
+    assert!(!editor.preview_clock().is_playing());
+    press_button(&mut editor, 0, true);
+    press_button(&mut editor, 0, false);
+    assert!(editor.preview_clock().is_playing());
+    assert!(editor.take_error().is_none());
+}
+
+/// A button onto the preview's time reset sends it back to 0.
+#[test]
+fn a_button_resets_the_preview_time() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    map_control(
+        &mut editor,
+        ValueAddress::Preview(PreviewValue::ResetTime),
+        ControlKind::Button(1),
+    );
+    editor.run_command(Pause).unwrap();
+    editor
+        .run_command(Seek {
+            time_in_nanoseconds: 5_000_000_000,
+            by: SeekBy::Jump,
+        })
+        .unwrap();
+    editor.settle();
+    assert_ne!(editor.preview_clock().time_in_nanoseconds(), 0);
+    press_button(&mut editor, 1, true);
+    press_button(&mut editor, 1, false);
+    assert_eq!(editor.preview_clock().time_in_nanoseconds(), 0);
+    assert!(editor.take_error().is_none());
+}
+
+/// The mappings onto the preview are the project's: saved with it.
+#[test]
+fn a_reopened_project_keeps_its_preview_mappings() {
+    let mut editor = TestEditor::new();
+    let speed = ValueAddress::Preview(PreviewValue::Speed);
+    let playing = ValueAddress::Preview(PreviewValue::Playing);
+    let onto_speed = map_control(&mut editor, speed.clone(), ControlKind::Slider(0));
+    let onto_playing = map_control(&mut editor, playing.clone(), ControlKind::Button(0));
+    editor.settle();
+    let saved = folder(&editor);
+
+    editor.run_command(project::New).unwrap();
+    editor.settle();
+    editor
+        .run_command(project::Open {
+            path: saved.join(MANIFEST),
+        })
+        .unwrap();
+    editor.settle();
+    let target_of = |id| {
+        editor
+            .document()
+            .controller_mapping(id)
+            .unwrap()
+            .target
+            .clone()
+    };
+    assert_eq!(target_of(onto_speed), speed);
+    assert_eq!(target_of(onto_playing), playing);
+}
+
+/// Deleting a UiNode removes the mappings onto its inputs, never those onto the preview.
+#[test]
+fn deleting_a_node_leaves_the_preview_mappings_alone() {
+    let mut editor = TestEditor::new();
+    let value = number_value(&mut editor, 0.0);
+    let onto_value = map_slider(&mut editor, value, value_input_id().as_str(), 0);
+    let onto_playing = map_control(
+        &mut editor,
+        ValueAddress::Preview(PreviewValue::Playing),
+        ControlKind::Button(0),
+    );
+    editor
+        .run_command(Delete {
+            nodes: vec![value],
+            wires: Vec::new(),
+            bridges: Vec::new(),
+        })
+        .unwrap();
+    editor.settle();
+    assert!(editor.document().controller_mapping(onto_value).is_none());
+    assert!(editor.document().controller_mapping(onto_playing).is_some());
+}
+
 /// Maps the virtual controller's slider `index` onto the input `slot` of `node`.
 fn map_slider(editor: &mut TestEditor, node: NodeId, slot: &str, index: u8) -> MappingId {
-    let answer = editor.run_command_json(controllers::Map {
+    let target = ValueAddress::NodeInput {
         node,
         slot: SlotId::new(slot).unwrap(),
-        control: VirtualController::control(ControlKind::Slider(index)),
+    };
+    map_control(editor, target, ControlKind::Slider(index))
+}
+
+/// Maps the virtual controller's control `kind` onto the value at `target`.
+fn map_control(editor: &mut TestEditor, target: ValueAddress, kind: ControlKind) -> MappingId {
+    let answer = editor.run_command_json(controllers::Map {
+        target,
+        control: VirtualController::control(kind),
         reading: None,
     });
     serde_json::from_value(answer["mapping"].clone()).unwrap()
 }
 
-/// The UiNode the mapping `id` drives.
+fn speed(editor: &TestEditor) -> f64 {
+    editor.document().playback_speed().get()
+}
+
+/// The UiNode the mapping `id` drives an input of.
 fn target(editor: &TestEditor, id: MappingId) -> NodeId {
-    editor.document().controller_mapping(id).unwrap().node
+    (editor
+        .document()
+        .controller_mapping(id)
+        .unwrap()
+        .target
+        .node())
+    .unwrap()
+}
+
+/// The value of the Value UiNode `node`, as a mapping names it.
+fn value_address(node: NodeId) -> ValueAddress {
+    ValueAddress::NodeInput {
+        node,
+        slot: value_input_id(),
+    }
 }
 
 /// A Number Value UiNode, placed at `x`.
@@ -319,8 +476,7 @@ fn number_of(editor: &TestEditor, node: NodeId) -> f64 {
 fn learn(editor: &mut TestEditor, node: NodeId) {
     editor
         .run_command(controllers::Learn {
-            node,
-            slot: value_input_id(),
+            target: value_address(node),
         })
         .unwrap();
 }
@@ -341,8 +497,8 @@ fn press_button(editor: &mut TestEditor, button: usize, pressed: bool) {
 
 /// The mappings onto the value of the Value UiNode `node`.
 fn mappings_of(editor: &TestEditor, node: NodeId) -> Vec<MappingId> {
-    let slot = value_input_id();
-    (editor.document().controller_mappings_of(node, &slot))
+    let target = value_address(node);
+    (editor.document().controller_mappings_of(&target))
         .map(|(id, _)| id)
         .collect()
 }

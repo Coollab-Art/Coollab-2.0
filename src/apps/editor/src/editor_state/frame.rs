@@ -23,6 +23,7 @@ use crate::frame_times::{
     Freeze, FreezeCause, Phase, PhaseTimer, UiFroze, WindowPresence, thread_cpu_time,
 };
 use crate::import_prompt::show_large_import_prompt;
+use crate::mappable_value::ValueSources;
 use crate::node_graph::PerformanceBadges;
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::performance_report::{LONGEST_RECORDING, PerformanceBundle, PerformanceRecording};
@@ -525,7 +526,11 @@ impl EditorState {
         if let Some(project) = &projects.current {
             show_conflicts_window(ui.ctx(), document, project.session(), commands);
         }
-        show_controllers_window(ui.ctx(), document, controllers, commands);
+        let sources = ValueSources {
+            document,
+            preview: PreviewView::of(preview_source.clock),
+        };
+        show_controllers_window(ui.ctx(), sources, controllers, commands);
         show_virtual_controller(ui.ctx(), document, controllers, commands);
         show_cleanup_prompt(
             ui.ctx(),

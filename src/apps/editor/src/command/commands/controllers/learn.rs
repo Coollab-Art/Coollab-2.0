@@ -3,41 +3,35 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::controllers::LearnTarget;
-use crate::document::NodeId;
+use crate::document::ValueAddress;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::SlotId;
 use utils::Result;
 
-/// Wait for a control to move, then map it onto a value input of a UiNode
-/// nothing is wired into, as `controllers.map` does - the virtual controller's
-/// included. `controllers.stop_learning` cancels it; learning another value
-/// replaces it.
+/// Wait for a control to move, then map it onto a value a control can drive, as
+/// `controllers.map` does - the virtual controller's included. `controllers.stop_learning`
+/// cancels it; learning another value replaces it.
 #[derive(Hash, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Learn {
-    pub node: NodeId,
-    /// The input's id, as its scene declares it: `own_value` for a Value
-    /// UiNode's value or an Input UiNode's default.
-    pub slot: SlotId,
+    /// `{"NodeInput": {"node": "1:2", "slot": "radius"}}` for an input of a UiNode nothing is
+    /// wired into (`own_value` for a Value UiNode's value or an Input UiNode's default), or
+    /// `{"Preview": "Speed" | "Playing" | "ResetTime"}`.
+    pub target: ValueAddress,
 }
 
 impl Command for Learn {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        ctx.controllers.learning = Some(LearnTarget {
-            node: self.node,
-            slot: self.slot,
-        });
+        ctx.controllers.learning = Some(self.target);
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_mappable(ctx, self.node, &self.slot)
+        require_mappable(ctx, &self.target)
     }
 
     fn display_name(&self) -> String {
-        format!("Map a controller to {}", self.slot)
+        "Map a controller to a value".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

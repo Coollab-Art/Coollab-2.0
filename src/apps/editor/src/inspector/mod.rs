@@ -30,6 +30,7 @@ use crate::controllers::Controllers;
 use crate::document::Document;
 use crate::editor_state::WidgetRenders;
 use crate::node_graph::NodeGraphState;
+use crate::project::PreviewView;
 use compiler::BakeDecisions;
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
@@ -48,6 +49,7 @@ pub fn show_inspector(
     ui: &mut Ui,
     document: &Document,
     controllers: &Controllers,
+    preview: PreviewView,
     node_graph: &NodeGraphState,
     library: &SceneLibrary,
     widget_renders: &mut WidgetRenders,
@@ -66,6 +68,7 @@ pub fn show_inspector(
             let context = InspectorContext {
                 document,
                 controllers,
+                preview,
                 library,
                 depth: 0,
             };

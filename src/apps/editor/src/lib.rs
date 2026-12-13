@@ -48,6 +48,7 @@ mod image_export_dialog;
 mod import_prompt;
 mod inspector;
 mod logging;
+mod mappable_value;
 mod node_graph;
 mod nodes_menu;
 mod number_widget;

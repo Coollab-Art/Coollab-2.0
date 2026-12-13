@@ -11,7 +11,7 @@ use super::{node_pos, place, reload_entries, reload_library_file_with_vertex_sha
 use crate::command::commands::canvas::Select;
 use crate::command::commands::{controllers, graph, table, virtual_controller};
 use crate::document::test_support::{SPRAY_SIZED, location};
-use crate::document::{NodeId, output_id};
+use crate::document::{NodeId, ValueAddress, output_id};
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
 use control::{ControlKind, Takeover, VirtualController};
@@ -426,8 +426,10 @@ fn slider_driving_amount(editor: &mut TestEditor) -> NodeId {
     let node = place(editor, "float_then_image.fs", Pos2::ZERO);
     editor.settle();
     let answer = editor.run_command_json(controllers::Map {
-        node,
-        slot: SlotId::new("amount").unwrap(),
+        target: ValueAddress::NodeInput {
+            node,
+            slot: SlotId::new("amount").unwrap(),
+        },
         control: VirtualController::control(ControlKind::Slider(0)),
         reading: None,
     });

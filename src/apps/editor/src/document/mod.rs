@@ -46,7 +46,10 @@ pub use compilable::{
     DerivedEntries, Landed, RuleToReflect, SceneToDerive, ToLand, derive_entries, table_id,
 };
 pub use conflicts::{Conflict, Field};
-pub use controller_mappings::{ControllerMapping, MappingId, is_mappable};
+pub(crate) use controller_mappings::mappable_value_type;
+pub use controller_mappings::{
+    ControllerMapping, MappingId, PreviewValue, ValueAddress, is_mappable,
+};
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
 pub use edit::Edit;

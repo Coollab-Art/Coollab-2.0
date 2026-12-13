@@ -117,6 +117,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 ui,
                 self.document,
                 self.controllers,
+                self.playback,
                 self.node_graph,
                 self.library,
                 self.widget_renders,

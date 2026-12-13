@@ -1,4 +1,4 @@
-//! The project's controller mappings: mapping a control onto a UiNode's input,
+//! The project's controller mappings: mapping a control onto a value it can drive,
 //! removing a mapping, and editing what it does - each an edit of the
 //! document, undone and synced like any other (`document::controller_mappings`)
 //! - and learning one from the next control moved.
@@ -26,15 +26,15 @@ pub use set_takeover::SetTakeover;
 pub use stop_learning::StopLearning;
 
 use crate::command::{Availability, CommandContext};
-use crate::document::{ControllerMapping, Edit, MappingId, NodeId};
+use crate::document::{ControllerMapping, Edit, MappingId, ValueAddress};
+use crate::mappable_value::ValueSources;
 use control::{Action, MappedRange, Takeover};
-use slots::SlotId;
 use utils::{OptionExt, Result};
 
-/// Available while a control can be mapped onto the input `slot` of `node`: a
-/// single value a control can drive, nothing wired into it.
-fn require_mappable(ctx: &CommandContext, node: NodeId, slot: &SlotId) -> Availability {
-    Availability::from(&ctx.document.verify_mappable(node, slot))
+/// Available while a control can be mapped onto the value at `target`: a single value a control
+/// can drive - an input of a UiNode, nothing wired into it, or the preview's.
+fn require_mappable(ctx: &CommandContext, target: &ValueAddress) -> Availability {
+    Availability::from(&target.resolve(ValueSources::of(ctx)))
 }
 
 /// Available while the mapping `id` is in the project.

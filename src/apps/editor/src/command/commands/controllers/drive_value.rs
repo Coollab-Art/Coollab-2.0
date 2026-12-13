@@ -1,12 +1,9 @@
-use crate::command::commands::graph::SetSlotValue;
 use crate::command::{
-    Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, Risk,
-    StaticRisk,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
-use crate::document::NodeId;
+use crate::document::ValueAddress;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::SlotId;
 use slots::prelude::Value;
 use std::time::Duration;
 use utils::Result;
@@ -15,47 +12,38 @@ use utils::Result;
 /// a MIDI control says nothing when it is let go.
 const GESTURE_ENDS_AFTER: Duration = Duration::from_secs(1);
 
-/// What a controller's move sends: `graph.set_slot_value` on a value a control
-/// is mapped onto, its moves merged into one undo entry until it rests a
-/// second.
+/// What a controller's move sends: what sets the value at `target` as its widget would -
+/// `graph.set_slot_value` on a UiNode's input, `preview.set_speed`, `preview.play` or
+/// `preview.pause` - its moves merged into one undo entry until it rests a second.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DriveValue {
-    pub node: NodeId,
-    pub slot: SlotId,
-    /// Of the type the input shows.
+    /// `{"NodeInput": {"node": "1:2", "slot": "radius"}}`, or `{"Preview": "Speed"}`,
+    /// `{"Preview": "Playing"}`.
+    pub target: ValueAddress,
+    /// Of the type the target shows.
     pub value: Value,
-}
-
-impl DriveValue {
-    fn set_slot_value(&self) -> SetSlotValue {
-        SetSlotValue {
-            node: self.node,
-            slot: self.slot.clone(),
-            value: Some(self.value.clone()),
-        }
-    }
 }
 
 impl Command for DriveValue {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        Box::new(self.set_slot_value()).execute(ctx)
+        self.target.setter(self.value)?.execute(ctx)
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        self.set_slot_value().availability(ctx)
+        match self.target.setter(self.value.clone()) {
+            Ok(setter) => setter.availability(ctx),
+            Err(error) => Availability::from(&error),
+        }
     }
 
     fn display_name(&self) -> String {
-        format!("Drive {}", self.slot)
+        "Drive a value with a controller".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
         Some(Coalesce {
-            key: CoalesceKey::SlotValue {
-                node: self.node,
-                slot: self.slot.clone(),
-            },
+            key: self.target.coalesce_key()?,
             idle_timeout: Some(GESTURE_ENDS_AFTER),
         })
     }

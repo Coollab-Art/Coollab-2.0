@@ -18,7 +18,7 @@ Coollab 2.0 had no external control: `runtime/src/midi.rs` compiled, but no app 
 
 **A mapping lives as long as its UiNode, enforced by the edit.** `Edit::RemoveNode` and `Edit::RemoveScene` remove the mappings targeting what they remove, in the same commit, so every path deleting a UiNode inherits it and one undo restores both. Collapse and Expand re-add a UiNode under a new id; they carry its mappings over (`add_again_under_id`).
 
-**A broken mapping is kept and shown, never removed.** Its input wired, gone from an edited ISF or Brick, or of another ValueType than it was learned for: unwiring or editing back brings it back. `Document::verify_controller_mapping` says why, in the Inspector and the Controllers window, and routing skips it.
+**A broken mapping is kept and shown, never removed.** Its input wired, gone from an edited ISF or Brick, or of another ValueType than it was learned for: unwiring or editing back brings it back. `ControllerMapping::verify` says why, in the Inspector and the Controllers window, and routing skips it.
 
 **Pickup by default.** An absolute knob's position cannot be set by the software, so after a mouse edit its first message would make the value jump. Pickup waits until the control passes the value; MIDI reports no position on connect, so a control not yet moved counts as not caught (one move that does nothing, never a jump). Jump and Value scaling are per-mapping choices. Locking a mapped value in the UI was rejected: no editing without the hardware, and a value stuck when a controller disconnects mid-show.
 

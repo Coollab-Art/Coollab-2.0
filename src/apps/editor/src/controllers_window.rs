@@ -6,8 +6,9 @@ use crate::command::commands::{controllers, controllers_window, history, virtual
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::{command_button, command_button_with};
 use crate::controllers::Controllers;
-use crate::document::{ControllerMapping, Document, MappingId, input_id};
+use crate::document::{ControllerMapping, Document, MappingId};
 use crate::errors::show_error_body;
+use crate::mappable_value::ValueSources;
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use crate::widgets::{Enabled, add_enabled};
 use control::{
@@ -42,7 +43,7 @@ fn selected(label: &str) -> Button<'_> {
 
 pub fn show_controllers_window(
     ctx: &egui::Context,
-    document: &Document,
+    sources: ValueSources,
     controllers: &Controllers,
     commands: &mut CommandQueue,
 ) {
@@ -74,7 +75,7 @@ pub fn show_controllers_window(
         }
         ui.separator();
         ui.label(RichText::new("Mappings").strong());
-        let mappings: Vec<_> = document.controller_mappings().collect();
+        let mappings: Vec<_> = sources.document.controller_mappings().collect();
         if mappings.is_empty() {
             ui.weak("None yet: right-click a value in the Inspector to map a controller to it.");
             return;
@@ -84,7 +85,7 @@ pub fn show_controllers_window(
             .striped(true)
             .show(ui, |ui| {
                 for (id, mapping) in mappings {
-                    mapping_row(ui, document, id, mapping, commands);
+                    mapping_row(ui, sources, id, mapping, commands);
                     ui.end_row();
                 }
             });
@@ -98,15 +99,15 @@ pub fn show_controllers_window(
 /// and a button removing it.
 fn mapping_row(
     ui: &mut Ui,
-    document: &Document,
+    sources: ValueSources,
     id: MappingId,
     mapping: &ControllerMapping,
     commands: &mut CommandQueue,
 ) {
     ui.label(mapping.mapping.control.to_string());
-    ui.label(target_label(document, mapping));
-    match document.verify_controller_mapping(mapping) {
-        Ok(()) => ui.label("Drives it"),
+    ui.label(mapping.target.label(sources.document));
+    match mapping.verify(sources) {
+        Ok(_) => ui.label("Drives it"),
         Err(error) => ui
             .colored_label(ui.visuals().warn_fg_color, "Broken")
             .on_hover_ui(|ui| {
@@ -120,20 +121,6 @@ fn mapping_row(
         Button::new("Remove"),
         controllers::Remove { mapping: id },
     );
-}
-
-/// "Blur - radius": the UiNode and the input a mapping drives.
-fn target_label(document: &Document, mapping: &ControllerMapping) -> String {
-    let input = (document.node(mapping.node))
-        .and_then(|node| {
-            let slot = node.payload.scene_input(input_id(mapping.slot.as_str()))?;
-            Some(slot.label(node.payload.dimension()).into_owned())
-        })
-        .unwrap_or_else(|| mapping.slot.to_string());
-    match document.node(mapping.node) {
-        Some(_) => format!("{} - {input}", document.label_of(mapping.node)),
-        None => format!("a deleted node - {input}"),
-    }
 }
 
 /// What a mapping does, edited: a continuous control's range, scale and takeover, a
@@ -408,7 +395,7 @@ fn drives(document: &Document, kind: ControlKind) -> String {
     let control: Control = VirtualController::control(kind);
     let targets: Vec<String> = (document.controller_mappings())
         .filter(|(_, mapping)| mapping.mapping.control == control)
-        .map(|(_, mapping)| target_label(document, mapping))
+        .map(|(_, mapping)| mapping.target.label(document))
         .collect();
     match targets.as_slice() {
         [] => "Drives nothing: right-click a value in the Inspector to map it".to_owned(),

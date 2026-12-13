@@ -1,4 +1,4 @@
-use super::controls::{Target, learn_mode_cell, mappable_label};
+use super::controls::{learn_mode_cell, mappable_label};
 use super::editing_spec::editing_spec_editor;
 use super::hint;
 use super::quality::quality_editor;
@@ -10,12 +10,15 @@ use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
 use crate::controllers::Controllers;
 use crate::document::{
-    Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, input_id, is_mappable,
+    Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, ValueAddress, input_id,
+    is_mappable,
 };
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
+use crate::mappable_value::ValueSources;
 use crate::node_graph::node_toggles;
 use crate::placeable::FittingScene;
+use crate::project::PreviewView;
 use crate::searchable_dropdown::{DropdownEntry, searchable_dropdown};
 use crate::widgets::{self, Enabled};
 use compiler::BakeDecisions;
@@ -38,11 +41,7 @@ pub(super) fn show_node(
     bake_decisions: &BakeDecisions,
     commands: &mut CommandQueue,
 ) {
-    let InspectorContext {
-        document,
-        controllers,
-        ..
-    } = *context;
+    let document = context.document;
     let Some(node) = document.node(id) else {
         return hint(ui, "That node is gone.");
     };
@@ -83,7 +82,7 @@ pub(super) fn show_node(
         }
         UiNodeKind::Value(value) => {
             label_editor(ui, id, &value.label, commands);
-            value_grid(ui, document, controllers, id, node, wired, commands);
+            value_grid(ui, context, id, node, wired, commands);
             return editing_spec_editor(ui, id, node, &value.editing_spec, commands);
         }
         UiNodeKind::Input(input) => {
@@ -107,7 +106,7 @@ pub(super) fn show_node(
                     ),
                 );
             }
-            value_grid(ui, document, controllers, id, node, wired, commands);
+            value_grid(ui, context, id, node, wired, commands);
             return editing_spec_editor(ui, id, node, &input.editing_spec, commands);
         }
         UiNodeKind::Output(output) => {
@@ -157,6 +156,8 @@ fn why_nothing_loaded(node: &UiNode) -> Option<&'static str> {
 pub(super) struct InspectorContext<'a> {
     pub document: &'a Document,
     pub controllers: &'a Controllers,
+    /// What this user's preview shows, which a mapping onto it reads.
+    pub preview: PreviewView,
     pub library: &'a SceneLibrary,
     /// How deep in [`nested_inspector`]s it is shown: 0 for a UiNode shown on its own.
     pub depth: usize,
@@ -174,7 +175,7 @@ fn show_inputs(
 ) -> usize {
     let document = context.document;
     show_picks(ui, context, (id, node), widget_renders, commands)
-        + value_grid(ui, document, context.controllers, id, node, wired, commands)
+        + value_grid(ui, context, id, node, wired, commands)
         + table_inputs(ui, document, id, node, wired, widget_renders, commands)
 }
 
@@ -237,13 +238,17 @@ fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
 /// Returns how many it shows.
 fn value_grid(
     ui: &mut Ui,
-    document: &Document,
-    controllers: &Controllers,
+    context: &InspectorContext,
     id: NodeId,
     node: &UiNode,
     wired: &BTreeSet<InputId>,
     commands: &mut CommandQueue,
 ) -> usize {
+    let (document, controllers) = (context.document, context.controllers);
+    let sources = ValueSources {
+        document,
+        preview: context.preview,
+    };
     let mut shown = 0;
     let rules_min_rate = (node.scene())
         .filter(|scene| (document.scene(*scene)).is_some_and(EntryInProject::is_particle_scene))
@@ -286,19 +291,18 @@ fn value_grid(
                 let value: &Value = in_dimension.as_ref().unwrap_or(held);
                 let mappable = is_mappable(node, slot);
                 let label = slot.label(node.dimension());
+                let target = ValueAddress::NodeInput {
+                    node: id,
+                    slot: slot_id.clone(),
+                };
                 // A mapping its input no longer suits still shows, saying why it drives nothing.
-                if mappable || document.controller_mappings_of(id, slot_id).next().is_some() {
-                    let target = Target {
-                        node: id,
-                        slot: slot_id,
-                        value,
-                    };
-                    mappable_label(ui, document, controllers, &target, &label, commands);
+                if mappable || document.controller_mappings_of(&target).next().is_some() {
+                    mappable_label(ui, sources, controllers, &target, &label, commands);
                 } else {
                     ui.label(label);
                 }
                 if mappable && controllers.learn_mode {
-                    learn_mode_cell(ui, document, controllers, id, slot_id, commands);
+                    learn_mode_cell(ui, sources, controllers, &target, commands);
                     ui.end_row();
                     continue;
                 }
