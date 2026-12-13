@@ -729,7 +729,7 @@ fn a_position_modifier_takes_the_family_of_what_it_deforms() {
             quick_fix: None,
         })
         .unwrap();
-    assert_eq!(family(&editor, rotated_disk), Family::Shapes);
+    assert_eq!(family(&editor, rotated_disk), Family::Shapes2D);
     let rotated_image = place(&mut editor, "Bricks/Rotate.clbbrick", Pos2::new(200.0, 0.0));
     let generator = place(&mut editor, "generator.fs", Pos2::new(200.0, 200.0));
     connect(&mut editor, generator, rotated_image, "point");

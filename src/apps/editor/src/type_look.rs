@@ -2,7 +2,7 @@
 //! colour of each family of types, which a pin and a UiNode's header take:
 //! one hue per family, told apart under colour blindness, each fitted to the
 //! theme's background. Chosen by search, with the check the test below runs.
-//! Images are blue as in Coollab 1, Shapes green as in Coollab 1, Math the
+//! Images are blue as in Coollab 1, 2D Shapes green as in Coollab 1, 3D Shapes mauve, Math the
 //! neutral grey of what drives them - a greyscale image's included -
 //! Particles and Tables kin as amber and yellow. A new family's colour that
 //! cannot pass the tests makes room by shifting the others slightly, or
@@ -14,7 +14,7 @@ use crate::theme::Theme;
 use coollab_scenes::MainTab;
 use egui::Color32;
 use egui_noodle::{PinLook, PinShape};
-use slots::{ArchetypePart, OutputContent, Side, SlotId, SlotPath, SlotType};
+use slots::{ArchetypePart, OutputContent, Side, SlotId, SlotPath, SlotType, ValueType};
 
 /// What a type carries for the user, whatever its form: a colour, a shape's distance, a number...
 /// The nodes menu's main tabs are close to it, but file an entry by where a user looks for it.
@@ -22,8 +22,10 @@ use slots::{ArchetypePart, OutputContent, Side, SlotId, SlotPath, SlotType};
 pub enum Family {
     /// A colour, single or an image of it.
     Images,
-    /// A shape's distances, single or a function of a position.
-    Shapes,
+    /// A shape's distances, single or a function of a `Position2D`.
+    Shapes2D,
+    /// A function of a `Position3D` to a shape's distances.
+    Shapes3D,
     /// Text, rich text, a path, an option of a list.
     Text,
     /// Every other value, single or a function: numbers, vectors, time, Bool; a greyscale image,
@@ -40,11 +42,16 @@ pub enum Family {
 }
 
 impl Family {
-    /// The family of the ValueType `slot_type` carries, whatever its form; a Table's.
+    /// The family of the ValueType `slot_type` carries, whatever its form but a 3D shape's; a
+    /// Table's.
     pub fn of(slot_type: &SlotType) -> Family {
         let Some(leaf) = slot_type.as_leaf() else {
             return Family::Tables;
         };
+        if *leaf.value_type() == ValueType::SignedDistance && leaf.form().is_function_of_a_position_3d()
+        {
+            return Family::Shapes3D;
+        }
         Family::of_tab(MainTab::of(&SlotType::single(*leaf.value_type())))
     }
 
@@ -52,7 +59,8 @@ impl Family {
     pub fn of_tab(tab: MainTab) -> Family {
         match tab {
             MainTab::Images => Family::Images,
-            MainTab::Shapes => Family::Shapes,
+            MainTab::Shapes2D => Family::Shapes2D,
+            MainTab::Shapes3D => Family::Shapes3D,
             MainTab::Text => Family::Text,
             MainTab::Math => Family::Math,
             MainTab::Events => Family::Events,
@@ -67,8 +75,10 @@ impl Family {
         match (self, theme) {
             (Family::Images, Theme::Dark) => Color32::from_rgb(0x41, 0x73, 0xd3),
             (Family::Images, Theme::Light) => Color32::from_rgb(0x2a, 0x4e, 0xba),
-            (Family::Shapes, Theme::Dark) => Color32::from_rgb(0x88, 0xd0, 0x9c),
-            (Family::Shapes, Theme::Light) => Color32::from_rgb(0x48, 0x80, 0x68),
+            (Family::Shapes2D, Theme::Dark) => Color32::from_rgb(0x88, 0xd0, 0x9c),
+            (Family::Shapes2D, Theme::Light) => Color32::from_rgb(0x48, 0x80, 0x68),
+            (Family::Shapes3D, Theme::Dark) => Color32::from_rgb(0x90, 0x58, 0x88),
+            (Family::Shapes3D, Theme::Light) => Color32::from_rgb(0x20, 0x08, 0x98),
             (Family::Text, Theme::Dark) => Color32::from_rgb(0xd3, 0xa4, 0xe8),
             (Family::Text, Theme::Light) => Color32::from_rgb(0x43, 0x15, 0x55),
             (Family::Math, Theme::Dark) => Color32::from_rgb(0x94, 0x94, 0x94),
@@ -176,7 +186,7 @@ mod tests {
     use coollab_formats::PlacedScene;
     use egui::ecolor;
     use runtime::SceneId;
-    use slots::{LeafType, ValueType};
+    use slots::{Form, LeafType};
     use strum::IntoEnumIterator;
     use utils::Clamped;
 
@@ -307,11 +317,18 @@ mod tests {
             Family::of(&SlotType::function_of_a_position_2d(
                 ValueType::SignedDistance
             )),
-            Family::Shapes
+            Family::Shapes2D
+        );
+        assert_eq!(
+            Family::of(&SlotType::Leaf(LeafType::of(
+                ValueType::SignedDistance,
+                Form::FUNCTION_OF_A_POSITION_3D
+            ))),
+            Family::Shapes3D
         );
         assert_eq!(
             Family::of(&single(ValueType::SignedDistance)),
-            Family::Shapes
+            Family::Shapes2D
         );
         assert_eq!(Family::of(&single(ValueType::Color)), Family::Images);
         assert_eq!(Family::of(&single(ValueType::Duration)), Family::Math);

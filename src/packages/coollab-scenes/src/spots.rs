@@ -15,7 +15,10 @@ use slots::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::EnumIter)]
 pub enum MainTab {
     Images,
-    Shapes,
+    /// Shapes in 2D: functions of a `Position2D` to a SignedDistance, and what works on them.
+    Shapes2D,
+    /// Shapes in 3D: functions of a `Position3D` to a SignedDistance, and what works on them.
+    Shapes3D,
     Text,
     Math,
     Events,
@@ -127,8 +130,8 @@ pub struct TypeColumn {
 }
 
 impl MainTab {
-    /// The main tab a value of `slot_type` belongs in: a shape's distances, single or a function,
-    /// with the shapes; an image - any function of a 2D position, or of a 3D one to a scalar - or
+    /// The main tab a value of `slot_type` belongs in: a shape's distances with the shapes of
+    /// their dimension, those of a function of a `Position3D` in 3D, single ones in 2D; an image - any function of a 2D position, or of a 3D one to a scalar - or
     /// a single colour beside the images; a Table; a value by its ValueType.
     pub fn of(slot_type: &SlotType) -> MainTab {
         let leaf = match slot_type {
@@ -136,7 +139,10 @@ impl MainTab {
             SlotType::Leaf(leaf) => leaf,
         };
         if *leaf.value_type() == ValueType::SignedDistance {
-            return MainTab::Shapes;
+            if leaf.form().is_function_of_a_position_3d() {
+                return MainTab::Shapes3D;
+            }
+            return MainTab::Shapes2D;
         }
         // A function of a 3D position to a scalar is a volume of grey, an image; to anything else
         // (a deformation of space), the value it gives.
@@ -146,7 +152,7 @@ impl MainTab {
             return MainTab::Images;
         }
         match leaf.value_type() {
-            ValueType::SignedDistance => MainTab::Shapes,
+            ValueType::SignedDistance => MainTab::Shapes2D,
             ValueType::Color | ValueType::Radiance => MainTab::Images,
             ValueType::Text | ValueType::RichText | ValueType::Path | ValueType::Enum => {
                 MainTab::Text
@@ -192,7 +198,8 @@ impl MainTab {
     pub fn label(self) -> &'static str {
         match self {
             MainTab::Images => "Images",
-            MainTab::Shapes => "Shapes",
+            MainTab::Shapes2D => "2D Shapes",
+            MainTab::Shapes3D => "3D Shapes",
             MainTab::Text => "Text",
             MainTab::Math => "Math",
             MainTab::Events => "Events",
@@ -205,7 +212,7 @@ impl MainTab {
     /// Whether it is laid out by archetype first ([`SecondaryTab`]), then by group box.
     pub fn has_secondary_tabs(self) -> bool {
         match self {
-            MainTab::Images | MainTab::Shapes => true,
+            MainTab::Images | MainTab::Shapes2D | MainTab::Shapes3D => true,
             MainTab::Text
             | MainTab::Math
             | MainTab::Events
@@ -428,7 +435,7 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
     let Some(main_type) = main_pin_type(interface, archetype) else {
         return Vec::new();
     };
-    let main_tabs = main_tabs_of(&main_type, archetype);
+    let main_tabs = main_tabs_of(&main_type, archetype, interface.follows_dimension());
     let secondary_tab = SecondaryTab::of(interface);
     let mut spots: Vec<EntrySpot> = (main_tabs.iter())
         .flat_map(|main_tab| scene_spots_in_tab(*main_tab, secondary_tab, metadata))
@@ -497,14 +504,23 @@ pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
 
 /// The main tabs listing a scene whose main pin is of `main_type`: its type's tab, except for an
 /// effect, which is lifted onto functions of a position when they are wired into it. One on a
-/// single scalar or colour is listed where a function of a 2D position to that value is (Images,
-/// or Shapes for a distance), and one on a position in both Images and Shapes, since it deforms
-/// whatever is drawn at it (`339-Shapes Tab and Type Colours.md`).
-fn main_tabs_of(main_type: &SlotType, archetype: Option<Archetype>) -> Vec<MainTab> {
+/// single scalar or colour is listed where a function of a 2D position to that value is (Images),
+/// one on a single distance with the shapes of both dimensions, which it works on alike, and one on
+/// a position where what is drawn at it is: Images and 2D Shapes for a `Position2D`, 3D Shapes for a
+/// `Position3D` (`339-Shapes Tab and Type Colours.md`). A scene following the dimension
+/// (`follows_dimension`), read in 2D, is listed with the 3D shapes too wherever it is with the 2D
+/// ones.
+fn main_tabs_of(
+    main_type: &SlotType,
+    archetype: Option<Archetype>,
+    follows_dimension: bool,
+) -> Vec<MainTab> {
     let is_effect = archetype.is_some_and(Archetype::is_effect);
-    match main_type.single_value_type() {
+    let mut tabs = match main_type.single_value_type() {
+        Some(ValueType::SignedDistance) if is_effect => vec![MainTab::Shapes2D, MainTab::Shapes3D],
+        Some(ValueType::Position3D) if is_effect => vec![MainTab::Shapes3D],
         Some(value_type) if is_effect && value_type.is_position() => {
-            vec![MainTab::Images, MainTab::Shapes]
+            vec![MainTab::Images, MainTab::Shapes2D]
         }
         Some(value_type)
             if is_effect && (value_type.is_scalar_number() || value_type.is_color()) =>
@@ -514,7 +530,12 @@ fn main_tabs_of(main_type: &SlotType, archetype: Option<Archetype>) -> Vec<MainT
             ))]
         }
         _ => vec![MainTab::of(main_type)],
+    };
+    if follows_dimension && tabs.contains(&MainTab::Shapes2D) && !tabs.contains(&MainTab::Shapes3D)
+    {
+        tabs.push(MainTab::Shapes3D);
     }
+    tabs
 }
 
 /// The spots of a scene in `main_tab`, each tab laid out its own way.
@@ -832,14 +853,23 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
             generator("Percentage"),
             [spot_in_other_box(MainTab::Images, SecondaryTab::Generators)]
         );
+        let sphere = brick_spots(
+            r#"{outputs: [{id: "main", type: {parameters: ["Position3D"], returns: "SignedDistance"}, role: "generator.output"}]}"#,
+            "fn main(p: vec3f) -> f32 { return length(p) - 1.0; }",
+        );
+        assert_eq!(
+            sphere,
+            [spot_in_other_box(MainTab::Shapes3D, SecondaryTab::Generators)]
+        );
         assert_eq!(
             generator("SignedDistance"),
-            [spot_in_other_box(MainTab::Shapes, SecondaryTab::Generators)]
+            [spot_in_other_box(MainTab::Shapes2D, SecondaryTab::Generators)]
         );
     }
 
     /// An effect on a single value works on the images of it it is lifted onto: a ramp of a
-    /// number is an image modifier, and one of a position deforms images and shapes alike.
+    /// number is an image modifier, one of a 2D position deforms images and 2D shapes alike, one of
+    /// a 3D position 3D shapes, and one of a distance works on the shapes of both dimensions.
     #[test]
     fn a_modifier_of_a_single_value_is_listed_where_it_is_lifted_onto() {
         let modifier = |value_type: &str, wgsl_type: &str| {
@@ -858,16 +888,28 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
             modifier("Position2D", "vec2f"),
             [
                 spot_in_other_box(MainTab::Images, SecondaryTab::Modifiers),
-                spot_in_other_box(MainTab::Shapes, SecondaryTab::Modifiers),
+                spot_in_other_box(MainTab::Shapes2D, SecondaryTab::Modifiers),
             ]
         );
         assert_eq!(
+            modifier("Position3D", "vec3f"),
+            [spot_in_other_box(MainTab::Shapes3D, SecondaryTab::Modifiers)]
+        );
+        // Following the dimension, it deforms the 3D shapes too.
+        assert_eq!(
             modifier("Position", "Position"),
-            modifier("Position2D", "vec2f")
+            [
+                spot_in_other_box(MainTab::Images, SecondaryTab::Modifiers),
+                spot_in_other_box(MainTab::Shapes2D, SecondaryTab::Modifiers),
+                spot_in_other_box(MainTab::Shapes3D, SecondaryTab::Modifiers),
+            ]
         );
         assert_eq!(
             modifier("SignedDistance", "f32"),
-            [spot_in_other_box(MainTab::Shapes, SecondaryTab::Modifiers)]
+            [
+                spot_in_other_box(MainTab::Shapes2D, SecondaryTab::Modifiers),
+                spot_in_other_box(MainTab::Shapes3D, SecondaryTab::Modifiers),
+            ]
         );
         assert_eq!(
             modifier("Integer", "i32"),
@@ -880,7 +922,7 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
     }
 
     /// Rendering a shape to its coverage draws no image of its own: listed with the shapes'
-    /// renderers only.
+    /// renderers only, of both dimensions.
     #[test]
     fn a_renderer_of_a_shape_to_a_single_value_is_with_the_shapes_only() {
         let soft_shape = brick_spots(
@@ -889,7 +931,10 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         );
         assert_eq!(
             soft_shape,
-            [spot_in_other_box(MainTab::Shapes, SecondaryTab::Renderers)]
+            [
+                spot_in_other_box(MainTab::Shapes2D, SecondaryTab::Renderers),
+                spot_in_other_box(MainTab::Shapes3D, SecondaryTab::Renderers),
+            ]
         );
     }
 
