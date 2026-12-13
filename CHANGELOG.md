@@ -20,6 +20,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- 🟦 Coollab 1's shapes are back: Polygon, Star, Moon, Segment, Cairo Tiling, Mask to Shape, Invert Shape, Round Corners, Engrave, Intersection Border, Shape Glow and Shape Debug. Union, Intersection and Difference pick their edge - sharp, smooth, bead, slope or stairs - and replace the Smooth ones.
+- 💥 Rectangle's dimensions are its whole width and height, no longer half of them, and Extrude is renamed Inflate: a project taking their new version draws its rectangles half as big.
 - 🟦 Coollab 1's greyscale nodes are back: Color Component (a colour's lightness, chroma, hue or alpha), White Noise, Simplex Noise, Voronoise, Worley Noise, Mandelbrot, Sparkle, Stippling, Greyscale Halftone (adaptive cells included), Square Wave and Spikes.
 - 🟦 Coollab 1's colour effects are back: HSL Adjustments, Filter Tone, Tint Shadows and Highlights, Posterize, Sepia, Monochrome, Chroma Key, Vignetting, Film Grain, Glow, RGB Split, Chromatic Aberration and Glitch, and Flare draws a lens flare to lay over an image.
 - 🟦 Coollab 1's transforms are back: Flip, Skew, Pixelate (squares, triangles or hexagons), Kaleidoscope, Symmetry, Star Symmetry, Fisheye, Bulge, Perspective Warp, Circular Inversion, Mobius and Joukowsky Transforms, Julia, Repeat, Hexagonal Tiling, Mirror Repeat in Circle, Liquid Warp, Screen Shake, Dithered Blur and Drop. Rotate turns around a center of your choice, and Scale zooms around one, scaling the right way.

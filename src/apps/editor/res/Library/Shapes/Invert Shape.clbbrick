@@ -1,0 +1,15 @@
+```json5
+{
+    inputs: [
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+    ],
+    outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],
+    keywords: ["inside out", "negate", "complement", "hole"],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return -shape();
+}
+```

@@ -123,6 +123,16 @@ const SHIPPED_MODULES: &[(&str, Option<Dimension>, &str)] = &[
         None,
         include_str!("../../../../apps/editor/res/Library/Modules/hexagonal_grid.wgsl"),
     ),
+    (
+        "coollab::star",
+        None,
+        include_str!("../../../../apps/editor/res/Library/Modules/star.wgsl"),
+    ),
+    (
+        "coollab::shape_edges",
+        None,
+        include_str!("../../../../apps/editor/res/Library/Modules/shape_edges.wgsl"),
+    ),
 ];
 
 #[cfg(test)]

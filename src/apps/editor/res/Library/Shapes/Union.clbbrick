@@ -3,16 +3,35 @@
     inputs: [
         {id: "shape1", type: "SignedDistance", role: "blend.under"},
         {id: "shape2", type: "SignedDistance", role: "blend.over"},
+        {id: "edge", type: "Enum", options: ["sharp", "smooth", "bead", "slope", "stairs"]},
+        {id: "edge_size", type: "Length", default: 0.1, editing: {scale: "log"}},
+        {id: "steps", type: "Integer", default: 3, domain: {min: {Inclusive: 1}, max: "Unbounded"}},
     ],
-    outputs: [{id: "main", type:"SignedDistance", role: "blend.output"}],
-    keywords: ["boolean"],
+    outputs: [{id: "main", type: "SignedDistance", role: "blend.output"}],
+    keywords: ["boolean", "merge", "combine", "add", "smooth", "smin", "fillet", "chamfer", "bevel"],
 }
 ```
 
 ```wgsl
+import coollab::shape_edges::{union_beads, union_slope, union_smooth, union_stairs};
 
+// The edges are the hg_sdf library's (https://mercury.sexy/hg_sdf/).
 fn main() -> f32 {
-    return min(shape1(),shape2());
+    let a = shape1();
+    let b = shape2();
+    let edge = edge();
+    if edge == edge_SMOOTH {
+        return union_smooth(a, b, edge_size());
+    }
+    if edge == edge_BEAD {
+        return union_beads(a, b, edge_size(), steps());
+    }
+    if edge == edge_SLOPE {
+        return union_slope(a, b, edge_size());
+    }
+    if edge == edge_STAIRS {
+        return union_stairs(a, b, edge_size(), steps());
+    }
+    return min(a, b);
 }
-
 ```

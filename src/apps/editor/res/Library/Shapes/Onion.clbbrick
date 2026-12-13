@@ -1,17 +1,17 @@
 ```json5
 {
     inputs: [
-        {id: "shape", type: "SignedDistance", role: "modifier.input"}, 
-        {id: "spacing", type: "Length", default: 0., editing: {scale: "log"}},
-
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "spacing", type: "Length", default: 0.05, editing: {scale: "log"}},
     ],
-    outputs: [{id: "main", type:"SignedDistance", role: "generator.output"}],
-    keywords: ["repetition", "fract","modulo"],
+    outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],
+    keywords: ["rings", "concentric", "layers", "repetition"],
 }
 ```
 
 ```wgsl
+// Concentric copies of the shape's edge, `spacing` apart, inside and out.
 fn main() -> f32 {
-    return (abs(shape())%spacing())-.5*spacing();
+    return abs(shape()) % spacing() - 0.5 * spacing();
 }
 ```

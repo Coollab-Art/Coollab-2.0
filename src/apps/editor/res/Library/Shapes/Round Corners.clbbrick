@@ -1,0 +1,23 @@
+```md
+Shrinks the shape around its center, then grows it back by the radius: its size stays the same where the shape radius is the shape's own.
+```
+
+```json5
+{
+    inputs: [
+        {id: "shape", type: {parameters: ["Position"], returns: "SignedDistance"}, role: "modifier.input"},
+        {id: "radius", type: "Length", default: 0.05, editing: {scale: "log"}},
+        {id: "shape_radius", type: "Length", default: 0.5, editing: {scale: "log"}},
+        {id: "center", type: "Position", default: [0, 0]},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position"], returns: "SignedDistance"}, role: "modifier.output"}],
+    keywords: ["rounded", "fillet", "bevel", "smooth corners"],
+}
+```
+
+```wgsl
+fn main(p: Position) -> f32 {
+    let shrink = (shape_radius() - radius()) / shape_radius();
+    return shape(center() + (p - center()) / shrink) * shrink - radius();
+}
+```

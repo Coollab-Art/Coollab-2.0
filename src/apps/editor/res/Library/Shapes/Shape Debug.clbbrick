@@ -1,0 +1,33 @@
+```md
+The whole distance field: its inside and outside, darker near the edge, with lines of equal distance. To see what a shape's distance looks like, and where it is wrong.
+```
+
+```json5
+{
+    inputs: [
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "inside", type: "Color", space: "oklab", default: {r: 0.65, g: 0.85, b: 1, a: 1}},
+        {id: "outside", type: "Color", space: "oklab", default: {r: 0.9, g: 0.6, b: 0.3, a: 1}},
+        {id: "edge", type: "Color", space: "oklab", default: {r: 1, g: 1, b: 1, a: 1}},
+    ],
+    outputs: [{id: "main", type: "Color", space: "oklab", alpha: "Straight", role: "modifier.output"}],
+    keywords: ["sdf", "distance field", "isolines", "visualize", "inspect"],
+}
+```
+
+```wgsl
+// Inigo Quilez's view of a distance field (https://www.shadertoy.com/view/3ltSW2). Scaling an Oklab
+// colour mixes it toward black, evenly to the eye.
+fn main() -> vec4f {
+    let distance = shape();
+    var color = outside().rgb;
+    if distance < 0.0 {
+        color = inside().rgb;
+    }
+    color *= 1.0 - exp(-4.0 * abs(distance));
+    color *= 0.8 + 0.2 * cos(150.0 * distance);
+    // The edge drawn about two pixels wide.
+    let on_edge = 1.0 - smoothstep(0.0, 2.0 * footprint(), abs(distance));
+    return vec4f(mix(color, edge().rgb, on_edge), 1.0);
+}
+```

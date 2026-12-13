@@ -11,7 +11,7 @@ Each type is mixed its own way: two angles go around the circle the shortest way
         {id: "t", type: "Percentage", default: 0.5, role: "transition.progress"},
     ],
     outputs: [{id: "main", type: "T", role: "transition.output"}],
-    keywords: ["lerp", "blend", "interpolate"],
+    keywords: ["lerp", "blend", "interpolate", "morph"],
 }
 ```
 

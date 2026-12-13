@@ -1,0 +1,25 @@
+```json5
+{
+    id: "rectangle",
+    inputs: [
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "dimensions", type: "Size2D", default: [1.618, 1], editing: {scale: "log"}},
+        {id: "roundness", type: "Percentage", default: 0},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
+    keywords: ["box", "rounded rectangle", "card"],
+}
+```
+
+```wgsl
+// From Inigo Quilez's 2D distance functions (https://iquilezles.org/articles/distfunctions2d/), its
+// rounding after Ned Makes Games' "Rounded rectangle" (https://www.youtube.com/watch?v=WuNdmjca7eM).
+
+// Shrunk, then grown back rounded: a roundness of 1 rounds its shorter sides into half disks.
+fn main(p: vec2f) -> f32 {
+    let half_size = dimensions() / 2.0;
+    let rounding = roundness() * min(abs(half_size.x), abs(half_size.y));
+    let q = abs(p - center()) - half_size + rounding;
+    return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - rounding;
+}
+```

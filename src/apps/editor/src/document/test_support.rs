@@ -700,6 +700,11 @@ pub fn library() -> SceneLibrary {
             "Modules/blend.wgsl",
             include_str!("../../res/Library/Modules/blend.wgsl"),
         ),
+        // What the shape blends import.
+        (
+            "Modules/shape_edges.wgsl",
+            include_str!("../../res/Library/Modules/shape_edges.wgsl"),
+        ),
     ] {
         library.add_or_replace_entry(LibraryEntry::of_module(&location(path), text).unwrap());
     }

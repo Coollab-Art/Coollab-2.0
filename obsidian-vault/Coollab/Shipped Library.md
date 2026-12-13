@@ -14,6 +14,7 @@ What Coollab ships in its [[Library]] (`src/apps/editor/res/Library`): only entr
 
 ## Friction
 
+- Coollab 1's Join N Times has no [[Brick]] equivalent: it repeated a shape whose parameters read the loop's index, and a Brick takes a single distance with no index to vary. Needs a loop over an index feeding a function input (a Repeat taking `Integer -> SignedDistance`)?
 - A [[Brick]] has one plain output (`brick/graph.rs`: "a Brick of N outputs playing no simulation role" is unsupported), so Split Color, the inverse of Combine Color, shipped as Color Component, one component picked by an Enum: getting all four takes four UiNodes. Several plain outputs, each a function the graph calls?
 - A [[Brick]] cannot read the render size, so Vignetting is a circle instead of an ellipse fitting the image (`TODO(Library)` in it).
 - A [[Brick]] cannot read the clock: an input plays only an archetype part or `particle_shape` (`DeclaredInputRole`), so Liquid Warp, Screen Shake and Drop take a `TimePoint` input the user wires a Time node into, and do nothing over time until then. An input playing `ClockRole::CurrentTime`, inherited as a graph's Time is?

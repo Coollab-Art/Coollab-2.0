@@ -1,0 +1,32 @@
+```json5
+{
+    inputs: [
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "radius", type: "Length", default: 0.5, editing: {scale: "log"}},
+        {id: "cut_radius", type: "Length", default: 0.4, editing: {scale: "log"}},
+        {id: "cut_offset", type: "Length", default: 0.25, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
+    keywords: ["crescent", "lune"],
+}
+```
+
+```wgsl
+// From Inigo Quilez's 2D distance functions (https://iquilezles.org/articles/distfunctions2d/).
+
+// A disk, cut by a second one `cut_offset` to its right.
+fn main(p: vec2f) -> f32 {
+    let outer = radius();
+    let cut = cut_radius();
+    let offset = cut_offset();
+    var q = p - center();
+    q.y = abs(q.y);
+    // Where the two circles cross: the horns' tip.
+    let tip_x = (outer * outer - cut * cut + offset * offset) / (2.0 * offset);
+    let tip_y = sqrt(max(outer * outer - tip_x * tip_x, 0.0));
+    if offset * (q.x * tip_y - q.y * tip_x) > offset * offset * max(tip_y - q.y, 0.0) {
+        return length(q - vec2f(tip_x, tip_y));
+    }
+    return max(length(q) - outer, cut - length(q - vec2f(offset, 0.0)));
+}
+```

@@ -1,0 +1,22 @@
+```md
+A band along where the edges of the two shapes cross, and nothing of the shapes themselves: dots in 2D, a pipe in 3D.
+```
+
+```json5
+{
+    inputs: [
+        {id: "shape1", type: "SignedDistance", role: "blend.under"},
+        {id: "shape2", type: "SignedDistance", role: "blend.over"},
+        {id: "thickness", type: "Length", default: 0.2, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: "SignedDistance", role: "blend.output"}],
+    keywords: ["pipe", "crossing", "meeting", "seam"],
+}
+```
+
+```wgsl
+// The hg_sdf library's fOpPipe (https://mercury.sexy/hg_sdf/).
+fn main() -> f32 {
+    return length(vec2f(shape1(), shape2())) - 0.5 * thickness();
+}
+```

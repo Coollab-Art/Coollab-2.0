@@ -1,0 +1,20 @@
+```json5
+{
+    inputs: [
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "size", type: "Length", default: 1, editing: {scale: "log"}},
+        {id: "strength", type: "Number", default: 0.2, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: "Opacity", role: "modifier.output"}],
+    keywords: ["halo", "aura", "light", "bloom", "neon"],
+}
+```
+
+```wgsl
+// Coollab 1's Glow, after inspirnathan's glow shader
+// (https://inspirnathan.com/posts/65-glow-shader-in-shadertoy/): 1 inside, fading as a power of
+// the distance outside.
+fn main() -> f32 {
+    return pow(max(shape() / size(), 0.0) + 1.0, -1.0 / strength());
+}
+```

@@ -1,0 +1,21 @@
+```md
+A negative amount shrinks it.
+```
+
+```json5
+{
+    id: "Extrude",
+    inputs: [
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
+        {id: "amount", type: "Length", default: 0.05, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],
+    keywords: ["thicken", "grow", "dilate", "offset", "expand"],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return shape() - amount();
+}
+```

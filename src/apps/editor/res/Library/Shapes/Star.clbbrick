@@ -1,0 +1,26 @@
+```json5
+{
+    inputs: [
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "radius", type: "Length", default: 0.5, editing: {scale: "log"}},
+        {id: "branches", type: "Integer", default: 5, domain: {min: {Inclusive: 3}, max: "Unbounded"}},
+        {id: "pointiness", type: "Percentage", default: 0.5},
+        {id: "roundness", type: "Percentage", default: 0},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
+    keywords: ["pentagram", "spikes", "sparkle", "asterisk"],
+}
+```
+
+```wgsl
+// From Inigo Quilez's 2D distance functions (https://iquilezles.org/articles/distfunctions2d/).
+import coollab::star::star_distance;
+
+// A pointiness of 0 is a regular polygon. Shrunk, then grown back rounded: its tips stay `radius`
+// from its centre, a disk at a roundness of 1.
+fn main(p: vec2f) -> f32 {
+    let rounding = roundness() * radius();
+    let sides_angle_divisor = mix(f32(branches()), 2.0, pointiness());
+    return star_distance(p - center(), radius() - rounding, branches(), sides_angle_divisor) - rounding;
+}
+```

@@ -1,0 +1,40 @@
+```json5
+{
+    inputs: [
+        {id: "cell_size", type: "Length", default: 0.3, editing: {scale: "log"}},
+        {id: "angle", type: "Angle", default: 0.8985, unit: "Radians"},
+        {id: "thickness", type: "Length", default: 0.01, editing: {scale: "log"}},
+        {id: "flip_every_other_tile", type: "Bool", default: true},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
+    keywords: ["pentagons", "grid", "mosaic", "paving"],
+}
+```
+
+```wgsl
+// After The Art of Code's "Cairo Tiling" (https://youtu.be/51LwM2R_e_o).
+import coollab::angle::TAU;
+
+// The lines between the tiles: in each square cell, folded into one quarter, a slanted side and
+// the straight ones along the cell's middle.
+fn main(p: vec2f) -> f32 {
+    let in_cells = p / cell_size();
+    let cell = floor(in_cells);
+    // A Bool reaches WGSL as a u32.
+    let flip = flip_every_other_tile() == 1u;
+    var q = abs(in_cells - cell - 0.5);
+    if flip && ((i32(cell.x) + i32(cell.y)) & 1) == 1 {
+        q = q.yx;
+    }
+    let slant = angle() + TAU / 4.0;
+    let normal = vec2f(sin(slant), cos(slant));
+    var distance = dot(q - 0.5, normal);
+    distance = min(distance, q.x);
+    distance = max(distance, -q.y);
+    distance = abs(distance);
+    if flip {
+        distance = min(distance, dot(q - 0.5, vec2f(normal.y, -normal.x)));
+    }
+    return distance * cell_size() - thickness() / 2.0;
+}
+```
