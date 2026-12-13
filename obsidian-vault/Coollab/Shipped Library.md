@@ -16,3 +16,7 @@ What Coollab ships in its [[Library]] (`src/apps/editor/res/Library`): only entr
 
 - An entry's id is its file's name by default, unique in its package whatever its folder, so entries of different worlds sharing a natural name collide: the colour Difference blend could not be `Difference`, the shape boolean's, and the colour Add, Subtract, Multiply and Divide took files named `Multiply Blend` declaring `name: "Multiply"` to leave the plain ids to the planned number blends. Every future collision needs the same trick. Ids namespaced by world, or the name declared and the id derived from it plus the world?
 - One library file that fails to load (an untracked WIP Brick) fails all four shipped-library tests in the editor (`every_shipped_node_compiles_when_placed_alone` and its siblings), which then check nothing else: the tests read the whole folder or fail. Report the broken file and keep checking the rest?
+
+## The import of Coollab 1's nodes
+
+- Coollab 1's nodes count as Coollab's own, those drawing on others' work included (Inigo Quilez's distance functions, Shadertoy-inspired distortions): they ship rewritten as [[Brick]]s to v2's rules, each crediting in a comment the work it drew on (`guidelines/library.md`).

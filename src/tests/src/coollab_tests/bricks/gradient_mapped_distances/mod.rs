@@ -74,11 +74,7 @@ fn scenes() -> Result<Scenes> {
     let mut scenes = Scenes::new();
     for (id, name, path) in [
         (DISTANCE, "distance", beside_the_test("distance.clbbrick")),
-        (
-            GRADIENT,
-            "Color Ramp",
-            shipped_brick_path("Color Ramp"),
-        ),
+        (GRADIENT, "Color Ramp", shipped_brick_path("Color Ramp")),
     ] {
         let source = BrickText::read(&path)?;
         scenes.insert_keeping_compiles(Scene::from_source(

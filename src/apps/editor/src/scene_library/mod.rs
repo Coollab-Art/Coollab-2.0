@@ -17,8 +17,8 @@ use utils::{ResultExt, internal_error};
 
 /// Where the library we ship lives (`214-Scene Formats.md`: a folder of entries of every format,
 /// filed by what they work on - `Images/`, `Shapes/`, `Particles/`, ... - for developers to
-/// browse, since nothing reads the folders). A debug build reads
-/// them from the sources, so editing one shows up live. A release build looks where the packages
+/// browse, since nothing reads the entries' folders; `Modules/`'s layout names its modules). A
+/// debug build reads them from the sources, so editing one shows up live. A release build looks where the packages
 /// put them first, then in the sources, for a release build run from its `target/` folder. See
 /// `201-Cross-Platform Release Builds.md`.
 pub fn shipped_library_folder() -> Result<PathBuf> {
@@ -175,7 +175,7 @@ mod tests {
     use slots::LibraryEntryId;
     use slots::prelude::Value;
     use slots::{ElementRole, Member, SimulationRole, SlotId, SlotType, Table, ValueType};
-    use std::collections::HashSet;
+    use std::collections::{BTreeSet, HashSet};
     use std::sync::Arc;
 
     const GENERATOR: &str = r#"/*
@@ -449,6 +449,49 @@ void main() { gl_FragColor = vec4(1.0); }
             }
         }
         assert!(repeated.is_empty(), "{}", repeated.join("\n"));
+    }
+
+    /// No shipped Brick declares a slot's label it would read without declaring one: its id as
+    /// words, or what its role names it (`guidelines/library.md`). An ISF's `LABEL`s stay, for
+    /// the other hosts that do not derive them.
+    #[test]
+    fn no_shipped_label_repeats_its_default() {
+        let scene_library = load_scene_library();
+        let mut repeated = BTreeSet::new();
+        let bricks = (scene_library.listed_entries())
+            .filter(|entry| matches!(entry.source(), CopySource::Scene(SceneCopySource::Brick(_))));
+        for entry in bricks {
+            let interface = entry.interface();
+            for dimension in [Dimension::Two, Dimension::Three] {
+                for input in &interface.inputs {
+                    let undeclared = input.clone().with_label(None, None);
+                    if input.fields(dimension).label.is_some()
+                        && undeclared.pin_label(dimension) == input.pin_label(dimension)
+                        && undeclared.label(dimension) == input.label(dimension)
+                    {
+                        repeated.insert(format!("{}: {}", entry.display_name(), input.contract.id));
+                    }
+                }
+                for output in &interface.outputs {
+                    let undeclared = output.clone().with_label(None, None);
+                    if output.fields(dimension).label.is_some()
+                        && undeclared.pin_label(dimension) == output.pin_label(dimension)
+                        && undeclared.label(dimension) == output.label(dimension)
+                    {
+                        repeated.insert(format!(
+                            "{}: {}",
+                            entry.display_name(),
+                            output.contract.id
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(
+            repeated.is_empty(),
+            "{}",
+            repeated.into_iter().collect::<Vec<_>>().join("\n")
+        );
     }
 
     fn is_for_tests_only(entry: &LibraryEntry) -> bool {

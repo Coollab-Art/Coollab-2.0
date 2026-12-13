@@ -328,7 +328,7 @@ fn init(element_id: u32) -> Vector { var at = Vector(); at.x = 2.0 * radius(); r
 ```
 "#;
 
-/// A disk: a stand-in for the shipped `Bricks/Disk.clbbrick`, `coollab::Disk` in the test
+/// A disk: a stand-in for the shipped `Shapes/Disk.clbbrick`, `coollab::Disk` in the test
 /// library ([`library`]).
 pub const DISK_BRICK: &str = r#"
 ```json5
@@ -345,7 +345,7 @@ fn main(p: vec2f) -> f32 {
 ```
 "#;
 
-/// A stand-in for the shipped `Bricks/Keyframes.clbbrick`, importing no module: the value of the
+/// A stand-in for the shipped `Math/Keyframes.clbbrick`, importing no module: the value of the
 /// key `t` falls on, a function of its `t` with nothing wired into it - the Inspector's keyframe
 /// editor plots it.
 pub const KEYFRAMED_BRICK: &str = r#"
@@ -377,7 +377,7 @@ fn main() -> f32 {
 ```
 "#;
 
-/// A stand-in for the shipped `Bricks/Color Ramp.clbbrick`, importing no module: the colour of
+/// A stand-in for the shipped `Images/Color Ramp.clbbrick`, importing no module: the colour of
 /// the key a pixel's x falls on, its keys a table its UiNode holds.
 pub const KEYED_BRICK: &str = r#"
 ```json5
@@ -407,7 +407,7 @@ fn main(p: vec2f) -> vec4f {
 ```
 "#;
 
-/// A stand-in for the shipped `Bricks/Outline.clbbrick`, `coollab::Outline` in the test
+/// A stand-in for the shipped `Shapes/Outline.clbbrick`, `coollab::Outline` in the test
 /// library ([`library`]). Its shape, a role input, declares no default: it takes its
 /// ValueType's, `coollab::Disk`, lifted.
 pub const OUTLINE_BRICK: &str = r#"

@@ -5,8 +5,8 @@ Multiplies the alpha of a particle's colour.
 ```json5
 {
     inputs: [
-        {id: "opacity", label: "Opacity", type: {value_type: "Opacity"}, default: 1},
-        {id: "variation", label: "Variation", type: {value_type: "Percentage"}, default: 0, description: "How much fainter some are: at 100%, some invisible."},
+        {id: "opacity", type: "Opacity", default: 1},
+        {id: "variation", type: "Percentage", default: 0},
     ],
     outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "opacity"}}}],
 }

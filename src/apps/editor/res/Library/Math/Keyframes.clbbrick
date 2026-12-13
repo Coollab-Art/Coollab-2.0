@@ -14,7 +14,7 @@ Wired the time, it animates; wired any number, it reshapes it; with nothing wire
                 {position: 1, value: 1, interpolation: "Linear"},
             ],
         },
-        {id: "extrapolation", type: "Enum", options: ["clamp", "repeat", "ping_pong"], description: "Before the first key and after the last: held at the nearest key, repeated, or repeated back and forth."},
+        {id: "extrapolation", type: "Enum", options: ["clamp", "repeat", "ping_pong"]},
     ],
     outputs: [{id: "main", type: "Number", role: "modifier.output"}],
     keywords: ["curve", "animation", "envelope", "easing", "ramp", "remap"],

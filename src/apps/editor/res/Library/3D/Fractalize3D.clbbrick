@@ -2,11 +2,11 @@
 {
     inputs: [
         {id: "image", type: {parameters: ["Position3D"], returns: "Percentage"}, role: "modifier.input"},
-        {id: "octaves", type: "Integer", default: 5, domain: {min: {Inclusive: 1}, max: "Unbounded"}, description: "How many copies are averaged, each finer than the last."},
+        {id: "octaves", type: "Integer", default: 5, domain: {min: {Inclusive: 1}, max: "Unbounded"}},
         {id: "base_frequency", type: "Number", default: 2, editing: {scale: "log"}},
         {id: "base_amplitude", type: "Number", default: 0.5, editing: {scale: "log"}},
-        {id: "lacunarity", type: "Number", default: 2, editing: {scale: "log"}, description: "How much finer each copy is than the last."},
-        {id: "gain", type: "Percentage", default: 0.5, description: "How much each copy weighs against the last."},
+        {id: "lacunarity", type: "Number", default: 2, editing: {scale: "log"}},
+        {id: "gain", type: "Percentage", default: 0.5},
     ],
     outputs: [{id: "main", type: {parameters: ["Position3D"], returns: "Percentage"}, role: "modifier.output"}],
     categories: ["Noise"],

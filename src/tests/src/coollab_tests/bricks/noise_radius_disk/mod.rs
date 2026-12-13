@@ -40,7 +40,10 @@ pub fn test() -> Result<Project> {
     Ok(Project {
         graph,
         shown: UiNodeIndex(2),
-        scenes: scenes(&[(NOISE, "petals", noise), (DISK, "Disk", shipped_brick_path("Disk"))])?,
+        scenes: scenes(&[
+            (NOISE, "petals", noise),
+            (DISK, "Disk", shipped_brick_path("Disk")),
+        ])?,
         authored: Authored::default(),
     })
 }

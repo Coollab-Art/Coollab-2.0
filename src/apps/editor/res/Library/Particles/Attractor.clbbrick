@@ -7,9 +7,9 @@ Tip: with Drag, particles settle around the point instead of orbiting it forever
 ```json5
 {
     inputs: [
-        {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
-        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 0.5, description: "Negative, it repels."},
-        {id: "softness", label: "Softness", type: {value_type: "Length"}, default: 0.1, editing: {scale: "log"}, description: "How close the pull stops growing, so a particle passing through the point is not flung away."},
+        {id: "center", type: "Vector", default: [0, 0]},
+        {id: "strength", type: "Number", default: 0.5},
+        {id: "softness", type: "Length", default: 0.1, editing: {scale: "log"}},
     ],
     // `min_rate_hz`: close to the point the pull changes fast, longer steps would fling particles away.
     outputs: [{role: "force", type: {parameters: [{role: "position"}]}, force: {min_rate_hz: 60}}],

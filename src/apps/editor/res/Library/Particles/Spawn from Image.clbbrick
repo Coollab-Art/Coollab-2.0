@@ -1,5 +1,5 @@
 ```md
-Scatters particles over an image, more where it is opaque, each born of the image's colour where it lands.
+Scatters particles over an image, more where it is opaque, each born of the image's colour where it lands. The area they are scattered over is as big as a 16:9 image by default.
 
 Tip: an Init Color rule would colour them too, and conflict with the image's colour.
 ```
@@ -7,12 +7,12 @@ Tip: an Init Color rule would colour them too, and conflict with the image's col
 ```json5
 {
     inputs: [
-        {id: "image", label: "Image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}}, bounds: "unbounded", description: "Its height spans the particles' space from bottom to top, centred, where Image pixels places its pixels. A shape or any function of a position works too."},
-        {id: "count", label: "Count", type: {value_type: "Integer"}, default: 2000, domain: {min: {Inclusive: 0}, max: "Unbounded"}, description: "How many particles each spawn scatters."},
+        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}}, bounds: "unbounded"},
+        {id: "count", type: "Integer", default: 2000, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
         // TODO(Particles) as big as the image whatever its aspect, once a default can read the
         // render size.
-        {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2], description: "The area they are scattered over: as big as a 16:9 image by default."},
-        {id: "spawning", label: "Spawn", type: {value_type: "Event"}, widget: "function", default: "coollab::events.on_first_frame", description: "When it scatters them: once at the start, unless another event is picked or wired in."},
+        {id: "size", type: "Vector", default: [3.56, 2, 2]},
+        {id: "spawning", label: "Spawn", type: "Event", widget: "function", default: "coollab::events.on_first_frame"},
     ],
     outputs: [
         {role: "emit_count"},

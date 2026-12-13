@@ -1,7 +1,3 @@
-```md
-Wired a shape or an image, moves it, in 2D or in 3D.
-```
-
 ```json5
 {
     inputs: [

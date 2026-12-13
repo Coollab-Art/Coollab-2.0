@@ -6,8 +6,8 @@ A colour from its lightness, chroma and hue, each a level: wire a pattern or a n
 {
     inputs: [
         {id: "lightness", type: "Percentage", default: 0.7},
-        {id: "chroma", type: "Percentage", default: 0.5, description: "How vivid: 0% a grey, 100% about the most vivid colours a screen shows."},
-        {id: "hue", type: "Percentage", default: 0, description: "A fraction of a turn around the colour wheel: 0% and 100% both a pink red."},
+        {id: "chroma", type: "Percentage", default: 0.5},
+        {id: "hue", type: "Percentage", default: 0, domain: {min: {Inclusive: 0}, max: {Exclusive: 1}, periodic: true}},
     ],
     // OkLCh, whose axes the three inputs are: a space picked at runtime would leave their labels
     // meaningless.

@@ -8,8 +8,8 @@ Tip: the over-life rules fade, shrink or recolour a particle along the life it g
 {
     inputs: [
         // TODO(Library) a `Duration`, once its widget and the tests setting it are checked.
-        {id: "lifetime", label: "Lifetime", type: {value_type: "Number"}, default: 2, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
-        {id: "variation", label: "Variation", type: {value_type: "Percentage"}, default: 0.25, description: "How much shorter some live: at 100%, some not at all."},
+        {id: "lifetime", type: "Number", default: 2, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "variation", type: "Percentage", default: 0.25},
     ],
     outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "lifetime"}}}],
 }

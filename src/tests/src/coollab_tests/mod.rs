@@ -265,7 +265,7 @@ fn add_default_function_copies(
 }
 
 /// Where the shipped Brick named `name` is, in whichever of the library's folders: they are for
-/// developers to browse, and nothing else reads them.
+/// developers to browse, and nothing reads them.
 fn shipped_brick_path(name: &str) -> PathBuf {
     let file_name = format!("{name}.clbbrick");
     let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../apps/editor/res/Library");

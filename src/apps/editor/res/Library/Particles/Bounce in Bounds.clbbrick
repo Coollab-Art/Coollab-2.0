@@ -1,4 +1,6 @@
 ```md
+Its box is as big as a 16:9 image by default.
+
 Tip: with Gravity, balls bouncing on a floor.
 ```
 
@@ -6,11 +8,11 @@ Tip: with Gravity, balls bouncing on a floor.
 {
     attributes: [{id: "hit_velocity", type: "Vector"}],
     inputs: [
-        {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
+        {id: "center", type: "Vector", default: [0, 0]},
         // TODO(Particles) as big as the image whatever its aspect, once a default can read the
         // render size.
-        {id: "size", label: "Size", type: {value_type: "Vector"}, default: [3.56, 2, 2], description: "As big as a 16:9 image by default."},
-        {id: "bounciness", label: "Bounciness", type: {value_type: "Percentage"}, default: 0.8, description: "How much of its speed a particle keeps as it bounces: at 0% it stops against the side."},
+        {id: "size", type: "Vector", default: [3.56, 2, 2]},
+        {id: "bounciness", type: "Percentage", default: 0.8},
     ],
     // The constraint keeps a particle in; the bounce is the evolve's, applied to the velocity the
     // step derived from the constraint's move.

@@ -10,7 +10,6 @@ Tip: Init Size gives the size it is born with, and Init Lifetime how long its li
     inputs: [
         {
             id: "size",
-            label: "Size",
             type: {parameters: ["Percentage"], returns: "Number"},
             default: {
                 function: "coollab::Keyframes",

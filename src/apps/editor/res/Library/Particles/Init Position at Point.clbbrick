@@ -1,7 +1,7 @@
 ```json5
 {
     inputs: [
-        {id: "point", label: "Point", type: {value_type: "Vector"}, default: [0, 0]},
+        {id: "point", type: "Vector", default: [0, 0]},
     ],
     outputs: [{role: "init", type: {returns: {role: "position"}}}],
 }

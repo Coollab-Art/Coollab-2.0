@@ -7,8 +7,8 @@ Tip: with Drag, particles settle on the outline instead of oscillating across it
 ```json5
 {
     inputs: [
-        {id: "shape", label: "Shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, bounds: {dilate: "{footprint}"}},
-        {id: "strength", label: "Strength", type: {value_type: "Number"}, default: 1, description: "Negative, it pushes particles away from the edge."},
+        {id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, bounds: {dilate: "{footprint}"}},
+        {id: "strength", type: "Number", default: 1},
     ],
     // `min_rate_hz`: the pull grows with the distance, as a spring's; longer steps would overshoot the edge.
     outputs: [{role: "force", type: {parameters: [{role: "position"}]}, force: {min_rate_hz: 60}}],

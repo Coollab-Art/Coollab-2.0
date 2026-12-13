@@ -6,7 +6,7 @@ Wired the time, it oscillates; with nothing wired into `x`, it is the wave itsel
 {
     inputs: [
         {id: "x", type: "Number", default: 0, role: "modifier.input"},
-        {id: "frequency", type: "Number", default: 1, editing: {scale: "log"}, description: "Waves per unit of `x`."},
+        {id: "frequency", type: "Number", default: 1, editing: {scale: "log"}},
         {id: "amplitude", type: "Number", default: 1},
     ],
     outputs: [{id: "main", type: "Number", role: "modifier.output"}],

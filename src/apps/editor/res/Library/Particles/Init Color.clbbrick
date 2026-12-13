@@ -1,7 +1,7 @@
 ```json5
 {
     inputs: [
-        {id: "color", label: "Color", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 0.6, b: 0.2, a: 1}, space: "linear_srgb", alpha: "Straight"},
+        {id: "color", type: {value_type: "Color", with_alpha: true}, default: {r: 1, g: 0.6, b: 0.2, a: 1}, space: "linear_srgb", alpha: "Straight"},
     ],
     // The colour read and written in linear light, where colours blend as light does.
     outputs: [{role: "init", type: {returns: {role: "color", space: "linear_srgb", alpha: "Straight"}}}],

@@ -7,10 +7,10 @@
 
 use super::{SPRITES, particle_scene};
 use crate::Result;
-use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::coollab_tests::add_default_function_copies;
 use crate::coollab_tests::add_sprites;
 use crate::coollab_tests::as_the_document_holds;
+use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::test_definition::Authored;
 use compiler::particles::{Dimension, ParticleShape};
 use coollab_formats::shipped_modules;

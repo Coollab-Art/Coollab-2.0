@@ -1,5 +1,5 @@
 ```md
-A photographic negative: black becomes white, red becomes cyan, and the transparency is kept.
+Keeps the transparency.
 ```
 
 ```json5

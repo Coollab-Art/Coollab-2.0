@@ -54,7 +54,11 @@ pub fn test() -> Result<Project> {
         graph,
         shown: UiNodeIndex(3),
         scenes: scenes(&[
-            (CHECKERBOARD, "Checkerboard", shipped_brick_path("Checkerboard")),
+            (
+                CHECKERBOARD,
+                "Checkerboard",
+                shipped_brick_path("Checkerboard"),
+            ),
             (ROTATE, "Rotate", shipped_brick_path("Rotate")),
             (ANGLE, "rightward angle", angle),
         ])?,

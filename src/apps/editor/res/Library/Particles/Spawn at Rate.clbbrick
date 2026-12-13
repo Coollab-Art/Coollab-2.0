@@ -8,7 +8,7 @@ Tip: without an Init rule writing it, every particle starts at the origin, at re
 {
     inputs: [
         // TODO(Library) a `Frequency` on a log scale, once its widget and the tests setting it are checked.
-        {id: "rate", label: "Rate", type: {value_type: "Number"}, default: 60, domain: {min: {Inclusive: 0}, max: "Unbounded"}, description: "Particles per second."},
+        {id: "rate", type: "Number", default: 60, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
     ],
     outputs: [{role: "emit_count", type: {parameters: [{role: "rng"}, {id: "dt", role: "frame_delta"}]}}],
 }

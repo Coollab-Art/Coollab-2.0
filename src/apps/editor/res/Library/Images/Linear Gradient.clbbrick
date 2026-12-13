@@ -5,9 +5,9 @@
 ```json5
 {
     inputs: [
-        {id: "center", type: "Position2D", default: [0, 0], description: "Where it is halfway, at 50%."},
-        {id: "angle", type: "Angle", default: 0, unit: "Radians", description: "The direction it rises along, counterclockwise from the right."},
-        {id: "span", type: "Length", default: 2, editing: {scale: "log"}, description: "How wide the band from 0 to 1 is."},
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "angle", type: "Angle", default: 0, unit: "Radians"},
+        {id: "span", type: "Length", default: 2, editing: {scale: "log"}},
     ],
     outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "generator.output"}],
     categories: ["Gradients"],

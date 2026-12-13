@@ -2,7 +2,7 @@
 {
     inputs: [
         {id: "shape", type: "SignedDistance", role: "modifier.input"},
-        {id: "hardness", type: "Percentage", default: 0.9, description: "At 0% the fade is 1 wide, at 100% about a pixel."},
+        {id: "hardness", type: "Percentage", default: 0.9},
         {id: "align", type: "Enum", options: ["centered", "inside", "outside"]},
     ],
     outputs: [{id: "main", type: "Opacity", role: "modifier.output"}],

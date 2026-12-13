@@ -8,13 +8,13 @@ Tip: add Gravity and Init Lifetime for a fountain.
 {
     inputs: [
         // TODO(Library) a `Frequency` on a log scale, once its widget and the tests setting it are checked.
-        {id: "rate", label: "Rate", type: {value_type: "Number"}, default: 60, domain: {min: {Inclusive: 0}, max: "Unbounded"}, description: "Particles per second."},
-        {id: "origin", label: "Origin", type: {value_type: "Vector"}, default: {"2d": [0, -0.8], "3d": [0, 0, 0]}},
-        {id: "direction", label: "Direction", type: {value_type: "Direction"}, default: {"2d": [0, 1], "3d": [0, 0, 1]}, frame: "World"},
+        {id: "rate", type: "Number", default: 60, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "origin", type: "Vector", default: {"2d": [0, -0.8], "3d": [0, 0, 0]}},
+        {id: "direction", type: "Direction", default: {"2d": [0, 1], "3d": [0, 0, 1]}, frame: "World"},
         // TODO(Particles) an exact cone, its spread an `Angle` input: `random_in_cone` scatters the direction within a ball, so `spread` is no angle yet.
-        {id: "spread", label: "Spread", type: {value_type: "Number"}, default: 0.3, editing: {soft_range: {min: 0, max: 1}}, description: "How far each strays from the direction: 0 throws them all along it, 1 over about the whole half-circle facing it - the half-sphere in 3D."},
-        {id: "speed", label: "Speed", type: {value_type: "Number"}, default: 1.5},
-        {id: "speed_variation", label: "Speed Variation", type: {value_type: "Percentage"}, default: 0.25, description: "How much slower some start: at 100%, some at rest."},
+        {id: "spread", type: "Number", default: 0.3, editing: {soft_range: {min: 0, max: 1}}},
+        {id: "speed", type: "Number", default: 1.5},
+        {id: "speed_variation", type: "Percentage", default: 0.25},
     ],
     outputs: [
         {role: "emit_count", type: {parameters: [{role: "rng"}, {id: "dt", role: "frame_delta"}]}},

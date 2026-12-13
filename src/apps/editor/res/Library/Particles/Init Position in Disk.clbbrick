@@ -7,9 +7,9 @@ Tip: on its edge with Init Velocity at Random, a ring bursting outward or caving
 ```json5
 {
     inputs: [
-        {id: "center", label: "Center", type: {value_type: "Vector"}, default: [0, 0]},
-        {id: "radius", label: "Radius", type: {value_type: "Length"}, default: 0.5, editing: {scale: "log"}},
-        {id: "on_edge", label: "On Edge", type: {value_type: "Bool"}, default: false, description: "Only on its edge: the circle, the sphere in 3D."},
+        {id: "center", type: "Vector", default: [0, 0]},
+        {id: "radius", type: "Length", default: 0.5, editing: {scale: "log"}},
+        {id: "on_edge", type: "Bool", default: false},
     ],
     outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "position"}}}],
 }
