@@ -138,8 +138,8 @@ fn on_first_frame() -> Result<Box<dyn ErasedHirNode>> {
 }
 
 /// An event in; on every other one it fires A, on the others B, starting
-/// with A, and Is A says which it fired last: a modifier of its event into Is
-/// A, A and B playing no part.
+/// with A, and Is A says which it fired last: a modifier of its event into A,
+/// so it reads and wires as an event node, B and Is A playing no part.
 fn flip_flop_interface() -> Result<Interface> {
     // Untriggered unless wired, or fired from the Inspector's Trigger button.
     let event = InputSlot::new(
@@ -155,12 +155,13 @@ fn flip_flop_interface() -> Result<Interface> {
         SlotId::new("is_a")?,
         LeafType::single(ValueType::Bool),
         ProducedEncoding::AtRuntime,
-    )
-    .with_role(Role::Archetype(ArchetypePart::ModifierOutput));
+    );
     Ok(Interface {
         inputs: vec![event],
         outputs: vec![
-            OutputSlot::new(event_output("a")?),
+            OutputSlot::new(
+                event_output("a")?.with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
+            ),
             OutputSlot::new(event_output("b")?),
             OutputSlot::new(is_a),
         ],
