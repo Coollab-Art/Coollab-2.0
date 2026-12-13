@@ -334,7 +334,7 @@ pub const DISK_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "radius", type: {value_type: "Length"}, default: 0.5}],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
 }
 ```
 
@@ -394,7 +394,7 @@ pub const KEYED_BRICK: &str = r#"
             ],
         },
     ],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "generator.output"}],
 }
 ```
 
@@ -433,7 +433,7 @@ pub const SQUARE_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "size", type: "Length", default: 0.4}],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
 }
 ```
 
@@ -469,7 +469,7 @@ pub const PLOT_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "curve", type: {parameters: ["Number"], returns: "Number"}}],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
 }
 ```
 
@@ -486,7 +486,7 @@ pub const RINGS_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "count", type: "Integer", default: 3, domain: {min: {Inclusive: 0}, max: "Unbounded"}}],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
 }
 ```
 
@@ -502,7 +502,7 @@ fn main(p: vec2f) -> f32 {
 pub const HALF_BRICK: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: "Number"}],
+    outputs: [{id: "main", type: "Number", role: "generator.output"}],
 }
 ```
 

@@ -5,7 +5,7 @@ An angle, given in degrees.
 ```json5
 {
     inputs: [{id: "degrees", type: "Number", default: 0}],
-    outputs: [{id: "main", type: "Angle", unit: "Radians"}],
+    outputs: [{id: "main", type: "Angle", unit: "Radians", role: "generator.output"}],
 }
 ```
 

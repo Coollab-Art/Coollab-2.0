@@ -246,7 +246,7 @@ fn producer_brick(typed: &Typed, function: bool) -> String {
         "
 ```json5
 {{
-    outputs: [{{id: \"main\", {output}}}],
+    outputs: [{{id: \"main\", {output}, role: \"generator.output\"}}],
 }}
 ```
 
@@ -277,7 +277,7 @@ fn reader_brick(typed: &Typed, reader: Reader) -> String {
 ```json5
 {{
     inputs: [{{id: \"x\", {input}}}],
-    outputs: [{{id: \"main\", type: {{parameters: [\"Position2D\"], returns: {{type: \"Color\", space: \"srgb\"}}}}}}],
+    outputs: [{{id: \"main\", type: {{parameters: [\"Position2D\"], returns: {{type: \"Color\", space: \"srgb\"}}}}, role: \"generator.output\"}}],
 }}
 ```
 

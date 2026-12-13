@@ -159,19 +159,13 @@ pub enum ClockRole {
 pub enum ArchetypePart {
     #[strum(serialize = "generator.output")]
     GeneratorOutput,
+    /// Its aliases are the parts it took over: a renderer's and an analyzer's ([`RENAMED_PARTS`]).
     #[strum(serialize = "modifier.input")]
+    #[serde(alias = "RendererInput", alias = "AnalyzerInput")]
     ModifierInput,
     #[strum(serialize = "modifier.output")]
+    #[serde(alias = "RendererOutput")]
     ModifierOutput,
-    /// What a renderer makes visible: something that isn't an ImageFunction.
-    #[strum(serialize = "renderer.input")]
-    RendererInput,
-    /// What a renderer draws its input as: an ImageFunction, or a single value, an image of it
-    /// once lifted (Soft Shape's coverage of a distance).
-    #[strum(serialize = "renderer.output")]
-    RendererOutput,
-    #[strum(serialize = "analyzer.input")]
-    AnalyzerInput,
     #[strum(serialize = "sink.input")]
     SinkInput,
     #[strum(serialize = "transition.from")]
@@ -192,21 +186,30 @@ pub enum ArchetypePart {
 
 /// What a scene is, derived from the archetype parts its slots play, never
 /// stored: a transition is any scene that has all four transition parts.
-/// The parts are declared, never derived from comparing types
-/// (`281-Renderer Archetype.md`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, strum::EnumIter)]
 pub enum Archetype {
     Generator,
-    /// Gives back the type it takes, so modifiers chain.
+    /// Takes a subject and gives a result, of any types: whether it renders its subject (a shape
+    /// into its coverage, particles into sprites) or analyzes it follows from those types, never
+    /// declared, so that it cannot contradict them.
     Modifier,
-    /// Takes something that isn't an image and gives an image, or a single value an image of
-    /// it is once lifted: makes it visible (particles drawn as sprites, a shape as its
-    /// coverage). The mirror of an analyzer.
-    Renderer,
-    Analyzer,
     Sink,
     Transition,
     Blend,
+}
+
+/// What a modifier does to its subject, derived from its types ([`Interface::modifier_kind`]): what
+/// the menu files it under.
+///
+/// [`Interface::modifier_kind`]: crate::Interface::modifier_kind
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ModifierKind {
+    /// Gives back its subject changed: an image an image, a number a number.
+    Modifies,
+    /// Makes visible what is no image: a shape as its coverage, particles as sprites.
+    Renders,
+    /// Gives what is no image of an image: its average colour, its histogram.
+    Analyzes,
 }
 
 /// Whether a slot is one of the inputs or one of the outputs.
@@ -554,15 +557,13 @@ impl ElementRole {
 }
 
 impl ArchetypePart {
-    /// Whether it is what an effect works on: a modifier's, a renderer's or an analyzer's input, a
-    /// blend's over and under, a transition's from and to - never a parameter, as a transition's
-    /// progress is, nor an output, nor a sink's input, which sends out only what is wired into it,
-    /// never a function standing in for it.
+    /// Whether it is what an effect works on: a modifier's input, a blend's over and under, a
+    /// transition's from and to - never a parameter, as a transition's progress is, nor an output,
+    /// nor a sink's input, which sends out only what is wired into it, never a function standing
+    /// in for it.
     pub fn is_subject(self) -> bool {
         match self {
             ArchetypePart::ModifierInput
-            | ArchetypePart::RendererInput
-            | ArchetypePart::AnalyzerInput
             | ArchetypePart::BlendOver
             | ArchetypePart::BlendUnder
             | ArchetypePart::TransitionFrom
@@ -571,15 +572,18 @@ impl ArchetypePart {
             | ArchetypePart::TransitionProgress
             | ArchetypePart::GeneratorOutput
             | ArchetypePart::ModifierOutput
-            | ArchetypePart::RendererOutput
             | ArchetypePart::TransitionOutput
             | ArchetypePart::BlendOutput => false,
         }
     }
 
-    /// The part a file writes `name`, its [`fmt::Display`]: `modifier.input`.
+    /// The part a file writes `name`, its [`fmt::Display`] (`modifier.input`) or one of its
+    /// [`RENAMED_PARTS`] (`renderer.input`).
     pub fn from_name(name: &str) -> Result<Self> {
-        parse_one_of(name, "archetype part")
+        match renamed_part(name) {
+            Some((_, part)) => Ok(part),
+            None => parse_one_of(name, "archetype part"),
+        }
     }
 
     /// What the user reads it as: "Transition: From".
@@ -588,9 +592,6 @@ impl ArchetypePart {
             ArchetypePart::GeneratorOutput => "Generator: Output",
             ArchetypePart::ModifierInput => "Modifier: Input",
             ArchetypePart::ModifierOutput => "Modifier: Output",
-            ArchetypePart::RendererInput => "Renderer: Input",
-            ArchetypePart::RendererOutput => "Renderer: Output",
-            ArchetypePart::AnalyzerInput => "Analyzer: Input",
             ArchetypePart::SinkInput => "Sink: Input",
             ArchetypePart::TransitionFrom => "Transition: From",
             ArchetypePart::TransitionTo => "Transition: To",
@@ -610,9 +611,6 @@ impl ArchetypePart {
             ArchetypePart::GeneratorOutput
             | ArchetypePart::ModifierInput
             | ArchetypePart::ModifierOutput
-            | ArchetypePart::RendererInput
-            | ArchetypePart::RendererOutput
-            | ArchetypePart::AnalyzerInput
             | ArchetypePart::SinkInput
             | ArchetypePart::TransitionOutput
             | ArchetypePart::BlendOutput => "",
@@ -639,8 +637,6 @@ impl ArchetypePart {
     pub fn side(self) -> Side {
         match self {
             ArchetypePart::ModifierInput
-            | ArchetypePart::RendererInput
-            | ArchetypePart::AnalyzerInput
             | ArchetypePart::SinkInput
             | ArchetypePart::TransitionFrom
             | ArchetypePart::TransitionTo
@@ -649,25 +645,56 @@ impl ArchetypePart {
             | ArchetypePart::BlendUnder => Side::Input,
             ArchetypePart::GeneratorOutput
             | ArchetypePart::ModifierOutput
-            | ArchetypePart::RendererOutput
             | ArchetypePart::TransitionOutput
             | ArchetypePart::BlendOutput => Side::Output,
         }
     }
 }
 
+/// The names parts were written by before renderers and analyzers became modifiers, each read
+/// forever as the part it became, with a warning ([`renamed_part_warning`]).
+pub const RENAMED_PARTS: [(&str, ArchetypePart); 4] = [
+    ("renderer.input", ArchetypePart::ModifierInput),
+    ("renderer.output", ArchetypePart::ModifierOutput),
+    ("analyzer.input", ArchetypePart::ModifierInput),
+    ("analyzer.output", ArchetypePart::ModifierOutput),
+];
+
+/// The old name `name` is, among [`RENAMED_PARTS`], and the part it is read as.
+fn renamed_part(name: &str) -> Option<(&'static str, ArchetypePart)> {
+    RENAMED_PARTS.into_iter().find(|(old_name, _)| *old_name == name)
+}
+
+/// The warning on a file writing `old_name`, one of [`RENAMED_PARTS`], for `part`: its fix renames
+/// it.
+pub fn renamed_part_warning(old_name: &str, part: ArchetypePart) -> Error {
+    user_error!("the role `{old_name}` is an old name of `{part}`")
+        .fix(format!("rename the role `{old_name}` -> `{part}`"))
+}
+
 /// An [`ArchetypePart`] of one side, `$side`, written by its name as a file declares it: an
-/// input's part never an output's, and back.
+/// input's part never an output's, and back. It remembers an old name it was written by
+/// ([`RENAMED_PARTS`]), for its file to warn of it.
 macro_rules! sided_part {
     ($(#[$doc:meta])* $name:ident, $side:expr) => {
         $(#[$doc])*
         #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
         #[serde(try_from = "String", into = "String")]
-        pub struct $name(ArchetypePart);
+        pub struct $name {
+            part: ArchetypePart,
+            /// The old name it was written by, if one.
+            renamed_from: Option<&'static str>,
+        }
 
         impl $name {
             pub fn part(self) -> ArchetypePart {
-                self.0
+                self.part
+            }
+
+            /// The warning that it was written by an old name ([`renamed_part_warning`]); `None`
+            /// when it was written by its own.
+            pub fn renamed_warning(self) -> Option<Error> {
+                (self.renamed_from).map(|old_name| renamed_part_warning(old_name, self.part))
             }
         }
 
@@ -676,7 +703,10 @@ macro_rules! sided_part {
             fn try_from(part: ArchetypePart) -> Result<Self> {
                 let side: Side = $side;
                 if part.side() == side {
-                    return Ok(Self(part));
+                    return Ok(Self {
+                        part,
+                        renamed_from: None,
+                    });
                 }
                 Err(
                     user_error!("an {side} plays `{part}`, an {}'s part", part.side())
@@ -688,13 +718,17 @@ macro_rules! sided_part {
         impl TryFrom<String> for $name {
             type Error = Error;
             fn try_from(name: String) -> Result<Self> {
-                ArchetypePart::from_name(&name)?.try_into()
+                let sided = Self::try_from(ArchetypePart::from_name(&name)?)?;
+                Ok(Self {
+                    renamed_from: renamed_part(&name).map(|(old_name, _)| old_name),
+                    ..sided
+                })
             }
         }
 
         impl From<$name> for String {
             fn from(part: $name) -> Self {
-                part.0.to_string()
+                part.part.to_string()
             }
         }
     };
@@ -717,8 +751,6 @@ impl Archetype {
         match self {
             Archetype::Generator => &[ArchetypePart::GeneratorOutput],
             Archetype::Modifier => &[ArchetypePart::ModifierInput, ArchetypePart::ModifierOutput],
-            Archetype::Renderer => &[ArchetypePart::RendererInput, ArchetypePart::RendererOutput],
-            Archetype::Analyzer => &[ArchetypePart::AnalyzerInput],
             Archetype::Sink => &[ArchetypePart::SinkInput],
             Archetype::Transition => &[
                 ArchetypePart::TransitionFrom,
@@ -735,13 +767,13 @@ impl Archetype {
     }
 
     /// The part its output plays; `None` for an archetype with no output (a
-    /// sink, an analyzer).
+    /// sink).
     pub fn output_part(self) -> Option<ArchetypePart> {
         (self.parts().iter().copied()).find(|part| part.side() == Side::Output)
     }
 
     /// Whether it works on something wired into it ([`ArchetypePart::is_subject`]): a modifier,
-    /// a renderer, an analyzer, a transition or a blend - never a generator or a sink.
+    /// a transition or a blend - never a generator or a sink.
     pub fn is_effect(self) -> bool {
         self.parts().iter().any(|part| part.is_subject())
     }
@@ -754,9 +786,7 @@ impl Archetype {
             Archetype::Transition,
             Archetype::Blend,
             Archetype::Modifier,
-            Archetype::Renderer,
             Archetype::Generator,
-            Archetype::Analyzer,
             Archetype::Sink,
         ]
         .into_iter()
@@ -864,21 +894,19 @@ mod tests {
         assert_eq!(Archetype::of(&modifier), Some(Archetype::Modifier));
     }
 
+    /// A Brick written before renderers and analyzers became modifiers keeps loading, warned.
     #[test]
-    fn renderer_parts_win_over_a_generator_output_and_need_both_halves() {
-        let renderer = [ArchetypePart::RendererInput, ArchetypePart::RendererOutput];
-        assert_eq!(Archetype::of(&renderer), Some(Archetype::Renderer));
-        let with_a_generator_output = [
-            ArchetypePart::RendererInput,
-            ArchetypePart::RendererOutput,
-            ArchetypePart::GeneratorOutput,
-        ];
-        assert_eq!(
-            Archetype::of(&with_a_generator_output),
-            Some(Archetype::Renderer)
-        );
-        let half = [ArchetypePart::RendererInput, ArchetypePart::ModifierOutput];
-        assert_eq!(Archetype::of(&half), None);
+    fn an_old_part_name_reads_as_the_modifier_s_with_a_warning() {
+        let input = InputPart::try_from("renderer.input".to_owned()).unwrap();
+        assert_eq!(input.part(), ArchetypePart::ModifierInput);
+        let warning = input.renamed_warning().unwrap();
+        assert!(warning.fixes().iter().any(|fix| fix.contains("modifier.input")));
+        let output = OutputPart::try_from("analyzer.output".to_owned()).unwrap();
+        assert_eq!(output.part(), ArchetypePart::ModifierOutput);
+        assert!(output.renamed_warning().is_some());
+        let current = InputPart::try_from("modifier.input".to_owned()).unwrap();
+        assert!(current.renamed_warning().is_none());
+        assert!(OutputPart::try_from("renderer.input".to_owned()).is_err());
     }
 
     /// A Table's colours play `color` as they are, and its numbers an opacity, but not a colour.

@@ -16,7 +16,9 @@
 //! function is the file's own helper. Its code reads an input by calling it by its id:
 //! `radius()`, `shape(p)`.
 //!
-//! An input or an output may play an archetype's part (`role: "modifier.input"`). A function
+//! Its inputs and outputs play the parts of an archetype (`role: "modifier.input"`), which a Brick
+//! that is no rule must declare whole to load: what the menu files it by. A part's old name
+//! (`renderer.input`, `slots::RENAMED_PARTS`) is read as the part it became, with a warning. A function
 //! wired into an input reading one value is lifted, the Brick then computing over its parameters
 //! (a noise into a disk's radius), or for a role input, called at the value the Brick computes
 //! from it by the domain rule (a shape into a point turned) - `slots::Application`. An unwired
@@ -76,11 +78,13 @@ use runtime::operations::prelude::{names_used_in_template, verify_math_expressio
 use scene_format::{EntryDeclaration, FileFormat, ReadBy, SceneFormat, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::{
-    Bounds, ByDimension, DeclaredInput, FOOTPRINT_PLACEHOLDER, InputSlot, Interface,
-    LibraryEntryId, OutputSlot, Role, SlotType, ValueType, error_in_both_dimensions,
+    Archetype, ArchetypePart, Bounds, ByDimension, DeclaredInput, FOOTPRINT_PLACEHOLDER,
+    InputSlot, Interface, LibraryEntryId, OutputSlot, Role, SlotType, ValueType,
+    error_in_both_dimensions,
 };
 use std::path::Path;
 use std::sync::Arc;
+use strum::IntoEnumIterator;
 use tasks::TaskContext;
 use utils::{Error, Result, ResultExt, user_error, without_bom};
 
@@ -202,9 +206,17 @@ pub struct ParsedBrick {
     wgsl: Arc<str>,
     outputs: Vec<DeclaredOutputKind>,
     attributes: Vec<DeclaredAttribute>,
+    /// What loads but should be written otherwise: a role written by an old name.
+    warnings: Vec<Error>,
 }
 
 impl ParsedBrick {
+    /// What loads but should be written otherwise: a role written by an old name
+    /// (`slots::RENAMED_PARTS`).
+    pub fn warnings(&self) -> &[Error] {
+        &self.warnings
+    }
+
     /// What it declares of its entry.
     pub fn declaration(&self) -> EntryDeclaration {
         self.code.entry_declaration()
@@ -379,6 +391,17 @@ impl ParsedBrick {
         ParticleRule::reflect(Arc::new(self.declare_rule(modules)?))
     }
 
+    /// The archetype parts its inputs and its plain outputs play.
+    fn archetype_parts(&self) -> Vec<ArchetypePart> {
+        let of_inputs = (self.code.declaration.inputs.iter())
+            .filter_map(|input| Some(input.role?.part()?.part()));
+        let of_outputs = self.outputs.iter().filter_map(|output| match output {
+            DeclaredOutputKind::Plain(output) => output.role.map(|role| role.part()),
+            DeclaredOutputKind::PlayingRole(_) => None,
+        });
+        of_inputs.chain(of_outputs).collect()
+    }
+
     fn rule_outputs(&self) -> impl Iterator<Item = &DeclaredRuleOutput> {
         self.outputs.iter().filter_map(|output| match output {
             DeclaredOutputKind::PlayingRole(output) => Some(output),
@@ -428,8 +451,9 @@ pub struct BrickSource {
 /// may load it on the UI thread.
 impl SceneFormat for BrickSource {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        let brick = read_unverified_brick(&self.text.text, &self.modules)?;
-        Ok((brick.interface(), Vec::new()))
+        let parsed = self.text.parse()?;
+        let brick = parsed.brick(&self.modules)?;
+        Ok((brick.interface(), parsed.warnings().to_vec()))
     }
 
     /// Its graph ([`Brick::graph`]), its outputs computed or passed as `bound` says.
@@ -512,11 +536,13 @@ fn parse_brick(text: &str) -> Result<Arc<ParsedBrick>> {
         .map(AttributeShape::attribute)
         .collect::<Result<Vec<_>>>()
         .context("in the json5 block")?;
+    let warnings = renamed_part_warnings(&code.declaration.inputs, &outputs);
     let parsed = ParsedBrick {
         wgsl: Arc::from(code.wgsl.as_str()),
         code,
         outputs,
         attributes,
+        warnings,
     };
     verify_dilation_expressions(&parsed.code.declaration.inputs).context("in the json5 block")?;
     if !parsed.attributes.is_empty() && !parsed.is_rule() {
@@ -526,7 +552,65 @@ fn parse_brick(text: &str) -> Result<Arc<ParsedBrick>> {
         .fix("remove them: they are what its outputs playing simulation roles read and write"))
         .context("in the json5 block");
     }
+    // A rule is placed by the role of each output, never as a whole.
+    if !parsed.is_rule() {
+        verify_archetype(&parsed.archetype_parts()).context("in the json5 block")?;
+    }
     Ok(Arc::new(parsed))
+}
+
+/// The warnings on the roles among `inputs` and `outputs` written by an old name.
+fn renamed_part_warnings(inputs: &[DeclaredInput], outputs: &[DeclaredOutputKind]) -> Vec<Error> {
+    let of_inputs = inputs.iter().filter_map(|input| {
+        let warning = input.role?.part()?.renamed_warning()?;
+        Some(warning.context(format!("in the input `{}`", input.id)))
+    });
+    let of_outputs = outputs.iter().filter_map(|output| match output {
+        DeclaredOutputKind::Plain(output) => {
+            let warning = output.role?.renamed_warning()?;
+            Some(warning.context(format!("in the output `{}`", output.id)))
+        }
+        DeclaredOutputKind::PlayingRole(_) => None,
+    });
+    (of_inputs.chain(of_outputs))
+        .map(|warning| warning.context("in the json5 block"))
+        .collect()
+}
+
+/// A user error unless `parts` make an archetype, naming the roles to declare: those an archetype
+/// it began lacks, else every archetype's.
+fn verify_archetype(parts: &[ArchetypePart]) -> Result<()> {
+    if Archetype::of(parts).is_some() {
+        return Ok(());
+    }
+    let listed = |parts: Vec<ArchetypePart>| -> String {
+        (parts.iter())
+            .map(|part| format!("`{part}`"))
+            .collect::<Vec<_>>()
+            .join(" and ")
+    };
+    let begun: Vec<String> = (Archetype::iter())
+        .filter(|archetype| archetype.parts().iter().any(|part| parts.contains(part)))
+        .map(|archetype| {
+            listed(
+                (archetype.parts().iter().copied())
+                    .filter(|part| !parts.contains(part))
+                    .collect(),
+            )
+        })
+        .collect();
+    let fix = if begun.is_empty() {
+        let every: Vec<String> = (Archetype::iter())
+            .map(|archetype| listed(archetype.parts().to_vec()))
+            .collect();
+        format!(
+            "give its slots the roles of one, as `role: \"modifier.input\"`: {}",
+            every.join("; or ")
+        )
+    } else {
+        format!("declare {}", begun.join(", or "))
+    };
+    Err(user_error!("the Brick plays no archetype: whether it is a generator, a modifier, a blend, a transition or a sink").fix(fix))
 }
 
 /// Verifies the expression of each of `inputs` declaring `dilate` bounds is a math expression

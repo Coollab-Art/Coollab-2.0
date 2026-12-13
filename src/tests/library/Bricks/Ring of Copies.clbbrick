@@ -8,10 +8,10 @@ Copies of a shape turned around the middle of the image, evenly spaced: their un
 ```json5
 {
     inputs: [
-        {id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, bounds: "unbounded"},
+        {id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "modifier.input", bounds: "unbounded"},
         {id: "count", type: "Integer", default: 6},
     ],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "modifier.output"}],
     categories: ["Shapes"],
 }
 ```

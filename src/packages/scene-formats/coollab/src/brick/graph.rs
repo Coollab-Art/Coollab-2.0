@@ -91,7 +91,7 @@ pub(super) fn wired_outputs(
 ) -> Result<Vec<(DeclaredOutput, OutputSlot)>> {
     if declared.is_empty() {
         return Err(user_error!("the Brick declares no output").fix(
-            r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: "Number"}]`"#,
+            r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: "Number", role: "generator.output"}]`"#,
         ));
     }
     let plain = (declared.iter())

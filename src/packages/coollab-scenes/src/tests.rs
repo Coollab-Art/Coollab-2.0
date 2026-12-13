@@ -59,7 +59,7 @@ fn library() -> SceneLibrary {
 /// A Brick computing a number.
 const NUMBER_BRICK: &str = r#"
 ```json5
-{outputs: [{id: "main", type: {value_type: "Number"}}]}
+{outputs: [{id: "main", type: {value_type: "Number"}, role: "generator.output"}]}
 ```
 
 ```wgsl
@@ -399,7 +399,7 @@ fn brick_of(wgsl: &str) -> String {
         r#"
 ```json5
 {{
-    outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}}}],
+    outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}, role: "generator.output"}}],
 }}
 ```
 

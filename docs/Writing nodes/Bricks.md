@@ -124,7 +124,7 @@ Each output is declared, since WGSL cannot say what an `f32` stands for (a `Sign
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`    | The name of the WGSL function computing it. `main` by convention for a single output. Required.                                                 |
 | `type`  | Its type (see *Types*): a function, `{parameters: ["Position2D"], returns: "SignedDistance"}`, or a single value, `"Color"`. Required. |
-| `role`  | The archetype part it plays, an output's: `"generator.output"`, `"modifier.output"`, `"blend.output"`.                                          |
+| `role`  | The archetype part it plays, an output's: `"generator.output"`, `"modifier.output"`, `"blend.output"`. Its Brick declares a whole archetype (see *Roles*). |
 | `label` | What the node shows.                                                                                                                             |
 | `space`, `alpha`, `unit`, `frame`    | For a single value: the encoding its code returns it in, as an input declares it. A function's goes on what it `returns`.            |
 
@@ -171,9 +171,12 @@ A role says what an input or the output is to the node, by the archetype part it
 | Role                                   | What it is                                                                    |
 | -------------------------------------- | ----------------------------------------------------------------------------- |
 | `generator.output`                     | What a generator makes out of nothing: Disk's shape, Checkerboard's image.    |
-| `modifier.input`, `modifier.output`    | What a modifier changes, and what it gives back: Outline's shape, Invert Color's colour, Rotate's point. |
+| `modifier.input`, `modifier.output`    | What a modifier works on, and what it gives: Outline's shape, Invert Color's colour, Rotate's point - of any types, so a renderer (Soft Shape, a shape into its coverage) and an analyzer are modifiers too. |
 | `blend.over`, `blend.under`, `blend.output` | The two things a blend mixes, and the mix: Screen.                       |
 | `transition.from`, `transition.to`, `transition.progress`, `transition.output` | What a transition goes from and to, how far along it is, and what it shows: Mix Colors. |
+| `sink.input`                           | What a sink sends out.                                                        |
+
+A Brick must declare every role of one of these archetypes - a generator's output, a modifier's input and output, ... - or it does not load: its archetype is what the menu files it by. Whether a modifier lands under Modifiers, Renderers or Analyzers follows from its types: a non-image into an image (a shape into a colour or an opacity) renders, an image into a non-image analyzes, anything else modifies. A Brick playing simulation roles needs none (see *Simulation roles*). The roles `renderer.input`, `renderer.output`, `analyzer.input` and `analyzer.output` of older Bricks still load, read as `modifier.input` and `modifier.output`, with a warning to rename them.
 
 A role input is the heart of most Bricks, and is declared as **a single value**: Invert Color reads one `Color`, Outline one `SignedDistance`, Rotate one `Position2D`. Its code reads it with `x()`, never at a point - and yet anything computing it at each point can be wired into it, an image into Invert Color, a shape into Outline: the Brick then works on each of its values, and becomes a function itself (see *Wiring a function into a value input*). Written this way, one Brick works on a single colour, on an image, on a colour varying over time, alike.
 
@@ -285,7 +288,7 @@ A Brick computing a single value (a colour, a number) still plugs into a functio
 An input nothing is wired into shows a **picker** of the function it places, or its type's **value widget**. Its `widget` says which; absent, its type and role choose:
 
 - a function input is a picker - it has no value to edit, so `widget: "value"` on one is an error;
-- an input playing what an effect works on - a `modifier.input`, a `renderer.input` or an `analyzer.input`, a blend's `over` and `under`, a transition's `from` and `to` - is a picker when a function stands in for its type: a `SignedDistance` (a Disk), a `Color` and a `Position2D` (a Checkerboard). So Outline, Invert Color and Rotate write nothing: a lone Rotate shows a turned checkerboard;
+- an input playing what an effect works on - a `modifier.input`, a blend's `over` and `under`, a transition's `from` and `to` - is a picker when a function stands in for its type: a `SignedDistance` (a Disk), a `Color` and a `Position2D` (a Checkerboard). So Outline, Invert Color and Rotate write nothing: a lone Rotate shows a turned checkerboard;
 - every other input is a value widget: a subject no function stands in for (Sine's `Number` `x`), a parameter (a transition's `progress`), an input playing no role.
 
 Write `widget: "value"` where an effect's subject reads better as a value to set: Mix Colors' two colours, and Over's `under` (opaque black, so that the blend shows), are colours to pick while nothing is wired into them. Write `widget: "function"` for a picker on an input that would be a widget, an easing on a `Number`; it then names the function it places, since none stands in for a `Number`. An `Event` input takes `widget: "function"` the same way: Spawn Burst on Event's `burst` is a picker placing On First Frame (`default: "coollab::events.on_first_frame"`), so it bursts once at the start until another event is picked or wired in.

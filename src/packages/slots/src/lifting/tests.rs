@@ -269,7 +269,7 @@ fn a_color_of_3d_points_is_refused() {
         vec![brick_input(
             "shape",
             LeafType::single(ValueType::SignedDistance),
-            Some(ArchetypePart::RendererInput),
+            Some(ArchetypePart::ModifierInput),
         )],
         LeafType::single(ValueType::Color),
     );

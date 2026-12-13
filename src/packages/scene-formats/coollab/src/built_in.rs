@@ -230,7 +230,7 @@ const PLOTTED_ENCODING: Encoding = Encoding::Number;
 /// draws in, converting nothing.
 const COLOR_PLOT_ENCODING: Encoding = PREVIEW_ENCODING;
 
-/// The input of a renderer's particles, playing `ArchetypePart::RendererInput`.
+/// The input of a renderer's particles, its subject, playing `ArchetypePart::ModifierInput`.
 const PARTICLES_INPUT: &str = "particles";
 
 /// The input of what Sprites draws each particle as.
@@ -609,14 +609,14 @@ fn soft_particle_shape() -> Result<DefaultFunction> {
 
 /// Any Table, the particles it draws, the sprite it draws each as - an image,
 /// a function of a point of the sprite read by its code - and the size of its
-/// image; the image out: a Renderer. Inside a particle scene, while no wire
+/// image; the image out: a modifier rendering its Table. Inside a particle scene, while no wire
 /// feeds its particles, they are its system's. While nothing feeds its sprite,
 /// it draws a Soft Shape, softened inward, of the Particle Shape, which reads the
 /// shape the Table it draws carries (`Role::ParticleShape`): a Disk for a Table
 /// of no particles.
 fn particle_sprites_interface() -> Result<Interface> {
     let particles =
-        any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));
+        any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::ModifierInput));
     let sprite = {
         let sprite_type = HirParticleSprites::SPRITE_TYPE;
         let contract = InputSlotContract::read_by_code(
@@ -638,7 +638,7 @@ fn particle_sprites_interface() -> Result<Interface> {
         ),
         HirParticleSprites::IMAGE,
     )
-    .with_role(Role::Archetype(ArchetypePart::RendererOutput));
+    .with_role(Role::Archetype(ArchetypePart::ModifierOutput));
     Ok(Interface {
         inputs: vec![
             InputSlot::new(particles),
@@ -831,7 +831,7 @@ mod tests {
     use scene_format::{Scene, SceneHashes, SceneId};
     use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};
     use slots::{
-        Archetype, Arriving, Carrier, Dimension, Member, PlugEnd, PlugInto, SlotId, SlotPath,
+        Arriving, Carrier, Dimension, Member, ModifierKind, PlugEnd, PlugInto, SlotId, SlotPath,
         SlotType, ValueType,
     };
     use std::collections::BTreeSet;
@@ -909,15 +909,44 @@ mod tests {
         }
     }
 
-    /// A table operation gives back the Table it takes, and Sprites makes
-    /// particles visible.
+    /// A table operation gives back the Table it takes, and Sprites renders the particles of
+    /// one: modifiers both.
     #[test]
-    fn the_table_operations_are_modifiers_and_sprites_a_renderer() {
-        let archetype = |scene: &BuiltInScene| scene.interface().unwrap().signature().archetype();
+    fn the_table_operations_modify_a_table_and_sprites_renders_one() {
+        let kind = |scene: &BuiltInScene| scene.interface().unwrap().modifier_kind();
         for scene in [&KEEP_FIRST_ROWS, &SORT, &FILTER, &ADD_COLUMNS] {
-            assert_eq!(archetype(scene), Some(Archetype::Modifier), "{}", scene.id);
+            assert_eq!(kind(scene), Some(ModifierKind::Modifies), "{}", scene.id);
         }
-        assert_eq!(archetype(&PARTICLE_SPRITES), Some(Archetype::Renderer));
+        assert_eq!(kind(&PARTICLE_SPRITES), Some(ModifierKind::Renders));
+    }
+
+    /// The menu files a scene by its archetype, which a built-in scene has no file to declare.
+    #[test]
+    fn every_built_in_scene_has_an_archetype() {
+        // TODO(Library) Give these an archetype: which one each takes moves it in the menu and
+        // changes its main pins (Plot's curve becoming a subject), a choice of design. Flip
+        // Flop, an event into two events and a Bool, fits none.
+        let without_one = [
+            "table.image_pixels",
+            "view.plot",
+            "view.color_plot",
+            "events.every",
+            "events.flip_flop",
+            "events.on_first_frame",
+        ];
+        let shipped = BUILT_IN_SCENES
+            .iter()
+            .filter(|scene| scene.audience == Audience::Users);
+        for scene in shipped {
+            let interface = scene.interface().unwrap();
+            let has_one = interface.archetype().is_some();
+            assert_eq!(
+                has_one,
+                !without_one.contains(&scene.id),
+                "{} has one: {has_one}",
+                scene.id
+            );
+        }
     }
 
     /// Keep First Rows reads its `count` on the CPU, sizing the Table: an Integer computed by code

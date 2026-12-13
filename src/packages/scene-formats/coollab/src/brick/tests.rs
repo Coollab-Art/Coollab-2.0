@@ -27,7 +27,7 @@ A disk.
     inputs: [
         {id: "radius", type: "Number", default: 0.5},
     ],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
     categories: ["Shapes"],
     keywords: ["circle"],
 }
@@ -43,7 +43,7 @@ fn main(p: vec2f) -> f32 {
 const WHITE: &str = r#"
 ```json5
 {
-    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied"}],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "generator.output"}],
 }
 ```
 
@@ -129,6 +129,31 @@ fn kill(age: f32) -> bool { return age > 1.0; }
 
 fn read(text: &str) -> Result<Brick> {
     read_brick(text, &shipped_modules())
+}
+
+/// A Brick written when renderers were apart from modifiers keeps loading, its roles read as the
+/// modifier's, warned to rename them.
+#[test]
+fn a_renderer_role_reads_as_the_modifier_s_with_a_warning() {
+    let old = INVERT.replace("modifier.", "renderer.");
+    let parsed = BrickText::new(old.clone()).parse().unwrap();
+    assert_eq!(parsed.warnings().len(), 2);
+    let brick = read(&old).unwrap();
+    assert_eq!(brick.interface().archetype(), Some(Archetype::Modifier));
+    let current = BrickText::new(INVERT.to_owned()).parse().unwrap();
+    assert!(current.warnings().is_empty());
+}
+
+/// The menu files a Brick by its archetype: one declaring none, or half of one, does not load;
+/// a rule needs none.
+#[test]
+fn a_brick_without_a_whole_archetype_does_not_load() {
+    assert!(read(&INVERT.replace(r#", role: "modifier.output""#, "")).is_err());
+    let roles = [r#", role: "modifier.input""#, r#", role: "modifier.output""#];
+    let without_roles = (roles.iter()).fold(INVERT.to_owned(), |text, role| text.replace(role, ""));
+    assert!(read(&without_roles).is_err());
+    read(INVERT).unwrap();
+    assert!(BrickText::new(WANDER.to_owned()).parse().is_ok());
 }
 
 /// What `brick`'s output `id` computes as declared, nothing wired.
@@ -317,8 +342,8 @@ fn a_function_input_declaring_no_default_takes_its_types() {
     outputs:"#,
             )
             .replace(
-                r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied"}]"#,
-                r#"type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}]"#,
+                r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "generator.output"}]"#,
+                r#"type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "generator.output"}]"#,
             )
             .replace("fn main()", "fn main(p: vec2f)")
             .replace("vec4f(1.0)", "image(p)");
@@ -452,8 +477,8 @@ fn main() -> f32 { return sin(x() * frequency()); }
 #[test]
 fn its_graph_compiles() {
     let image = WHITE.replace(
-            r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied"}]"#,
-            r#"type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}]"#,
+            r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "generator.output"}]"#,
+            r#"type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "generator.output"}]"#,
         )
         .replace("fn main()", "fn main(p: vec2f)");
     let brick = BrickText::new(image).with_modules(shipped_modules());
@@ -890,7 +915,7 @@ const GENERIC_MIX: &str = r#"
         {id: "b", type: "T"},
         {id: "t", type: "Number", default: 0.5},
     ],
-    outputs: [{id: "main", type: "T"}],
+    outputs: [{id: "main", type: "T", role: "generator.output"}],
 }
 ```
 
@@ -959,7 +984,7 @@ fn a_default_function_with_inputs_reads() {
             default: {function: "coollab::Keyframes", inputs: {keys: [{position: 0, value: 1}, {position: 1, value: 0}]}},
         },
     ],
-    outputs: [{id: "main", type: "Number"}],
+    outputs: [{id: "main", type: "Number", role: "generator.output"}],
 }
 ```
 
@@ -984,7 +1009,7 @@ const FIRST_KEY: &str = r#"
         // Rows written for one binding of T only would refuse the others.
         {id: "keys", type: "KeyframeTable<T>", default: [{position: 0.5}]},
     ],
-    outputs: [{id: "main", type: "T"}],
+    outputs: [{id: "main", type: "T", role: "generator.output"}],
 }
 ```
 
@@ -1120,7 +1145,7 @@ fn an_output_label_per_dimension_is_read_in_its_dimension() {
 ```json5
 {{
     inputs: [{{id: "pull", type: "Vector", default: [0, 1]}}],
-    outputs: [{{id: "main", type: "{output_type}", label: {label}}}],
+    outputs: [{{id: "main", type: "{output_type}", label: {label}, role: "generator.output"}}],
 }}
 ```
 
@@ -1150,7 +1175,7 @@ fn blurring(bounds: &str, other: &str) -> Result<Brick> {
         {{id: "image", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}{bounds}}},
         {other},
     ],
-    outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}}}],
+    outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}}, role: "generator.output"}}],
 }}
 ```
 

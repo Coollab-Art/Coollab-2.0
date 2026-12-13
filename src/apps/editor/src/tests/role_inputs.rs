@@ -361,7 +361,7 @@ const RING_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, bounds: {dilate: "0.5"}}],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
 }
 ```
 

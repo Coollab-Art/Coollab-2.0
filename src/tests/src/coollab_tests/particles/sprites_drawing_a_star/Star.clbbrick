@@ -7,7 +7,7 @@ A five-pointed star, one point up. A test fixture: a shape no shipped Brick draw
 ```json5
 {
     inputs: [{id: "radius", type: "Length", default: 1}],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
     categories: ["Shapes"],
 }
 ```

@@ -141,7 +141,7 @@ fn function_of_rounds(iterations: u32, round: &str) -> String {
 ```json5
 {{
     inputs: [],
-    outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "srgb", alpha: "Straight"}}}}}}],
+    outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "srgb", alpha: "Straight"}}}}, role: "generator.output"}}],
 }}
 ```
 
@@ -167,7 +167,7 @@ fn averaged(side: u32) -> String {
     inputs: [
         {{id: "image", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "srgb", alpha: "Straight"}}}}, bounds: {{dilate: "0.05"}}}},
     ],
-    outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "srgb", alpha: "Straight"}}}}}}],
+    outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: {{type: "Color", space: "srgb", alpha: "Straight"}}}}, role: "generator.output"}}],
 }}
 ```
 

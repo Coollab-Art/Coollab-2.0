@@ -32,8 +32,8 @@ impl OutputRole {
         if let Ok(role) = name.parse::<SimulationRole>() {
             return Ok(OutputRole::Simulation(role));
         }
-        if let Ok(part) = ArchetypePart::from_name(name) {
-            return Ok(OutputRole::Archetype(OutputPart::try_from(part)?));
+        if ArchetypePart::from_name(name).is_ok() {
+            return Ok(OutputRole::Archetype(OutputPart::try_from(name.to_owned())?));
         }
         let parts: Vec<String> = (ArchetypePart::iter())
             .filter_map(|part| OutputPart::try_from(part).ok())

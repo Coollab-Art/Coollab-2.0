@@ -1,11 +1,11 @@
 ```json5
 {
     inputs: [
-        {id: "shape", type: "SignedDistance", role: "renderer.input"},
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
         {id: "hardness", type: "Percentage", default: 0.9, description: "At 0% the fade is 1 wide, at 100% about a pixel."},
         {id: "align", type: "Enum", options: ["centered", "inside", "outside"]},
     ],
-    outputs: [{id: "main", type: "Opacity", role: "renderer.output"}],
+    outputs: [{id: "main", type: "Opacity", role: "modifier.output"}],
     keywords: ["feather", "soften", "mask"],
 }
 ```

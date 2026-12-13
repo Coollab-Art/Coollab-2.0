@@ -90,12 +90,9 @@ fn template_label(part: ArchetypePart) -> &'static str {
         ArchetypePart::GeneratorOutput
         | ArchetypePart::ModifierInput
         | ArchetypePart::ModifierOutput
-        | ArchetypePart::RendererOutput
         | ArchetypePart::TransitionOutput
         | ArchetypePart::BlendOutput => "Image",
-        ArchetypePart::RendererInput | ArchetypePart::AnalyzerInput | ArchetypePart::SinkInput => {
-            "Input"
-        }
+        ArchetypePart::SinkInput => "Input",
     }
 }
 

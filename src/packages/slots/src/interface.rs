@@ -2,8 +2,8 @@ use crate::TableRows;
 use crate::prelude::{EnumValue, Value};
 use crate::{
     AcceptedEncodings, Archetype, ArchetypePart, ArgumentUse, ByDimension, Dimension, Domain,
-    EditingSpec, Encoding, EnumValueBridge, Form, InheritedRole, InputContent, InputSlotContract,
-    LeafOutput, LeafType, LibraryEntryId, OptionId, OutputContent, OutputSlotContract,
+    EditingSpec, Encoding, EnumValueBridge, Form, Genericity, InheritedRole, InputContent, InputSlotContract,
+    LeafOutput, LeafType, LibraryEntryId, ModifierKind, OptionId, OutputContent, OutputSlotContract,
     ProducedEncoding, Role, Signature, SlotId, SlotPath, SlotType, SoftRange, ValueType, Widget,
 };
 use std::borrow::Cow;
@@ -447,6 +447,36 @@ impl Interface {
         Archetype::of(&parts)
     }
 
+    /// What a modifier does to its subject, told by the types of its subject and its result: a
+    /// non-image into an image renders it, an image into a non-image analyzes it, anything else -
+    /// the same type in and out, a generic subject - modifies it. `None` for a scene of another
+    /// archetype.
+    pub fn modifier_kind(&self) -> Option<ModifierKind> {
+        if self.archetype() != Some(Archetype::Modifier) {
+            return None;
+        }
+        let subject = self.input_playing(ArchetypePart::ModifierInput)?;
+        let result = self.output_playing(ArchetypePart::ModifierOutput)?;
+        let (subject_type, result_type) =
+            (subject.contract.slot_type(), result.contract.slot_type());
+        let is_generic = matches!(subject.contract.generic, Some(Genericity::Parameter(_)));
+        if is_generic || subject_type == result_type {
+            return Some(ModifierKind::Modifies);
+        }
+        // A single value is lifted onto the function wired into it, and its result with it.
+        let lifted = subject_type.single_value_type().is_some();
+        Some(
+            match (
+                is_image(&subject_type, lifted),
+                is_image(&result_type, lifted),
+            ) {
+                (false, true) => ModifierKind::Renders,
+                (true, false) => ModifierKind::Analyzes,
+                (true, true) | (false, false) => ModifierKind::Modifies,
+            },
+        )
+    }
+
     pub fn signature(&self) -> Signature {
         Signature {
             inputs: self
@@ -571,12 +601,10 @@ impl Interface {
         let parts: &[ArchetypePart] = match self.archetype() {
             Some(Archetype::Generator) => &[],
             Some(Archetype::Modifier) => &[ArchetypePart::ModifierInput],
-            Some(Archetype::Renderer) => &[ArchetypePart::RendererInput],
             Some(Archetype::Transition) => {
                 &[ArchetypePart::TransitionFrom, ArchetypePart::TransitionTo]
             }
             Some(Archetype::Blend) => &[ArchetypePart::BlendOver, ArchetypePart::BlendUnder],
-            Some(Archetype::Analyzer) => &[ArchetypePart::AnalyzerInput],
             Some(Archetype::Sink) => &[ArchetypePart::SinkInput],
             None => {
                 return (self.positional_inputs())
@@ -631,6 +659,21 @@ impl Interface {
     }
 }
 
+/// Whether a value of `slot_type` is an image to [`Interface::modifier_kind`]: a function of a 2D
+/// position to a colour or to a number - a distance, a shape's, excepted -, or, `lifted`, a single
+/// one of those values, a function of a 2D position once lifted.
+fn is_image(slot_type: &SlotType, lifted: bool) -> bool {
+    let SlotType::Leaf(leaf) = slot_type else {
+        return false;
+    };
+    let value_type = *leaf.value_type();
+    let of_an_image = value_type.is_color()
+        || (value_type.is_scalar_number() && value_type != ValueType::SignedDistance);
+    let over_points = leaf.is_function_of_a_position_2d()
+        || (lifted && slot_type.single_value_type().is_some());
+    of_an_image && over_points
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -677,6 +720,58 @@ mod tests {
         };
         interface(-1.0).verify_values().unwrap();
         assert!(interface(1.0).verify_values().is_err());
+    }
+
+    /// A modifier of a `subject` into a `result`.
+    fn modifier(subject: LeafType, result: LeafType) -> Interface {
+        let encoding = AcceptedEncodings::only(Encoding::Number);
+        let input = InputSlotContract::new(SlotId::new("subject").unwrap(), subject, encoding)
+            .with_role(Role::Archetype(ArchetypePart::ModifierInput));
+        let output = OutputSlotContract::new(
+            SlotId::new("main").unwrap(),
+            result,
+            ProducedEncoding::AtRuntime,
+        )
+        .with_role(Role::Archetype(ArchetypePart::ModifierOutput));
+        Interface {
+            inputs: vec![InputSlot::new(input)],
+            outputs: vec![OutputSlot::new(output)],
+        }
+    }
+
+    /// A shape's distance into its coverage renders it, as a shape into a colour does; an image
+    /// into a number analyzes it; a colour into a colour, a number into a colour (a ramp) modify.
+    #[test]
+    fn a_modifier_renders_or_analyzes_by_its_types() {
+        let single = LeafType::single;
+        let image = LeafType::function_of_a_position_2d;
+        let kind = |subject, result| modifier(subject, result).modifier_kind();
+        let renders = Some(ModifierKind::Renders);
+        assert_eq!(
+            kind(single(ValueType::SignedDistance), single(ValueType::Opacity)),
+            renders
+        );
+        assert_eq!(
+            kind(image(ValueType::SignedDistance), image(ValueType::Color)),
+            renders
+        );
+        assert_eq!(
+            kind(image(ValueType::Color), single(ValueType::Number)),
+            Some(ModifierKind::Analyzes)
+        );
+        let modifies = Some(ModifierKind::Modifies);
+        assert_eq!(
+            kind(single(ValueType::Color), single(ValueType::Color)),
+            modifies
+        );
+        assert_eq!(
+            kind(single(ValueType::Number), single(ValueType::Color)),
+            modifies
+        );
+        assert_eq!(
+            kind(single(ValueType::SignedDistance), single(ValueType::SignedDistance)),
+            modifies
+        );
     }
 
     #[test]

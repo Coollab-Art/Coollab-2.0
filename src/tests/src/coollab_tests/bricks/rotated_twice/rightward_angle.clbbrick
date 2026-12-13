@@ -4,7 +4,7 @@ An angle growing from left to right: none on the image's vertical middle line, 0
 
 ```json5
 {
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Angle", unit: "Radians"}}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Angle", unit: "Radians"}}, role: "generator.output"}],
 }
 ```
 

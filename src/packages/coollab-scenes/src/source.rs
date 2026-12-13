@@ -246,7 +246,7 @@ impl ParsedSource<'_> {
         let source = match self {
             ParsedSource::Brick(brick) => {
                 let (interface, rule) = brick.interface_and_rule_with(modules)?;
-                return Ok((interface, Vec::new(), rule));
+                return Ok((interface, brick.warnings().to_vec(), rule));
             }
             ParsedSource::Unparsed(source) => source,
         };

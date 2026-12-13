@@ -426,7 +426,7 @@ const ALONG_PATH_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "path", type: {parameters: ["Number"], returns: "Position2D"}}],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
 }
 ```
 
@@ -780,7 +780,7 @@ const RAMPED_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "color", type: {parameters: ["Number"], returns: {type: "Color", space: "srgb"}}, default: {function: "coollab::Color Ramp"}}],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "srgb"}}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "srgb"}}, role: "generator.output"}],
 }
 ```
 
@@ -796,7 +796,7 @@ const PAINTED_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "paint", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, default: {function: "coollab::Keyed"}}],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "generator.output"}],
 }
 ```
 

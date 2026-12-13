@@ -4,7 +4,7 @@ The distance to the centre of the image: 0 there, 1 at the top and bottom edges.
 
 ```json5
 {
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Number"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Number"}, role: "generator.output"}],
 }
 ```
 

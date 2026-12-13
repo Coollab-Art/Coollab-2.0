@@ -1031,7 +1031,7 @@ const DISK_BRICK: &str = r#"
 ```json5
 {
     inputs: [{id: "radius", type: "Number", default: 0.5}],
-    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
 }
 ```
 

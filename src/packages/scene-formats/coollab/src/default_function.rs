@@ -456,14 +456,14 @@ mod tests {
 
     fn disk() -> Interface {
         brick(
-            r#"{outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}]}"#,
+            r#"{outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}]}"#,
             "fn main(p: vec2f) -> f32 { return length(p) - 0.5; }",
         )
     }
 
     fn checkerboard() -> Interface {
         brick(
-            r#"{outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}}]}"#,
+            r#"{outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "generator.output"}]}"#,
             "fn main(p: vec2f) -> f32 { return p.x; }",
         )
     }
@@ -540,7 +540,7 @@ mod tests {
         assert_eq!(picked.as_deref(), Some("coollab::Radial Gradient"));
         assert!(!places_a_function(input(&mix, "t"), Dimension::Two));
         // A picker of a Number, which no function stands in for, names the one it places.
-        let text = "```json5\n{inputs: [{id: \"x\", type: \"Number\", widget: \"function\"}], outputs: [{id: \"main\", type: \"Number\"}]}\n```\n\n```wgsl\nfn main() -> f32 { return x(); }\n```\n";
+        let text = "```json5\n{inputs: [{id: \"x\", type: \"Number\", widget: \"function\"}], outputs: [{id: \"main\", type: \"Number\", role: \"generator.output\"}]}\n```\n\n```wgsl\nfn main() -> f32 { return x(); }\n```\n";
         assert!(read_brick(text, &SharedModuleResolver::none()).is_err());
     }
 
@@ -614,7 +614,7 @@ mod tests {
         brick(
             r#"{
                 inputs: [{id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, bounds: {dilate: "0.5"}}],
-                outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+                outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
             }"#,
             "fn main(p: vec2f) -> f32 { return shape(p - vec2f(0.5, 0.0)); }",
         )
@@ -627,7 +627,7 @@ mod tests {
         let holder = brick(
             r#"{
                 inputs: [{id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, bounds: {dilate: "0.5"}}],
-                outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}}],
+                outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
             }"#,
             "fn main(p: vec2f) -> f32 { return shape(p); }",
         );

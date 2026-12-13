@@ -5,7 +5,7 @@ use crate::ui_graph::{UiGraph, UiNodeIndex};
 use crate::{PlacedAs, RuleId, TableUse, UiNodeKind};
 use runtime::NodeId;
 use scene_format::{InterfaceState, Scenes};
-use slots::{Archetype, ArchetypePart, InputSlot, Interface, SlotId, SlotType};
+use slots::{ArchetypePart, InputSlot, Interface, ModifierKind, SlotId, SlotType};
 use utils::{Error, user_error};
 
 /// What a UiNode is to the system of the particle scene it is placed in ([`particle_role`]). A
@@ -194,14 +194,13 @@ pub(super) fn draws_particles(ui_graph: &UiGraph, index: UiNodeIndex, particles:
     !is_wired(ui_graph, index, particles)
 }
 
-/// The input of a Renderer playing its `RendererInput`, when it takes a
-/// Bundle (a Table). Inside a particle scene, while no wire feeds it, the
-/// scene fills it with its particles.
+/// The subject of a modifier rendering a Bundle (a Table) into an image, `ModifierKind::Renders`.
+/// Inside a particle scene, while no wire feeds it, the scene fills it with its particles.
 pub fn renderer_table_input(interface: &Interface) -> Option<&InputSlot> {
-    if interface.archetype() != Some(Archetype::Renderer) {
+    if interface.modifier_kind() != Some(ModifierKind::Renders) {
         return None;
     }
-    (interface.input_playing(ArchetypePart::RendererInput))
+    (interface.input_playing(ArchetypePart::ModifierInput))
         .filter(|input| matches!(input.contract.slot_type(), SlotType::Bundle { .. }))
 }
 

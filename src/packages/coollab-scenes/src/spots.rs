@@ -7,7 +7,8 @@ use compiler::particles::{Field, RuleDeclaration};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
 use slots::{
-    Archetype, ArchetypePart, ElementRole, Interface, Role, SimulationRole, SlotType, ValueType,
+    Archetype, ArchetypePart, ElementRole, Interface, ModifierKind, Role, SimulationRole, SlotType,
+    ValueType,
 };
 
 /// What an entry works on: the menu's tabs on the left.
@@ -228,15 +229,18 @@ impl SecondaryTab {
         }
     }
 
-    /// The one listing a scene of `archetype`; `Other` for none.
-    fn of(archetype: Option<Archetype>) -> Self {
-        match archetype {
+    /// The one listing a scene of `interface`: its archetype's, a modifier's by what it does to
+    /// its subject (`Interface::modifier_kind`); `Other` for none.
+    fn of(interface: &Interface) -> Self {
+        match interface.archetype() {
             Some(Archetype::Generator) => SecondaryTab::Generators,
-            Some(Archetype::Modifier) => SecondaryTab::Modifiers,
-            Some(Archetype::Renderer) => SecondaryTab::Renderers,
+            Some(Archetype::Modifier) => match interface.modifier_kind() {
+                Some(ModifierKind::Renders) => SecondaryTab::Renderers,
+                Some(ModifierKind::Analyzes) => SecondaryTab::Analyzers,
+                Some(ModifierKind::Modifies) | None => SecondaryTab::Modifiers,
+            },
             Some(Archetype::Transition) => SecondaryTab::Transitions,
             Some(Archetype::Blend) => SecondaryTab::Blends,
-            Some(Archetype::Analyzer) => SecondaryTab::Analyzers,
             Some(Archetype::Sink) | None => SecondaryTab::Other,
         }
     }
@@ -386,17 +390,18 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
         return Vec::new();
     };
     let main_tabs = main_tabs_of(&main_type, archetype);
+    let secondary_tab = SecondaryTab::of(interface);
     let mut spots: Vec<EntrySpot> = (main_tabs.iter())
-        .flat_map(|main_tab| scene_spots_in_tab(*main_tab, archetype, metadata))
+        .flat_map(|main_tab| scene_spots_in_tab(*main_tab, secondary_tab, metadata))
         .collect();
-    if archetype == Some(Archetype::Renderer) {
+    if secondary_tab == SecondaryTab::Renderers {
         // A renderer to a single value - Soft Shape's opacity - draws no image of its own.
-        if let Some(output) = output_type_playing(interface, ArchetypePart::RendererOutput)
+        if let Some(output) = output_type_playing(interface, ArchetypePart::ModifierOutput)
             && output.single_value_type().is_none()
         {
             spots.extend(scene_spots_in_tab(
                 MainTab::of(&output),
-                archetype,
+                secondary_tab,
                 metadata,
             ));
         }
@@ -475,7 +480,7 @@ fn main_tabs_of(main_type: &SlotType, archetype: Option<Archetype>) -> Vec<MainT
 /// The spots of a scene in `main_tab`, each tab laid out its own way.
 fn scene_spots_in_tab(
     main_tab: MainTab,
-    archetype: Option<Archetype>,
+    secondary_tab: SecondaryTab,
     metadata: &EntryMetadata,
 ) -> Vec<EntrySpot> {
     // One flat grid each; `MainTab::of` never names Particles nor Inputs & Outputs, whose entries
@@ -487,7 +492,6 @@ fn scene_spots_in_tab(
             place: SpotPlace::Flat,
         }];
     }
-    let secondary_tab = Some(SecondaryTab::of(archetype));
     let group_boxes: Vec<GroupBox> = if metadata.categories.is_empty() {
         vec![GroupBox::Other]
     } else {
@@ -498,7 +502,7 @@ fn scene_spots_in_tab(
     (group_boxes.into_iter())
         .map(|group_box| EntrySpot {
             main_tab,
-            secondary_tab,
+            secondary_tab: Some(secondary_tab),
             place: SpotPlace::GroupBox(group_box),
         })
         .collect()
@@ -514,8 +518,6 @@ fn main_pin_type(interface: &Interface, archetype: Option<Archetype>) -> Option<
             output_type_playing(interface, ArchetypePart::GeneratorOutput)
         }
         Some(Archetype::Modifier) => input_type(ArchetypePart::ModifierInput),
-        Some(Archetype::Renderer) => input_type(ArchetypePart::RendererInput),
-        Some(Archetype::Analyzer) => input_type(ArchetypePart::AnalyzerInput),
         Some(Archetype::Sink) => input_type(ArchetypePart::SinkInput),
         Some(Archetype::Transition) => input_type(ArchetypePart::TransitionFrom),
         Some(Archetype::Blend) => input_type(ArchetypePart::BlendOver),
@@ -843,12 +845,42 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
     #[test]
     fn a_renderer_of_a_shape_to_a_single_value_is_with_the_shapes_only() {
         let soft_shape = brick_spots(
-            r#"{inputs: [{id: "shape", type: "SignedDistance", role: "renderer.input"}], outputs: [{id: "main", type: "Opacity", role: "renderer.output"}]}"#,
+            r#"{inputs: [{id: "shape", type: "SignedDistance", role: "modifier.input"}], outputs: [{id: "main", type: "Opacity", role: "modifier.output"}]}"#,
             "fn main() -> f32 { return step(shape(), 0.0); }",
         );
         assert_eq!(
             soft_shape,
             [spot_in_other_box(MainTab::Shapes, SecondaryTab::Renderers)]
+        );
+    }
+
+    /// A modifier's tab follows its types: the shipped Soft Shape turns a distance into an
+    /// opacity, a renderer; Invert Color a colour into a colour, a modifier.
+    #[test]
+    fn the_shipped_soft_shape_is_a_renderer_and_invert_color_a_modifier() {
+        let secondary_tabs = |text: &str| -> Vec<Option<SecondaryTab>> {
+            let location = EntryLocation::File {
+                package: Package::Coollab,
+                path: "Bricks/b.clbbrick".to_owned(),
+            };
+            let (entry, _) =
+                LibraryEntry::of_brick(&location, text, &SharedModuleResolver::none()).unwrap();
+            let mut tabs: Vec<_> = (entry.spots().iter())
+                .map(|spot| spot.secondary_tab)
+                .collect();
+            tabs.dedup();
+            tabs
+        };
+        let soft_shape = include_str!("../../../apps/editor/res/Library/Bricks/Soft Shape.clbbrick");
+        let invert_color =
+            include_str!("../../../apps/editor/res/Library/Bricks/Invert Color.clbbrick");
+        assert_eq!(
+            secondary_tabs(soft_shape),
+            [Some(SecondaryTab::Renderers)]
+        );
+        assert_eq!(
+            secondary_tabs(invert_color),
+            [Some(SecondaryTab::Modifiers)]
         );
     }
 
