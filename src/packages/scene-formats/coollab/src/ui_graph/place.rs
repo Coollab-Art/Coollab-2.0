@@ -1,10 +1,10 @@
 use super::wiring::{
-    NodeWires, Target, Wire, connect_and_plug, converted_producer, set_forwarded_conversion,
-    unwired_image_data, wired_encoding, wired_slot_type,
+    NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image_data,
+    wired_encoding, wired_slot_type,
 };
 use super::{
     InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
-    renderer_table_input,
+    rendered_table_input,
 };
 use crate::default_function::{has_no_function_unwired, places_a_function};
 use crate::graph_scene::returned_code_type;
@@ -26,7 +26,7 @@ use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    Arriving, BoundTypes, Dimension, Form, GridShape, InheritedRole, InputSlot, InputSlotContract,
+    Arriving, BoundTypes, Dimension, LiftedAlpha, Form, GridShape, InheritedRole, InputSlot, InputSlotContract,
     Interface, PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role, SlotId,
     SlotPath, SlotType, UsersWires,
 };
@@ -430,7 +430,8 @@ impl<'a> SceneLowering<'a> {
             accepts,
             // An Output UiNode requires no storage: it bakes at the render size.
             size_inputs: &[],
-            forwards_alpha: false,
+            // No code reads what it gives out: nothing to read straight.
+            lifted_alpha: LiftedAlpha::Removed,
         };
         let (mut producer, _, warning) = converted_producer(graph, wire, &target, &path)?;
         // A ValueFunction wired into an image Output that returns no code - something requires
@@ -497,7 +498,7 @@ impl<'a> SceneLowering<'a> {
         // A renderer draws its particle scene's particles while nothing is wired into it - here,
         // in a graph, it draws nothing.
         let draws_nothing = self.kind == AuthoredSceneKind::Graph
-            && renderer_table_input(interface)
+            && rendered_table_input(interface)
                 .is_some_and(|table| !self.is_wired(index, &table.contract.id));
         let pointing_to_a_particle_scene = |error: Error| {
             if draws_nothing {
@@ -516,8 +517,7 @@ impl<'a> SceneLowering<'a> {
         });
         verify_functions_wired((interface, scene), &wired, dimension)
             .map_err(pointing_to_a_particle_scene)?;
-        let mut placement = placement.map_err(pointing_to_a_particle_scene)?;
-        set_forwarded_conversion(&mut placement.bound_types, interface, &wired)?;
+        let placement = placement.map_err(pointing_to_a_particle_scene)?;
         let bound = self.bound_slots_of(index, interface, &placement)?;
         let update_rate = ui_node
             .update_rate
@@ -796,7 +796,7 @@ fn drawn_particles(
     wired: &BTreeMap<SlotPath, Wire>,
     implicit: Option<&ImplicitInput>,
 ) -> Option<OutputPin<TypedAtConstruction>> {
-    let table_id = &renderer_table_input(interface)?.contract.id;
+    let table_id = &rendered_table_input(interface)?.contract.id;
     let particles = match implicit {
         Some(implicit) if implicit.id == table_id => Some(implicit.producer.clone()),
         Some(_) | None => {
@@ -833,6 +833,8 @@ pub(super) fn placement_of(
         _ => Some(Arriving {
             slot_type: wired_slot_type(wired, input)?,
             encoding: wired_encoding(wired, input),
+            conversion: (wired.get(&SlotPath::of_slot(input.clone())))
+                .and_then(|wire| wire.conversion.clone()),
         }),
     })
 }

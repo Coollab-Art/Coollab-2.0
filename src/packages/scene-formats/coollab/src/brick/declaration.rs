@@ -32,6 +32,8 @@ impl OutputRole {
         if let Ok(role) = name.parse::<SimulationRole>() {
             return Ok(OutputRole::Simulation(role));
         }
+        // Only whether it names a part, then `OutputPart` reads it again: it keeps the old name it
+        // was written by, for its warning, and refuses an input's part by a message of its own.
         if ArchetypePart::from_name(name).is_ok() {
             return Ok(OutputRole::Archetype(OutputPart::try_from(name.to_owned())?));
         }

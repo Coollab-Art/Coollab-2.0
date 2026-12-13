@@ -66,9 +66,9 @@ impl TexelConversion {
         })
     }
 
-    /// `per_texel`'s flags, then `after_filtering`'s, as the shaders' `converted` reads them
-    /// ([`texel_conversion_wgsl`]), and [`converted_by_flags_wgsl`]'s function for a value whose
-    /// conversion is known only at runtime, picked among several by the encoding it is in then.
+    /// Its steps as the flags a shader reads them by, `per_texel`'s then `after_filtering`'s: in
+    /// [`texel_conversion_wgsl`]'s `converted`, or, for a conversion known only at runtime, in
+    /// [`converted_by_flags_wgsl`]'s function.
     pub fn flags(self) -> [u32; 2] {
         [self.per_texel.flags(), self.after_filtering.flags()]
     }

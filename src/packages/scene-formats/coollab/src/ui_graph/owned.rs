@@ -6,7 +6,7 @@
 //! and what [`place_owned_defaults`] does to a [`UiGraph`] built without an editor. See
 //! `333-Function Inputs and Owned Picks.md`.
 
-use super::{Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, renderer_table_input};
+use super::{Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, rendered_table_input};
 use crate::default_function::places_a_function;
 use crate::{PlacedAs, PlacedScene, UiNodeKind};
 use runtime::NodeId;
@@ -252,7 +252,7 @@ fn is_renderer(graph: &impl OwnedNodesView, node: &UiNodeView, scenes: &Scenes) 
     let Some(placed) = node.kind.as_placed_scene() else {
         return false;
     };
-    let table = (scenes.interface(placed.scene)).and_then(|it| renderer_table_input(it));
+    let table = (scenes.interface(placed.scene)).and_then(|it| rendered_table_input(it));
     node.enabled
         && placed.placed_as == PlacedAs::Scene
         && table.is_some_and(|table| graph.wired_into(node.id, &table.contract.id).is_none())

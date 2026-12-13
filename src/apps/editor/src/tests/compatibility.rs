@@ -18,7 +18,7 @@ use coollab_formats::{Audience, built_in_scenes};
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin};
 use scene_format::InterfaceState;
-use slots::{LibraryEntryId, RuleFromBeforeDerivedVelocity};
+use slots::{LibraryEntryId, NoArchetype, OldPartName, RuleFromBeforeDerivedVelocity};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -46,6 +46,10 @@ fn every_release_s_project_still_opens() {
         // An older copy of a shipped rule may be refused until its user updates it from the
         // library, as `guidelines/GENERAL.md` allows.
         editor.expect_errors_carrying::<RuleFromBeforeDerivedVelocity>();
+        // An older copy of a shipped scene playing no archetype is refused, and one writing a
+        // role by its old name warned of, until its user updates it from the library.
+        editor.expect_errors_carrying::<NoArchetype>();
+        editor.expect_errors_carrying::<OldPartName>();
         // A copy: opening tidies the project's history up, which would rewrite the fixture.
         let opened = tempfile::tempdir().unwrap();
         for file in files_under(&release) {
@@ -67,6 +71,7 @@ fn every_release_s_project_still_opens() {
                 placed += 1;
                 if let InterfaceState::Failed(error) = node.payload.interface_state()
                     && error.find::<RuleFromBeforeDerivedVelocity>().is_none()
+                    && error.find::<NoArchetype>().is_none()
                 {
                     panic!("{}: UiNode {id} does not load: {error}", release.display());
                 }

@@ -243,12 +243,23 @@ fn placing(label: &str, scene: SceneId) -> UiNode {
     )
 }
 
+/// A shipped colour modifier [`pattern_through`] places.
+struct Modifier<'a> {
+    /// The shipped Brick, by name.
+    brick: &'a str,
+    /// The input what comes before it is wired into.
+    subject: &'a str,
+    /// How its UiNode is read baked.
+    bake_setting: BakeSetting,
+}
+
 /// The tall test pattern file - spanning the frame's height, transparent on its sides - through the
-/// shipped colour modifiers `modifiers` in order, each wired into the input the next one modifies
-/// (`color` or `t`, by name), its UiNode read baked as its `BakeSetting` says, the last shown
-/// through an image Output.
-fn pattern_through(modifiers: &[(&str, &str, BakeSetting)]) -> Result<Project> {
+/// shipped colour modifiers `modifiers` in order, each wired into its input `subject`, the last
+/// shown through an image Output.
+fn pattern_through(modifiers: &[Modifier]) -> Result<Project> {
     const PATTERN: SceneId = SceneId::from_raw(1);
+    // The scene of the `index`-th distinct Brick, after the pattern's.
+    let brick_id = |index: usize| SceneId::from_raw(index as u64 + 2);
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(copied_scene(
         PATTERN,
@@ -256,23 +267,20 @@ fn pattern_through(modifiers: &[(&str, &str, BakeSetting)]) -> Result<Project> {
     )?);
     let mut nodes = vec![placing("pattern", PATTERN)];
     let mut connections = Vec::new();
-    let mut names: Vec<&str> = Vec::new();
-    for (index, (name, subject, bake_setting)) in modifiers.iter().enumerate() {
-        let scene = match names.iter().position(|known| known == name) {
+    let mut bricks: Vec<&str> = Vec::new();
+    for (index, modifier) in modifiers.iter().enumerate() {
+        let brick = match bricks.iter().position(|&known| known == modifier.brick) {
             Some(known) => known,
             None => {
-                names.push(name);
-                add_shipped_brick(&mut scenes, SceneId::from_raw(names.len() as u64 + 1), name)?;
-                names.len() - 1
+                add_shipped_brick(&mut scenes, brick_id(bricks.len()), modifier.brick)?;
+                bricks.push(modifier.brick);
+                bricks.len() - 1
             }
         };
-        let mut node = placing(
-            &format!("{name} {index}"),
-            SceneId::from_raw(scene as u64 + 2),
-        );
-        node.quality.bake_setting = *bake_setting;
+        let mut node = placing(&format!("{} {index}", modifier.brick), brick_id(brick));
+        node.quality.bake_setting = modifier.bake_setting;
         let output = if index == 0 { "image" } else { "main" };
-        connections.push(wire(nodes.len() - 1, output, nodes.len(), subject)?);
+        connections.push(wire(nodes.len() - 1, output, nodes.len(), modifier.subject)?);
         nodes.push(node);
     }
     let image = nodes.len();

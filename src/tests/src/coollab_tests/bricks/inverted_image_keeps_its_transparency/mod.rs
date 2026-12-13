@@ -4,11 +4,15 @@
 //! (which would invert into white sides). Invert Color's code knows nothing of alpha: it reads the
 //! colour straight and returns an opaque one.
 
-use super::pattern_through;
+use super::{Modifier, pattern_through};
 use crate::Result;
 use crate::coollab_tests::Project;
 use compiler::BakeSetting;
 
 pub fn test() -> Result<Project> {
-    pattern_through(&[("Invert Color", "color", BakeSetting::Auto)])
+    pattern_through(&[Modifier {
+        brick: "Invert Color",
+        subject: "color",
+        bake_setting: BakeSetting::Auto,
+    }])
 }

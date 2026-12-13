@@ -451,6 +451,7 @@ fn wired_into_output(
                         Some(Arriving {
                             slot_type: wired.slot_type,
                             encoding: wired.encoding,
+                            conversion: None,
                         })
                     })
                     .ok()?;

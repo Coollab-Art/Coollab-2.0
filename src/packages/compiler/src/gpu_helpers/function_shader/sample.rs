@@ -14,7 +14,8 @@ use runtime::gpu::mip_level::mip_level_wgsl;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::FlagsFiltering;
 use runtime::operations::prelude::Outside;
-use slots::{AlphaEncoding, CodeEncoding, Encoding, EnumValueBridge, GridShape};
+use runtime::operations::prelude::DataType;
+use slots::{AlphaEncoding, CodeEncoding, Encoding, EnumValueBridge, GridShape, SlotType};
 use utils::{Result, unsupported_error};
 
 /// What the constants of the [`Outside`] options a sample compares with are prefixed with.
@@ -39,6 +40,29 @@ pub(crate) fn premultiplied(encoding: Encoding) -> Encoding {
             alpha: AlphaEncoding::Premultiplied,
         },
         encoding => encoding,
+    }
+}
+
+/// Whether the colours of an image a function samples hold an alpha. An opaque one is opaque past
+/// its texels too, where one with alpha, transparent outside them, fades out: a tap there is
+/// opaque black, the image composited over black, whatever encoding its reader reads it in.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum ImageAlpha {
+    Held,
+    Opaque,
+}
+
+impl ImageAlpha {
+    /// As the ImageData of `data_type` holds it: an image of colours without alpha is opaque;
+    /// anything else - colours with alpha, numbers, vectors - holds what its channels say.
+    pub(crate) fn of(data_type: &DataType) -> Self {
+        let is_opaque_colour = (data_type.as_slot().and_then(SlotType::as_leaf))
+            .is_some_and(|leaf| leaf.value_type().is_color() && !leaf.wrappers().with_alpha);
+        if is_opaque_colour {
+            ImageAlpha::Opaque
+        } else {
+            ImageAlpha::Held
+        }
     }
 }
 
@@ -72,10 +96,11 @@ pub(crate) enum SampledTexels<'a> {
 /// The body of a function of the point `argument_0` reading the texture `texture` there, the
 /// texture spanning the frame as the fields `span` names say - fields of `uniform_variable` -
 /// filtered by its sampler where `span` names one, else by hand - past its region as `reading`
-/// says, so its edge is filtered, never cut - and returning what `texels` says; and the WGSL
-/// constants it compares what the image is outside its region with. A hardware sampler
-/// wraps as its address modes say, read from the same span, and fades out past the edge of an
-/// image transparent outside it as the hand filter does. Read as the scene reads it, at the level its footprint gives, else at its base level, its texels
+/// says, so its edge is filtered, never cut - and returning what `texels` says, opaque where its
+/// colours are ([`ImageAlpha`]); and the WGSL constants it compares what the image is outside its
+/// region with. A hardware sampler wraps as its address modes say, read from the same span, and
+/// fades out past the edge of an image transparent outside it as the hand filter does. Read as
+/// the scene reads it, at the level its footprint gives, else at its base level, its texels
 /// filtered as `reading` says. A row of texels (`GridShape::Texture1D`, a function of one float
 /// stored) is read at its point along it, from 0 to 1, its edge texels past them.
 pub(crate) fn sample_body_wgsl(
@@ -83,6 +108,7 @@ pub(crate) fn sample_body_wgsl(
     span: &ImageSpanNames,
     uniform_variable: &str,
     texels: &SampledTexels,
+    alpha: ImageAlpha,
     reading: ImageReading,
     grid: GridShape,
 ) -> Result<(String, String)> {
@@ -138,7 +164,20 @@ pub(crate) fn sample_body_wgsl(
             }
         },
     };
+    // Its texels as sampled hold no alpha: the ImageData's colours have none, or they were
+    // converted into an encoding without for this sample.
+    let holds_no_alpha = alpha == ImageAlpha::Opaque
+        || matches!(texels, SampledTexels::Encoded(encoding)
+            if encoding.alpha() == Some(AlphaEncoding::Opaque));
+    // What it filtered fades to transparent black past the texels, premultiplied: an opaque
+    // image composited over black there.
+    let filtered_value = if holds_no_alpha && shader_type == ShaderType::Vec4F32 {
+        "vec4<f32>(filtered.rgb, 1.0)"
+    } else {
+        "filtered"
+    };
     let result = match texels {
+        _ if is_straight_colour && holds_no_alpha => filtered_value.to_owned(),
         _ if is_straight_colour => {
             // A fully transparent colour stays transparent black.
             "vec4<f32>(filtered.rgb / max(filtered.a, 1e-20), filtered.a)".to_owned()
@@ -150,13 +189,7 @@ pub(crate) fn sample_body_wgsl(
                     shader_type.wgsl()
                 ));
             };
-            // An opaque colour holds an alpha of 1 everywhere, past its texels too, where an image
-            // transparent outside them fades to nothing: there, it shows composited over black.
-            if encoding.alpha() == Some(AlphaEncoding::Opaque) && components.is_empty() {
-                "vec4<f32>(filtered.rgb, 1.0)".to_owned()
-            } else {
-                format!("filtered{components}")
-            }
+            format!("{filtered_value}{components}")
         }
         SampledTexels::ConvertedByFlags {
             flags,
@@ -168,7 +201,7 @@ pub(crate) fn sample_body_wgsl(
                 FlagsFiltering::AsStored => (*flags).to_owned(),
             };
             let components = if read.has_alpha() { "" } else { ".rgb" };
-            format!("converted_by_flags(filtered, {after}){components}")
+            format!("converted_by_flags({filtered_value}, {after}){components}")
         }
     };
     let uv = match grid {

@@ -187,10 +187,7 @@ fn type_rank(
     // takes it depends on the types it binds alone, which no encoding changes.
     let bound_types = if input.is_generic() || input.follows_dimension() {
         let wired = |id: &SlotId| {
-            (*id == input.id).then(|| Arriving {
-                slot_type: slot_type.clone(),
-                encoding: None,
-            })
+            (*id == input.id).then(|| Arriving::encoding_unknown(slot_type.clone()))
         };
         candidate.bind(None, wired).ok()?
     } else {

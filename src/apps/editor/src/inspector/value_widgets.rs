@@ -214,7 +214,7 @@ fn radiance_editor(ui: &mut Ui, radiance: &mut RadianceValue) -> bool {
 /// reports no gesture of its own, and whether the gesture editing through it
 /// ended: a drag released while its popup is open, or its popup closed (a
 /// value typed into the picker's fields).
-pub(super) fn color_button_gesture(
+fn color_button_gesture(
     ui: &mut Ui,
     button: impl FnOnce(&mut Ui) -> Response,
 ) -> (Response, bool) {

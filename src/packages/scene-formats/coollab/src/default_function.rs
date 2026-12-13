@@ -295,6 +295,7 @@ pub fn placed_output<D: DefaultFunctions>(
     Ok(Some(Arriving {
         slot_type,
         encoding: interface.arriving_encoding(&output.contract, &placement.bound_types)?,
+        conversion: None,
     }))
 }
 

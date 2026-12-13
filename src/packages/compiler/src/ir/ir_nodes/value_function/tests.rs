@@ -11,11 +11,11 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::{EnumValue, NumberValue};
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, ArchetypePart, Bounds, CodeEncoding, ColorToNumber,
+    Affine, AlphaEncoding, AlphaRemoval, AppliedInput, ArchetypePart, Bounds, CodeEncoding, ColorToNumber,
     Domain, Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType,
     OutputSlot, OutputSlotContract, Parameters, ResolvedConversion, ResolvedFit,
     ResolvedValueConversion, Role, Rounding, SlotId, SlotType, TruthThreshold, ValueType,
-    ValueTypeStep, WireReading,
+    ValueTypeStep, WireReading, application_of_types,
 };
 
 fn typed(value_type: ValueType, form: Form) -> ValueFunctionType {
@@ -63,16 +63,35 @@ fn wired(
     let PinType::ValueFunction(wired_type) = wired.pin_type() else {
         panic!("data wired");
     };
-    function
-        .apply_wired(
-            input,
-            &wired_type.leaf_type(),
-            Some(wired_type.encoding),
-            None,
-        )
-        .unwrap();
+    let applied = applied_to(
+        &function,
+        input,
+        &wired_type.leaf_type(),
+        Some(wired_type.encoding),
+    );
+    function.apply_wired(input, &applied).unwrap();
     function.input_pin(input).unwrap().connect(wired).unwrap();
     graph.add_node(function)
+}
+
+/// What `function` applies of `wired`, in `wired_encoding`, wired into its input `input`, as its
+/// own types say: what `HirValueFunction::apply_wired` takes, forwarding no alpha.
+fn applied_to(
+    function: &HirValueFunction,
+    input: &str,
+    wired: &LeafType,
+    wired_encoding: Option<CodeEncoding>,
+) -> AppliedInput {
+    let slot = (function.inputs.iter())
+        .find(|slot| slot.id.as_str() == input)
+        .unwrap();
+    AppliedInput {
+        id: slot.id.clone(),
+        application: application_of_types(&slot.reads.leaf_type(), slot.kind, wired),
+        wired: wired.clone(),
+        wired_encoding,
+        straight_read_conversion: None,
+    }
 }
 
 fn constant(graph: &mut HirGraph, value: f64) -> OutputPin<TypedAtConstruction> {
@@ -315,13 +334,13 @@ fn the_identities_of_two_parameters_lifted_make_a_function_of_both() {
         let PinType::ValueFunction(wired_type) = identity.pin_type() else {
             panic!("an identity is code");
         };
-        (difference.apply_wired(
+        let applied = applied_to(
+            &difference,
             of.as_str(),
             &wired_type.leaf_type(),
             Some(wired_type.encoding),
-            None,
-        ))
-        .unwrap();
+        );
+        difference.apply_wired(of.as_str(), &applied).unwrap();
         difference
             .input_pin(of.as_str())
             .unwrap()
@@ -395,8 +414,10 @@ fn two_inputs_called_by_the_domain_rule_are_refused() {
         &["a", "b"],
     );
     let distance = Some(Encoding::SignedDistance.into());
-    two_points.apply_wired("a", &shape, distance, None).unwrap();
-    assert!(two_points.apply_wired("b", &shape, distance, None).is_err());
+    let into_a = applied_to(&two_points, "a", &shape, distance);
+    two_points.apply_wired("a", &into_a).unwrap();
+    let into_b = applied_to(&two_points, "b", &shape, distance);
+    assert!(two_points.apply_wired("b", &into_b).is_err());
 }
 
 /// Every conversion a wire from a ValueFunction applies to a number writes WGSL the shader
@@ -670,9 +691,8 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
     let degrees = Encoding::Angle {
         unit: slots::AngleUnit::Degrees,
     };
-    rotate
-        .apply_wired("point", &heading, Some(degrees.into()), None)
-        .unwrap();
+    let applied = applied_to(&rotate, "point", &heading, Some(degrees.into()));
+    rotate.apply_wired("point", &applied).unwrap();
 
     let code_input = |id: &str, reads: &ValueFunctionType| {
         InputSlotContract::read_by_code(
@@ -701,6 +721,7 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
             is_point(id).then(|| slots::Arriving {
                 slot_type: SlotType::Leaf(heading.clone()),
                 encoding: Some(degrees.into()),
+                conversion: None,
             })
         })
         .unwrap();

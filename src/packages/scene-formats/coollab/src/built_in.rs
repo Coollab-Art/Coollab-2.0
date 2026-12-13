@@ -828,10 +828,11 @@ mod tests {
     use compiler::ir::{HirConstant, HirConstantDyn};
     use compiler::pin::InputPinGroup;
     use compiler::table::HirLoadCsv;
+    use crate::ui_graph::rendered_table_input;
     use scene_format::{Scene, SceneHashes, SceneId};
     use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};
     use slots::{
-        Arriving, Carrier, Dimension, Member, ModifierKind, PlugEnd, PlugInto, SlotId, SlotPath,
+        Archetype, Arriving, Carrier, Dimension, Member, PlugEnd, PlugInto, SlotId, SlotPath,
         SlotType, ValueType,
     };
     use std::collections::BTreeSet;
@@ -909,20 +910,22 @@ mod tests {
         }
     }
 
-    /// A table operation gives back the Table it takes, and Sprites renders the particles of
-    /// one: modifiers both.
+    /// A table operation gives back the Table it takes, and Sprites draws the particles of one:
+    /// modifiers both, Sprites alone drawing the particles of a particle scene it is placed in.
     #[test]
     fn the_table_operations_modify_a_table_and_sprites_renders_one() {
-        let kind = |scene: &BuiltInScene| scene.interface().unwrap().modifier_kind();
+        let interface = |scene: &BuiltInScene| scene.interface().unwrap();
         for scene in [&KEEP_FIRST_ROWS, &SORT, &FILTER, &ADD_COLUMNS] {
-            assert_eq!(kind(scene), Some(ModifierKind::Modifies), "{}", scene.id);
+            let interface = interface(scene);
+            assert_eq!(interface.archetype(), Some(Archetype::Modifier), "{}", scene.id);
+            assert!(rendered_table_input(&interface).is_none(), "{}", scene.id);
         }
-        assert_eq!(kind(&PARTICLE_SPRITES), Some(ModifierKind::Renders));
+        assert!(rendered_table_input(&interface(&PARTICLE_SPRITES)).is_some());
     }
 
     /// The menu files a scene by its archetype, which a built-in scene has no file to declare.
     #[test]
-    fn every_built_in_scene_has_an_archetype() {
+    fn every_built_in_scene_but_the_listed_ones_has_an_archetype() {
         // TODO(Library) Give these an archetype: which one each takes moves it in the menu and
         // changes its main pins (Plot's curve becoming a subject), a choice of design. Flip
         // Flop, an event into two events and a Bool, fits none.

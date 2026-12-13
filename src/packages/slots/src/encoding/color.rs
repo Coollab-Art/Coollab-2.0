@@ -483,6 +483,15 @@ impl Encoding {
         self.alpha().is_some_and(AlphaEncoding::has_alpha)
     }
 
+    /// It with its alpha held as `alpha`, for a colour; itself for any other ValueType.
+    pub fn with_alpha(self, alpha: AlphaEncoding) -> Encoding {
+        match self {
+            Encoding::Color { space, .. } => Encoding::Color { space, alpha },
+            Encoding::Radiance { unit, .. } => Encoding::Radiance { unit, alpha },
+            encoding => encoding,
+        }
+    }
+
     /// Its space, for a colour: `Radiance`'s is linear sRGB, overshooting.
     pub fn color_space(&self) -> Option<ColorSpace> {
         match self {

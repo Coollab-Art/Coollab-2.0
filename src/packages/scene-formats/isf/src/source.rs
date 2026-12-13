@@ -301,6 +301,7 @@ void main() { gl_FragColor = vec4(1.0); }"#
                 (input == id).then(|| Arriving {
                     slot_type: SlotType::Leaf(function.leaf_type()),
                     encoding: Some(function.encoding),
+                    conversion: None,
                 })
             };
             let (interface, _) = isf.interface()?;

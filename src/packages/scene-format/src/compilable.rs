@@ -236,6 +236,24 @@ impl Scene {
 
     /// It, each library entry its default functions name resolving to the scene
     /// `default_function_copies` gives it: what its holder resolved them to.
+    /// The scene, `map` applied to why it does not load and to its interface's warnings: what a
+    /// holder knowing better than its format how to fix them says instead.
+    pub fn with_errors_mapped(self, map: impl Fn(Error) -> Error) -> Self {
+        let interface_warnings = self.interface_warnings.into_iter().map(&map).collect();
+        match self.interface {
+            InterfaceState::Failed(error) => Self {
+                last_interface: self.last_interface,
+                default_function_copies: self.default_function_copies,
+                ..Self::not_loaded(self.id, self.name, self.hashes, InterfaceState::Failed(map(error)))
+            },
+            interface => Self {
+                interface,
+                interface_warnings,
+                ..self
+            },
+        }
+    }
+
     pub fn with_default_function_copies(
         mut self,
         default_function_copies: BTreeMap<LibraryEntryId, SceneId>,

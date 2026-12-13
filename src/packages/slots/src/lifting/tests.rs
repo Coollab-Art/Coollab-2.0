@@ -1,9 +1,9 @@
 use super::*;
 use crate::test_support::{code_input, id};
 use crate::{
-    AlphaEncoding, ArchetypePart, Arriving, ColorToNumber, Encoding, InputSlot, OutputSlot,
-    OutputSlotContract, PlugInto, ValueTypeStep, WireReading,
-    QuickFix, SlotPath, UnplugSourceInput, ValueType, refusal_error,
+    AlphaEncoding, ArchetypePart, Arriving, ByDimension, ColorAccepts, ColorToNumber, Conversion,
+    Encoding, InputSlot, LeafInput, OutputSlot, OutputSlotContract, PlugInto, QuickFix, SlotPath,
+    UnplugSourceInput, ValueType, ValueTypeStep, WireReading, refusal_error,
 };
 
 fn function_of(parameters: &[ValueType], value_type: ValueType) -> LeafType {
@@ -142,6 +142,7 @@ fn a_function_applied_by_the_domain_rule_keeps_the_encoding_it_arrives_in() {
             (input.as_str() == "point").then(|| Arriving {
                 slot_type: SlotType::Leaf(heading.clone()),
                 encoding,
+                conversion: None,
             })
         }
     };
@@ -175,6 +176,7 @@ fn a_colour_applied_by_the_domain_rule_keeps_its_runtime_space() {
             (input.as_str() == "point").then(|| Arriving {
                 slot_type: SlotType::Leaf(colors.clone()),
                 encoding: Some(encoding),
+                conversion: None,
             })
         }
     };
@@ -660,9 +662,9 @@ fn a_colour_modifier_forwards_the_alpha_of_its_subject() {
             vec![SlotType::Leaf(colour_image(true))],
             "{subject:?}"
         );
-        let forwarded = forwarding.bound_types.forwarded_alpha().unwrap();
+        let forwarded = forwarding.bound_types.alpha_forwarding().unwrap();
         assert_eq!(forwarded.subject, id("subject"));
-        assert_eq!(forwarded.conversion.value_type_step, step, "{subject:?}");
+        assert_eq!(forwarded.straight_read_conversion.value_type_step, step, "{subject:?}");
         let output = &modifier.outputs[0].contract;
         assert_eq!(
             (modifier.arriving_encoding(output, &forwarding.bound_types))
@@ -677,7 +679,7 @@ fn a_colour_modifier_forwards_the_alpha_of_its_subject() {
             vec![SlotType::Leaf(colour_image(false))],
             "{subject:?}"
         );
-        assert!(opaque.bound_types.forwarded_alpha().is_none());
+        assert!(opaque.bound_types.alpha_forwarding().is_none());
     }
 }
 
@@ -706,6 +708,85 @@ fn a_subject_taking_a_function_forwards_nothing() {
                 .then(|| Arriving::encoding_unknown(SlotType::Leaf(colour_image(true))))
         })
         .unwrap();
-    assert!(placement.bound_types.forwarded_alpha().is_none());
+    assert!(placement.bound_types.alpha_forwarding().is_none());
     assert!(!fractalize.forwards_alpha_through(&id("image"), Dimension::Two));
+}
+
+/// The subject reads what the wire into it chose: a number read from the colour as its average,
+/// not its lightness, the default.
+#[test]
+fn a_forwarding_subject_reads_what_its_wire_chose() {
+    let average = WireReading::ColorToNumber(ColorToNumber::Average);
+    let placement = colour_modifier(ValueType::Number)
+        .placement(None, |input| {
+            (input.as_str() == "subject").then(|| Arriving {
+                conversion: Some(Conversion {
+                    wire_reading: Some(average),
+                    ..Conversion::default()
+                }),
+                ..Arriving::encoding_unknown(SlotType::Leaf(colour_image(true)))
+            })
+        })
+        .unwrap();
+    let forwarding = placement.bound_types.alpha_forwarding().unwrap();
+    assert_eq!(
+        forwarding.straight_read_conversion.value_type_step,
+        Some(ValueTypeStep::Reading(average))
+    );
+}
+
+/// Of a modifier computing a colour and a number, only the colour carries its subject's alpha:
+/// the number has none to carry.
+#[test]
+fn only_a_colour_output_carries_the_forwarded_alpha() {
+    let mut modifier = colour_modifier(ValueType::Color);
+    modifier
+        .outputs
+        .push(OutputSlot::new(OutputSlotContract::computed_by_code(
+            id("opacity"),
+            LeafType::single(ValueType::Number),
+            Encoding::Number,
+        )));
+    let placement = modifier
+        .placement(None, |input| {
+            (input.as_str() == "subject")
+                .then(|| Arriving::encoding_unknown(SlotType::Leaf(colour_image(true))))
+        })
+        .unwrap();
+    let number_image = function_of(&[ValueType::Position2D], ValueType::Number);
+    assert_eq!(
+        placement.output_types,
+        vec![
+            SlotType::Leaf(colour_image(true)),
+            SlotType::Leaf(number_image)
+        ]
+    );
+    let opacity = &modifier.outputs[1].contract;
+    assert_eq!(
+        (modifier.arriving_encoding(opacity, &placement.bound_types)).unwrap(),
+        Some(CodeEncoding::Fixed(Encoding::Number))
+    );
+}
+
+/// A subject read in a space chosen at runtime forwards nothing yet: its alpha is removed as its
+/// reader declares.
+#[test]
+fn a_subject_read_in_a_space_chosen_at_runtime_forwards_nothing() {
+    let opaque = AlphaEncoding::Opaque;
+    let subject = InputSlotContract::of_leaves(
+        id("subject"),
+        ByDimension::Same(LeafInput {
+            code_encoding: Some(CodeEncoding::ColorSpaceAtRuntime { alpha: opaque }),
+            ..LeafInput::new(
+                LeafType::single(ValueType::Color),
+                AcceptedEncodings::Color(ColorAccepts::in_space_of(id("space"), opaque)),
+            )
+        }),
+    )
+    .with_role(Role::Archetype(ArchetypePart::ModifierInput));
+    let modifier = Interface {
+        inputs: vec![InputSlot::new(subject)],
+        outputs: colour_modifier(ValueType::Color).outputs,
+    };
+    assert!(!modifier.forwards_alpha_through(&id("subject"), Dimension::Two));
 }

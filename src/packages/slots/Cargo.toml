@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 bytemuck = {workspace = true, features = ["derive"]}
+derivative = {workspace = true}
 glam = {workspace = true, features = ["bytemuck", "serde"]}
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive", "rc"]}

@@ -12,6 +12,14 @@ use slots::{
 use std::collections::HashMap;
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
+/// The function of a lifted part its author's code calls in place of the input it lifts into.
+const LIFTED: &str = "lifted";
+/// The function of a subject's part evaluating the subject once, at the point its UiNode is
+/// evaluated at ([`add_subject_part`]).
+const SET_SUBJECT: &str = "set_subject";
+/// The function of a subject's part giving the alpha of what it evaluated.
+const SUBJECT_ALPHA: &str = "subject_alpha";
+
 /// The part computing `function` where it is placed, each of its inputs bound to the function
 /// `bound` names, and its Tables' `accessors` to their names: its own code alone, or - where a
 /// function is lifted into an input or called by the domain rule, or it is passed as a function of
@@ -69,19 +77,25 @@ pub(super) fn add_placed_function(
     let mut subject = None;
     for input in &function.inputs {
         let name = input.id.as_str();
-        let read_by_author = match (input.application, input.forwarded_alpha) {
+        let read_by_author = match (input.application, input.straight_read_conversion) {
             (Application::Direct, _) => bound_to(name)?,
             (Application::Lifted, Some(conversion)) => {
+                let alpha = if function.declared_type().encoding.value_type().is_color() {
+                    SubjectAlpha::Forwarded
+                } else {
+                    SubjectAlpha::CompositedOverBlack
+                };
                 let part = add_subject_part(
                     composer,
-                    input,
-                    conversion,
+                    (input, conversion, alpha),
                     bound_to(name)?,
                     &parameters,
                     &getters,
                 )?;
-                let read = part.function("lifted")?;
-                subject = Some(part);
+                let read = part.function(LIFTED)?;
+                if alpha == SubjectAlpha::Forwarded {
+                    subject = Some(part);
+                }
                 read
             }
             (Application::Lifted, None) => {
@@ -130,30 +144,42 @@ fn add_lifted_part(
         encoding: read.encoding,
         form: input.reads.form.clone(),
     }
-    .wgsl_function_returning("lifted", &call)?;
+    .wgsl_function_returning(LIFTED, &call)?;
     composer
         .add_part(&lifted, &lifted_bound, &CodeEnvironment::none())?
-        .function("lifted")
+        .function(LIFTED)
 }
 
-/// The part reading `input`, the subject whose alpha its ValueFunction forwards, its colour lifted
-/// into it bound to `wired` - premultiplied, in linear light: `set_subject` evaluates it once at
-/// the point its UiNode is evaluated at, `subject_alpha` gives its alpha, and `lifted`, what its
-/// code calls, the colour it emits, read straight - unpremultiplied, black where it is
-/// transparent - then converted as `conversion` says into what its code reads.
+/// What a ValueFunction does with the alpha of the subject whose alpha its UiNode's colours carry
+/// on: the wire hands it over, which only a colour has room for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SubjectAlpha {
+    /// A colour it computes takes it ([`returned_with_subject_alpha_wgsl`]).
+    Forwarded,
+    /// Anything else reads the subject as a reader without alpha does when the wire removes it.
+    CompositedOverBlack,
+}
+
+/// The part reading `input`, the subject whose alpha its UiNode's colours carry on, its colour
+/// lifted into it bound to `wired` - premultiplied, in linear light - and `lifted`, what its code
+/// calls, converted as `conversion` says into what its code reads. Where `alpha` is forwarded,
+/// `set_subject` evaluates it once at the point its UiNode is evaluated at, `subject_alpha` gives
+/// its alpha, and `lifted` reads its colour straight - unpremultiplied, black where it is
+/// transparent; else `lifted` reads it composited over black.
 fn add_subject_part(
     composer: &mut WgslComposer,
-    input: &ValueFunctionInput,
-    conversion: ResolvedValueConversion,
+    (input, conversion, alpha): (&ValueFunctionInput, ResolvedValueConversion, SubjectAlpha),
     wired: PartFunction,
     parameters: &[ValueType],
     getters: &[PartFunction],
 ) -> Result<PartNames> {
     let colour_type = input.wired_type()?.encoding.value_type();
     let opaque = linear_light_of(colour_type, AlphaEncoding::Opaque)?;
+    // TODO(Color) Read straight a subject in a space chosen at runtime, converting it into the
+    // space its input names, which `slots::Interface::forwards_alpha_through` then forwards.
     let CodeEncoding::Fixed(reads) = input.reads.encoding else {
-        return Err(unsupported_error!(
-            "forwarding the alpha of `{}`, read in a colour space known only at runtime",
+        return Err(internal_error!(
+            "forwarding the alpha of `{}`, read in a colour space known only at runtime, which no placement forwards",
             input.id
         ));
     };
@@ -167,16 +193,23 @@ fn add_subject_part(
         form: input.reads.form.clone(),
     }
     .wgsl_function(
-        "lifted",
+        LIFTED,
         &format!(
-            "let computed = subject_read_straight(); {}",
+            "let computed = {}; {}",
+            match alpha {
+                SubjectAlpha::Forwarded => "subject_read_straight()".to_owned(),
+                SubjectAlpha::CompositedOverBlack => format!("vec4f(({call}).rgb, 1.0)"),
+            },
             conversion_body_wgsl(&conversion, &opaque, &reads, "computed")?
         ),
     )?;
+    if alpha == SubjectAlpha::CompositedOverBlack {
+        return composer.add_part(&read, &bound, &CodeEnvironment::none());
+    }
     let wgsl = format!(
         "var<private> subject_value: vec4f;
-fn set_subject() {{ subject_value = {call}; }}
-fn subject_alpha() -> f32 {{ return subject_value.a; }}
+fn {SET_SUBJECT}() {{ subject_value = {call}; }}
+fn {SUBJECT_ALPHA}() -> f32 {{ return subject_value.a; }}
 fn subject_read_straight() -> vec4f {{
     let alpha = subject_value.a;
     return vec4f(select(vec3f(0.0), subject_value.rgb / alpha, alpha > 0.0), 1.0);
@@ -219,7 +252,7 @@ fn lifted_call(
 /// point of `point` from its arguments, the `parameters` it computes over, evaluates its
 /// `subject` there where it forwards its alpha, calls `main` at its own, and calls the function
 /// wired into its domain input, bound by `bound_to`, at the result - or gives the result the
-/// subject's alpha ([`forwarded_alpha_wgsl`]).
+/// subject's alpha ([`returned_with_subject_alpha_wgsl`]).
 fn add_entry(
     composer: &mut WgslComposer,
     function: &HirValueFunction,
@@ -252,14 +285,12 @@ fn add_entry(
                     "a ValueFunction forwarding the alpha of its subject called by the domain rule"
                 ));
             }
-            entry_bound.push(("set_subject".to_owned(), subject.function("set_subject")?.into()));
-            entry_bound.push((
-                "subject_alpha".to_owned(),
-                subject.function("subject_alpha")?.into(),
-            ));
+            for name in [SET_SUBJECT, SUBJECT_ALPHA] {
+                entry_bound.push((name.to_owned(), subject.function(name)?.into()));
+            }
             format!(
-                "{set_point} set_subject(); let computed = {result}; {}",
-                forwarded_alpha_wgsl(function, "computed")?
+                "{set_point} {SET_SUBJECT}(); let computed = {result}; {}",
+                returned_with_subject_alpha_wgsl(function, "computed")?
             )
         }
         None => format!("{set_point} return {result};"),
@@ -271,10 +302,10 @@ fn add_entry(
 }
 
 /// The statements returning `computed`, the colour `function` declares it computes, with the alpha
-/// of its subject (`subject_alpha()`) - times its own where it declares one - clamped into [0, 1],
-/// and premultiplied: what it computes where it forwards its alpha
-/// (`slots::CodeEncoding::with_forwarded_alpha`).
-fn forwarded_alpha_wgsl(function: &HirValueFunction, computed: &str) -> Result<String> {
+/// of its subject ([`SUBJECT_ALPHA`]) - times its own where it declares one - clamped into
+/// [0, 1], and premultiplied: what it computes where it forwards its alpha
+/// (`slots::applied_code_encoding`).
+fn returned_with_subject_alpha_wgsl(function: &HirValueFunction, computed: &str) -> Result<String> {
     let declared = function.declared_type().encoding;
     if shader_type_of_code(&declared)? != ShaderType::Vec4F32 {
         return Err(internal_error!(
@@ -285,25 +316,17 @@ fn forwarded_alpha_wgsl(function: &HirValueFunction, computed: &str) -> Result<S
     let own_alpha = declared.alpha().with_internal_context(|| {
         format!("a ValueFunction computing a {declared:?}, no colour, forwards an alpha")
     })?;
-    let premultiplied = |straight: &str| {
-        format!("return vec4f({straight} * alpha, alpha);")
+    let (own, straight) = match own_alpha {
+        AlphaEncoding::Opaque => ("1.0".to_owned(), format!("{computed}.rgb")),
+        AlphaEncoding::Straight => (format!("{computed}.a"), format!("{computed}.rgb")),
+        AlphaEncoding::Premultiplied => (
+            format!("{computed}.a"),
+            format!("select(vec3f(0.0), {computed}.rgb / {computed}.a, {computed}.a != 0.0)"),
+        ),
     };
-    Ok(match own_alpha {
-        AlphaEncoding::Opaque => format!(
-            "let alpha = clamp(subject_alpha(), 0.0, 1.0); {}",
-            premultiplied(&format!("{computed}.rgb"))
-        ),
-        AlphaEncoding::Straight => format!(
-            "let alpha = clamp({computed}.a * subject_alpha(), 0.0, 1.0); {}",
-            premultiplied(&format!("{computed}.rgb"))
-        ),
-        AlphaEncoding::Premultiplied => format!(
-            "let alpha = clamp({computed}.a * subject_alpha(), 0.0, 1.0); {}",
-            premultiplied(&format!(
-                "select(vec3f(0.0), {computed}.rgb / {computed}.a, {computed}.a != 0.0)"
-            ))
-        ),
-    })
+    Ok(format!(
+        "let alpha = clamp({own} * {SUBJECT_ALPHA}(), 0.0, 1.0); return vec4f({straight} * alpha, alpha);"
+    ))
 }
 
 /// A part keeping a point of `parameters`, a private variable each: `set_point` sets them all,

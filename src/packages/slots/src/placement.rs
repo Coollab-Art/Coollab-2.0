@@ -4,10 +4,10 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    AppliedInput, Application, ArchetypePart, Arriving, BoundTypes, Carrier, CodeEncoding,
-    Dimension, Form, ForwardedAlpha, Interface, Offer, OutputSlotContract, Plug, PlugEnd, PlugTo,
-    QuickFix, ResolvedValueConversion, Role, SlotId, SlotPath, SlotType, applied_code_encoding,
-    placed_output, plug, refusal_error,
+    AlphaForwarding, AppliedInput, Application, ArchetypePart, Arriving, BoundTypes, Carrier,
+    CodeEncoding, Conversion, Dimension, Form, Interface, LiftedAlpha, Offer, OutputSlotContract,
+    Plug, PlugEnd, PlugTo, QuickFix, ResolvedValueConversion, Role, SlotId, SlotPath, SlotType,
+    applied_code_encoding, placed_output, plug, refusal_error,
 };
 use utils::{Error, Result, internal_error, user_error};
 
@@ -61,17 +61,11 @@ impl Interface {
             if wired_whole && *slot == input.slot {
                 // What a wire takes depends on the types it binds alone, which no encoding
                 // changes.
-                return Some(Arriving {
-                    slot_type: from.slot_type.clone(),
-                    encoding: None,
-                });
+                return Some(Arriving::encoding_unknown(from.slot_type.clone()));
             }
             let contract = &self.input(slot.as_str())?.contract;
             arriving(slot).or_else(|| {
-                (contract.is_generic()).then(|| Arriving {
-                    slot_type: contract.slot_type(),
-                    encoding: None,
-                })
+                (contract.is_generic()).then(|| Arriving::encoding_unknown(contract.slot_type()))
             })
         });
         let placement = match placement {
@@ -97,16 +91,14 @@ impl Interface {
             ));
         };
         let size_inputs = self.image_size_inputs();
-        let dimension = placement.bound_types.dimension();
-        let to = PlugTo {
-            forwards_alpha: wired_whole && self.forwards_alpha_through(&input.slot, dimension),
-            ..PlugTo::of_input(
-                &to_type,
-                self.input_contract_at(input),
-                dimension,
-                &size_inputs,
-            )
-        };
+        let bound_types = &placement.bound_types;
+        let to = PlugTo::of_input(
+            &to_type,
+            self.input_contract_at(input),
+            bound_types.dimension(),
+            &size_inputs,
+            bound_types.lifted_alpha(input),
+        );
         match plug(from, to) {
             Plug::Allowed(offer) => PlugInto::Allowed(offer),
             Plug::Refused(refusal) => PlugInto::Refused {
@@ -156,12 +148,15 @@ impl Interface {
             }
         }
         bound_types.applied_encodings = self.applied_encodings(&bound_types, &arriving)?;
-        if let Some(subject) = self.alpha_forwarded_of(&mut applied, bound_types.dimension()) {
-            let conversion = self.default_forwarded_conversion(subject, &bound_types)?;
-            subject.forwarded_alpha = Some(conversion);
-            bound_types.forwarded_alpha = Some(ForwardedAlpha {
+        if let Some(subject) = self.alpha_forwarding_subject(&mut applied, bound_types.dimension())
+        {
+            let chosen = arriving(&subject.id).and_then(|arriving| arriving.conversion);
+            let conversion =
+                self.straight_read_conversion(subject, chosen.as_ref(), &bound_types)?;
+            subject.straight_read_conversion = Some(conversion);
+            bound_types.alpha_forwarding = Some(AlphaForwarding {
                 subject: subject.id.clone(),
-                conversion,
+                straight_read_conversion: conversion,
             });
         }
         let output_types = self
@@ -177,19 +172,27 @@ impl Interface {
 
     /// Whether `input` is the subject whose alpha what it computes carries on, in `dimension`: it
     /// plays `modifier.input` - and only it, never another colour input, a palette - its code
-    /// reads one value of it, of no alpha (a Brick handling alpha itself declares alpha there), and
-    /// it computes a colour. What is lifted into it with alpha is read straight, and its colour
-    /// takes that alpha, times its own (`AppliedInput::forwarded_alpha`). A Brick sampling a
-    /// function wired into its subject forwards nothing: it handles alpha itself.
+    /// reads one value of it, of no alpha (a Brick handling alpha itself declares alpha there), in
+    /// a space known when compiling, and it computes a colour. What is lifted into it with alpha is
+    /// read straight, and its colours take that alpha, times their own
+    /// (`AppliedInput::straight_read_conversion`). A Brick sampling a function wired into its
+    /// subject forwards nothing: it handles alpha itself.
     pub fn forwards_alpha_through(&self, input: &SlotId, dimension: Dimension) -> bool {
         let Some(contract) = self.input(input.as_str()).map(|slot| &slot.contract) else {
             return false;
         };
         let is_the_subject = contract.role == Some(Role::Archetype(ArchetypePart::ModifierInput));
+        // TODO(Color) Forward the alpha of a subject read in a space chosen at runtime
+        // (`CodeEncoding::ColorSpaceAtRuntime`), which the compiler's straight read of it does not
+        // convert yet (`add_subject_part`).
         let reads_one_value_of_no_alpha = contract.leaf_in(dimension).is_some_and(|leaf| {
             leaf.carrier() == Carrier::Code
                 && *leaf.slot_type.form() == Form::Value
                 && !leaf.slot_type.wrappers().with_alpha
+                && !matches!(
+                    leaf.code_encoding,
+                    Some(CodeEncoding::ColorSpaceAtRuntime { .. })
+                )
         });
         let computes_a_colour = (self.outputs.iter()).any(|output| {
             (output.contract.leaf_in(dimension)).is_some_and(|leaf| {
@@ -199,10 +202,11 @@ impl Interface {
         is_the_subject && reads_one_value_of_no_alpha && computes_a_colour
     }
 
-    /// The input of `applied` whose alpha it forwards in `dimension`: its subject, a function
-    /// with alpha lifted into it ([`Self::forwards_alpha_through`]). None where it is called by
-    /// the domain rule: what it computes is then the function wired into its domain input.
-    fn alpha_forwarded_of<'a>(
+    /// Which input of `applied` is the subject whose alpha it forwards in `dimension`: its subject,
+    /// a function with alpha lifted into it ([`Self::forwards_alpha_through`]). None where it is
+    /// called by the domain rule: what it computes is then the function wired into its domain
+    /// input.
+    fn alpha_forwarding_subject<'a>(
         &self,
         applied: &'a mut [AppliedInput],
         dimension: Dimension,
@@ -218,10 +222,12 @@ impl Interface {
     }
 
     /// What `subject`, forwarding its alpha, reads of the colour lifted into it at a placement
-    /// binding `bound_types` where no wire chose: the default of a wire into it.
-    fn default_forwarded_conversion(
+    /// binding `bound_types`: what the wire into it chose, `chosen`, each part at its default
+    /// where it chose none or what it chose is no longer offered, which wiring it warns of.
+    fn straight_read_conversion(
         &self,
         subject: &AppliedInput,
+        chosen: Option<&Conversion>,
         bound_types: &BoundTypes,
     ) -> Result<ResolvedValueConversion> {
         let dimension = bound_types.dimension();
@@ -238,12 +244,16 @@ impl Interface {
             SlotType::Leaf(leaf.slot_type.clone()),
         );
         let size_inputs = self.image_size_inputs();
-        let to = PlugTo {
-            forwards_alpha: true,
-            ..PlugTo::of_input(&declared, Some(contract), dimension, &size_inputs)
-        };
+        let to = PlugTo::of_input(
+            &declared,
+            Some(contract),
+            dimension,
+            &size_inputs,
+            LiftedAlpha::Forwarded,
+        );
+        // The wire's own end, its domain and options, no offer of a colour reads.
         match plug(PlugEnd::new(&wired), to) {
-            Plug::Allowed(offer) => Ok(offer.resolved(&offer.default_choice())?.value),
+            Plug::Allowed(offer) => Ok(offer.resolved(offer.applied(chosen).conversion())?.value),
             Plug::Refused(refusal) => Err(refusal_error(
                 &wired,
                 &declared,

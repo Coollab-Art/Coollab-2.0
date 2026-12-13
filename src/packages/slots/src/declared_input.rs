@@ -100,7 +100,7 @@ impl DeclaredInputRole {
     }
 
     /// The archetype part it is, if one.
-    pub fn part(self) -> Option<InputPart> {
+    pub fn archetype_part(self) -> Option<InputPart> {
         match self {
             DeclaredInputRole::Part(part) => Some(part),
             DeclaredInputRole::ParticleShape => None,
@@ -583,7 +583,7 @@ impl DeclaredInput {
 
     /// Whether it plays an archetype's input part.
     pub fn plays_a_part(&self) -> bool {
-        self.role.is_some_and(|role| role.part().is_some())
+        self.role.is_some_and(|role| role.archetype_part().is_some())
     }
 
     /// The widget it shows while nothing is wired into it: the one it writes; else a function
@@ -603,7 +603,7 @@ impl DeclaredInput {
             (Some(widget), _) => Ok((widget, None)),
             (None, true) => Ok((Widget::Function, None)),
             (None, false) => {
-                let is_subject = (self.role.and_then(DeclaredInputRole::part))
+                let is_subject = (self.role.and_then(DeclaredInputRole::archetype_part))
                     .is_some_and(|input_part| input_part.part().is_subject());
                 if !is_subject {
                     return Ok((Widget::Value, None));

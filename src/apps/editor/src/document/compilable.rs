@@ -13,7 +13,7 @@
 
 use super::dependencies::{CopiedModules, resolver_of};
 use super::store::StoredScene;
-use super::{Asset, AssetId, Dependencies, Document, EntrySource, SceneId};
+use super::{Asset, AssetId, Dependencies, Document, EntrySource, Origin, SceneId};
 use compiler::SharedModuleResolver;
 use compiler::particles::{ParticleRule, RuleDeclaration};
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
@@ -24,7 +24,7 @@ use coollab_scenes::{CopySource, EntrySpot, LoadableScene, SceneCopySource, entr
 use derivative::Derivative;
 use runtime::TableId;
 use scene_format::{FileOnDisk, Scene, SceneHashes, Scenes};
-use slots::{Interface, LibraryEntryId};
+use slots::{Interface, LibraryEntryId, NoArchetype, OldPartName, Package};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
@@ -60,7 +60,7 @@ fn source_hash<Source: Hash>(
 /// places the copy `dependencies` resolve its default to. A scene that does not load says so on
 /// the UiNodes placing it.
 fn derive_scene(
-    (id, name): (SceneId, &str),
+    (id, name, copy_of): (SceneId, &str, CopyOf),
     source: &SceneCopySource<AssetId>,
     (dependencies, modules): (&Dependencies, &Arc<CopiedModules>),
     assets: &BTreeMap<AssetId, Asset>,
@@ -74,6 +74,7 @@ fn derive_scene(
     let to_derive = SceneToDerive {
         id,
         name: name.to_owned(),
+        copy_of,
         source_hash,
         source: on_disk.with_modules(resolver_of(modules, &dependencies.modules)),
         default_functions: dependencies.default_functions.clone(),
@@ -116,6 +117,7 @@ fn unloadable(id: SceneId, name: &str, source_hash: u64, error: Error) -> Scene 
 pub struct SceneToDerive {
     id: SceneId,
     name: String,
+    copy_of: CopyOf,
     /// The hash of what it is derived from: a scene derived from anything else is stale.
     source_hash: u64,
     #[derivative(Debug = "ignore")]
@@ -128,7 +130,38 @@ impl SceneToDerive {
     fn derive(&self) -> Scene {
         let hashes = SceneHashes::of_whole_source(self.source_hash);
         let scene = Scene::from_source(self.id, &self.name, hashes, self.source.clone());
+        let scene = match self.copy_of {
+            // An older copy of a shipped entry is fixed by the library's version of it, not by
+            // editing the copy as the format's fix says.
+            CopyOf::ShippedEntry => scene.with_errors_mapped(|error| {
+                const UPDATE: &str = "update it from the library";
+                error
+                    .with_fix_replaced_where_carrying::<NoArchetype>(UPDATE)
+                    .with_fix_replaced_where_carrying::<OldPartName>(UPDATE)
+            }),
+            CopyOf::Other => scene,
+        };
         scene.with_default_function_copies(self.default_functions.clone())
+    }
+}
+
+/// What a scene is a copy of: what says how to fix what it writes the way an older build did.
+#[derive(Clone, Copy, Debug)]
+enum CopyOf {
+    /// An entry of the library we ship (`Package::Coollab`), which the library updates.
+    ShippedEntry,
+    /// The user's: their library's, a file of theirs, their table.
+    Other,
+}
+
+impl CopyOf {
+    fn of(origin: Option<&Origin>) -> Self {
+        match origin {
+            Some(Origin::Library { entry, .. }) if entry.package == Package::Coollab => {
+                Self::ShippedEntry
+            }
+            Some(Origin::Library { .. } | Origin::File { .. }) | None => Self::Other,
+        }
     }
 }
 
@@ -520,7 +553,7 @@ pub(super) fn refresh_derived_entries(
         );
         let last = derived.scenes.latest_interface(id).cloned();
         let (derived_scene, to_derive) = derive_scene(
-            (id, &entry.name),
+            (id, &entry.name, CopyOf::of(entry.origin())),
             scene,
             (dependencies, &modules),
             assets,
@@ -675,6 +708,56 @@ mod tests {
         let scene = document.compilable_scenes().get(id).unwrap();
         assert!(scene.interface().failure().is_some());
         assert!(document.interface(id).is_none());
+    }
+
+    /// A shipped Brick's older copy playing no archetype is fixed by updating it from the library;
+    /// the user's own Brick by declaring the roles.
+    #[test]
+    fn a_shipped_copy_playing_no_archetype_is_updated_from_the_library() {
+        use super::super::Origin;
+        use super::super::test_support::entry_id;
+        use coollab_formats::BrickText;
+        use slots::NoArchetype;
+
+        const NO_ARCHETYPE: &str = r#"
+```json5
+{
+    inputs: [{id: "x", type: "Number"}],
+    outputs: [{id: "main", type: "Number"}],
+}
+```
+
+```wgsl
+fn main() -> f32 { return x(); }
+```
+"#;
+        let mut document = Document::new();
+        let fixes_of = |document: &mut Document, origin: Option<Origin>| {
+            let id = new_scene_id().unwrap();
+            let scene = PortableScene {
+                name: "Old Brick".to_owned(),
+                origin,
+                dependencies: Dependencies::default(),
+                metadata: EntryMetadata::default(),
+                source: CopySource::Scene(SceneCopySource::Brick(BrickText::new(
+                    NO_ARCHETYPE.to_owned(),
+                ))),
+            };
+            Edit::AddCopy { id, scene }.apply(document).unwrap();
+            let scene = document.compilable_scenes().get(id).unwrap();
+            let error = scene.interface().failure().unwrap();
+            assert!(error.find::<NoArchetype>().is_some());
+            error.fixes().to_vec()
+        };
+        let shipped = Origin::Library {
+            entry: entry_id("old.clbbrick"),
+            version_hash: 0,
+        };
+        assert_eq!(
+            fixes_of(&mut document, Some(shipped)),
+            ["update it from the library"]
+        );
+        assert_ne!(fixes_of(&mut document, None), ["update it from the library"]);
     }
 
     /// A rule's reflection runs on a task, landing later: one landing after a newer edit of the

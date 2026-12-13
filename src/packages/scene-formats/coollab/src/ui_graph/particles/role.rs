@@ -5,7 +5,7 @@ use crate::ui_graph::{UiGraph, UiNodeIndex};
 use crate::{PlacedAs, RuleId, TableUse, UiNodeKind};
 use runtime::NodeId;
 use scene_format::{InterfaceState, Scenes};
-use slots::{ArchetypePart, InputSlot, Interface, ModifierKind, SlotId, SlotType};
+use slots::{Archetype, ArchetypePart, InputSlot, Interface, SlotId, SlotType};
 use utils::{Error, user_error};
 
 /// What a UiNode is to the system of the particle scene it is placed in ([`particle_role`]). A
@@ -22,7 +22,7 @@ pub enum ParticleRole<Scene = ()> {
     /// It places a particle scene, inlined into its system (`Pack`).
     Pack(Scene),
     /// It places a scene drawing the Table of its input `particles`, which the particle scene
-    /// fills with its particles while no wire feeds it ([`renderer_table_input`]).
+    /// fills with its particles while no wire feeds it ([`rendered_table_input`]).
     Renderer { particles: SlotId },
     /// It places a scene that does not load, or is missing, for the reason it holds: a pack, a
     /// renderer or any other, no one can tell.
@@ -170,7 +170,7 @@ pub fn particle_role<'a>(
                         .fix("place it as a scene, from the nodes menu's Images tab"),
                 ),
                 (PlacedAs::Scene, _, InterfaceState::Ready(interface)) => {
-                    match renderer_table_input(interface) {
+                    match rendered_table_input(interface) {
                         Some(input) => ParticleRole::Renderer {
                             particles: input.contract.id.clone(),
                         },
@@ -189,19 +189,26 @@ pub fn particle_role<'a>(
 /// Whether the renderer UiNode at `index` of a particle scene's `ui_graph`,
 /// drawing the Table of its input `particles`, draws the scene's particles:
 /// while no wire feeds that input. A wired one is an ordinary UiNode,
-/// drawing what is wired. See `281-Renderer Archetype.md`.
+/// drawing what is wired. See `281-Renderer Archetype.md`, whose Renderer archetype has since
+/// been folded into the modifier.
 pub(super) fn draws_particles(ui_graph: &UiGraph, index: UiNodeIndex, particles: &SlotId) -> bool {
     !is_wired(ui_graph, index, particles)
 }
 
-/// The subject of a modifier rendering a Bundle (a Table) into an image, `ModifierKind::Renders`.
-/// Inside a particle scene, while no wire feeds it, the scene fills it with its particles.
-pub fn renderer_table_input(interface: &Interface) -> Option<&InputSlot> {
-    if interface.modifier_kind() != Some(ModifierKind::Renders) {
+/// The subject of a modifier drawing a Table (a Bundle) into what is no Table - particles into
+/// sprites -, unlike a table operation, which gives back a Table. Inside a particle scene, while
+/// no wire feeds it, the scene fills it with its particles.
+pub fn rendered_table_input(interface: &Interface) -> Option<&InputSlot> {
+    if interface.archetype() != Some(Archetype::Modifier) {
+        return None;
+    }
+    let is_table = |slot_type: SlotType| matches!(slot_type, SlotType::Bundle { .. });
+    let result = interface.output_playing(ArchetypePart::ModifierOutput)?;
+    if is_table(result.contract.slot_type()) {
         return None;
     }
     (interface.input_playing(ArchetypePart::ModifierInput))
-        .filter(|input| matches!(input.contract.slot_type(), SlotType::Bundle { .. }))
+        .filter(|input| is_table(input.contract.slot_type()))
 }
 
 /// The UiNodes of the particle scene `parts` a filter may name as its sources

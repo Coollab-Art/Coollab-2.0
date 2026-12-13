@@ -12,7 +12,7 @@ use slots::{
     BoundTypes, Bounds, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
     DeclaredLeaf, DeclaredType, DeclaredValue, DeclaredValueType, ElementRole,
     InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot, OutputSlotContract, Role,
-    SimulationRole, SlotId, SlotType, ValueRole, ValueTypeFamily, Whose, declared_input_slots,
+    SimulationRole, SlotId, ValueRole, ValueTypeFamily, Whose, declared_input_slots,
 };
 use std::sync::Arc;
 use utils::{Result, ResultExt, unsupported_error, user_error};
@@ -52,17 +52,8 @@ impl Brick {
             function.label = Some(scene_name.to_owned());
             for slot in &parameters {
                 let id = &slot.contract.id;
-                if let Some(SlotType::Leaf(wired)) = bound.type_of(id) {
-                    let forwarded_alpha = (bound.forwarded_alpha())
-                        .filter(|forwarded| forwarded.subject == *id)
-                        .map(|forwarded| forwarded.conversion);
-                    function
-                        .apply_wired(
-                            id.as_str(),
-                            wired,
-                            bound.applied_encoding(id),
-                            forwarded_alpha,
-                        )
+                if let Some(applied) = slot.contract.applied_at(bound) {
+                    (function.apply_wired(id.as_str(), &applied))
                         .with_context(|| format!("applying what is wired into `{id}`"))?;
                 }
             }

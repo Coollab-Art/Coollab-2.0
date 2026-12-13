@@ -13,7 +13,7 @@ mod value_read;
 use placed::add_placed_function;
 pub(crate) use sample::ImageReading;
 pub(crate) use sample::reads_images_of;
-use sample::{SampledTexels, premultiplied, sample_body_wgsl};
+use sample::{ImageAlpha, SampledTexels, premultiplied, sample_body_wgsl};
 use value_read::{RuntimeSpaces, converted, read_as};
 pub(crate) use value_read::{encoding_read_as, is_read_as, subtype_read_as_colour};
 
@@ -55,7 +55,7 @@ use runtime::operations::prelude::{
 use slots::pixels_per_scene_unit;
 use slots::prelude::NumberValue;
 use slots::{
-    AcceptedEncodings, AlphaEncoding, Application, Bounds, CodeEncoding, Dilation, Encoding,
+    AcceptedEncodings, Application, Bounds, CodeEncoding, Dilation, Encoding,
     GridShape,
     RadianceToColor, ResolutionSource, SampleType, SlotId, SlotType, StorageFormats,
     StorageRequirement, ValueType,
@@ -509,6 +509,8 @@ enum Called {
         read: ValueFunctionType,
         reading: ImageReading,
         sampled: Sampled,
+        /// Whether the ImageData holds an alpha, as its type says.
+        alpha: ImageAlpha,
         spaces: SpaceLeaves,
     },
 }
@@ -559,8 +561,9 @@ impl Called {
                 read,
                 reading,
                 sampled,
+                alpha,
                 spaces,
-            } => (2_u8, leaf, read, reading, sampled, spaces).hash(hasher),
+            } => (2_u8, leaf, read, reading, sampled, alpha, spaces).hash(hasher),
         }
         Ok(())
     }
@@ -1503,10 +1506,9 @@ impl Calls<'_> {
                         PinType::ValueFunction(read.clone())
                     ));
                 }
+                let alpha = ImageAlpha::of(image.pin_type().data()?);
                 let known = match read.encoding {
-                    CodeEncoding::Fixed(encoding) => {
-                        Some(sampled_encoding(encoding, image.pin_type().data()?))
-                    }
+                    CodeEncoding::Fixed(encoding) => Some(encoding),
                     CodeEncoding::ColorSpaceAtRuntime { .. } => {
                         self.arriving_color_encoding(&image)?
                     }
@@ -1534,6 +1536,7 @@ impl Calls<'_> {
                     read: read.clone(),
                     reading,
                     sampled,
+                    alpha,
                     spaces: SpaceLeaves {
                         computed: None,
                         read: read_space,
@@ -1889,6 +1892,7 @@ impl Calls<'_> {
                 leaf,
                 read,
                 sampled,
+                alpha,
                 spaces,
                 ..
             } => Called::Sample {
@@ -1896,6 +1900,7 @@ impl Calls<'_> {
                 read,
                 reading,
                 sampled,
+                alpha,
                 spaces,
             },
             called @ (Called::Code { .. } | Called::Constant { .. }) => called,
@@ -2114,6 +2119,7 @@ fn add_part(
             read,
             reading,
             sampled,
+            alpha,
             ..
         } => {
             let leaf =
@@ -2127,6 +2133,7 @@ fn add_part(
                         &span,
                         names.uniform_variable,
                         &SampledTexels::Encoded(encoding),
+                        *alpha,
                         *reading,
                         GridShape::of_function(&read.form)
                             .internal_context("a sampled function of no grid")?,
@@ -2159,6 +2166,7 @@ fn add_part(
                             filtering,
                             read: &read.encoding,
                         },
+                        *alpha,
                         *reading,
                         GridShape::of_function(&read.form)
                             .internal_context("a sampled function of no grid")?,
@@ -2212,26 +2220,6 @@ fn sampled_accepts(
         (ImageFilter::ByHand, ImageReading::OfTheScene) | (_, ImageReading::AsATexture) => {
             AcceptedEncodings::only(encoding)
         }
-    }
-}
-
-/// The encoding an ImageData of `image` read in `read` is sampled in: `read` without its alpha
-/// where the ImageData holds none, so it is opaque past its texels too, where one transparent
-/// outside them fades out - showing over black there - and converted into `read` once sampled.
-fn sampled_encoding(read: Encoding, image: &DataType) -> Encoding {
-    let holds_no_alpha = (image.as_slot().and_then(SlotType::as_leaf))
-        .is_some_and(|leaf| !leaf.wrappers().with_alpha);
-    match read {
-        Encoding::Color { space, alpha } if holds_no_alpha && alpha.has_alpha() => {
-            Encoding::color(space, AlphaEncoding::Opaque)
-        }
-        Encoding::Radiance { unit, alpha } if holds_no_alpha && alpha.has_alpha() => {
-            Encoding::Radiance {
-                unit,
-                alpha: AlphaEncoding::Opaque,
-            }
-        }
-        read => read,
     }
 }
 

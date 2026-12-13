@@ -2,6 +2,7 @@ use crate::{
     AlphaEncoding, Dimension, Encoding, Form, LeafType, SimulationRole, SlotId, SlotType,
     TimeEncodingUnit, ValueType, ValueTypeFamily, parse_one_of,
 };
+use derivative::Derivative;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fmt;
@@ -196,20 +197,6 @@ pub enum Archetype {
     Sink,
     Transition,
     Blend,
-}
-
-/// What a modifier does to its subject, derived from its types ([`Interface::modifier_kind`]): what
-/// the menu files it under.
-///
-/// [`Interface::modifier_kind`]: crate::Interface::modifier_kind
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum ModifierKind {
-    /// Gives back its subject changed: an image an image, a number a number.
-    Modifies,
-    /// Makes visible what is no image: a shape as its coverage, particles as sprites.
-    Renders,
-    /// Gives what is no image of an image: its average colour, its histogram.
-    Analyzes,
 }
 
 /// Whether a slot is one of the inputs or one of the outputs.
@@ -653,12 +640,23 @@ impl ArchetypePart {
 
 /// The names parts were written by before renderers and analyzers became modifiers, each read
 /// forever as the part it became, with a warning ([`renamed_part_warning`]).
-pub const RENAMED_PARTS: [(&str, ArchetypePart); 4] = [
+pub const RENAMED_PARTS: [(&str, ArchetypePart); 3] = [
     ("renderer.input", ArchetypePart::ModifierInput),
     ("renderer.output", ArchetypePart::ModifierOutput),
     ("analyzer.input", ArchetypePart::ModifierInput),
-    ("analyzer.output", ArchetypePart::ModifierOutput),
 ];
+
+/// Attached to the warning on a role written by an old name ([`renamed_part_warning`]), which a
+/// project's older copy of a shipped entry may carry: updating it from the library fixes it, not
+/// renaming it.
+#[derive(Debug)]
+pub struct OldPartName;
+
+/// Attached to the refusal of a scene whose slots play no whole archetype, which a project's
+/// older copy of a shipped entry written before an archetype was required may be: updating it
+/// from the library fixes it.
+#[derive(Debug)]
+pub struct NoArchetype;
 
 /// The old name `name` is, among [`RENAMED_PARTS`], and the part it is read as.
 fn renamed_part(name: &str) -> Option<(&'static str, ArchetypePart)> {
@@ -670,19 +668,23 @@ fn renamed_part(name: &str) -> Option<(&'static str, ArchetypePart)> {
 pub fn renamed_part_warning(old_name: &str, part: ArchetypePart) -> Error {
     user_error!("the role `{old_name}` is an old name of `{part}`")
         .fix(format!("rename the role `{old_name}` -> `{part}`"))
+        .attach(OldPartName)
 }
 
 /// An [`ArchetypePart`] of one side, `$side`, written by its name as a file declares it: an
 /// input's part never an output's, and back. It remembers an old name it was written by
-/// ([`RENAMED_PARTS`]), for its file to warn of it.
+/// ([`RENAMED_PARTS`]), for its file to warn of it - the same part whichever name it was written
+/// by.
 macro_rules! sided_part {
     ($(#[$doc:meta])* $name:ident, $side:expr) => {
         $(#[$doc])*
-        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+        #[derive(Clone, Copy, Debug, Derivative, Serialize, Deserialize)]
+        #[derivative(PartialEq, Eq, Hash)]
         #[serde(try_from = "String", into = "String")]
         pub struct $name {
             part: ArchetypePart,
             /// The old name it was written by, if one.
+            #[derivative(PartialEq = "ignore", Hash = "ignore")]
             renamed_from: Option<&'static str>,
         }
 
@@ -901,11 +903,13 @@ mod tests {
         assert_eq!(input.part(), ArchetypePart::ModifierInput);
         let warning = input.renamed_warning().unwrap();
         assert!(warning.fixes().iter().any(|fix| fix.contains("modifier.input")));
-        let output = OutputPart::try_from("analyzer.output".to_owned()).unwrap();
+        let output = OutputPart::try_from("renderer.output".to_owned()).unwrap();
         assert_eq!(output.part(), ArchetypePart::ModifierOutput);
         assert!(output.renamed_warning().is_some());
         let current = InputPart::try_from("modifier.input".to_owned()).unwrap();
         assert!(current.renamed_warning().is_none());
+        // The same part, whichever name it was written by.
+        assert_eq!(input, current);
         assert!(OutputPart::try_from("renderer.input".to_owned()).is_err());
     }
 

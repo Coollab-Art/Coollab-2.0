@@ -253,10 +253,10 @@ pub(crate) struct ValueFunctionInput {
     /// (`CodeEncoding::ColorSpaceAtRuntime`).
     pub(crate) space: Option<SlotId>,
     /// Where it is the subject whose alpha the ValueFunction's colour carries on
-    /// (`slots::AppliedInput::forwarded_alpha`), what its code reads of the colour lifted into
-    /// it, read straight - its pin taking that colour premultiplied, in linear light
+    /// (`slots::AppliedInput::straight_read_conversion`), what its code reads of the colour
+    /// lifted into it, read straight - its pin taking that colour premultiplied, in linear light
     /// ([`linear_light_of`]).
-    pub(crate) forwarded_alpha: Option<ResolvedValueConversion>,
+    pub(crate) straight_read_conversion: Option<ResolvedValueConversion>,
 }
 
 /// A Table input of a ValueFunction: its pin, named after its id, taking the Table, whose rows its
@@ -367,7 +367,7 @@ impl ValueFunctionType {
         match applied.application {
             Application::Direct => Ok(declared.clone()),
             // The colour itself, its alpha kept, which its code reads straight.
-            Application::Lifted if applied.forwarded_alpha.is_some() => Self::of_code(
+            Application::Lifted if applied.straight_read_conversion.is_some() => Self::of_code(
                 &applied.wired,
                 linear_light_of(*applied.wired.value_type(), AlphaEncoding::Premultiplied)?,
             ),
@@ -430,18 +430,14 @@ pub(crate) fn argument_name(index: usize) -> String {
     format!("argument_{index}")
 }
 
-/// A colour of `value_type` in linear light, its alpha `alpha`: premultiplied, what the pin of a
-/// subject forwarding its alpha takes it in (`ValueFunctionInput::forwarded_alpha`), so what its
-/// code reads of it is the light it emits, black where it is transparent. An internal error for
-/// no colour.
+/// The encoding holding a colour of `value_type` in linear light, its alpha `alpha`: a `Color`
+/// in linear sRGB, `Radiance` relative to the reference white. An internal error for a ValueType
+/// that is no colour.
 pub(crate) fn linear_light_of(value_type: ValueType, alpha: AlphaEncoding) -> Result<Encoding> {
     match value_type {
         ValueType::Color => Ok(Encoding::linear_color(alpha)),
         ValueType::Radiance => Ok(Encoding::relative_radiance(alpha)),
-        other => Err(internal_error!(
-            "the alpha of a {} forwarded, which holds none",
-            other.label()
-        )),
+        other => Err(internal_error!("a {} is no colour", other.label())),
     }
 }
 
@@ -485,7 +481,7 @@ impl HirValueFunction {
                 options,
                 bounds,
                 space,
-                forwarded_alpha,
+                straight_read_conversion,
             } = input;
             (
                 id,
@@ -495,7 +491,7 @@ impl HirValueFunction {
                 options,
                 bounds,
                 space,
-                forwarded_alpha,
+                straight_read_conversion,
             )
                 .hash(hasher);
         }
@@ -556,7 +552,7 @@ impl HirValueFunction {
             options: Vec::new(),
             bounds: None,
             space: None,
-            forwarded_alpha: None,
+            straight_read_conversion: None,
         });
         Ok(())
     }
@@ -737,23 +733,26 @@ impl HirValueFunction {
             .collect()
     }
 
-    /// Reads what is wired into its input `input`, of `wired`, in `wired_encoding` where known -
-    /// needed where it is called by the domain rule -, as [`application_of_types`] applies it,
-    /// and places what it computes again ([`placed_output`]). `forwarded_alpha` is what its code
-    /// reads of the colour lifted into it where it is the subject whose alpha what it computes
-    /// carries on (`slots::AppliedInput::forwarded_alpha`). A user error where the parameters do
-    /// not merge, or two inputs are read by the domain rule; an internal error on an alpha
-    /// forwarded by an input that lifts nothing.
-    pub fn apply_wired(
-        &mut self,
-        input: &str,
-        wired: &LeafType,
-        wired_encoding: Option<CodeEncoding>,
-        forwarded_alpha: Option<ResolvedValueConversion>,
-    ) -> Result<()> {
+    /// Reads what is wired into its input `input` as `applied` says - of `applied.wired`,
+    /// in `applied.wired_encoding` where known, needed where it is called by the domain rule -,
+    /// as [`application_of_types`] applies it, and places what it computes again
+    /// ([`placed_output`]) - an internal error where that is not `applied.application`, which
+    /// its scene's contract says. Where the input is the subject whose alpha its UiNode's colours
+    /// carry on, its code reads the colour lifted into it, its alpha handed over by the wire, as
+    /// `applied.straight_read_conversion` says: straight if it computes a colour, which takes that
+    /// alpha, composited over black otherwise. A user error where the parameters do not merge, or two inputs are read by
+    /// the domain rule; an internal error on an alpha forwarded by an input that lifts nothing.
+    pub fn apply_wired(&mut self, input: &str, applied: &AppliedInput) -> Result<()> {
         let slot = self.input_mut(input)?;
-        let application = application_of_types(&slot.reads.leaf_type(), slot.kind, wired);
-        if forwarded_alpha.is_some() && application != Application::Lifted {
+        let application = application_of_types(&slot.reads.leaf_type(), slot.kind, &applied.wired);
+        if application != applied.application {
+            return Err(internal_error!(
+                "the input `{input}` applies what is wired into it {application:?}, its contract {:?}",
+                applied.application
+            ));
+        }
+        let straight_read_conversion = applied.straight_read_conversion;
+        if straight_read_conversion.is_some() && application != Application::Lifted {
             return Err(internal_error!(
                 "the input `{input}` forwards the alpha of what it reads by {application:?}"
             ));
@@ -761,17 +760,10 @@ impl HirValueFunction {
         if application == Application::Direct {
             return Ok(());
         }
-        let applied = AppliedInput {
-            id: slot.id.clone(),
-            application,
-            wired: wired.clone(),
-            wired_encoding,
-            forwarded_alpha,
-        };
-        let pin_type = ValueFunctionType::applied(&slot.reads, &applied)?;
+        let pin_type = ValueFunctionType::applied(&slot.reads, applied)?;
         slot.pin = InputPin::new_typed(input, pin_type.pin_type());
         slot.application = application;
-        slot.forwarded_alpha = forwarded_alpha;
+        slot.straight_read_conversion = straight_read_conversion;
         self.computed_type = self.placed_type()?;
         Ok(())
     }
@@ -787,7 +779,7 @@ impl HirValueFunction {
                     application: input.application,
                     wired: wired.leaf_type(),
                     wired_encoding: Some(wired.encoding),
-                    forwarded_alpha: input.forwarded_alpha,
+                    straight_read_conversion: input.straight_read_conversion,
                 })
             })
             .collect::<Result<_>>()?;

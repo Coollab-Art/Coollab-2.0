@@ -270,6 +270,28 @@ impl Error {
         self
     }
 
+    /// Replaces the fixes of each error carrying a `T`, itself or, depth-first, a child, by
+    /// `fix`: what a caller knowing better than the site that built it offers instead.
+    pub fn with_fix_replaced_where_carrying<T: Any + Send + Sync>(
+        mut self,
+        fix: impl Into<String>,
+    ) -> Self {
+        let fix = fix.into();
+        self.replace_fix_where_carrying::<T>(&fix);
+        self
+    }
+
+    fn replace_fix_where_carrying<T: Any + Send + Sync>(&mut self, fix: &str) {
+        let carries = (self.0.attachments.iter()).any(|attachment| attachment.is::<T>());
+        let inner = Arc::make_mut(&mut self.0);
+        if carries {
+            inner.fixes = vec![fix.to_owned()];
+        }
+        for child in &mut inner.children {
+            child.replace_fix_where_carrying::<T>(fix);
+        }
+    }
+
     /// A fact code branches on, recovered with [`Self::find`]. Only for a
     /// type some code reads; information goes in the message.
     pub fn attach<T: Any + Send + Sync>(mut self, attachment: T) -> Self {
@@ -424,6 +446,17 @@ mod tests {
         assert_eq!(error.kind(), ErrorKind::Internal);
         assert_eq!(error.find::<Tag>(), Some(&Tag(1)));
         assert_eq!(error.headline(), "while doing X");
+    }
+
+    #[test]
+    fn a_fix_is_replaced_only_where_its_attachment_is() {
+        let carrying = user_error!("a").fix("rename it").fix("delete it").attach(Tag(1));
+        let other = user_error!("b").fix("keep this");
+        let merged = Error::merged("headline", vec![carrying, other])
+            .unwrap()
+            .with_fix_replaced_where_carrying::<Tag>("update it");
+        assert_eq!(merged.children()[0].fixes(), ["update it"]);
+        assert_eq!(merged.children()[1].fixes(), ["keep this"]);
     }
 
     #[test]

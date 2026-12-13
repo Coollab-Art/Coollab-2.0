@@ -285,8 +285,8 @@ macro_rules! declaration_of {
 /// The `DataType` of one ValueType: a slot of that ValueType, a colour's with
 /// alpha, which a `ColorValue` and a `RadianceValue` hold (their `ENCODING`).
 // TODO(Color) a slot without alpha, of values or of images, plugs nothing
-// with alpha until a wire drops it (an `OpConvert` whose alpha step is
-// `AlphaRemoval::Drop`), or a value without alpha of its own.
+// with alpha but into a reader declaring `AlphaRemoval::Drop` (an `OpConvert`
+// whose alpha step drops it), or a value without alpha of its own.
 macro_rules! value_type_data_type {
     (Color) => {
         DataType::Slot(SlotType::Leaf(LeafType::of_with_alpha(

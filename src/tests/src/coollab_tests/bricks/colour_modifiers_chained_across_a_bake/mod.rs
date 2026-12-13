@@ -4,15 +4,27 @@
 //! picture: the pattern's lightness, inverted twice, as greys in the band it spans, and transparent
 //! on its sides - the alpha of the file carried on by each modifier in turn, across the bake.
 
-use super::pattern_through;
+use super::{Modifier, pattern_through};
 use crate::Result;
 use crate::coollab_tests::Project;
 use compiler::BakeSetting;
 
 pub fn test() -> Result<Project> {
     pattern_through(&[
-        ("Invert Color", "color", BakeSetting::Auto),
-        ("Color Ramp", "t", BakeSetting::Always),
-        ("Invert Color", "color", BakeSetting::Auto),
+        Modifier {
+            brick: "Invert Color",
+            subject: "color",
+            bake_setting: BakeSetting::Auto,
+        },
+        Modifier {
+            brick: "Color Ramp",
+            subject: "t",
+            bake_setting: BakeSetting::Always,
+        },
+        Modifier {
+            brick: "Invert Color",
+            subject: "color",
+            bake_setting: BakeSetting::Auto,
+        },
     ])
 }

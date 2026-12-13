@@ -79,7 +79,7 @@ use scene_format::{EntryDeclaration, FileFormat, ReadBy, SceneFormat, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::{
     Archetype, ArchetypePart, Bounds, ByDimension, DeclaredInput, FOOTPRINT_PLACEHOLDER,
-    InputSlot, Interface, LibraryEntryId, OutputSlot, Role, SlotType, ValueType,
+    InputSlot, Interface, LibraryEntryId, NoArchetype, OutputSlot, Role, SlotType, ValueType,
     error_in_both_dimensions,
 };
 use std::path::Path;
@@ -206,7 +206,6 @@ pub struct ParsedBrick {
     wgsl: Arc<str>,
     outputs: Vec<DeclaredOutputKind>,
     attributes: Vec<DeclaredAttribute>,
-    /// What loads but should be written otherwise: a role written by an old name.
     warnings: Vec<Error>,
 }
 
@@ -394,7 +393,7 @@ impl ParsedBrick {
     /// The archetype parts its inputs and its plain outputs play.
     fn archetype_parts(&self) -> Vec<ArchetypePart> {
         let of_inputs = (self.code.declaration.inputs.iter())
-            .filter_map(|input| Some(input.role?.part()?.part()));
+            .filter_map(|input| Some(input.role?.archetype_part()?.part()));
         let of_outputs = self.outputs.iter().filter_map(|output| match output {
             DeclaredOutputKind::Plain(output) => output.role.map(|role| role.part()),
             DeclaredOutputKind::PlayingRole(_) => None,
@@ -562,7 +561,7 @@ fn parse_brick(text: &str) -> Result<Arc<ParsedBrick>> {
 /// The warnings on the roles among `inputs` and `outputs` written by an old name.
 fn renamed_part_warnings(inputs: &[DeclaredInput], outputs: &[DeclaredOutputKind]) -> Vec<Error> {
     let of_inputs = inputs.iter().filter_map(|input| {
-        let warning = input.role?.part()?.renamed_warning()?;
+        let warning = input.role?.archetype_part()?.renamed_warning()?;
         Some(warning.context(format!("in the input `{}`", input.id)))
     });
     let of_outputs = outputs.iter().filter_map(|output| match output {
@@ -610,7 +609,7 @@ fn verify_archetype(parts: &[ArchetypePart]) -> Result<()> {
     } else {
         format!("declare {}", begun.join(", or "))
     };
-    Err(user_error!("the Brick plays no archetype: whether it is a generator, a modifier, a blend, a transition or a sink").fix(fix))
+    Err(user_error!("the Brick plays no archetype: whether it is a generator, a modifier, a blend, a transition or a sink").fix(fix).attach(NoArchetype))
 }
 
 /// Verifies the expression of each of `inputs` declaring `dilate` bounds is a math expression

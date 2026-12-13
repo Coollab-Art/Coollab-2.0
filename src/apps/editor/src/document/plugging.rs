@@ -231,6 +231,7 @@ impl Document {
         Some(Arriving {
             slot_type: producer.output_pin(from.output)?.slot_type,
             encoding: producer.output_encoding(from.output),
+            conversion: None,
         })
     }
 
@@ -374,10 +375,19 @@ impl GraphSource {
     }
 
     /// What arrives into the input `slot` of the UiNode `node` from what is wired whole into it,
-    /// as its placement reads it ([`Self::output_arriving`]): the wire into its own pin, not one
-    /// into a member of it, whose pin has an id of its own.
+    /// as its placement reads it ([`Self::output_arriving`]), with the conversion chosen on the
+    /// wire: the wire into its own pin, not one into a member of it, whose pin has an id of its
+    /// own.
     pub(super) fn wired_arriving(&self, node: NodeId, slot: &SlotId) -> Option<Arriving> {
-        self.output_arriving(self.source_of(node, slot)?)
+        let from = self.source_of(node, slot)?;
+        let to = InPin {
+            node,
+            input: input_id(slot.as_str()),
+        };
+        Some(Arriving {
+            conversion: self.conversion(to).cloned(),
+            ..self.output_arriving(from)?
+        })
     }
 
     /// What the output `from` of a UiNode of this graph gives ([`Self::output_type`]), and the
@@ -387,6 +397,7 @@ impl GraphSource {
         Some(Arriving {
             slot_type: producer.output_pin(from.output)?.slot_type,
             encoding: producer.output_encoding(from.output),
+            conversion: None,
         })
     }
 

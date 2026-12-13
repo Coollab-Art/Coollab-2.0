@@ -1,7 +1,7 @@
 use super::interface::{
     function_of_a_position_2d_output, particle_scene_interface, particle_system,
 };
-use super::role::renderer_table_input;
+use super::role::rendered_table_input;
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
@@ -23,7 +23,7 @@ use compiler::plug_unwired_value_inputs_with_stored_reads;
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
 use runtime::{NodeId, UiNodePath, ValueKey};
 use slots::prelude::Value;
-use slots::{Dimension, Interface, SlotId, SlotPath, refused_wire_into_value_only};
+use slots::{Dimension, Interface, LiftedAlpha, SlotId, SlotPath, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use utils::{Error, OptionExt, Result, internal_error, user_error};
 
@@ -509,7 +509,9 @@ fn connect_rule_inputs(
             accepts: None,
             // A rule's inputs are baked at its host's footprint, never a size of its own.
             size_inputs: &[],
-            forwards_alpha: false,
+            // A rule is placed by the role of each output, never as a modifier: no subject of its
+            // forwards an alpha.
+            lifted_alpha: LiftedAlpha::Removed,
         };
         let (producer, _, warning) = converted_producer(graph, &wire, &target, &path)?;
         warnings.extend(warning);
@@ -529,7 +531,7 @@ fn place_renderer(
     let ui_node = scene.ui_node(index)?;
     let call = (ui_node.kind.as_placed_scene()).internal_context("a renderer places no scene")?;
     let interface = scene.scenes.get(call.scene)?.interface().ready_or_error()?;
-    let particles_id = &renderer_table_input(interface)
+    let particles_id = &rendered_table_input(interface)
         .internal_context("a renderer draws no particles")?
         .contract
         .id;

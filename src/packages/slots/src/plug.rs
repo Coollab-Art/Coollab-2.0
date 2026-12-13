@@ -120,9 +120,8 @@ pub struct PlugTo<'a> {
     pub feeding: Feeding,
     /// A role input's code reads a function by the domain rule ([`Application::ByDomainRule`]).
     pub input_kind: InputKind,
-    /// It is the subject of a scene computing a colour, which carries on the alpha of what is
-    /// lifted into it ([`Interface::forwards_alpha_through`](crate::Interface::forwards_alpha_through)).
-    pub forwards_alpha: bool,
+    /// What it does with the alpha of a colour lifted into it.
+    pub lifted_alpha: LiftedAlpha,
     /// Where an input of code reads what is wired into it: a function is lifted only at its
     /// point.
     pub read_point: ReadPoint,
@@ -132,6 +131,18 @@ pub struct PlugTo<'a> {
     /// (`Interface::image_size_inputs`), which a function baked for it may take its resolution
     /// from.
     pub size_inputs: &'a [SlotId],
+}
+
+/// What an input of code does with the alpha of a colour lifted into it, which its placement
+/// decides (`BoundTypes::lifted_alpha`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LiftedAlpha {
+    /// Its reader removes it, as it declares ([`PlugTo::alpha_removal`]).
+    Removed,
+    /// It is the subject whose alpha its scene's colours carry on
+    /// ([`Interface::forwards_alpha_through`](crate::Interface::forwards_alpha_through)): its
+    /// code reads the colour straight, its alpha kept.
+    Forwarded,
 }
 
 impl<'a> PlugEnd<'a> {
@@ -170,7 +181,7 @@ impl<'a> PlugTo<'a> {
             radiance_to_color: RadianceToColor::default(),
             feeding: Feeding::WireOrValue,
             input_kind: InputKind::Ordinary,
-            forwards_alpha: false,
+            lifted_alpha: LiftedAlpha::Removed,
             read_point: ReadPoint::ItsPoint,
             storage: None,
             size_inputs: &[],
@@ -179,12 +190,14 @@ impl<'a> PlugTo<'a> {
 
     /// An input of `slot_type` (its type where it is placed), with what
     /// `contract` declares of its values when known - its leaf in `dimension`, the one its scene
-    /// is placed in -, of a scene whose inputs of an image's size are `size_inputs`.
+    /// is placed in -, of a scene whose inputs of an image's size are `size_inputs`, doing with
+    /// the alpha of a colour lifted into it as `lifted_alpha` says.
     pub fn of_input(
         slot_type: &'a SlotType,
         contract: Option<&'a InputSlotContract>,
         dimension: Dimension,
         size_inputs: &'a [SlotId],
+        lifted_alpha: LiftedAlpha,
     ) -> Self {
         let feeding = match contract {
             // Its value is baked into the code: a wire's is known only as it runs.
@@ -196,6 +209,7 @@ impl<'a> PlugTo<'a> {
             return Self {
                 feeding,
                 size_inputs,
+                lifted_alpha,
                 ..Self::new(slot_type)
             };
         };
@@ -210,7 +224,7 @@ impl<'a> PlugTo<'a> {
             radiance_to_color: leaf.encodings.radiance_to_color(),
             feeding,
             input_kind: contract.map_or(InputKind::Ordinary, InputSlotContract::input_kind),
-            forwards_alpha: false,
+            lifted_alpha,
             read_point: leaf.read_point,
             storage: leaf.storage.as_ref(),
             size_inputs,
@@ -368,7 +382,7 @@ fn sampling_fixes(from_type: &LeafType) -> Vec<QuickFix> {
 /// What a wire from a function takes into `to`, an input of code reading a single value of
 /// `to_type` ([`crate::Application`]): the function lifted, read at its reader's point, or else,
 /// into a role input, called at its value by the domain rule; `None` where neither applies. A
-/// subject forwarding alpha ([`PlugTo::forwards_alpha`]) takes the alpha of a single value lifted
+/// subject forwarding alpha ([`LiftedAlpha::Forwarded`]) takes the alpha of a single value lifted
 /// into it, which its code reads straight: none is removed.
 fn plug_lifted_or_by_domain(
     from_type: &LeafType,
@@ -377,7 +391,7 @@ fn plug_lifted_or_by_domain(
     to: PlugTo<'_>,
 ) -> Option<Plug> {
     let lifted = lifted_type(to_type, from_type)?;
-    let forwarded = to.forwards_alpha
+    let forwarded = to.lifted_alpha == LiftedAlpha::Forwarded
         && *to_type.form() == Form::Value
         && from_type.wrappers().with_alpha
         && !to_type.wrappers().with_alpha;
@@ -543,8 +557,8 @@ fn type_conversion(
     Some((kind, alpha_step(from, to, reader.alpha_removal)))
 }
 
-/// A colour with alpha into a slot without loses it as the reader declares,
-/// one of a ValueType no backdrop means anything to always dropping it.
+/// A colour with alpha into a slot without loses it as the reader declares, one of a ValueType
+/// compositing over black means nothing to (a direction read of a colour) always dropping it.
 fn alpha_step(from: &LeafType, to: &LeafType, alpha_removal: AlphaRemoval) -> Option<AlphaRemoval> {
     if !from.wrappers().with_alpha || to.wrappers().with_alpha {
         return None;
@@ -589,7 +603,13 @@ mod tests {
         .value_only();
         let plugged = plug(
             PlugEnd::new(&number),
-            PlugTo::of_input(&number, Some(&contract), Dimension::Two, &[]),
+            PlugTo::of_input(
+                &number,
+                Some(&contract),
+                Dimension::Two,
+                &[],
+                LiftedAlpha::Removed,
+            ),
         );
         assert_eq!(plugged, Plug::Refused(Refusal::NoWire));
     }
@@ -606,7 +626,13 @@ mod tests {
         contract.compile_time = true;
         let plugged = plug(
             PlugEnd::new(&number),
-            PlugTo::of_input(&number, Some(&contract), Dimension::Two, &[]),
+            PlugTo::of_input(
+                &number,
+                Some(&contract),
+                Dimension::Two,
+                &[],
+                LiftedAlpha::Removed,
+            ),
         );
         assert_eq!(plugged, Plug::Refused(Refusal::NoWire));
     }
@@ -1223,12 +1249,12 @@ mod tests {
                 ..PlugEnd::new(slot_type)
             }
         }
-        let alpha_removed = |into: &SlotType, forwards_alpha| {
+        let alpha_removed = |into: &SlotType, lifted_alpha| {
             let offer = allowed(plug(
                 read_by_code(&image),
                 PlugTo {
                     end: read_by_code(into),
-                    forwards_alpha,
+                    lifted_alpha,
                     ..PlugTo::new(into)
                 },
             ));
@@ -1237,9 +1263,9 @@ mod tests {
         };
         for value_type in [ValueType::Color, ValueType::Number] {
             let subject = single(value_type);
-            assert_eq!(alpha_removed(&subject, true), None, "{value_type:?}");
+            assert_eq!(alpha_removed(&subject, LiftedAlpha::Forwarded), None, "{value_type:?}");
             assert_eq!(
-                alpha_removed(&subject, false),
+                alpha_removed(&subject, LiftedAlpha::Removed),
                 Some(AlphaRemoval::CompositeOverBlack),
                 "{value_type:?}"
             );

@@ -24,12 +24,11 @@ pub enum FilterOutside<'a> {
 /// bilinearly filtered at `uv` - from (0, 0) at its top left corner to (1, 1) at its bottom
 /// right, texel centres at half-integers once scaled to its size - what lies past its edges read
 /// as `outside` says: a transparent texel, zero, its mirrored or repeated copies, or its edge.
-/// Its taps past
-/// an edge are filtered as any other, so the edge is filtered, never cut. Each of the four texels
-/// is first passed through `per_texel`, which writes the WGSL expression of a texel from the name
-/// of the raw one: what the filter mixes, a colour in premultiplied light for one. `uv` and
-/// `level` are WGSL expressions; the statements declare locals of their own, which the caller's
-/// must not shadow (`filter_*`).
+/// Its taps past an edge are filtered as any other, so the edge is filtered, never cut. Each of
+/// the four texels is first passed through `per_texel`, which writes the WGSL expression of a
+/// texel from the name of the raw one: what the filter mixes, a colour in premultiplied light for
+/// one. `uv` and `level` are WGSL expressions; the statements declare locals of their own, which
+/// the caller's must not shadow (`filter_*`).
 pub fn bilinear_filter_wgsl(
     texture: &str,
     uv: &str,

@@ -315,9 +315,8 @@ pub(super) fn leaf_conversion(
                 "converting a colour value from {held:?} to {target:?}"
             ))
         }
-        // TODO(Color) a value without alpha of its own, or a wire policy
-        // (an `OpConvert` whose alpha step is `AlphaRemoval::Drop`), would
-        // carry the drop to the uniform's write.
+        // TODO(Color) a value without alpha of its own would carry the drop
+        // this reader declares to the uniform's write.
         InputAdaptation::Convert(_) if accepts.alpha_removal() == AlphaRemoval::Drop => Err(
             unsupported_error!("dropping the alpha of a colour value at the input `{name}`"),
         ),

@@ -737,7 +737,7 @@ impl GraphSource {
                 Some(interface) => interface
                     .placement(node.payload.placed_in_dimension(), |slot| {
                         match self.source_of(id, slot) {
-                            Some(source) => self.output_arriving(source),
+                            Some(_) => self.wired_arriving(id, slot),
                             None => node.payload.picker_defaults.get(slot).cloned(),
                         }
                     })

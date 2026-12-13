@@ -11,9 +11,10 @@
 
 use crate::prelude::Value;
 use crate::{
-    AcceptedEncodings, AlphaEncoding, Application, Carrier, CodeEncoding, Dimension, Encoding,
+    AcceptedEncodings, AlphaEncoding, Application, Carrier, CodeEncoding, Conversion, Dimension,
+    Encoding, LiftedAlpha, SlotPath,
     Generic, GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface,
-    KeyframeTable, LeafAcceptance, LeafProduction, LeafType, MemberPath, OutputContent,
+    KeyframeTable, LeafAcceptance, LeafProduction, MemberPath, OutputContent,
     OutputSlotContract, ParameterBindings, ProducedEncoding, SlotId, SlotType, ValueType,
     ResolvedValueConversion, columns_added_produces, nearest_code_encoding, row_function_type,
     same_as_produces,
@@ -36,20 +37,22 @@ pub struct BoundTypes {
     /// The encoding of the function wired into each input applying it by the domain rule
     /// (`Application::ByDomainRule`), which its UiNode computes in ([`Interface::placement`]).
     pub(crate) applied_encodings: BTreeMap<SlotId, CodeEncoding>,
-    /// The subject whose alpha its UiNode's colour carries on, if any
-    /// ([`Interface::forwards_alpha_through`]).
-    pub(crate) forwarded_alpha: Option<ForwardedAlpha>,
+    /// The subject whose alpha its UiNode's colours carry on, if any
+    /// ([`Interface::forwards_alpha_through`]): decided once, by [`Interface::placement`], and
+    /// read by everything wiring and compiling its UiNode.
+    pub(crate) alpha_forwarding: Option<AlphaForwarding>,
 }
 
 /// A subject whose alpha a placement forwards: its code reads straight the colour lifted into it,
-/// converted as `conversion` says, and its UiNode's colour carries the colour's alpha on. See
-/// `slots::AppliedInput::forwarded_alpha`.
+/// converted as `straight_read_conversion` says, and its UiNode's colours carry the colour's alpha
+/// on. See `slots::AppliedInput::straight_read_conversion`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct ForwardedAlpha {
+pub struct AlphaForwarding {
     pub subject: SlotId,
-    /// What the code reads of the colour, read straight: the ValueType step and the fit of the wire
-    /// into the subject, applied where its code reads it, past the alpha.
-    pub conversion: ResolvedValueConversion,
+    /// What the code reads of the colour, read straight: the ValueType step and the fit of the
+    /// wire into the subject, as the wire chose them (`Arriving::conversion`), applied where its
+    /// code reads it, past the alpha.
+    pub straight_read_conversion: ResolvedValueConversion,
 }
 
 /// What a placement binds a generic parameter to.
@@ -78,6 +81,10 @@ impl BoundParameter {
 pub struct Arriving {
     pub slot_type: SlotType,
     pub encoding: Option<CodeEncoding>,
+    /// The conversion the wire bringing it chose; `None` where it chose none - each part at its
+    /// default - or where no wire brings it. What a subject forwarding its alpha reads of the
+    /// colour lifted into it ([`AlphaForwarding::straight_read_conversion`]).
+    pub conversion: Option<Conversion>,
 }
 
 impl Arriving {
@@ -87,6 +94,7 @@ impl Arriving {
         Self {
             slot_type,
             encoding: None,
+            conversion: None,
         }
     }
 }
@@ -132,17 +140,20 @@ impl BoundTypes {
         self.applied_encodings.get(input).copied()
     }
 
-    /// The subject whose alpha its UiNode's colour carries on, if any.
-    pub fn forwarded_alpha(&self) -> Option<&ForwardedAlpha> {
-        self.forwarded_alpha.as_ref()
+    /// The subject whose alpha its UiNode's colours carry on, if any.
+    pub fn alpha_forwarding(&self) -> Option<&AlphaForwarding> {
+        self.alpha_forwarding.as_ref()
     }
 
-    /// What the subject forwarding its alpha reads of the colour lifted into it: the conversion of
-    /// the wire into it, where a wire chose one, in place of its default. Nothing where no subject
-    /// forwards its alpha.
-    pub fn set_forwarded_conversion(&mut self, conversion: ResolvedValueConversion) {
-        if let Some(forwarded) = &mut self.forwarded_alpha {
-            forwarded.conversion = conversion;
+    /// What its input or member `input` does with the alpha of a colour lifted into it: forwards
+    /// it where it is the subject whose alpha the placement forwards, wired whole.
+    pub fn lifted_alpha(&self, input: &SlotPath) -> LiftedAlpha {
+        let is_the_subject = (self.alpha_forwarding.as_ref())
+            .is_some_and(|forwarding| forwarding.subject == input.slot);
+        if is_the_subject && input.member.is_root() {
+            LiftedAlpha::Forwarded
+        } else {
+            LiftedAlpha::Removed
         }
     }
 
@@ -310,7 +321,7 @@ impl Interface {
             dimension: self.bound_dimension(placed_in, wired)?,
             parameters: self.encoded_parameters(parameters, &arriving)?,
             applied_encodings: BTreeMap::new(),
-            forwarded_alpha: None,
+            alpha_forwarding: None,
         })
     }
 
@@ -340,8 +351,13 @@ impl Interface {
                     }
                     // Kept in the space it is computed in, which its producer names.
                     Some(encoding @ CodeEncoding::ColorSpaceAtRuntime { .. }) => Ok(encoding),
-                    None => default_code_encoding(value_type)
-                        .map(|encoding| with_alpha_of(&input.wired, encoding).into()),
+                    // A colour's alpha dropped where what is wired has none.
+                    None => default_code_encoding(value_type).map(|encoding| {
+                        match input.wired.wrappers().with_alpha {
+                            true => encoding.into(),
+                            false => encoding.with_alpha(AlphaEncoding::Opaque).into(),
+                        }
+                    }),
                 };
                 let encoding = encoding.with_context(|| {
                     format!("the encoding of the function wired into '{}'", input.id)
@@ -447,21 +463,6 @@ pub fn default_code_encoding(value_type: ValueType) -> Result<Encoding> {
     let stored = Encoding::of_cpu_value(value_type)
         .with_internal_context(|| format!("no value set holds a {value_type:?}"))?;
     nearest_code_encoding(&stored)
-}
-
-/// `encoding`, a colour's alpha dropped where `leaf` has none.
-fn with_alpha_of(leaf: &LeafType, encoding: Encoding) -> Encoding {
-    if leaf.wrappers().with_alpha {
-        return encoding;
-    }
-    match encoding {
-        Encoding::Color { space, .. } => Encoding::color(space, AlphaEncoding::Opaque),
-        Encoding::Radiance { unit, .. } => Encoding::Radiance {
-            unit,
-            alpha: AlphaEncoding::Opaque,
-        },
-        encoding => encoding,
-    }
 }
 
 /// What the generic parameter `generic`, named by `input`, is bound to with `wired` wired into it:
@@ -856,6 +857,7 @@ mod tests {
                     slot_type: SlotType::single(ValueType::Angle),
                     encoding: (producers.arriving_encoding(producer, &BoundTypes::default()))
                         .unwrap(),
+                    conversion: None,
                 })
             })
             .unwrap();

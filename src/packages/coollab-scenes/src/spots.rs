@@ -7,8 +7,8 @@ use compiler::particles::{Field, RuleDeclaration};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
 use slots::{
-    Archetype, ArchetypePart, ElementRole, Interface, ModifierKind, Role, SimulationRole, SlotType,
-    ValueType,
+    Archetype, ArchetypePart, ElementRole, Form, Genericity, Interface, Role, SimulationRole,
+    SlotType, ValueType,
 };
 
 /// What an entry works on: the menu's tabs on the left.
@@ -230,19 +230,52 @@ impl SecondaryTab {
     }
 
     /// The one listing a scene of `interface`: its archetype's, a modifier's by what it does to
-    /// its subject (`Interface::modifier_kind`); `Other` for none.
+    /// its subject ([`Self::of_modifier`]); `Other` for none.
     fn of(interface: &Interface) -> Self {
         match interface.archetype() {
             Some(Archetype::Generator) => SecondaryTab::Generators,
-            Some(Archetype::Modifier) => match interface.modifier_kind() {
-                Some(ModifierKind::Renders) => SecondaryTab::Renderers,
-                Some(ModifierKind::Analyzes) => SecondaryTab::Analyzers,
-                Some(ModifierKind::Modifies) | None => SecondaryTab::Modifiers,
-            },
+            Some(Archetype::Modifier) => Self::of_modifier(interface),
             Some(Archetype::Transition) => SecondaryTab::Transitions,
             Some(Archetype::Blend) => SecondaryTab::Blends,
             Some(Archetype::Sink) | None => SecondaryTab::Other,
         }
+    }
+}
+
+impl SecondaryTab {
+    /// The one listing a modifier of `interface`, told by the main tabs of its subject's and its
+    /// result's types: a non-image into an image renders it, an image into a non-image analyzes
+    /// it, anything else - the same type in and out, a generic subject - modifies it.
+    fn of_modifier(interface: &Interface) -> Self {
+        let subject = interface.input_playing(ArchetypePart::ModifierInput);
+        let result = interface.output_playing(ArchetypePart::ModifierOutput);
+        let (Some(subject), Some(result)) = (subject, result) else {
+            return SecondaryTab::Modifiers;
+        };
+        if matches!(subject.contract.generic, Some(Genericity::Parameter(_))) {
+            return SecondaryTab::Modifiers;
+        }
+        let (subject_type, result_type) =
+            (subject.contract.slot_type(), result.contract.slot_type());
+        // A single value is lifted onto the image wired into it, and its result with it.
+        let lifted = subject_type.single_value_type().is_some();
+        let is_image = |slot_type: &SlotType| main_tab_once_lifted(slot_type, lifted) == MainTab::Images;
+        match (is_image(&subject_type), is_image(&result_type)) {
+            (false, true) => SecondaryTab::Renderers,
+            (true, false) => SecondaryTab::Analyzers,
+            (true, true) | (false, false) => SecondaryTab::Modifiers,
+        }
+    }
+}
+
+/// The main tab of `slot_type` ([`MainTab::of`]), a single value of it a function of a 2D
+/// position where `lifted`: what an image lifted into a modifier's subject makes of it.
+fn main_tab_once_lifted(slot_type: &SlotType, lifted: bool) -> MainTab {
+    match slot_type {
+        SlotType::Leaf(leaf) if lifted && *leaf.form() == Form::Value => MainTab::of(
+            &SlotType::Leaf(leaf.clone().in_form(Form::FUNCTION_OF_A_POSITION_2D)),
+        ),
+        _ => MainTab::of(slot_type),
     }
 }
 
@@ -583,7 +616,10 @@ mod tests {
     use crate::{EntryLocation, LibraryEntry};
     use compiler::SharedModuleResolver;
     use coollab_formats::{BrickText, built_in_scenes, intrinsic_ui_node_entry};
-    use slots::{LeafType, Package};
+    use slots::{
+        AcceptedEncodings, Encoding, InputSlot, InputSlotContract, LeafType, OutputSlot,
+        OutputSlotContract, Package, ProducedEncoding, SlotId,
+    };
     use std::path::Path;
 
     fn particle_boxes_of(text: &str) -> Vec<ParticleBox> {
@@ -851,6 +887,59 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         assert_eq!(
             soft_shape,
             [spot_in_other_box(MainTab::Shapes, SecondaryTab::Renderers)]
+        );
+    }
+
+    /// A modifier of a `subject` into a `result`.
+    fn modifier(subject: LeafType, result: LeafType) -> Interface {
+        let encoding = AcceptedEncodings::only(Encoding::Number);
+        let input = InputSlotContract::new(SlotId::new("subject").unwrap(), subject, encoding)
+            .with_role(Role::Archetype(ArchetypePart::ModifierInput));
+        let output = OutputSlotContract::new(
+            SlotId::new("main").unwrap(),
+            result,
+            ProducedEncoding::AtRuntime,
+        )
+        .with_role(Role::Archetype(ArchetypePart::ModifierOutput));
+        Interface {
+            inputs: vec![InputSlot::new(input)],
+            outputs: vec![OutputSlot::new(output)],
+        }
+    }
+
+    /// A shape's distance into its coverage renders it, as a shape into a colour does, and a Table
+    /// into an image; an image into a number analyzes it; a colour into a colour, a number into a
+    /// colour (a ramp) modify.
+    #[test]
+    fn a_modifier_renders_or_analyzes_by_its_types() {
+        let single = LeafType::single;
+        let image = LeafType::function_of_a_position_2d;
+        let tab = |subject, result| SecondaryTab::of(&modifier(subject, result));
+        let renderers = SecondaryTab::Renderers;
+        assert_eq!(
+            tab(single(ValueType::SignedDistance), single(ValueType::Opacity)),
+            renderers
+        );
+        assert_eq!(
+            tab(image(ValueType::SignedDistance), image(ValueType::Color)),
+            renderers
+        );
+        assert_eq!(
+            tab(image(ValueType::Color), single(ValueType::Number)),
+            SecondaryTab::Analyzers
+        );
+        let modifiers = SecondaryTab::Modifiers;
+        assert_eq!(tab(single(ValueType::Color), single(ValueType::Color)), modifiers);
+        assert_eq!(tab(single(ValueType::Number), single(ValueType::Color)), modifiers);
+        assert_eq!(
+            tab(single(ValueType::SignedDistance), single(ValueType::SignedDistance)),
+            modifiers
+        );
+        let sprites = built_in("particles.sprites");
+        assert!(
+            (sprites.spots().iter()).any(|spot| spot.secondary_tab == Some(renderers)),
+            "{:?}",
+            sprites.spots()
         );
     }
 

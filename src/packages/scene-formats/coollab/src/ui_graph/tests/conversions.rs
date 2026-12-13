@@ -6,8 +6,8 @@ use super::*;
 use crate::{GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, ValueDeclaration};
 use compiler::pin::PinType;
 use slots::{
-    ColorToNumber, Conversion, EditingSpec, Fit, LeafType, Offer, PlugEnd, PlugInto,
-    RadianceToColor, ResolutionScale, Rounding, ValueRange, ValueType, WireReading,
+    AlphaEncoding, ColorToNumber, Conversion, EditingSpec, Fit, LeafType, Offer, PlugEnd,
+    PlugInto, RadianceToColor, ResolutionScale, Rounding, ValueRange, ValueType, WireReading,
 };
 use std::fmt::Write;
 
@@ -80,11 +80,56 @@ fn a_subject_lifting_a_colour_with_alpha_gives_its_alpha() {
         };
         assert_eq!(
             shown.encoding.alpha(),
-            Some(slots::AlphaEncoding::Premultiplied),
+            Some(AlphaEncoding::Premultiplied),
             "the modifier of a {label} shows {shown:?}"
         );
         compile_against(&previewed, &scenes).unwrap();
     }
+}
+
+const COLOUR_AND_FORCE_ID: SceneId = SceneId::from_raw(91);
+
+/// A modifier of a colour computing a colour and, beside it, a force: a vector field, no colour.
+const COLOUR_AND_FORCE: &str = r#"
+```json5
+{
+    inputs: [{id: "x", type: "Color", space: "linear_srgb", role: "modifier.input"}],
+    outputs: [
+        {id: "main", type: "Color", space: "linear_srgb", role: "modifier.output"},
+        {id: "pull", role: "force", type: {parameters: [{role: "position"}]}},
+    ],
+}
+```
+
+```wgsl
+fn main() -> vec4f { return vec4f(1.0 - x().rgb, 1.0); }
+fn pull(position: Vector) -> Vector { return -x().r * position; }
+```
+"#;
+
+/// An image with alpha lifted into the subject of a modifier computing a colour and a force
+/// compiles, the alpha forwarded into the colour alone: the force has none to carry.
+#[test]
+fn a_subject_forwards_its_alpha_into_the_colour_outputs_alone() {
+    let mut scenes = matrix_scenes(&typed());
+    scenes.insert_keeping_compiles(brick_scene(
+        COLOUR_AND_FORCE_ID,
+        "colour and force",
+        COLOUR_AND_FORCE,
+    ));
+    let previewed = shown_last(
+        vec![
+            ui_node(GENERATOR_ID, "generator"),
+            ui_node(COLOUR_AND_FORCE_ID, "modifier"),
+        ],
+        vec![connection(0, "image", 1, "x")],
+    );
+    let (graph, _) = build_preview(&previewed, &scenes).unwrap();
+    let PinType::ValueFunction(shown) = &graph.output_pin_specs()[0].pin_type else {
+        panic!("the modifier shows no function");
+    };
+    assert_eq!(shown.encoding.alpha(), Some(AlphaEncoding::Premultiplied));
+    compile_against(&previewed, &scenes).unwrap();
 }
 
 /// An ISF, an image with alpha, wired into a function of a number computing an sRGB colour

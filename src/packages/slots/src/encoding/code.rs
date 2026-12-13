@@ -53,26 +53,12 @@ impl CodeEncoding {
         self.alpha().is_some_and(AlphaEncoding::has_alpha)
     }
 
-    /// It, a colour premultiplied: what a colour carrying on the alpha of a subject it was
-    /// computed from is held in (`slots::AppliedInput::forwarded_alpha`), in its own space. As it
-    /// is for any other ValueType.
-    pub fn with_forwarded_alpha(self) -> Self {
-        let premultiplied = AlphaEncoding::Premultiplied;
+    /// It with its alpha held as `alpha`, for a colour ([`Encoding::with_alpha`]); itself for any
+    /// other ValueType.
+    pub fn with_alpha(self, alpha: AlphaEncoding) -> Self {
         match self {
-            CodeEncoding::Fixed(Encoding::Color { space, .. }) => CodeEncoding::Fixed(Encoding::Color {
-                space,
-                alpha: premultiplied,
-            }),
-            CodeEncoding::Fixed(Encoding::Radiance { unit, .. }) => {
-                CodeEncoding::Fixed(Encoding::Radiance {
-                    unit,
-                    alpha: premultiplied,
-                })
-            }
-            CodeEncoding::ColorSpaceAtRuntime { .. } => CodeEncoding::ColorSpaceAtRuntime {
-                alpha: premultiplied,
-            },
-            CodeEncoding::Fixed(_) => self,
+            CodeEncoding::Fixed(encoding) => CodeEncoding::Fixed(encoding.with_alpha(alpha)),
+            CodeEncoding::ColorSpaceAtRuntime { .. } => CodeEncoding::ColorSpaceAtRuntime { alpha },
         }
     }
 

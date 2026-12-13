@@ -6988,6 +6988,7 @@ name = "slots"
 version = "0.0.0"
 dependencies = [
  "bytemuck",
+ "derivative",
  "glam",
  "schemars",
  "serde",
