@@ -5,17 +5,14 @@ use utils::ImageSize;
 use crate::command::CommandQueue;
 use crate::command::commands::table::shown_table;
 use crate::controller_widgets::MappingContext;
-use crate::controllers::Controllers;
-use crate::document::Document;
 use crate::editor_state::WidgetRenders;
 use crate::errors::Errors;
 use crate::inspector::show_inspector;
-use crate::mappable_value::ValueSources;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::preview::{
     BoundTexture, Busy, PLAYBACK_BAR_HEIGHT, show_playback_bar, show_preview, show_preview_overlay,
 };
-use crate::project::{Origins, PreviewView};
+use crate::project::Origins;
 use crate::project_tab::show_project_tab;
 use crate::table_tab::show_table_tab;
 use compiler::BakeDecisions;
@@ -31,7 +28,9 @@ pub enum Tab {
 
 pub struct TabViewerImpl<'a> {
     pub node_graph: &'a mut NodeGraphState,
-    pub document: &'a Document,
+    /// The document, what the preview shows - read by the bar under it - and the controllers,
+    /// whose mappings each value a controller can drive shows.
+    pub mapping: MappingContext<'a>,
     /// What the Inspector's function input dropdowns list, with the
     /// project's scenes.
     pub library: &'a SceneLibrary,
@@ -53,11 +52,6 @@ pub struct TabViewerImpl<'a> {
     pub busy: Option<Busy>,
     /// Each UiNode's time, while `graph.show_performance` is on.
     pub performance_badges: Option<PerformanceBadges<'a>>,
-    /// What the bar under the preview shows.
-    pub playback: PreviewView,
-    /// The controls mapped onto the values the Inspector shows, and Learn
-    /// mode.
-    pub controllers: &'a Controllers,
 }
 
 impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
@@ -74,6 +68,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
+        let document = self.mapping.sources.document;
         match tab {
             Tab::Preview => {
                 // The bar below the image, not over it: the image takes the rest.
@@ -90,27 +85,20 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                     self.frames_per_second,
                     self.busy,
                 );
-                show_preview_overlay(&mut image_ui, self.document, self.node_graph, self.commands);
+                show_preview_overlay(&mut image_ui, document, self.node_graph, self.commands);
                 let layout = egui::Layout::left_to_right(egui::Align::Center);
                 let mut bar_ui = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(bar.shrink2(egui::vec2(6.0, 2.0)))
                         .layout(layout),
                 );
-                let context = MappingContext {
-                    sources: ValueSources {
-                        document: self.document,
-                        preview: self.playback,
-                    },
-                    controllers: self.controllers,
-                };
-                show_playback_bar(&mut bar_ui, context, self.commands);
+                show_playback_bar(&mut bar_ui, self.mapping, self.commands);
                 ui.advance_cursor_after_rect(tab);
             }
             Tab::NodeGraph => {
                 self.node_graph.show(
                     ui,
-                    self.document,
+                    document,
                     self.origins,
                     self.commands,
                     self.errors,
@@ -119,20 +107,18 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             }
             Tab::Inspector => show_inspector(
                 ui,
-                self.document,
-                self.controllers,
-                self.playback,
+                self.mapping,
                 self.node_graph,
                 self.library,
                 self.widget_renders,
                 self.bake_decisions,
                 self.commands,
             ),
-            Tab::Project => show_project_tab(ui, self.document, self.origins, self.commands),
+            Tab::Project => show_project_tab(ui, document, self.origins, self.commands),
             Tab::Table => show_table_tab(
                 ui,
-                self.document,
-                shown_table(self.document, self.node_graph),
+                document,
+                shown_table(document, self.node_graph),
                 self.commands,
             ),
         }

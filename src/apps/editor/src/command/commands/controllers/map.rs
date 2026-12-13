@@ -22,7 +22,7 @@ use utils::Result;
 pub struct Map {
     /// `{"NodeInput": {"node": "1:2", "slot": "radius"}}` for an input of a UiNode (`own_value`
     /// for a Value UiNode's value or an Input UiNode's default), or
-    /// `{"Preview": "Speed" | "Playing" | "ResetTime"}`.
+    /// `{"Preview": "Speed" | "Playing"}`, `{"PreviewEvent": "ResetTime"}`.
     pub target: ValueAddress,
     /// `{"device": "nanoKONTROL2", "channel": 0, "kind": {"ControlChange": 14}}`;
     /// the virtual controller is the device `Virtual controller`, its controls
@@ -36,15 +36,11 @@ pub struct Map {
 
 impl Command for Map {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let value = self.target.resolve(ValueSources::of(ctx))?;
+        let value = self
+            .target
+            .resolve(ValueSources::of(ctx.document, ctx.preview.clock()))?;
         let reading = (self.reading).unwrap_or(Reading::unheard(self.control.kind));
-        let mapping = Mapping::learned(
-            self.control,
-            reading,
-            &value.current,
-            &value.editing,
-            value.display_range,
-        )?;
+        let mapping = Mapping::learned(self.control, reading, &value)?;
         // Learned: what it waited for came.
         if ctx.controllers.is_learning(&self.target) {
             ctx.controllers.learning = None;

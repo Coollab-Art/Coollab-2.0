@@ -389,7 +389,7 @@ fn reopening_a_project_restores_its_playback() {
     editor.run_command(commands::project::New).unwrap();
     editor.settle();
     assert!(editor.preview_clock().is_playing());
-    assert_eq!(editor.preview_clock().speed(), PlaybackSpeed::REAL_TIME);
+    assert_eq!(editor.document().playback_speed(), PlaybackSpeed::REAL_TIME);
     editor
         .run_command(commands::project::Open {
             path: first.join(MANIFEST),
@@ -397,7 +397,7 @@ fn reopening_a_project_restores_its_playback() {
         .unwrap();
     editor.settle();
     assert_eq!(
-        editor.preview_clock().speed(),
+        editor.document().playback_speed(),
         PlaybackSpeed::new(0.5).unwrap()
     );
     assert_eq!(
@@ -425,14 +425,13 @@ fn a_speed_dragged_is_one_undo_entry() {
         .unwrap();
     editor.step();
     assert_eq!(
-        editor.preview_clock().speed(),
+        editor.document().playback_speed(),
         PlaybackSpeed::new(3.0).unwrap()
     );
 
     editor.run_command(commands::history::Undo).unwrap();
     editor.step();
     assert_eq!(editor.document().playback_speed(), PlaybackSpeed::REAL_TIME);
-    assert_eq!(editor.preview_clock().speed(), PlaybackSpeed::REAL_TIME);
 }
 
 /// Opening the project open already keeps where its preview is, not where it was last saved.

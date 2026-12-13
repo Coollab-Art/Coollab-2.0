@@ -16,10 +16,11 @@ pub struct TakeoverState {
 
 /// A [`Motion`] once its mapping's reading said what a control change means.
 #[derive(Clone, Copy, Debug)]
-enum Move {
+enum ReadMotion {
     Position(f64),
     Press,
     Release,
+    /// An endless encoder turned by this many detents, negative for the other way.
     Step(i64),
 }
 
@@ -33,14 +34,14 @@ pub fn evaluate(
     current: &Value,
     state: &mut TakeoverState,
 ) -> Result<Option<Value>> {
-    let motion = read(motion, reading);
+    let read = read_as(motion, reading);
     let new = match action {
         Action::Continuous { range, takeover } => {
-            continuous(motion, range, *takeover, current, state)?
+            continuous(read, range, *takeover, current, state)?
         }
-        Action::Button(button) => match pressed_or_released(motion, state) {
-            Some(Move::Press) => pressed(button, current)?,
-            Some(Move::Release) => released(button, current)?,
+        Action::Button(button) => match pressed_or_released(read, state) {
+            Some(ReadMotion::Press) => pressed(button, current)?,
+            Some(ReadMotion::Release) => released(button, current)?,
             _ => None,
         },
     };
@@ -67,32 +68,31 @@ pub fn pickup_position(action: &Action, current: &Value, state: &TakeoverState) 
 }
 
 /// `motion` as `reading` says: a control change a position, or an encoder's step.
-fn read(motion: Motion, reading: Reading) -> Move {
+fn read_as(motion: Motion, reading: Reading) -> ReadMotion {
     match motion {
-        Motion::Position(position) => Move::Position(position),
+        Motion::Position(position) => ReadMotion::Position(position),
         Motion::ControlChange(value) => match reading.mode {
-            ReadingMode::Absolute => Move::Position(f64::from(value.min(127)) / 127.0),
-            ReadingMode::Relative(encoding) => Move::Step(encoding.detents(value)),
+            ReadingMode::Absolute => ReadMotion::Position(f64::from(u8::from(value)) / 127.0),
+            ReadingMode::Relative(encoding) => ReadMotion::Step(encoding.detents(value)),
         },
-        Motion::Press => Move::Press,
-        Motion::Release => Move::Release,
-        Motion::Step(detents) => Move::Step(detents),
+        Motion::Press => ReadMotion::Press,
+        Motion::Release => ReadMotion::Release,
     }
 }
 
 fn continuous(
-    motion: Move,
+    motion: ReadMotion,
     range: &MappedRange,
     takeover: Takeover,
     current: &Value,
     state: &mut TakeoverState,
 ) -> Result<Option<Value>> {
     let (position, takeover) = match motion {
-        Move::Position(position) => (position.clamped(0.0, 1.0), takeover),
-        Move::Press => (1.0, Takeover::Jump),
-        Move::Release => (0.0, Takeover::Jump),
+        ReadMotion::Position(position) => (position.clamped(0.0, 1.0), takeover),
+        ReadMotion::Press => (1.0, Takeover::Jump),
+        ReadMotion::Release => (0.0, Takeover::Jump),
         // A step never jumps, so it needs no takeover.
-        Move::Step(detents) => return stepped(range, detents, current).map(Some),
+        ReadMotion::Step(detents) => return stepped(range, detents, current).map(Some),
     };
     let last = state.last_position.replace(position);
     let at_position = value_at(range, position, current)?;
@@ -144,19 +144,19 @@ fn continuous(
 
 /// A continuous control seen as a button: pressed when it goes past its
 /// middle, released when it comes back.
-fn pressed_or_released(motion: Move, state: &mut TakeoverState) -> Option<Move> {
+fn pressed_or_released(motion: ReadMotion, state: &mut TakeoverState) -> Option<ReadMotion> {
     let position = match motion {
-        Move::Press | Move::Release => return Some(motion),
+        ReadMotion::Press | ReadMotion::Release => return Some(motion),
         // An encoder's turn presses; one of no detents does nothing.
-        Move::Step(0) => return None,
-        Move::Step(_) => return Some(Move::Press),
-        Move::Position(position) => position,
+        ReadMotion::Step(0) => return None,
+        ReadMotion::Step(_) => return Some(ReadMotion::Press),
+        ReadMotion::Position(position) => position,
     };
     let was_pressed = state.last_position.is_some_and(|last| last >= 0.5);
     state.last_position = Some(position);
     match (was_pressed, position >= 0.5) {
-        (false, true) => Some(Move::Press),
-        (true, false) => Some(Move::Release),
+        (false, true) => Some(ReadMotion::Press),
+        (true, false) => Some(ReadMotion::Release),
         _ => None,
     }
 }
@@ -210,16 +210,9 @@ fn cannot_drive(button: &ButtonAction, current: &Value) -> utils::Error {
 fn value_at(range: &MappedRange, position: f64, current: &Value) -> Result<Value> {
     let mut value = current.clone();
     match (range, &mut value) {
-        (MappedRange::Numbers { range, step, scale }, Value::Integer(IntegerValue(integer))) => {
-            let at = number_at(*range, *scale, position)?.round();
-            *integer = step.map_or(at, |step| step.snapped(at).round()) as i64;
-        }
         (MappedRange::Numbers { range, step, scale }, value) => {
-            let Some(scalar) = value.scalar_mut() else {
-                return Err(not_in_range(current));
-            };
-            let at = number_at(*range, *scale, position)?;
-            *scalar = step.map_or(at, |step| step.snapped(at));
+            let at = scale.number_at(*range, position)?;
+            set_number(value, step.map_or(at, |step| step.snapped(at)))?;
         }
         (MappedRange::Options(options), Value::Enum(selected)) => {
             *selected = EnumValue::from_index(option_at(options, position), options)?;
@@ -235,7 +228,7 @@ fn value_at(range: &MappedRange, position: f64, current: &Value) -> Result<Value
 fn position_of(range: &MappedRange, current: &Value) -> Result<Option<f64>> {
     Ok(match (range, current) {
         (MappedRange::Numbers { range, scale, .. }, current) => {
-            place_of_number(*range, *scale, number_of(current)?)?
+            scale.position_of_number(*range, number_of(current)?)?
         }
         (MappedRange::Options(options), Value::Enum(selected)) => {
             selected.index_in(options).map(|index| match options.len() {
@@ -257,25 +250,19 @@ fn stepped(range: &MappedRange, detents: i64, current: &Value) -> Result<Value> 
     match (range, &mut value) {
         (MappedRange::Numbers { range, step, scale }, value) => {
             let number = number_of(current)?;
-            let is_integer = matches!(value, Value::Integer(_));
-            let moved = match (step, is_integer) {
+            let moved = match (step, matches!(value, Value::Integer(_))) {
                 (Some(step), _) => {
                     stepped_number(*range, number, step.size() * detents as f64, Some(*step))
                 }
                 (None, true) => stepped_number(*range, number, detents as f64, None),
                 (None, false) => {
-                    let position = place_of_number(*range, *scale, number)?.unwrap_or(0.0);
+                    let position = scale.position_of_number(*range, number)?.unwrap_or(0.0);
                     let moved = (position + detents as f64 / 127.0)
                         .clamped(position.min(0.0), position.max(1.0));
-                    number_at(*range, *scale, moved)?
+                    scale.number_at(*range, moved)?
                 }
             };
-            match value {
-                Value::Integer(IntegerValue(integer)) => *integer = moved.round() as i64,
-                value => {
-                    *value.scalar_mut().ok_or_else(|| not_in_range(current))? = moved;
-                }
-            }
+            set_number(value, moved)?;
         }
         (MappedRange::Options(options), Value::Enum(selected)) => {
             let index = selected.index_in(options).unwrap_or(0) as i64;
@@ -298,37 +285,42 @@ fn stepped_number(range: ValueRange, number: f64, by: f64, step: Option<Step>) -
     moved.clamped(low.min(number), high.max(number))
 }
 
-/// The number at `position` along `range`, spread as `scale` says.
-fn number_at(range: ValueRange, scale: RangeScale, position: f64) -> Result<f64> {
-    match scale {
-        RangeScale::Linear => Ok(range.from_unit().applied(position)),
-        RangeScale::Logarithmic => {
-            scale.verify_spans(range)?;
-            let (min, max) = (range.min.0, range.max.0);
-            let (log_min, log_max) = (min.abs().ln(), max.abs().ln());
-            Ok(min.signum() * (log_min + position * (log_max - log_min)).exp())
+impl RangeScale {
+    /// The number at `position` along `range`, spread as this says: the inverse of
+    /// [`Self::position_of_number`].
+    fn number_at(self, range: ValueRange, position: f64) -> Result<f64> {
+        match self {
+            RangeScale::Linear => Ok(range.from_unit().applied(position)),
+            RangeScale::Logarithmic => {
+                let (log_min, log_max) = logarithmic_ends(range)?;
+                Ok(range.min.0.signum() * (log_min + position * (log_max - log_min)).exp())
+            }
+        }
+    }
+
+    /// Where `number` is along `range`, spread as this says: `None` for one a logarithmic scale
+    /// never reaches.
+    fn position_of_number(self, range: ValueRange, number: f64) -> Result<Option<f64>> {
+        match self {
+            RangeScale::Linear => Ok(Some(range.onto(ValueRange::new(0.0, 1.0)).applied(number))),
+            RangeScale::Logarithmic => {
+                let (log_min, log_max) = logarithmic_ends(range)?;
+                if number * range.min.0 <= 0.0 {
+                    return Ok(None);
+                }
+                if log_max == log_min {
+                    return Ok(Some(0.0));
+                }
+                Ok(Some((number.abs().ln() - log_min) / (log_max - log_min)))
+            }
         }
     }
 }
 
-/// Where `number` is along `range`, spread as `scale` says: `None` for one a logarithmic scale
-/// never reaches.
-fn place_of_number(range: ValueRange, scale: RangeScale, number: f64) -> Result<Option<f64>> {
-    match scale {
-        RangeScale::Linear => Ok(Some(range.onto(ValueRange::new(0.0, 1.0)).applied(number))),
-        RangeScale::Logarithmic => {
-            scale.verify_spans(range)?;
-            let (min, max) = (range.min.0, range.max.0);
-            if number * min <= 0.0 {
-                return Ok(None);
-            }
-            let (log_min, log_max) = (min.abs().ln(), max.abs().ln());
-            if log_max == log_min {
-                return Ok(Some(0.0));
-            }
-            Ok(Some((number.abs().ln() - log_min) / (log_max - log_min)))
-        }
-    }
+/// The logarithms of `range`'s ends' magnitudes, or why a logarithmic scale can't span it.
+fn logarithmic_ends(range: ValueRange) -> Result<(f64, f64)> {
+    RangeScale::Logarithmic.verify_spans(range)?;
+    Ok((range.min.0.abs().ln(), range.max.0.abs().ln()))
 }
 
 /// `current` as a number: an integer's, or a scalar's.
@@ -337,6 +329,18 @@ fn number_of(current: &Value) -> Result<f64> {
         Value::Integer(IntegerValue(integer)) => Ok(*integer as f64),
         current => current.scalar().ok_or_else(|| not_in_range(current)),
     }
+}
+
+/// Sets `value` to `number`, the inverse of [`number_of`]: an integer's rounded.
+fn set_number(value: &mut Value, number: f64) -> Result<()> {
+    match value {
+        Value::Integer(IntegerValue(integer)) => *integer = number.round() as i64,
+        value => match value.scalar_mut() {
+            Some(scalar) => *scalar = number,
+            None => return Err(not_in_range(value)),
+        },
+    }
+    Ok(())
 }
 
 /// The option at `position`, the travel cut into one equal part per option.

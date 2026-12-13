@@ -51,7 +51,7 @@ use winit::window::Window;
 use coollab_scenes::SceneLibrary;
 use frame::FrameBudget;
 use profiler::ScopeRecorder;
-use runtime::{LiveClock, PlaybackSpeed, Runtime};
+use runtime::{LiveClock, Runtime};
 use utils::{ImageSize, Result, foldwatch};
 use web_time::Instant;
 
@@ -522,7 +522,7 @@ impl EditorState {
                 preview: DrivenSimulation::default(),
                 clock: ProjectView::default()
                     .preview
-                    .clock(PlaybackSpeed::REAL_TIME, PREVIEW_FRAME_RATE_IN_HERTZ),
+                    .clock(PREVIEW_FRAME_RATE_IN_HERTZ),
             },
             preview_texture: None,
             widget_renders: WidgetRenders::default(),

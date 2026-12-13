@@ -66,6 +66,11 @@ impl Devices {
         }
     }
 
+    /// Queues `event` as a device would send it: what a test plays a MIDI controller with.
+    pub fn push_event(&self, event: ControlEvent) {
+        self.events.push(event);
+    }
+
     /// The events received since the last call, in order.
     pub fn drain_events(&self) -> Vec<ControlEvent> {
         lock(&self.events.events).drain(..).collect()

@@ -25,11 +25,9 @@ mod value_widgets;
 mod wire;
 
 use crate::command::CommandQueue;
-use crate::controllers::Controllers;
-use crate::document::Document;
+use crate::controller_widgets::MappingContext;
 use crate::editor_state::WidgetRenders;
 use crate::node_graph::NodeGraphState;
-use crate::project::PreviewView;
 use compiler::BakeDecisions;
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
@@ -40,21 +38,16 @@ use wire::show_wire;
 /// What the Inspector is named for a screen reader.
 pub const INSPECTOR_LABEL: &str = "Inspector";
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the tab viewer's handles, each independent: a struct bundling them would be built only here"
-)]
 pub fn show_inspector(
     ui: &mut Ui,
-    document: &Document,
-    controllers: &Controllers,
-    preview: PreviewView,
+    mapping: MappingContext,
     node_graph: &NodeGraphState,
     library: &SceneLibrary,
     widget_renders: &mut WidgetRenders,
     bake_decisions: &BakeDecisions,
     commands: &mut CommandQueue,
 ) {
+    let document = mapping.sources.document;
     // A named group, so a screen reader names it, and a test tells its widgets from the other
     // tabs'.
     ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
@@ -65,9 +58,7 @@ pub fn show_inspector(
     match (selection.nodes.first(), selection.wires.first()) {
         (Some(node), None) if selection.nodes.len() == 1 => {
             let context = InspectorContext {
-                document,
-                controllers,
-                preview,
+                mapping,
                 library,
                 depth: 0,
             };

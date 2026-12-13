@@ -27,7 +27,7 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     ("pan_frame", pan_frame),
     ("zoom_frame", zoom_frame),
     ("node_drag_frame", node_drag_frame),
-    ("set_pin_value_until_shown", set_pin_value_until_shown),
+    ("set_pin_value_until_shown", set_slot_value_until_shown),
     ("palette_search_frame", palette_search_frame),
     ("nodes_menu_search_frame", nodes_menu_search_frame),
     ("every_window_frame", every_window_frame),
@@ -112,9 +112,9 @@ fn node_drag_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     measured
 }
 
-/// An input's value set, as a slider sets it, until the preview shows it. Named as the past
-/// releases' benchmarks name it.
-fn set_pin_value_until_shown(sampler: &Sampler) -> Result<ScenarioMeasurements> {
+/// An input's value set, as a slider sets it, until the preview shows it. Its scenario keeps the
+/// name past releases' benchmarks know it by.
+fn set_slot_value_until_shown(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = TestEditor::new();
     let scene = editor.shown_scene();
     let node = editor.node(AddNode {

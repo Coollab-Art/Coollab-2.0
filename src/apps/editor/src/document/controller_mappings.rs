@@ -36,21 +36,28 @@ pub enum ValueAddress {
     NodeInput { node: NodeId, slot: SlotId },
     /// A value of the preview's playback.
     Preview(PreviewValue),
+    /// An Event of the preview's playback.
+    PreviewEvent(PreviewEvent),
 }
 
-/// What of the preview's playback a control can drive.
+/// What of the preview's playback a control can set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub enum PreviewValue {
     /// How fast it plays: the project's, undoable.
     Speed,
     /// Whether it plays: this user's, never undone.
     Playing,
-    /// An Event starting it over at time 0.
+}
+
+/// What of the preview's playback a control can trigger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum PreviewEvent {
+    /// Starts it over at time 0.
     ResetTime,
 }
 
 /// A control mapped onto the value at `target`. One onto a UiNode's input lives as long as its
-/// UiNode (`Edit::RemoveNode`); one onto the preview is never broken.
+/// UiNode (`Edit::RemoveNode`); one onto the preview is never broken by an edit of the graph.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ControllerMapping {
     pub target: ValueAddress,
@@ -72,7 +79,7 @@ impl Document {
     /// The mappings driving the value at `target`.
     pub fn controller_mappings_of<'a>(
         &'a self,
-        target: &'a ValueAddress,
+        target: &ValueAddress,
     ) -> impl Iterator<Item = (MappingId, &'a ControllerMapping)> {
         (self.controller_mappings()).filter(move |(_, mapping)| mapping.target == *target)
     }
@@ -85,14 +92,14 @@ impl Document {
         (self.controller_mappings())
             .filter(|(_, mapping)| match &mapping.target {
                 ValueAddress::NodeInput { node, .. } => targets(*node),
-                ValueAddress::Preview(_) => false,
+                ValueAddress::Preview(_) | ValueAddress::PreviewEvent(_) => false,
             })
             .map(|(id, _)| id)
             .collect()
     }
 }
 
-/// Whether a control can be mapped onto the input `slot` of `node` while nothing is wired into
+/// Whether a control could be mapped onto the input `slot` of `node`, were nothing wired into
 /// it: a single value a control can drive.
 pub fn is_mappable(node: &UiNode, slot: &InputSlot) -> bool {
     mappable_value_type(node, slot).is_ok()

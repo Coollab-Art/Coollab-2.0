@@ -1,6 +1,5 @@
 use crate::{
-    Control, ControlEvent, ControlKind, Evidence, Mapping, Motion, Reading, SetBy, TakeoverState,
-    evaluate,
+    Control, ControlEvent, ControlKind, Evidence, Mapping, Motion, Reading, TakeoverState, evaluate,
 };
 use slots::prelude::*;
 use std::collections::HashMap;
@@ -84,8 +83,9 @@ impl<Id: Copy + Eq + Hash> Router<Id> {
     /// value before them. With `learning`, the first control moved is learned and its events
     /// skipped; the others still drive. A control change is learned from its first messages, at
     /// the third or a pause after the first, whichever comes first, as of `now`. A mapping whose
-    /// reading is still detected is revised by what its control says, before the message that
-    /// told it is evaluated. Forgets the takeover of a mapping no longer listed.
+    /// reading is still detected - learned this session, or mapped or reopened with one - is
+    /// revised by what its control says, before the message that told it is evaluated. Forgets
+    /// the takeover of a mapping no longer listed.
     pub fn route<Target: Clone + PartialEq>(
         &mut self,
         events: &[ControlEvent],
@@ -102,6 +102,16 @@ impl<Id: Copy + Eq + Hash> Router<Id> {
                     mapping.control == *control && mapping.reading.is_detecting()
                 })
         });
+        for (_, _, mapping) in mappings {
+            let is_control_change = matches!(mapping.control.kind, ControlKind::ControlChange(_));
+            if is_control_change
+                && mapping.reading.is_detecting()
+                && !self.evidence.contains_key(&mapping.control)
+            {
+                self.evidence
+                    .insert(mapping.control.clone(), Evidence::default());
+            }
+        }
         if !learning {
             self.learning = None;
         }
@@ -113,65 +123,65 @@ impl<Id: Copy + Eq + Hash> Router<Id> {
             revisions: Vec::new(),
         };
         for event in events {
-            if learning && routed.learned.is_none() && self.is_kept_for_learning(event, now) {
-                routed.learned = self.learned(now);
+            if learning && routed.learned.is_none() && self.take_for_learning(event, now) {
+                routed.learned = self.finish_learning(now);
                 continue;
             }
             if let Motion::ControlChange(value) = event.motion
                 && let Some(evidence) = self.evidence.get_mut(&event.control)
             {
-                evidence.heard(value);
+                evidence.hear(value);
             }
             if (routed.learned.as_ref()).is_some_and(|(learned, _)| *learned == event.control) {
                 continue;
             }
-            for (id, target, mapping) in mappings {
-                if mapping.control != event.control {
-                    continue;
-                }
-                let set_this_frame = (routed.values.iter())
-                    .find(|(set, _)| set == target)
-                    .map(|(_, value)| value.clone());
-                let Some(current) = set_this_frame.or_else(|| current_of(target)) else {
-                    continue;
-                };
-                let reading = match self.revised(mapping) {
-                    Some(revised) => {
-                        match routed.revisions.iter_mut().find(|(set, _)| set == id) {
-                            Some((_, set)) => *set = revised,
-                            None => routed.revisions.push((*id, revised)),
-                        }
-                        revised
-                    }
-                    None => mapping.reading,
-                };
-                let takeover = self.takeovers.entry(*id).or_default();
-                let outcome = evaluate(event.motion, reading, &mapping.action, &current, takeover);
-                match &outcome {
-                    Ok(None) | Err(_) => {}
-                    Ok(Some(Value::Event(_))) => routed.triggers.push(target.clone()),
-                    Ok(Some(value)) => {
-                        match routed.values.iter_mut().find(|(set, _)| set == target) {
-                            Some((_, set)) => *set = value.clone(),
-                            None => routed.values.push((target.clone(), value.clone())),
-                        }
-                    }
-                }
-                routed.outcomes.push((*id, outcome.map(drop)));
-            }
+            self.drive_mappings(event, mappings, &current_of, &mut routed);
         }
-        if learning
-            && routed.learned.is_none()
-            && self.learn_decides_at().is_some_and(|at| now >= at)
-        {
-            routed.learned = self.learned(now);
+        if learning && routed.learned.is_none() {
+            routed.learned = self.finish_learning(now);
         }
         routed
     }
 
+    /// Evaluates `event` through each of `mappings` its control drives, into `routed`.
+    fn drive_mappings<Target: Clone + PartialEq>(
+        &mut self,
+        event: &ControlEvent,
+        mappings: &[(Id, Target, &Mapping)],
+        current_of: &impl Fn(&Target) -> Option<Value>,
+        routed: &mut Routed<Id, Target>,
+    ) {
+        for (id, target, mapping) in mappings {
+            if mapping.control != event.control {
+                continue;
+            }
+            let set_this_frame = (routed.values.iter())
+                .find(|(set, _)| set == target)
+                .map(|(_, value)| value.clone());
+            let Some(current) = set_this_frame.or_else(|| current_of(target)) else {
+                continue;
+            };
+            let reading = match self.revised(mapping) {
+                Some(revised) => {
+                    upsert(&mut routed.revisions, *id, revised);
+                    revised
+                }
+                None => mapping.reading,
+            };
+            let takeover = self.takeovers.entry(*id).or_default();
+            let outcome = evaluate(event.motion, reading, &mapping.action, &current, takeover);
+            match &outcome {
+                Ok(None) | Err(_) => {}
+                Ok(Some(Value::Event(_))) => routed.triggers.push(target.clone()),
+                Ok(Some(value)) => upsert(&mut routed.values, target.clone(), value.clone()),
+            }
+            routed.outcomes.push((*id, outcome.map(drop)));
+        }
+    }
+
     /// Whether `event` is of the control being learned, or starts learning one: heard by the
     /// learn if it is, so it drives nothing.
-    fn is_kept_for_learning(&mut self, event: &ControlEvent, now: Instant) -> bool {
+    fn take_for_learning(&mut self, event: &ControlEvent, now: Instant) -> bool {
         let learning = match &mut self.learning {
             Some(learning) if learning.control == event.control => learning,
             Some(_) => return false,
@@ -184,32 +194,26 @@ impl<Id: Copy + Eq + Hash> Router<Id> {
             }),
         };
         if let Motion::ControlChange(value) = event.motion {
-            learning.evidence.heard(value);
+            learning.evidence.hear(value);
         }
         true
     }
 
     /// The control being learned and how to read it, once its messages tell it as of `now` -
     /// at once for any but a control change, whose reading is detected.
-    fn learned(&mut self, now: Instant) -> Option<(Control, Reading)> {
+    fn finish_learning(&mut self, now: Instant) -> Option<(Control, Reading)> {
         let learning = self.learning.as_ref()?;
         let is_control_change = matches!(learning.control.kind, ControlKind::ControlChange(_));
         let decides = !is_control_change
             || learning.evidence.count() >= LEARN_MESSAGES
-            || now >= learning.first_heard_at + LEARN_PAUSE;
+            || self.learn_decides_at().is_some_and(|at| now >= at);
         if !decides {
             return None;
         }
         let Learning {
             control, evidence, ..
         } = self.learning.take()?;
-        let reading = match evidence.detected() {
-            Some((mode, settled)) => Reading {
-                mode,
-                set_by: SetBy::Detected { settled },
-            },
-            None => Reading::unheard(control.kind),
-        };
+        let reading = (evidence.detected()).unwrap_or(Reading::unheard(control.kind));
         if is_control_change {
             self.evidence.insert(control.clone(), evidence);
             self.last_learned = Some(control.clone());
@@ -220,6 +224,14 @@ impl<Id: Copy + Eq + Hash> Router<Id> {
     /// The reading `mapping`'s control says it should have, when that is not the one it has.
     fn revised(&self, mapping: &Mapping) -> Option<Reading> {
         (mapping.reading).revised(self.evidence.get(&mapping.control)?)
+    }
+}
+
+/// Sets the value of `key` in `entries` to `value`, added last when it has none.
+fn upsert<Key: PartialEq, Entry>(entries: &mut Vec<(Key, Entry)>, key: Key, value: Entry) {
+    match entries.iter_mut().find(|(set, _)| *set == key) {
+        Some((_, set)) => *set = value,
+        None => entries.push((key, value)),
     }
 }
 

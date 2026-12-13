@@ -11,6 +11,7 @@ use crate::command::{
 };
 use crate::command_button::command_button;
 use crate::conflicts_window::show_conflicts_window;
+use crate::controller_widgets::MappingContext;
 use crate::controllers::commands_from_controls;
 use crate::controllers_window::{show_controllers_window, show_view_menu, show_virtual_controller};
 use crate::debug_options::{
@@ -29,7 +30,6 @@ use crate::nodes_menu::show_nodes_menu_modal;
 use crate::performance_report::{LONGEST_RECORDING, PerformanceBundle, PerformanceRecording};
 use crate::preview::Busy;
 use crate::progress_bars::show_progress_bars;
-use crate::project::PreviewView;
 use crate::project::{Project, Projects};
 use crate::settings::Settings;
 use crate::slow_preview::{PreviewFrame, SlowPreviewChange};
@@ -242,10 +242,7 @@ impl EditorState {
         self.project_authored_document();
         // Every simulation it drives steps on the frame's clock, whether or not one renders, at
         // the speed the document says, which an undo or a collaborator may have changed.
-        self.gpu_lane
-            .clock
-            .set_speed(self.document.playback_speed());
-        self.gpu_lane.clock.next(Instant::now());
+        (self.gpu_lane.clock).next(Instant::now(), self.document.playback_speed());
         // A frame the GPU is behind on submits nothing (`FramesInFlight`,
         // report `2026-12-09-edeca033`). Polled first, to see the last
         // frame's end: the poll below reports a failure.
@@ -479,10 +476,15 @@ impl EditorState {
             );
         }
 
+        // What the preview shows read once, before the frame's commands move it.
+        let mapping = MappingContext {
+            sources: ValueSources::of(document, preview_source.clock),
+            controllers,
+        };
         let style = egui_dock::Style::from_egui(ui.style());
         let mut viewer = TabViewerImpl {
             node_graph,
-            document,
+            mapping,
             library: scene_library,
             commands,
             preview_texture,
@@ -494,8 +496,6 @@ impl EditorState {
             frames_per_second,
             busy,
             performance_badges,
-            playback: PreviewView::of(preview_source.clock),
-            controllers,
         };
         egui_dock::DockArea::new(dock_state)
             .style(style)
@@ -526,11 +526,7 @@ impl EditorState {
         if let Some(project) = &projects.current {
             show_conflicts_window(ui.ctx(), document, project.session(), commands);
         }
-        let sources = ValueSources {
-            document,
-            preview: PreviewView::of(preview_source.clock),
-        };
-        show_controllers_window(ui.ctx(), sources, controllers, commands);
+        show_controllers_window(ui.ctx(), mapping, commands);
         show_virtual_controller(ui.ctx(), document, controllers, commands);
         show_cleanup_prompt(
             ui.ctx(),

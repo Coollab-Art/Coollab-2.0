@@ -34,7 +34,7 @@ use utils::{OptionExt, Result};
 /// Available while a control can be mapped onto the value at `target`: a single value a control
 /// can drive - an input of a UiNode, nothing wired into it, or the preview's.
 fn require_mappable(ctx: &CommandContext, target: &ValueAddress) -> Availability {
-    Availability::from(&target.resolve(ValueSources::of(ctx)))
+    Availability::from(&target.resolve(ValueSources::of(ctx.document, ctx.preview.clock())))
 }
 
 /// Available while the mapping `id` is in the project.

@@ -1,6 +1,9 @@
 use super::*;
-use crate::{Action, DeviceName, MappedRange, RangeScale, ReadingMode, RelativeEncoding, Takeover};
+use crate::{
+    Action, DeviceName, MappedRange, RangeScale, ReadingMode, RelativeEncoding, SetBy, Takeover,
+};
 use slots::{Step, ValueRange, ValueType};
+use wmidi::U7;
 
 fn control(kind: ControlKind) -> Control {
     Control {
@@ -47,7 +50,7 @@ fn sent(control: &Control, values: &[u8]) -> Vec<ControlEvent> {
         .iter()
         .map(|&value| ControlEvent {
             control: control.clone(),
-            motion: Motion::ControlChange(value),
+            motion: Motion::ControlChange(U7::new(value).unwrap()),
         })
         .collect()
 }
@@ -262,19 +265,70 @@ fn an_accelerating_encoder_is_never_revised_to_absolute() {
     assert_eq!(routed.values, [("value", number(9.0))]);
 }
 
+/// Mapped by a command with no reading, never learned this session: its messages are still
+/// detected.
+#[test]
+fn a_mapping_never_learned_this_session_is_detected() {
+    let mapping = mapping(knob(1), Reading::unheard(ControlKind::ControlChange(1)));
+    let routed = route_one(
+        &mut Router::new(),
+        &sent(&knob(1), &[1, 1]),
+        false,
+        Instant::now(),
+        &mapping,
+        5.0,
+    );
+    assert_eq!(
+        routed.revisions,
+        [(
+            0,
+            detected(
+                ReadingMode::Relative(RelativeEncoding::TwosComplement),
+                false
+            )
+        )]
+    );
+}
+
+/// Reopened from a project with a pick still detected: the session's first message goes on
+/// telling it apart.
+#[test]
+fn a_reopened_mapping_still_detecting_is_detected() {
+    let reading = detected(
+        ReadingMode::Relative(RelativeEncoding::TwosComplement),
+        false,
+    );
+    let mapping = mapping(knob(1), reading);
+    let routed = route_one(
+        &mut Router::new(),
+        &sent(&knob(1), &[65]),
+        false,
+        Instant::now(),
+        &mapping,
+        5.0,
+    );
+    let sign_magnitude = detected(ReadingMode::Relative(RelativeEncoding::SignMagnitude), true);
+    assert_eq!(routed.revisions, [(0, sign_magnitude)]);
+    assert_eq!(routed.values, [("value", number(4.0))]);
+}
+
+/// Learned as an encoder, then settled or chosen absolute: what the control says revises it
+/// no more.
 #[test]
 fn a_settled_or_chosen_reading_is_never_revised() {
     let now = Instant::now();
     for set_by in [SetBy::Detected { settled: true }, SetBy::Chosen] {
+        let mut router = Router::new();
+        let learned = router.route(&sent(&knob(1), &[1, 1, 1]), true, now, &[], |_: &()| None);
+        assert!(learned.learned.is_some());
         let reading = Reading {
             mode: ReadingMode::Absolute,
             set_by,
         };
         let mapping = mapping(knob(1), reading);
-        let mut router = Router::new();
         let routed = route_one(
             &mut router,
-            &sent(&knob(1), &[1, 1, 1]),
+            &sent(&knob(1), &[1]),
             false,
             now,
             &mapping,

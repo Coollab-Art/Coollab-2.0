@@ -1,9 +1,8 @@
-use crate::command::commands::require_nodes;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, NodeId, input_id};
+use crate::document::{Document, NodeId};
 use runtime::ValueKey;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -42,23 +41,18 @@ impl Command for TriggerEvent {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(node) = ctx.document.node(self.node) else {
-            return require_nodes(ctx, [&self.node]);
+        let declared = match ctx.document.node_input(self.node, &self.slot) {
+            Ok((_, declared)) => declared,
+            Err(error) => return Availability::from(&error),
         };
-        let Some(slot) = node.payload.scene_input(input_id(self.slot.as_str())) else {
-            return Availability::unavailable(format!(
-                "node {} has no input named \"{}\"",
-                self.node, self.slot
-            ));
-        };
-        let slot_type = slot.contract.slot_type();
+        let slot_type = declared.contract.slot_type();
         if !slot_type.is_event() {
             return Availability::unavailable(format!(
                 "input \"{}\" takes a {slot_type}, not an Event",
                 self.slot
             ));
         }
-        if !ctx.document.is_input_used(self.node, slot) {
+        if !ctx.document.is_input_used(self.node, declared) {
             return Availability::unavailable(format!(
                 "input \"{}\" of node {} is unused: what it changes is not driven. Turn on the toggle driving it to use it",
                 self.slot, self.node

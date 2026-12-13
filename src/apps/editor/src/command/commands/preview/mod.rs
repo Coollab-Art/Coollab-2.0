@@ -20,6 +20,7 @@ pub use reset_time::ResetTime;
 pub use screenshot::Screenshot;
 pub use seek::{Seek, SeekBy};
 pub use set_speed::SetSpeed;
+pub(crate) use set_speed::speed_availability;
 pub use show_output::ShowOutput;
 pub use trigger_event::TriggerEvent;
 

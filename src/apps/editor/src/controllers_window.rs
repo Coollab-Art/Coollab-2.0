@@ -5,6 +5,7 @@
 use crate::command::commands::{controllers, controllers_window, history, virtual_controller};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::{command_button, command_button_with};
+use crate::controller_widgets::MappingContext;
 use crate::controllers::Controllers;
 use crate::document::{ControllerMapping, Document, MappingId};
 use crate::errors::show_error_body;
@@ -17,6 +18,7 @@ use control::{
 };
 use egui::{Button, ComboBox, Grid, RichText, Sense, Ui, Window};
 use slots::{Domain, DragSpeed, ValueRange, ValueType};
+use strum::IntoEnumIterator;
 
 /// The View menu: each window of the editor, opened or closed.
 pub fn show_view_menu(ui: &mut Ui, commands: &mut CommandQueue, controllers: &Controllers) {
@@ -43,10 +45,13 @@ fn selected(label: &str) -> Button<'_> {
 
 pub fn show_controllers_window(
     ctx: &egui::Context,
-    sources: ValueSources,
-    controllers: &Controllers,
+    context: MappingContext,
     commands: &mut CommandQueue,
 ) {
+    let MappingContext {
+        sources,
+        controllers,
+    } = context;
     if !controllers.window_open {
         return;
     }
@@ -110,7 +115,7 @@ fn mapping_row(
 ) {
     ui.label(mapping.mapping.control.to_string());
     ui.label(mapping.target.label(sources.document));
-    match mapping.verify(sources) {
+    match mapping.verified_value(sources) {
         Ok(_) => ui.label("Drives it"),
         Err(error) => ui
             .colored_label(ui.visuals().warn_fg_color, "Broken")
@@ -239,7 +244,7 @@ fn range_editor(
     ComboBox::from_id_salt(("scale", id))
         .selected_text(scale_label(scale))
         .show_ui(ui, |ui| {
-            for option in [RangeScale::Linear, RangeScale::Logarithmic] {
+            for option in RangeScale::iter() {
                 let enabled = Enabled::when(
                     option.verify_spans(span).is_ok(),
                     "Give the range two ends of one sign, neither at 0, to spread it logarithmically",
@@ -278,26 +283,17 @@ fn reading_editor(ui: &mut Ui, id: MappingId, reading: Reading, commands: &mut C
     ComboBox::from_id_salt(("reading", id))
         .selected_text(selected)
         .show_ui(ui, |ui| {
-            for mode in [
-                ReadingMode::Absolute,
-                ReadingMode::Relative(RelativeEncoding::TwosComplement),
-                ReadingMode::Relative(RelativeEncoding::BinaryOffset),
-                ReadingMode::Relative(RelativeEncoding::SignMagnitude),
-            ] {
-                let chosen = Reading {
-                    mode,
-                    set_by: SetBy::Chosen,
-                };
+            let modes = std::iter::once(ReadingMode::Absolute)
+                .chain(RelativeEncoding::iter().map(ReadingMode::Relative));
+            for mode in modes {
+                let is_chosen = reading.set_by == SetBy::Chosen && reading.mode == mode;
                 if ui
-                    .selectable_label(chosen == reading, reading_label(mode))
+                    .selectable_label(is_chosen, reading_label(mode))
                     .on_hover_text(reading_hint(mode))
                     .clicked()
-                    && chosen != reading
+                    && !is_chosen
                 {
-                    commands.push(controllers::SetReading {
-                        mapping: id,
-                        reading: chosen,
-                    });
+                    commands.push(controllers::SetReading { mapping: id, mode });
                 }
             }
         })

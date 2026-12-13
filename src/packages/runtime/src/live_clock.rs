@@ -1,5 +1,6 @@
 //! The clock a live driver plays a simulation on - the editor's preview, the Player: playing or
-//! paused, at a speed, its time stepped or jumped to (`354-Preview Playback.md`).
+//! paused, at the speed each frame gives, its time stepped or jumped to
+//! (`354-Preview Playback.md`).
 
 use crate::Clock;
 use slots::prelude::DurationValue;
@@ -8,7 +9,8 @@ use utils::{Error, Result, user_error};
 use web_time::Instant;
 
 /// A [`Clock`] moved on by real time while it plays: each frame [`Self::next`] gives the clock its
-/// simulations step on, which only moves while playing or stepped to.
+/// simulations step on, which only moves while playing or stepped to. The speed is the caller's,
+/// given each frame: the editor reads it from its document.
 #[derive(Debug, Clone)]
 pub struct LiveClock {
     /// The last frame's, or frame 0 before the first.
@@ -17,7 +19,6 @@ pub struct LiveClock {
     /// which the next frame is.
     current_given: bool,
     playing: bool,
-    speed: PlaybackSpeed,
     /// When the last frame played: `None` before the first, and while paused, so resuming
     /// doesn't count the pause.
     played_at: Option<Instant>,
@@ -33,28 +34,22 @@ impl LiveClock {
     pub const MAX_REAL_FRAME_DELTA: Duration = Duration::from_millis(50);
 
     /// Frame 0 at `time_in_nanoseconds`.
-    pub fn starting_at(
-        time_in_nanoseconds: i64,
-        playing: bool,
-        speed: PlaybackSpeed,
-        frame_rate_in_hertz: f64,
-    ) -> Self {
+    pub fn starting_at(time_in_nanoseconds: i64, playing: bool, frame_rate_in_hertz: f64) -> Self {
         Self {
             current: Clock::starting_at(time_in_nanoseconds, frame_rate_in_hertz),
             current_given: false,
             playing,
-            speed,
             played_at: None,
             unstepped: Duration::ZERO,
         }
     }
 
     /// The clock of the frame starting at `now`, once per frame. Playing, the last one's moved by
-    /// the real time elapsed since - capped at [`Self::MAX_REAL_FRAME_DELTA`] before the speed
+    /// the real time elapsed since - capped at [`Self::MAX_REAL_FRAME_DELTA`] before `speed`
     /// scales it - and by a step forward; paused, only by a step. Frame 0 and the frame a jump
     /// lands on are given as they are, before moving on.
-    pub fn next(&mut self, now: Instant) -> Clock {
-        let delta = std::mem::take(&mut self.unstepped).saturating_add(self.played(now));
+    pub fn next(&mut self, now: Instant, speed: PlaybackSpeed) -> Clock {
+        let delta = std::mem::take(&mut self.unstepped).saturating_add(self.played(now, speed));
         if !std::mem::replace(&mut self.current_given, true) {
             self.unstepped = delta;
         } else if self.playing || !delta.is_zero() {
@@ -63,8 +58,8 @@ impl LiveClock {
         self.current
     }
 
-    /// The real time played since the last frame, scaled by the speed.
-    fn played(&mut self, now: Instant) -> Duration {
+    /// The real time played since the last frame, scaled by `speed`.
+    fn played(&mut self, now: Instant, speed: PlaybackSpeed) -> Duration {
         let played_at = std::mem::replace(&mut self.played_at, self.playing.then_some(now))
             .filter(|_| self.playing);
         let Some(played_at) = played_at else {
@@ -72,7 +67,7 @@ impl LiveClock {
         };
         let real = (now - played_at).min(Self::MAX_REAL_FRAME_DELTA);
         // No upper bound on the speed: a delta past what a `Duration` holds saturates.
-        Duration::try_from_secs_f64(real.as_secs_f64() * self.speed.0).unwrap_or(Duration::MAX)
+        Duration::try_from_secs_f64(real.as_secs_f64() * speed.0).unwrap_or(Duration::MAX)
     }
 
     /// The last frame's clock.
@@ -90,16 +85,8 @@ impl LiveClock {
         self.playing
     }
 
-    pub fn speed(&self) -> PlaybackSpeed {
-        self.speed
-    }
-
     pub fn set_playing(&mut self, playing: bool) {
         self.playing = playing;
-    }
-
-    pub fn set_speed(&mut self, speed: PlaybackSpeed) {
-        self.speed = speed;
     }
 
     /// The time moved to `time_in_nanoseconds` step by step: forward, the next frame moves by the
@@ -125,14 +112,9 @@ impl LiveClock {
         self.unstepped = Duration::ZERO;
     }
 
-    /// Back to frame 0 at time 0, playing or paused as it was, at its speed.
+    /// Back to frame 0 at time 0, playing or paused as it was.
     pub fn restart(&mut self) {
-        *self = Self::starting_at(
-            0,
-            self.playing,
-            self.speed,
-            self.current.frame_rate_in_hertz,
-        );
+        *self = Self::starting_at(0, self.playing, self.current.frame_rate_in_hertz);
     }
 }
 
@@ -187,11 +169,13 @@ mod tests {
     const SECOND: Duration = Duration::from_secs(1);
     const FRAME: Duration = Duration::from_millis(10);
 
-    /// A clock past its frame 0, playing at `speed`, last played at `start`.
-    fn playing(speed: f64, start: Instant) -> LiveClock {
-        let mut clock = LiveClock::starting_at(0, true, PlaybackSpeed::new(speed).unwrap(), 60.0);
-        clock.next(start);
-        clock.next(start);
+    const REAL_TIME: PlaybackSpeed = PlaybackSpeed::REAL_TIME;
+
+    /// A clock past its frame 0, playing, last played at `start`.
+    fn playing(start: Instant) -> LiveClock {
+        let mut clock = LiveClock::starting_at(0, true, 60.0);
+        clock.next(start, REAL_TIME);
+        clock.next(start, REAL_TIME);
         clock
     }
 
@@ -202,8 +186,11 @@ mod tests {
     /// The first frame is frame 0, at the start time, however long since the clock was made.
     #[test]
     fn the_first_frame_is_frame_0() {
-        let mut clock = LiveClock::starting_at(7, true, PlaybackSpeed::REAL_TIME, 60.0);
-        assert_eq!(clock.next(Instant::now()), Clock::starting_at(7, 60.0));
+        let mut clock = LiveClock::starting_at(7, true, 60.0);
+        assert_eq!(
+            clock.next(Instant::now(), REAL_TIME),
+            Clock::starting_at(7, 60.0)
+        );
     }
 
     /// The real time is capped before the speed scales it: at x4, a frame moves 4 times its real
@@ -211,9 +198,10 @@ mod tests {
     #[test]
     fn the_speed_scales_the_capped_real_time() {
         let start = Instant::now();
-        let mut clock = playing(4.0, start);
-        assert_eq!(clock.next(start + FRAME).frame_delta, 4 * FRAME);
-        let hitch = clock.next(start + FRAME + 2 * SECOND);
+        let mut clock = playing(start);
+        let x4 = PlaybackSpeed::new(4.0).unwrap();
+        assert_eq!(clock.next(start + FRAME, x4).frame_delta, 4 * FRAME);
+        let hitch = clock.next(start + FRAME + 2 * SECOND, x4);
         assert_eq!(hitch.frame_delta, 4 * LiveClock::MAX_REAL_FRAME_DELTA);
     }
 
@@ -221,13 +209,13 @@ mod tests {
     #[test]
     fn a_pause_holds_and_resumes_where_it_was() {
         let start = Instant::now();
-        let mut clock = playing(1.0, start);
+        let mut clock = playing(start);
         clock.set_playing(false);
         let paused = clock.current();
-        assert_eq!(clock.next(start + SECOND), paused);
+        assert_eq!(clock.next(start + SECOND, REAL_TIME), paused);
         clock.set_playing(true);
-        clock.next(start + 10 * SECOND);
-        clock.next(start + 10 * SECOND + FRAME);
+        clock.next(start + 10 * SECOND, REAL_TIME);
+        clock.next(start + 10 * SECOND + FRAME, REAL_TIME);
         assert_eq!(
             time_of(&clock),
             paused.current_time_in_nanoseconds + DurationValue::from_duration(FRAME).0
@@ -238,20 +226,20 @@ mod tests {
     #[test]
     fn a_step_forward_moves_and_a_step_backward_jumps() {
         let start = Instant::now();
-        let mut clock = playing(1.0, start);
+        let mut clock = playing(start);
         clock.set_playing(false);
         let before = time_of(&clock);
         clock.step_to(before + 3_000_000_000);
-        let stepped = clock.next(start + FRAME);
+        let stepped = clock.next(start + FRAME, REAL_TIME);
         assert_eq!(stepped.frame_delta, 3 * SECOND);
         assert!(!stepped.time_jump);
 
         clock.step_to(before);
-        let jumped = clock.next(start + 2 * FRAME);
+        let jumped = clock.next(start + 2 * FRAME, REAL_TIME);
         assert_eq!(jumped.current_time_in_nanoseconds, before);
         assert!(jumped.time_jump);
         assert_eq!(jumped.step_index, stepped.step_index + 1);
-        assert_eq!(clock.next(start + 3 * FRAME), jumped);
+        assert_eq!(clock.next(start + 3 * FRAME, REAL_TIME), jumped);
     }
 
     /// Playing, the frame a jump lands on is given as it is, telling the jump; the frame after
@@ -259,12 +247,12 @@ mod tests {
     #[test]
     fn a_jump_is_given_then_moved_on_from() {
         let start = Instant::now();
-        let mut clock = playing(1.0, start);
+        let mut clock = playing(start);
         clock.jump_to(-1_000_000_000);
-        let jumped = clock.next(start + FRAME);
+        let jumped = clock.next(start + FRAME, REAL_TIME);
         assert!(jumped.time_jump);
         assert_eq!(jumped.current_time_in_nanoseconds, -1_000_000_000);
-        let after = clock.next(start + 2 * FRAME);
+        let after = clock.next(start + 2 * FRAME, REAL_TIME);
         assert!(!after.time_jump);
         assert!(after.current_time_in_nanoseconds > -1_000_000_000);
     }
@@ -274,11 +262,11 @@ mod tests {
     #[test]
     fn playing_after_a_paused_frame_0_moves_on() {
         let start = Instant::now();
-        let mut clock = LiveClock::starting_at(0, false, PlaybackSpeed::REAL_TIME, 60.0);
-        let frame_0 = clock.next(start);
-        assert_eq!(clock.next(start + FRAME), frame_0);
+        let mut clock = LiveClock::starting_at(0, false, 60.0);
+        let frame_0 = clock.next(start, REAL_TIME);
+        assert_eq!(clock.next(start + FRAME, REAL_TIME), frame_0);
         clock.set_playing(true);
-        assert_eq!(clock.next(start + 2 * FRAME).frame_index, 1);
+        assert_eq!(clock.next(start + 2 * FRAME, REAL_TIME).frame_index, 1);
     }
 
     #[test]

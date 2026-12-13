@@ -19,3 +19,4 @@ pub use evaluation::*;
 pub use mapping::*;
 pub use reading::*;
 pub use routing::*;
+pub use wmidi::U7;

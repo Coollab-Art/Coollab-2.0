@@ -1,6 +1,7 @@
 use super::*;
-use crate::{Control, ControlKind, DeviceName, Mapping, RelativeEncoding, SetBy};
+use crate::{Control, ControlKind, DeviceName, MappableValue, Mapping, RelativeEncoding, SetBy};
 use slots::{EditingSpec, SoftRange, Step};
+use wmidi::U7;
 
 fn number(value: f64) -> Value {
     Value::Number(NumberValue(value))
@@ -56,11 +57,11 @@ fn selected(index: usize) -> Value {
 /// Runs `motions` one after the other, each seeing the value the previous
 /// one set, as the host applies each before the next: what each set.
 fn run(action: &Action, start: Value, motions: &[Motion]) -> Vec<Option<Value>> {
-    run_read(ABSOLUTE, action, start, motions)
+    evaluate_in_turn(ABSOLUTE, action, start, motions)
 }
 
-/// [`run`], its control changes read as `reading` says.
-fn run_read(
+/// What each of `motions` sets, read as `reading` says, in turn as [`run`] does.
+fn evaluate_in_turn(
     reading: Reading,
     action: &Action,
     start: Value,
@@ -78,6 +79,20 @@ fn run_read(
             new
         })
         .collect()
+}
+
+/// `current`, edited as `editing` says, a control learned onto it spanning `display_range`.
+fn mappable(current: Value, editing: EditingSpec, display_range: SoftRange) -> MappableValue {
+    MappableValue {
+        value_type: current.value_type(),
+        editing,
+        display_range,
+        current,
+    }
+}
+
+fn control_change(value: u8) -> Motion {
+    Motion::ControlChange(U7::new(value).unwrap())
 }
 
 fn control(kind: ControlKind) -> Control {
@@ -275,8 +290,14 @@ fn value_scaling_meets_the_control_at_the_end_of_its_travel() {
 fn a_relative_step_never_jumps() {
     let integer = |value| Value::Integer(IntegerValue(value));
     let action = numbers(0.0, 10.0, Takeover::Pickup);
+    // In two's complement, 120 is 8 detents down.
     assert_eq!(
-        run(&action, integer(5), &[Motion::Step(1), Motion::Step(-8)]),
+        evaluate_in_turn(
+            relative(RelativeEncoding::TwosComplement),
+            &action,
+            integer(5),
+            &[control_change(1), control_change(120)]
+        ),
         [Some(integer(6)), Some(integer(0))]
     );
 }
@@ -390,14 +411,14 @@ fn each_relative_convention_steps_both_ways_by_the_step() {
     ] {
         let action = numbers_on(ValueRange::new(0.0, 10.0), RangeScale::Linear, Some(step));
         assert_eq!(
-            run_read(
+            evaluate_in_turn(
                 relative(encoding),
                 &action,
                 number(5.0),
                 &[
-                    Motion::ControlChange(up),
-                    Motion::ControlChange(down),
-                    Motion::ControlChange(down)
+                    control_change(up),
+                    control_change(down),
+                    control_change(down)
                 ]
             ),
             [Some(number(5.5)), Some(number(5.0)), Some(number(4.5))],
@@ -411,11 +432,11 @@ fn each_relative_convention_steps_both_ways_by_the_step() {
 fn a_relative_step_with_no_step_moves_by_a_127th_of_the_range() {
     let action = numbers_on(ValueRange::new(0.0, 127.0), RangeScale::Linear, None);
     assert_eq!(
-        run_read(
+        evaluate_in_turn(
             relative(RelativeEncoding::TwosComplement),
             &action,
             number(10.0),
-            &[Motion::ControlChange(3), Motion::ControlChange(127)]
+            &[control_change(3), control_change(127)]
         ),
         [Some(number(13.0)), Some(number(12.0))]
     );
@@ -435,21 +456,16 @@ fn a_relative_step_never_jumps_whatever_the_takeover() {
             takeover,
         };
         let binary_offset = relative(RelativeEncoding::BinaryOffset);
-        let set = run_read(
-            binary_offset,
-            &action,
-            number(0.5),
-            &[Motion::ControlChange(65)],
-        );
+        let set = evaluate_in_turn(binary_offset, &action, number(0.5), &[control_change(65)]);
         assert!(
             matches!(set[..], [Some(Value::Number(NumberValue(value)))] if (value - 0.6).abs() < 1e-9),
             "{takeover:?}: {set:?}"
         );
-        let past = run_read(
+        let past = evaluate_in_turn(
             binary_offset,
             &action,
             number(3.0),
-            &[Motion::ControlChange(65), Motion::ControlChange(63)],
+            &[control_change(65), control_change(63)],
         );
         assert!(
             matches!(past[..], [None, Some(Value::Number(NumberValue(value)))] if (value - 2.9).abs() < 1e-9),
@@ -462,7 +478,7 @@ fn a_relative_step_never_jumps_whatever_the_takeover() {
 fn an_absolute_control_change_is_a_position() {
     let action = numbers(0.0, 127.0, Takeover::Jump);
     assert_eq!(
-        run(&action, number(0.0), &[Motion::ControlChange(64)]),
+        run(&action, number(0.0), &[control_change(64)]),
         [Some(number(64.0))]
     );
 }
@@ -502,17 +518,15 @@ fn a_logarithmic_range_has_its_geometric_mean_in_its_middle() {
 #[test]
 fn a_relative_step_on_a_logarithmic_range_moves_along_its_scale() {
     let action = numbers_on(ValueRange::new(1.0, 100.0), RangeScale::Logarithmic, None);
-    let mut state = TakeoverState::default();
-    let set = evaluate(
-        Motion::Step(127),
-        ABSOLUTE,
+    // 63, 63 then 1 detents up, in two's complement.
+    let set = evaluate_in_turn(
+        relative(RelativeEncoding::TwosComplement),
         &action,
-        &number(1.0),
-        &mut state,
-    )
-    .unwrap();
+        number(1.0),
+        &[control_change(63), control_change(63), control_change(1)],
+    );
     assert!(
-        matches!(set, Some(Value::Number(NumberValue(value))) if (value - 100.0).abs() < 1e-9),
+        matches!(set[..], [_, _, Some(Value::Number(NumberValue(value)))] if (value - 100.0).abs() < 1e-9),
         "{set:?}"
     );
 }
@@ -522,9 +536,11 @@ fn a_logarithmic_range_reaching_0_is_refused() {
     let mapping = Mapping::learned(
         control(ControlKind::ControlChange(1)),
         ABSOLUTE,
-        &number(0.5),
-        &EditingSpec::of_soft_range(1.0, 10.0),
-        EditingSpec::of_soft_range(1.0, 10.0).display_range(None, slots::ValueType::Number),
+        &mappable(
+            number(0.5),
+            EditingSpec::of_soft_range(1.0, 10.0),
+            EditingSpec::of_soft_range(1.0, 10.0).display_range(None, slots::ValueType::Number),
+        ),
     )
     .unwrap();
     for (min, max) in [(-1.0, 1.0), (0.0, 1.0), (-2.0, 0.0)] {
@@ -555,9 +571,11 @@ fn a_mapping_learned_on_a_logarithmic_input_is_logarithmic() {
         let mapping = Mapping::learned(
             control(ControlKind::ControlChange(1)),
             ABSOLUTE,
-            &number(1.0),
-            &editing,
-            editing.display_range(None, slots::ValueType::Number),
+            &mappable(
+                number(1.0),
+                editing.clone(),
+                editing.display_range(None, slots::ValueType::Number),
+            ),
         )
         .unwrap();
         let Action::Continuous {
@@ -586,9 +604,7 @@ fn a_mapping_onto_a_vector_is_refused() {
         Mapping::learned(
             control(ControlKind::ControlChange(1)),
             Reading::unheard(ControlKind::ControlChange(1)),
-            &vector,
-            &EditingSpec::default(),
-            SoftRange::default()
+            &mappable(vector, EditingSpec::default(), SoftRange::default()),
         )
         .is_err()
     );
@@ -599,9 +615,11 @@ fn a_continuous_control_learned_on_a_number_spans_its_soft_range() {
     let mapping = Mapping::learned(
         control(ControlKind::ControlChange(1)),
         Reading::unheard(ControlKind::ControlChange(1)),
-        &number(5.0),
-        &EditingSpec::of_soft_range(2.0, 8.0),
-        EditingSpec::of_soft_range(2.0, 8.0).display_range(None, slots::ValueType::Number),
+        &mappable(
+            number(5.0),
+            EditingSpec::of_soft_range(2.0, 8.0),
+            EditingSpec::of_soft_range(2.0, 8.0).display_range(None, slots::ValueType::Number),
+        ),
     )
     .unwrap();
     assert_eq!(
@@ -622,9 +640,11 @@ fn an_action_must_suit_the_value_it_was_learned_for() {
     let mapping = Mapping::learned(
         control(ControlKind::Button(0)),
         Reading::unheard(ControlKind::Button(0)),
-        &Value::Bool(BoolValue(false)),
-        &EditingSpec::default(),
-        SoftRange::default(),
+        &mappable(
+            Value::Bool(BoolValue(false)),
+            EditingSpec::default(),
+            SoftRange::default(),
+        ),
     )
     .unwrap();
     assert!(
@@ -660,9 +680,11 @@ fn an_action_stepping_through_no_option_is_refused() {
     let mapping = Mapping::learned(
         control(ControlKind::Button(0)),
         Reading::unheard(ControlKind::Button(0)),
-        &selected(0),
-        &EditingSpec::of_options(options()),
-        SoftRange::default(),
+        &mappable(
+            selected(0),
+            EditingSpec::of_options(options()),
+            SoftRange::default(),
+        ),
     )
     .unwrap();
     assert!(
@@ -712,11 +734,11 @@ fn an_encoder_presses_a_button_on_each_turn() {
     let off = Value::Bool(BoolValue(false));
     let on = Value::Bool(BoolValue(true));
     assert_eq!(
-        run_read(
+        evaluate_in_turn(
             relative(RelativeEncoding::TwosComplement),
             &action,
             off.clone(),
-            &[Motion::ControlChange(1), Motion::ControlChange(127)]
+            &[control_change(1), control_change(127)]
         ),
         [Some(on), Some(off)]
     );

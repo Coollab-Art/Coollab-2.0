@@ -3,22 +3,19 @@ use super::hint;
 use super::quality::quality_editor;
 use super::table_input::table_inputs;
 use super::value_widgets::value_widget;
+use crate::command::CommandQueue;
 use crate::command::commands::graph::{PLAYS_A_PART, SetPlacedAs, placed_as_label};
 use crate::command::commands::{SceneToRun, graph, history, preview};
-use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
 use crate::controller_widgets::{MappingContext, learn_mode_cell, show_mappings};
-use crate::controllers::Controllers;
 use crate::document::{
     Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, ValueAddress, input_id,
     is_mappable,
 };
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
-use crate::mappable_value::ValueSources;
 use crate::node_graph::node_toggles;
 use crate::placeable::FittingScene;
-use crate::project::PreviewView;
 use crate::searchable_dropdown::{DropdownEntry, searchable_dropdown};
 use crate::widgets::{self, Enabled};
 use compiler::BakeDecisions;
@@ -41,7 +38,7 @@ pub(super) fn show_node(
     bake_decisions: &BakeDecisions,
     commands: &mut CommandQueue,
 ) {
-    let document = context.document;
+    let document = context.document();
     let Some(node) = document.node(id) else {
         return hint(ui, "That node is gone.");
     };
@@ -154,13 +151,18 @@ fn why_nothing_loaded(node: &UiNode) -> Option<&'static str> {
 /// What the inspector of a UiNode, or of one nested in it, reads.
 #[derive(Clone, Copy)]
 pub(super) struct InspectorContext<'a> {
-    pub document: &'a Document,
-    pub controllers: &'a Controllers,
-    /// What this user's preview shows, which a mapping onto it reads.
-    pub preview: PreviewView,
+    /// The document, what this user's preview shows and the controllers, which the mappings of
+    /// its values read.
+    pub mapping: MappingContext<'a>,
     pub library: &'a SceneLibrary,
     /// How deep in [`nested_inspector`]s it is shown: 0 for a UiNode shown on its own.
     pub depth: usize,
+}
+
+impl<'a> InspectorContext<'a> {
+    fn document(&self) -> &'a Document {
+        self.mapping.sources.document
+    }
 }
 
 /// Each input of `node` set in the inspector: the picks of its function inputs, the inputs of
@@ -173,7 +175,7 @@ fn show_inputs(
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> usize {
-    let document = context.document;
+    let document = context.document();
     show_picks(ui, context, (id, node), widget_renders, commands)
         + value_grid(ui, context, id, node, wired, commands)
         + table_inputs(ui, document, id, node, wired, widget_renders, commands)
@@ -244,14 +246,8 @@ fn value_grid(
     wired: &BTreeSet<InputId>,
     commands: &mut CommandQueue,
 ) -> usize {
-    let (document, controllers) = (context.document, context.controllers);
-    let mapping_context = MappingContext {
-        sources: ValueSources {
-            document,
-            preview: context.preview,
-        },
-        controllers,
-    };
+    let mapping_context = context.mapping;
+    let (document, controllers) = (context.document(), mapping_context.controllers);
     let mut shown = 0;
     let rules_min_rate = (node.scene())
         .filter(|scene| (document.scene(*scene)).is_some_and(EntryInProject::is_particle_scene))
@@ -298,18 +294,20 @@ fn value_grid(
                     node: id,
                     slot: slot_id.clone(),
                 };
+                let mappings = mapping_context.mappings_of(&target);
                 // A mapping its input no longer suits still shows, saying why it drives nothing.
-                if mappable || document.controller_mappings_of(&target).next().is_some() {
+                if mappable || !mappings.is_empty() {
                     ui.horizontal(|ui| {
                         let response = (ui.add(Label::new(label).sense(Sense::click())))
                             .on_hover_text("Right-click to map a controller to it");
-                        show_mappings(ui, mapping_context, &target, response, commands);
+                        show_mappings(ui, mapping_context, &target, &mappings, response, commands);
                     });
                 } else {
                     ui.label(label);
                 }
                 if mappable && controllers.learn_mode {
-                    learn_mode_cell(ui, mapping_context, &target, None, commands);
+                    let mapped = !mappings.is_empty();
+                    learn_mode_cell(ui, mapping_context, &target, None, mapped, commands);
                     ui.end_row();
                     continue;
                 }
@@ -336,13 +334,8 @@ fn value_grid(
                             value: Some(edited),
                         });
                     }
-                    if released {
-                        commands.push(history::EndEntry {
-                            key: CoalesceKey::SlotValue {
-                                node: id,
-                                slot: slot_id.clone(),
-                            },
-                        });
+                    if released && let Some(key) = target.coalesce_key() {
+                        commands.push(history::EndEntry { key });
                     }
                 }
                 ui.end_row();
@@ -509,9 +502,7 @@ fn show_picks(
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> usize {
-    let InspectorContext {
-        document, library, ..
-    } = *context;
+    let (document, library) = (context.document(), context.library);
     let picked_for = |slot: &SlotId| {
         let owned = document.owned_at(id, slot)?;
         document.node(owned)?.payload.scene()
@@ -554,7 +545,7 @@ fn nested_inspector(
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) {
-    let document = context.document;
+    let document = context.document();
     let Some(owned) = document.owned_at(owner, slot) else {
         return;
     };

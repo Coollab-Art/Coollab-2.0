@@ -7,7 +7,7 @@
 use crate::editor_state::EditorState;
 use crate::settings::SaveEditorFile;
 use persistence::Migration;
-use runtime::{LiveClock, PlaybackSpeed};
+use runtime::LiveClock;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -33,8 +33,7 @@ pub struct PreviewView {
     pub playback: Playback,
 }
 
-/// A file a development build wrote with a `speed` still reads, the speed ignored: it is the
-/// project's now, which no release kept per user.
+/// Whether the preview plays.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Playback {
     pub playing: bool,
@@ -58,13 +57,11 @@ impl PreviewView {
         }
     }
 
-    /// Frame 0 of a clock at this time, playing as this says, at the project's `speed`: where a
-    /// project reopens.
-    pub fn clock(&self, speed: PlaybackSpeed, frame_rate_in_hertz: f64) -> LiveClock {
+    /// Frame 0 of a clock at this time, playing as this says: where a project reopens.
+    pub fn clock(&self, frame_rate_in_hertz: f64) -> LiveClock {
         LiveClock::starting_at(
             self.time_in_nanoseconds,
             self.playback.playing,
-            speed,
             frame_rate_in_hertz,
         )
     }

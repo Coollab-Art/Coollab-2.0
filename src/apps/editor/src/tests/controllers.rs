@@ -8,12 +8,12 @@ use crate::command::commands::graph::{CollapseIntoInput, Connect, Delete};
 use crate::command::commands::preview::{Pause, Seek, SeekBy};
 use crate::command::commands::{canvas, controllers, project, virtual_controller};
 use crate::document::test_support::input;
-use crate::document::{MappingId, NodeId, PreviewValue, ValueAddress, output_id};
+use crate::document::{MappingId, NodeId, PreviewEvent, PreviewValue, ValueAddress, output_id};
 use crate::project::MANIFEST;
 use crate::test_harness::TestEditor;
 use control::{
-    Action, Control, ControlKind, DeviceName, MappedRange, Reading, ReadingMode, RelativeEncoding,
-    SetBy, Takeover, VirtualController,
+    Action, Control, ControlEvent, ControlKind, DeviceName, MappedRange, Motion, Reading,
+    ReadingMode, RelativeEncoding, SetBy, Takeover, U7, VirtualController,
 };
 use coollab_formats::value_input_id;
 use egui::Pos2;
@@ -227,42 +227,53 @@ fn a_detected_reading_is_no_undo_entry_a_chosen_one_is() {
     };
     let answer = editor.run_command_json(controllers::Map {
         target: value_address(value),
-        control,
+        control: control.clone(),
         reading: None,
     });
     let mapping: MappingId = serde_json::from_value(answer["mapping"].clone()).unwrap();
-    let unheard = reading_of(&editor, mapping);
+    let before = number_of(&editor, value);
     jump(&mut editor, value);
+    // An encoder's repeated steps: mapped with no reading, it is detected all the same.
+    send_control_changes(&mut editor, &control, &[1, 1]);
     let detected = Reading {
         mode: ReadingMode::Relative(RelativeEncoding::TwosComplement),
         set_by: SetBy::Detected { settled: false },
     };
-    editor
-        .run_command(controllers::SetReading {
-            mapping,
-            reading: detected,
-        })
-        .unwrap();
+    assert_eq!(reading_of(&editor, mapping), detected);
+    // The value the steps drove, then the takeover the user set.
+    undo(&mut editor);
+    editor.settle();
+    assert_eq!(number_of(&editor, value), before);
     undo(&mut editor);
     editor.settle();
     assert_eq!(takeover_of(&editor, mapping), Takeover::Pickup);
     assert_eq!(reading_of(&editor, mapping), detected);
 
+    editor
+        .run_command(controllers::SetReading {
+            mapping,
+            mode: ReadingMode::Absolute,
+        })
+        .unwrap();
     let chosen = Reading {
         mode: ReadingMode::Absolute,
         set_by: SetBy::Chosen,
     };
-    editor
-        .run_command(controllers::SetReading {
-            mapping,
-            reading: chosen,
-        })
-        .unwrap();
     assert_eq!(reading_of(&editor, mapping), chosen);
     undo(&mut editor);
     editor.settle();
     assert_eq!(reading_of(&editor, mapping), detected);
-    assert_ne!(detected, unheard);
+}
+
+/// Plays `values` on the MIDI control change `control`, as a controller sends them.
+fn send_control_changes(editor: &mut TestEditor, control: &Control, values: &[u8]) {
+    for &value in values {
+        editor.controller_devices().push_event(ControlEvent {
+            control: control.clone(),
+            motion: Motion::ControlChange(U7::new(value).unwrap()),
+        });
+    }
+    editor.settle();
 }
 
 fn takeover_of(editor: &TestEditor, mapping: MappingId) -> Takeover {
@@ -309,7 +320,6 @@ fn a_slider_drives_the_preview_speed_one_undo_entry_per_gesture() {
     assert!((speed(&editor) - 1.0).abs() < 1e-9);
     move_slider(&mut editor, 0, 0.0);
     assert!((speed(&editor) - 0.1).abs() < 1e-9);
-    assert!((editor.preview_clock().speed().get() - 0.1).abs() < 1e-9);
     assert!(editor.take_error().is_none());
 
     undo(&mut editor);
@@ -345,7 +355,7 @@ fn a_button_resets_the_preview_time() {
     editor.settle();
     map_control(
         &mut editor,
-        ValueAddress::Preview(PreviewValue::ResetTime),
+        ValueAddress::PreviewEvent(PreviewEvent::ResetTime),
         ControlKind::Button(1),
     );
     editor.run_command(Pause).unwrap();

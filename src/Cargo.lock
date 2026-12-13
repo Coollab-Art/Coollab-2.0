@@ -1274,10 +1274,12 @@ dependencies = [
 name = "control"
 version = "0.0.0"
 dependencies = [
+ "derivative",
  "midir",
  "schemars",
  "serde",
  "slots",
+ "strum",
  "tasks",
  "tracing",
  "utils",

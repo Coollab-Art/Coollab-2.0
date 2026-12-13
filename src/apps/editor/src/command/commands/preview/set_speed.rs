@@ -25,10 +25,7 @@ impl Command for SetSpeed {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if ctx.document.playback_speed().get() == self.speed {
-            return Availability::nothing_to_do("the preview plays at this speed already");
-        }
-        Availability::Available
+        speed_availability(ctx, self.speed)
     }
 
     fn display_name(&self) -> String {
@@ -45,4 +42,13 @@ impl Command for SetSpeed {
 
 impl StaticRisk for SetSpeed {
     const RISK: Risk = Risk::Undoable;
+}
+
+/// Whether the preview's speed can be set to `speed`: [`SetSpeed`]'s availability, which a
+/// controller driving it shares.
+pub(crate) fn speed_availability(ctx: &CommandContext, speed: f64) -> Availability {
+    if ctx.document.playback_speed().get() == speed {
+        return Availability::nothing_to_do("the preview plays at this speed already");
+    }
+    Availability::Available
 }

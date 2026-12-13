@@ -885,9 +885,12 @@ mod tests {
         let mapping = control::Mapping::learned(
             control,
             control::Reading::unheard(control::ControlKind::ControlChange(14)),
-            &Value::Number(NumberValue(0.5)),
-            &slots::EditingSpec::of_soft_range(0.0, 1.0),
-            slots::SoftRange::default(),
+            &control::MappableValue {
+                value_type: slots::ValueType::Number,
+                editing: slots::EditingSpec::of_soft_range(0.0, 1.0),
+                display_range: slots::SoftRange::default(),
+                current: Value::Number(NumberValue(0.5)),
+            },
         )
         .unwrap();
         ControllerMapping {
@@ -947,10 +950,10 @@ mod tests {
         let mut document = Document::new();
         let generator = place(&mut document, &mut minter, "generator.fs");
         let post = place(&mut document, &mut minter, "float_then_image.fs");
-        assert!((mapping_onto(post, "amount").verify(sources(&document))).is_ok());
-        assert!((mapping_onto(post, "missing_input").verify(sources(&document))).is_err());
+        assert!((mapping_onto(post, "amount").verified_value(sources(&document))).is_ok());
+        assert!((mapping_onto(post, "missing_input").verified_value(sources(&document))).is_err());
         add_wire(&mut document, wire(generator, post, "amount"));
-        assert!((mapping_onto(post, "amount").verify(sources(&document))).is_err());
+        assert!((mapping_onto(post, "amount").verified_value(sources(&document))).is_err());
     }
 
     /// The preconditions a command owes the edit layer, reported as bugs.

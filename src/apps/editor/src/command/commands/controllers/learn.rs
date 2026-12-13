@@ -16,7 +16,7 @@ use utils::Result;
 pub struct Learn {
     /// `{"NodeInput": {"node": "1:2", "slot": "radius"}}` for an input of a UiNode nothing is
     /// wired into (`own_value` for a Value UiNode's value or an Input UiNode's default), or
-    /// `{"Preview": "Speed" | "Playing" | "ResetTime"}`.
+    /// `{"Preview": "Speed" | "Playing"}`, `{"PreviewEvent": "ResetTime"}`.
     pub target: ValueAddress,
 }
 

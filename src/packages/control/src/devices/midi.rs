@@ -1,6 +1,7 @@
 // See `58-MIDI Controller.md` and `355-Controller Mappings.md`
 use super::Events;
 use crate::{Control, ControlEvent, ControlKind, DeviceName, Motion};
+use derivative::Derivative;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tasks::{
@@ -20,13 +21,14 @@ pub(super) struct MidiPorts {
 /// What the task watching the ports tells the others.
 #[derive(Default)]
 struct Watched {
+    /// The devices of the ports opened.
     connected: Mutex<Vec<DeviceName>>,
     /// What keeps the ports from being heard, as of the last listing: a state,
     /// not a log of each second's failure.
     problem: Mutex<Option<Error>>,
 }
 
-/// How often the ports are listed again, to open those plugged in since.
+/// How often the ports are listed again, to open those plugged in since, or that failed to.
 const PORT_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Where the ports come from: the system's, or a test's.
@@ -36,10 +38,18 @@ trait Ports: Send + Sync + 'static {
     /// The ports' names, a port whose name can't be read left out: it has no identity to map.
     fn names(&self) -> Result<Vec<String>>;
 
-    /// Every port opened, its messages pushed to `events`, and the ports that could not be
-    /// opened: the others still are.
-    fn open_all(&self, events: &Events) -> (Vec<Self::Connection>, Vec<Error>);
+    /// Every port opened but those of `opened`, one port of each name it lists, their messages
+    /// pushed to `events`, each by its name, and the ports that could not be opened: the
+    /// others still are.
+    fn open_others(
+        &self,
+        opened: &[String],
+        events: &Events,
+    ) -> (Opened<Self::Connection>, Vec<Error>);
 }
+
+/// The ports opened, each with its name.
+type Opened<Connection> = Vec<(String, Connection)>;
 
 impl MidiPorts {
     pub(super) fn watch(tasks: &Tasks, events: Events) -> Self {
@@ -76,31 +86,18 @@ impl MidiPorts {
     }
 }
 
-/// Opens every port, then each [`PORT_CHECK_INTERVAL`] opens them all again when their list
-/// changed. Its future owns the connections: cancelled, it drops them.
+/// Opens every port, then each [`PORT_CHECK_INTERVAL`] closes those unplugged and opens those
+/// plugged in since, or that failed to open: the others stay open. Its future owns the
+/// connections: cancelled, it drops them.
+#[derive(Derivative)]
+#[derivative(Debug(bound = ""))]
 struct WatchMidiPorts<P> {
+    #[derivative(Debug = "ignore")]
     ports: Arc<P>,
+    #[derivative(Debug = "ignore")]
     events: Events,
+    #[derivative(Debug = "ignore")]
     watched: Arc<Watched>,
-}
-
-impl<P> std::fmt::Debug for WatchMidiPorts<P> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("WatchMidiPorts")
-    }
-}
-
-/// What one listing found.
-enum Listed<C> {
-    /// The same ports as the last: their connections, kept.
-    Unchanged(Vec<C>),
-    /// Other ports, all opened again.
-    Opened {
-        names: Vec<String>,
-        connections: Vec<C>,
-        errors: Vec<Error>,
-    },
-    Failed(Error),
 }
 
 impl<P: Ports> Task for WatchMidiPorts<P> {
@@ -153,34 +150,25 @@ impl<P: Ports> Task for WatchMidiPorts<P> {
 
     async fn run(self, task: TaskContext) -> Result<()> {
         let mut connections = Vec::new();
-        let mut opened_names: Option<Vec<String>> = None;
         loop {
             let listed = task
                 .blocking({
                     let ports = self.ports.clone();
                     let events = self.events.clone();
-                    let previous = std::mem::take(&mut connections);
-                    let opened_names = opened_names.clone();
-                    move || listed(&*ports, &events, previous, opened_names.as_deref())
+                    let opened = std::mem::take(&mut connections);
+                    move || list_and_reopen(&*ports, &events, opened)
                 })
                 .await?;
             match listed {
-                Listed::Unchanged(kept) => connections = kept,
-                Listed::Opened {
-                    names,
-                    connections: opened,
-                    errors,
-                } => {
-                    connections = opened;
+                Ok((opened, errors)) => {
+                    let names: Vec<&str> = opened.iter().map(|(name, _)| name.as_str()).collect();
                     *lock(&self.watched.connected) = connected_devices(&names);
-                    *lock(&self.watched.problem) = errors.into_iter().next();
-                    opened_names = Some(names);
+                    *lock(&self.watched.problem) = combined(errors);
+                    connections = opened;
                 }
-                Listed::Failed(error) => {
+                Err(error) => {
                     lock(&self.watched.connected).clear();
                     *lock(&self.watched.problem) = Some(error);
-                    // Whatever the next listing finds is then opened.
-                    opened_names = Some(Vec::new());
                 }
             }
             task.sleep(PORT_CHECK_INTERVAL).await;
@@ -188,29 +176,37 @@ impl<P: Ports> Task for WatchMidiPorts<P> {
     }
 }
 
-/// The ports listed, and opened again when they are not `opened_names`, `previous` closed
-/// first: a port is opened by one connection at a time.
-fn listed<P: Ports>(
+/// The ports listed: those of `opened` no longer listed closed, and those listed but not opened,
+/// plugged in since or failing to open the last time, opened, with the errors of those that
+/// still fail. Every port closed when they can't be listed.
+fn list_and_reopen<P: Ports>(
     ports: &P,
     events: &Events,
-    previous: Vec<P::Connection>,
-    opened_names: Option<&[String]>,
-) -> Listed<P::Connection> {
-    match ports.names() {
-        Ok(names) if opened_names == Some(&names[..]) => Listed::Unchanged(previous),
-        Ok(names) => {
-            drop(previous);
-            let (connections, errors) = ports.open_all(events);
-            Listed::Opened {
-                names,
-                connections,
-                errors,
-            }
-        }
-        Err(error) => {
-            drop(previous);
-            Listed::Failed(error)
-        }
+    mut opened: Opened<P::Connection>,
+) -> Result<(Opened<P::Connection>, Vec<Error>)> {
+    let mut unopened = ports.names()?;
+    // One listed port of its name for each connection kept: two identical devices share one.
+    opened.retain(|(name, _)| {
+        let listed = unopened.iter().position(|unopened| unopened == name);
+        listed.map(|index| unopened.swap_remove(index)).is_some()
+    });
+    if unopened.is_empty() {
+        return Ok((opened, Vec::new()));
+    }
+    let kept: Vec<String> = opened.iter().map(|(name, _)| name.clone()).collect();
+    let (newly_opened, errors) = ports.open_others(&kept, events);
+    opened.extend(newly_opened);
+    Ok((opened, errors))
+}
+
+/// `errors` as the one problem the ports have.
+fn combined(mut errors: Vec<Error>) -> Option<Error> {
+    match errors.len() {
+        0 | 1 => errors.pop(),
+        _ => Some(Error::with_children(
+            "could not open some MIDI ports",
+            errors,
+        )),
     }
 }
 
@@ -231,7 +227,11 @@ impl Ports for SystemPorts {
     }
 
     /// Each port opened with its own `MidiInput`, which opening consumes.
-    fn open_all(&self, events: &Events) -> (Vec<Self::Connection>, Vec<Error>) {
+    fn open_others(
+        &self,
+        opened: &[String],
+        events: &Events,
+    ) -> (Opened<Self::Connection>, Vec<Error>) {
         debug_assert_off_ui_thread("opening the MIDI ports");
         let mut connections = Vec::new();
         let mut errors = Vec::new();
@@ -239,6 +239,7 @@ impl Ports for SystemPorts {
             Ok(input) => input.ports().len(),
             Err(error) => return (connections, vec![error]),
         };
+        let mut unclaimed: Vec<&String> = opened.iter().collect();
         for port_index in 0..port_count {
             let input = match new_input() {
                 Ok(input) => input,
@@ -254,6 +255,10 @@ impl Ports for SystemPorts {
             let Ok(port_name) = input.port_name(port) else {
                 continue;
             };
+            if let Some(index) = unclaimed.iter().position(|name| **name == port_name) {
+                unclaimed.swap_remove(index);
+                continue;
+            }
             let device = DeviceName(sanitized_device_name(&port_name));
             let events = events.clone();
             match input.connect(
@@ -268,7 +273,7 @@ impl Ports for SystemPorts {
             ) {
                 Ok(connection) => {
                     tracing::debug!("opened the MIDI port '{port_name}'");
-                    connections.push(connection);
+                    connections.push((port_name, connection));
                 }
                 // Its kind is its whole message; the rest is the input handed back to retry with,
                 // which on Linux (ALSA) can't be shared between threads, as an `Error`'s source
@@ -276,7 +281,7 @@ impl Ports for SystemPorts {
                 Err(error) => errors.push(
                     user_error!("{}", error.kind())
                         .context(format!("could not open the MIDI port '{port_name}'"))
-                        .fix("close the other app using it, then reconnect the device"),
+                        .fix("close the other app using it: it is opened again within a second"),
                 ),
             }
         }
@@ -284,7 +289,7 @@ impl Ports for SystemPorts {
     }
 }
 
-fn connected_devices(port_names: &[String]) -> Vec<DeviceName> {
+fn connected_devices(port_names: &[&str]) -> Vec<DeviceName> {
     let mut devices: Vec<_> = port_names
         .iter()
         .map(|port_name| DeviceName(sanitized_device_name(port_name)))
@@ -327,7 +332,7 @@ fn parsed_event(bytes: &[u8], device: &DeviceName) -> Option<ControlEvent> {
         wmidi::MidiMessage::ControlChange(channel, control, value) => (
             channel,
             ControlKind::ControlChange(u8::from(control)),
-            Motion::ControlChange(u8::from(value)),
+            Motion::ControlChange(value),
         ),
         wmidi::MidiMessage::PitchBendChange(channel, pitch_bend) => (
             channel,

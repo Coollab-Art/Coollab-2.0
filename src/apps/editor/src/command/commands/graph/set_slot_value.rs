@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
 use slots::prelude::Value;
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, ResultExt};
 
 /// Set the value of one of a UiNode's value inputs nothing is wired into -
 /// what a widget in the Inspector sends - a Value UiNode's value and an Input
@@ -32,27 +32,11 @@ pub struct SetSlotValue {
     pub value: Option<Value>,
 }
 
-impl SetSlotValue {
-    pub fn coalesce_key(&self) -> CoalesceKey {
-        CoalesceKey::SlotValue {
-            node: self.node,
-            slot: self.slot.clone(),
-        }
-    }
-}
-
 impl Command for SetSlotValue {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let input = input_id(self.slot.as_str());
-        let node = &(ctx.document.node(self.node))
-            .internal_context("setting an input of a node availability found")?
-            .payload;
-        let slot = (node.scene_input(input)).with_internal_context(|| {
-            format!(
-                "node {} has no input \"{}\", which availability checked",
-                self.node, self.slot
-            )
-        })?;
+        let (node, slot) = (ctx.document.node_input(self.node, &self.slot))
+            .internal_context("setting an input availability found")?;
         let fitted = match &self.value {
             Some(value) => slot.fitted_if_outside(value, node.dimension())?,
             None => None,
@@ -84,35 +68,7 @@ impl Command for SetSlotValue {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(node) = ctx.document.node(self.node) else {
-            return super::require_nodes(ctx, [&self.node]);
-        };
-        let Some(slot) = node.payload.scene_input(input_id(self.slot.as_str())) else {
-            return Availability::unavailable(format!(
-                "node {} has no input named \"{}\"",
-                self.node, self.slot
-            ));
-        };
-        if slot.fields(node.payload.dimension()).default.is_none() {
-            return Availability::unavailable(format!(
-                "input \"{}\" takes a {}, which only a wire can provide",
-                self.slot,
-                slot.contract.slot_type()
-            ));
-        }
-        let Some(value) = &self.value else {
-            return Availability::Available;
-        };
-        let shown = node.payload.shown_type(slot);
-        if DataType::Slot(shown.clone()).holds(value) {
-            Availability::Available
-        } else {
-            Availability::unavailable(format!(
-                "input \"{}\" takes a {shown}, not a {}",
-                self.slot,
-                DataType::of_value(value)
-            ))
-        }
+        slot_value_availability(ctx, self.node, &self.slot, self.value.as_ref())
     }
 
     fn display_name(&self) -> String {
@@ -121,7 +77,7 @@ impl Command for SetSlotValue {
 
     fn coalesce(&self) -> Option<Coalesce> {
         Some(Coalesce {
-            key: self.coalesce_key(),
+            key: CoalesceKey::slot_value(self.node, &self.slot),
             idle_timeout: None,
         })
     }
@@ -129,4 +85,36 @@ impl Command for SetSlotValue {
 
 impl StaticRisk for SetSlotValue {
     const RISK: Risk = Risk::Undoable;
+}
+
+/// Whether the input `slot` of `node` can be set to `value`, or back to its default for `None`:
+/// [`SetSlotValue`]'s availability, which a controller driving it shares.
+pub(crate) fn slot_value_availability(
+    ctx: &CommandContext,
+    node: NodeId,
+    slot: &SlotId,
+    value: Option<&Value>,
+) -> Availability {
+    let (ui_node, declared) = match ctx.document.node_input(node, slot) {
+        Ok(found) => found,
+        Err(error) => return Availability::from(&error),
+    };
+    if declared.fields(ui_node.dimension()).default.is_none() {
+        return Availability::unavailable(format!(
+            "input \"{slot}\" takes a {}, which only a wire can provide",
+            declared.contract.slot_type()
+        ));
+    }
+    let Some(value) = value else {
+        return Availability::Available;
+    };
+    let shown = ui_node.shown_type(declared);
+    if DataType::Slot(shown.clone()).holds(value) {
+        Availability::Available
+    } else {
+        Availability::unavailable(format!(
+            "input \"{slot}\" takes a {shown}, not a {}",
+            DataType::of_value(value)
+        ))
+    }
 }

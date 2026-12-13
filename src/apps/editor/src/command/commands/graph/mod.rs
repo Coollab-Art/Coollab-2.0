@@ -59,6 +59,7 @@ pub use set_label::SetLabel;
 pub use set_placed_as::{SetPlacedAs, placed_as_label};
 pub use set_resolution_scale::SetResolutionScale;
 pub use set_slot_value::SetSlotValue;
+pub(crate) use set_slot_value::slot_value_availability;
 pub use set_wire_conversion::SetWireConversion;
 pub use split_pin::SplitPin;
 pub use update_all_nodes::UpdateAllNodes;

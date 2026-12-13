@@ -48,7 +48,7 @@ pub use compilable::{
 pub use conflicts::{Conflict, Field};
 pub(crate) use controller_mappings::mappable_value_type;
 pub use controller_mappings::{
-    ControllerMapping, MappingId, PreviewValue, ValueAddress, is_mappable,
+    ControllerMapping, MappingId, PreviewEvent, PreviewValue, ValueAddress, is_mappable,
 };
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
@@ -761,6 +761,16 @@ impl Document {
     /// The scene the UiNode `node` is in.
     pub fn scene_of(&self, node: NodeId) -> Option<SceneId> {
         self.scene_of.get(&node).copied()
+    }
+
+    /// The UiNode `node` and its input `slot`, or why there is no such input.
+    pub fn node_input(&self, node: NodeId, slot: &SlotId) -> Result<(&UiNode, &InputSlot)> {
+        let ui_node = &(self.node(node))
+            .ok_or_else(|| user_error!("node {node} is no longer in the graph"))?
+            .payload;
+        let input = (ui_node.scene_input(input_id(slot.as_str())))
+            .ok_or_else(|| user_error!("node {node} has no input named \"{slot}\""))?;
+        Ok((ui_node, input))
     }
 
     /// The entry of a simulation's value store the input `slot` of the UiNode

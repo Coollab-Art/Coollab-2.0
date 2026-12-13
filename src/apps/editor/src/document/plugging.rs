@@ -177,8 +177,17 @@ impl Document {
     /// the graph shows, rather than one `node` owns: the input then shows the wire, and no scene
     /// is picked there.
     pub fn is_fed_by_the_user(&self, node: NodeId, slot: &SlotId) -> bool {
-        self.wired_inputs(node).contains(&input_id(slot.as_str()))
-            && self.owned_at(node, slot).is_none()
+        let to = InPin {
+            node,
+            input: input_id(slot.as_str()),
+        };
+        self.shows_wire_into(to) && self.owned_at(node, slot).is_none()
+    }
+
+    /// Whether the graph shows a wire into `to`: the document also holds wires it hides
+    /// ([`Self::holds_wire_into`]).
+    pub fn shows_wire_into(&self, to: InPin<NodeId>) -> bool {
+        (self.graph_of(to.node)).is_some_and(|graph| graph.wires().iter().any(|wire| wire.to == to))
     }
 
     /// Whether the document holds a wire into `to`, shown or not.

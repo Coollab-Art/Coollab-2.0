@@ -7,14 +7,19 @@
 
 use crate::command::commands::controllers;
 use crate::command::{Command, CommandContext};
-use crate::document::{MappingId, ValueAddress};
+use crate::document::{Document, Edit, MappingId, ValueAddress};
 use crate::errors::{Errors, Location, StatusKey};
 use crate::mappable_value::ValueSources;
-use crate::project::PreviewView;
-use control::{Devices, Mapping, OpenMidi, Router, TakeoverState};
-use std::collections::BTreeSet;
-use tasks::Tasks;
-use utils::Result;
+use control::{Devices, MappableValue, Mapping, OpenMidi, Reading, Routed, Router, TakeoverState};
+use slots::prelude::{EventValue, Value};
+use std::collections::{BTreeSet, HashMap};
+use std::time::Duration;
+use tasks::{
+    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey, Tasks,
+    UserCancel, Visibility, WhenUnwanted,
+};
+use utils::{OptionExt, Result};
+use web_time::Instant;
 
 /// The devices, and what the session remembers of them: never saved.
 pub struct Controllers {
@@ -23,6 +28,9 @@ pub struct Controllers {
     router: Router<MappingId>,
     /// The mappings whose last move failed, each shown as a status until one succeeds.
     failing: BTreeSet<MappingId>,
+    /// The task whose end runs a frame when the control change being learned is learned even
+    /// if it sends nothing more, and when that is.
+    learn_wake: Option<(Instant, TaskHandle<()>)>,
     /// The value the next control moved maps onto, if one waits for it.
     pub learning: Option<ValueAddress>,
     /// Learn mode: a click on a value selects it for `learning` instead of
@@ -46,6 +54,7 @@ impl Controllers {
             devices: Devices::new(tasks, open_midi, wake),
             router: Router::new(),
             failing: BTreeSet::new(),
+            learn_wake: None,
             learning: None,
             learn_mode: false,
             window_open: false,
@@ -75,10 +84,10 @@ impl Controllers {
 
 /// The commands the controls moved since the last frame issue, against the document as this
 /// frame's other commands left it: the mapping learned, the value each target ends the frame at,
-/// each Event triggered, each reading detection revised. A broken mapping drives nothing; one
-/// failing to drive its value, and the MIDI ports failing, are statuses. A control change being
-/// learned is learned a moment after its first message even if it sends no other: a frame runs
-/// then.
+/// each Event triggered. A reading detection revised is written at once, as nothing to undo. A
+/// broken mapping drives nothing; one failing to drive its value, and the MIDI ports failing,
+/// are statuses. A control change being learned is learned a moment after its first message
+/// even if it sends no other: a frame runs then.
 pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>> {
     let controllers = &mut *ctx.controllers;
     ctx.errors.set_status_from(
@@ -86,14 +95,15 @@ pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>>
         controllers.devices.midi_problem().map_or(Ok(()), Err),
     );
     let events = controllers.devices.drain_events();
-    // Not `ValueSources::of`, which would borrow the controllers too.
-    let sources = ValueSources {
-        document: ctx.document,
-        preview: PreviewView::of(ctx.preview.clock()),
-    };
+    let sources = ValueSources::of(ctx.document, ctx.preview.clock());
+    // Each mapping resolved once: what drives, and each target's value as the frame starts.
+    let verified: HashMap<MappingId, Result<MappableValue>> = (sources.document)
+        .controller_mappings()
+        .map(|(id, mapping)| (id, mapping.verified_value(sources)))
+        .collect();
     let usable: Vec<(MappingId, ValueAddress, &Mapping)> = (sources.document)
         .controller_mappings()
-        .filter(|(_, mapping)| mapping.verify(sources).is_ok())
+        .filter(|(id, _)| verified.get(id).is_some_and(Result::is_ok))
         .map(|(id, mapping)| (id, mapping.target.clone(), &mapping.mapping))
         .collect();
     let now = ctx.tasks.now();
@@ -102,21 +112,30 @@ pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>>
         controllers.learning.is_some(),
         now,
         &usable,
-        |target| Some(target.resolve(sources).ok()?.current),
+        |target| {
+            let (id, _, _) = usable.iter().find(|(_, usable, _)| usable == target)?;
+            Some(verified.get(id)?.as_ref().ok()?.current.clone())
+        },
     );
-    if let Some(at) = controllers.router.learn_decides_at() {
-        ctx.ui
-            .ctx()
-            .request_repaint_after(at.saturating_duration_since(now));
-    }
+    wake_when_learn_decides(controllers, ctx.tasks, now, ctx.errors);
     show_failures(
         ctx.errors,
         &mut controllers.failing,
-        sources,
-        routed.outcomes,
+        sources.document,
+        &verified,
+        &routed.outcomes,
     );
+    commands_of(routed, ctx)
+}
+
+/// The commands `routed` issues; the readings it revised written as nothing to undo: the app
+/// learning, not the user editing.
+fn commands_of(
+    routed: Routed<MappingId, ValueAddress>,
+    ctx: &mut CommandContext,
+) -> Vec<Box<dyn Command>> {
     let mut commands: Vec<Box<dyn Command>> = Vec::new();
-    if let (Some((control, reading)), Some(target)) = (routed.learned, &controllers.learning) {
+    if let (Some((control, reading)), Some(target)) = (routed.learned, &ctx.controllers.learning) {
         commands.push(Box::new(controllers::Map {
             target: target.clone(),
             control,
@@ -124,42 +143,81 @@ pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>>
         }));
     }
     for (mapping, reading) in routed.revisions {
-        commands.push(Box::new(controllers::SetReading { mapping, reading }));
+        if let Err(error) = write_revised_reading(ctx.document, mapping, reading) {
+            ctx.errors.report(error, None);
+        }
     }
-    for (target, value) in routed.values {
-        commands.push(target.drive(value));
-    }
-    for target in routed.triggers {
-        match target.trigger() {
-            Ok(trigger) => commands.push(trigger),
+    let triggers = (routed.triggers.into_iter())
+        .map(|target| (target, Value::Event(EventValue::triggered_if(true))));
+    for (target, value) in routed.values.into_iter().chain(triggers) {
+        match target.drive_command(value) {
+            Ok(command) => commands.push(command),
             Err(error) => ctx.errors.report(error, None),
         }
     }
     commands
 }
 
+/// Gives the mapping `id` the reading `reading`, which detection revised.
+fn write_revised_reading(document: &mut Document, id: MappingId, reading: Reading) -> Result<()> {
+    let mut mapping = (document.controller_mapping(id))
+        .with_internal_context(|| format!("revising the reading of mapping {id}, routed but gone"))?
+        .clone();
+    mapping.mapping.reading = reading;
+    document.apply_unrecorded(vec![Edit::SetControllerMapping { id, mapping }])
+}
+
+/// Keeps a task sleeping until the control change being learned is learned even if it sends
+/// nothing more: its end runs the frame learning it.
+fn wake_when_learn_decides(
+    controllers: &mut Controllers,
+    tasks: &Tasks,
+    now: Instant,
+    errors: &mut Errors,
+) {
+    let Some(at) = controllers.router.learn_decides_at() else {
+        controllers.learn_wake = None;
+        return;
+    };
+    if (controllers.learn_wake.as_ref()).is_some_and(|(waking_at, _)| *waking_at == at) {
+        return;
+    }
+    let wake = WakeWhenLearnDecides {
+        after: at.saturating_duration_since(now),
+    };
+    controllers.learn_wake = match tasks.spawn(wake) {
+        Ok(handle) => Some((at, handle)),
+        Err(error) => {
+            errors.report(
+                error.context("could not wait for the control being learned"),
+                None,
+            );
+            None
+        }
+    };
+}
+
 /// Each mapping whose move failed as a status, on its UiNode if it drives one's input, cleared
-/// once one succeeds or the mapping no longer drives anything.
+/// once one succeeds or the mapping no longer drives anything: `verified` says which do.
 fn show_failures(
     errors: &mut Errors,
     failing: &mut BTreeSet<MappingId>,
-    sources: ValueSources,
-    outcomes: Vec<(MappingId, Result<()>)>,
+    document: &Document,
+    verified: &HashMap<MappingId, Result<MappableValue>>,
+    outcomes: &[(MappingId, Result<()>)],
 ) {
-    let document = sources.document;
     failing.retain(|id| {
-        let drives = (document.controller_mapping(*id))
-            .is_some_and(|mapping| mapping.verify(sources).is_ok());
+        let drives = verified.get(id).is_some_and(Result::is_ok);
         if !drives {
             errors.clear_status(&StatusKey::ControllerMapping(*id));
         }
         drives
     });
     for (id, outcome) in outcomes {
-        let key = StatusKey::ControllerMapping(id);
-        match (outcome, document.controller_mapping(id)) {
+        let key = StatusKey::ControllerMapping(*id);
+        match (outcome, document.controller_mapping(*id)) {
             (Ok(()), _) => {
-                if failing.remove(&id) {
+                if failing.remove(id) {
                     errors.clear_status(&key);
                 }
             }
@@ -170,10 +228,71 @@ fn show_failures(
                     mapping.mapping.control
                 );
                 let location = (mapping.target.node()).map(|node| Location::Nodes(vec![node]));
-                errors.set_status(key, error.context(context), location);
-                failing.insert(id);
+                errors.set_status(key, error.clone().context(context), location);
+                failing.insert(*id);
             }
             (Err(_), None) => {}
         }
+    }
+}
+
+/// Sleeps `after`, then ends: its end runs a frame (`Wake::TaskEnded`), the one learning the
+/// control change being learned from what it sent.
+#[derive(Debug)]
+struct WakeWhenLearnDecides {
+    after: Duration,
+}
+
+impl Task for WakeWhenLearnDecides {
+    type Output = ();
+
+    fn name(&self) -> String {
+        "Wait for the control being learned".into()
+    }
+
+    fn family(&self) -> Family {
+        Family::Background
+    }
+
+    /// The body only sleeps.
+    fn lane(&self) -> Lane {
+        Lane::Cpu
+    }
+
+    fn deadline(&self) -> Option<Duration> {
+        None
+    }
+
+    /// Wanted by the controllers while they learn.
+    fn when_unwanted(&self) -> WhenUnwanted {
+        WhenUnwanted::Cancel
+    }
+
+    fn visibility(&self) -> Visibility {
+        Visibility::Invisible
+    }
+
+    /// Learning a control is part of playing with one.
+    fn in_perform(&self) -> InPerform {
+        InPerform::Continue
+    }
+
+    fn on_app_quit(&self) -> OnQuit {
+        OnQuit::Cancel
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Refused {
+            why: "It ends the learning of a control that sent a single message: cancelled, the control is learned at its next message".into(),
+        }
+    }
+
+    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+        None
+    }
+
+    async fn run(self, task: TaskContext) -> Result<()> {
+        task.sleep(self.after).await;
+        Ok(())
     }
 }

@@ -1,8 +1,4 @@
-//! What any widget showing a value a controller can drive adds to it - the Inspector's values,
-//! the playback bar's speed, play / pause and reset: its right-click menu mapping a control onto
-//! the value or removing one, the controls mapped onto it beside it - a broken one saying why,
-//! one waiting to pick the value up where it is - and Learn mode's cell selecting it for the next
-//! control moved.
+//! What a widget showing a value a controller can drive adds to it, wherever it is shown.
 
 use crate::command::commands::controllers;
 use crate::command::{CommandId, CommandQueue};
@@ -11,30 +7,55 @@ use crate::controllers::Controllers;
 use crate::document::{ControllerMapping, MappingId, ValueAddress};
 use crate::errors::show_error_body;
 use crate::mappable_value::ValueSources;
-use control::pickup_position;
-use egui::{Button, Response, RichText, Ui};
+use control::{MappableValue, pickup_position};
+use egui::{Button, Response, RichText, Ui, WidgetInfo};
+use utils::Result;
 
-/// What a widget showing a value reads of its mappings.
+/// What a widget showing a value reads of its mappings: built once per frame.
 #[derive(Clone, Copy)]
 pub struct MappingContext<'a> {
     pub sources: ValueSources<'a>,
     pub controllers: &'a Controllers,
 }
 
-/// After `response`, the widget showing the value at `target`, the controls mapped onto it; the
-/// widget's right-click menu maps a control onto it or removes one.
+/// The mappings driving the value at `target`, gathered once for the widgets showing it.
+pub type Mappings<'a> = Vec<(MappingId, &'a ControllerMapping)>;
+
+/// What a Learn mode cell shows: its name and what a screen reader says, an icon's meaning.
+#[derive(Clone, Copy)]
+pub struct CellName<'a> {
+    pub shown: &'a str,
+    pub accessible: &'a str,
+}
+
+impl<'a> MappingContext<'a> {
+    /// The mappings driving the value at `target`.
+    pub fn mappings_of(&self, target: &ValueAddress) -> Mappings<'a> {
+        (self.sources.document.controller_mappings_of(target)).collect()
+    }
+}
+
+/// Shows `mappings`, the controls mapped onto the value at `target`, after `response`, the
+/// widget showing it, and gives the widget a right-click menu mapping another control or removing
+/// one; while the value waits for a control to learn, says to move one.
 pub fn show_mappings(
     ui: &mut Ui,
     context: MappingContext,
     target: &ValueAddress,
+    mappings: &Mappings,
     response: Response,
     commands: &mut CommandQueue,
 ) {
-    let mappings: Vec<(MappingId, &ControllerMapping)> =
-        (context.sources.document.controller_mappings_of(target)).collect();
-    response.context_menu(|ui| controller_menu(ui, target, &mappings, commands));
-    for (id, mapping) in &mappings {
-        mapping_badge(ui, context, *id, mapping);
+    response.context_menu(|ui| controller_menu(ui, target, mappings, commands));
+    if !mappings.is_empty() {
+        // Resolved once for all its mappings.
+        let value = target.resolve(context.sources);
+        for (id, mapping) in mappings {
+            let verified = (value.as_ref())
+                .map_err(|error| error.clone().fix("remove the mapping"))
+                .and_then(|value| mapping.verify_drives(value).map(|()| value));
+            mapping_badge(ui, context.controllers, *id, mapping, verified);
+        }
     }
     if context.controllers.is_learning(target) && !context.controllers.learn_mode {
         let text = with_chords_text(
@@ -48,25 +69,30 @@ pub fn show_mappings(
 
 /// In Learn mode, what stands for the value at `target` in place of its widget: selected, the
 /// next control moved maps onto it. Named `name` when given, its state said on hover; else its
-/// state is its text.
+/// state is its text. `mapped` when a control is mapped onto it.
 pub fn learn_mode_cell(
     ui: &mut Ui,
     context: MappingContext,
     target: &ValueAddress,
-    name: Option<&str>,
+    name: Option<CellName>,
+    mapped: bool,
     commands: &mut CommandQueue,
 ) {
     let selected = context.controllers.is_learning(target);
-    let mapped = (context.sources.document.controller_mappings_of(target))
-        .next()
-        .is_some();
     let state = match (selected, mapped) {
         (true, _) => "Move a control to map it",
         (false, true) => "Mapped - click to map another control",
         (false, false) => "Click, then move a control",
     };
     let response = match name {
-        Some(name) => ui.selectable_label(selected, name).on_hover_text(state),
+        Some(name) => {
+            let response = ui.selectable_label(selected, name.shown);
+            let enabled = response.enabled();
+            response.widget_info(|| {
+                WidgetInfo::selected(egui::Role::Button, enabled, selected, name.accessible)
+            });
+            response.on_hover_text(state)
+        }
         None => ui.selectable_label(selected, state),
     };
     if response.clicked() && !selected {
@@ -79,7 +105,7 @@ pub fn learn_mode_cell(
 fn controller_menu(
     ui: &mut Ui,
     target: &ValueAddress,
-    mappings: &[(MappingId, &ControllerMapping)],
+    mappings: &Mappings,
     commands: &mut CommandQueue,
 ) {
     let learn = controllers::Learn {
@@ -97,12 +123,18 @@ fn controller_menu(
     }
 }
 
-/// The control of `mapping`: why it drives nothing when it is broken, where it is while it waits
-/// to pick the value up.
-fn mapping_badge(ui: &mut Ui, context: MappingContext, id: MappingId, mapping: &ControllerMapping) {
+/// The control of `mapping`: why it drives nothing when `verified` says it is broken, where it
+/// is while it waits to pick the value up.
+fn mapping_badge(
+    ui: &mut Ui,
+    controllers: &Controllers,
+    id: MappingId,
+    mapping: &ControllerMapping,
+    verified: Result<&MappableValue>,
+) {
     let control = &mapping.mapping.control;
     let warn = ui.visuals().warn_fg_color;
-    let value = match mapping.verify(context.sources) {
+    let value = match verified {
         Ok(value) => value,
         Err(error) => {
             ui.label(RichText::new(format!("{} (broken)", control.kind)).color(warn))
@@ -113,7 +145,7 @@ fn mapping_badge(ui: &mut Ui, context: MappingContext, id: MappingId, mapping: &
             return;
         }
     };
-    let waiting = (context.controllers.takeover(id))
+    let waiting = (controllers.takeover(id))
         .and_then(|takeover| pickup_position(&mapping.mapping.action, &value.current, takeover));
     match waiting {
         Some(position) => {

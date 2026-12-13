@@ -15,5 +15,4 @@ Expose all MIDI info (velocity, etc.)
 - **Paste carries no mappings**: the root table names UiNodes by id and a paste mints new ones; a knob suddenly driving two copies would surprise more than mapping it again.
 - **The speed fader's learned ends**: 0.1x to 10x, logarithmic, real time in its middle (`SPEED_SPAN` in `mappable_value.rs`). Narrower, 0.25x to 4x?
 - **Reset time can't be right-clicked to map it when nothing is compiled**: its button is disabled then, so mapping it needs Learn mode or `controllers.map`. Acceptable?
-- **`controllers.drive_value`'s risk is always `Undoable`**, which overstates play and pause (per user, never undone). Harmless today; matters once something reads the risk to warn?
 - **A knob jumping from 63 straight to 65 reads as a binary-offset encoder**, and a relative reading never turns absolute again, so only the Controllers window fixes it. Rare enough?

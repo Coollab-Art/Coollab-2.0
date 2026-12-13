@@ -469,6 +469,17 @@ pub enum CoalesceKey {
     },
 }
 
+impl CoalesceKey {
+    /// The key of the value of the input `slot` of `node`, whatever sets it: its widget or a
+    /// controller.
+    pub fn slot_value(node: NodeId, slot: &SlotId) -> Self {
+        CoalesceKey::SlotValue {
+            node,
+            slot: slot.clone(),
+        }
+    }
+}
+
 /// Everything a command may touch. Built once per command by the app; the
 /// history is reachable only through the methods below, so a command cannot
 /// bypass the entry being recorded for it.

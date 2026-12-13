@@ -147,6 +147,11 @@ impl EditorState {
         &self.gpu_lane.clock
     }
 
+    /// The devices, through which a test plays a MIDI controller (`Devices::push_event`).
+    pub fn controller_devices(&self) -> &control::Devices {
+        self.controllers.devices()
+    }
+
     /// The clock the preview's simulation last stepped on; `None` while nothing is compiled, or
     /// before its first step.
     pub fn preview_stepped_on(&self) -> Option<runtime::Clock> {
@@ -156,14 +161,13 @@ impl EditorState {
             .and_then(Simulation::stepped_on)
     }
 
-    /// Moves the preview's clock to frame 0 at `time_in_nanoseconds`, playing or paused and at
-    /// the speed it was: its next frame is that one.
+    /// Moves the preview's clock to frame 0 at `time_in_nanoseconds`, playing or paused as it
+    /// was: its next frame is that one.
     pub fn set_preview_time(&mut self, time_in_nanoseconds: i64) {
         let clock = &self.gpu_lane.clock;
         self.gpu_lane.clock = runtime::LiveClock::starting_at(
             time_in_nanoseconds,
             clock.is_playing(),
-            clock.speed(),
             clock.current().frame_rate_in_hertz,
         );
     }

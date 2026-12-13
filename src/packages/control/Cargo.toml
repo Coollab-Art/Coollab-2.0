@@ -5,10 +5,12 @@ license = "BSL-1.0"
 publish = false
 
 [dependencies]
+derivative = {workspace = true}
 midir = {workspace = true}
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 slots = {path = "../slots"}
+strum = {workspace = true, features = ["derive"]}
 tasks = {path = "../tasks"}
 tracing = {workspace = true}
 utils = {path = "../utils"}

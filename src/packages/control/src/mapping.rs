@@ -19,6 +19,18 @@ pub struct Mapping {
     pub learned_for: ValueType,
 }
 
+/// A value a control can be learned onto, as its host resolves it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MappableValue {
+    /// The ValueType the mapping is learned for.
+    pub value_type: ValueType,
+    /// Its soft range and scale, which a mapping learned onto it copies.
+    pub editing: EditingSpec,
+    /// What a continuous control learned onto it spans (`InputSlot::display_range`).
+    pub display_range: SoftRange,
+    pub current: Value,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum Action {
     /// A position of the control sets the value at that place of `range`; a step moves it
@@ -51,7 +63,18 @@ pub enum MappedRange {
 }
 
 /// How a control's travel spreads over a [`MappedRange::Numbers`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+    strum::EnumIter,
+)]
 pub enum RangeScale {
     Linear,
     /// Each part of the travel multiplies the value by as much: half way along 1 to 100 is 10.
@@ -138,20 +161,19 @@ impl MappableKind {
 }
 
 impl Mapping {
-    /// `control` mapped onto a value now `current`, edited as `editing` says, whose control spans
-    /// `display_range` (`InputSlot::display_range`): a continuous control spans it on the
+    /// `control` mapped onto `value`: a continuous control spans its `display_range` on its
     /// editing's scale, reads its control changes as `reading` says ([`crate::Router::route`]
     /// detects it while learning) and picks the value up; a button triggers an Event, toggles a
-    /// Bool, steps an Enum and recalls `current` for anything else. Errs on a value no control
+    /// Bool, steps an Enum and recalls the value now for anything else. Errs on a value no control
     /// can drive.
-    pub fn learned(
-        control: Control,
-        reading: Reading,
-        current: &Value,
-        editing: &EditingSpec,
-        display_range: SoftRange,
-    ) -> Result<Self> {
-        let value_type = current.value_type();
+    pub fn learned(control: Control, reading: Reading, value: &MappableValue) -> Result<Self> {
+        let MappableValue {
+            value_type,
+            editing,
+            display_range,
+            current,
+        } = value;
+        let value_type = *value_type;
         let kind = MappableKind::of(value_type).ok_or_else(|| {
             user_error!("a controller cannot drive a {} value", value_type.label())
                 .fix("map a single number, an integer, a Bool, an Enum or an Event instead")
@@ -345,9 +367,12 @@ mod tests {
                 let mapping = Mapping::learned(
                     control.clone(),
                     Reading::unheard(kind),
-                    value,
-                    &EditingSpec::of_options(options.clone()),
-                    SoftRange::default(),
+                    &MappableValue {
+                        value_type: value.value_type(),
+                        editing: EditingSpec::of_options(options.clone()),
+                        display_range: SoftRange::default(),
+                        current: value.clone(),
+                    },
                 )
                 .unwrap();
                 mapping.verify_action(&mapping.action).unwrap();

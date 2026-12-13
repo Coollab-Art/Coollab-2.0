@@ -123,8 +123,7 @@ impl EditorState {
         // Its first compile takes no state from the other project's, and
         // happens even when the same project is opened again.
         self.drop_simulation();
-        self.gpu_lane.clock =
-            (view.preview).clock(self.document.playback_speed(), PREVIEW_FRAME_RATE_IN_HERTZ);
+        self.gpu_lane.clock = (view.preview).clock(PREVIEW_FRAME_RATE_IN_HERTZ);
         self.brought_in_assets.clear();
         self.bring_ins_looked_for_at = None;
         self.show_every_interface_failure();
