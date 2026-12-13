@@ -410,7 +410,7 @@ pub fn build_scene_graph(
     // compute a function of the arguments, up to the Output returning it.
     if !arguments.is_empty() {
         let function_parameters = interface.parameters_of(arguments, bound.types.dimension())?;
-        let point = (arguments.iter().zip(function_parameters.as_slice()))
+        let point = (arguments.iter().zip(function_parameters.value_types()))
             .map(|(argument, parameter)| {
                 let encoding = value_encoding(&LeafType::single(*parameter))?;
                 Ok((argument.clone(), encoding.into()))

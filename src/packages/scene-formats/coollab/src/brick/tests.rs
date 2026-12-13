@@ -233,13 +233,17 @@ fn a_function_taking_another_parameter_than_declared_is_refused() {
 }
 
 /// A function type declares its parameters' types only, so its code names its arguments as it
-/// likes; the parameters 2.0.0-alpha.2 declared named are still read.
+/// likes.
 #[test]
 fn a_function_names_its_arguments_as_it_likes() {
     let renamed = DISK
         .replace("p: vec2f", "q: vec2f")
         .replace("length(p)", "length(q)");
     read(&renamed).unwrap();
+}
+
+#[test]
+fn parameters_named_as_2_0_0_alpha_2_wrote_them_are_read() {
     let named = DISK.replace(
         r#"parameters: ["Position2D"]"#,
         r#"parameters: [{id: "position", type: "Position2D"}]"#,

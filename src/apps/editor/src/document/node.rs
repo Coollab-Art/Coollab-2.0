@@ -21,8 +21,8 @@ use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
 use slots::{
-    Arriving, BoundTypes, CodeEncoding, Dimension, ElementRole, InputSlot, Interface, OutputSlot,
-    Placement, Role, Side, SlotId, SlotPath, SlotType, UsersWires,
+    ArchetypePart, Arriving, BoundTypes, CodeEncoding, Dimension, ElementRole, InputSlot,
+    Interface, OutputSlot, Placement, Role, Side, SlotId, SlotPath, SlotType, UsersWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -177,12 +177,24 @@ pub struct Pin<Id> {
     pub id: Id,
     pub path: SlotPath,
     pub slot_type: SlotType,
-    /// What the canvas prints beside it: the slot's pin label, then the members leading to it:
-    /// `Transform.position`. Empty for a main pin declaring no label (`InputSlot::pin_label`).
+    /// What names it in words - a refused wire's error: the slot's label, then the members
+    /// leading to it, `Transform.position` (`InputSlot::label`).
     pub label: String,
+    /// What the canvas prints beside it, as `label` but from the slot's pin label: none for a
+    /// scene's one main input or output declaring no label (`InputSlot::pin_label`).
+    pub canvas_label: Option<String>,
     pub kind: PinKind,
-    /// Whether its slot plays an archetype part: a main pin, drawn as an arrow.
-    pub is_main: bool,
+    /// The archetype part its slot plays, which draws it as an arrow.
+    pub archetype_part: Option<ArchetypePart>,
+}
+
+/// A slot [`UiNode::pins_of`] draws pins for, the slot and its members when it is split.
+struct SlotPin<'a> {
+    id: &'a SlotId,
+    label: String,
+    canvas_label: Option<String>,
+    slot_type: SlotType,
+    archetype_part: Option<ArchetypePart>,
 }
 
 /// What a pin draws.
@@ -692,31 +704,27 @@ impl UiNode {
             .filter(|slot| {
                 slot.contract.takes_a_wire() && !self.is_implicit_input(&slot.contract.id)
             })
-            .map(|slot| {
-                let contract = &slot.contract;
-                (
-                    &contract.id,
-                    slot.pin_label(self.dimension()).into_owned(),
-                    self.shown_type(slot),
-                    contract.role.as_ref().is_some_and(Role::is_archetype_part),
-                )
+            .map(|slot| SlotPin {
+                id: &slot.contract.id,
+                label: slot.label(self.dimension()).into_owned(),
+                canvas_label: slot.pin_label(self.dimension()).map(Cow::into_owned),
+                slot_type: self.shown_type(slot),
+                archetype_part: slot.archetype_part(),
             });
         let mut pins = self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()));
         let implicit =
             (self.scene_inputs()).filter(|slot| self.is_implicit_input(&slot.contract.id));
         pins.extend(self.inherited_inputs().chain(implicit).map(|slot| {
             let contract = &slot.contract;
-            let role = contract.role.as_ref().and_then(Role::inherited);
+            let label = slot.label(self.dimension()).into_owned();
             Pin {
                 id: input_id(contract.id.as_str()),
                 path: SlotPath::of_slot(contract.id.clone()),
                 slot_type: contract.slot_type(),
-                label: role.map_or_else(
-                    || slot.pin_label(self.dimension()).into_owned(),
-                    |role| role.label().to_owned(),
-                ),
+                canvas_label: Some(label.clone()),
+                label,
                 kind: PinKind::Inherited,
-                is_main: false,
+                archetype_part: None,
             }
         }));
         pins
@@ -728,13 +736,12 @@ impl UiNode {
         let slots =
             self.scene_outputs()
                 .zip(&self.placement.output_types)
-                .map(|(slot, slot_type)| {
-                    (
-                        &slot.contract.id,
-                        slot.pin_label(self.dimension()).into_owned(),
-                        slot_type.clone(),
-                        (slot.contract.role.as_ref()).is_some_and(Role::is_archetype_part),
-                    )
+                .map(|(slot, slot_type)| SlotPin {
+                    id: &slot.contract.id,
+                    label: slot.label(self.dimension()).into_owned(),
+                    canvas_label: slot.pin_label(self.dimension()).map(Cow::into_owned),
+                    slot_type: slot_type.clone(),
+                    archetype_part: slot.archetype_part(),
                 });
         self.pins_of(Side::Output, slots, |path| output_id(&path.to_string()))
     }
@@ -775,22 +782,16 @@ impl UiNode {
     fn pins_of<'a, Id>(
         &self,
         side: Side,
-        slots: impl Iterator<Item = (&'a SlotId, String, SlotType, bool)>,
+        slots: impl Iterator<Item = SlotPin<'a>>,
         id_of: impl Fn(&SlotPath) -> Id + Copy,
     ) -> Vec<Pin<Id>> {
         let mut pins = Vec::new();
-        for (id, label, slot_type, is_main) in slots {
-            self.push_pins(
-                PinAddress {
-                    side,
-                    path: SlotPath::of_slot(id.clone()),
-                },
-                label,
-                slot_type,
-                is_main,
-                id_of,
-                &mut pins,
-            );
+        for slot in slots {
+            let address = PinAddress {
+                side,
+                path: SlotPath::of_slot(slot.id.clone()),
+            };
+            self.push_pins(address, slot, id_of, &mut pins);
         }
         pins
     }
@@ -799,13 +800,11 @@ impl UiNode {
     fn push_pins<Id>(
         &self,
         address: PinAddress,
-        label: String,
-        slot_type: SlotType,
-        is_main: bool,
+        slot: SlotPin<'_>,
         id_of: impl Fn(&SlotPath) -> Id + Copy,
         pins: &mut Vec<Pin<Id>>,
     ) {
-        let members = match &slot_type {
+        let members = match &slot.slot_type {
             SlotType::Bundle { bundle, optional } if self.split_pins.contains(&address) => bundle
                 .members()
                 .iter()
@@ -821,25 +820,32 @@ impl UiNode {
         pins.push(Pin {
             id: id_of(&address.path),
             path: address.path.clone(),
-            slot_type,
-            label: label.clone(),
+            slot_type: slot.slot_type,
+            label: slot.label.clone(),
+            canvas_label: slot.canvas_label.clone(),
             kind: if members.is_empty() {
                 PinKind::Plain
             } else {
                 PinKind::Split
             },
-            is_main,
+            archetype_part: slot.archetype_part,
         });
         for (id, member_type) in members {
             let member = PinAddress {
                 side: address.side,
                 path: address.path.then(&id),
             };
-            let member_label = match label.as_str() {
-                "" => id.to_string(),
-                label => format!("{label}.{id}"),
+            let member_slot = SlotPin {
+                id: &id,
+                label: format!("{}.{id}", slot.label),
+                canvas_label: Some(match &slot.canvas_label {
+                    Some(label) => format!("{label}.{id}"),
+                    None => id.to_string(),
+                }),
+                slot_type: member_type,
+                archetype_part: None,
             };
-            self.push_pins(member, member_label, member_type, false, id_of, pins);
+            self.push_pins(member, member_slot, id_of, pins);
         }
     }
 }

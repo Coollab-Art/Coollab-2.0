@@ -393,7 +393,7 @@ fn a_user_entry_and_a_shipped_one_of_one_id_are_both_listed() {
     }
 }
 
-/// A Brick of a parameter `p` computing a colour, its code `wgsl`.
+/// A Brick of a position computing a colour, its code `wgsl`.
 fn brick_of(wgsl: &str) -> String {
     format!(
         r#"

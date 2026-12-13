@@ -12,19 +12,26 @@ use std::collections::HashMap;
 use utils::{Error, unsupported_error, user_error};
 
 /// Why a scene cannot be passed as the function a reader's signature calls. A parameter has no
-/// name: each is told by its type.
+/// name: an error names it by its type, which tells it apart unless two share one.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Blocked {
-    /// None of its inputs takes the parameter of type `parameter`.
-    NoInputFor { parameter: SlotType },
-    /// Its input `input` plays the role of the parameter of type `parameter` but does not take it.
-    Mistyped { parameter: SlotType, input: SlotId },
-    /// The user wired into `input`, which would take the parameter of type `parameter` as its
-    /// argument.
-    Wired { parameter: SlotType, input: SlotId },
-    /// `input`, which would take the parameter of type `parameter`, cannot be an argument.
+    /// None of its inputs takes the parameter of type `parameter_type`.
+    NoInputFor { parameter_type: SlotType },
+    /// Its input `input` plays the role of the parameter of type `parameter_type` but does not
+    /// take it.
+    Mistyped {
+        parameter_type: SlotType,
+        input: SlotId,
+    },
+    /// The user wired into `input`, which would take the parameter of type `parameter_type` as
+    /// its argument.
+    Wired {
+        parameter_type: SlotType,
+        input: SlotId,
+    },
+    /// `input`, which would take the parameter of type `parameter_type`, cannot be an argument.
     NotAnArgument {
-        parameter: SlotType,
+        parameter_type: SlotType,
         input: SlotId,
         why: NotAnArgument,
     },
@@ -66,17 +73,17 @@ impl Interface {
     ) -> Result<Vec<&InputSlot>, Blocked> {
         let arguments = signature.inputs_matching_parameters_in(self)?;
         for (input, parameter) in arguments.iter().zip(&signature.inputs) {
-            let (parameter, id) = (parameter.slot_type(), input.contract.id.clone());
+            let (parameter_type, id) = (parameter.slot_type(), input.contract.id.clone());
             if users_wires.contains(&id) {
                 return Err(Blocked::Wired {
-                    parameter,
+                    parameter_type,
                     input: id,
                 });
             }
             match input.argument_use() {
                 ArgumentUse::Refused(why) => {
                     return Err(Blocked::NotAnArgument {
-                        parameter,
+                        parameter_type,
                         input: id,
                         why,
                     });
@@ -156,7 +163,7 @@ impl Signature {
             &TypeRank::BEST_FIRST,
             Ties::InOrder,
             |parameter, input| Blocked::Mistyped {
-                parameter: parameter_types[parameter].clone(),
+                parameter_type: parameter_types[parameter].clone(),
                 input: inputs[input].contract.id.clone(),
             },
         )?;
@@ -165,7 +172,7 @@ impl Signature {
                 input
                     .map(|input| inputs[input])
                     .ok_or_else(|| Blocked::NoInputFor {
-                        parameter: parameter.slot_type(),
+                        parameter_type: parameter.slot_type(),
                     })
             })
             .collect()
@@ -218,25 +225,31 @@ impl Blocked {
     /// scene and which reader.
     pub fn error(&self) -> Error {
         match self {
-            Blocked::NoInputFor { parameter } => {
-                user_error!("none of its inputs takes a {parameter} argument")
+            Blocked::NoInputFor { parameter_type } => {
+                user_error!("none of its inputs takes the {parameter_type} argument")
             }
-            Blocked::Mistyped { parameter, input } => user_error!(
-                "its input '{input}' plays the role of a {parameter} argument, which it does not take"
+            Blocked::Mistyped {
+                parameter_type,
+                input,
+            } => user_error!(
+                "its input '{input}' plays the role of the {parameter_type} argument, which it does not take"
             ),
-            Blocked::Wired { parameter, input } => user_error!(
-                "something is wired into its input '{input}', which would take a {parameter} argument"
+            Blocked::Wired {
+                parameter_type,
+                input,
+            } => user_error!(
+                "something is wired into its input '{input}', which would take the {parameter_type} argument"
             )
             .fix(format!("unplug '{input}' to pass the scene itself"))
             .attach(UnplugSourceInput(input.clone())),
             Blocked::NotAnArgument {
-                parameter,
+                parameter_type,
                 input,
                 why,
             } => {
                 let refused = |why: &str| {
                     user_error!(
-                        "its input '{input}', which would take a {parameter} argument, {why}"
+                        "its input '{input}', which would take the {parameter_type} argument, {why}"
                     )
                 };
                 match why {
@@ -250,7 +263,7 @@ impl Blocked {
                         .fix("wire it into an input taking a single value"),
                     NotAnArgument::Unused => refused("is used by nothing it gives"),
                     NotAnArgument::NotYetSupportedByItsFormat => unsupported_error!(
-                        "its input '{input}', which would take a {parameter} argument, cannot take an argument yet"
+                        "its input '{input}', which would take the {parameter_type} argument, cannot take an argument yet"
                     ),
                 }
             }

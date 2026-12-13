@@ -52,7 +52,7 @@ pub(super) fn add_placed_function(
             .with_internal_context(|| format!("nothing is bound to `{name}`"))
     };
     let parameters = function.computed_type().parameter_value_types();
-    let point = add_point_part(composer, &parameters)?;
+    let point = add_point_part(composer, parameters)?;
     let getters = (0..parameters.len())
         .map(|index| point.function(&format!("point_{index}")))
         .collect::<Result<Vec<_>>>()?;
@@ -89,7 +89,7 @@ pub(super) fn add_placed_function(
                     composer,
                     (input, conversion, alpha),
                     bound_to(name)?,
-                    &parameters,
+                    parameters,
                     &getters,
                 )?;
                 let read = part.function(LIFTED)?;
@@ -99,7 +99,7 @@ pub(super) fn add_placed_function(
                 read
             }
             (Application::Lifted, None) => {
-                add_lifted_part(composer, input, bound_to(name)?, &parameters, &getters)?
+                add_lifted_part(composer, input, bound_to(name)?, parameters, &getters)?
             }
             // It reads the point its UiNode is evaluated at, what is wired then called at what
             // its code computes from it.
@@ -122,7 +122,7 @@ pub(super) fn add_placed_function(
         main,
         &point,
         subject.as_ref(),
-        &parameters,
+        parameters,
         bound_to,
     )
 }
@@ -226,7 +226,7 @@ fn lifted_call(
     parameters: &[ValueType],
     getters: &[PartFunction],
 ) -> Result<(String, Vec<(String, PartItem)>)> {
-    let indices = parameter_indices(parameters, &input.wired_type()?.parameter_value_types())?;
+    let indices = parameter_indices(parameters, input.wired_type()?.parameter_value_types())?;
     let names: Vec<String> = (0..indices.len())
         .map(|index| format!("lifted_argument_{index}"))
         .collect();
@@ -262,7 +262,7 @@ fn add_entry(
 ) -> Result<PartFunction> {
     let computed = function.computed_type();
     let own_parameters = function.declared_type().parameter_value_types();
-    let own_arguments = (parameter_indices(parameters, &own_parameters)?.into_iter())
+    let own_arguments = (parameter_indices(parameters, own_parameters)?.into_iter())
         .map(argument_name)
         .collect::<Vec<_>>()
         .join(", ");

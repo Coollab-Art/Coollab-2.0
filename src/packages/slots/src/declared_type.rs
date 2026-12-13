@@ -12,6 +12,7 @@
 use crate::{
     AlphaEncoding, DeclaredEncoding, DeclaredValueType, Dimension, Encoding, Form, GenericName,
     LeafType, NamedTable, Parameters, ValueType, ValueTypeFamily, Wrappers,
+    written_parameter_types,
 };
 use serde::Deserialize;
 use utils::{Result, ResultExt, unsupported_error, user_error};
@@ -59,34 +60,9 @@ pub struct DeclaredLeaf {
 pub struct DeclaredFunction {
     /// Each parameter's ValueType, maybe named without its dimension: `["Position"]`. A parameter
     /// has no name: its code names its own.
-    #[serde(deserialize_with = "declared_parameters")]
+    #[serde(deserialize_with = "written_parameter_types")]
     pub parameters: Vec<DeclaredValueType>,
     pub returns: DeclaredValue,
-}
-
-/// A function's parameters as a file declares them: each a ValueType's name, or, as
-/// 2.0.0-alpha.2 wrote them, an object naming it, `{id: "p", type: "Position2D"}`, its id dropped.
-fn declared_parameters<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> std::result::Result<Vec<DeclaredValueType>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Named {
-        #[serde(rename = "id")]
-        _id: String,
-        #[serde(rename = "type")]
-        value_type: DeclaredValueType,
-    }
-    let declared = Vec::<serde_json::Value>::deserialize(deserializer)?;
-    (declared.into_iter())
-        .map(|parameter| match parameter {
-            serde_json::Value::String(name) => DeclaredValueType::from_name(&name),
-            named => serde_json::from_value::<Named>(named)
-                .map(|named| named.value_type)
-                .map_err(utils::Error::from),
-        })
-        .collect::<Result<_>>()
-        .map_err(serde::de::Error::custom)
 }
 
 /// A value as a file declares it where it is no slot: what a function returns. Its encoding sits
@@ -541,10 +517,7 @@ mod tests {
 
     #[test]
     fn a_function_returns_its_value_type() {
-        let shape = read(
-            r#"{"parameters": ["Position2D"], "returns": "SignedDistance"}"#,
-        )
-        .unwrap();
+        let shape = read(r#"{"parameters": ["Position2D"], "returns": "SignedDistance"}"#).unwrap();
         assert!(shape.form().is_function_of(ValueType::Position2D));
         assert_eq!(*shape.value_type(), ValueType::SignedDistance);
     }
@@ -578,10 +551,7 @@ mod tests {
 
     #[test]
     fn a_function_declaring_its_value_type_is_refused() {
-        assert!(
-            read(r#"{"value_type": "Color", "parameters": ["Position2D"]}"#)
-                .is_err()
-        );
+        assert!(read(r#"{"value_type": "Color", "parameters": ["Position2D"]}"#).is_err());
     }
 
     /// A ValueType named without its dimension is each dimension's own, a direction's frame a 3D

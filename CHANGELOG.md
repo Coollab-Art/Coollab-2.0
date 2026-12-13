@@ -19,6 +19,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- 🤏 A node's main input and output are drawn as arrows and no longer labelled "Main": a blend's two inputs read Over and Under, a transition's From, To and Progress, whatever the node calls them.
+- 💥 For Brick authors: a function type lists its parameters' types only, `parameters: ["Position2D"]`, and a function's code names its arguments as it likes. The older `{id: "p", type: "Position2D"}` form still loads.
 - ✨ Colour effects keep an image's transparency: Invert Color, Color Ramp or any other node changing a colour, wired after an image with a transparent background, keeps that background transparent, through as many effects as are chained.
 - 💥 A wire no longer has an Alpha setting: a colour losing its transparency into a node that takes none is shown over black, or loses it as that node says. A wire set to show its colours over another colour in an older project shows them over black.
 - 💥 For Brick authors: renderers and analyzers are modifiers now (`modifier.input`, `modifier.output`), listed under Renderers or Analyzers by their types. A Brick must declare the roles of a whole archetype, or it doesn't load. The `renderer.*` and `analyzer.*` roles of older Bricks still load, with a warning to rename them. A colour effect no longer copies its input's transparency by hand: it is carried on.

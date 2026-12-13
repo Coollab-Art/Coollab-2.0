@@ -305,7 +305,7 @@ impl Interface {
                 continue;
             };
             let function = match types.get(table).and_then(SlotType::as_table) {
-                Some(rows) => row_function_type(&rows, &leaf.slot_type)?,
+                Some(rows) => row_function_type(&rows, &leaf.slot_type),
                 None => None,
             };
             let bound = match function {

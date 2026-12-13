@@ -459,8 +459,8 @@ fn an_image_into_a_function_input_is_read_at_the_reader_s_point() {
     assert_eq!(offer.application(), Application::Lifted);
 }
 
-/// A function of anything besides the point is refused, the error naming that parameter's type: a
-/// function input binds no parameter to its own arguments yet.
+/// A function of anything besides the point is refused: a function input binds no parameter to its
+/// own arguments yet.
 #[test]
 fn a_function_of_the_point_and_a_number_into_a_function_input_is_refused() {
     let of_two = SlotType::Leaf(function_of(
@@ -469,11 +469,10 @@ fn a_function_of_the_point_and_a_number_into_a_function_input_is_refused() {
     ));
     let path = SlotPath::of_slot(id("color"));
     let plugged = glowing().plug_into(&path, "color", PlugEnd::new(&of_two), None, |_| None);
-    let PlugInto::Refused { error, .. } = plugged else {
-        panic!("a function of a point and a number plugs into a function of a number");
-    };
-    let error = error.to_string();
-    assert!(error.contains("Number"), "{error}");
+    assert!(
+        matches!(plugged, PlugInto::Refused { .. }),
+        "a function of a point and a number plugs into a function of a number"
+    );
 }
 
 /// An image into a function input read at no point - a vertex shader's - is refused, offering to

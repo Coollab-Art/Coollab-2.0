@@ -92,7 +92,7 @@ fn a_predicate_input_is_bound_to_a_function_of_the_table_s_columns() {
     let Form::Function { parameters } = leaf.form() else {
         panic!("the predicate is bound to a function, not {leaf:?}");
     };
-    let value_types: Vec<ValueType> = parameters.value_types().collect();
+    let value_types: Vec<ValueType> = parameters.value_types().to_vec();
     assert_eq!(value_types, [ValueType::Number, ValueType::Text]);
 }
 

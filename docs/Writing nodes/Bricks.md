@@ -73,7 +73,7 @@ Each input is an object:
 | `id`          | Its name in the code, in snake_case: `radius`. Required.                                                                                               |
 | `type`        | Its type (see *Types*): `"Length"`, or a function, `{parameters: ["Position2D"], returns: "SignedDistance"}`. Required.       |
 | `role`        | The archetype part it plays, `"modifier.input"`: what it is to the node, which decides what can be wired into it (see *Roles*).                       |
-| `label`       | What the node shows; derived from the id when absent (`radius` shows "Radius").                                                                      |
+| `label`       | What the node shows; when absent, the word of the archetype part it plays ("From", "Over"; nothing for a node's one main input), else derived from the id (`radius` shows "Radius"). |
 | `description` | A tooltip.                                                                                                                                             |
 | `widget`      | What it shows while nothing is wired into it: `"function"`, a picker of the function it places, or `"value"`, its type's widget (a slider, a colour picker). Absent, its type and role choose (see *Default functions*). |
 | `default`     | Read as its widget says. Under a value widget: its value while nothing is wired and the user set none (`0.5`, `[0, 0]`, `{r: 1, g: 1, b: 1, a: 1}`). Under a picker: the function it places while nothing is wired, named with its package, `"coollab::Disk"` - often absent, the picker then placing its type's (see *Default functions*). |
@@ -125,10 +125,10 @@ Each output is declared, since WGSL cannot say what an `f32` stands for (a `Sign
 | `id`    | The name of the WGSL function computing it. `main` by convention for a single output. Required.                                                 |
 | `type`  | Its type (see *Types*): a function, `{parameters: ["Position2D"], returns: "SignedDistance"}`, or a single value, `"Color"`. Required. |
 | `role`  | The archetype part it plays, an output's: `"generator.output"`, `"modifier.output"`, `"blend.output"`. Its Brick declares a whole archetype (see *Roles*). |
-| `label` | What the node shows.                                                                                                                             |
+| `label` | What the node shows; when absent, nothing for a node's one main output, else derived from the id.                                               |
 | `space`, `alpha`, `unit`, `frame`    | For a single value: the encoding its code returns it in, as an input declares it. A function's goes on what it `returns`.            |
 
-Its function's signature is its type: one argument per parameter, **named after it**, returning the value - `fn main(p: vec2f) -> f32` for the Disk above, `fn main() -> vec4f` for a single colour. It is checked against the declaration when the file is read: an argument named otherwise, a missing one, or another return type is an error on its line. Every other function in the wgsl block is the file's own helper, never an output.
+Its function's signature is its type: one argument per parameter, in order and named as the code likes, returning the value - `fn main(p: vec2f) -> f32` for the Disk above, `fn main() -> vec4f` for a single colour. It is checked against the declaration when the file is read: a missing argument, one of another type, or another return type is an error on its line. Every other function in the wgsl block is the file's own helper, never an output.
 
 The WGSL type of each ValueType (for inputs and outputs alike):
 
@@ -191,7 +191,7 @@ When both fit, the function is lifted. Either way, the Brick's code is unchanged
 
 A modifier computing a colour carries on the transparency of what is lifted into its `modifier.input`, when that input declares a single value without alpha - a `Color` without `alpha`, or any other type, as Color Ramp's `t`. Its code reads the colour straight, black where it is transparent, and its output takes that alpha, times its own where it declares one: Invert Color writes `return vec4f(1.0 - color().rgb, 1.0);`, and an image with a transparent background stays transparent there, through as many modifiers as are chained. A Brick declaring an alpha on its `modifier.input` (Mask), or reading it as a function (Fractalize Colors), handles transparency itself and carries nothing. Any other colour input read without alpha - a palette's keys, a `color` input without the role - loses the alpha of what is wired into it as the input declares, over black by default.
 
-A function of the point is lifted into a **function input** too, when it does not fit that input as it is and the input takes no position of its own (a raymarcher's 3D `shape` reads a point its code chooses, so a 2D shape stays refused there): an image wired into a `color` declared `(i: Number) -> Color` is read at the point the Brick is computed at, whatever number its code calls `color(i)` with - the Brick then shows the image, read where it is. A function of anything besides the point (a `(p: Position2D, t: Number) -> Color`) is refused there, naming the parameter nothing passes. A function input read at no point, a vertex shader's, refuses an image, offering to sample it.
+A function of the point is lifted into a **function input** too, when it does not fit that input as it is and the input takes no position of its own (a raymarcher's 3D `shape` reads a point its code chooses, so a 2D shape stays refused there): an image wired into a `color` declared `Number -> Color` is read at the point the Brick is computed at, whatever number its code calls `color(i)` with - the Brick then shows the image, read where it is. A function of anything besides the point (a `(Position2D, Number) -> Color`) is refused there, naming the type of the parameter nothing passes. A function input read at no point, a vertex shader's, refuses an image, offering to sample it.
 
 ### A Brick passed as a function
 

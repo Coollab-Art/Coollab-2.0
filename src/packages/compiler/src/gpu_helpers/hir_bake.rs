@@ -63,7 +63,7 @@ impl HirBake {
         };
         // The why of a grid missing is `of_parameter`'s.
         let parameters = match &function_type.form {
-            Form::Function { parameters } => parameters.as_slice(),
+            Form::Function { parameters } => parameters.value_types(),
             Form::Value | Form::List => &[],
         };
         let [only] = parameters else {

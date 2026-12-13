@@ -378,8 +378,7 @@ fn a_function_is_not_passed_as_one_of_an_input_it_lacks() {
     );
 }
 
-/// A function type's parameters have no name: its code names its arguments as it likes, and only
-/// their types are checked.
+/// A function type's parameters have no name: its code names its arguments as it likes.
 #[test]
 fn main_naming_its_argument_as_it_likes_is_accepted() {
     let named = function(
@@ -388,6 +387,10 @@ fn main_naming_its_argument_as_it_likes_is_accepted() {
         &[],
     );
     named.verify().unwrap();
+}
+
+#[test]
+fn main_taking_an_argument_of_another_type_is_refused() {
     let mistyped = function(
         "fn main(p: vec3f) -> f32 { return length(p); }",
         typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),

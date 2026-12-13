@@ -3,8 +3,8 @@ use crate::prelude::{
     Position3DValue, Rotation2DValue, Rotation3DValue, Value, Vector2Value, Vector3Value,
 };
 use crate::{
-    AngleUnit, CoordinateFrame, DirectionRemap, ElementRole, Encoding, Form, LeafType,
-    Parameters, SimulationValue, SlotType, ValueRole, ValueType, names_of,
+    AngleUnit, CoordinateFrame, DirectionRemap, ElementRole, Encoding, Form, LeafType, Parameters,
+    SimulationValue, SlotType, ValueRole, ValueType, names_of,
 };
 use glam::{DQuat, DVec2};
 use serde::de::IntoDeserializer;
@@ -250,7 +250,7 @@ impl LeafType {
         let form = match self.form() {
             Form::Function { parameters } => Form::Function {
                 parameters: Parameters::new(
-                    (parameters.value_types())
+                    (parameters.value_types().iter())
                         .map(|parameter| parameter.in_dimension(dimension))
                         .collect(),
                 )?,
@@ -275,7 +275,7 @@ impl LeafType {
         };
         let parameters = |form: &Form| -> Vec<ValueType> {
             form.parameters()
-                .map(|parameters| parameters.value_types().collect())
+                .map(|parameters| parameters.value_types().to_vec())
                 .unwrap_or_default()
         };
         wired_dimension(*self.value_type(), *declared.value_type()).or_else(|| {

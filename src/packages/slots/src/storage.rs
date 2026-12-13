@@ -205,7 +205,7 @@ impl GridShape {
     /// grid: a routine answer, which [`Self::of_parameter`] says the why of.
     pub fn of_function(form: &Form) -> Option<GridShape> {
         match form {
-            Form::Function { parameters } => match parameters.as_slice() {
+            Form::Function { parameters } => match parameters.value_types() {
                 [only] => Self::of_parameter(*only).ok(),
                 _ => None,
             },

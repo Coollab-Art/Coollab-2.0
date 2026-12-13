@@ -107,15 +107,15 @@ impl NodeContent for GraphContent<'_> {
         node.input_pins()
             .into_iter()
             .map(|pin| {
-                let look = pin_look(&pin.slot_type, pin.is_main, self.theme);
+                let look = pin_look(&pin.slot_type, pin.archetype_part, self.theme);
                 let is_function_argument =
                     pin.path.member.is_root() && node.is_function_argument(&pin.path.slot);
                 InputSpec {
                     id: pin.id,
-                    label: match pin.kind {
-                        PinKind::Split if pin.label.is_empty() => "(rest)".to_owned(),
-                        PinKind::Split => format!("{} (rest)", pin.label),
-                        PinKind::Plain | PinKind::Inherited => pin.label.clone(),
+                    label: match (pin.kind, pin.canvas_label) {
+                        (PinKind::Split, None) => "(rest)".to_owned(),
+                        (PinKind::Split, Some(label)) => format!("{label} (rest)"),
+                        (PinKind::Plain | PinKind::Inherited, label) => label.unwrap_or_default(),
                     },
                     note: is_function_argument.then(|| ARGUMENT_NOTE.to_owned()),
                     look: match pin.kind {
@@ -136,8 +136,8 @@ impl NodeContent for GraphContent<'_> {
             .into_iter()
             .map(|pin| OutputSpec {
                 id: pin.id,
-                look: pin_look(&pin.slot_type, pin.is_main, self.theme),
-                label: pin.label,
+                look: pin_look(&pin.slot_type, pin.archetype_part, self.theme),
+                label: pin.canvas_label.unwrap_or_default(),
             })
             .collect()
     }

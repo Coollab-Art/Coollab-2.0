@@ -14,7 +14,7 @@ use crate::theme::Theme;
 use coollab_scenes::MainTab;
 use egui::Color32;
 use egui_noodle::{PinLook, PinShape};
-use slots::{OutputContent, Side, SlotId, SlotPath, SlotType};
+use slots::{ArchetypePart, OutputContent, Side, SlotId, SlotPath, SlotType};
 
 /// What a type carries for the user, whatever its form: a colour, a shape's distance, a number...
 /// The nodes menu's main tabs are close to it, but file an entry by where a user looks for it.
@@ -141,17 +141,19 @@ pub fn header_color(node: &UiNode, theme: Theme) -> Color32 {
     }
 }
 
-/// How a pin of `slot_type` is drawn: its family's colour and its dots, on an arrow for a main
-/// pin (`is_main`: its slot plays an archetype part), as in Coollab 1, else a circle, whatever
-/// its form.
-pub fn pin_look(slot_type: &SlotType, is_main: bool, theme: Theme) -> PinLook {
+/// How a pin of `slot_type` is drawn: its family's colour and its dots, on an arrow where its
+/// slot plays an `archetype_part`, else on a circle.
+pub fn pin_look(
+    slot_type: &SlotType,
+    archetype_part: Option<ArchetypePart>,
+    theme: Theme,
+) -> PinLook {
     PinLook {
         color: Family::of(slot_type).color(theme),
         dots: pin_dots(slot_type),
-        shape: if is_main {
-            PinShape::Arrow
-        } else {
-            PinShape::Circle
+        shape: match archetype_part {
+            Some(_) => PinShape::Arrow,
+            None => PinShape::Circle,
         },
     }
 }

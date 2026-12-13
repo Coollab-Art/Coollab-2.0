@@ -58,15 +58,13 @@ impl SlotType {
 /// The type of an input calling a scene on each row of `table` that gives values of `returns`:
 /// a function of the Table's columns, one parameter per column, of the values it holds. `None`
 /// for a Table of no column.
-pub fn row_function_type(table: &Table, returns: &LeafType) -> Result<Option<LeafType>> {
+pub fn row_function_type(table: &Table, returns: &LeafType) -> Option<LeafType> {
     let parameters: Vec<ValueType> = (table.columns())
         .filter_map(|column| Some(*column.slot_type.column_type()?.value_type()))
         .collect();
-    if parameters.is_empty() {
-        return Ok(None);
-    }
-    let parameters = Parameters::new(parameters)?;
-    Ok(Some(returns.clone().in_form(Form::Function { parameters })))
+    // Refused only when there is none: a Table of no column.
+    let parameters = Parameters::new(parameters).ok()?;
+    Some(returns.clone().in_form(Form::Function { parameters }))
 }
 
 impl InputSlotContract {

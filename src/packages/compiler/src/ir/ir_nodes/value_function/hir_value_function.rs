@@ -406,17 +406,15 @@ impl ValueFunctionType {
             .join(", "))
     }
 
-    /// Each parameter's ValueType, in order: none for a single value.
-    pub(crate) fn parameter_value_types(&self) -> Vec<ValueType> {
-        (self.form.parameters().into_iter())
-            .flat_map(Parameters::value_types)
-            .collect()
+    /// Each parameter's ValueType, in order: none for a single value or a List.
+    pub(crate) fn parameter_value_types(&self) -> &[ValueType] {
+        self.form.parameters().map_or(&[], Parameters::value_types)
     }
 
     pub(crate) fn parameter_wgsl_types(&self) -> Result<Vec<&'static str>> {
         match &self.form {
             Form::Value => Ok(Vec::new()),
-            Form::Function { parameters } => (parameters.value_types())
+            Form::Function { parameters } => (parameters.value_types().iter().copied())
                 .map(parameter_wgsl_type)
                 .collect(),
             Form::List => Err(unsupported_error!("a ValueFunction of a List")),
@@ -1042,7 +1040,7 @@ impl HirValueFunction {
     }
 
     /// The function computing it in `part`, its code as `composer` composed it, verified to take
-    /// one argument of each parameter of its declared type, in order and named after it, and to
+    /// one argument of each parameter of its declared type, in order and named as it likes, and to
     /// return a value of its encoding; errs naming its line in its WGSL.
     pub(crate) fn verify_signature(
         &self,
@@ -1133,7 +1131,7 @@ fn verify_signature(
     };
     let parameters = declared_type.parameter_value_types();
     if signature.arguments.len() != parameters.len() {
-        let expected = match parameters.as_slice() {
+        let expected = match parameters {
             [] => "none: it computes a single value".to_owned(),
             parameters => (parameters.iter())
                 .map(|value_type| format!("a {}", value_type.label()))
@@ -1150,7 +1148,7 @@ fn verify_signature(
         ));
     }
     for (SignatureArgument { name, wgsl_type }, value_type) in
-        signature.arguments.iter().zip(&parameters)
+        signature.arguments.iter().zip(parameters)
     {
         let expected = parameter_wgsl_type(*value_type)?;
         if wgsl_type != expected {

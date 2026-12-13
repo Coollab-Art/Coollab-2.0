@@ -15,8 +15,7 @@ use runtime::operations::wgpu;
 use runtime::operations::wgpu::util::DeviceExt;
 use slots::prelude::PathValue;
 use slots::{
-    AlphaEncoding, Encoding, Form, Format, InheritedRole, Parameters, Role, Stored,
-    ValueType,
+    AlphaEncoding, Encoding, Form, Format, InheritedRole, Parameters, Role, Stored, ValueType,
 };
 use std::sync::{Arc, LazyLock};
 use tasks::{Config, Tasks};
@@ -97,8 +96,7 @@ pub(crate) fn function_of_one(parameter: ValueType, encoding: Encoding) -> Value
     ValueFunctionType {
         encoding: encoding.into(),
         form: Form::Function {
-            parameters: Parameters::new(vec![parameter])
-            .unwrap(),
+            parameters: Parameters::new(vec![parameter]).unwrap(),
         },
     }
 }

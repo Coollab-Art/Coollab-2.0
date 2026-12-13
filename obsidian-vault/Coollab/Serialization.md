@@ -11,3 +11,7 @@
 - History trimming, deferred until a project's history grows (a day of heavy editing is 47 KiB consolidated, `207-Project Document and Sync.md`): acks that survive a person quitting, stored in the document; a minimum window of history kept; and a status naming whom trimming waits for ("Bob last opened it 3 days ago").
 - Persisted undo across restarts, kept as an idea: a journal of operation-id spans plus navigation data, reversed with Loro's own logic (a public API if there is one, else an upstream PR, a fork only as a last resort). Never by reusing the peer id, which corrupts a copied project.
 - What reaches across the document still projects it whole (`242-Projection from Change Events.md`): a scene added, removed or changed in its own fields, an asset. An import of many separate image files is quadratic. Derive the callable scenes, the signatures of the nodes placing them and their wires' visibility by dependency, from the touched assets and file scenes, once it shows.
+
+## `DOCUMENT_FORMAT` bumped by hand collides
+
+- Two sessions working in parallel both bumped `DOCUMENT_FORMAT` (`project/folder.rs`) to 5 - one for times in seconds (ebb8e3097), one for function parameters as types (07bf3e2d4). Merging the second's patch silently swapped them, caught only by reading the diff. A number bumped by hand in a shared tree collides. Maybe the format is the length of a list naming each bump's reason, so two bumps conflict as two lines in git; or a check that the format's history only grows?

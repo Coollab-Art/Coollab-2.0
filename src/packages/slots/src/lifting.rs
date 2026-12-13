@@ -173,7 +173,7 @@ pub(crate) fn parameters_besides_the_point(
         return Vec::new();
     }
     let mut point_seen = false;
-    (parameters.value_types())
+    (parameters.value_types().iter().copied())
         .filter(|parameter| {
             let is_the_point = !point_seen && parameter.is_position();
             point_seen |= is_the_point;
@@ -188,7 +188,7 @@ pub(crate) fn fits_the_domain_of(declared: &LeafType, wired: &LeafType) -> bool 
     let Form::Function { parameters } = wired.form() else {
         return false;
     };
-    match (declared.form(), parameters.as_slice()) {
+    match (declared.form(), parameters.value_types()) {
         (Form::Value, [parameter]) => declared.value_type().is_subtype_of(parameter),
         _ => false,
     }
@@ -571,15 +571,15 @@ impl Interface {
 }
 
 /// The signature a reader of a function of `parameters` calls it with: each an input of its
-/// type, playing no role, named for its position (`argument_0`), since a parameter has no name.
+/// type, playing no role, named for its position (`parameter_0`), since a parameter has no name.
 fn signature_of(parameters: &Parameters) -> Result<Signature> {
-    let inputs = (parameters.value_types().enumerate())
+    let inputs = (parameters.value_types().iter().enumerate())
         .map(|(index, value_type)| {
-            let id = SlotId::new(format!("argument_{index}"))
+            let id = SlotId::new(format!("parameter_{index}"))
                 .internal_context("the id of a function's parameter")?;
             Ok(InputSlotContract::new(
                 id,
-                LeafType::single(value_type),
+                LeafType::single(*value_type),
                 AcceptedEncodings::Any,
             ))
         })

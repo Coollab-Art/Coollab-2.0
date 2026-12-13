@@ -570,13 +570,13 @@ fn drawing_interface(
     })
 }
 
-/// A curve, `(x: Number) -> Number`; its graph out.
+/// A curve, `Number -> Number`; its graph out.
 fn plot_interface() -> Result<Interface> {
     let viewed = [InheritedRole::ViewedArguments, InheritedRole::ViewedValues];
     drawing_interface(PLOTTED_ENCODING, PREVIEW_ENCODING, &viewed)
 }
 
-/// Colours along a number, `(x: Number) -> Color`; a ramp of them out.
+/// Colours along a number, `Number -> Color`; a ramp of them out.
 fn color_plot_interface() -> Result<Interface> {
     let viewed = [InheritedRole::ViewedArguments];
     drawing_interface(COLOR_PLOT_ENCODING, PREVIEW_ENCODING, &viewed)

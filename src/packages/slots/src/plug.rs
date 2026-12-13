@@ -433,12 +433,12 @@ pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refu
             ));
         }
         Refusal::ParametersBesidesThePoint(parameters) => {
-            let named = (parameters.iter())
-                .map(|parameter| format!("a {}", parameter.label()))
+            let types = (parameters.iter())
+                .map(|parameter| parameter.label())
                 .collect::<Vec<_>>()
                 .join(" and ");
             return user_error!(
-                "the {from} wired into '{input}' takes {named}, which nothing passes: '{input}' reads a function wired into it only at the point its node is evaluated at"
+                "the {from} wired into '{input}' takes {types} arguments, which nothing passes: '{input}' reads a function wired into it only at the point its node is evaluated at"
             )
             .fix(format!(
                 "wire into '{input}' a function of the point alone, such as an image, or a {to}"

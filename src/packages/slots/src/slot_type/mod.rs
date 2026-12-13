@@ -828,16 +828,11 @@ impl From<LeafType> for LeafTypeParts {
     }
 }
 
-/// Each parameter as [`WrittenParameter`] reads it.
+/// Its `parameters`, where it lists them, as [`written_parameter_types`] reads them.
 fn written_parameters<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<Vec<ValueType>>, D::Error> {
-    let written = Option::<Vec<WrittenParameter>>::deserialize(deserializer)?;
-    Ok(written.map(|parameters| {
-        (parameters.into_iter())
-            .map(WrittenParameter::value_type)
-            .collect()
-    }))
+    written_parameter_types(deserializer).map(Some)
 }
 
 /// The serialized form, checked by [`Bundle::new`] when read.

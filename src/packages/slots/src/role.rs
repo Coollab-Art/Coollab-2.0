@@ -225,9 +225,12 @@ pub enum Side {
 }
 
 impl Role {
-    /// Whether it makes its slot one of its scene's main pins.
-    pub fn is_archetype_part(&self) -> bool {
-        matches!(self, Role::Archetype(_))
+    /// The archetype part it is, which makes its slot one of its scene's main pins.
+    pub fn archetype_part(&self) -> Option<ArchetypePart> {
+        match self {
+            Role::Archetype(part) => Some(*part),
+            _ => None,
+        }
     }
 
     pub fn is_inherited(&self) -> bool {
@@ -594,32 +597,29 @@ impl ArchetypePart {
     /// What a pin playing it reads where its slot declares no label: nothing for a scene's one
     /// main input or output, which its arrow already says; the pair's word where two main pins
     /// must be told apart ("Over", "From").
-    pub fn default_label(self) -> &'static str {
+    pub fn default_pin_label(self) -> Option<&'static str> {
         match self {
             ArchetypePart::GeneratorOutput
             | ArchetypePart::ModifierInput
             | ArchetypePart::ModifierOutput
             | ArchetypePart::SinkInput
             | ArchetypePart::TransitionOutput
-            | ArchetypePart::BlendOutput => "",
-            ArchetypePart::TransitionFrom => "From",
-            ArchetypePart::TransitionTo => "To",
-            ArchetypePart::TransitionProgress => "Progress",
-            ArchetypePart::BlendOver => "Over",
-            ArchetypePart::BlendUnder => "Under",
+            | ArchetypePart::BlendOutput => None,
+            ArchetypePart::TransitionFrom => Some("From"),
+            ArchetypePart::TransitionTo => Some("To"),
+            ArchetypePart::TransitionProgress => Some("Progress"),
+            ArchetypePart::BlendOver => Some("Over"),
+            ArchetypePart::BlendUnder => Some("Under"),
         }
     }
 
-    /// What names a slot playing it in words, where its [`Self::default_label`] is empty: "Input",
-    /// "Output".
-    pub fn generic_name(self) -> &'static str {
-        match self.default_label() {
-            "" => match self.side() {
-                Side::Input => "Input",
-                Side::Output => "Output",
-            },
-            label => label,
-        }
+    /// What names a slot playing it in words where it declares no label: its
+    /// [`Self::default_pin_label`], else "Input" or "Output".
+    pub fn name_in_words(self) -> &'static str {
+        self.default_pin_label().unwrap_or(match self.side() {
+            Side::Input => "Input",
+            Side::Output => "Output",
+        })
     }
 
     pub fn side(self) -> Side {

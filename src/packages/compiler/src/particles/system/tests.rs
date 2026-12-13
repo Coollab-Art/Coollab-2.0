@@ -1216,7 +1216,8 @@ fn force(position: Vector) -> Vector { return -shape(position) * normalize(posit
 ",
     declaration: r#"{"outputs": [{"role": "force", "type": {"parameters": [{"role": "position"}]}}]}"#,
 };
-const CURVE_INPUT: &str = r#"{"id": "curve", "type": {"parameters": ["Number"], "returns": {"type": "Number"}}}"#;
+const CURVE_INPUT: &str =
+    r#"{"id": "curve", "type": {"parameters": ["Number"], "returns": {"type": "Number"}}}"#;
 const PUSHED_ALONG_A_CURVE: TestRule = TestRule {
     wgsl: r"
 fn force() -> Vector { var pushed = Vector(); pushed.x = curve(0.5); return pushed; }
@@ -1443,8 +1444,7 @@ fn a_function_calling_a_derivative_nothing_bakes_is_refused_with_its_reason() {
         "curve",
         None,
         |graph| {
-            let parameters = Parameters::new(vec![ValueType::Number])
-            .unwrap();
+            let parameters = Parameters::new(vec![ValueType::Number]).unwrap();
             function(
                 graph,
                 "fn main(t: f32) -> f32 { return dpdx(t); }",
@@ -1532,8 +1532,7 @@ fn a_rule_reading_a_lifted_input_runs_after_the_rule_setting_the_position() {
 #[test]
 fn a_function_of_a_number_lifted_into_a_value_input_is_refused() {
     let mut rule = instance(1, GRAVITY, "strength", None);
-    let parameters = Parameters::new(vec![ValueType::Number])
-    .unwrap();
+    let parameters = Parameters::new(vec![ValueType::Number]).unwrap();
     let lifted = rule.lift_into(
         &SlotId::new("strength").unwrap(),
         Form::Function { parameters },

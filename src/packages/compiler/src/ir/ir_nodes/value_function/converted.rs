@@ -5,7 +5,7 @@
 //! (`value_conversion_wgsl`), which the shader composing it declares. See `315-Lifting and the Domain Rule.md`.
 
 use super::value_conversion_wgsl::{affine_wgsl, fit_wgsl, wgsl_float_literal};
-use super::{HirValueFunction, ValueFunctionType, argument_name, parameter_wgsl_type};
+use super::{HirValueFunction, ValueFunctionType};
 use crate::convert::target_showing;
 use crate::gpu_helpers::subtype_read_as_colour;
 use crate::uniform_field::shader_type_of;
@@ -56,25 +56,14 @@ impl HirValueFunction {
                 ..to
             },
         );
-        let to_type = shader_type_of(&to_encoding)?;
-        let parameters = to.parameter_value_types();
-        let arguments = (parameters.iter().enumerate())
-            .map(|(index, value_type)| {
-                Ok(format!(
-                    "{}: {}",
-                    argument_name(index),
-                    parameter_wgsl_type(*value_type)?
-                ))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let ids: Vec<String> = (0..parameters.len()).map(argument_name).collect();
         let body = conversion_body_wgsl(conversion, &from_encoding, &to_encoding, "computed")?;
-        let wgsl = format!(
-            "fn main({}) -> {} {{ let computed = {CONVERTED_INPUT}({}); {body} }}",
-            arguments.join(", "),
-            to_type.wgsl(),
-            ids.join(", ")
-        );
+        let wgsl = to.wgsl_function(
+            "main",
+            &format!(
+                "let computed = {CONVERTED_INPUT}({}); {body}",
+                to.wgsl_argument_list()?
+            ),
+        )?;
         let converted = SlotId::new(CONVERTED_INPUT)?;
         let mut function = Self::new(
             wgsl,

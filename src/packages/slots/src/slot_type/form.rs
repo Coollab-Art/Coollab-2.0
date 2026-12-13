@@ -19,7 +19,8 @@ pub enum Form {
 
 /// The parameters of a [`Form::Function`], at least one ([`Parameters::new`]): their ValueTypes
 /// in order. A parameter has no name: the code calling a function passes its arguments by
-/// position, and the code of a function names its own.
+/// position, and the code of a function names its own
+/// (`360-Function Parameters Without Names.md`).
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Parameters(pub(super) Cow<'static, [ValueType]>);
 
@@ -62,7 +63,7 @@ impl Form {
     pub fn is_function_of_a_point(&self) -> bool {
         match self {
             Form::Function { parameters } => {
-                matches!(parameters.as_slice(), [only] if only.is_position())
+                matches!(parameters.value_types(), [only] if only.is_position())
             }
             Form::Value | Form::List => false,
         }
@@ -78,6 +79,7 @@ impl Form {
             (form.parameters()).is_some_and(|parameters| {
                 parameters
                     .value_types()
+                    .iter()
                     .any(|value_type| value_type.is_position())
             })
         };
@@ -91,7 +93,7 @@ impl Form {
     pub fn is_function_of(&self, parameter: ValueType) -> bool {
         match self {
             Form::Function { parameters } => {
-                matches!(parameters.as_slice(), [only] if *only == parameter)
+                matches!(parameters.value_types(), [only] if *only == parameter)
             }
             Form::Value | Form::List => false,
         }
@@ -153,7 +155,7 @@ impl Parameters {
         passed: &Parameters,
         accepts: impl Fn(ValueType, ValueType) -> bool,
     ) -> bool {
-        let (own, passed) = (self.as_slice(), passed.as_slice());
+        let (own, passed) = (self.value_types(), passed.value_types());
         own.len() == passed.len()
             && (own.iter().zip(passed))
                 .all(|(&own, &passed)| accepts(own, passed) || reads_as_is(own, passed))
@@ -169,19 +171,15 @@ impl Parameters {
     }
 
     /// Each parameter's ValueType, in order.
-    pub fn as_slice(&self) -> &[ValueType] {
+    pub fn value_types(&self) -> &[ValueType] {
         &self.0
-    }
-
-    pub fn value_types(&self) -> impl Iterator<Item = ValueType> + '_ {
-        self.0.iter().copied()
     }
 }
 
 /// Their ValueTypes: `Position 2D`, or `(Number, Number)` for several.
 impl fmt::Display for Parameters {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let labels: Vec<&str> = (self.value_types())
+        let labels: Vec<&str> = (self.0.iter())
             .map(|value_type| value_type.label())
             .collect();
         match labels[..] {
@@ -191,24 +189,27 @@ impl fmt::Display for Parameters {
     }
 }
 
-/// A parameter as it is written: its ValueType, `"Position2D"`. What 2.0.0-alpha.2 wrote, an
-/// object naming it, `{id: "position", type: "Position2D"}`, is still read, its id dropped.
-#[derive(Deserialize)]
-#[serde(untagged)]
-pub(super) enum WrittenParameter {
-    Type(ValueType),
-    Named {
-        #[serde(rename = "type")]
-        value_type: ValueType,
-    },
-}
-
-impl WrittenParameter {
-    pub(super) fn value_type(self) -> ValueType {
-        match self {
-            WrittenParameter::Type(value_type) | WrittenParameter::Named { value_type } => {
-                value_type
-            }
-        }
-    }
+/// A function's parameters as a file writes them: each its type's name, `"Position2D"`. What
+/// 2.0.0-alpha.2 wrote, an object naming the parameter, `{id: "p", type: "Position2D"}`, is still
+/// read, its id dropped. `T` is the type a name reads as: a `ValueType`, or a declaration's
+/// `DeclaredValueType`.
+pub(crate) fn written_parameter_types<'de, D, T>(
+    deserializer: D,
+) -> std::result::Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    use serde::de::Error as _;
+    (Vec::<serde_json::Value>::deserialize(deserializer)?.into_iter())
+        .map(|written| {
+            let name = match written {
+                serde_json::Value::Object(mut named) => named.remove("type").ok_or_else(|| {
+                    D::Error::custom("a parameter written as an object names its `type`")
+                })?,
+                name => name,
+            };
+            serde_json::from_value(name).map_err(D::Error::custom)
+        })
+        .collect()
 }
