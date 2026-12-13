@@ -1,7 +1,3 @@
-```md
-Tip: wire the time into `time` to make it flicker.
-```
-
 ```json5
 {
     inputs: [
@@ -9,7 +5,7 @@ Tip: wire the time into `time` to make it flicker.
         {id: "shift", type: "Length", default: 0.05, editing: {scale: "log"}},
         {id: "block_size", type: "Length", default: 0.33, editing: {scale: "log"}},
         {id: "speed", type: "Frequency", default: 12, editing: {scale: "log"}},
-        {id: "time", type: "TimePoint", default: 0},
+        {id: "time", type: "TimePoint", role: "current_time"},
         {id: "seed", type: "Integer", default: 0},
     ],
     outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "modifier.output"}],

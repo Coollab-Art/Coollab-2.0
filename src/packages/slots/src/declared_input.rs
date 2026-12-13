@@ -2,11 +2,11 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, CodeEncoding,
-    ColorAccepts, ColorSpaceId, Condition, CoordinateFrame, DeclaredType, Dimension,
-    DirectionRemap, Domain, EditingSpec, Encoding, Form, GenericName, InputFields, InputPart,
-    InputSlot, InputSlotContract, Interface, LeafInput, LeafType, OptionId, RadianceUnit,
-    ReadPoint, Role, SlotId, SlotType, TimeEncodingUnit, ValueType, ValueTypeFamily,
+    AcceptedEncodings, AlphaEncoding, AngleUnit, Bounds, ByDimension, Carrier, ClockRole,
+    CodeEncoding, ColorAccepts, ColorSpaceId, Condition, CoordinateFrame, DeclaredType, Dimension,
+    DirectionRemap, Domain, EditingSpec, Encoding, Form, GenericName, InheritedRole, InputFields,
+    InputPart, InputSlot, InputSlotContract, Interface, LeafInput, LeafType, OptionId,
+    RadianceUnit, ReadPoint, Role, SlotId, SlotType, TimeEncodingUnit, ValueType, ValueTypeFamily,
     read_by_dimension, read_optional_by_dimension,
 };
 use crate::{
@@ -83,11 +83,13 @@ pub enum Widget {
 }
 
 /// A role an input declares it plays, written by its name: an archetype's input part
-/// (`modifier.input`), or `particle_shape` ([`Role::ParticleShape`]).
+/// (`modifier.input`), a part of its caller's clock (`current_time`), which its caller gives it
+/// as a graph's Time is, or `particle_shape` ([`Role::ParticleShape`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(try_from = "String")]
 pub enum DeclaredInputRole {
     Part(InputPart),
+    Clock(ClockRole),
     ParticleShape,
 }
 
@@ -95,6 +97,7 @@ impl DeclaredInputRole {
     pub fn role(self) -> Role {
         match self {
             DeclaredInputRole::Part(part) => Role::Archetype(part.part()),
+            DeclaredInputRole::Clock(clock) => Role::Inherited(InheritedRole::Clock(clock)),
             DeclaredInputRole::ParticleShape => Role::ParticleShape,
         }
     }
@@ -103,7 +106,7 @@ impl DeclaredInputRole {
     pub fn archetype_part(self) -> Option<InputPart> {
         match self {
             DeclaredInputRole::Part(part) => Some(part),
-            DeclaredInputRole::ParticleShape => None,
+            DeclaredInputRole::Clock(_) | DeclaredInputRole::ParticleShape => None,
         }
     }
 }
@@ -113,6 +116,9 @@ impl TryFrom<String> for DeclaredInputRole {
     fn try_from(name: String) -> Result<Self> {
         if name == Role::ParticleShape.to_string() {
             return Ok(DeclaredInputRole::ParticleShape);
+        }
+        if let Some(clock) = ClockRole::iter().find(|clock| clock.slot_id().as_str() == name) {
+            return Ok(DeclaredInputRole::Clock(clock));
         }
         InputPart::try_from(name).map(DeclaredInputRole::Part)
     }
@@ -691,6 +697,11 @@ impl DeclaredInput {
         let mut slot = match &self.declared_type {
             DeclaredType::Table(table) => self.table_slot(&table.named()?)?,
             DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Generic(_) => {
+                // Its caller passes a part of its clock as data, whatever reads it.
+                let read_by = match self.role {
+                    Some(DeclaredInputRole::Clock(_)) => Carrier::Data,
+                    _ => read_by,
+                };
                 self.slot_without_role(read_by, widget)?
             }
         };

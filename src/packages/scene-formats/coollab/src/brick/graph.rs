@@ -15,7 +15,7 @@ use slots::{
     SlotId, ValueRole, ValueTypeFamily, Whose, declared_input_slots,
 };
 use std::sync::Arc;
-use utils::{Result, ResultExt, unsupported_error, user_error};
+use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
 
 impl Brick {
     /// Its functions in the dimension `bound` binds, labelled `scene_name`, each of its inputs a
@@ -69,8 +69,17 @@ impl Brick {
         // passes it, which a function's pin reads as it is: an Enum's option as data, which its
         // pin reads by number (`Encoding::of_shader_value`), converted where it becomes a uniform
         // field.
-        let (producers, _) = graph.declare_parameters(parameters.iter().copied(), bound)?;
-        for (slot, producer) in parameters.iter().zip(producers) {
+        // One playing a part of its caller's clock reads what its caller passes for it.
+        let (producers, roles) = graph.declare_parameters(parameters.iter().copied(), bound)?;
+        let mut producers = producers.into_iter();
+        for slot in &parameters {
+            let id = &slot.contract.id;
+            let producer = match slot.contract.role.as_ref().and_then(Role::inherited) {
+                Some(role) => roles.producer_of(role),
+                None => producers.next(),
+            };
+            let producer =
+                producer.with_internal_context(|| format!("the input `{id}` has no parameter"))?;
             for (_, function) in &mut functions {
                 (function.input_pin(slot.contract.id.as_str())?).connect(producer.clone())?;
             }
@@ -368,6 +377,17 @@ fn vector_field_declaration(output: &RuleOutput) -> Option<(DeclaredType, Declar
 /// The inputs `declared` as a graph reads them, following the dimension
 /// (`declared_input_slots`): each read by its code's calls, a picker declaring no default function
 /// placing its role's, else its type's ([`stand_in_function`]).
+/// Those playing a part of their caller's clock last, as a graph declares its role parameters
+/// after its positional ones ([`HirGraph::declare_parameters`]).
 pub(super) fn graph_inputs(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
-    declared_input_slots(declared, Carrier::Code, &stand_in_function).context("in the json5 block")
+    let mut inputs = declared_input_slots(declared, Carrier::Code, &stand_in_function)
+        .context("in the json5 block")?;
+    inputs.sort_by_key(|slot| {
+        slot.contract
+            .role
+            .as_ref()
+            .and_then(Role::inherited)
+            .is_some()
+    });
+    Ok(inputs)
 }

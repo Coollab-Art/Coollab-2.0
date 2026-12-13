@@ -1,14 +1,10 @@
-```md
-Tip: wire the time into `time` to make it shake.
-```
-
 ```json5
 {
     inputs: [
         {id: "point", type: "Position2D", role: "modifier.input"},
         {id: "amplitude", type: "Length", default: 0.025, editing: {scale: "log"}},
         {id: "speed", type: "Frequency", default: 10, editing: {scale: "log"}},
-        {id: "time", type: "TimePoint", default: 0},
+        {id: "time", type: "TimePoint", role: "current_time"},
         {id: "seed", type: "Integer", default: 0},
     ],
     outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],

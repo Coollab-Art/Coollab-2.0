@@ -72,7 +72,7 @@ Each input is an object:
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`          | Its name in the code, in snake_case: `radius`. Required.                                                                                               |
 | `type`        | Its type (see *Types*): `"Length"`, or a function, `{parameters: ["Position2D"], returns: "SignedDistance"}`. Required.       |
-| `role`        | The archetype part it plays, `"modifier.input"`: what it is to the node, which decides what can be wired into it (see *Roles*).                       |
+| `role`        | The archetype part it plays, `"modifier.input"`: what it is to the node, which decides what can be wired into it (see *Roles*); or a part of the clock it reads, `"current_time"` (see *Default functions*). |
 | `label`       | What the node shows; when absent, the word of the archetype part it plays ("From", "Over"; nothing for a node's one main input), else derived from the id (`radius` shows "Radius"). |
 | `description` | A tooltip.                                                                                                                                             |
 | `widget`      | What it shows while nothing is wired into it: `"function"`, a picker of the function it places, or `"value"`, its type's widget (a slider, a colour picker). Absent, its type and role choose (see *Default functions*). |
@@ -308,6 +308,8 @@ An entry's id is the one it declares (`id` in its json5 block, or in a `.clbmeta
 A default may also set the inputs of the function it places, each to a value or to a function of its own, nested as deep as needed: `default: {function: "coollab::Soft Shape", inputs: {align: "inside", shape: {function: "coollab::Particle Shape"}}}` - Sprites' default, a Soft Shape of the particles' own shape. An Enum's value names its option (`"inside"`), a Table's is its rows.
 
 The Inspector shows a picker as a dropdown of every scene fitting it - Bricks, graph scenes, any scene whose interface matches it the way a wire would - its default until another is picked there, searchable as you type. Below the dropdown, the inputs of what it places are shown and edited, nested for its own function inputs; "Expand into a node" makes it a node of its own on the canvas, wired into the input, and a node wired into a function input alone collapses back into it. A node can also be wired into a function input directly: its scene is then called as the function.
+
+An input playing a part of the clock (`{id: "time", type: "TimePoint", role: "current_time"}`) reads what the node placing it is given, as a graph's Time node does: the preview's time, a scene's own time where it is placed in one. It shows no pin and no widget. The parts are `current_time` (a `TimePoint`), `frame_delta` (a `Duration`), `frame_rate` (a `Frequency`), `frame_index` and `step_index` (`Integer`s), and `time_jump` (an `Event`). Liquid Warp, Film Grain and Simplex Noise read the time this way: placed, they move.
 
 An input playing the `particle_shape` role (`{id: "shape", type: "Enum", options: ["disk", "square"], role: "particle_shape"}`, as the shipped Particle Shape declares) takes, while nothing is wired into it, the shape of the particles drawn by the renderer it is a default of, or picked for: what their particle scene collides them as.
 

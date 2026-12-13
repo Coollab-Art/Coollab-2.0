@@ -530,6 +530,51 @@ fn its_graph_compiles() {
     compiled.unwrap();
 }
 
+/// An input declaring a part of its caller's clock plays it, whichever its place among the
+/// inputs, and the graph reading it compiles.
+#[test]
+fn an_input_declaring_the_current_time_plays_it() {
+    let text = r#"
+```json5
+{
+    inputs: [
+        {id: "time", type: "TimePoint", role: "current_time"},
+        {id: "speed", type: "Number", default: 1},
+    ],
+    outputs: [{id: "main", type: "Number", role: "generator.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 { return time() * speed(); }
+```
+"#;
+    let brick = read(text).unwrap();
+    let time = (brick.inputs.iter())
+        .find(|input| input.contract.id.as_str() == "time")
+        .unwrap();
+    assert_eq!(
+        time.contract.role,
+        Some(slots::Role::Inherited(slots::InheritedRole::Clock(
+            slots::ClockRole::CurrentTime
+        )))
+    );
+    let brick = BrickText::new(text.to_owned()).with_modules(shipped_modules());
+    let tasks = Tasks::new(Config {
+        worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
+        ..Config::default()
+    })
+    .unwrap();
+    let compiled = tasks.run_and_wait("compile", |task| async move {
+        let (graph, _) = brick
+            .build_graph("time", &BoundSlots::default(), &task)
+            .await?;
+        compiler::compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await
+    });
+    tasks.shutdown();
+    compiled.unwrap();
+}
+
 const TRANSLATE: &str =
     include_str!("../../../../../apps/editor/res/Library/Transforms/Translate.clbbrick");
 

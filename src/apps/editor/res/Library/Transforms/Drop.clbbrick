@@ -1,14 +1,12 @@
 ```md
 Seen through a tumbling blob of liquid, which refracts it.
-
-Tip: wire the time into `time` to make the blob tumble.
 ```
 
 ```json5
 {
     inputs: [
         {id: "point", type: "Position2D", role: "modifier.input"},
-        {id: "time", type: "TimePoint", default: 0},
+        {id: "time", type: "TimePoint", role: "current_time"},
         {id: "drop_size", type: "Length", default: 0.1, editing: {scale: "log"}},
         {id: "refraction", type: "Number", default: 1},
         {id: "zoom", type: "Number", default: 1.34, editing: {scale: "log"}},

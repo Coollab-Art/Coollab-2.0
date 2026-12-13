@@ -1,14 +1,10 @@
-```md
-Tip: wire the time into `time` to make it flow.
-```
-
 ```json5
 {
     inputs: [
         {id: "point", type: "Position", role: "modifier.input"},
         {id: "amplitude", type: "Length", default: 0.25, editing: {scale: "log"}},
         {id: "frequency", type: "Number", default: 2, editing: {scale: "log"}},
-        {id: "time", type: "TimePoint", default: 0},
+        {id: "time", type: "TimePoint", role: "current_time"},
     ],
     outputs: [{id: "main", type: "Position", role: "modifier.output"}],
     categories: ["Transform"],
