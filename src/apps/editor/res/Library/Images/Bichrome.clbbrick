@@ -1,0 +1,45 @@
+```json5
+{
+    inputs: [
+        // Declares its alpha, as a colour read in a space picked at runtime must: the coverage is
+        // handled in the code.
+        {id: "color", type: "Color", space: {input: "space"}, alpha: "Premultiplied", role: "modifier.input"},
+        {id: "dark", type: "Color", space: {input: "space"}, alpha: "Premultiplied", default: {r: 0.041, g: 0, b: 0.226, a: 1}, widget: "value"},
+        {id: "light", type: "Color", space: {input: "space"}, alpha: "Premultiplied", default: {r: 1, g: 1, b: 1, a: 1}, widget: "value"},
+        {id: "mask", type: "Opacity", default: 1},
+        {id: "space", label: "Color Space", type: "ColorSpace", default: "oklab"},
+    ],
+    outputs: [{id: "main", type: "Color", space: {input: "space"}, alpha: "Premultiplied", role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["duotone", "two tone", "gradient map", "colorize", "tint"],
+}
+```
+
+```wgsl
+import builtin::mix::mix_values;
+import coollab::blend::luminance_of;
+
+// Coollab 1's Bichrome: the colour's lightness mixing `dark` into `light`.
+fn main() -> vec4f {
+    let subject = color();
+    let bichrome = mix_values(dark(), light(), lightness_of(subject));
+    // As covering as the subject: faded toward a transparent black, which takes the hue of the
+    // side it is mixed with, so it keeps its own in any space.
+    let covering = mix_values(bichrome, vec4f(0.0), 1.0 - subject.a);
+    return mix_values(subject, covering, mask());
+}
+
+/// The lightness of the premultiplied `color`, between 0 and 1, as the space reads it: the first
+/// channel of a Lab space, the luminance of an RGB one (in sRGB, its luma, as Coollab 1 read it).
+fn lightness_of(color: vec4f) -> f32 {
+    if color.a <= 0.0 {
+        return 0.0;
+    }
+    let channels = color.xyz / color.a;
+    let space = space();
+    if space == space_OKLAB || space == space_OKLCH {
+        return clamp(channels.x, 0.0, 1.0);
+    }
+    return clamp(luminance_of(channels), 0.0, 1.0);
+}
+```

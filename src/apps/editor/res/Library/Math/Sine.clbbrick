@@ -6,8 +6,9 @@ Wired the time, it oscillates; with nothing wired into `x`, it is the wave itsel
 {
     inputs: [
         {id: "x", type: "Number", default: 0, role: "modifier.input"},
-        {id: "frequency", type: "Number", default: 1, editing: {scale: "log"}},
-        {id: "amplitude", type: "Number", default: 1},
+        {id: "period", type: "Number", default: 2, editing: {scale: "log"}},
+        {id: "minimum", type: "Number", default: 0},
+        {id: "maximum", type: "Number", default: 1},
     ],
     outputs: [{id: "main", type: "Number", role: "modifier.output"}],
     keywords: ["wave", "oscillate"],
@@ -15,9 +16,11 @@ Wired the time, it oscillates; with nothing wired into `x`, it is the wave itsel
 ```
 
 ```wgsl
+// Coollab 1's Sine Wave: a cycle starts at `minimum`, rises to `maximum` and comes back.
 import coollab::angle::TAU;
 
 fn main() -> f32 {
-    return amplitude() * sin(TAU * frequency() * x());
+    let wave = sin(TAU * x() / period() - TAU / 4.0) * 0.5 + 0.5;
+    return mix(minimum(), maximum(), wave);
 }
 ```

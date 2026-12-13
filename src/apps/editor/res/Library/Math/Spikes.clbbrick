@@ -2,8 +2,7 @@
 {
     inputs: [
         {id: "x", type: "Number", default: 0, role: "modifier.input"},
-        {id: "frequency", type: "Number", default: 1, editing: {scale: "log"}},
-        {id: "amplitude", type: "Number", default: 1},
+        {id: "period", type: "Number", default: 1, editing: {scale: "log"}},
         // The share of each period a peak spans, down to a thousandth of its height.
         {id: "width", type: "Percentage", default: 0.2},
     ],
@@ -15,12 +14,12 @@
 ```wgsl
 import coollab::angle::TAU;
 
-// A raised cosine sharpened by a power, which brings it down to a thousandth of its height
-// `width` half a period from its peak.
+// A raised cosine, from 0 to 1, sharpened by a power, which brings it down to a thousandth of
+// its height `width` half a period from its peak.
 fn main() -> f32 {
     let half_width = clamp(width(), 1e-4, 0.9999) * TAU * 0.5;
     let sharpness = log(0.001) / log(cos(half_width) * 0.5 + 0.5);
-    let raised = max(cos(TAU * frequency() * x()) * 0.5 + 0.5, 0.0);
-    return amplitude() * pow(raised, sharpness);
+    let raised = max(cos(TAU * x() / period()) * 0.5 + 0.5, 0.0);
+    return pow(raised, sharpness);
 }
 ```

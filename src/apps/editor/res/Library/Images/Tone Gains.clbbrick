@@ -12,7 +12,7 @@ Scales the dark, the middle and the bright levels of each channel apart, blendin
     ],
     outputs: [{id: "main", type: "Color", space: "linear_srgb", role: "modifier.output"}],
     categories: ["Color"],
-    keywords: ["color correction", "grading", "levels", "gain", "exposure", "contrast"],
+    keywords: ["color correction", "grading", "levels", "filter tone", "exposure", "contrast"],
 }
 ```
 
