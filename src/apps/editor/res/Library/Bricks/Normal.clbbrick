@@ -16,10 +16,14 @@ The image on top covers the one below where it is opaque, and lets it show throu
 ```
 
 ```wgsl
+import coollab::blend::{composited, unpremultiplied};
+
+// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingnormal
 fn main() -> vec4f {
-    let below = under();
     let above = over();
-    let stacked = above + below * (1.0 - above.a);
-    return mix(below, stacked, opacity());
+    let below = under();
+    let source = unpremultiplied(above);
+    let blended = source;
+    return composited(above, below, blended, opacity());
 }
 ```

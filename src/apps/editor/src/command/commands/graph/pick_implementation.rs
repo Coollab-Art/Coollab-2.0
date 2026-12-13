@@ -3,19 +3,20 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NodeId, input_id, output_id};
-use coollab_scenes::grouped_archetype;
-use egui_noodle::{InPin, OutPin, Wire};
+use crate::document::{Document, Edit, NodeId, UiNode, input_id, output_id};
+use crate::placeable::verify_placeable;
+use coollab_scenes::{Group, group_of};
+use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::{Archetype, Interface, Side, SlotId};
+use slots::{Interface, Side};
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, internal_error, user_error};
+use utils::{OptionExt, Result, ResultExt, user_error};
 
 /// Pick which scene implements a node of a group - a Blend of colours, a Transition between them
 /// (Multiply for Screen): the node places it in place of the one it placed, the wires into and out
-/// of its main pins kept, and the values set on its inputs kept where the scene picked has an input
-/// of that id and type. The node recompiles.
+/// of its main pins kept, those of pins the scene picked lacks removed, and the values set on its
+/// inputs kept where the scene picked has an input of that id and type. The node recompiles.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickImplementation {
@@ -25,67 +26,27 @@ pub struct PickImplementation {
 
 impl Command for PickImplementation {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let into = (ctx.document.scene_of(self.node))
+        let group = verify_pick(ctx, self.node, &self.scene)?;
+        let scene = (ctx.document.scene_of(self.node))
             .with_internal_context(|| format!("node {} is not there", self.node))?;
-        let (placed, archetype) = grouped_interface(ctx, self.node)?;
-        let picked = (self.scene.scene_interface(ctx))
-            .with_context(|| format!("{} does not load", self.scene.name()))?
-            .clone();
-        if grouped_archetype(&picked) != Some(archetype) {
-            return Err(user_error!(
-                "{} is no {} of colours",
-                self.scene.name(),
-                archetype.label()
-            )
-            .fix("pick one its dropdown lists"));
-        }
-        let moved = moved_pins(&placed, &picked, archetype);
+        let kind = placed_kind(ctx, &Placing::Scene(self.scene.clone()), scene)?;
         let edits = {
             let node = (ctx.document.node(self.node))
                 .with_internal_context(|| format!("node {} is not there", self.node))?;
-            // Every moved wire leaves before any arrives, so none arrives on a pin another has
-            // not left yet.
-            let mut removed = Vec::new();
-            let mut added = Vec::new();
-            for wire in ctx.document.wires_of(self.node) {
-                if let Some(moved_wire) = moved_wire(wire, self.node, &moved) {
-                    removed.push(Edit::RemoveWire(wire));
-                    added.push(Edit::AddWire {
-                        wire: moved_wire,
-                        conversion: ctx.document.wire_conversion(wire.to).cloned(),
-                    });
-                }
+            if node.payload.scene() == kind.scene() {
+                return Ok(CommandOutput::Nothing.into());
             }
-            let mut values = Vec::new();
-            for input in &placed.inputs {
-                let id = &input.contract.id;
-                let Some(value) = node.payload.slot_value(input_id(id.as_str())) else {
-                    continue;
-                };
-                // A main pin's value follows it; any other stays on the input of its id.
-                let target = moved.inputs.get(id).unwrap_or(id);
-                let fits = (picked.inputs.iter()).any(|kept| {
-                    kept.contract.id == *target
-                        && kept.contract.slot_type() == input.contract.slot_type()
-                });
-                if target != id || !fits {
-                    values.push(Edit::SetSlotValue {
-                        id: self.node,
-                        input: input_id(id.as_str()),
-                        value: None,
-                    });
-                }
-                if target != id && fits {
-                    values.push(Edit::SetSlotValue {
-                        id: self.node,
-                        input: input_id(target.as_str()),
-                        value: Some(value.clone()),
-                    });
-                }
-            }
-            [removed, added, values].concat()
+            let placed = (ctx.document.entry_interface(self.node))
+                .with_context(|| format!("node {} is still being read", self.node))?;
+            let picked = (self.scene.scene_interface(ctx))
+                .with_context(|| format!("{} does not load", self.scene.name()))?;
+            let moved = moved_pins(placed, picked, group);
+            [
+                wire_edits(ctx.document, self.node, picked, &moved),
+                value_edits((self.node, &node.payload), (placed, picked), &moved),
+            ]
+            .concat()
         };
-        let kind = placed_kind(ctx, &Placing::Scene(self.scene.clone()), into)?;
         ctx.apply(Edit::SetKind {
             id: self.node,
             kind,
@@ -100,27 +61,19 @@ impl Command for PickImplementation {
         if ctx.document.node(self.node).is_none() {
             return require_nodes(ctx, [&self.node]);
         }
-        let archetype = match grouped_interface(ctx, self.node) {
-            Ok((_, archetype)) => archetype,
-            Err(error) => return Availability::from(&error),
-        };
         if self.scene.is_pending(ctx) {
             return Availability::unavailable(format!(
                 "{} is still being read: pick it in a moment",
                 self.scene.name()
             ));
         }
-        let Some(picked) = self.scene.scene_interface(ctx) else {
+        if self.scene.scene_interface(ctx).is_none() {
             return self.scene.require(ctx);
-        };
-        if grouped_archetype(picked) != Some(archetype) {
-            return Availability::unavailable(format!(
-                "{} is no {} of colours",
-                self.scene.name(),
-                archetype.label()
-            ));
         }
-        Availability::Available
+        match verify_pick(ctx, self.node, &self.scene) {
+            Ok(_) => Availability::Available,
+            Err(error) => Availability::from(&error),
+        }
     }
 
     fn display_name(&self) -> String {
@@ -136,47 +89,64 @@ impl StaticRisk for PickImplementation {
     const RISK: Risk = Risk::Undoable;
 }
 
-/// The interface of the scene `node` places, and the archetype of the group it implements; an
-/// error for a node of no group.
-fn grouped_interface(ctx: &CommandContext, node: NodeId) -> Result<(Interface, Archetype)> {
-    let interface = (ctx.document.entry_interface(node))
+/// The group `node` implements, which `scene` may implement in its place: an error, as its
+/// dropdown greys it, where `scene` implements another or may not be placed there.
+fn verify_pick(ctx: &CommandContext, node: NodeId, scene: &SceneToRun) -> Result<Group> {
+    let into = (ctx.document.scene_of(node))
+        .with_internal_context(|| format!("node {node} is not there"))?;
+    let placed = (ctx.document.entry_interface(node))
         .with_context(|| format!("node {node} is still being read"))?;
-    let archetype = grouped_archetype(interface).ok_or_else(|| {
-        internal_error!("node {node} is neither a Blend nor a Transition of colours")
-    })?;
-    Ok((Interface::clone(interface), archetype))
+    let group = group_of(placed)
+        .with_context(|| format!("node {node} is neither a Blend nor a Transition of colours"))
+        .fix("select a Blend or a Transition node")?;
+    let picked =
+        (scene.scene_interface(ctx)).with_context(|| format!("{} does not load", scene.name()))?;
+    let fits = if group_of(picked) == Some(group) {
+        verify_placeable(ctx.document, ctx.library, into, scene)
+    } else {
+        Err(user_error!(
+            "{} is no {} of colours",
+            scene.name(),
+            group.label()
+        ))
+    };
+    fits.fix("pick one of the scenes its dropdown lists")?;
+    Ok(group)
 }
 
-/// The slot ids of `placed`'s main pins, each with the id of the slot of `picked` playing its part
-/// of `archetype`.
+/// For each main pin a pick moves: its slot id before, the id of the pin playing its part after.
 struct MovedPins {
-    inputs: BTreeMap<SlotId, SlotId>,
-    outputs: BTreeMap<SlotId, SlotId>,
+    inputs: BTreeMap<InputId, InputId>,
+    outputs: BTreeMap<OutputId, OutputId>,
 }
 
-fn moved_pins(placed: &Interface, picked: &Interface, archetype: Archetype) -> MovedPins {
+/// The main pins of `placed`, each with the pin of `picked` playing its part of `group`'s
+/// archetype.
+fn moved_pins(placed: &Interface, picked: &Interface, group: Group) -> MovedPins {
     let mut moved = MovedPins {
         inputs: BTreeMap::new(),
         outputs: BTreeMap::new(),
     };
-    for part in archetype.parts() {
+    for part in group.archetype().parts() {
         match part.side() {
             Side::Input => {
                 if let (Some(from), Some(to)) =
                     (placed.input_playing(*part), picked.input_playing(*part))
                 {
-                    moved
-                        .inputs
-                        .insert(from.contract.id.clone(), to.contract.id.clone());
+                    moved.inputs.insert(
+                        input_id(from.contract.id.as_str()),
+                        input_id(to.contract.id.as_str()),
+                    );
                 }
             }
             Side::Output => {
                 if let (Some(from), Some(to)) =
                     (placed.output_playing(*part), picked.output_playing(*part))
                 {
-                    moved
-                        .outputs
-                        .insert(from.contract.id.clone(), to.contract.id.clone());
+                    moved.outputs.insert(
+                        output_id(from.contract.id.as_str()),
+                        output_id(to.contract.id.as_str()),
+                    );
                 }
             }
         }
@@ -184,27 +154,97 @@ fn moved_pins(placed: &Interface, picked: &Interface, archetype: Archetype) -> M
     moved
 }
 
+/// The wire edits picking `picked` for `node` makes: a main pin's wires moved onto the pin of
+/// `picked` playing its part, the wires of a pin `picked` lacks removed. Every moved wire leaves
+/// before any arrives, so none arrives on a pin another has not left yet.
+fn wire_edits(
+    document: &Document,
+    node: NodeId,
+    picked: &Interface,
+    moved: &MovedPins,
+) -> Vec<Edit> {
+    let mut removed = Vec::new();
+    let mut added = Vec::new();
+    for wire in document.wires_of(node) {
+        if let Some(moved_wire) = moved_wire(wire, node, moved) {
+            removed.push(Edit::RemoveWire(wire));
+            added.push(Edit::AddWire {
+                wire: moved_wire,
+                conversion: document.wire_conversion(wire.to).cloned(),
+            });
+        } else if !has_pin_of(wire, node, picked) {
+            removed.push(Edit::RemoveWire(wire));
+        }
+    }
+    [removed, added].concat()
+}
+
 /// `wire`, touching `node`, moved onto the pin of the picked scene playing the part its pin
 /// played; `None` where it stays where it is.
 fn moved_wire(wire: Wire<NodeId>, node: NodeId, moved: &MovedPins) -> Option<Wire<NodeId>> {
     if wire.to.node == node {
-        let (from, to) = (moved.inputs.iter())
-            .find(|(from, _)| input_id(from.as_str()) == wire.to.input)?;
-        return (from != to).then(|| Wire {
-            to: InPin {
-                node,
-                input: input_id(to.as_str()),
-            },
+        let input = *moved.inputs.get(&wire.to.input)?;
+        return (input != wire.to.input).then_some(Wire {
+            to: InPin { node, input },
             ..wire
         });
     }
-    let (from, to) = (moved.outputs.iter())
-        .find(|(from, _)| output_id(from.as_str()) == wire.from.output)?;
-    (from != to).then(|| Wire {
-        from: OutPin {
-            node,
-            output: output_id(to.as_str()),
-        },
+    let output = *moved.outputs.get(&wire.from.output)?;
+    (output != wire.from.output).then_some(Wire {
+        from: OutPin { node, output },
         ..wire
     })
+}
+
+/// Whether `picked` has the pin of `node` that `wire` touches.
+fn has_pin_of(wire: Wire<NodeId>, node: NodeId, picked: &Interface) -> bool {
+    if wire.to.node == node {
+        (picked.inputs.iter()).any(|input| input_id(input.contract.id.as_str()) == wire.to.input)
+    } else {
+        (picked.outputs.iter())
+            .any(|output| output_id(output.contract.id.as_str()) == wire.from.output)
+    }
+}
+
+/// The value edits picking `picked` for the UiNode `id`, `node`, placing `placed`, makes: a main
+/// pin's value follows it, any other stays on the input of its id, each cleared where `picked` has
+/// no input of its type to take it. Every moved value leaves before any arrives, so none is
+/// cleared once another arrived on its input.
+fn value_edits(
+    (id, node): (NodeId, &UiNode),
+    (placed, picked): (&Interface, &Interface),
+    moved: &MovedPins,
+) -> Vec<Edit> {
+    let mut cleared = Vec::new();
+    let mut set = Vec::new();
+    for input in &placed.inputs {
+        let source = input_id(input.contract.id.as_str());
+        let Some(value) = node.slot_value(source) else {
+            continue;
+        };
+        let target = moved.inputs.get(&source).copied().unwrap_or(source);
+        let fits = (picked.inputs.iter()).any(|kept| {
+            input_id(kept.contract.id.as_str()) == target
+                && kept.contract.slot_type() == input.contract.slot_type()
+        });
+        // Kept on its input, which the picked scene has, of its type.
+        if target == source && fits {
+            continue;
+        }
+        // Gone from its input: moved, or the picked scene has no input of its type to take it.
+        cleared.push(Edit::SetSlotValue {
+            id,
+            input: source,
+            value: None,
+        });
+        // Moved onto the pin playing its main pin's part.
+        if fits {
+            set.push(Edit::SetSlotValue {
+                id,
+                input: target,
+                value: Some(value.clone()),
+            });
+        }
+    }
+    [cleared, set].concat()
 }

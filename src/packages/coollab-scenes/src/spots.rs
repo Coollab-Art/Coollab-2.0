@@ -7,8 +7,8 @@ use compiler::particles::{Field, RuleDeclaration};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
 use slots::{
-    Archetype, ArchetypePart, ElementRole, Form, Genericity, Interface, Role, SimulationRole,
-    SlotType, ValueType,
+    Archetype, ArchetypePart, ElementRole, Form, Genericity, Interface, SimulationRole, SlotType,
+    ValueType,
 };
 
 /// What an entry works on: the menu's tabs on the left.
@@ -435,7 +435,8 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
         .collect();
     if secondary_tab == SecondaryTab::Renderers {
         // A renderer to a single value - Soft Shape's opacity - draws no image of its own.
-        if let Some(output) = output_type_playing(interface, ArchetypePart::ModifierOutput)
+        if let Some(output) = (interface.output_playing(ArchetypePart::ModifierOutput))
+            .map(|output| output.contract.slot_type())
             && output.single_value_type().is_none()
         {
             spots.extend(scene_spots_in_tab(
@@ -550,12 +551,14 @@ fn scene_spots_in_tab(
 /// The type of the pin a scene of `archetype` is chosen for: its main input,
 /// a generator's output; with no archetype, its first output, else its
 /// first input.
-fn main_pin_type(interface: &Interface, archetype: Option<Archetype>) -> Option<SlotType> {
+pub(crate) fn main_pin_type(
+    interface: &Interface,
+    archetype: Option<Archetype>,
+) -> Option<SlotType> {
     let input_type = |part| (interface.input_playing(part)).map(|input| input.contract.slot_type());
     match archetype {
-        Some(Archetype::Generator) => {
-            output_type_playing(interface, ArchetypePart::GeneratorOutput)
-        }
+        Some(Archetype::Generator) => (interface.output_playing(ArchetypePart::GeneratorOutput))
+            .map(|output| output.contract.slot_type()),
         Some(Archetype::Modifier) => input_type(ArchetypePart::ModifierInput),
         Some(Archetype::Sink) => input_type(ArchetypePart::SinkInput),
         Some(Archetype::Transition) => input_type(ArchetypePart::TransitionFrom),
@@ -566,12 +569,6 @@ fn main_pin_type(interface: &Interface, archetype: Option<Archetype>) -> Option<
                 (interface.positional_inputs().next()).map(|input| input.contract.slot_type())
             }),
     }
-}
-
-fn output_type_playing(interface: &Interface, part: ArchetypePart) -> Option<SlotType> {
-    (interface.outputs.iter())
-        .find(|output| output.contract.role == Some(Role::Archetype(part)))
-        .map(|output| output.contract.slot_type())
 }
 
 /// The boxes of what `rule` does: a spawner's only Spawn, as initialising
@@ -624,7 +621,7 @@ mod tests {
     use coollab_formats::{BrickText, built_in_scenes, intrinsic_ui_node_entry};
     use slots::{
         AcceptedEncodings, Encoding, InputSlot, InputSlotContract, LeafType, OutputSlot,
-        OutputSlotContract, Package, ProducedEncoding, SlotId,
+        OutputSlotContract, Package, ProducedEncoding, Role, SlotId,
     };
     use std::path::Path;
 

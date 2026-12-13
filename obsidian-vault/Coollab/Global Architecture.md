@@ -179,8 +179,6 @@ Infinite Point Sets? It's quite niche (point in a lines, etc) Good for infinite 
 
 Point set: manual list of N points (e.g. duplicating lanterns for Chinese temple in 24h mapping)
 
-'Over' is not a good name for the blend mode
-
 The Shape blend modes: there should only be join / intersect / difference, and then the variants (beads, slope, stairs, etc.) should just be a dropdown inside the Join node
 
 Fluid SIm: spawn smoke from any image / shape

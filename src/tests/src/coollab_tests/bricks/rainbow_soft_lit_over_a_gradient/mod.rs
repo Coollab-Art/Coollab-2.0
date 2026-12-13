@@ -8,5 +8,5 @@ use crate::Result;
 use crate::coollab_tests::Project;
 
 pub fn test() -> Result<Project> {
-    rainbow_over_gradient("Soft Light")
+    rainbow_over_gradient("Soft Light Blend")
 }

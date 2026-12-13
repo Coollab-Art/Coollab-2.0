@@ -3,8 +3,8 @@
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, FunctionInput, NodeId, TakesAFunction};
 use coollab_formats::{DefaultFunctions, fits_in_place_of_default};
-use coollab_scenes::{SceneLibrary, grouped_archetype};
-use slots::{Archetype, Dimension, InputSlot, Interface, LibraryEntryId};
+use coollab_scenes::{Group, SceneLibrary, group_of};
+use slots::{Dimension, InputSlot, Interface, LibraryEntryId};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 /// A scene a pick may take: its name, the scene, and why placing it there is refused, if it is
@@ -92,21 +92,21 @@ impl DefaultFunctions for LibraryDefaults<'_> {
     }
 }
 
-/// The scenes a UiNode placed into the scene of the UiNode `id` may run that `fits`, given each
-/// with its interface, says fit, sorted by name: those refused there too, with why.
-/// The scenes implementing `archetype`'s group that the UiNode `id` may place in place of its own
-/// (`coollab_scenes::grouped_archetype`): what its dropdown offers.
+/// The scenes implementing `group` that the UiNode `id` may place in place of its own
+/// (`coollab_scenes::group_of`): what its dropdown offers.
 pub fn implementations(
     document: &Document,
     library: &SceneLibrary,
     id: NodeId,
-    archetype: Archetype,
+    group: Group,
 ) -> Vec<FittingScene> {
     fitting_scenes(document, library, id, |_, interface| {
-        grouped_archetype(interface) == Some(archetype)
+        group_of(interface) == Some(group)
     })
 }
 
+/// The scenes a UiNode placed into the scene of the UiNode `id` may run that `fits`, given each
+/// with its interface, says fit, sorted by name: those refused there too, with why.
 fn fitting_scenes(
     document: &Document,
     library: &SceneLibrary,

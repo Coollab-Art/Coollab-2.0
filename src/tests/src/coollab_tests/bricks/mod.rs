@@ -46,9 +46,9 @@ coollab_tests!(
     mixed_the_short_way,
     noise_into_dithering_offset,
     noise_radius_disk,
+    normal_of_two_images,
     outline_of_a_picked_graph_scene,
     outline_aligned,
-    over_of_two_images,
     palette_unwired,
     png_mixed_toward_transparent,
     radial_gradient,
@@ -185,15 +185,6 @@ fn into_dithering_offset(offset_brick: &str, timed: Option<&str>) -> Result<Proj
 /// same scene twice -, wired as `wires` wires them (by their indices in `bricks`: from a UiNode's output to
 /// another's input), their unwired inputs set as `values` sets them, the last shown through an
 /// image Output.
-/// The shipped Palette's rainbow laid over the shipped Radial Gradient by the shipped blend `mode`.
-fn rainbow_over_gradient(mode: &str) -> Result<Project> {
-    shipped_chain(
-        &["Palette", "Radial Gradient", mode],
-        &[(0, "main", 2, "over"), (1, "main", 2, "under")],
-        &[],
-    )
-}
-
 fn shipped_chain(
     bricks: &[&str],
     wires: &[(usize, &str, usize, &str)],
@@ -236,6 +227,15 @@ fn shipped_chain(
             tables: Default::default(),
         },
     })
+}
+
+/// The shipped Palette's rainbow laid over the shipped Radial Gradient by the shipped blend `mode`.
+fn rainbow_over_gradient(mode: &str) -> Result<Project> {
+    shipped_chain(
+        &["Palette", "Radial Gradient", mode],
+        &[(0, "main", 2, "over"), (1, "main", 2, "under")],
+        &[],
+    )
 }
 
 /// What the value set on the input `input` of `node`, of the root, left unwired, is kept under.

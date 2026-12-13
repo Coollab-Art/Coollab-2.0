@@ -8,6 +8,7 @@ use crate::document::test_support::{entry_id, input, input_ui_node_pin};
 use crate::document::{NodeId, input_id, output_id};
 use crate::placeable::{DanglingWire, PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
+use coollab_scenes::Group;
 use egui::Pos2;
 use egui_noodle::{InputId, OutPin};
 use slots::prelude::{PercentageValue, Value};
@@ -15,7 +16,7 @@ use slots::{LibraryEntryId, SlotId};
 
 /// Normal, which declares the id projects named Over by.
 fn normal() -> LibraryEntryId {
-    "coollab::Over".parse().unwrap()
+    Group::Blend.default_implementation()
 }
 
 /// A Normal blend of two colours, each a Color Value UiNode: its id, and the two colours'.
@@ -45,7 +46,11 @@ fn wired_normal(editor: &mut TestEditor) -> (NodeId, [NodeId; 2]) {
 
 fn name(editor: &TestEditor, node: NodeId) -> String {
     let document = editor.document();
-    document.node(node).unwrap().payload.name(document.entries())
+    document
+        .node(node)
+        .unwrap()
+        .payload
+        .name(document.entries())
 }
 
 fn pick(editor: &mut TestEditor, node: NodeId, path: &str) {

@@ -25,9 +25,9 @@
 
 mod entry;
 mod entry_location;
-mod groups;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_changes;
+mod groups;
 mod import_index;
 mod modules;
 mod source;
@@ -36,9 +36,9 @@ mod versions;
 
 pub use entry::{InvalidEntry, LibraryEntry};
 pub use entry_location::EntryLocation;
-pub use groups::{default_implementation, grouped_archetype, grouped_name};
 #[cfg(not(target_arch = "wasm32"))]
 pub use file_changes::{LibraryFileChange, read_file_changes};
+pub use groups::{Group, group_of, grouped_name};
 pub use import_index::ImportIndex;
 pub use modules::{LibraryModules, MODULES_FOLDER};
 pub use source::{CopySource, Format, LoadableScene, ParsedSource, SceneCopySource};

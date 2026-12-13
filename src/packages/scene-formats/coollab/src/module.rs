@@ -74,7 +74,7 @@ pub fn shipped_modules() -> compiler::SharedModuleResolver {
     compiler::SharedModuleResolver::new(compiler::StaticModules(SHIPPED_MODULES))
 }
 
-/// Each module of the shipped library: its path, its dimension, its text. Every file is listed
+/// Each module of the shipped library: its name, its dimension, its text. Every file is listed
 /// (`every_shipped_module_is_listed`).
 #[cfg(any(test, feature = "test-support"))]
 const SHIPPED_MODULES: &[(&str, Option<Dimension>, &str)] = &[
@@ -123,35 +123,43 @@ const SHIPPED_MODULES: &[(&str, Option<Dimension>, &str)] = &[
 #[cfg(test)]
 mod tests {
     use super::SHIPPED_MODULES;
+    use compiler::module_file_dimension;
     use std::path::Path;
 
-    /// A module missing from the list would leave the tests app unable to compile a Brick
-    /// importing it, while the editor reads it fine.
+    /// A module missing from the list, or listed under another name or dimension than the library
+    /// gives its file, would leave the tests app unable to compile a Brick importing it, while the
+    /// editor reads it fine.
     #[test]
     fn every_shipped_module_is_listed() {
         let folder =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../apps/editor/res/Library/Modules");
         let mut unlisted = Vec::new();
-        let mut pending = vec![folder];
-        while let Some(directory) = pending.pop() {
-            for entry in std::fs::read_dir(&directory).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    pending.push(path);
-                } else if path
-                    .extension()
-                    .is_some_and(|extension| extension == "wgsl")
-                {
-                    let text = std::fs::read_to_string(&path).unwrap();
-                    if !SHIPPED_MODULES.iter().any(|(_, _, listed)| *listed == text) {
-                        unlisted.push(path);
-                    }
-                }
+        for file in walkdir::WalkDir::new(&folder) {
+            let path = file.unwrap().into_path();
+            if path.extension().is_none_or(|extension| extension != "wgsl") {
+                continue;
+            }
+            // Named as the library names it: `coollab::` and its folders under `Modules/`, then
+            // its file's name, but for a file of a module written once per dimension, which its
+            // folder names.
+            let stem = path.file_stem().unwrap().to_str().unwrap();
+            let dimension = module_file_dimension(stem);
+            let folders = path.parent().unwrap().strip_prefix(&folder).unwrap();
+            let mut segments = vec!["coollab"];
+            segments.extend(folders.iter().map(|folder| folder.to_str().unwrap()));
+            if dimension.is_none() {
+                segments.push(stem);
+            }
+            let name = segments.join("::");
+            let text = std::fs::read_to_string(&path).unwrap();
+            let expected = (name.as_str(), dimension, text.as_str());
+            if !SHIPPED_MODULES.contains(&expected) {
+                unlisted.push(path);
             }
         }
         assert!(
             unlisted.is_empty(),
-            "add them to `SHIPPED_MODULES`: {unlisted:?}"
+            "list them in `SHIPPED_MODULES`, named after their path: {unlisted:?}"
         );
     }
 }

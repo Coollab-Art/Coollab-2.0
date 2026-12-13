@@ -4,6 +4,7 @@ Darkens or lightens the image below as the colour on top is darker or lighter th
 
 ```json5
 {
+    name: "Soft Light",
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},

@@ -1,30 +1,30 @@
 ```md
-Multiplies the dark colours below and screens the light ones: deepens the contrast of the image below.
+The luminance of the colour on top, with the hue and the saturation of the one below.
 ```
 
 ```json5
 {
+    name: "Luminosity",
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
         {id: "opacity", type: "Percentage", default: 1},
     ],
     outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
+    keywords: ["luminance"],
 }
 ```
 
 ```wgsl
-import coollab::blend::{composited, unpremultiplied};
+import coollab::blend::{composited, unpremultiplied, luminance_of, with_luminance};
 
-// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingoverlay
+// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingluminosity
 fn main() -> vec4f {
     let above = over();
     let below = under();
     let backdrop = unpremultiplied(below);
     let source = unpremultiplied(above);
-    let multiplied = 2.0 * backdrop * source;
-    let screened = 1.0 - 2.0 * (1.0 - backdrop) * (1.0 - source);
-    let blended = select(multiplied, screened, backdrop > vec3f(0.5));
+    let blended = with_luminance(backdrop, luminance_of(source));
     return composited(above, below, blended, opacity());
 }
 ```

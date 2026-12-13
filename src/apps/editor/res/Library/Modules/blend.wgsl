@@ -5,8 +5,9 @@
 // TODO(Layers) A layer scene blending two passes lowers Normal and Add to a pipeline blend state
 // instead of a shader reading both.
 
-/// `blended`, the mode's colour where `over` and `under` are both opaque, laid source-over: where
-/// either is transparent, the other shows through. At `opacity` between `under` alone and that.
+/// Lays `blended`, the mode's colour where `over` and `under` are both opaque, source-over: where
+/// either is transparent, the other shows through. `opacity` goes from `under` alone (0) to the
+/// result (1).
 fn composited(over: vec4f, under: vec4f, blended: vec3f, opacity: f32) -> vec4f {
     let rgb = over.rgb * (1.0 - under.a) + under.rgb * (1.0 - over.a) + over.a * under.a * blended;
     let laid = vec4f(rgb, over.a + under.a * (1.0 - over.a));

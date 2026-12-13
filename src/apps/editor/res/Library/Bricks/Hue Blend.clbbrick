@@ -4,6 +4,7 @@ The hue of the colour on top, with the saturation and the luminance of the one b
 
 ```json5
 {
+    name: "Hue",
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},

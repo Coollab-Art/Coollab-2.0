@@ -15,10 +15,15 @@ As two slides projected on one wall, the result is never darker than either: bla
 ```
 
 ```wgsl
+import coollab::blend::{composited, unpremultiplied};
+
+// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingscreen
 fn main() -> vec4f {
-    let below = under();
     let above = over();
-    let screened = above + below - above * below;
-    return mix(below, screened, opacity());
+    let below = under();
+    let backdrop = unpremultiplied(below);
+    let source = unpremultiplied(above);
+    let blended = backdrop + source - backdrop * source;
+    return composited(above, below, blended, opacity());
 }
 ```

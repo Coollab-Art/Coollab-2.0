@@ -30,6 +30,7 @@ compiler = {path = "../../compiler", features = ["test-support"]}
 shader-utils = {path = "../../shader-utils"}
 image-file = {path = "../image-file"}
 isf = {path = "../isf"}
+walkdir = {workspace = true}
 
 [lints]
 workspace = true

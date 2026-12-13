@@ -1,9 +1,10 @@
 ```md
-Multiplies where the colour on top is dark and screens where it is light, as a harsh spotlight.
+Darkens the image below toward the colour on top, saturating it: white on top leaves it unchanged.
 ```
 
 ```json5
 {
+    name: "Color Burn",
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
@@ -16,15 +17,14 @@ Multiplies where the colour on top is dark and screens where it is light, as a h
 ```wgsl
 import coollab::blend::{composited, unpremultiplied};
 
-// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendinghardlight
+// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingcolorburn
 fn main() -> vec4f {
     let above = over();
     let below = under();
     let backdrop = unpremultiplied(below);
     let source = unpremultiplied(above);
-    let multiplied = 2.0 * backdrop * source;
-    let screened = 1.0 - 2.0 * (1.0 - backdrop) * (1.0 - source);
-    let blended = select(multiplied, screened, source > vec3f(0.5));
+    let burnt = 1.0 - min(vec3f(1.0), (1.0 - backdrop) / max(source, vec3f(1e-6)));
+    let blended = select(burnt, vec3f(1.0), backdrop >= vec3f(1.0));
     return composited(above, below, blended, opacity());
 }
 ```

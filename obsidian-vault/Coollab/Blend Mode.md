@@ -1,3 +1,2 @@
-- [ ] Rename "Over" as "Default"
-- Add a `BlendMode` variant to `ModuleSignature` in [[Compiler]] (2 images in, 1 image out, no progress scalar - distinct from `Transition` which has progress). Needed when the editor auto-inserts a blend between two stacked Generators on the same [[Layer]] slot. See `71-Compiled Module and Linker.md` for context.
-	- Open question: input pin naming convention. Does Coollab define `bottomImage`/`topImage`, or pick the ISF's `inputImage` for one and a Coollab-specific name for the other?
+- When the editor auto-inserts a blend between two stacked Generators on the same [[Layer]] slot, it places a Blend (Normal), whose main pins its roles name (`361-Grouped Blend and Transition.md`).
+- The blend modes blend in linear sRGB (`361-Grouped Blend and Transition.md`): Multiply and Overlay look softer than in image editors, which blend gamma-encoded values. Offer both, as v1 had Mix (Light) and Mix (Paint)? A `space` input on each mode, or a second set of entries?

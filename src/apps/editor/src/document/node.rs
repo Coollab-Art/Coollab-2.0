@@ -16,10 +16,10 @@ use coollab_formats::{
     picker_defaults_arriving, sort_in_interface_order,
 };
 pub use coollab_formats::{PlacedScene, UiNodeKind};
+use coollab_scenes::{group_of, grouped_name};
 use egui_noodle::{Graph, InPin, InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
-use coollab_scenes::{grouped_archetype, grouped_name};
 use slots::prelude::{BoolValue, Value};
 use slots::{
     ArchetypePart, Arriving, BoundTypes, CodeEncoding, Dimension, ElementRole, InputSlot,
@@ -387,16 +387,17 @@ impl UiNode {
         &self.particle_role
     }
 
-    /// What the UiNode is called: its scene's or its rule's name - one implementing a group's
-    /// archetype names it first, "Blend (Multiply)" (`coollab_scenes::grouped_archetype`) -, the
-    /// label of an Input, an Output or a Value, or what an inherited input reads.
+    /// What the UiNode is called: its scene's or its rule's name, its group's first for a Blend or
+    /// a Transition ("Blend (Multiply)"), the label of an Input, an Output or a Value, or what an
+    /// inherited input reads.
     pub fn name(&self, entries: &DerivedEntries) -> String {
         let name_of = |entry| entries.name(entry).unwrap_or("(missing)").to_owned();
         match &self.kind {
             UiNodeKind::Scene(PlacedScene { scene, .. }) => {
-                match self.interface().and_then(grouped_archetype) {
-                    Some(archetype) => grouped_name(archetype, &name_of(*scene)),
-                    None => name_of(*scene),
+                let name = name_of(*scene);
+                match self.interface().and_then(group_of) {
+                    Some(group) => grouped_name(group, &name),
+                    None => name,
                 }
             }
             UiNodeKind::Rule(RuleCall { entry }) => name_of(entry.entry()),

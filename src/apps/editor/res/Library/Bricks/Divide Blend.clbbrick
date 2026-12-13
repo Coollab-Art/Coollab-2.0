@@ -17,7 +17,7 @@ Brightens the image below where the colour on top is dark: white on top leaves i
 ```wgsl
 import coollab::blend::{composited, unpremultiplied};
 
-// An image editors' blend mode, laid as W3C's Compositing and Blending Level 1 lays its own: https://www.w3.org/TR/compositing-1/
+// Not one of W3C's blend modes but an image editors' one, composited as W3C's Compositing and Blending Level 1 composites its own: https://www.w3.org/TR/compositing-1/
 fn main() -> vec4f {
     let above = over();
     let below = under();

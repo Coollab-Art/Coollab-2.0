@@ -7,16 +7,14 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
-use crate::coollab_tests::{image_output_node, ui_node, wire};
+use crate::coollab_tests::{image_output_node, shipped_brick, ui_node, wire};
 use crate::test_definition::Authored;
-use compiler::SharedModuleResolver;
 use coollab_formats::GRAPH_UI_NODE_PIN;
 use coollab_formats::ui_graph::UiNode;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{BrickText, PlacedScene, UiNodeKind};
+use coollab_formats::{PlacedScene, UiNodeKind};
 use scene_format::SceneId;
-use scene_format::{FileFormat, Scene, SceneHashes, Scenes};
-use std::path::{Path, PathBuf};
+use scene_format::Scenes;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const DISK: SceneId = SceneId::from_raw(1);
@@ -38,39 +36,20 @@ pub fn test() -> Result<Project> {
             wire(2, "main", 3, GRAPH_UI_NODE_PIN)?,
         ],
     );
+    let mut scenes = Scenes::new();
+    for (id, name) in [
+        (DISK, "Disk"),
+        (CHECKERBOARD, "Checkerboard"),
+        (SCREEN, "Screen"),
+    ] {
+        scenes.insert_keeping_compiles(shipped_brick(id, name)?);
+    }
     Ok(Project {
         graph,
         shown: UiNodeIndex(3),
-        scenes: scenes(&[
-            (DISK, "Disk", shipped("Disk")),
-            (CHECKERBOARD, "Checkerboard", shipped("Checkerboard")),
-            (SCREEN, "Screen", shipped("Screen")),
-        ])?,
+        scenes,
         authored: Authored::default(),
     })
-}
-
-/// The shipped Brick named `name`.
-fn shipped(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library/Bricks")
-        .join(format!("{name}.clbbrick"))
-}
-
-/// The Brick files `bricks`, each by its id, its name and its path, read as a project copies
-/// them.
-fn scenes(bricks: &[(SceneId, &str, PathBuf)]) -> Result<Scenes> {
-    let mut scenes = Scenes::new();
-    for (id, name, path) in bricks {
-        let source = BrickText::read(path)?;
-        scenes.insert_keeping_compiles(Scene::from_source(
-            *id,
-            *name,
-            SceneHashes::of_whole_source(utils::stable_hash(source.text())),
-            source.with_modules(SharedModuleResolver::none()),
-        ));
-    }
-    Ok(scenes)
 }
 
 /// A UiNode placing the scene `scene`, labelled `label`.

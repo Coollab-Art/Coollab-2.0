@@ -21,7 +21,7 @@ use crate::widgets::{self, Enabled};
 use compiler::BakeDecisions;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse, places_a_function};
-use coollab_scenes::{SceneLibrary, grouped_archetype};
+use coollab_scenes::{SceneLibrary, group_of};
 use egui::{Label, RichText, Sense, Ui};
 use egui_noodle::{InPin, InputId};
 use scene_format::InterfaceState;
@@ -185,7 +185,7 @@ fn show_inputs(
 }
 
 /// For a UiNode of a group - a Blend of colours, a Transition between them - which scene
-/// implements it (`coollab_scenes::grouped_archetype`); nothing for any other.
+/// implements it (`coollab_scenes::group_of`); nothing for any other.
 fn implementation_dropdown(
     ui: &mut Ui,
     context: &InspectorContext,
@@ -193,18 +193,18 @@ fn implementation_dropdown(
     call: &PlacedScene,
     commands: &mut CommandQueue,
 ) {
-    let Some(archetype) = node.interface().and_then(grouped_archetype) else {
+    let Some(group) = node.interface().and_then(group_of) else {
         return;
     };
     let (document, library) = (context.document(), context.library);
     let pick = Pick {
-        key: "implementation",
-        label: archetype.label(),
+        key: PickKey::Implementation,
+        label: group.label(),
         picked: Some(call.scene),
         enabled: Enabled::Yes,
     };
     let chosen = pick_dropdown(ui, document, library, id, pick, || {
-        implementations(document, library, id, archetype)
+        implementations(document, library, id, group)
     });
     if let Some(scene) = chosen {
         commands.push(graph::PickImplementation { node: id, scene });
@@ -546,7 +546,7 @@ fn show_picks(
             continue;
         }
         let pick = Pick {
-            key: slot.as_str(),
+            key: PickKey::Input(slot),
             label: &label,
             picked: picked_for(slot),
             enabled: Enabled::when(
@@ -655,12 +655,20 @@ fn collapse_row(
 
 /// What one dropdown of [`show_picks`] or [`implementation_dropdown`] picks for.
 struct Pick<'a> {
-    /// Tells its dropdown from the UiNode's others: the input it picks for.
-    key: &'a str,
+    key: PickKey<'a>,
     label: &'a str,
     /// What it shows picked: the scene picked, or the default an input places.
     picked: Option<SceneId>,
     enabled: Enabled,
+}
+
+/// Tells a [`Pick`]'s dropdown from the UiNode's others.
+#[derive(Debug, Hash)]
+enum PickKey<'a> {
+    /// The input it picks a function for.
+    Input(&'a SlotId),
+    /// The scene implementing the UiNode's group.
+    Implementation,
 }
 
 /// The scenes a pick offers.

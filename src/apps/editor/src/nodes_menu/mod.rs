@@ -28,8 +28,8 @@ use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::{Dimension, RuleDeclaration};
 use coollab_formats::{AuthoredSceneKind, RuleId, intrinsic_ui_node_entry};
 use coollab_scenes::{
-    EntrySpot, Format, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab,
-    SpotPlace, TypeColumn, default_implementation, grouped_archetype, grouped_name, scene_spots,
+    EntrySpot, Format, Group, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary,
+    SecondaryTab, SpotPlace, TypeColumn, group_of, grouped_name, scene_spots,
 };
 use egui::{Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
@@ -37,7 +37,7 @@ use egui_noodle::{CanvasStyle, Wire, show_node};
 use egui_phosphor::regular as icons;
 use masonry::masonry;
 use scene_format::EntryMetadata;
-use slots::{Archetype, ElementRole, Interface, Package, SlotId};
+use slots::{ElementRole, Interface, Package, SlotId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
@@ -81,10 +81,7 @@ struct MenuEntry {
     /// What a search lists it as: "Blend (Multiply)" for an implementation of a group
     /// (`coollab_scenes::grouped_name`).
     name: String,
-    /// What its tile reads while browsing: its name, its group's archetype for the one the group
-    /// places before another is picked ("Blend"); `None` for any other of a group, which only a
-    /// search lists.
-    browsed_as: Option<String>,
+    browsed: Browsed,
     /// Markdown.
     description: Option<String>,
     spots: Vec<EntrySpot>,
@@ -105,14 +102,28 @@ struct MenuEntry {
     as_placed: Option<Arc<UiNode>>,
 }
 
+/// What a [`MenuEntry`]'s tile reads while browsing.
+#[derive(Clone, Copy)]
+enum Browsed {
+    AsItsName,
+    /// Its group's label ("Blend"), for the implementation the group places before another is
+    /// picked.
+    As(&'static str),
+    /// Not listed: an implementation of a group other than its default, which only a search lists.
+    SearchOnly,
+}
+
 impl MenuEntry {
     fn fits(&self) -> bool {
         self.fit.is_ok()
     }
 
-    /// What its tile reads ([`Self::browsed_as`]).
+    /// What its tile reads ([`Browsed`]).
     fn tile_name(&self) -> &str {
-        self.browsed_as.as_deref().unwrap_or(&self.name)
+        match self.browsed {
+            Browsed::AsItsName | Browsed::SearchOnly => &self.name,
+            Browsed::As(label) => label,
+        }
     }
 
     /// The inputs a dragged wire may go into, when there are several.
@@ -338,34 +349,31 @@ fn menu_entries(
             } else {
                 entry.name.to_owned()
             };
-            let (name, browsed_as) = match grouped(&entry) {
-                Some((archetype, is_default)) => (
-                    grouped_name(archetype, &name),
-                    is_default.then(|| archetype.label().to_owned()),
-                ),
-                None => (name.clone(), Some(name)),
+            let (name, browsed) = match grouped(&entry) {
+                Some((group, browsed)) => (grouped_name(group, &name), browsed),
+                None => (name, Browsed::AsItsName),
             };
             MenuEntry {
-            as_placed: intrinsic_as_placed(document, &entry.placing, placed_in),
-            fit: entry.fit(document, wire),
-            newer_file_error: entry.newer_file_error.cloned(),
-            belongs_to_project: entry.belongs_to_project(),
-            has_file: placeable::file_of(document, library, &entry.placing).is_some(),
-            search_keys: search::search_keys(entry.name, entry.metadata, &entry.spots),
-            input_labels: (entry.interface.iter())
-                .flat_map(|interface| interface.inputs.iter())
-                // Unplaced: as a placement binding nothing shows them, in 2D.
-                .map(|input| {
-                    let label = input.label(Dimension::Two).into_owned();
-                    (input.contract.id.clone(), label)
-                })
-                .collect(),
-            name,
-            browsed_as,
-            description: entry.metadata.description.clone(),
-            spots: entry.spots.into_owned(),
-            pick: Pick::Place(entry.placing),
-        }
+                as_placed: intrinsic_as_placed(document, &entry.placing, placed_in),
+                fit: entry.fit(document, wire),
+                newer_file_error: entry.newer_file_error.cloned(),
+                belongs_to_project: entry.belongs_to_project(),
+                has_file: placeable::file_of(document, library, &entry.placing).is_some(),
+                search_keys: search::search_keys(entry.name, entry.metadata, &entry.spots),
+                input_labels: (entry.interface.iter())
+                    .flat_map(|interface| interface.inputs.iter())
+                    // Unplaced: as a placement binding nothing shows them, in 2D.
+                    .map(|input| {
+                        let label = input.label(Dimension::Two).into_owned();
+                        (input.contract.id.clone(), label)
+                    })
+                    .collect(),
+                name,
+                browsed,
+                description: entry.metadata.description.clone(),
+                spots: entry.spots.into_owned(),
+                pick: Pick::Place(entry.placing),
+            }
         })
         .collect();
     entries.extend(import_files_entries(document, into, wire));
@@ -374,17 +382,20 @@ fn menu_entries(
     entries
 }
 
-/// The archetype `entry` implements as one of a group, and whether it is the one the group places
-/// before another is picked (`coollab_scenes::default_implementation`).
-fn grouped(entry: &PlaceableEntry) -> Option<(Archetype, bool)> {
-    let archetype = grouped_archetype(entry.interface.as_deref()?)?;
+/// The group `entry` implements, and how browsing lists it: as the group, for the implementation
+/// the group places before another is picked (`Group::default_implementation`), else not at all.
+fn grouped(entry: &PlaceableEntry) -> Option<(Group, Browsed)> {
+    let group = group_of(entry.interface.as_deref()?)?;
     let is_default = match &entry.placing {
-        Placing::Scene(SceneToRun::Library(id)) => {
-            (default_implementation(archetype).ok().flatten()).as_ref() == Some(id)
-        }
+        Placing::Scene(SceneToRun::Library(id)) => *id == group.default_implementation(),
         Placing::Scene(SceneToRun::Scene(_)) | Placing::Pack(_) | Placing::Intrinsic(_) => false,
     };
-    Some((archetype, is_default))
+    let browsed = if is_default {
+        Browsed::As(group.label())
+    } else {
+        Browsed::SearchOnly
+    };
+    Some((group, browsed))
 }
 
 /// The name of the entry importing files of `format`, with the extensions it
@@ -461,7 +472,7 @@ fn import_files_entry(
         pick: Pick::ImportFiles(format),
         description: metadata.description.clone(),
         search_keys: search::search_keys(&name, &metadata, &spots),
-        browsed_as: Some(name.clone()),
+        browsed: Browsed::AsItsName,
         name,
         spots,
         fit,
@@ -483,7 +494,7 @@ fn unloadable_entries(library: &SceneLibrary) -> impl Iterator<Item = MenuEntry>
             MenuEntry {
                 pick: Pick::Nothing,
                 search_keys: search::search_keys(&name, &EntryMetadata::default(), &[]),
-                browsed_as: Some(name.clone()),
+                browsed: Browsed::AsItsName,
                 name,
                 description: None,
                 spots: Vec::new(),
@@ -900,9 +911,8 @@ impl MenuView<'_> {
             self.theme,
         );
         let response = show_node(ui, &mut content, imagined_node(), node, &self.canvas_style);
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, entry.tile_name())
-        });
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, entry.tile_name()));
         self.show_hover(&response, entry, &[]);
         if response.clicked() {
             entry.action(None)
@@ -1029,11 +1039,9 @@ fn in_tab<'a>(
     main_tab: MainTab,
 ) -> impl Iterator<Item = (&'a MenuEntry, &'a EntrySpot)> + 'a {
     (entries.iter()).flat_map(move |entry| {
-        // A group's other implementations are listed by a search only.
-        let spots = if entry.browsed_as.is_some() {
-            entry.spots.as_slice()
-        } else {
-            &[]
+        let spots = match entry.browsed {
+            Browsed::AsItsName | Browsed::As(_) => entry.spots.as_slice(),
+            Browsed::SearchOnly => &[],
         };
         (spots.iter())
             .filter(move |spot| spot.main_tab == main_tab)

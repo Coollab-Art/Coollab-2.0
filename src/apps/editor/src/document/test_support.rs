@@ -695,6 +695,11 @@ pub fn library() -> SceneLibrary {
             "Modules/extrapolation.wgsl",
             include_str!("../../res/Library/Modules/extrapolation.wgsl"),
         ),
+        // What the blend modes import.
+        (
+            "Modules/blend.wgsl",
+            include_str!("../../res/Library/Modules/blend.wgsl"),
+        ),
     ] {
         library.add_or_replace_entry(LibraryEntry::of_module(&location(path), text).unwrap());
     }

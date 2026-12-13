@@ -7,5 +7,5 @@ use crate::Result;
 use crate::coollab_tests::Project;
 
 pub fn test() -> Result<Project> {
-    rainbow_over_gradient("Color")
+    rainbow_over_gradient("Color Blend")
 }

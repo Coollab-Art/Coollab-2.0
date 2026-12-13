@@ -15,12 +15,12 @@ use slots::prelude::{PercentageValue, Value};
 
 const DISK: SceneId = SceneId::from_raw(1);
 const CHECKERBOARD: SceneId = SceneId::from_raw(2);
-const OVER: SceneId = SceneId::from_raw(3);
+const NORMAL: SceneId = SceneId::from_raw(3);
 
 pub fn test() -> Result<Project> {
-    let over = placing("over", OVER);
+    let normal = placing("normal", NORMAL);
     let half = (
-        pin_key(&over, "opacity")?,
+        pin_key(&normal, "opacity")?,
         Value::Percentage(PercentageValue(0.5)),
     );
     let graph = UiGraph::new(
@@ -28,7 +28,7 @@ pub fn test() -> Result<Project> {
         vec![
             placing("checkerboard", CHECKERBOARD),
             placing("disk", DISK),
-            over,
+            normal,
             image_output_node()?,
         ],
         vec![
@@ -41,7 +41,7 @@ pub fn test() -> Result<Project> {
     for (id, name) in [
         (DISK, "Disk"),
         (CHECKERBOARD, "Checkerboard"),
-        (OVER, "Normal"),
+        (NORMAL, "Normal"),
     ] {
         scenes.insert_keeping_compiles(shipped_brick(id, name)?);
     }

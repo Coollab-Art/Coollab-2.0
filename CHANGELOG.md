@@ -15,10 +15,14 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 - **MIDI controllers are back**: map a knob, a fader, an endless encoder or a pad to any value from its right-click menu, the preview's speed and play included, and play it live.
 - **Videos are back**: import a video file, drag it in, or pick Import Video File in the nodes menu, and it plays with the preview's time, smoothly even far into a long clip.
+- **Blend modes**: one Blend node, its mode picked among Normal, Multiply, Screen, Overlay, Soft Light, Color Dodge, Hue and a dozen more, its wires kept as you switch.
 - **Colour effects keep transparency**: Invert Color, Color Ramp or any other colour effect over a logo leaves its transparent background transparent, through as many effects as you chain.
 
 ### All changes
 
+- ✨ One Blend node for every way to blend two colours or images: pick the mode in the Inspector, Normal, Multiply, Screen and the others, and the wires stay plugged. Searching a mode lists it as "Blend (Multiply)", and a Transition node groups Mix Colors and the transitions to come the same way.
+- 🟦 The standard blend modes: Multiply, Darken, Lighten, Overlay, Hard Light, Soft Light, Color Dodge, Color Burn, Difference, Exclusion, Hue, Saturation, Color, Luminosity, Add, Subtract, Divide and Linear Burn. They blend in linear colours, so Multiply and Overlay look softer than in image editors.
+- 🟦 Over is renamed Normal, and projects using it open with it.
 - 🤏 A node's main input and output are drawn as arrows and no longer labelled "Main": a blend's two inputs read Over and Under, a transition's From, To and Progress, whatever the node calls them.
 - 💥 For Brick authors: a function type lists its parameters' types only, `parameters: ["Position2D"]`, and a function's code names its arguments as it likes. The older `{id: "p", type: "Position2D"}` form still loads.
 - ✨ Colour effects keep an image's transparency: Invert Color, Color Ramp or any other node changing a colour, wired after an image with a transparent background, keeps that background transparent, through as many effects as are chained.
