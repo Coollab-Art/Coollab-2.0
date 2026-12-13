@@ -531,7 +531,7 @@ fn its_graph_compiles() {
 }
 
 const TRANSLATE: &str =
-    include_str!("../../../../../apps/editor/res/Library/Bricks/Translate.clbbrick");
+    include_str!("../../../../../apps/editor/res/Library/Transforms/Translate.clbbrick");
 
 /// The shipped Translate, of a `Position`, is bound to 3D by a `Position3D` wired into it, and to
 /// 2D while nothing is.
@@ -1133,10 +1133,10 @@ fn the_shipped_rules_point_up_in_each_dimension() {
 #[test]
 fn the_shipped_keyframes_gradient_and_mix_read() {
     for text in [
-        shipped!("Bricks/Keyframes"),
-        shipped!("Bricks/Color Ramp"),
-        shipped!("Bricks/Mix"),
-        shipped!("Bricks/Mix Colors"),
+        shipped!("Math/Keyframes"),
+        shipped!("Images/Color Ramp"),
+        shipped!("Math/Mix"),
+        shipped!("Images/Mix Colors"),
     ] {
         read(text).unwrap();
     }
@@ -1148,7 +1148,7 @@ fn the_shipped_keyframes_gradient_and_mix_read() {
         ValueType::Rotation3D,
         ValueType::Position2D,
     ] {
-        let bound = parse_brick(shipped!("Bricks/Mix"))
+        let bound = parse_brick(shipped!("Math/Mix"))
             .unwrap()
             .brick_bound(
                 &shipped_modules(),
@@ -1267,7 +1267,7 @@ fn bounds_on_a_single_value_are_refused() {
 /// colour space, in order.
 #[test]
 fn mix_colors_gives_its_mix_in_the_space_it_picks() {
-    let brick = read(shipped!("Bricks/Mix Colors")).unwrap();
+    let brick = read(shipped!("Images/Mix Colors")).unwrap();
     let at_runtime = slots::CodeEncoding::ColorSpaceAtRuntime {
         alpha: slots::AlphaEncoding::Premultiplied,
     };

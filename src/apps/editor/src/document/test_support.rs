@@ -624,7 +624,7 @@ pub fn library() -> SceneLibrary {
     for (path, text) in [
         (
             "Bricks/Soft Shape.clbbrick",
-            include_str!("../../res/Library/Bricks/Soft Shape.clbbrick"),
+            include_str!("../../res/Library/Shapes/Soft Shape.clbbrick"),
         ),
         (
             "Particles/Particle Shape.clbbrick",
@@ -634,49 +634,49 @@ pub fn library() -> SceneLibrary {
         // (`tests::nodes_menu`).
         (
             "Bricks/Mix Colors.clbbrick",
-            include_str!("../../res/Library/Bricks/Mix Colors.clbbrick"),
+            include_str!("../../res/Library/Images/Mix Colors.clbbrick"),
         ),
         (
             "Bricks/Mix.clbbrick",
-            include_str!("../../res/Library/Bricks/Mix.clbbrick"),
+            include_str!("../../res/Library/Math/Mix.clbbrick"),
         ),
         (
             "Bricks/Color Ramp.clbbrick",
-            include_str!("../../res/Library/Bricks/Color Ramp.clbbrick"),
+            include_str!("../../res/Library/Images/Color Ramp.clbbrick"),
         ),
         // The default function of Color Ramp's `t`.
         (
             "Bricks/Linear Gradient.clbbrick",
-            include_str!("../../res/Library/Bricks/Linear Gradient.clbbrick"),
+            include_str!("../../res/Library/Images/Linear Gradient.clbbrick"),
         ),
         // Blends of colours, one group, and a shape blend, which is none (`tests::grouped_nodes`).
         (
             "Bricks/Normal.clbbrick",
-            include_str!("../../res/Library/Bricks/Normal.clbbrick"),
+            include_str!("../../res/Library/Images/Normal.clbbrick"),
         ),
         (
             "Bricks/Screen.clbbrick",
-            include_str!("../../res/Library/Bricks/Screen.clbbrick"),
+            include_str!("../../res/Library/Images/Screen.clbbrick"),
         ),
         ("Bricks/Layered.clbbrick", LAYERED_BRICK),
         (
             "Bricks/Union.clbbrick",
-            include_str!("../../res/Library/Bricks/Union.clbbrick"),
+            include_str!("../../res/Library/Shapes/Union.clbbrick"),
         ),
         // A modifier of a position.
         (
             "Bricks/Rotate.clbbrick",
-            include_str!("../../res/Library/Bricks/Rotate.clbbrick"),
+            include_str!("../../res/Library/Transforms/Rotate.clbbrick"),
         ),
         // The default function of Rotate's point, and of a transition's From.
         (
             "Bricks/Checkerboard.clbbrick",
-            include_str!("../../res/Library/Bricks/Checkerboard.clbbrick"),
+            include_str!("../../res/Library/Images/Checkerboard.clbbrick"),
         ),
         // The default function of a transition's To.
         (
             "Bricks/Radial Gradient.clbbrick",
-            include_str!("../../res/Library/Bricks/Radial Gradient.clbbrick"),
+            include_str!("../../res/Library/Images/Radial Gradient.clbbrick"),
         ),
     ] {
         let entry = LibraryEntry::of_brick(&location(path), text, &shipped_modules()).unwrap();

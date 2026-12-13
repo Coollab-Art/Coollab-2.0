@@ -591,7 +591,7 @@ fn a_disk_into_a_point_following_the_dimension_is_read_by_the_domain_rule() {
     scenes.insert_keeping_compiles(brick_scene(
         TRANSLATE_ID,
         "Translate",
-        include_str!("../../../../../../apps/editor/res/Library/Bricks/Translate.clbbrick"),
+        include_str!("../../../../../../apps/editor/res/Library/Transforms/Translate.clbbrick"),
     ));
     compile_against(&previewed, &scenes).unwrap();
 }
@@ -601,7 +601,7 @@ fn a_disk_into_a_point_following_the_dimension_is_read_by_the_domain_rule() {
 #[test]
 fn an_unwired_point_following_the_dimension_places_its_default() {
     let translate =
-        include_str!("../../../../../../apps/editor/res/Library/Bricks/Translate.clbbrick");
+        include_str!("../../../../../../apps/editor/res/Library/Transforms/Translate.clbbrick");
     // Any shape does for the Checkerboard it names.
     let defaults = BTreeMap::from([("coollab::Checkerboard".parse().unwrap(), DISK_ID)]);
     let mut scenes = lifting_scenes();
@@ -623,7 +623,7 @@ fn an_unwired_point_following_the_dimension_places_its_default() {
 #[test]
 fn a_wire_from_an_output_following_the_dimension_carries_its_encoding_in_its_dimension() {
     let translate =
-        include_str!("../../../../../../apps/editor/res/Library/Bricks/Translate.clbbrick");
+        include_str!("../../../../../../apps/editor/res/Library/Transforms/Translate.clbbrick");
     let output = brick_scene(TRANSLATE_ID, "Translate", translate);
     let output = output.interface().ready().unwrap().outputs[0]
         .contract
@@ -1215,7 +1215,7 @@ fn radiances_into_mix_colors_are_tonemapped_then_mixed() {
     scenes.insert_keeping_compiles(brick_scene(
         MIX_COLORS_ID,
         "Mix Colors",
-        include_str!("../../../../../../apps/editor/res/Library/Bricks/Mix Colors.clbbrick"),
+        include_str!("../../../../../../apps/editor/res/Library/Images/Mix Colors.clbbrick"),
     ));
     let executable = compile_against(&previewed, &scenes).unwrap();
     let tonemapped = (executable.entry_function().code.operations.iter())
@@ -1526,13 +1526,13 @@ fn transition_defaults() -> (Scenes, BTreeMap<LibraryEntryId, SceneId>) {
         (
             CHECKERBOARD_ID,
             "Checkerboard",
-            include_str!("../../../../../../apps/editor/res/Library/Bricks/Checkerboard.clbbrick"),
+            include_str!("../../../../../../apps/editor/res/Library/Images/Checkerboard.clbbrick"),
         ),
         (
             RADIAL_GRADIENT_ID,
             "Radial Gradient",
             include_str!(
-                "../../../../../../apps/editor/res/Library/Bricks/Radial Gradient.clbbrick"
+                "../../../../../../apps/editor/res/Library/Images/Radial Gradient.clbbrick"
             ),
         ),
     ] {
@@ -1693,14 +1693,14 @@ pub(super) fn glowing_scenes() -> Scenes {
         shipped_brick_scene(
             COLOR_RAMP_ID,
             "Color Ramp",
-            include_str!("../../../../../../apps/editor/res/Library/Bricks/Color Ramp.clbbrick"),
+            include_str!("../../../../../../apps/editor/res/Library/Images/Color Ramp.clbbrick"),
         )
         .with_default_function_copies(ramp_defaults),
     );
     scenes.insert_keeping_compiles(shipped_brick_scene(
         LINEAR_GRADIENT_ID,
         "Linear Gradient",
-        include_str!("../../../../../../apps/editor/res/Library/Bricks/Linear Gradient.clbbrick"),
+        include_str!("../../../../../../apps/editor/res/Library/Images/Linear Gradient.clbbrick"),
     ));
     let defaults = BTreeMap::from([("coollab::Color Ramp".parse().unwrap(), COLOR_RAMP_ID)]);
     scenes.insert_keeping_compiles(

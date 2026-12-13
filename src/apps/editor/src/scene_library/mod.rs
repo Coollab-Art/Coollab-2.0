@@ -16,7 +16,8 @@ use utils::{Error, OptionExt, Result, foldwatch};
 use utils::{ResultExt, internal_error};
 
 /// Where the library we ship lives (`214-Scene Formats.md`: a folder of entries of every format,
-/// filed by format: `Bricks/`, `ISF/`, `Particles/`, `Modules/`). A debug build reads
+/// filed by what they work on - `Images/`, `Shapes/`, `Particles/`, ... - for developers to
+/// browse, since nothing reads the folders). A debug build reads
 /// them from the sources, so editing one shows up live. A release build looks where the packages
 /// put them first, then in the sources, for a release build run from its `target/` folder. See
 /// `201-Cross-Platform Release Builds.md`.

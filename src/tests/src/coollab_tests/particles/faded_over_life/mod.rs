@@ -7,7 +7,7 @@
 
 use super::{SPRITES, particle_scene};
 use crate::Result;
-use crate::coollab_tests::Project;
+use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::coollab_tests::add_default_function_copies;
 use crate::coollab_tests::add_sprites;
 use crate::coollab_tests::as_the_document_holds;
@@ -23,7 +23,6 @@ use runtime::{AuthoredTables, NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{LengthValue, Value};
 use slots::{SlotId, SlotPath, SlotType};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const ROOT: SceneId = SceneId::from_raw(0);
@@ -110,7 +109,7 @@ fn scenes(mut particles: UiGraph, tables: &mut AuthoredTables) -> Result<Scenes>
         (COLOR_OVER_LIFE, "Color over Life"),
         (INIT_SIZE, "Init Size"),
     ] {
-        let text = BrickText::read(&shipped(&format!("Particles/{name}")))?;
+        let text = BrickText::read(&shipped_brick_path(name))?;
         rules.insert(id, Ok(Arc::new(text.reflect_rule(&modules)?).into()));
         let scene = brick_scene(id.entry(), name, text, &modules);
         let copies = add_default_function_copies(&mut scenes, &scene)?;
@@ -149,13 +148,6 @@ fn brick_scene(
         SceneHashes::of_whole_source(utils::stable_hash(text.text())),
         text.with_modules(modules.clone()),
     )
-}
-
-/// The shipped library's file at `path`, without its extension.
-fn shipped(path: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library")
-        .join(format!("{path}.clbbrick"))
 }
 
 fn rule(entry: RuleId) -> UiNodeKind {

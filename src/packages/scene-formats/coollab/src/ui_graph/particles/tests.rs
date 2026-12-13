@@ -74,7 +74,7 @@ fn scenes() -> Scenes {
         (
             SOFT_SHAPE,
             "Soft Shape",
-            include_str!("../../../../../../apps/editor/res/Library/Bricks/Soft Shape.clbbrick"),
+            include_str!("../../../../../../apps/editor/res/Library/Shapes/Soft Shape.clbbrick"),
         ),
         (
             PARTICLE_SHAPE,

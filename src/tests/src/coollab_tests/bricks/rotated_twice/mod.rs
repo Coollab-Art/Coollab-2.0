@@ -12,7 +12,7 @@
 //! bottom.
 
 use crate::Result;
-use crate::coollab_tests::Project;
+use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::coollab_tests::{image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
@@ -54,19 +54,12 @@ pub fn test() -> Result<Project> {
         graph,
         shown: UiNodeIndex(3),
         scenes: scenes(&[
-            (CHECKERBOARD, "Checkerboard", shipped("Checkerboard")),
-            (ROTATE, "Rotate", shipped("Rotate")),
+            (CHECKERBOARD, "Checkerboard", shipped_brick_path("Checkerboard")),
+            (ROTATE, "Rotate", shipped_brick_path("Rotate")),
             (ANGLE, "rightward angle", angle),
         ])?,
         authored: Authored::default(),
     })
-}
-
-/// The shipped Brick named `name`.
-fn shipped(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library/Bricks")
-        .join(format!("{name}.clbbrick"))
 }
 
 /// The Brick files `bricks`, each by its id, its name and its path, read as a project copies

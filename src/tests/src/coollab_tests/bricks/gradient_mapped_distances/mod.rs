@@ -7,7 +7,7 @@
 //! key at 0.5 is constant), and red beyond, in the corners.
 
 use crate::Result;
-use crate::coollab_tests::Project;
+use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
@@ -77,8 +77,7 @@ fn scenes() -> Result<Scenes> {
         (
             GRADIENT,
             "Color Ramp",
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../apps/editor/res/Library/Bricks/Color Ramp.clbbrick"),
+            shipped_brick_path("Color Ramp"),
         ),
     ] {
         let source = BrickText::read(&path)?;

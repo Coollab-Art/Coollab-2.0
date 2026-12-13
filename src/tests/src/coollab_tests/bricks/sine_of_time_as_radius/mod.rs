@@ -7,7 +7,7 @@
 //! frame 15 (1/4 s), touching the top and bottom edges.
 
 use crate::Result;
-use crate::coollab_tests::Project;
+use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::coollab_tests::{image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::UiNode;
@@ -17,7 +17,7 @@ use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, UiNodeKind};
 use scene_format::SceneId;
 use scene_format::{FileFormat, Scene, SceneHashes, Scenes};
 use slots::{ClockRole, InheritedRole};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const SINE: SceneId = SceneId::from_raw(1);
@@ -45,18 +45,11 @@ pub fn test() -> Result<Project> {
         graph,
         shown: UiNodeIndex(3),
         scenes: scenes(&[
-            (SINE, "Sine", shipped("Sine")),
-            (DISK, "Disk", shipped("Disk")),
+            (SINE, "Sine", shipped_brick_path("Sine")),
+            (DISK, "Disk", shipped_brick_path("Disk")),
         ])?,
         authored: Authored::default(),
     })
-}
-
-/// The shipped Brick named `name`.
-fn shipped(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library/Bricks")
-        .join(format!("{name}.clbbrick"))
 }
 
 /// The Brick files `bricks`, each by its id, its name and its path, read as a project copies

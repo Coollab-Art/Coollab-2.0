@@ -5,7 +5,7 @@
 //! degrees, the white half turned to the top or the bottom.
 
 use crate::Result;
-use crate::coollab_tests::Project;
+use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::coollab_tests::{image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
@@ -80,8 +80,8 @@ fn scenes() -> Result<Scenes> {
     let modules = shipped_modules();
     let mut scenes = Scenes::new();
     for (id, name, path) in [
-        (MIX, "Mix", shipped("Mix")),
-        (ROTATE, "Rotate", shipped("Rotate")),
+        (MIX, "Mix", shipped_brick_path("Mix")),
+        (ROTATE, "Rotate", shipped_brick_path("Rotate")),
         (RIGHT_HALF, "right half", beside_the_test("right_half")),
         (ANGLE, "angle", beside_the_test("angle")),
     ] {
@@ -100,13 +100,6 @@ fn scenes() -> Result<Scenes> {
 fn beside_the_test(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/bricks/mixed_the_short_way")
-        .join(format!("{name}.clbbrick"))
-}
-
-/// The shipped Brick named `name`.
-fn shipped(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library/Bricks")
         .join(format!("{name}.clbbrick"))
 }
 

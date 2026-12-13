@@ -321,7 +321,7 @@ void main() { gl_FragColor = vec4(1.0); }"#,
     .unwrap();
     let brick = picked.path().join("Disk.clbbrick");
     std::fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Library/Bricks/Disk.clbbrick"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Library/Shapes/Disk.clbbrick"),
         &brick,
     )
     .unwrap();

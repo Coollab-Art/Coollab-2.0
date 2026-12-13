@@ -1103,9 +1103,9 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
             tabs
         };
         let soft_shape =
-            include_str!("../../../apps/editor/res/Library/Bricks/Soft Shape.clbbrick");
+            include_str!("../../../apps/editor/res/Library/Shapes/Soft Shape.clbbrick");
         let invert_color =
-            include_str!("../../../apps/editor/res/Library/Bricks/Invert Color.clbbrick");
+            include_str!("../../../apps/editor/res/Library/Images/Invert Color.clbbrick");
         assert_eq!(secondary_tabs(soft_shape), [Some(SecondaryTab::Renderers)]);
         assert_eq!(
             secondary_tabs(invert_color),

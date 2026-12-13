@@ -4,7 +4,7 @@
 //! darkening: orange squares half transparent, of the opaque orange's very colour.
 
 use crate::Result;
-use crate::coollab_tests::Project;
+use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::coollab_tests::{image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
@@ -16,7 +16,6 @@ use runtime::{NodeId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, PercentageValue, Value};
 use slots::{EditingSpec, LeafType, SlotId, SlotPath, SlotType, ValueType};
-use std::path::Path;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const MIX: SceneId = SceneId::from_raw(1);
@@ -93,9 +92,7 @@ fn scenes() -> Result<Scenes> {
     let modules = shipped_modules();
     let mut scenes = Scenes::new();
     for (id, name) in [(MIX, "Mix Colors"), (CHECKERBOARD, "Checkerboard")] {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../apps/editor/res/Library/Bricks")
-            .join(format!("{name}.clbbrick"));
+        let path = shipped_brick_path(name);
         let source = BrickText::read(&path)?;
         scenes.insert_keeping_compiles(Scene::from_source(
             id,

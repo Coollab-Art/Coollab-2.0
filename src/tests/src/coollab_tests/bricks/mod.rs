@@ -151,7 +151,7 @@ fn into_dithering_offset(offset_brick: &str, timed: Option<&str>) -> Result<Proj
     scenes.insert_keeping_compiles(shipped_brick(GRADIENT, "Linear Gradient")?);
     scenes.insert_keeping_compiles(copied_scene(
         DITHERING,
-        "../apps/editor/res/Library/ISF/Dithering.fs",
+        "../apps/editor/res/Library/Images/Dithering.fs",
     )?);
     scenes.insert_keeping_compiles(shipped_brick(OFFSET, offset_brick)?);
     let (gradient, dithering, offset, image) = (0, 1, 2, 3);

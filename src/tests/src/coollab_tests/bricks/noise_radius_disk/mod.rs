@@ -5,7 +5,7 @@
 //! height (the noise's `0.35 + 0.1 * cos(6 * angle)`), a petal pointing right.
 
 use crate::Result;
-use crate::coollab_tests::Project;
+use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::coollab_tests::{image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
@@ -40,16 +40,9 @@ pub fn test() -> Result<Project> {
     Ok(Project {
         graph,
         shown: UiNodeIndex(2),
-        scenes: scenes(&[(NOISE, "petals", noise), (DISK, "Disk", shipped("Disk"))])?,
+        scenes: scenes(&[(NOISE, "petals", noise), (DISK, "Disk", shipped_brick_path("Disk"))])?,
         authored: Authored::default(),
     })
-}
-
-/// The shipped Brick named `name`.
-fn shipped(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library/Bricks")
-        .join(format!("{name}.clbbrick"))
 }
 
 /// The Brick files `bricks`, each by its id, its name and its path, read as a project copies

@@ -7,7 +7,7 @@
 
 use super::{SPRITES, particle_scene};
 use crate::Result;
-use crate::coollab_tests::Project;
+use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::coollab_tests::add_sprites;
 use crate::test_definition::Authored;
 use compiler::particles::{Dimension, ParticleShape};
@@ -133,15 +133,15 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
     add_sprites(&mut scenes, SPRITES)?;
     for (id, path) in [
         (SPRAY, beside_the_test("spray.clbbrick")),
-        (LIFETIME, shipped("Particles/Init Lifetime")),
-        (SIZE_OVER_LIFE, shipped("Particles/Size over Life")),
-        (INIT_SIZE, shipped("Particles/Init Size")),
+        (LIFETIME, shipped_brick_path("Init Lifetime")),
+        (SIZE_OVER_LIFE, shipped_brick_path("Size over Life")),
+        (INIT_SIZE, shipped_brick_path("Init Size")),
     ] {
         let text = BrickText::read(&path)?;
         rules.insert(id, Ok(Arc::new(text.reflect_rule(&modules)?).into()));
         scenes.insert_keeping_compiles(brick_scene(id.entry(), "rule", text, &modules));
     }
-    let keyframes = BrickText::read(&shipped("Bricks/Keyframes"))?;
+    let keyframes = BrickText::read(&shipped_brick_path("Keyframes"))?;
     scenes.insert_keeping_compiles(brick_scene(KEYFRAMES, "Keyframes", keyframes, &modules));
     let particles = particle_scene(
         particles,
@@ -174,13 +174,6 @@ fn brick_scene(
         SceneHashes::of_whole_source(utils::stable_hash(text.text())),
         text.with_modules(modules.clone()),
     )
-}
-
-/// The shipped library's file at `path`, without its extension.
-fn shipped(path: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../apps/editor/res/Library")
-        .join(format!("{path}.clbbrick"))
 }
 
 fn beside_the_test(file: &str) -> PathBuf {
