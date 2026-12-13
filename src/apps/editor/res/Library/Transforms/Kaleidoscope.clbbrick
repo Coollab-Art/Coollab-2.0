@@ -1,0 +1,37 @@
+```md
+Tip: wire a time into the offset to make what it shows flow through it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "splits", type: "Integer", default: 6, domain: {min: {Inclusive: 1}, max: "Unbounded"}},
+        {id: "angle", type: "Angle", default: 0, unit: "Radians"},
+        {id: "offset", type: "Number", default: 0},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["mandala", "radial symmetry", "mirror"],
+}
+```
+
+```wgsl
+// Inspired by Gatkan's https://www.shadertoy.com/view/XdtBWH
+import coollab::angle::TAU;
+
+fn main() -> vec2f {
+    let p = point();
+    let distance = length(p);
+    // How far around the point is, in turns from the bottom, folded into each split.
+    let turns = atan2(p.y, p.x) / TAU + 0.75;
+    let split = fract(turns * f32(splits()));
+    let across_split = 2.0 * split - 1.0;
+    let warped = (1.0 - across_split * across_split) * 0.3 * distance;
+    let read = vec2f(warped + offset() * 0.5, distance + offset() * 0.1);
+
+    let c = cos(angle());
+    let s = sin(angle());
+    return vec2f(c * read.x + s * read.y, c * read.y - s * read.x);
+}
+```

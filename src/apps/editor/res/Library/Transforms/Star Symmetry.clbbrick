@@ -1,0 +1,51 @@
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "size", type: "Length", default: 1, editing: {scale: "log"}},
+        {id: "angle", type: "Angle", default: 0, unit: "Radians"},
+        {id: "iterations", type: "Integer", default: 4, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "strength", type: "Percentage", default: 1},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["koch", "snowflake", "fractal", "fold"],
+}
+```
+
+```wgsl
+// The Koch snowflake's folds, from The Art of Code's "Koch Snowflake":
+// https://www.youtube.com/watch?v=il_Qg9AqQkE
+import coollab::angle::TAU;
+
+fn main() -> vec2f {
+    var p = (point() - center()) / size();
+
+    // The three sides of the star.
+    p.x = abs(p.x);
+    let side_angle = 5.0 / 12.0 * TAU;
+    p.y += tan(side_angle) * 0.5;
+    let side_normal = direction_of(side_angle);
+    p -= side_normal * max(0.0, dot(p - vec2f(0.5, 0.0), side_normal)) * 2.0;
+
+    // Each iteration folds every segment into three, a third as long.
+    let fold_normal = direction_of(angle());
+    p.x += 0.5;
+    let scale = 3.0;
+    for (var i = 0; i < iterations(); i++) {
+        p *= scale;
+        p.x -= scale / 2.0;
+        p.x = abs(p.x);
+        p.x -= 0.5;
+        p -= fold_normal * min(0.0, dot(p, fold_normal)) * 2.0;
+    }
+    p /= pow(scale, f32(iterations()));
+
+    return mix(point(), p * size() + center(), strength());
+}
+
+fn direction_of(angle: f32) -> vec2f {
+    return vec2f(sin(angle), cos(angle));
+}
+```

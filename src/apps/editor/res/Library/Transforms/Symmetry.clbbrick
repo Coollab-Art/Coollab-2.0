@@ -1,0 +1,26 @@
+```md
+Mirrors the side the normal points to onto the other, across the line (a plane in 3D) through the center.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position", role: "modifier.input"},
+        {id: "center", type: "Position", default: [0, 0]},
+        {id: "normal", type: "Direction", default: [1, 0], frame: "World"},
+    ],
+    outputs: [{id: "main", type: "Position", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["mirror", "reflect", "fold"],
+}
+```
+
+```wgsl
+fn main() -> Position {
+    let side = dot(point() - center(), normal());
+    if (side < 0.0) {
+        return point() - 2.0 * side * normal();
+    }
+    return point();
+}
+```

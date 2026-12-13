@@ -1,0 +1,45 @@
+```md
+Tip: wire the time into `time` to make it shake.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "amplitude", type: "Length", default: 0.025, editing: {scale: "log"}},
+        {id: "speed", type: "Frequency", default: 10, editing: {scale: "log"}},
+        {id: "time", type: "TimePoint", default: 0},
+        {id: "seed", type: "Integer", default: 0},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["camera shake", "jitter", "tremble", "earthquake", "wobble"],
+}
+```
+
+```wgsl
+// Moved by a smooth random offset in each axis, new `speed` times a second.
+fn main() -> vec2f {
+    let t = time() * speed();
+    let seed_bits = bitcast<u32>(seed());
+    let shake = vec2f(smooth_random(t, seed_bits), smooth_random(t, seed_bits + 1u)) * 2.0 - 1.0;
+    return point() + shake * amplitude();
+}
+
+// A level in [0, 1] at each whole `t`, blended smoothly between them: a value noise of one variable.
+fn smooth_random(t: f32, seed: u32) -> f32 {
+    let before = floor(t);
+    let along = t - before;
+    let eased = along * along * (3.0 - 2.0 * along);
+    let index = bitcast<u32>(i32(before));
+    return mix(random_level(index, seed), random_level(index + 1u, seed), eased);
+}
+
+// A level in [0, 1] for each index and seed: a PCG hash.
+fn random_level(index: u32, seed: u32) -> f32 {
+    var state = index * 747796405u + 2891336453u + seed * 277803737u;
+    state = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    state = (state >> 22u) ^ state;
+    return f32(state) / 4294967295.0;
+}
+```

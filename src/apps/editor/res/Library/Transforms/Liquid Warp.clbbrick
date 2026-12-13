@@ -1,0 +1,25 @@
+```md
+Tip: wire the time into `time` to make it flow.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position", role: "modifier.input"},
+        {id: "amplitude", type: "Length", default: 0.25, editing: {scale: "log"}},
+        {id: "frequency", type: "Number", default: 2, editing: {scale: "log"}},
+        {id: "time", type: "TimePoint", default: 0},
+    ],
+    outputs: [{id: "main", type: "Position", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["wave", "ripple", "wobble", "water"],
+}
+```
+
+```wgsl
+// Each coordinate pushed along itself by a sine of itself, shifted with time. After "Liquid Warp"
+// on Shadertoy (https://www.shadertoy.com/view/ldyXRR).
+fn main() -> Position {
+    return point() + sin((point() + time()) * frequency()) * amplitude();
+}
+```

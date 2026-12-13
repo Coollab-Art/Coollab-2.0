@@ -1,0 +1,26 @@
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "horizontal", type: "Bool", default: true},
+        {id: "vertical", type: "Bool", default: false},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["mirror", "reverse", "upside down"],
+}
+```
+
+```wgsl
+// Horizontal swaps left and right, vertical top and bottom, around the middle of the image.
+fn main() -> vec2f {
+    var p = point();
+    if (horizontal() == 1u) {
+        p.x = -p.x;
+    }
+    if (vertical() == 1u) {
+        p.y = -p.y;
+    }
+    return p;
+}
+```

@@ -1,26 +1,26 @@
-```md
-Wired a shape or an image, moves it, in 2D or in 3D.
-```
-
 ```json5
 {
     inputs: [
         {id: "point", type: "Position", role: "modifier.input"},
-        {id: "tile", type: "Length", default: 1.},
-        {id: "scale", type: "Length", default: 1.},
+        {id: "tile", type: "Length", default: 0.5, editing: {scale: "log"}},
+        {id: "scale", type: "Number", default: 1, editing: {scale: "log"}},
         {id: "seamless", type: "Bool", default: false},
-        
     ],
     outputs: [{id: "main", type: "Position", role: "modifier.output"}],
-    keywords: ["domain repatition"],
+    categories: ["Transform"],
+    keywords: ["domain repetition", "grid", "mirror repeat", "pattern"],
 }
 ```
 
 ```wgsl
+// Each tile reads around the origin, what is read drawn `scale` times bigger; seamless, every
+// other tile mirrored, so that neighbours meet at their edges.
 fn main() -> Position {
-    if(seamless()==1u){
-        return abs(fract(point()*scale()/tile()+.5)-.5)*2.*tile()-0.5*tile();
+    let p = point() / tile();
+    if seamless() == 1u {
+        // A triangle wave: 0 at the origin, rising with `p`, between -0.5 and 0.5.
+        return (0.5 - abs(fract(p / 2.0 + 0.25) * 2.0 - 1.0)) * tile() / scale();
     }
-    return fract(point()*scale()/tile())*tile()-0.5*tile();
+    return (fract(p + 0.5) - 0.5) * tile() / scale();
 }
 ```

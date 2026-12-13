@@ -1,0 +1,29 @@
+```md
+Repeats the disk of radius `period` in rings around the middle of the image, every other one mirrored.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "period", type: "Length", default: 0.3, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["rings", "concentric", "radial", "ripple"],
+}
+```
+
+```wgsl
+fn main() -> vec2f {
+    let p = point();
+    let distance = length(p);
+    if (distance == 0.0) {
+        return p;
+    }
+    // Goes from 0 to the period and back, again and again.
+    let double_period = 2.0 * period();
+    let wrapped = distance - floor(distance / double_period) * double_period;
+    return p / distance * (period() - abs(wrapped - period()));
+}
+```

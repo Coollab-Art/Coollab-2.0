@@ -1,0 +1,25 @@
+```md
+Turns the disk inside out: what was near its center goes far away, what was far comes close to its edge, and the edge stays in place.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "radius", type: "Length", default: 0.5, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["invert", "inside out", "reflect"],
+}
+```
+
+```wgsl
+// Inversion in a circle: https://en.wikipedia.org/wiki/Inversive_geometry
+// Its own inverse, so the point read is the inverted point.
+fn main() -> vec2f {
+    let offset = point() - center();
+    return center() + offset * radius() * radius() / dot(offset, offset);
+}
+```

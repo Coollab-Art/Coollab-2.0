@@ -1,0 +1,34 @@
+```md
+Iterates z -> z^power + seed on the complex plane: the fractal of a Julia set, drawn with whatever is wired into it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "seed", type: "Position2D", default: [0.448, -0.561]},
+        {id: "power", type: "Number", default: -2},
+        {id: "iterations", type: "Integer", default: 12, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["fractal", "complex", "mandelbrot"],
+}
+```
+
+```wgsl
+// https://en.wikipedia.org/wiki/Julia_set
+fn main() -> vec2f {
+    var z = point();
+    for (var i = 0; i < iterations(); i++) {
+        z = complex_power(z, power()) + seed();
+    }
+    return z;
+}
+
+fn complex_power(z: vec2f, exponent: f32) -> vec2f {
+    let angle = exponent * atan2(z.y, z.x);
+    let radius = exp2(0.5 * log2(dot(z, z)) * exponent);
+    return radius * vec2f(cos(angle), sin(angle));
+}
+```

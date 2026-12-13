@@ -1,0 +1,32 @@
+```md
+Shows the whole plane inside a disk of radius 1, as the Poincare disk shows the hyperbolic plane: the higher the strength, the more of the middle fills it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "strength", type: "Number", default: 6, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["lens", "wide angle", "hyperbolic", "poincare", "bubble"],
+}
+```
+
+```wgsl
+// The Poincare disk model: https://en.wikipedia.org/wiki/Poincar%C3%A9_disk_model
+fn main() -> vec2f {
+    let p = point();
+    let squared_radius = dot(p, p);
+    // The hyperbolic distance grows to infinity at the disk's edge: past it, read infinitely far.
+    if (squared_radius >= 1.0) {
+        return vec2f(1e30);
+    }
+    if (squared_radius == 0.0) {
+        return p;
+    }
+    let hyperbolic_distance = acosh(1.0 + 2.0 * squared_radius / (1.0 - squared_radius));
+    return normalize(p) * hyperbolic_distance / strength();
+}
+```

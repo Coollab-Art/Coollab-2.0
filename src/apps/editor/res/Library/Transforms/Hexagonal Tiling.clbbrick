@@ -1,0 +1,22 @@
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "tile", type: "Length", default: 0.5, editing: {scale: "log"}},
+        {id: "scale", type: "Number", default: 1, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["hexagon grid", "honeycomb", "domain repetition"],
+}
+```
+
+```wgsl
+import coollab::hexagonal_grid::hexagon_center;
+
+// Each hexagon reads around the origin, what is read drawn `scale` times bigger.
+fn main() -> vec2f {
+    let p = point() / tile();
+    return (p - hexagon_center(p)) * tile() / scale();
+}
+```

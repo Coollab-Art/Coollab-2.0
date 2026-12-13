@@ -1,0 +1,51 @@
+```md
+Puts the square from -1 to 1 into the quadrilateral of the four corners, in perspective: straight lines stay straight.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "bottom_left", type: "Position2D", default: [-1, -1]},
+        {id: "bottom_right", type: "Position2D", default: [1, -1]},
+        {id: "top_left", type: "Position2D", default: [-0.6, 0.6]},
+        {id: "top_right", type: "Position2D", default: [0.6, 0.6]},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["homography", "projection", "corner pin", "keystone", "quad", "distort"],
+}
+```
+
+```wgsl
+// The projective map from the unit square to a quadrilateral, from Paul Heckbert's "Fundamentals
+// of Texture Mapping and Image Warping" (1989), section 2.2.3:
+// https://www2.eecs.berkeley.edu/Pubs/TechRpts/1989/CSD-89-516.pdf
+fn main() -> vec2f {
+    let square_to_quad = square_to_quadrilateral(bottom_left(), bottom_right(), top_right(), top_left());
+    // The rows of its adjugate, its inverse up to a factor the division by w cancels.
+    let c0 = square_to_quad[0];
+    let c1 = square_to_quad[1];
+    let c2 = square_to_quad[2];
+    let p = vec3f(point(), 1.0);
+    let uvw = vec3f(dot(cross(c1, c2), p), dot(cross(c2, c0), p), dot(cross(c0, c1), p));
+    // Beyond the quadrilateral's horizon, behind the plane seen in perspective: read infinitely far.
+    if (uvw.z * determinant(square_to_quad) <= 0.0) {
+        return vec2f(1e30);
+    }
+    return uvw.xy / uvw.z * 2.0 - 1.0;
+}
+
+/// Maps (0, 0), (1, 0), (1, 1), (0, 1) to `p0`, `p1`, `p2`, `p3`, in homogeneous coordinates.
+fn square_to_quadrilateral(p0: vec2f, p1: vec2f, p2: vec2f, p3: vec2f) -> mat3x3f {
+    let sum = p0 - p1 + p2 - p3;
+    let edge1 = p1 - p2;
+    let edge2 = p3 - p2;
+    let denominator = edge1.x * edge2.y - edge2.x * edge1.y;
+    let g = (sum.x * edge2.y - edge2.x * sum.y) / denominator;
+    let h = (edge1.x * sum.y - sum.x * edge1.y) / denominator;
+    let u_axis = p1 - p0 + g * p1;
+    let v_axis = p3 - p0 + h * p3;
+    return mat3x3f(vec3f(u_axis, g), vec3f(v_axis, h), vec3f(p0, 1.0));
+}
+```

@@ -1,0 +1,29 @@
+```md
+Cuts the image into tiny hexagons of six triangles, each reading near the hexagon's middle, on the side opposite it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "cell_size", type: "Length", default: 0.01, editing: {scale: "log"}},
+        {id: "spread", type: "Length", default: 0.025, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["hexagonal", "grain", "smear"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+import coollab::hexagonal_grid::hexagon_center;
+
+fn main() -> vec2f {
+    let p = point() / cell_size();
+    let center = hexagon_center(p);
+    let towards = p - center;
+    let middle_angle = round(atan2(towards.y, towards.x) / (TAU / 6.0)) * (TAU / 6.0);
+    return center * cell_size() - spread() * vec2f(cos(middle_angle), sin(middle_angle));
+}
+```

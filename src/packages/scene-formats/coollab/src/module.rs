@@ -118,6 +118,11 @@ const SHIPPED_MODULES: &[(&str, Option<Dimension>, &str)] = &[
         None,
         include_str!("../../../../apps/editor/res/Library/Modules/blend.wgsl"),
     ),
+    (
+        "coollab::hexagonal_grid",
+        None,
+        include_str!("../../../../apps/editor/res/Library/Modules/hexagonal_grid.wgsl"),
+    ),
 ];
 
 #[cfg(test)]

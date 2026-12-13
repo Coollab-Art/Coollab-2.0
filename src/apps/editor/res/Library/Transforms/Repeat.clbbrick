@@ -1,0 +1,31 @@
+```md
+A row of copies, centred on the original.
+
+Tip: wire it into another Repeat along another direction for a grid.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position", role: "modifier.input"},
+        {id: "count", type: "Integer", default: 3, domain: {min: {Inclusive: 1}, max: "Unbounded"}},
+        {id: "spacing", type: "Displacement", default: [0.5, 0]},
+    ],
+    outputs: [{id: "main", type: "Position", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["copies", "duplicate", "array", "clone"],
+}
+```
+
+```wgsl
+// The copy nearest the point, among `count` ones: the point read moved back onto the original.
+// Limited repetition, after Inigo Quilez's "Domain Repetition"
+// (https://iquilezles.org/articles/sdfrepetition/).
+fn main() -> Position {
+    let spacing = spacing();
+    let last = f32(max(count(), 1) - 1);
+    let along = dot(point(), spacing) / max(dot(spacing, spacing), 1e-12);
+    let copy = clamp(round(along + last / 2.0), 0.0, last);
+    return point() - (copy - last / 2.0) * spacing;
+}
+```

@@ -19,8 +19,6 @@
 import coollab::angle::TAU;
 
 fn main() -> Position {
-    // Each copy turned by 2.4 radians from the last and shifted, so their grids never line up.
-    
     var pos = position();
     if(normalized()==1u){
     pos.x=atan2(position().y,position().x)/TAU;

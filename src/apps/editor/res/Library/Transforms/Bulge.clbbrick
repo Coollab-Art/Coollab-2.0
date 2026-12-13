@@ -1,0 +1,24 @@
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "strength", type: "Number", default: 2, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["pinch", "swell", "magnify", "lens", "distort"],
+}
+```
+
+```wgsl
+// Inspired by https://www.shadertoy.com/view/ls2XWD
+fn main() -> vec2f {
+    let offset = point() - center();
+    let distance = length(offset);
+    if (distance == 0.0) {
+        return center();
+    }
+    return center() + offset / distance * pow(distance, strength());
+}
+```

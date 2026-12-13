@@ -1,0 +1,57 @@
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "cell_size", type: "Length", default: 0.1, editing: {scale: "log"}},
+        {
+            id: "cells",
+            type: "Enum",
+            options: ["squares", "triangles", "alternating_triangles", "hexagons", "hexagon_triangles"],
+        },
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["mosaic", "pixel art", "low resolution", "hexagons", "triangles"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+import coollab::hexagonal_grid::hexagon_center;
+
+// Every point of a cell reads what is at the cell's middle (a triangle's centroid).
+fn main() -> vec2f {
+    let p = point() / cell_size();
+    let cells = cells();
+    if cells == cells_HEXAGONS || cells == cells_HEXAGON_TRIANGLES {
+        let center = hexagon_center(p);
+        if cells == cells_HEXAGONS {
+            return center * cell_size();
+        }
+        // Six triangles from the centre to each flat side: a centroid lies a third of the
+        // hexagon's width from its centre.
+        let towards = p - center;
+        let middle_angle = round(atan2(towards.y, towards.x) / (TAU / 6.0)) * (TAU / 6.0);
+        return (center + vec2f(cos(middle_angle), sin(middle_angle)) / 3.0) * cell_size();
+    }
+    let corner = floor(p);
+    if cells == cells_SQUARES {
+        return (corner + 0.5) * cell_size();
+    }
+    let along = p - corner;
+    // Every other cell is cut along its other diagonal.
+    let parity = (i32(corner.x) + i32(corner.y)) & 1;
+    if cells == cells_TRIANGLES || parity == 0 {
+        // Cut from the top-left corner to the bottom-right one.
+        if along.x + along.y > 1.0 {
+            return (corner + 2.0 / 3.0) * cell_size();
+        }
+        return (corner + 1.0 / 3.0) * cell_size();
+    }
+    // Cut from the bottom-left corner to the top-right one.
+    if along.y > along.x {
+        return (corner + vec2f(1.0, 2.0) / 3.0) * cell_size();
+    }
+    return (corner + vec2f(2.0, 1.0) / 3.0) * cell_size();
+}
+```

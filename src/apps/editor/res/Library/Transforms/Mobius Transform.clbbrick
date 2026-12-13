@@ -1,0 +1,37 @@
+```md
+The map z -> (a z + b) / (c z + d) of the complex plane: it sends circles and lines to circles and lines.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "a", type: "Vector2", default: [1, 0]},
+        {id: "b", type: "Vector2", default: [1, 0]},
+        {id: "c", type: "Vector2", default: [1, 0]},
+        {id: "d", type: "Vector2", default: [0, 0]},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["moebius", "complex", "conformal", "homography"],
+}
+```
+
+```wgsl
+// https://en.wikipedia.org/wiki/M%C3%B6bius_transformation
+fn main() -> vec2f {
+    let z = point();
+    return complex_division(complex_product(a(), z) + b(), complex_product(c(), z) + d());
+}
+
+fn complex_product(left: vec2f, right: vec2f) -> vec2f {
+    return vec2f(left.x * right.x - left.y * right.y, left.x * right.y + left.y * right.x);
+}
+
+fn complex_division(numerator: vec2f, denominator: vec2f) -> vec2f {
+    return vec2f(
+        numerator.x * denominator.x + numerator.y * denominator.y,
+        numerator.y * denominator.x - numerator.x * denominator.y,
+    ) / dot(denominator, denominator);
+}
+```

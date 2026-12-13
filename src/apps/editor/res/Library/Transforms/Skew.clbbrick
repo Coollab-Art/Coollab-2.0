@@ -1,0 +1,19 @@
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "strength", type: "Vector2", default: [0.25, 0]},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["shear", "slant", "italic"],
+}
+```
+
+```wgsl
+// Sliding the point read back slides what is read at it forward.
+fn main() -> vec2f {
+    let p = point();
+    return vec2f(p.x - strength().x * p.y, p.y - strength().y * p.x);
+}
+```
