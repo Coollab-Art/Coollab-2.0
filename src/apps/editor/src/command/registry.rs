@@ -141,6 +141,7 @@ registry! {
     entry!(controllers::set_action::SetAction),
     entry!(controllers::set_learn_mode::SetLearnMode),
     entry!(controllers::set_range::SetRange),
+    entry!(controllers::set_reading::SetReading),
     entry!(controllers::set_takeover::SetTakeover),
     entry!(controllers::stop_learning::StopLearning),
     entry!(controllers_window::close::Close),

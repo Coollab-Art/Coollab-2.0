@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Control, ControlKind, DeviceName, Mapping};
+use crate::{Control, ControlKind, DeviceName, Mapping, RelativeEncoding, SetBy};
 use slots::{EditingSpec, SoftRange, Step};
 
 fn number(value: f64) -> Value {
@@ -11,8 +11,29 @@ fn numbers(min: f64, max: f64, takeover: Takeover) -> Action {
         range: MappedRange::Numbers {
             range: ValueRange::new(min, max),
             step: None,
+            scale: RangeScale::Linear,
         },
         takeover,
+    }
+}
+
+const ABSOLUTE: Reading = Reading {
+    mode: ReadingMode::Absolute,
+    set_by: SetBy::Detected { settled: true },
+};
+
+fn relative(encoding: RelativeEncoding) -> Reading {
+    Reading {
+        mode: ReadingMode::Relative(encoding),
+        set_by: SetBy::Chosen,
+    }
+}
+
+/// `range` on `scale`, picked up.
+fn numbers_on(range: ValueRange, scale: RangeScale, step: Option<Step>) -> Action {
+    Action::Continuous {
+        range: MappedRange::Numbers { range, step, scale },
+        takeover: Takeover::Pickup,
     }
 }
 
@@ -35,12 +56,22 @@ fn selected(index: usize) -> Value {
 /// Runs `motions` one after the other, each seeing the value the previous
 /// one set, as the host applies each before the next: what each set.
 fn run(action: &Action, start: Value, motions: &[Motion]) -> Vec<Option<Value>> {
+    run_read(ABSOLUTE, action, start, motions)
+}
+
+/// [`run`], its control changes read as `reading` says.
+fn run_read(
+    reading: Reading,
+    action: &Action,
+    start: Value,
+    motions: &[Motion],
+) -> Vec<Option<Value>> {
     let mut state = TakeoverState::default();
     let mut current = start;
     motions
         .iter()
         .map(|motion| {
-            let new = evaluate(*motion, action, &current, &mut state).unwrap();
+            let new = evaluate(*motion, reading, action, &current, &mut state).unwrap();
             if let Some(new) = &new {
                 current = new.clone();
             }
@@ -72,6 +103,7 @@ fn a_position_onto_an_integer_rounds_and_snaps_to_the_step() {
         range: MappedRange::Numbers {
             range: ValueRange::new(1.0, 9.0),
             step: Some(Step::new(2.0, 1.0).unwrap()),
+            scale: RangeScale::Linear,
         },
         takeover: Takeover::Jump,
     };
@@ -197,6 +229,7 @@ fn pickup_lets_go_once_the_value_is_set_otherwise() {
     let mut evaluate_at = |position, current: f64| {
         evaluate(
             Motion::Position(position),
+            ABSOLUTE,
             &action,
             &number(current),
             &mut state,
@@ -254,11 +287,11 @@ fn a_trigger_fires_on_press_only() {
     let untriggered = Value::Event(EventValue::default());
     let mut state = TakeoverState::default();
     assert_eq!(
-        evaluate(Motion::Press, &action, &untriggered, &mut state).unwrap(),
+        evaluate(Motion::Press, ABSOLUTE, &action, &untriggered, &mut state).unwrap(),
         Some(Value::Event(EventValue::triggered_if(true)))
     );
     assert_eq!(
-        evaluate(Motion::Release, &action, &untriggered, &mut state).unwrap(),
+        evaluate(Motion::Release, ABSOLUTE, &action, &untriggered, &mut state).unwrap(),
         None
     );
 }
@@ -337,6 +370,7 @@ fn a_toggle_onto_a_number_errs() {
     assert!(
         evaluate(
             Motion::Press,
+            ABSOLUTE,
             &action,
             &number(1.0),
             &mut TakeoverState::default()
@@ -345,17 +379,204 @@ fn a_toggle_onto_a_number_errs() {
     );
 }
 
+/// Each convention's one-detent values, up then down, step a number by its step.
 #[test]
-fn learning_takes_the_first_control_moved_never_a_release() {
-    let release = ControlEvent {
-        control: control(ControlKind::Note(1)),
-        motion: Motion::Release,
+fn each_relative_convention_steps_both_ways_by_the_step() {
+    let step = Step::new(0.5, 0.0).unwrap();
+    for (encoding, up, down) in [
+        (RelativeEncoding::TwosComplement, 1, 127),
+        (RelativeEncoding::BinaryOffset, 65, 63),
+        (RelativeEncoding::SignMagnitude, 1, 65),
+    ] {
+        let action = numbers_on(ValueRange::new(0.0, 10.0), RangeScale::Linear, Some(step));
+        assert_eq!(
+            run_read(
+                relative(encoding),
+                &action,
+                number(5.0),
+                &[
+                    Motion::ControlChange(up),
+                    Motion::ControlChange(down),
+                    Motion::ControlChange(down)
+                ]
+            ),
+            [Some(number(5.5)), Some(number(5.0)), Some(number(4.5))],
+            "{encoding:?}"
+        );
+    }
+}
+
+/// With no step, a detent is a 127th of the range, as a knob's.
+#[test]
+fn a_relative_step_with_no_step_moves_by_a_127th_of_the_range() {
+    let action = numbers_on(ValueRange::new(0.0, 127.0), RangeScale::Linear, None);
+    assert_eq!(
+        run_read(
+            relative(RelativeEncoding::TwosComplement),
+            &action,
+            number(10.0),
+            &[Motion::ControlChange(3), Motion::ControlChange(127)]
+        ),
+        [Some(number(13.0)), Some(number(12.0))]
+    );
+}
+
+/// A relative control moves from the value wherever it is, even with a pickup the control
+/// never caught, and a value past the range's end only comes back.
+#[test]
+fn a_relative_step_never_jumps_whatever_the_takeover() {
+    for takeover in [Takeover::Pickup, Takeover::Jump, Takeover::ValueScaling] {
+        let action = Action::Continuous {
+            range: MappedRange::Numbers {
+                range: ValueRange::new(0.0, 1.0),
+                step: Some(Step::new(0.1, 0.0).unwrap()),
+                scale: RangeScale::Linear,
+            },
+            takeover,
+        };
+        let binary_offset = relative(RelativeEncoding::BinaryOffset);
+        let set = run_read(
+            binary_offset,
+            &action,
+            number(0.5),
+            &[Motion::ControlChange(65)],
+        );
+        assert!(
+            matches!(set[..], [Some(Value::Number(NumberValue(value)))] if (value - 0.6).abs() < 1e-9),
+            "{takeover:?}: {set:?}"
+        );
+        let past = run_read(
+            binary_offset,
+            &action,
+            number(3.0),
+            &[Motion::ControlChange(65), Motion::ControlChange(63)],
+        );
+        assert!(
+            matches!(past[..], [None, Some(Value::Number(NumberValue(value)))] if (value - 2.9).abs() < 1e-9),
+            "{takeover:?}: {past:?}"
+        );
+    }
+}
+
+#[test]
+fn an_absolute_control_change_is_a_position() {
+    let action = numbers(0.0, 127.0, Takeover::Jump);
+    assert_eq!(
+        run(&action, number(0.0), &[Motion::ControlChange(64)]),
+        [Some(number(64.0))]
+    );
+}
+
+#[test]
+fn a_logarithmic_range_has_its_geometric_mean_in_its_middle() {
+    let action = Action::Continuous {
+        range: MappedRange::Numbers {
+            range: ValueRange::new(1.0, 100.0),
+            step: None,
+            scale: RangeScale::Logarithmic,
+        },
+        takeover: Takeover::Jump,
     };
-    let moved = ControlEvent {
-        control: control(ControlKind::ControlChange(14)),
-        motion: Motion::Position(0.3),
+    let set = run(&action, number(50.0), &[Motion::Position(0.5)]);
+    assert!(
+        matches!(set[..], [Some(Value::Number(NumberValue(value)))] if (value - 10.0).abs() < 1e-9),
+        "{set:?}"
+    );
+    // A negative range is spread by its magnitudes.
+    let negative = Action::Continuous {
+        range: MappedRange::Numbers {
+            range: ValueRange::new(-1.0, -100.0),
+            step: None,
+            scale: RangeScale::Logarithmic,
+        },
+        takeover: Takeover::Jump,
     };
-    assert_eq!(learned_control(&[release, moved.clone()]), Some(&moved));
+    let set = run(&negative, number(0.0), &[Motion::Position(0.5)]);
+    assert!(
+        matches!(set[..], [Some(Value::Number(NumberValue(value)))] if (value + 10.0).abs() < 1e-9),
+        "{set:?}"
+    );
+}
+
+/// A detent of a logarithmic range multiplies the value: 127 of them cross the whole range.
+#[test]
+fn a_relative_step_on_a_logarithmic_range_moves_along_its_scale() {
+    let action = numbers_on(ValueRange::new(1.0, 100.0), RangeScale::Logarithmic, None);
+    let mut state = TakeoverState::default();
+    let set = evaluate(
+        Motion::Step(127),
+        ABSOLUTE,
+        &action,
+        &number(1.0),
+        &mut state,
+    )
+    .unwrap();
+    assert!(
+        matches!(set, Some(Value::Number(NumberValue(value))) if (value - 100.0).abs() < 1e-9),
+        "{set:?}"
+    );
+}
+
+#[test]
+fn a_logarithmic_range_reaching_0_is_refused() {
+    let mapping = Mapping::learned(
+        control(ControlKind::ControlChange(1)),
+        ABSOLUTE,
+        &number(0.5),
+        &EditingSpec::of_soft_range(1.0, 10.0),
+        EditingSpec::of_soft_range(1.0, 10.0).display_range(None, slots::ValueType::Number),
+    )
+    .unwrap();
+    for (min, max) in [(-1.0, 1.0), (0.0, 1.0), (-2.0, 0.0)] {
+        let action = numbers_on(ValueRange::new(min, max), RangeScale::Logarithmic, None);
+        assert!(mapping.verify_action(&action).is_err(), "{min}..{max}");
+        assert!(
+            evaluate(
+                Motion::Position(0.5),
+                ABSOLUTE,
+                &action,
+                &number(0.5),
+                &mut TakeoverState::default()
+            )
+            .is_err()
+        );
+    }
+}
+
+/// Learning copies the input's logarithmic scale: a range ending at 0 starts off it, one crossing 0
+/// is spanned linearly.
+#[test]
+fn a_mapping_learned_on_a_logarithmic_input_is_logarithmic() {
+    let span_of = |min: f64, max: f64| {
+        let mut editing = EditingSpec::of_soft_range(min, max);
+        editing.scale = slots::Scale::Logarithmic {
+            drag_log_speed: None,
+        };
+        let mapping = Mapping::learned(
+            control(ControlKind::ControlChange(1)),
+            ABSOLUTE,
+            &number(1.0),
+            &editing,
+            editing.display_range(None, slots::ValueType::Number),
+        )
+        .unwrap();
+        let Action::Continuous {
+            range: MappedRange::Numbers { range, scale, .. },
+            ..
+        } = mapping.action
+        else {
+            panic!("a knob onto a number spans a range: {:?}", mapping.action);
+        };
+        (range, scale)
+    };
+    let logarithmic = |min, max| (ValueRange::new(min, max), RangeScale::Logarithmic);
+    assert_eq!(span_of(0.1, 10.0), logarithmic(0.1, 10.0));
+    assert_eq!(span_of(0.0, 10.0), logarithmic(0.01, 10.0));
+    assert_eq!(span_of(-10.0, 0.0), logarithmic(-10.0, -0.01));
+    assert_eq!(
+        span_of(-1.0, 1.0),
+        (ValueRange::new(-1.0, 1.0), RangeScale::Linear)
+    );
 }
 
 #[test]
@@ -364,6 +585,7 @@ fn a_mapping_onto_a_vector_is_refused() {
     assert!(
         Mapping::learned(
             control(ControlKind::ControlChange(1)),
+            Reading::unheard(ControlKind::ControlChange(1)),
             &vector,
             &EditingSpec::default(),
             SoftRange::default()
@@ -376,6 +598,7 @@ fn a_mapping_onto_a_vector_is_refused() {
 fn a_continuous_control_learned_on_a_number_spans_its_soft_range() {
     let mapping = Mapping::learned(
         control(ControlKind::ControlChange(1)),
+        Reading::unheard(ControlKind::ControlChange(1)),
         &number(5.0),
         &EditingSpec::of_soft_range(2.0, 8.0),
         EditingSpec::of_soft_range(2.0, 8.0).display_range(None, slots::ValueType::Number),
@@ -386,9 +609,10 @@ fn a_continuous_control_learned_on_a_number_spans_its_soft_range() {
         Action::Continuous {
             range: MappedRange::Numbers {
                 range: ValueRange::new(2.0, 8.0),
-                step: None
+                step: None,
+                scale: RangeScale::Linear,
             },
-            takeover: Takeover::Pickup
+            takeover: Takeover::Pickup,
         }
     );
 }
@@ -397,6 +621,7 @@ fn a_continuous_control_learned_on_a_number_spans_its_soft_range() {
 fn an_action_must_suit_the_value_it_was_learned_for() {
     let mapping = Mapping::learned(
         control(ControlKind::Button(0)),
+        Reading::unheard(ControlKind::Button(0)),
         &Value::Bool(BoolValue(false)),
         &EditingSpec::default(),
         SoftRange::default(),
@@ -434,6 +659,7 @@ fn an_action_must_suit_the_value_it_was_learned_for() {
 fn an_action_stepping_through_no_option_is_refused() {
     let mapping = Mapping::learned(
         control(ControlKind::Button(0)),
+        Reading::unheard(ControlKind::Button(0)),
         &selected(0),
         &EditingSpec::of_options(options()),
         SoftRange::default(),
@@ -456,10 +682,42 @@ fn a_pickup_shows_where_its_control_waits_until_it_follows() {
     let action = numbers(0.0, 10.0, Takeover::Pickup);
     let mut state = TakeoverState::default();
     assert_eq!(pickup_position(&action, &number(5.0), &state), None);
-    evaluate(Motion::Position(0.2), &action, &number(5.0), &mut state).unwrap();
+    evaluate(
+        Motion::Position(0.2),
+        ABSOLUTE,
+        &action,
+        &number(5.0),
+        &mut state,
+    )
+    .unwrap();
     assert_eq!(pickup_position(&action, &number(5.0), &state), Some(0.2));
     // Crossing the value catches it.
-    let caught = evaluate(Motion::Position(0.6), &action, &number(5.0), &mut state).unwrap();
+    let caught = evaluate(
+        Motion::Position(0.6),
+        ABSOLUTE,
+        &action,
+        &number(5.0),
+        &mut state,
+    )
+    .unwrap();
     assert_eq!(caught, Some(number(6.0)));
     assert_eq!(pickup_position(&action, &number(6.0), &state), None);
+}
+
+/// An encoder onto a button presses on each turn, where a knob's position would have to pass
+/// the middle.
+#[test]
+fn an_encoder_presses_a_button_on_each_turn() {
+    let action = Action::Button(ButtonAction::Toggle);
+    let off = Value::Bool(BoolValue(false));
+    let on = Value::Bool(BoolValue(true));
+    assert_eq!(
+        run_read(
+            relative(RelativeEncoding::TwosComplement),
+            &action,
+            off.clone(),
+            &[Motion::ControlChange(1), Motion::ControlChange(127)]
+        ),
+        [Some(on), Some(off)]
+    );
 }

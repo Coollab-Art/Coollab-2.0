@@ -879,6 +879,7 @@ mod tests {
         };
         let mapping = control::Mapping::learned(
             control,
+            control::Reading::unheard(control::ControlKind::ControlChange(14)),
             &Value::Number(NumberValue(0.5)),
             &slots::EditingSpec::of_soft_range(0.0, 1.0),
             slots::SoftRange::default(),

@@ -4,7 +4,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{ControllerMapping, Edit, MappingId, NodeId, input_id};
-use control::{Control, Mapping};
+use control::{Control, Mapping, Reading};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -29,6 +29,10 @@ pub struct Map {
     /// the virtual controller is the device `Virtual controller`, its controls
     /// `{"Slider": 0}` to `{"Slider": 7}` and `{"Button": 0}` to `{"Button": 7}`.
     pub control: Control,
+    /// How its control changes are read (`controllers.set_reading`); left out, read as
+    /// positions until the control's messages show it is an endless encoder.
+    #[serde(default)]
+    pub reading: Option<Reading>,
 }
 
 impl Command for Map {
@@ -41,8 +45,10 @@ impl Command for Map {
         let (current, _) = (node.unwired_value(&SlotPath::of_slot(self.slot.clone())))
             .internal_context("mapping an input availability found a value on")?;
         let dimension = node.dimension();
+        let reading = (self.reading).unwrap_or(Reading::unheard(self.control.kind));
         let mapping = Mapping::learned(
             self.control,
+            reading,
             &current,
             &input.fields(dimension).editing_spec,
             input.display_range(dimension),

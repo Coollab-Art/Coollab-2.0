@@ -16,8 +16,9 @@ use utils::Result;
 #[serde(deny_unknown_fields)]
 pub struct SetRange {
     pub mapping: MappingId,
-    /// `{"Numbers": {"range": {"min": 0, "max": 10}, "step": null}}` for a
-    /// number or an integer; `{"Options": [...]}` for an Enum, in the order the
+    /// `{"Numbers": {"range": {"min": 0, "max": 10}, "step": null, "scale": "Linear"}}` for a
+    /// number or an integer, its scale `Linear` or `Logarithmic` (a range of one sign, neither
+    /// end at 0); `{"Options": [...]}` for an Enum, in the order the
     /// control's travel steps through them; `"Bool"` for a Bool.
     pub range: MappedRange,
 }

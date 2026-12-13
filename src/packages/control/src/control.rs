@@ -39,12 +39,13 @@ pub enum ControlKind {
 pub enum Motion {
     /// An absolute control moved to this position, in [0, 1].
     Position(f64),
+    /// A MIDI control change's value, its 7 bits as the device sent them: a knob's position or
+    /// an endless encoder's step, as its mapping's [`crate::Reading`] says.
+    ControlChange(u8),
     Press,
     Release,
     /// An endless encoder turned by this many detents, negative for the other
-    /// way.
-    // TODO(MIDI) no backend sends one yet: a MIDI encoder sends control changes, read as relative
-    // only once its mapping says so.
+    /// way: a control change read as relative.
     Step(i64),
 }
 

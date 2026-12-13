@@ -1278,8 +1278,10 @@ dependencies = [
  "schemars",
  "serde",
  "slots",
+ "tasks",
  "tracing",
  "utils",
+ "web-time",
  "wmidi",
 ]
 

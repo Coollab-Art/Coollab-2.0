@@ -1,7 +1,7 @@
-use crate::Control;
+use crate::{Control, Reading};
 use serde::{Deserialize, Serialize};
 use slots::prelude::*;
-use slots::{EditingSpec, SoftRange, ValueRange, ValueType};
+use slots::{EditingSpec, Scale, SoftRange, ValueRange, ValueType};
 use utils::{Result, user_error};
 
 /// What a control does to the value it is mapped onto. The value itself, its
@@ -9,6 +9,10 @@ use utils::{Result, user_error};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Mapping {
     pub control: Control,
+    /// How its control's control changes are read: as positions or as an encoder's steps. Apart
+    /// from the action, as a property of the control's messages, so a host storing each field
+    /// on its own revises it without touching what the user set of the action.
+    pub reading: Reading,
     pub action: Action,
     /// The ValueType it was learned for: onto a value of another, the
     /// mapping is broken.
@@ -17,7 +21,8 @@ pub struct Mapping {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum Action {
-    /// A position of the control sets the value at that place of `range`.
+    /// A position of the control sets the value at that place of `range`; a step moves it
+    /// along `range`, whatever the takeover.
     Continuous {
         range: MappedRange,
         takeover: Takeover,
@@ -33,15 +38,25 @@ pub enum Action {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum MappedRange {
     /// For a number or an integer: from `range.min` at one end to `range.max`
-    /// at the other, on `step` if it has one, an integer rounded.
+    /// at the other along `scale`, on `step` if it has one, an integer rounded.
     Numbers {
         range: ValueRange,
         step: Option<slots::Step>,
+        scale: RangeScale,
     },
     /// For an Enum: its options spread along the travel, in order.
     Options(Vec<EnumOption>),
     /// For a Bool: false on the first half, true on the second.
     Bool,
+}
+
+/// How a control's travel spreads over a [`MappedRange::Numbers`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+pub enum RangeScale {
+    Linear,
+    /// Each part of the travel multiplies the value by as much: half way along 1 to 100 is 10.
+    /// Only for a range of one sign, neither end at 0.
+    Logarithmic,
 }
 
 /// What an absolute control does when its position and the value disagree,
@@ -124,11 +139,14 @@ impl MappableKind {
 
 impl Mapping {
     /// `control` mapped onto a value now `current`, edited as `editing` says, whose control spans
-    /// `display_range` (`InputSlot::display_range`): a continuous control spans it and picks the
-    /// value up; a button triggers an Event, toggles a Bool, steps an Enum and recalls `current`
-    /// for anything else. Errs on a value no control can drive.
+    /// `display_range` (`InputSlot::display_range`): a continuous control spans it on the
+    /// editing's scale, reads its control changes as `reading` says ([`crate::Router::route`]
+    /// detects it while learning) and picks the value up; a button triggers an Event, toggles a
+    /// Bool, steps an Enum and recalls `current` for anything else. Errs on a value no control
+    /// can drive.
     pub fn learned(
         control: Control,
+        reading: Reading,
         current: &Value,
         editing: &EditingSpec,
         display_range: SoftRange,
@@ -160,23 +178,32 @@ impl Mapping {
                 range: MappedRange::Options(options()?),
                 takeover: Takeover::Pickup,
             },
-            (MappableKind::Scalar | MappableKind::Integer, true) => Action::Continuous {
-                range: MappedRange::Numbers {
-                    // A span suiting the ValueType where the input's leaves an end open.
-                    range: display_range
-                        .both_ends()
-                        .unwrap_or(if value_type.is_integer() {
-                            ValueRange::new(0.0, 10.0)
-                        } else {
-                            ValueRange::new(0.0, 1.0)
-                        }),
-                    step: editing.step,
-                },
-                takeover: Takeover::Pickup,
-            },
+            (MappableKind::Scalar | MappableKind::Integer, true) => {
+                // A span suiting the ValueType where the input's leaves an end open.
+                let range = display_range
+                    .both_ends()
+                    .unwrap_or(if value_type.is_integer() {
+                        ValueRange::new(0.0, 10.0)
+                    } else {
+                        ValueRange::new(0.0, 1.0)
+                    });
+                let (range, scale) = match editing.scale {
+                    Scale::Logarithmic { .. } => logarithmic_span(range),
+                    Scale::Linear { .. } => (range, RangeScale::Linear),
+                };
+                Action::Continuous {
+                    range: MappedRange::Numbers {
+                        range,
+                        step: editing.step,
+                        scale,
+                    },
+                    takeover: Takeover::Pickup,
+                }
+            }
         };
         Ok(Self {
             control,
+            reading,
             action,
             learned_for: value_type,
         })
@@ -235,7 +262,52 @@ impl Mapping {
                         .fix("give it at least one option"),
                 )
             }
+            Action::Continuous {
+                range: MappedRange::Numbers { range, scale, .. },
+                ..
+            } => scale.verify_spans(*range),
             Action::Continuous { .. } | Action::Button(_) => Ok(()),
+        }
+    }
+}
+
+/// How far from 0 a logarithmic range learned from one ending at 0 starts, as a part of its
+/// other end: three decades, as much travel as a drag's logarithmic scale gives a value.
+const LOGARITHMIC_START_FROM_0: f64 = 1.0 / 1000.0;
+
+/// `range` spanned logarithmically: an end at 0, as a Length's range starts, moved off it to
+/// [`LOGARITHMIC_START_FROM_0`] of the other end. A range crossing 0 is spanned linearly
+/// instead, since either side alone would drop the values of the other.
+fn logarithmic_span(range: ValueRange) -> (ValueRange, RangeScale) {
+    let (min, max) = (range.min.0, range.max.0);
+    let range = match (min == 0.0, max == 0.0) {
+        (true, false) => ValueRange::new(max * LOGARITHMIC_START_FROM_0, max),
+        (false, true) => ValueRange::new(min, min * LOGARITHMIC_START_FROM_0),
+        (true, true) | (false, false) => range,
+    };
+    match RangeScale::Logarithmic.verify_spans(range) {
+        Ok(()) => (range, RangeScale::Logarithmic),
+        Err(_) => (range, RangeScale::Linear),
+    }
+}
+
+impl RangeScale {
+    /// Why it can't spread a control's travel over `range`, if it can't: a logarithmic scale
+    /// never reaches 0, nor crosses it.
+    pub fn verify_spans(self, range: ValueRange) -> Result<()> {
+        match self {
+            RangeScale::Linear => Ok(()),
+            RangeScale::Logarithmic => {
+                let (min, max) = (range.min.0, range.max.0);
+                if min * max > 0.0 && min.is_finite() && max.is_finite() {
+                    Ok(())
+                } else {
+                    Err(user_error!(
+                        "a logarithmic scale cannot span from {min} to {max}, which reaches 0"
+                    )
+                    .fix("give the range two ends of one sign, neither at 0, or a linear scale"))
+                }
+            }
         }
     }
 }
@@ -272,6 +344,7 @@ mod tests {
             for value in &values {
                 let mapping = Mapping::learned(
                     control.clone(),
+                    Reading::unheard(kind),
                     value,
                     &EditingSpec::of_options(options.clone()),
                     SoftRange::default(),

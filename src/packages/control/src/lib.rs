@@ -10,10 +10,12 @@ mod control;
 mod devices;
 mod evaluation;
 mod mapping;
+mod reading;
 mod routing;
 
 pub use control::*;
 pub use devices::*;
 pub use evaluation::*;
 pub use mapping::*;
+pub use reading::*;
 pub use routing::*;

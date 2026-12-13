@@ -1,7 +1,8 @@
 //! The controllers the editor hears - MIDI devices and the virtual controller -
 //! and what their moves do: each frame, the controls moved since the last one
 //! become commands, a value set as a slider drag sets it, an Event triggered as
-//! its button triggers it, or a control learned onto the value waiting for one.
+//! its button triggers it, a control learned onto the value waiting for one, or
+//! the reading of an encoder's mapping as its messages reveal it.
 //! See `355-Controller Mappings.md`.
 
 use crate::command::commands::{controllers, preview};
@@ -12,6 +13,7 @@ use control::{Devices, Mapping, OpenMidi, Router, TakeoverState};
 use slots::prelude::Value;
 use slots::{SlotId, SlotPath};
 use std::collections::BTreeSet;
+use tasks::Tasks;
 use utils::Result;
 
 /// The devices, and what the session remembers of them: never saved.
@@ -40,11 +42,15 @@ pub struct LearnTarget {
 }
 
 impl Controllers {
-    /// Hears the MIDI ports when `open_midi` says so, calling `wake` on each
-    /// control moved, from the thread it arrives on.
-    pub fn new(open_midi: OpenMidi, wake: impl Fn() + Send + Sync + 'static) -> Self {
+    /// Hears the MIDI ports when `open_midi` says so, watched by a task of `tasks`, calling
+    /// `wake` on each control moved, from the thread it arrives on.
+    pub fn new(
+        tasks: &Tasks,
+        open_midi: OpenMidi,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         Self {
-            devices: Devices::new(open_midi, wake),
+            devices: Devices::new(tasks, open_midi, wake),
             router: Router::new(),
             failing: BTreeSet::new(),
             learning: None,
@@ -76,8 +82,10 @@ impl Controllers {
 
 /// The commands the controls moved since the last frame issue, against the document as this
 /// frame's other commands left it: the mapping learned, the value each target ends the frame at,
-/// each Event triggered. A broken mapping drives nothing; one failing to drive its value, and
-/// the MIDI ports failing, are statuses.
+/// each Event triggered, each reading detection revised. A broken mapping drives nothing; one
+/// failing to drive its value, and the MIDI ports failing, are statuses. A control change being
+/// learned is learned a moment after its first message even if it sends no other: a frame runs
+/// then.
 pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>> {
     let controllers = &mut *ctx.controllers;
     ctx.errors.set_status_from(
@@ -90,12 +98,19 @@ pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>>
         .filter(|(_, mapping)| document.verify_controller_mapping(mapping).is_ok())
         .map(|(id, mapping)| (id, (mapping.node, mapping.slot.clone()), &mapping.mapping))
         .collect();
+    let now = ctx.tasks.now();
     let routed = controllers.router.route(
         &events,
         controllers.learning.is_some(),
+        now,
         &usable,
         |(node, slot)| current_value(document, *node, slot),
     );
+    if let Some(at) = controllers.router.learn_decides_at() {
+        ctx.ui
+            .ctx()
+            .request_repaint_after(at.saturating_duration_since(now));
+    }
     show_failures(
         ctx.errors,
         &mut controllers.failing,
@@ -103,12 +118,16 @@ pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>>
         routed.outcomes,
     );
     let mut commands: Vec<Box<dyn Command>> = Vec::new();
-    if let (Some(control), Some(target)) = (routed.learned, &controllers.learning) {
+    if let (Some((control, reading)), Some(target)) = (routed.learned, &controllers.learning) {
         commands.push(Box::new(controllers::Map {
             node: target.node,
             slot: target.slot.clone(),
             control,
+            reading: Some(reading),
         }));
+    }
+    for (mapping, reading) in routed.revisions {
+        commands.push(Box::new(controllers::SetReading { mapping, reading }));
     }
     for ((node, slot), value) in routed.values {
         commands.push(Box::new(controllers::DriveValue { node, slot, value }));

@@ -429,6 +429,7 @@ fn slider_driving_amount(editor: &mut TestEditor) -> NodeId {
         node,
         slot: SlotId::new("amount").unwrap(),
         control: VirtualController::control(ControlKind::Slider(0)),
+        reading: None,
     });
     let mapping = serde_json::from_value(answer["mapping"].clone()).unwrap();
     editor

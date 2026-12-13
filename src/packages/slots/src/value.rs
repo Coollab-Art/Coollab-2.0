@@ -576,7 +576,7 @@ mod tests {
 
     /// The schema describes the glam-backed values as plain arrays (their
     /// `#[schemars(with = ..)]`), which holds only while glam serializes them
-    /// that way - a promise to every client of `graph.set_pin_value`.
+    /// that way - a promise to every client of `graph.set_slot_value`.
     #[test]
     fn glam_backed_values_are_the_arrays_their_schema_declares() {
         let cases = [

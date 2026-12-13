@@ -5,6 +5,7 @@ use crate::{ControlEvent, DeviceName};
 use midi::MidiPorts;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use tasks::Tasks;
 use utils::{Error, lock};
 pub use virtual_controller::*;
 
@@ -43,17 +44,21 @@ impl EventQueue {
 }
 
 impl Devices {
-    /// Watches the MIDI ports on a thread of its own, opening each one plugged in,
-    /// when `open_midi` says so. Calls `wake` on each event a device sends, from
-    /// the thread it arrives on: an app idle between frames runs one to read it.
-    pub fn new(open_midi: OpenMidi, wake: impl Fn() + Send + Sync + 'static) -> Self {
+    /// Watches the MIDI ports with a task of `tasks`, opening each one plugged in, when
+    /// `open_midi` says so, until dropped. Calls `wake` on each event a device sends, from the
+    /// thread it arrives on: an app idle between frames runs one to read it.
+    pub fn new(
+        tasks: &Tasks,
+        open_midi: OpenMidi,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         let events = Arc::new(EventQueue {
             events: Mutex::default(),
             wake: Box::new(wake),
         });
         Self {
             midi: match open_midi {
-                OpenMidi::Yes => Some(MidiPorts::watch(events.clone())),
+                OpenMidi::Yes => Some(MidiPorts::watch(tasks, events.clone())),
                 OpenMidi::No => None,
             },
             virtual_controller: VirtualController::new(events.clone()),

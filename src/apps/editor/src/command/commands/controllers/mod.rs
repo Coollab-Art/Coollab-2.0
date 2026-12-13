@@ -10,6 +10,7 @@ pub(in crate::command) mod remove;
 pub(in crate::command) mod set_action;
 pub(in crate::command) mod set_learn_mode;
 pub(in crate::command) mod set_range;
+pub(in crate::command) mod set_reading;
 pub(in crate::command) mod set_takeover;
 pub(in crate::command) mod stop_learning;
 
@@ -20,6 +21,7 @@ pub use remove::Remove;
 pub use set_action::SetAction;
 pub use set_learn_mode::SetLearnMode;
 pub use set_range::SetRange;
+pub use set_reading::SetReading;
 pub use set_takeover::SetTakeover;
 pub use stop_learning::StopLearning;
 
@@ -78,9 +80,14 @@ fn found_continuous(ctx: &CommandContext, id: MappingId) -> Result<(MappedRange,
 
 /// Gives the mapping `id`, which availability found, the action `action`.
 fn set_action(ctx: &mut CommandContext, id: MappingId, action: Action) -> Result<()> {
-    let mut mapping: ControllerMapping = (ctx.document.controller_mapping(id))
-        .with_internal_context(|| format!("mapping {id}, which availability found, is gone"))?
-        .clone();
+    let mut mapping = found_mapping(ctx, id)?;
     mapping.mapping.action = action;
     ctx.apply(Edit::SetControllerMapping { id, mapping })
+}
+
+/// The mapping `id`, which availability found.
+fn found_mapping(ctx: &CommandContext, id: MappingId) -> Result<ControllerMapping> {
+    let mapping = (ctx.document.controller_mapping(id))
+        .with_internal_context(|| format!("mapping {id}, which availability found, is gone"))?;
+    Ok(mapping.clone())
 }

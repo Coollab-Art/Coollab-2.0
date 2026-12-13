@@ -10,7 +10,10 @@ use crate::document::test_support::input;
 use crate::document::{MappingId, NodeId, output_id};
 use crate::project::MANIFEST;
 use crate::test_harness::TestEditor;
-use control::{Action, ControlKind, MappedRange, Takeover, VirtualController};
+use control::{
+    Action, Control, ControlKind, DeviceName, MappedRange, Reading, ReadingMode, RelativeEncoding,
+    SetBy, Takeover, VirtualController,
+};
 use coollab_formats::value_input_id;
 use egui::Pos2;
 use slots::SlotId;
@@ -195,12 +198,87 @@ fn a_reopened_project_keeps_its_mappings() {
     assert_eq!(target(&editor, mapping), value);
 }
 
+/// A reading detection revised is the app learning: undo walks past it, back to the user's own
+/// edit before. A reading the user chose is an edit of theirs, undone like any.
+#[test]
+fn a_detected_reading_is_no_undo_entry_a_chosen_one_is() {
+    let mut editor = TestEditor::new();
+    let value = number_value(&mut editor, 0.0);
+    let control = Control {
+        device: DeviceName("Test".into()),
+        channel: 0,
+        kind: ControlKind::ControlChange(14),
+    };
+    let answer = editor.run_command_json(controllers::Map {
+        node: value,
+        slot: value_input_id(),
+        control,
+        reading: None,
+    });
+    let mapping: MappingId = serde_json::from_value(answer["mapping"].clone()).unwrap();
+    let unheard = reading_of(&editor, mapping);
+    jump(&mut editor, value);
+    let detected = Reading {
+        mode: ReadingMode::Relative(RelativeEncoding::TwosComplement),
+        set_by: SetBy::Detected { settled: false },
+    };
+    editor
+        .run_command(controllers::SetReading {
+            mapping,
+            reading: detected,
+        })
+        .unwrap();
+    undo(&mut editor);
+    editor.settle();
+    assert_eq!(takeover_of(&editor, mapping), Takeover::Pickup);
+    assert_eq!(reading_of(&editor, mapping), detected);
+
+    let chosen = Reading {
+        mode: ReadingMode::Absolute,
+        set_by: SetBy::Chosen,
+    };
+    editor
+        .run_command(controllers::SetReading {
+            mapping,
+            reading: chosen,
+        })
+        .unwrap();
+    assert_eq!(reading_of(&editor, mapping), chosen);
+    undo(&mut editor);
+    editor.settle();
+    assert_eq!(reading_of(&editor, mapping), detected);
+    assert_ne!(detected, unheard);
+}
+
+fn takeover_of(editor: &TestEditor, mapping: MappingId) -> Takeover {
+    let Action::Continuous { takeover, .. } = editor
+        .document()
+        .controller_mapping(mapping)
+        .unwrap()
+        .mapping
+        .action
+    else {
+        panic!("not continuous")
+    };
+    takeover
+}
+
+fn reading_of(editor: &TestEditor, mapping: MappingId) -> Reading {
+    editor
+        .document()
+        .controller_mapping(mapping)
+        .unwrap()
+        .mapping
+        .reading
+}
+
 /// Maps the virtual controller's slider `index` onto the input `slot` of `node`.
 fn map_slider(editor: &mut TestEditor, node: NodeId, slot: &str, index: u8) -> MappingId {
     let answer = editor.run_command_json(controllers::Map {
         node,
         slot: SlotId::new(slot).unwrap(),
         control: VirtualController::control(ControlKind::Slider(index)),
+        reading: None,
     });
     serde_json::from_value(answer["mapping"].clone()).unwrap()
 }

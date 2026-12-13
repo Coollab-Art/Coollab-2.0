@@ -480,6 +480,10 @@ impl EditorState {
             let _ = watch_for_freezes;
             EditorFrameTimes::default()
         };
+        let controllers = Controllers::new(&tasks, open_midi, {
+            let egui_ctx = egui_ctx.clone();
+            move || egui_ctx.request_repaint()
+        });
         Ok(Self {
             scene_library,
             library_watcher: None,
@@ -533,10 +537,7 @@ impl EditorState {
                 ..Feedback::default()
             },
             nodes_menu_request: None,
-            controllers: Controllers::new(open_midi, {
-                let egui_ctx = egui_ctx.clone();
-                move || egui_ctx.request_repaint()
-            }),
+            controllers,
             window_captures: Vec::new(),
             ui_answers: Vec::new(),
             ui_automation: UiAutomation::installed_on(egui_ctx),

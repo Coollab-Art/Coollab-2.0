@@ -9,9 +9,10 @@ use crate::controllers::Controllers;
 use crate::document::{ControllerMapping, Document, MappingId, input_id};
 use crate::errors::show_error_body;
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
+use crate::widgets::{Enabled, add_enabled};
 use control::{
-    Action, BUTTON_COUNT, ButtonAction, Control, ControlKind, MappedRange, Mapping, SLIDER_COUNT,
-    Takeover, VirtualController,
+    Action, BUTTON_COUNT, ButtonAction, Control, ControlKind, MappedRange, Mapping, RangeScale,
+    Reading, ReadingMode, RelativeEncoding, SLIDER_COUNT, SetBy, Takeover, VirtualController,
 };
 use egui::{Button, ComboBox, Grid, RichText, Sense, Ui, Window};
 use slots::{Domain, DragSpeed, ValueRange, ValueType};
@@ -135,8 +136,8 @@ fn target_label(document: &Document, mapping: &ControllerMapping) -> String {
     }
 }
 
-/// What a mapping does, edited: a continuous control's range and takeover, a
-/// button's action onto a Bool.
+/// What a mapping does, edited: a continuous control's range, scale and takeover, a
+/// button's action onto a Bool, and how a control change is read.
 fn action_editor(ui: &mut Ui, id: MappingId, mapping: &Mapping, commands: &mut CommandQueue) {
     match &mapping.action {
         Action::Continuous { range, takeover } => {
@@ -182,6 +183,10 @@ fn action_editor(ui: &mut Ui, id: MappingId, mapping: &Mapping, commands: &mut C
             ui.label(button_label(button));
         }
     }
+    // Only a control change can be an endless encoder.
+    if let ControlKind::ControlChange(_) = mapping.control.kind {
+        reading_editor(ui, id, mapping.reading, commands);
+    }
 }
 
 /// A range of numbers' ends, onto a value of `value_type`, dragged as one undo entry each.
@@ -192,8 +197,8 @@ fn range_editor(
     value_type: ValueType,
     commands: &mut CommandQueue,
 ) {
-    let (span, step) = match range {
-        MappedRange::Numbers { range, step } => (*range, *step),
+    let (span, step, scale) = match range {
+        MappedRange::Numbers { range, step, scale } => (*range, *step, *scale),
         MappedRange::Options(_) => {
             ui.label("Through its options");
             return;
@@ -231,6 +236,7 @@ fn range_editor(
             range: MappedRange::Numbers {
                 range: ValueRange::new(min, max),
                 step,
+                scale,
             },
         });
     }
@@ -238,6 +244,85 @@ fn range_editor(
         commands.push(history::EndEntry {
             key: CoalesceKey::ControllerMapping(id),
         });
+    }
+    ComboBox::from_id_salt(("scale", id))
+        .selected_text(scale_label(scale))
+        .show_ui(ui, |ui| {
+            for option in [RangeScale::Linear, RangeScale::Logarithmic] {
+                let enabled = Enabled::when(
+                    option.verify_spans(span).is_ok(),
+                    "Give the range two ends of one sign, neither at 0, to spread it logarithmically",
+                );
+                let response = add_enabled(
+                    ui,
+                    enabled,
+                    Button::selectable(option == scale, scale_label(option)),
+                );
+                if response.clicked() && option != scale {
+                    commands.push(controllers::SetRange {
+                        mapping: id,
+                        range: MappedRange::Numbers {
+                            range: span,
+                            step,
+                            scale: option,
+                        },
+                    });
+                }
+            }
+        })
+        .response
+        .on_hover_text("How the control's travel spreads over the range");
+}
+
+/// How a control change's values are read, as positions or as an encoder's steps: a pick is the
+/// user's, never revised by what the control sends.
+fn reading_editor(ui: &mut Ui, id: MappingId, reading: Reading, commands: &mut CommandQueue) {
+    let selected = match reading.set_by {
+        SetBy::Detected { .. } => format!("{} (detected)", reading_label(reading.mode)),
+        SetBy::Chosen => reading_label(reading.mode).to_owned(),
+    };
+    ComboBox::from_id_salt(("reading", id))
+        .selected_text(selected)
+        .show_ui(ui, |ui| {
+            for mode in [
+                ReadingMode::Absolute,
+                ReadingMode::Relative(RelativeEncoding::TwosComplement),
+                ReadingMode::Relative(RelativeEncoding::BinaryOffset),
+                ReadingMode::Relative(RelativeEncoding::SignMagnitude),
+            ] {
+                let chosen = Reading {
+                    mode,
+                    set_by: SetBy::Chosen,
+                };
+                if ui
+                    .selectable_label(chosen == reading, reading_label(mode))
+                    .clicked()
+                    && chosen != reading
+                {
+                    commands.push(controllers::SetReading {
+                        mapping: id,
+                        reading: chosen,
+                    });
+                }
+            }
+        })
+        .response
+        .on_hover_text("A knob or fader sends positions; an endless encoder sends steps, written as its firmware does");
+}
+
+fn scale_label(scale: RangeScale) -> &'static str {
+    match scale {
+        RangeScale::Linear => "Linear",
+        RangeScale::Logarithmic => "Logarithmic",
+    }
+}
+
+fn reading_label(mode: ReadingMode) -> &'static str {
+    match mode {
+        ReadingMode::Absolute => "Positions",
+        ReadingMode::Relative(RelativeEncoding::TwosComplement) => "Steps (1 / 127)",
+        ReadingMode::Relative(RelativeEncoding::BinaryOffset) => "Steps (65 / 63)",
+        ReadingMode::Relative(RelativeEncoding::SignMagnitude) => "Steps (1 / 65)",
     }
 }
 

@@ -105,7 +105,7 @@ fn recomposing_removes_the_wires_of_its_members() {
             .run_command(SplitPin {
                 node,
                 side,
-                pin: path("table"),
+                slot: path("table"),
             })
             .unwrap();
     }
@@ -125,7 +125,7 @@ fn recomposing_removes_the_wires_of_its_members() {
         .run_command(RecomposePin {
             node,
             side: Side::Output,
-            pin: path("table"),
+            slot: path("table"),
         })
         .unwrap();
     assert_eq!(wires(&editor).len(), 1);
@@ -172,7 +172,7 @@ fn a_pasted_node_keeps_its_split_pins() {
         .run_command(SplitPin {
             node,
             side: Side::Output,
-            pin: path("table"),
+            slot: path("table"),
         })
         .unwrap();
     editor.paste_copy_of([node].into(), Pos2::new(0.0, 300.0));
