@@ -364,15 +364,22 @@ fn a_function_is_not_passed_as_one_of_an_input_it_lacks() {
     );
 }
 
-/// What a disk declares it computes: a function of `position`, never of another name.
+/// A function type's parameters have no name: its code names its arguments as it likes, and only
+/// their types are checked.
 #[test]
-fn main_taking_another_parameter_than_declared_is_refused() {
-    let misnamed = function(
+fn main_naming_its_argument_as_it_likes_is_accepted() {
+    let named = function(
         "fn main(p: vec2f) -> f32 { return length(p); }",
         typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
         &[],
     );
-    assert!(misnamed.verify().is_err());
+    named.verify().unwrap();
+    let mistyped = function(
+        "fn main(p: vec3f) -> f32 { return length(p); }",
+        typed(ValueType::SignedDistance, Form::FUNCTION_OF_A_POSITION_2D),
+        &[],
+    );
+    assert!(mistyped.verify().is_err());
 }
 
 #[test]

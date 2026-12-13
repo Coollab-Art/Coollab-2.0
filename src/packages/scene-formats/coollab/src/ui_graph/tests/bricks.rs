@@ -1877,7 +1877,7 @@ fn an_image_into_a_function_of_a_number_is_read_at_the_reader_s_point() {
 }
 
 /// A function of a point and a number wired into a function of a number is refused at its wire,
-/// naming the number: nothing binds it.
+/// naming the number's type: nothing binds it.
 #[test]
 fn a_function_of_the_point_and_a_number_into_a_function_input_is_refused() {
     let previewed = shown_last(
@@ -1890,7 +1890,7 @@ fn a_function_of_the_point_and_a_number_into_a_function_input_is_refused() {
     let error = compile_against(&previewed, &glowing_and_images_scenes())
         .unwrap_err()
         .to_string();
-    assert!(error.contains("'t'"), "{error}");
+    assert!(error.contains("Number"), "{error}");
 }
 
 const UNCLOSED_ID: SceneId = SceneId::from_raw(76);
