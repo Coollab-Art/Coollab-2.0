@@ -1,7 +1,3 @@
-```md
-A star of light on the origin: a glow, and a cross of rays along the axes.
-```
-
 ```json5
 {
     inputs: [

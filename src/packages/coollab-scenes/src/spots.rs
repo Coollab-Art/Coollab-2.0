@@ -130,26 +130,21 @@ pub struct TypeColumn {
 }
 
 impl MainTab {
-    /// The main tab a value of `slot_type` belongs in: a shape's distances in 3D Shapes for a
-    /// function of a `Position3D`, in 2D Shapes otherwise (a single one included); an image - any
-    /// function of a 2D position, or of a 3D one to a scalar - or a single colour beside the
-    /// images; a Table; a value by its ValueType.
+    /// The main tab a value of `slot_type` belongs in: any function of a `Position3D` in 3D Shapes,
+    /// images being 2D; a single distance in 2D Shapes; an image - any function of a 2D position -
+    /// or a single colour beside the images; a Table; a value by its ValueType.
     pub fn of(slot_type: &SlotType) -> MainTab {
         let leaf = match slot_type {
             SlotType::Bundle { .. } => return MainTab::Tables,
             SlotType::Leaf(leaf) => leaf,
         };
+        if leaf.form().is_function_of_a_position_3d() {
+            return MainTab::Shapes3D;
+        }
         if *leaf.value_type() == ValueType::SignedDistance {
-            if leaf.form().is_function_of_a_position_3d() {
-                return MainTab::Shapes3D;
-            }
             return MainTab::Shapes2D;
         }
-        // A function of a 3D position to a scalar is a volume of grey, an image; to anything else
-        // (a deformation of space), the value it gives.
-        if leaf.is_function_of_a_position_2d()
-            || (leaf.form().is_function_of_a_position_3d() && leaf.value_type().is_scalar_number())
-        {
+        if leaf.is_function_of_a_position_2d() {
             return MainTab::Images;
         }
         match leaf.value_type() {
@@ -524,8 +519,8 @@ fn main_tabs_of(main_type: &SlotType, archetype: Option<Archetype>) -> Vec<MainT
     let is_effect = archetype.is_some_and(Archetype::is_effect);
     match main_type.single_value_type() {
         Some(ValueType::SignedDistance) if is_effect => vec![MainTab::Shapes2D, MainTab::Shapes3D],
-        // A volume of grey is an image, as a function of a 2D position is.
-        Some(ValueType::Position3D) if is_effect => vec![MainTab::Images, MainTab::Shapes3D],
+        // Images are 2D: a deformation of 3D space is listed with the 3D shapes only.
+        Some(ValueType::Position3D) if is_effect => vec![MainTab::Shapes3D],
         Some(value_type) if is_effect && value_type.is_position() => {
             vec![MainTab::Images, MainTab::Shapes2D]
         }
@@ -940,10 +935,7 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         );
         assert_eq!(
             modifier("Position3D", "vec3f"),
-            [
-                spot_in_other_box(MainTab::Images, SecondaryTab::Modifiers),
-                spot_in_other_box(MainTab::Shapes3D, SecondaryTab::Modifiers),
-            ]
+            [spot_in_other_box(MainTab::Shapes3D, SecondaryTab::Modifiers)]
         );
         // Following the dimension, it deforms the 3D shapes too.
         assert_eq!(

@@ -1,7 +1,3 @@
-```md
-Keeps the transparency.
-```
-
 ```json5
 {
     inputs: [

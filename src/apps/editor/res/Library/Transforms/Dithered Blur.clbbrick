@@ -1,7 +1,3 @@
-```md
-Cuts the image into tiny hexagons of six triangles, each reading near the hexagon's middle, on the side opposite it.
-```
-
 ```json5
 {
     inputs: [

@@ -1,7 +1,3 @@
-```md
-Each dot white or black at random, white as often as the level is high.
-```
-
 ```json5
 {
     inputs: [
