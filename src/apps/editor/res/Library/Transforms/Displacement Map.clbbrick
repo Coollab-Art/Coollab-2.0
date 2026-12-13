@@ -1,0 +1,24 @@
+```json5
+{
+    inputs: [
+        {id: "point", type: "Position2D", role: "modifier.input"},
+        {
+            id: "displacement",
+            type: "Displacement2D",
+            widget: "function",
+            default: {function: "coollab::Heightmap to Displacement", inputs: {height: {function: "coollab::Simplex Noise"}}},
+        },
+        {id: "strength", type: "Number", default: 0.05},
+    ],
+    outputs: [{id: "main", type: "Position2D", role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["distort", "warp", "offset map", "vector field"],
+}
+```
+
+```wgsl
+// Coollab 1's Displacement Map: each point moved by the field wired into `displacement`, read at it.
+fn main() -> vec2f {
+    return point() - strength() * displacement();
+}
+```

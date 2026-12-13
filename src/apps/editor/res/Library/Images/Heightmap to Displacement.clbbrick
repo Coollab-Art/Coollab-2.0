@@ -1,0 +1,27 @@
+```md
+Tip: wire it into Displacement Map, to push an image down the slopes of the height.
+```
+
+```json5
+{
+    inputs: [
+        {id: "height", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "modifier.input", bounds: {dilate: "{distance} + {footprint}"}},
+        // A linear scale, which has a 0: the default compares the heights a pixel apart.
+        {id: "distance", type: "Length", default: 0},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Displacement2D"}, role: "modifier.output"}],
+    categories: ["Transform"],
+    keywords: ["normal map", "gradient", "slope", "bump"],
+}
+```
+
+```wgsl
+// The slope of the height at `p`, by central differences: how much it rises per unit of length
+// along each axis.
+fn main(p: vec2f) -> vec2f {
+    let step = distance() + footprint();
+    let x = vec2f(step, 0.0);
+    let y = vec2f(0.0, step);
+    return vec2f(height(p + x) - height(p - x), height(p + y) - height(p - y)) / (2.0 * step);
+}
+```

@@ -27,6 +27,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🟦 Coollab 1's transforms are back: Flip, Skew, Pixelate (squares, triangles or hexagons), Kaleidoscope, Symmetry, Star Symmetry, Fisheye, Bulge, Perspective Warp, Circular Inversion, Mobius and Joukowsky Transforms, Julia, Repeat, Hexagonal Tiling, Mirror Repeat in Circle, Liquid Warp, Screen Shake, Dithered Blur and Drop. Rotate turns around a center of your choice, and Scale zooms around one, scaling the right way.
 - 💥 Sine takes Coollab 1's settings back: a period, and the minimum and maximum it goes between, from 0 to 1. A project's Sine taking its new version loses its frequency and amplitude.
 - 🚸 Film Grain, Glitch, Simplex Noise, Liquid Warp, Screen Shake and Drop move with the time on their own, with no time to wire into them.
+- 🟦 Displacement Map is back, and Heightmap to Displacement turns a greyscale image into the field it moves each point by: down the slopes of a noise by default.
 - 🟦 Combine Color's hue goes round the colour wheel: dragged past 100% it comes back to 0%.
 - 🤏 Fewer tooltips on the shipped nodes: an input keeps one only where moving its value would not show what it does.
 - 🤏 The nodes menu's Shapes tab is now 2D Shapes, beside a 3D Shapes tab for the 3D shapes (Sphere, Gyroid, Tunnel) and their renderers; what works on a shape of either dimension, an Outline, is listed in both. A 3D shape's node and wires have a colour of their own.
