@@ -13,7 +13,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### Highlights
 
-- **MIDI controllers are back**: map a knob or a pad to any value from its right-click menu, and play it live.
+- **MIDI controllers are back**: map a knob, a fader, an endless encoder or a pad to any value from its right-click menu, the preview's speed and play included, and play it live.
 - **Videos are back**: import a video file, drag it in, or pick Import Video File in the nodes menu, and it plays with the preview's time, smoothly even far into a long clip.
 
 ### All changes
@@ -21,13 +21,16 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ✨ MIDI controllers drive any number, integer, checkbox, dropdown or event: right-click a value in the Inspector, pick Map to a controller, and move a knob, a fader or a pad. A knob picks the value up when it passes it, so nothing jumps after a mouse edit. Mappings are saved with the project and undone like any edit; the Controllers window (View menu) lists them, with their range and what a button does.
 - ✨ Learn mode, in the Controllers window, maps many values in a row: click a value in the Inspector, move a control, then the next.
 - ✨ The virtual controller (View menu), 8 sliders and 8 buttons, tries mappings without a controller.
+- ✨ The preview's speed, play and pause, and reset time can be mapped to a controller too: right-click them in the bar under the preview, or use Learn mode. A fader on the speed spans 0.1x to 10x, real time in its middle.
+- ✨ Endless encoders work: Coollab tells them from knobs as you turn them, whichever of the three usual conventions they send, and the Controllers window lets you set it by hand.
+- ✨ A mapping onto a value whose slider is logarithmic (a radius, a size) is logarithmic too, so a knob spends its travel where the slider does; the Controllers window switches a mapping between linear and logarithmic.
 - ✨ Double-click a node to wire it into its scene's output, such as a generator scene's Image.
 - 💥 "Preview this node" is gone from a node's menu: double-click the node to wire it into the scene's output and see it.
 - 💥 Projects made with 2.0.0-alpha.3 open in this version, but once opened here, 2.0.0-alpha.3 can't open them any more: everyone sharing a project needs to update.
 - 💥 A duration or a time set in an older project (Every's period, a delay) opens far too long: set it again. A Brick's time inputs are written in seconds, and declare no precision.
 - ✨ Video files (mp4, mov, webm, mkv, ...) are nodes: import one, drag it into the graph, or pick Import Video File in the nodes menu. It plays with the preview's time, or at a time you wire into it, and its Ending says what it shows before its start and after its end: it loops, holds its first or last frame, or shows nothing.
 - ✨ A duration or a time, like Every's period, is edited in the Inspector: shown as `13m 41s`, dragged, or typed with units, `2m 30` for two minutes and a half or `1h`.
-- ✨ A bar under the preview plays and pauses it (also with Space), sets its speed, resets its time to 0, and shows its time: drag it forward and the scene runs ahead as if time flew, drag it back or type a time to jump there. Paused, particles and feedback trails freeze, your edits still show, and a Trigger fires once it plays again. Reopening a project comes back to where its preview was and how it played, for you only: your collaborators' previews play on their own.
+- ✨ A bar under the preview plays and pauses it (also with Space), sets its speed, resets its time to 0, and shows its time: drag it forward and the scene runs ahead as if time flew, drag it back or type a time to jump there. Paused, particles and feedback trails freeze, your edits still show, and a Trigger fires once it plays again. Reopening a project comes back to where its preview was and whether it played, for you only: your collaborators' previews play on their own. The speed is the project's: saved with it, shared with collaborators, and undone like any edit.
 - 🤏 A big video or CSV file can be moved into the project or left where it is, instead of copied, as an image already could.
 - 🤏 Importing a big file shows its size, lists copying it as the first choice, and explains what each choice costs: copying takes the disk space twice, leaving it in place breaks the project if the file moves, moving it takes it away from where it was. The Clean up dialog's sizes read in KB or GB too, not only MB.
 - 💥 The preview and exports show an image as any node reading it sees it: its Outside fills what lies past it (mirrored, repeated...) instead of always transparent bars, and an image wider than the frame fills its height and is cropped at the sides instead of shrunk to fit. Projects outputting an image straight away may look different.
