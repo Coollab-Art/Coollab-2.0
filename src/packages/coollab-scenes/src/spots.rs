@@ -7,8 +7,8 @@ use compiler::particles::{Field, RuleDeclaration};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
 use slots::{
-    Archetype, ArchetypePart, ElementRole, Form, Genericity, Interface, LeafType, Role,
-    SimulationRole, SlotType, ValueType,
+    Archetype, ArchetypePart, ElementRole, Form, Genericity, Interface, Role, SimulationRole,
+    SlotType, ValueType,
 };
 
 /// What an entry works on: the menu's tabs on the left.
@@ -260,16 +260,11 @@ impl SecondaryTab {
         // A single value is lifted onto the image wired into it, and its result with it.
         let lifted = subject_type.single_value_type().is_some();
         let is_image = |slot_type: &SlotType| {
-            let is_a_function_of_a_position = |leaf: &LeafType| {
-                leaf.is_function_of_a_position_2d() || leaf.form().is_function_of_a_position_3d()
-            };
-            let is_one = match slot_type {
-                SlotType::Leaf(leaf) => {
-                    (lifted && *leaf.form() == Form::Value) || is_a_function_of_a_position(leaf)
-                }
-                SlotType::Bundle { .. } => false,
-            };
-            is_one && main_tab_once_lifted(slot_type, lifted) == MainTab::Images
+            let slot_type = once_lifted(slot_type, lifted);
+            slot_type
+                .as_leaf()
+                .is_some_and(|leaf| leaf.form().is_function_of_a_point())
+                && MainTab::of(&slot_type) == MainTab::Images
         };
         match (is_image(&subject_type), is_image(&result_type)) {
             (false, true) => SecondaryTab::Renderers,
@@ -279,14 +274,14 @@ impl SecondaryTab {
     }
 }
 
-/// The main tab of `slot_type` ([`MainTab::of`]), a single value of it a function of a 2D
-/// position where `lifted`: what an image lifted into a modifier's subject makes of it.
-fn main_tab_once_lifted(slot_type: &SlotType, lifted: bool) -> MainTab {
+/// `slot_type`, a single value of it a function of a 2D position where `lifted`: what an image
+/// lifted into a modifier's subject makes of it.
+fn once_lifted(slot_type: &SlotType, lifted: bool) -> SlotType {
     match slot_type {
-        SlotType::Leaf(leaf) if lifted && *leaf.form() == Form::Value => MainTab::of(
-            &SlotType::Leaf(leaf.clone().in_form(Form::FUNCTION_OF_A_POSITION_2D)),
-        ),
-        _ => MainTab::of(slot_type),
+        SlotType::Leaf(leaf) if lifted && *leaf.form() == Form::Value => {
+            SlotType::Leaf(leaf.clone().in_form(Form::FUNCTION_OF_A_POSITION_2D))
+        }
+        _ => slot_type.clone(),
     }
 }
 
