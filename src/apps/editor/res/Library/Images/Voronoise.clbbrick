@@ -1,0 +1,59 @@
+```md
+Between Voronoi cells and a smooth noise: `jitter` moves the cells off their square grid, and `smoothness` blends each cell's level into its neighbours'.
+```
+
+```json5
+{
+    inputs: [
+        {id: "size", type: "Length", default: 0.1, editing: {scale: "log"}},
+        {id: "jitter", type: "Percentage", default: 1},
+        {id: "smoothness", type: "Percentage", default: 1},
+        {id: "seed", type: "Integer", default: 0},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "generator.output"}],
+    categories: ["Noise"],
+    keywords: ["cells", "cellular", "value noise", "blobs"],
+}
+```
+
+```wgsl
+import coollab::random::hash;
+
+// Inigo Quilez's Voronoise (https://iquilezles.org/articles/voronoise/,
+// https://www.shadertoy.com/view/Xd23Dh): a random level at a point of each cell, jittered off its
+// corner, averaged over the cells around with weights falling with the distance to their points,
+// sharper the less smooth.
+fn main(p: vec2f) -> f32 {
+    let scaled = p / size();
+    let cell = vec2i(floor(scaled));
+    let along = fract(scaled);
+    let sharpness = 1.0 + 63.0 * pow(1.0 - smoothness(), 6.0);
+    let seed_bits = bitcast<u32>(seed());
+    var sum = 0.0;
+    var total_weight = 0.0;
+    // The level of the nearest point, for when every weight underflows to 0.
+    var nearest_distance = 1e10;
+    var nearest_level = 0.0;
+    for (var y = -2; y <= 2; y++) {
+        for (var x = -2; x <= 2; x++) {
+            let neighbour = cell + vec2i(x, y);
+            let jitter_offset = vec2f(draw(neighbour, seed_bits, 0u), draw(neighbour, seed_bits, 1u));
+            let level = draw(neighbour, seed_bits, 2u);
+            let distance = length(vec2f(f32(x), f32(y)) - along + jitter() * jitter_offset);
+            let weight = pow(1.0 - smoothstep(0.0, 1.414, distance), sharpness);
+            sum += level * weight;
+            total_weight += weight;
+            if distance < nearest_distance {
+                nearest_distance = distance;
+                nearest_level = level;
+            }
+        }
+    }
+    return select(nearest_level, sum / total_weight, total_weight > 0.0);
+}
+
+// The `index`th number in [0, 1) the cell and the seed pick.
+fn draw(cell: vec2i, seed_bits: u32, index: u32) -> f32 {
+    return f32(hash(bitcast<u32>(cell.x), bitcast<u32>(cell.y), seed_bits, index) >> 8u) * (1.0 / 16777216.0);
+}
+```

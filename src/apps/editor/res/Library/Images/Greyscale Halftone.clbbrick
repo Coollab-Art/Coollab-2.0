@@ -1,0 +1,64 @@
+```md
+A dot in each cell of a grid, sized by the level at its middle: a light dot on black where the level is above a half, a dark one on white below. A cell over which the level varies is cut into four, `subdivisions` times at most, so details get smaller dots.
+
+Tip: Halftone prints a colour image in cyan, magenta and yellow.
+```
+
+```json5
+{
+    inputs: [
+        {id: "image", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "modifier.input", bounds: {dilate: "abs({size})"}},
+        {id: "size", type: "Length", default: 0.05, editing: {scale: "log"}},
+        {id: "angle", type: "Angle", default: 0, unit: "Radians"},
+        // 1 draws circles, towards 0 squares, past 1 stars.
+        {id: "roundness", type: "Number", default: 1, editing: {scale: "log"}},
+        {id: "subdivisions", type: "Integer", default: 0, domain: {min: {Inclusive: 0}, max: {Inclusive: 8}}},
+        // How much the level must vary across a cell to cut it.
+        {id: "threshold", type: "Percentage", default: 0.12},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "modifier.output"}],
+    categories: ["Stylize"],
+    keywords: ["dots", "print", "comic", "newspaper", "pop art", "adaptive", "quadtree"],
+}
+```
+
+```wgsl
+// From Coollab 1's Adaptive Halftone, which cut a cell where the spread of the level over its four
+// quarters passed a threshold.
+
+// The distance from the centre of a squircle of radius 1, 1 on its edge.
+fn squircle_radius(p: vec2f) -> f32 {
+    let power = 2.0 / max(roundness(), 0.01);
+    return pow(pow(abs(p.x), power) + pow(abs(p.y), power), 1.0 / power);
+}
+
+fn main(p: vec2f) -> f32 {
+    let turn = mat2x2f(cos(angle()), sin(angle()), -sin(angle()), cos(angle()));
+    // In the grid's frame, a cell 1 wide before it is cut.
+    let in_grid = transpose(turn) * p / size();
+    var cell_size = 1.0;
+    var center = floor(in_grid) + 0.5;
+    for (var subdivision = 0; subdivision < subdivisions(); subdivision++) {
+        let quarter = cell_size * 0.25;
+        let levels = vec4f(
+            image(turn * (center + vec2f(-quarter, -quarter)) * size()),
+            image(turn * (center + vec2f(-quarter, quarter)) * size()),
+            image(turn * (center + vec2f(quarter, quarter)) * size()),
+            image(turn * (center + vec2f(quarter, -quarter)) * size()),
+        );
+        let spread = length(levels - dot(levels, vec4f(0.25)));
+        if spread <= threshold() {
+            break;
+        }
+        cell_size *= 0.5;
+        center = (floor(in_grid / cell_size) + 0.5) * cell_size;
+    }
+    let level = image(turn * center * size());
+    let is_light_dot = level >= 0.5;
+    let radius = sqrt(select(1.0 - level, level, is_light_dot));
+    let half_cell = cell_size * 0.5;
+    let distance = (squircle_radius((in_grid - center) / half_cell) - radius) * half_cell * size();
+    let inside = clamp(0.5 - distance / footprint(), 0.0, 1.0);
+    return select(1.0 - inside, inside, is_light_dot);
+}
+```

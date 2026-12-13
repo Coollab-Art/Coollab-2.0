@@ -1,0 +1,22 @@
+```md
+Wired the time, it switches back and forth: `amplitude` for the first `duty_cycle` of each period, minus `amplitude` for the rest.
+```
+
+```json5
+{
+    inputs: [
+        {id: "x", type: "Number", default: 0, role: "modifier.input"},
+        {id: "frequency", type: "Number", default: 1, editing: {scale: "log"}},
+        {id: "amplitude", type: "Number", default: 1},
+        {id: "duty_cycle", type: "Percentage", default: 0.5},
+    ],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+    keywords: ["pulse", "blink", "on off", "toggle", "oscillate"],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return select(-amplitude(), amplitude(), fract(frequency() * x()) < duty_cycle());
+}
+```

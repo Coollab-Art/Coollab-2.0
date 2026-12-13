@@ -1,0 +1,41 @@
+```md
+One of a colour's lightness, chroma and hue, as Combine Color reads them, or its alpha: a level.
+```
+
+```json5
+{
+    inputs: [
+        // Read straight, as it handles alpha itself: its alpha is a component, and its output is
+        // no colour to take it again.
+        {id: "color", type: "Color", space: "oklch", alpha: "Straight", role: "modifier.input"},
+        {id: "component", type: "Enum", options: ["lightness", "chroma", "hue", "alpha"]},
+    ],
+    // TODO(Bricks) One output per component, a Split Color the inverse of Combine Color, once a
+    // Brick can declare several outputs playing no simulation role.
+    outputs: [{id: "main", type: "Percentage", role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["split", "decompose", "separate", "saturation", "opacity", "lch", "channel"],
+}
+```
+
+```wgsl
+// Combine Color's chroma of a level of 1.
+const MAX_CHROMA: f32 = 0.32;
+
+// OkLCh, whose axes Combine Color reads: the chroma scaled as it scales it, the hue a fraction of
+// a turn.
+fn main() -> f32 {
+    let subject = color();
+    let component = component();
+    if component == component_CHROMA {
+        return subject.y / MAX_CHROMA;
+    }
+    if component == component_HUE {
+        return fract(subject.z / 360.0);
+    }
+    if component == component_ALPHA {
+        return subject.w;
+    }
+    return subject.x;
+}
+```

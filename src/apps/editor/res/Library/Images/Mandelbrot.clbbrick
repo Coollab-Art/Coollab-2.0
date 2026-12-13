@@ -1,0 +1,36 @@
+```md
+How long each point takes to escape the Mandelbrot set, smoothly: 1 inside it.
+
+Tip: zoom into its edge with Scale, raising `iterations` as the details get finer.
+```
+
+```json5
+{
+    inputs: [
+        {id: "iterations", type: "Integer", default: 50, domain: {min: {Inclusive: 1}, max: "Unbounded"}},
+        {id: "start", type: "Position2D", default: [0, 0]},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "generator.output"}],
+    categories: ["Patterns"],
+    keywords: ["fractal", "complex"],
+}
+```
+
+```wgsl
+// Iterates z -> z^2 + p from `start` (https://en.wikipedia.org/wiki/Mandelbrot_set), the
+// iteration it escapes at smoothed after Inigo Quilez's "Smooth Iteration Count"
+// (https://iquilezles.org/articles/msetsmooth/).
+fn main(p: vec2f) -> f32 {
+    var z = start();
+    for (var iteration = 1; iteration <= iterations(); iteration++) {
+        z = vec2f(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + p;
+        let squared_length = dot(z, z);
+        // Escaped far enough, 256 away, for the smoothing to hold.
+        if squared_length > 65536.0 {
+            let smoothed = f32(iteration) - log2(0.5 * log2(squared_length));
+            return clamp(smoothed / f32(iterations()), 0.0, 1.0);
+        }
+    }
+    return 1.0;
+}
+```

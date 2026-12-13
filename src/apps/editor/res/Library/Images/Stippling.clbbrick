@@ -1,0 +1,31 @@
+```md
+Each dot white or black at random, white as often as the level is high.
+```
+
+```json5
+{
+    inputs: [
+        {id: "image", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "modifier.input", bounds: {dilate: "abs({size}) + {footprint}"}},
+        // A linear scale, which has a 0: the default dot is a pixel wide.
+        {id: "size", type: "Length", default: 0},
+        {id: "brightness", type: "Number", default: 1, editing: {scale: "log"}},
+        {id: "seed", type: "Integer", default: 0},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "modifier.output"}],
+    categories: ["Stylize"],
+    keywords: ["dots", "pointillism", "dither", "random", "grain"],
+}
+```
+
+```wgsl
+import coollab::random::hashed_unit;
+
+// A dot is white where its level beats a random threshold, which `brightness` bends towards 0.
+fn main(p: vec2f) -> f32 {
+    let cell_size = size() + footprint();
+    let cell = floor(p / cell_size);
+    let level = image((cell + 0.5) * cell_size);
+    let random = hashed_unit(bitcast<u32>(i32(cell.x)), bitcast<u32>(i32(cell.y)), bitcast<u32>(seed()));
+    return select(0.0, 1.0, level >= pow(random, brightness()));
+}
+```

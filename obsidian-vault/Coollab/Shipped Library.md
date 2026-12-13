@@ -14,6 +14,8 @@ What Coollab ships in its [[Library]] (`src/apps/editor/res/Library`): only entr
 
 ## Friction
 
+- A [[Brick]] has one plain output (`brick/graph.rs`: "a Brick of N outputs playing no simulation role" is unsupported), so Split Color, the inverse of Combine Color, shipped as Color Component, one component picked by an Enum: getting all four takes four UiNodes. Several plain outputs, each a function the graph calls?
+- A [[Brick]] cannot read the render size, so Vignetting is a circle instead of an ellipse fitting the image (`TODO(Library)` in it).
 - A [[Brick]] cannot read the clock: an input plays only an archetype part or `particle_shape` (`DeclaredInputRole`), so Liquid Warp, Screen Shake and Drop take a `TimePoint` input the user wires a Time node into, and do nothing over time until then. An input playing `ClockRole::CurrentTime`, inherited as a graph's Time is?
 - A function input with no default function fails to compile while unwired, and `widget: "value"` is refused on one, so a Brick cannot take an optional field (Displacement Map's `Position -> Displacement`): it was dropped, Translate taking a wired vector field through lifting. A default function per function type (a zero field), or a constant default lifted into a function?
 - The dimension-generic Bricks (Scale, Tiling, Repeat, Liquid Warp, Symmetry) are compiled alone in 2D only by `every_shipped_node_compiles_when_placed_alone`: nothing checks them in 3D, where Scale's old `Size2D` failed unseen. Compile every entry following the dimension in both, as `every_shipped_particle_rule_compiles_in_both_dimensions` does for rules?

@@ -1,0 +1,68 @@
+```md
+The distance to the nearest of points scattered one in each hexagon of a grid, 1 a hexagon's corner away: at a randomness of 0, the points are the hexagons' centres and the honeycomb shows.
+```
+
+```json5
+{
+    inputs: [
+        {id: "size", type: "Length", default: 0.25, editing: {scale: "log"}},
+        {id: "randomness", type: "Percentage", default: 1},
+        {id: "seed", type: "Integer", default: 0},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "generator.output"}],
+    categories: ["Noise"],
+    keywords: ["voronoi", "cells", "cellular", "honeycomb"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+import coollab::hexagonal_grid::hexagon_center;
+import coollab::random::hash;
+
+// Steven Worley's cellular noise ("A Cellular Texture Basis Function", 1996), its points one per
+// hexagon rather than per square, as Coollab 1's Voronoi node placed them.
+
+const SQRT_3: f32 = 1.7320508;
+
+fn main(p: vec2f) -> f32 {
+    let scaled = p / size();
+    let center = hexagon_center(scaled);
+    // The hexagons two steps away at most: a point stays in its hexagon, so none further can be
+    // nearer than the point of the hexagon holding `p`.
+    var nearest = 1e10;
+    for (var q = -2; q <= 2; q++) {
+        for (var r = max(-2, -q - 2); r <= min(2, 2 - q); r++) {
+            let neighbour = center + f32(q) * vec2f(1.0, 0.0) + f32(r) * vec2f(0.5, 0.5 * SQRT_3);
+            let to_point = scattered_point(neighbour) - scaled;
+            nearest = min(nearest, dot(to_point, to_point));
+        }
+    }
+    // Divided by the distance from a hexagon's centre to its corners.
+    return sqrt(nearest) * SQRT_3;
+}
+
+// The point of the hexagon centred on `center`, uniformly inside it at a randomness of 1: in one
+// of the three rhombi tiling it, each spanned by two of its corners a third of a turn apart.
+fn scattered_point(center: vec2f) -> vec2f {
+    // Its centre's coordinates doubled and the y over the square root of 3: two integers.
+    let cell = vec2i(round(center * vec2f(2.0, 2.0 / SQRT_3)));
+    let seed_bits = bitcast<u32>(seed());
+    let rhombus = hash(bitcast<u32>(cell.x), bitcast<u32>(cell.y), seed_bits, 0u) % 3u;
+    let along_first = draw(cell, seed_bits, 1u);
+    let along_second = draw(cell, seed_bits, 2u);
+    let offset = along_first * corner(rhombus) + along_second * corner(rhombus + 1u);
+    return center + randomness() * offset;
+}
+
+// The `index`th corner of a hexagon of the grid, from its centre, every other one from the top.
+fn corner(index: u32) -> vec2f {
+    let angle = TAU / 4.0 + TAU / 3.0 * f32(index % 3u);
+    return vec2f(cos(angle), sin(angle)) / SQRT_3;
+}
+
+// The `index`th number in [0, 1) the cell and the seed pick.
+fn draw(cell: vec2i, seed_bits: u32, index: u32) -> f32 {
+    return f32(hash(bitcast<u32>(cell.x), bitcast<u32>(cell.y), seed_bits, index) >> 8u) * (1.0 / 16777216.0);
+}
+```

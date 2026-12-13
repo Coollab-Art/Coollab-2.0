@@ -1,0 +1,29 @@
+```md
+A star of light on the origin: a glow, and a cross of rays along the axes.
+```
+
+```json5
+{
+    inputs: [
+        {id: "size", type: "Length", default: 1, editing: {scale: "log"}},
+        {id: "glow", type: "Percentage", default: 0.5},
+        {id: "rays", type: "Percentage", default: 0.5},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "generator.output"}],
+    categories: ["Patterns"],
+    keywords: ["star", "twinkle", "glint", "shine"],
+}
+```
+
+```wgsl
+// After The Art of Code's "Starfield" (https://www.shadertoy.com/view/tlyGW3): a glow falling as
+// one over the distance, thin rays where x or y is near 0, both fading out at `size`.
+fn main(p: vec2f) -> f32 {
+    let scaled = p / size();
+    let distance = length(scaled);
+    let halo = glow() / 10.0 / max(distance, 1e-6);
+    let along_axes = max(0.0, 1.0 - abs(scaled.x * scaled.y * 500.0));
+    let level = (halo + 2.0 * along_axes * rays() * glow()) * (1.0 - smoothstep(0.08, 1.0, distance));
+    return min(level, 1.0);
+}
+```

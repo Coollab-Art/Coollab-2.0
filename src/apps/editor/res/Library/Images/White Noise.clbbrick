@@ -1,0 +1,31 @@
+```md
+A random level drawn apart in each cell `size` wide: at a size of 0, in each pixel.
+```
+
+```json5
+{
+    inputs: [
+        // A linear scale, which has a 0: the default cell is a pixel wide.
+        {id: "size", type: "Length", default: 0},
+        {id: "seed", type: "Integer", default: 0},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position"], returns: "Percentage"}, role: "generator.output"}],
+    categories: ["Noise"],
+    keywords: ["random", "static", "snow", "grain"],
+}
+```
+
+```wgsl
+import coollab::dimension::from_xyz;
+import coollab::random::hash;
+
+fn main(p: Position) -> f32 {
+    let cell = floor(p / (size() + footprint()));
+    // Its coordinates along each axis, a z of 0 in 2D: the same code in both dimensions.
+    let x = i32(dot(cell, from_xyz(vec3f(1.0, 0.0, 0.0))));
+    let y = i32(dot(cell, from_xyz(vec3f(0.0, 1.0, 0.0))));
+    let z = i32(dot(cell, from_xyz(vec3f(0.0, 0.0, 1.0))));
+    let word = hash(bitcast<u32>(x), bitcast<u32>(y), bitcast<u32>(z), bitcast<u32>(seed()));
+    return f32(word >> 8u) * (1.0 / 16777216.0);
+}
+```

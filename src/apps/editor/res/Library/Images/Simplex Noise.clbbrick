@@ -1,0 +1,69 @@
+```md
+Smooth random hills and valleys, with fewer grid artefacts than Noise.
+
+Tip: wire the time into `time` to make it evolve, and the noise into Fractalize for finer detail.
+```
+
+```json5
+{
+    inputs: [
+        {id: "size", type: "Length", default: 0.5, editing: {scale: "log"}},
+        {id: "speed", type: "Frequency", default: 0.5, editing: {scale: "log"}},
+        {id: "time", type: "TimePoint", default: 0},
+        {id: "seed", type: "Integer", default: 0},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "Percentage"}, role: "generator.output"}],
+    categories: ["Noise"],
+    keywords: ["perlin", "gradient noise", "random", "clouds", "organic"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+import coollab::random::hash;
+
+// Ken Perlin's simplex noise in 3D, after Stefan Gustavson's "Simplex noise demystified"
+// (https://weber.itn.liu.se/~stegu/simplexnoise/simplexnoise.pdf), with the kernel and the scale
+// of Ashima Arts' and Stefan Gustavson's webgl-noise (https://github.com/stegu/webgl-noise): the
+// space skewed into a grid of tetrahedra, each corner of the one holding the point adding a ramp
+// along a random direction, fading with the distance to it. The image is a slice of it, moving
+// along z with time.
+
+// Skews a point onto the grid of cubes split into tetrahedra, and back.
+const SKEW: f32 = 1.0 / 3.0;
+const UNSKEW: f32 = 1.0 / 6.0;
+
+fn main(p: vec2f) -> f32 {
+    let point = vec3f(p / size(), time() * speed());
+    let seed_bits = bitcast<u32>(seed());
+    let first = floor(point + dot(point, vec3f(SKEW)));
+    let from_first = point - first + dot(first, vec3f(UNSKEW));
+    // The tetrahedron's other corners: a step along the axis the point is furthest along, then
+    // along the next.
+    let larger = step(from_first.yzx, from_first);
+    let smaller = 1.0 - larger;
+    let second = min(larger, smaller.zxy);
+    let third = max(larger, smaller.zxy);
+    let sum = contribution(first, from_first, seed_bits)
+        + contribution(first + second, from_first - second + UNSKEW, seed_bits)
+        + contribution(first + third, from_first - third + 2.0 * UNSKEW, seed_bits)
+        + contribution(first + 1.0, from_first - 1.0 + 3.0 * UNSKEW, seed_bits);
+    return clamp(0.5 + 0.5 * 105.0 * sum, 0.0, 1.0);
+}
+
+// The ramp of the corner `corner` at `offset` from it.
+fn contribution(corner: vec3f, offset: vec3f, seed_bits: u32) -> f32 {
+    let falloff = max(0.5 - dot(offset, offset), 0.0);
+    let squared = falloff * falloff;
+    return squared * squared * dot(gradient(vec3i(corner), seed_bits), offset);
+}
+
+// A direction picked by the corner and the seed, uniformly over the sphere.
+fn gradient(corner: vec3i, seed_bits: u32) -> vec3f {
+    let word = hash(bitcast<u32>(corner.x), bitcast<u32>(corner.y), bitcast<u32>(corner.z), seed_bits);
+    let z = 1.0 - 2.0 * f32(word >> 16u) * (1.0 / 65535.0);
+    let angle = TAU * f32(word & 0xffffu) * (1.0 / 65536.0);
+    let radius = sqrt(max(0.0, 1.0 - z * z));
+    return vec3f(radius * cos(angle), radius * sin(angle), z);
+}
+```
