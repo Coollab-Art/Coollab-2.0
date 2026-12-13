@@ -538,8 +538,7 @@ impl ImageData {
             )?,
         )?;
         Ok(Converted {
-            image: (self.derived(key, destination, *target))
-                .with_span(self.span),
+            image: (self.derived(key, destination, *target)).with_span(self.span),
             clamp,
         })
     }
@@ -580,8 +579,7 @@ impl ImageData {
             },
         )?;
         Ok(Converted {
-            image: (self.derived(key, destination, *target))
-                .with_span(self.span),
+            image: (self.derived(key, destination, *target)).with_span(self.span),
             clamp: conversion.clamp(),
         })
     }

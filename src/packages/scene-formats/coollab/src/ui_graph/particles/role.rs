@@ -189,15 +189,15 @@ pub fn particle_role<'a>(
 /// Whether the renderer UiNode at `index` of a particle scene's `ui_graph`,
 /// drawing the Table of its input `particles`, draws the scene's particles:
 /// while no wire feeds that input. A wired one is an ordinary UiNode,
-/// drawing what is wired. See `281-Renderer Archetype.md`, whose Renderer archetype has since
-/// been folded into the modifier.
+/// drawing what is wired. See `281-Renderer Archetype.md`.
 pub(super) fn draws_particles(ui_graph: &UiGraph, index: UiNodeIndex, particles: &SlotId) -> bool {
     !is_wired(ui_graph, index, particles)
 }
 
 /// The subject of a modifier drawing a Table (a Bundle) into what is no Table - particles into
 /// sprites -, unlike a table operation, which gives back a Table. Inside a particle scene, while
-/// no wire feeds it, the scene fills it with its particles.
+/// no wire feeds it, the scene fills it with its particles. See
+/// `358-Renderer and Analyzer Folded into Modifier.md`.
 pub fn rendered_table_input(interface: &Interface) -> Option<&InputSlot> {
     if interface.archetype() != Some(Archetype::Modifier) {
         return None;

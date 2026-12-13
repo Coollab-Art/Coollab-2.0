@@ -240,12 +240,11 @@ impl SecondaryTab {
             Some(Archetype::Sink) | None => SecondaryTab::Other,
         }
     }
-}
 
-impl SecondaryTab {
     /// The one listing a modifier of `interface`, told by the main tabs of its subject's and its
     /// result's types: a non-image into an image renders it, an image into a non-image analyzes
-    /// it, anything else - the same type in and out, a generic subject - modifies it.
+    /// it, anything else - the same type in and out, a generic subject - modifies it
+    /// (`358-Renderer and Analyzer Folded into Modifier.md`).
     fn of_modifier(interface: &Interface) -> Self {
         let subject = interface.input_playing(ArchetypePart::ModifierInput);
         let result = interface.output_playing(ArchetypePart::ModifierOutput);
@@ -259,7 +258,8 @@ impl SecondaryTab {
             (subject.contract.slot_type(), result.contract.slot_type());
         // A single value is lifted onto the image wired into it, and its result with it.
         let lifted = subject_type.single_value_type().is_some();
-        let is_image = |slot_type: &SlotType| main_tab_once_lifted(slot_type, lifted) == MainTab::Images;
+        let is_image =
+            |slot_type: &SlotType| main_tab_once_lifted(slot_type, lifted) == MainTab::Images;
         match (is_image(&subject_type), is_image(&result_type)) {
             (false, true) => SecondaryTab::Renderers,
             (true, false) => SecondaryTab::Analyzers,
@@ -917,7 +917,10 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         let tab = |subject, result| SecondaryTab::of(&modifier(subject, result));
         let renderers = SecondaryTab::Renderers;
         assert_eq!(
-            tab(single(ValueType::SignedDistance), single(ValueType::Opacity)),
+            tab(
+                single(ValueType::SignedDistance),
+                single(ValueType::Opacity)
+            ),
             renderers
         );
         assert_eq!(
@@ -929,10 +932,19 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
             SecondaryTab::Analyzers
         );
         let modifiers = SecondaryTab::Modifiers;
-        assert_eq!(tab(single(ValueType::Color), single(ValueType::Color)), modifiers);
-        assert_eq!(tab(single(ValueType::Number), single(ValueType::Color)), modifiers);
         assert_eq!(
-            tab(single(ValueType::SignedDistance), single(ValueType::SignedDistance)),
+            tab(single(ValueType::Color), single(ValueType::Color)),
+            modifiers
+        );
+        assert_eq!(
+            tab(single(ValueType::Number), single(ValueType::Color)),
+            modifiers
+        );
+        assert_eq!(
+            tab(
+                single(ValueType::SignedDistance),
+                single(ValueType::SignedDistance)
+            ),
             modifiers
         );
         let sprites = built_in("particles.sprites");
@@ -960,13 +972,11 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
             tabs.dedup();
             tabs
         };
-        let soft_shape = include_str!("../../../apps/editor/res/Library/Bricks/Soft Shape.clbbrick");
+        let soft_shape =
+            include_str!("../../../apps/editor/res/Library/Bricks/Soft Shape.clbbrick");
         let invert_color =
             include_str!("../../../apps/editor/res/Library/Bricks/Invert Color.clbbrick");
-        assert_eq!(
-            secondary_tabs(soft_shape),
-            [Some(SecondaryTab::Renderers)]
-        );
+        assert_eq!(secondary_tabs(soft_shape), [Some(SecondaryTab::Renderers)]);
         assert_eq!(
             secondary_tabs(invert_color),
             [Some(SecondaryTab::Modifiers)]

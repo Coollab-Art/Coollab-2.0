@@ -214,10 +214,7 @@ fn radiance_editor(ui: &mut Ui, radiance: &mut RadianceValue) -> bool {
 /// reports no gesture of its own, and whether the gesture editing through it
 /// ended: a drag released while its popup is open, or its popup closed (a
 /// value typed into the picker's fields).
-fn color_button_gesture(
-    ui: &mut Ui,
-    button: impl FnOnce(&mut Ui) -> Response,
-) -> (Response, bool) {
+fn color_button_gesture(ui: &mut Ui, button: impl FnOnce(&mut Ui) -> Response) -> (Response, bool) {
     // The id the button opens its popup under
     // (`egui::widgets::color_picker::color_edit_button_hsva`).
     let popup_id = ui.auto_id_with("popup");

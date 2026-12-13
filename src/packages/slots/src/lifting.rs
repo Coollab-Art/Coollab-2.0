@@ -12,8 +12,9 @@
 
 use crate::{
     AcceptedEncodings, AlphaEncoding, Blocked, BoundTypes, Carrier, CodeEncoding, Dimension, Form,
-    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Parameters,
-    Plug, PlugEnd, PlugTo, ReadPoint, Refusal, ResolvedValueConversion, Role, Side, Signature, SlotId, SlotType, ValueType, plug,
+    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Parameters, Plug,
+    PlugEnd, PlugTo, ReadPoint, Refusal, ResolvedValueConversion, Role, Side, Signature, SlotId,
+    SlotType, ValueType, plug,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, user_error};
@@ -258,8 +259,8 @@ pub fn applied_code_encoding(
 /// The type an output declared `declared` gives once its inputs are `applied`: the function a
 /// domain input is called as, of what the UiNode computes at; else `declared` over the point its
 /// lifted inputs read at ([`point_form`]) - a colour with alpha where a subject forwards its
-/// alpha ([`AppliedInput::straight_read_conversion`]). A user error on two inputs read by the domain
-/// rule, or one in a UiNode computing no single value of its parameter.
+/// alpha ([`AppliedInput::straight_read_conversion`]). A user error on two inputs read by the
+/// domain rule, or one in a UiNode computing no single value of its parameter.
 pub fn placed_output(declared: &LeafType, applied: &[AppliedInput]) -> Result<LeafType> {
     let mut by_domain_rule =
         (applied.iter()).filter(|input| input.application == Application::ByDomainRule);

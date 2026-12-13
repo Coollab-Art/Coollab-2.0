@@ -258,9 +258,9 @@ mod tests {
         ColorValue, ImageStorageValue, NumberValue, PathValue, Value, Vector4Value,
     };
     use slots::{
-        AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts,
-        ColorParts, ColorRange, ColorSpace, ColorSpaceId, CoordinateFrame, DirectionRemap,
-        Encoding, Format, Part, RadianceToColor, Stored,
+        AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts,
+        ColorRange, ColorSpace, ColorSpaceId, CoordinateFrame, DirectionRemap, Encoding, Format,
+        Part, RadianceToColor, Stored,
     };
     use utils::Result;
 

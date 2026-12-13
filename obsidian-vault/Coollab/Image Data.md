@@ -10,3 +10,7 @@ The [[Runtime]]'s image type - optional CPU + GPU representations, with lazy GPU
 	- both `image::DynamicImage` and buffer columns become CPU sources that upload lazily
 - This is the "generic lazy-eval vs eager" refactor. The node's interface (buffer in, image out) is identical either way, so the current small version doesn't block it.
 - Related: [[Color Spaces]] - `ImageData` forcing a `ColorSpace` onto non-color formats is a sibling wart of the same model.
+
+## Design friction, from step 11b13 of the functions plan (alpha forwarding)
+
+- `ImageSpan` has no notion of an opaque image: an `Outside::Transparent` span on an ImageData of colours without alpha contradicts its type, so each reader infers it from the data type (`ImageAlpha` in `compiler`'s `function_shader/sample.rs`) and reads opaque black past the extent (`357-Alpha Forwarding.md`). Should the span say what an opaque image is outside its region, decided once where the span is set rather than by every sampler?

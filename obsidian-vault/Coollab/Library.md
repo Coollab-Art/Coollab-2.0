@@ -13,3 +13,7 @@ The library of entries the user places and the modules their code imports (`cool
 
 - A UiNode placed from a library entry whose file no longer loads keeps running the last good version, with no sign on the UiNode: only the [[Nodes Menu, Categories]] hover and the Errors window say so. The `LibraryFile` status could point at the UiNodes using that entry (`Location::Nodes`), so the canvas shows it on them?
 - Friction (adding `coollab::extrapolation`): a new shipped module must be added by hand to `coollab_formats::shipped_modules()` and to the editor's test library (`document/test_support.rs`), or the tests of the Bricks importing it fail on a module they lack; reading the `Modules/` folder would keep both whole? And each Brick offering the choice (Keyframes, Color Ramp, Palette) copies the same `extrapolated` dispatch, since a module cannot read its importer's Enum (the accessors gap above).
+
+## Old copies of shipped entries
+
+- Friction (step 11b13, `358-Renderer and Analyzer Folded into Modifier.md`): the copies of Mix in the `2.0.0-alpha.2` and `2.0.0-alpha.3` release projects (`fixtures/projects/<version>`) play no archetype, so since a Brick must declare one they open with Mix refused, its fix "update it from the library". A release's project is never rewritten, so those fixtures keep exercising that path; a user opening such a project updates each copy one at a time. Should opening a project whose copies of shipped entries no longer load offer to update them all?

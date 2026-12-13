@@ -165,7 +165,7 @@ enum SubjectAlpha {
 /// calls, converted as `conversion` says into what its code reads. Where `alpha` is forwarded,
 /// `set_subject` evaluates it once at the point its UiNode is evaluated at, `subject_alpha` gives
 /// its alpha, and `lifted` reads its colour straight - unpremultiplied, black where it is
-/// transparent; else `lifted` reads it composited over black.
+/// transparent; else `lifted` reads it composited over black. See `357-Alpha Forwarding.md`.
 fn add_subject_part(
     composer: &mut WgslComposer,
     (input, conversion, alpha): (&ValueFunctionInput, ResolvedValueConversion, SubjectAlpha),
@@ -210,11 +210,9 @@ fn add_subject_part(
         "var<private> subject_value: vec4f;
 fn {SET_SUBJECT}() {{ subject_value = {call}; }}
 fn {SUBJECT_ALPHA}() -> f32 {{ return subject_value.a; }}
-fn subject_read_straight() -> vec4f {{
-    let alpha = subject_value.a;
-    return vec4f(select(vec3f(0.0), subject_value.rgb / alpha, alpha > 0.0), 1.0);
-}}
-{read}"
+fn subject_read_straight() -> vec4f {{ return vec4f({}, 1.0); }}
+{read}",
+        straight_rgb_wgsl("subject_value")
     );
     composer.add_part(&wgsl, &bound, &CodeEnvironment::none())
 }
@@ -319,14 +317,17 @@ fn returned_with_subject_alpha_wgsl(function: &HirValueFunction, computed: &str)
     let (own, straight) = match own_alpha {
         AlphaEncoding::Opaque => ("1.0".to_owned(), format!("{computed}.rgb")),
         AlphaEncoding::Straight => (format!("{computed}.a"), format!("{computed}.rgb")),
-        AlphaEncoding::Premultiplied => (
-            format!("{computed}.a"),
-            format!("select(vec3f(0.0), {computed}.rgb / {computed}.a, {computed}.a != 0.0)"),
-        ),
+        AlphaEncoding::Premultiplied => (format!("{computed}.a"), straight_rgb_wgsl(computed)),
     };
     Ok(format!(
         "let alpha = clamp({own} * {SUBJECT_ALPHA}(), 0.0, 1.0); return vec4f({straight} * alpha, alpha);"
     ))
+}
+
+/// The straight colour of the premultiplied `vec4f` `premultiplied`: black where it is
+/// transparent.
+fn straight_rgb_wgsl(premultiplied: &str) -> String {
+    format!("select(vec3f(0.0), {premultiplied}.rgb / {premultiplied}.a, {premultiplied}.a > 0.0)")
 }
 
 /// A part keeping a point of `parameters`, a private variable each: `set_point` sets them all,

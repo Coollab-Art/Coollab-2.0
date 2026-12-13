@@ -145,7 +145,8 @@ impl SceneToDerive {
     }
 }
 
-/// What a scene is a copy of: what says how to fix what it writes the way an older build did.
+/// What a scene is a copy of: what says how to fix what it writes the way an older build did
+/// (`358-Renderer and Analyzer Folded into Modifier.md`).
 #[derive(Clone, Copy, Debug)]
 enum CopyOf {
     /// An entry of the library we ship (`Package::Coollab`), which the library updates.
@@ -683,10 +684,14 @@ pub fn table_id(scene: SceneId) -> TableId {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Dependencies, Document, Edit, PortableScene, SceneId, new_scene_id};
-    use coollab_formats::BuiltInSource;
+    use super::super::test_support::entry_id;
+    use super::super::{
+        Dependencies, Document, Edit, Origin, PortableScene, SceneId, new_scene_id,
+    };
+    use coollab_formats::{BrickText, BuiltInSource};
     use coollab_scenes::{CopySource, SceneCopySource};
     use scene_format::EntryMetadata;
+    use slots::NoArchetype;
 
     /// A project saved by a newer build names a built-in scene this one
     /// lacks: it still opens, the scene does not load, and says so on the
@@ -714,11 +719,6 @@ mod tests {
     /// the user's own Brick by declaring the roles.
     #[test]
     fn a_shipped_copy_playing_no_archetype_is_updated_from_the_library() {
-        use super::super::Origin;
-        use super::super::test_support::entry_id;
-        use coollab_formats::BrickText;
-        use slots::NoArchetype;
-
         const NO_ARCHETYPE: &str = r#"
 ```json5
 {
@@ -757,7 +757,10 @@ fn main() -> f32 { return x(); }
             fixes_of(&mut document, Some(shipped)),
             ["update it from the library"]
         );
-        assert_ne!(fixes_of(&mut document, None), ["update it from the library"]);
+        assert_ne!(
+            fixes_of(&mut document, None),
+            ["update it from the library"]
+        );
     }
 
     /// A rule's reflection runs on a task, landing later: one landing after a newer edit of the

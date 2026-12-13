@@ -55,8 +55,7 @@ use runtime::operations::prelude::{
 use slots::pixels_per_scene_unit;
 use slots::prelude::NumberValue;
 use slots::{
-    AcceptedEncodings, Application, Bounds, CodeEncoding, Dilation, Encoding,
-    GridShape,
+    AcceptedEncodings, Application, Bounds, CodeEncoding, Dilation, Encoding, GridShape,
     RadianceToColor, ResolutionSource, SampleType, SlotId, SlotType, StorageFormats,
     StorageRequirement, ValueType,
 };

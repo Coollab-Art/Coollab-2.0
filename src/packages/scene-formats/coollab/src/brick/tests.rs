@@ -149,7 +149,10 @@ fn a_renderer_role_reads_as_the_modifier_s_with_a_warning() {
 #[test]
 fn a_brick_without_a_whole_archetype_does_not_load() {
     assert!(read(&INVERT.replace(r#", role: "modifier.output""#, "")).is_err());
-    let roles = [r#", role: "modifier.input""#, r#", role: "modifier.output""#];
+    let roles = [
+        r#", role: "modifier.input""#,
+        r#", role: "modifier.output""#,
+    ];
     let without_roles = (roles.iter()).fold(INVERT.to_owned(), |text, role| text.replace(role, ""));
     assert!(read(&without_roles).is_err());
     read(INVERT).unwrap();
@@ -242,7 +245,11 @@ fn a_function_names_its_arguments_as_it_likes() {
         r#"parameters: [{id: "position", type: "Position2D"}]"#,
     );
     let brick = read(&named).unwrap();
-    assert!(computed(&brick, "main").form.is_function_of(ValueType::Position2D));
+    assert!(
+        computed(&brick, "main")
+            .form
+            .is_function_of(ValueType::Position2D)
+    );
 }
 
 #[test]
@@ -271,9 +278,9 @@ fn a_colour_output_declaring_its_alpha_has_one() {
 #[test]
 fn an_encoding_beside_a_function_type_is_refused() {
     let image = WHITE.replace(
-            r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied""#,
-            r#"type: {parameters: ["Position2D"], returns: "Color"}, space: "linear_srgb""#,
-        );
+        r#"type: "Color", space: "linear_srgb", alpha: "Premultiplied""#,
+        r#"type: {parameters: ["Position2D"], returns: "Color"}, space: "linear_srgb""#,
+    );
     assert!(read(&image).is_err());
 }
 
@@ -1264,8 +1271,7 @@ fn a_shape_wired_into_a_brick_following_the_dimension_binds_it_by_its_parameter(
     let square = SlotType::Leaf(slots::LeafType::of(
         ValueType::SignedDistance,
         Form::Function {
-            parameters: slots::Parameters::new(vec![slots::ValueType::Position2D])
-            .unwrap(),
+            parameters: slots::Parameters::new(vec![slots::ValueType::Position2D]).unwrap(),
         },
     ));
     let point = slots::SlotPath::of_slot(SlotId::new("point").unwrap());

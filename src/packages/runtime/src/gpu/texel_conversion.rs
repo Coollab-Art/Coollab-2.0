@@ -97,9 +97,9 @@ impl TexelConversion {
 /// bleeding in - one without alpha, or whose alpha is dropped, plainly, its
 /// alpha never hiding its colour; a direction unmapped, to be renormalised
 /// once averaged (`TexelSteps::between`); plain numbers as they are. A
-/// colour composited over black is too, its alpha set to 1 once there. `Radiance` is filtered as `Radiance`, relative
-/// to the reference white, with all it holds, and shown as a `Color` once
-/// filtered. A `Color`'s range is `from`'s: filtering colours in [0, 1]
+/// colour composited over black is too, its alpha set to 1 once there.
+/// `Radiance` is filtered as `Radiance`, relative to the reference white,
+/// with all it holds, and shown as a `Color` once filtered. A `Color`'s range is `from`'s: filtering colours in [0, 1]
 /// keeps them there; an overshoot is clamped afterwards if `to` is in range.
 fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Encoding {
     let keeps_alpha = to.has_alpha() || is_composited_into(from, to, alpha_removal);
@@ -680,10 +680,8 @@ mod tests {
         ];
         let runtime = Runtime::new_headless().unwrap();
         for (bit, step) in TexelStep::IN_ORDER.into_iter().enumerate() {
-            let on_the_cpu: Vec<[f32; 4]> = texels
-                .iter()
-                .map(|texel| step.applied_to(*texel))
-                .collect();
+            let on_the_cpu: Vec<[f32; 4]> =
+                texels.iter().map(|texel| step.applied_to(*texel)).collect();
             let by_its_function = mapped_on_gpu(
                 &runtime,
                 &texel_conversion_wgsl(),

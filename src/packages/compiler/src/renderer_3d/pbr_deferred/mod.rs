@@ -29,10 +29,9 @@ use slots::prelude::{
     NumberValue, PathValue, PercentageValue, Position3DValue, RadianceValue, Vector4Value,
 };
 use slots::{
-    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, AngleUnit,
-    ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorSpaceId, CoordinateFrame,
-    DirectionRemap, Encoding, Form, Format, InheritedRole, LeafType, Part, RadianceParts,
-    RadianceToColor, SlotType, Stored,
+    AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, AngleUnit, ColorAccepts,
+    ColorParts, ColorRange, ColorSpace, ColorSpaceId, CoordinateFrame, DirectionRemap, Encoding,
+    Form, Format, InheritedRole, LeafType, Part, RadianceParts, RadianceToColor, SlotType, Stored,
 };
 use utils::OptionExt;
 use utils::Result;

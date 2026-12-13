@@ -145,7 +145,7 @@ Mix Colors first when browsing from a dragged colour or radiance wire (8a, `335-
 - Open the menu on the tab holding an entry taking the wire into its main input.
 - A "suggested" strip above the tabs for any dragged wire - recommended: serves every type, not only colours.
 
-A scene with no archetype "fits" a dragged wire through whichever input first accepts it, a side input included (the generic Mix took a colour into `t` as luminance); `Taken { IntoItsMainInput, IntoALaterInput }` only ranks around it. A main input every scene declares?
+A scene with no archetype - since 358 only an ISF without one derivable and the built-ins listed under "Archetypes" below, every Brick declaring one - "fits" a dragged wire through whichever input first accepts it, a side input included (the generic Mix took a colour into `t` as luminance); `Taken { IntoItsMainInput, IntoALaterInput }` only ranks around it. A main input every scene declares?
 
 ## Imported ISFs' categories
 
@@ -153,3 +153,8 @@ A scene with no archetype "fits" a dragged wire through whichever input first ac
 	- A synonym table mapping the common ISF categories onto our families, dropping those the tabs already say ("Generator", "Transition"), unknown ones kept as their own boxes?
 	- A user override on top: a sidecar's categories *replace* the declared ones (today they join them), set from the UI?
 - A group box's header takes its tab's colour (`group_box_family`), while a greyscale entry in Images is grey once placed (`339-Shapes Tab and Type Colours.md`): a box mixing greyscale and colour entries has no one colour. Should each tile show its entry's own family?
+
+## Archetypes
+
+- Six built-in scenes have no archetype, listed under a `TODO(Library)` in `built_in.rs` (`every_built_in_scene_but_the_listed_ones_has_an_archetype`): Image Pixels, Plot, Color Plot, Every, Flip Flop, On First Frame. Which one each takes moves it in the menu and changes its main pins (Plot's curve becoming a subject). Flip Flop, an event into two events and a Bool, fits none: the "router" of [[Control Flow Nodes]]?
+- Distance to Shape moved from Modifiers to Renderers once a modifier's tab was derived from its types (`358-Renderer and Analyzer Folded into Modifier.md`): a shape's signed distance into a Number, an image once lifted. Is Renderers where a user looks for it, or should a shape into a number be filed elsewhere?

@@ -1263,7 +1263,11 @@ mod tests {
         };
         for value_type in [ValueType::Color, ValueType::Number] {
             let subject = single(value_type);
-            assert_eq!(alpha_removed(&subject, LiftedAlpha::Forwarded), None, "{value_type:?}");
+            assert_eq!(
+                alpha_removed(&subject, LiftedAlpha::Forwarded),
+                None,
+                "{value_type:?}"
+            );
             assert_eq!(
                 alpha_removed(&subject, LiftedAlpha::Removed),
                 Some(AlphaRemoval::CompositeOverBlack),

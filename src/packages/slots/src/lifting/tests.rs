@@ -664,7 +664,10 @@ fn a_colour_modifier_forwards_the_alpha_of_its_subject() {
         );
         let forwarded = forwarding.bound_types.alpha_forwarding().unwrap();
         assert_eq!(forwarded.subject, id("subject"));
-        assert_eq!(forwarded.straight_read_conversion.value_type_step, step, "{subject:?}");
+        assert_eq!(
+            forwarded.straight_read_conversion.value_type_step, step,
+            "{subject:?}"
+        );
         let output = &modifier.outputs[0].contract;
         assert_eq!(
             (modifier.arriving_encoding(output, &forwarding.bound_types))
@@ -687,7 +690,10 @@ fn a_colour_modifier_forwards_the_alpha_of_its_subject() {
 /// the scene computes.
 #[test]
 fn a_colour_input_without_the_subject_s_role_forwards_nothing() {
-    let placed = placed_output_of(&colour_modifier(ValueType::Color), &[("tint", colour_image(true))]);
+    let placed = placed_output_of(
+        &colour_modifier(ValueType::Color),
+        &[("tint", colour_image(true))],
+    );
     assert_eq!(placed.unwrap(), SlotType::Leaf(colour_image(false)));
 }
 

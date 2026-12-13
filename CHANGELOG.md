@@ -15,9 +15,15 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 - **MIDI controllers are back**: map a knob, a fader, an endless encoder or a pad to any value from its right-click menu, the preview's speed and play included, and play it live.
 - **Videos are back**: import a video file, drag it in, or pick Import Video File in the nodes menu, and it plays with the preview's time, smoothly even far into a long clip.
+- **Colour effects keep transparency**: Invert Color, Color Ramp or any other colour effect over a logo leaves its transparent background transparent, through as many effects as you chain.
 
 ### All changes
 
+- ✨ Colour effects keep an image's transparency: Invert Color, Color Ramp or any other node changing a colour, wired after an image with a transparent background, keeps that background transparent, through as many effects as are chained.
+- 💥 A wire no longer has an Alpha setting: a colour losing its transparency into a node that takes none is shown over black, or loses it as that node says. A wire set to show its colours over another colour in an older project shows them over black.
+- 💥 For Brick authors: renderers and analyzers are modifiers now (`modifier.input`, `modifier.output`), listed under Renderers or Analyzers by their types. A Brick must declare the roles of a whole archetype, or it doesn't load. The `renderer.*` and `analyzer.*` roles of older Bricks still load, with a warning to rename them. A colour effect no longer copies its input's transparency by hand: it is carried on.
+- 🟦 Distance to Shape is listed with the Renderers.
+- 🐛 An image without transparency is opaque black past its edges where its Outside is Transparent, instead of transparent there.
 - ✨ MIDI controllers drive any number, integer, checkbox, dropdown or event: right-click a value in the Inspector, pick Map to a controller, and move a knob, a fader or a pad. A knob picks the value up when it passes it, so nothing jumps after a mouse edit. Mappings are saved with the project and undone like any edit; the Controllers window (View menu) lists them, with their range and what a button does.
 - ✨ Learn mode, in the Controllers window, maps many values in a row: click a value in the Inspector, move a control, then the next.
 - ✨ The virtual controller (View menu), 8 sliders and 8 buttons, tries mappings without a controller.

@@ -550,9 +550,7 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{
-        Affine, Domain, Fit, ResolvedFit, ResolvedValueConversion, Tempo, TruthThreshold,
-    };
+    use slots::{Affine, Domain, Fit, ResolvedFit, ResolvedValueConversion, Tempo, TruthThreshold};
     use strum::IntoEnumIterator;
 
     fn op(to: DataType, value_type_step: Option<ValueTypeStep>) -> OpConvert {

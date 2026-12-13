@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 /// own choices, so an invalid pair can't be written. Applied in order: the ValueType conversion,
 /// the fit - and for a function read as stored data, the bake, at its resolution. A colour losing
 /// its alpha loses it as the input it goes into declares (`Offer::alpha_removal`): the choice
-/// earlier releases stored on a wire is read and ignored. See `264-Wire Conversions.md`.
+/// earlier releases stored on a wire is read and ignored. See `264-Wire Conversions.md` and
+/// `357-Alpha Forwarding.md`.
 #[derive(
     Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
 )]

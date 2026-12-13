@@ -10,9 +10,9 @@ use compiler::{CodeEnvironment, OutputsAs, SharedModuleResolver};
 use slots::prelude::EnumOption;
 use slots::{
     BoundTypes, Bounds, ByDimension, Carrier, DeclaredEncoding, DeclaredFunction, DeclaredInput,
-    DeclaredLeaf, DeclaredType, DeclaredValue, DeclaredValueType, ElementRole,
-    InputKind, InputSlot, LeafOutput, OutputFields, OutputSlot, OutputSlotContract, Role,
-    SimulationRole, SlotId, ValueRole, ValueTypeFamily, Whose, declared_input_slots,
+    DeclaredLeaf, DeclaredType, DeclaredValue, DeclaredValueType, ElementRole, InputKind,
+    InputSlot, LeafOutput, OutputFields, OutputSlot, OutputSlotContract, Role, SimulationRole,
+    SlotId, ValueRole, ValueTypeFamily, Whose, declared_input_slots,
 };
 use std::sync::Arc;
 use utils::{Result, ResultExt, unsupported_error, user_error};

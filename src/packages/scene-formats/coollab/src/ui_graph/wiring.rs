@@ -15,9 +15,9 @@ use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
     AcceptedEncodings, BoundTypes, Bundle, Carrier, CodeEncoding, Conversion, ConvertedInto,
-    Dimension, InputSlotContract, Interface, LeafType, LiftedAlpha, Member, Offer, OutputSlotContract, Plug,
-    PlugEnd, PlugTo, ResolutionSource, ResolvedConversion, SlotId, SlotPath, SlotType,
-    StorageRequirement, Stored, plug, refusal_error,
+    Dimension, InputSlotContract, Interface, LeafType, LiftedAlpha, Member, Offer,
+    OutputSlotContract, Plug, PlugEnd, PlugTo, ResolutionSource, ResolvedConversion, SlotId,
+    SlotPath, SlotType, StorageRequirement, Stored, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use table::named_table_read;

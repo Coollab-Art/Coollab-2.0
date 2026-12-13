@@ -4,9 +4,9 @@
 
 use crate::number_widget::Shown;
 use slots::{
-    ColorToNumber, Conversion, Dimension, Fit, FitTarget, FrequencyUnit, Offer, PercentageToNumber, PercentageToPercentage, RadianceToColor, ResolutionOffer,
-    ResolutionSource, Rounding, TimeUnit, TruthThreshold, ValueRange, ValueType, ValueTypeStep,
-    WireReading,
+    ColorToNumber, Conversion, Dimension, Fit, FitTarget, FrequencyUnit, Offer, PercentageToNumber,
+    PercentageToPercentage, RadianceToColor, ResolutionOffer, ResolutionSource, Rounding, TimeUnit,
+    TruthThreshold, ValueRange, ValueType, ValueTypeStep, WireReading,
 };
 
 /// A choice of a conversion's part, named for a user.

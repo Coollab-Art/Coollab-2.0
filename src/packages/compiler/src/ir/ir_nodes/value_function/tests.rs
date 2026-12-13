@@ -11,9 +11,9 @@ use crate::test_utils::compile_root_blocking;
 use crate::wgsl_composer::CodeEnvironment;
 use slots::prelude::{EnumValue, NumberValue};
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, AppliedInput, ArchetypePart, Bounds, CodeEncoding, ColorToNumber,
-    Domain, Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract, Interface, LeafType,
-    OutputSlot, OutputSlotContract, Parameters, ResolvedConversion, ResolvedFit,
+    Affine, AlphaEncoding, AlphaRemoval, AppliedInput, ArchetypePart, Bounds, CodeEncoding,
+    ColorToNumber, Domain, Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract, Interface,
+    LeafType, OutputSlot, OutputSlotContract, Parameters, ResolvedConversion, ResolvedFit,
     ResolvedValueConversion, Role, Rounding, SlotId, SlotType, TruthThreshold, ValueType,
     ValueTypeStep, WireReading, application_of_types,
 };
@@ -270,8 +270,7 @@ fn a_function_passed_reads_its_argument_and_keeps_its_other_inputs() {
         .unwrap();
     assert!(sine.input_pin("x").is_err(), "an argument has no pin");
     let curve_form = Form::Function {
-        parameters: Parameters::new(vec![ValueType::Number])
-        .unwrap(),
+        parameters: Parameters::new(vec![ValueType::Number]).unwrap(),
     };
     let sine = graph.add_node(sine);
     let mut plot = function(
@@ -349,11 +348,7 @@ fn the_identities_of_two_parameters_lifted_make_a_function_of_both() {
     }
     let difference = graph.add_node(difference);
     let of_both = Form::Function {
-        parameters: Parameters::new(vec![
-            ValueType::Number,
-            ValueType::Number,
-        ])
-        .unwrap(),
+        parameters: Parameters::new(vec![ValueType::Number, ValueType::Number]).unwrap(),
     };
     assert_eq!(
         difference.pin_type(),
@@ -507,8 +502,7 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
 #[test]
 fn a_function_of_a_number_is_converted_into_a_function_of_a_percentage() {
     let of = |parameter| Form::Function {
-        parameters: Parameters::new(vec![parameter])
-        .unwrap(),
+        parameters: Parameters::new(vec![parameter]).unwrap(),
     };
     let mut graph = HirGraph::new();
     let curve = graph.add_node(function(

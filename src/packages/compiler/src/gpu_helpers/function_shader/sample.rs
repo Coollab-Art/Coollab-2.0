@@ -12,9 +12,9 @@ use crate::uniform_field::shader_type_of;
 use runtime::gpu::bilinear_filter::{FilterOutside, bilinear_filter_wgsl};
 use runtime::gpu::mip_level::mip_level_wgsl;
 use runtime::gpu::shader_type::ShaderType;
+use runtime::operations::prelude::DataType;
 use runtime::operations::prelude::FlagsFiltering;
 use runtime::operations::prelude::Outside;
-use runtime::operations::prelude::DataType;
 use slots::{AlphaEncoding, CodeEncoding, Encoding, EnumValueBridge, GridShape, SlotType};
 use utils::{Result, unsupported_error};
 
@@ -45,7 +45,8 @@ pub(crate) fn premultiplied(encoding: Encoding) -> Encoding {
 
 /// Whether the colours of an image a function samples hold an alpha. An opaque one is opaque past
 /// its texels too, where one with alpha, transparent outside them, fades out: a tap there is
-/// opaque black, the image composited over black, whatever encoding its reader reads it in.
+/// opaque black, the image composited over black, whatever encoding its reader reads it in
+/// (`357-Alpha Forwarding.md`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum ImageAlpha {
     Held,

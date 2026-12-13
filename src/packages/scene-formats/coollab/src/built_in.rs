@@ -823,12 +823,12 @@ mod test_scenes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui_graph::rendered_table_input;
     use compiler::CompileDebugOptions;
     use compiler::ir::UpdateRate;
     use compiler::ir::{HirConstant, HirConstantDyn};
     use compiler::pin::InputPinGroup;
     use compiler::table::HirLoadCsv;
-    use crate::ui_graph::rendered_table_input;
     use scene_format::{Scene, SceneHashes, SceneId};
     use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};
     use slots::{
@@ -917,7 +917,12 @@ mod tests {
         let interface = |scene: &BuiltInScene| scene.interface().unwrap();
         for scene in [&KEEP_FIRST_ROWS, &SORT, &FILTER, &ADD_COLUMNS] {
             let interface = interface(scene);
-            assert_eq!(interface.archetype(), Some(Archetype::Modifier), "{}", scene.id);
+            assert_eq!(
+                interface.archetype(),
+                Some(Archetype::Modifier),
+                "{}",
+                scene.id
+            );
             assert!(rendered_table_input(&interface).is_none(), "{}", scene.id);
         }
         assert!(rendered_table_input(&interface(&PARTICLE_SPRITES)).is_some());

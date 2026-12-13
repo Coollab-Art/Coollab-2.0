@@ -24,8 +24,8 @@ use shader_utils::TextureConvention;
 use slots::prelude::EnumOption;
 use slots::{
     AlphaEncoding, Application, AppliedInput, Bounds, CodeEncoding, Encoding, Form, InputKind,
-    LeafType, Parameters, ResolvedValueConversion, SlotId, Stored, ValueType,
-    application_of_types, applied_code_encoding, placed_output,
+    LeafType, Parameters, ResolvedValueConversion, SlotId, Stored, ValueType, application_of_types,
+    applied_code_encoding, placed_output,
 };
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
@@ -733,15 +733,13 @@ impl HirValueFunction {
             .collect()
     }
 
-    /// Reads what is wired into its input `input` as `applied` says - of `applied.wired`,
-    /// in `applied.wired_encoding` where known, needed where it is called by the domain rule -,
-    /// as [`application_of_types`] applies it, and places what it computes again
-    /// ([`placed_output`]) - an internal error where that is not `applied.application`, which
-    /// its scene's contract says. Where the input is the subject whose alpha its UiNode's colours
-    /// carry on, its code reads the colour lifted into it, its alpha handed over by the wire, as
-    /// `applied.straight_read_conversion` says: straight if it computes a colour, which takes that
-    /// alpha, composited over black otherwise. A user error where the parameters do not merge, or two inputs are read by
-    /// the domain rule; an internal error on an alpha forwarded by an input that lifts nothing.
+    /// Reads what is wired into its input `input` as `applied` says - of `applied.wired`, in
+    /// `applied.wired_encoding` where known, needed where it is called by the domain rule -, and
+    /// places what it computes again ([`placed_output`]). A subject forwarding its alpha reads the
+    /// colour lifted into it as `applied.straight_read_conversion` says
+    /// (`357-Alpha Forwarding.md`). A user error where the parameters do not merge, or two inputs
+    /// are read by the domain rule; an internal error where [`application_of_types`] disagrees
+    /// with `applied.application`, or on an alpha forwarded by an input that lifts nothing.
     pub fn apply_wired(&mut self, input: &str, applied: &AppliedInput) -> Result<()> {
         let slot = self.input_mut(input)?;
         let application = application_of_types(&slot.reads.leaf_type(), slot.kind, &applied.wired);
@@ -1171,9 +1169,13 @@ fn verify_signature(
         return Err(on_its_line(
             match &signature.result {
                 Some(result) => {
-                    user_error!("it returns a `{result}`, but it computes a {computed}")
+                    user_error!(
+                        "it returns a `{result}`, but it computes a {computed}, a `{expected}`"
+                    )
                 }
-                None => user_error!("it returns nothing, but it computes a {computed}"),
+                None => {
+                    user_error!("it returns nothing, but it computes a {computed}, a `{expected}`")
+                }
             }
             .fix(format!("return a `{expected}`")),
         ));

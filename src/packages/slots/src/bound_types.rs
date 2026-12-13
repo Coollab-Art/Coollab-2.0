@@ -12,12 +12,11 @@
 use crate::prelude::Value;
 use crate::{
     AcceptedEncodings, AlphaEncoding, Application, Carrier, CodeEncoding, Conversion, Dimension,
-    Encoding, LiftedAlpha, SlotPath,
-    Generic, GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface,
-    KeyframeTable, LeafAcceptance, LeafProduction, MemberPath, OutputContent,
-    OutputSlotContract, ParameterBindings, ProducedEncoding, SlotId, SlotType, ValueType,
-    ResolvedValueConversion, columns_added_produces, nearest_code_encoding, row_function_type,
-    same_as_produces,
+    Encoding, Generic, GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface,
+    KeyframeTable, LeafAcceptance, LeafProduction, LiftedAlpha, MemberPath, OutputContent,
+    OutputSlotContract, ParameterBindings, ProducedEncoding, ResolvedValueConversion, SlotId,
+    SlotPath, SlotType, ValueType, columns_added_produces, nearest_code_encoding,
+    row_function_type, same_as_produces,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -353,9 +352,10 @@ impl Interface {
                     Some(encoding @ CodeEncoding::ColorSpaceAtRuntime { .. }) => Ok(encoding),
                     // A colour's alpha dropped where what is wired has none.
                     None => default_code_encoding(value_type).map(|encoding| {
-                        match input.wired.wrappers().with_alpha {
-                            true => encoding.into(),
-                            false => encoding.with_alpha(AlphaEncoding::Opaque).into(),
+                        if input.wired.wrappers().with_alpha {
+                            encoding.into()
+                        } else {
+                            encoding.with_alpha(AlphaEncoding::Opaque).into()
                         }
                     }),
                 };

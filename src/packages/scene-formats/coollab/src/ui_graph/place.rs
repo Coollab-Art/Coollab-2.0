@@ -26,9 +26,9 @@ use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    Arriving, BoundTypes, Dimension, LiftedAlpha, Form, GridShape, InheritedRole, InputSlot, InputSlotContract,
-    Interface, PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale, Role, SlotId,
-    SlotPath, SlotType, UsersWires,
+    Arriving, BoundTypes, Dimension, Form, GridShape, InheritedRole, InputSlot, InputSlotContract,
+    Interface, LiftedAlpha, PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale,
+    Role, SlotId, SlotPath, SlotType, UsersWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};

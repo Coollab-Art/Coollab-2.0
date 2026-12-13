@@ -15,8 +15,8 @@ use compiler::{CodeEnvironment, SharedModuleResolver};
 use runtime::operations::prelude::{DataType, Outside};
 use slots::prelude::Value;
 use slots::{
-    AlphaEncoding, AlphaRemoval, ElementRole, Encoding, Form, Format, InputKind,
-    LeafType, ResolvedConversion, SlotId, SlotType, Stored, ValueType,
+    AlphaEncoding, AlphaRemoval, ElementRole, Encoding, Form, Format, InputKind, LeafType,
+    ResolvedConversion, SlotId, SlotType, Stored, ValueType,
 };
 use std::sync::Arc;
 
@@ -49,9 +49,7 @@ pub fn check(run: &mut CheckRun) -> Result<()> {
 }
 
 /// `test_pattern_vertical.png`, transparent outside its extent.
-fn transparent_outside_pattern(
-    graph: &mut HirGraph,
-) -> Result<OutputPin<TypedAtConstruction>> {
+fn transparent_outside_pattern(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
     let mut decode = HirDecodeImage::new();
     decode
         .data

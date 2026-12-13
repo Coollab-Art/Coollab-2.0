@@ -6,8 +6,8 @@ use super::*;
 use crate::{GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, ValueDeclaration};
 use compiler::pin::PinType;
 use slots::{
-    AlphaEncoding, ColorToNumber, Conversion, EditingSpec, Fit, LeafType, Offer, PlugEnd,
-    PlugInto, RadianceToColor, ResolutionScale, Rounding, ValueRange, ValueType, WireReading,
+    AlphaEncoding, ColorToNumber, Conversion, EditingSpec, Fit, LeafType, Offer, PlugEnd, PlugInto,
+    RadianceToColor, ResolutionScale, Rounding, ValueRange, ValueType, WireReading,
 };
 use std::fmt::Write;
 
@@ -319,9 +319,7 @@ fn producer_brick(typed: &Typed, function: bool) -> String {
     } = typed;
     let (output, parameters) = if function {
         (
-            format!(
-                r#"type: {{parameters: ["Position2D"], returns: {{{declared}}}}}"#
-            ),
+            format!(r#"type: {{parameters: ["Position2D"], returns: {{{declared}}}}}"#),
             "p: vec2f",
         )
     } else {

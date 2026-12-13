@@ -583,7 +583,8 @@ impl DeclaredInput {
 
     /// Whether it plays an archetype's input part.
     pub fn plays_a_part(&self) -> bool {
-        self.role.is_some_and(|role| role.archetype_part().is_some())
+        self.role
+            .is_some_and(|role| role.archetype_part().is_some())
     }
 
     /// The widget it shows while nothing is wired into it: the one it writes; else a function
@@ -1582,7 +1583,8 @@ mod tests {
             [1.0, 2.0, 3.0]
         );
         assert!(!slots[1].contract.follows_dimension());
-        let mixed = r#"[{"id": "field", "type": {"parameters": ["Position"], "returns": "Vector2"}}]"#;
+        let mixed =
+            r#"[{"id": "field", "type": {"parameters": ["Position"], "returns": "Vector2"}}]"#;
         assert!(serde_json::from_str::<Vec<DeclaredInput>>(mixed).is_err());
     }
 

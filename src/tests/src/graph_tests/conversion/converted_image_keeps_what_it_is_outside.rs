@@ -13,8 +13,8 @@ use compiler::pin::PinType;
 use compiler::{CodeEnvironment, SharedModuleResolver};
 use runtime::operations::prelude::{DataType, Outside};
 use slots::{
-    AlphaEncoding, AlphaRemoval, Encoding, Form, Format, InputKind, LeafType,
-    ResolvedConversion, SlotId, SlotType, Stored, ValueType,
+    AlphaEncoding, AlphaRemoval, Encoding, Form, Format, InputKind, LeafType, ResolvedConversion,
+    SlotId, SlotType, Stored, ValueType,
 };
 use std::sync::Arc;
 

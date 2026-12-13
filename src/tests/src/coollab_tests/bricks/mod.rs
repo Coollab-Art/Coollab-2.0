@@ -280,7 +280,12 @@ fn pattern_through(modifiers: &[Modifier]) -> Result<Project> {
         let mut node = placing(&format!("{} {index}", modifier.brick), brick_id(brick));
         node.quality.bake_setting = modifier.bake_setting;
         let output = if index == 0 { "image" } else { "main" };
-        connections.push(wire(nodes.len() - 1, output, nodes.len(), modifier.subject)?);
+        connections.push(wire(
+            nodes.len() - 1,
+            output,
+            nodes.len(),
+            modifier.subject,
+        )?);
         nodes.push(node);
     }
     let image = nodes.len();

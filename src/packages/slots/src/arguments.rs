@@ -186,9 +186,8 @@ fn type_rank(
     // Only a generic or dimension-following input is bound to what is wired into it; whether it
     // takes it depends on the types it binds alone, which no encoding changes.
     let bound_types = if input.is_generic() || input.follows_dimension() {
-        let wired = |id: &SlotId| {
-            (*id == input.id).then(|| Arriving::encoding_unknown(slot_type.clone()))
-        };
+        let wired =
+            |id: &SlotId| (*id == input.id).then(|| Arriving::encoding_unknown(slot_type.clone()));
         candidate.bind(None, wired).ok()?
     } else {
         BoundTypes::default()

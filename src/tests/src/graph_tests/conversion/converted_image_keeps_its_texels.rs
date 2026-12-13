@@ -14,8 +14,8 @@ use compiler::pin::PinType;
 use runtime::operations::prelude::{DataType, Outside};
 use slots::prelude::{NumberValue, Value};
 use slots::{
-    AlphaEncoding, AlphaRemoval, ElementRole, Encoding, Form, Format, LeafType,
-    ResolvedConversion, SlotType, Stored, ValueType,
+    AlphaEncoding, AlphaRemoval, ElementRole, Encoding, Form, Format, LeafType, ResolvedConversion,
+    SlotType, Stored, ValueType,
 };
 use std::sync::Arc;
 

@@ -18,12 +18,16 @@
 //!
 //! Its inputs and outputs play the parts of an archetype (`role: "modifier.input"`), which a Brick
 //! that is no rule must declare whole to load: what the menu files it by. A part's old name
-//! (`renderer.input`, `slots::RENAMED_PARTS`) is read as the part it became, with a warning. A function
-//! wired into an input reading one value is lifted, the Brick then computing over its parameters
-//! (a noise into a disk's radius), or for a role input, called at the value the Brick computes
-//! from it by the domain rule (a shape into a point turned) - `slots::Application`. An unwired
-//! picker places a function: the entry its `default` names (`default: "coollab::Disk"`), else its
-//! role's, else its type's (`default_function`: a transition's `to` a Radial Gradient). A
+//! (`renderer.input`, `slots::RENAMED_PARTS`) is read as the part it became, with a warning.
+//!
+//! A function wired into an input reading one value is lifted, the Brick then computing over its
+//! parameters (a noise into a disk's radius), or for a role input, called at the value the Brick
+//! computes from it by the domain rule (a shape into a point turned) - `slots::Application`. A
+//! colour with alpha lifted into its subject, an input of no alpha playing `modifier.input`, is
+//! read straight, and its colour outputs take that alpha again (`357-Alpha Forwarding.md`).
+//!
+//! An unwired picker places a function: the entry its `default` names
+//! (`default: "coollab::Disk"`), else its role's, else its type's (`default_function`: a transition's `to` a Radial Gradient). A
 //! function input is a picker, and so is an input playing what an effect works on (a modifier's
 //! input, a blend's over) whose role or type a function stands in for;
 //! `widget: "function"` or `widget: "value"` overrides it (`slots::DeclaredInput::widget`), a
@@ -78,8 +82,8 @@ use runtime::operations::prelude::{names_used_in_template, verify_math_expressio
 use scene_format::{EntryDeclaration, FileFormat, ReadBy, SceneFormat, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::{
-    Archetype, ArchetypePart, Bounds, ByDimension, DeclaredInput, FOOTPRINT_PLACEHOLDER,
-    InputSlot, Interface, LibraryEntryId, NoArchetype, OutputSlot, Role, SlotType, ValueType,
+    Archetype, ArchetypePart, Bounds, ByDimension, DeclaredInput, FOOTPRINT_PLACEHOLDER, InputSlot,
+    Interface, LibraryEntryId, NoArchetype, OutputSlot, Role, SlotType, ValueType,
     error_in_both_dimensions,
 };
 use std::path::Path;
@@ -577,7 +581,8 @@ fn renamed_part_warnings(inputs: &[DeclaredInput], outputs: &[DeclaredOutputKind
 }
 
 /// A user error unless `parts` make an archetype, naming the roles to declare: those an archetype
-/// it began lacks, else every archetype's.
+/// it began lacks, else every archetype's. A rule needs none. See
+/// `358-Renderer and Analyzer Folded into Modifier.md`.
 fn verify_archetype(parts: &[ArchetypePart]) -> Result<()> {
     if Archetype::of(parts).is_some() {
         return Ok(());

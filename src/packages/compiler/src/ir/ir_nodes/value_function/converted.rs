@@ -104,9 +104,12 @@ pub(crate) fn conversion_body_wgsl(
         value,
     )?;
     let fitted = match conversion.value.fit {
-        Some(fit) => scalar_wgsl(shader_type_of(to_encoding)?, "fitting", "stepped", |value| {
-            fit_wgsl(fit, value)
-        })?,
+        Some(fit) => scalar_wgsl(
+            shader_type_of(to_encoding)?,
+            "fitting",
+            "stepped",
+            |value| fit_wgsl(fit, value),
+        )?,
         None => "stepped".to_owned(),
     };
     Ok(format!("let stepped = {stepped}; return {fitted};"))

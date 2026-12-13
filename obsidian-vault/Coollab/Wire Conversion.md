@@ -1,6 +1,6 @@
 [[Compiler]] [[Slot]]
 
-What a wire between two UiNodes converts is `slots::plug`'s answer (a `slots::Offer`, a wire storing a `slots::Conversion`); the decisions are in `254-Encodings as Contracts.md`, `264-Wire Conversions.md` and `351-One Conversion Plan.md`. Friction met while building it:
+What a wire between two UiNodes converts is `slots::plug`'s answer (a `slots::Offer`, a wire storing a `slots::Conversion`); the decisions are in `254-Encodings as Contracts.md`, `264-Wire Conversions.md` and `351-One Conversion Plan.md`, a colour's alpha carried through a modifier in `357-Alpha Forwarding.md`. Friction met while building it:
 
 - **Domain bounds are `f64` for every kind**, so an integer's fit computes its own whole bounds and inclusive period (`ResolvedFit::new`'s `value_type`). Bounds as values of the slot's own type would remove the flag (the `TODO(Slots)` on `Bound`).
 - **A wire into a Bundle or a column converts nothing yet**: `plug` lets one through only as it is (`TODO(Slots)` on `plug_as_is`), so an integer member into a number one is refused.

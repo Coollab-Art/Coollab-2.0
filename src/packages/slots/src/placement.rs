@@ -4,7 +4,7 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    AlphaForwarding, AppliedInput, Application, ArchetypePart, Arriving, BoundTypes, Carrier,
+    AlphaForwarding, Application, AppliedInput, ArchetypePart, Arriving, BoundTypes, Carrier,
     CodeEncoding, Conversion, Dimension, Form, Interface, LiftedAlpha, Offer, OutputSlotContract,
     Plug, PlugEnd, PlugTo, QuickFix, ResolvedValueConversion, Role, SlotId, SlotPath, SlotType,
     applied_code_encoding, placed_output, plug, refusal_error,
@@ -176,7 +176,7 @@ impl Interface {
     /// a space known when compiling, and it computes a colour. What is lifted into it with alpha is
     /// read straight, and its colours take that alpha, times their own
     /// (`AppliedInput::straight_read_conversion`). A Brick sampling a function wired into its
-    /// subject forwards nothing: it handles alpha itself.
+    /// subject forwards nothing: it handles alpha itself. See `357-Alpha Forwarding.md`.
     pub fn forwards_alpha_through(&self, input: &SlotId, dimension: Dimension) -> bool {
         let Some(contract) = self.input(input.as_str()).map(|slot| &slot.contract) else {
             return false;

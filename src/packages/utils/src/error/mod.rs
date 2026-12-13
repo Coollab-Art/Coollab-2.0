@@ -282,6 +282,10 @@ impl Error {
     }
 
     fn replace_fix_where_carrying<T: Any + Send + Sync>(&mut self, fix: &str) {
+        // Leaves shared what it does not change.
+        if self.find::<T>().is_none() {
+            return;
+        }
         let carries = (self.0.attachments.iter()).any(|attachment| attachment.is::<T>());
         let inner = Arc::make_mut(&mut self.0);
         if carries {
@@ -450,7 +454,10 @@ mod tests {
 
     #[test]
     fn a_fix_is_replaced_only_where_its_attachment_is() {
-        let carrying = user_error!("a").fix("rename it").fix("delete it").attach(Tag(1));
+        let carrying = user_error!("a")
+            .fix("rename it")
+            .fix("delete it")
+            .attach(Tag(1));
         let other = user_error!("b").fix("keep this");
         let merged = Error::merged("headline", vec![carrying, other])
             .unwrap()

@@ -123,9 +123,9 @@ fn taps_wgsl(
         let raw = format!("{name}_raw");
         let texel_wgsl = per_texel(&raw);
         let value = match outside {
-            Outside::Transparent => format!(
-                "select(vec4<f32>(0.0), {texel_wgsl}, filter_{x}_in.x && filter_{y}_in.y)"
-            ),
+            Outside::Transparent => {
+                format!("select(vec4<f32>(0.0), {texel_wgsl}, filter_{x}_in.x && filter_{y}_in.y)")
+            }
             Outside::Mirror | Outside::Repeat | Outside::Clamp => texel_wgsl,
         };
         wgsl += &format!(

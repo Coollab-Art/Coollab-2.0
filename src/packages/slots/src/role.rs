@@ -192,7 +192,8 @@ pub enum Archetype {
     Generator,
     /// Takes a subject and gives a result, of any types: whether it renders its subject (a shape
     /// into its coverage, particles into sprites) or analyzes it follows from those types, never
-    /// declared, so that it cannot contradict them.
+    /// declared, so that it cannot contradict them
+    /// (`358-Renderer and Analyzer Folded into Modifier.md`).
     Modifier,
     Sink,
     Transition,
@@ -639,7 +640,8 @@ impl ArchetypePart {
 }
 
 /// The names parts were written by before renderers and analyzers became modifiers, each read
-/// forever as the part it became, with a warning ([`renamed_part_warning`]).
+/// forever as the part it became, with a warning ([`renamed_part_warning`]). See
+/// `358-Renderer and Analyzer Folded into Modifier.md`.
 pub const RENAMED_PARTS: [(&str, ArchetypePart); 3] = [
     ("renderer.input", ArchetypePart::ModifierInput),
     ("renderer.output", ArchetypePart::ModifierOutput),
@@ -660,7 +662,9 @@ pub struct NoArchetype;
 
 /// The old name `name` is, among [`RENAMED_PARTS`], and the part it is read as.
 fn renamed_part(name: &str) -> Option<(&'static str, ArchetypePart)> {
-    RENAMED_PARTS.into_iter().find(|(old_name, _)| *old_name == name)
+    RENAMED_PARTS
+        .into_iter()
+        .find(|(old_name, _)| *old_name == name)
 }
 
 /// The warning on a file writing `old_name`, one of [`RENAMED_PARTS`], for `part`: its fix renames
@@ -902,7 +906,12 @@ mod tests {
         let input = InputPart::try_from("renderer.input".to_owned()).unwrap();
         assert_eq!(input.part(), ArchetypePart::ModifierInput);
         let warning = input.renamed_warning().unwrap();
-        assert!(warning.fixes().iter().any(|fix| fix.contains("modifier.input")));
+        assert!(
+            warning
+                .fixes()
+                .iter()
+                .any(|fix| fix.contains("modifier.input"))
+        );
         let output = OutputPart::try_from("renderer.output".to_owned()).unwrap();
         assert_eq!(output.part(), ArchetypePart::ModifierOutput);
         assert!(output.renamed_warning().is_some());
