@@ -1,0 +1,45 @@
+```md
+The channels smeared toward `center`, more the farther from it, the blue one most and the red one least, as a cheap lens does. `spread` is the blue channel's smear at a distance of 1 from `center`.
+```
+
+```json5
+{
+    inputs: [
+        // Its smear grows with the distance from `center`, which no fixed dilation bounds.
+        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "modifier.input", bounds: "unbounded"},
+        {id: "center", type: "Position2D", default: [0, 0]},
+        {id: "spread", type: "Length", default: 0.1, editing: {scale: "log"}},
+        {id: "falloff", type: "Number", default: 2, editing: {scale: "log"}},
+        {id: "samples", type: "Integer", default: 10, domain: {min: {Inclusive: 1}, max: {Inclusive: 64}}},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "modifier.output"}],
+    categories: ["Stylize"],
+    keywords: ["lens", "color fringe", "dispersion", "rgb split", "radial"],
+}
+```
+
+```wgsl
+// Coollab 1's Chromatic Aberration: each channel averaged along a line toward the center, the
+// green one twice as long as the red one and the blue one four times.
+fn main(p: vec2f) -> vec4f {
+    let from_center = p - center();
+    let distance_to_center = length(from_center);
+    // `from_center` scaled to the length `spread * distance ^ falloff`; nothing at the center.
+    var smear = vec2f(0.0);
+    if distance_to_center > 1e-6 {
+        smear = from_center * spread() * pow(distance_to_center, falloff() - 1.0);
+    }
+    let count = max(samples(), 1);
+    var sum = vec4f(0.0);
+    for (var i = 0; i < count; i++) {
+        let along = f32(i) / f32(count);
+        let red = image(p - smear * 0.25 * along);
+        let green = image(p - smear * 0.5 * along);
+        let blue = image(p - smear * along);
+        // Premultiplied, each channel stays within the coverage of its own sample, so within the
+        // widest of the three.
+        sum += vec4f(red.r, green.g, blue.b, max(red.a, max(green.a, blue.a)));
+    }
+    return sum / f32(count);
+}
+```

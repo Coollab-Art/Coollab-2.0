@@ -1,0 +1,33 @@
+```json5
+{
+    inputs: [
+        // A function, handling alpha itself: the vignette tints a pixel's colour and keeps its
+        // coverage.
+        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}}, role: "modifier.input"},
+        {id: "color", type: "Color", space: {input: "space"}, alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 1}, widget: "value"},
+        {id: "radius", type: "Length", default: 1, editing: {scale: "log"}},
+        {id: "softness", type: "Length", default: 1, editing: {scale: "log"}},
+        {id: "strength", type: "Opacity", default: 1},
+        {id: "space", label: "Color Space", type: "ColorSpace", default: "oklab"},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}}, role: "modifier.output"}],
+    categories: ["Stylize"],
+    keywords: ["vignette", "darken edges", "lens", "border", "frame"],
+}
+```
+
+```wgsl
+import builtin::mix::mix_values;
+
+// Untouched within `radius` of the centre, fading to `color` over `softness` past it.
+// TODO(Library) an ellipse following the image's aspect, as Coollab 1's did, once a Brick can read
+// the render size.
+fn main(p: vec2f) -> vec4f {
+    let image = image(p);
+    let vignette = smoothstep(radius(), radius() + softness(), length(p)) * strength();
+    // `color` as covering as the image: faded toward a transparent black, which takes the hue of
+    // the side it is mixed with, so it keeps its own in any space.
+    let covering = mix_values(color(), vec4f(0.0), 1.0 - image.a);
+    return mix_values(image, covering, vignette);
+}
+```

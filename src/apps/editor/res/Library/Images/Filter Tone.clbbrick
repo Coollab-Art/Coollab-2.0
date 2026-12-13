@@ -1,0 +1,29 @@
+```md
+Scales the dark, the middle and the bright levels of each channel apart, blending between them: 1 keeps them.
+```
+
+```json5
+{
+    inputs: [
+        {id: "color", type: "Color", space: "linear_srgb", role: "modifier.input"},
+        {id: "shadows", type: "Number", default: 1, editing: {soft_range: {min: 0}}},
+        {id: "midtones", type: "Number", default: 1, editing: {soft_range: {min: 0}}},
+        {id: "highlights", type: "Number", default: 1, editing: {soft_range: {min: 0}}},
+    ],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["color correction", "grading", "levels", "gain", "exposure", "contrast"],
+}
+```
+
+```wgsl
+// Wunkolo's correction filter, https://www.shadertoy.com/view/tllfRf: each channel scaled by a
+// gain that goes, piece by piece, from the shadows' at 0 to the midtones' at 0.5 and the
+// highlights' at 1.
+fn main() -> vec4f {
+    let color = color().rgb;
+    let dark = mix(color * shadows(), color * midtones(), color / 0.5);
+    let bright = mix(color * midtones(), color * highlights(), (color - 0.5) / 0.5);
+    return vec4f(select(dark, bright, color >= vec3f(0.5)), 1.0);
+}
+```

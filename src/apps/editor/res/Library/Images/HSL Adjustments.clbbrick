@@ -1,0 +1,25 @@
+```json5
+{
+    inputs: [
+        {id: "color", type: "Color", space: "oklch", role: "modifier.input"},
+        {id: "hue_shift", type: "Percentage", default: 0, domain: {min: {Inclusive: 0}, max: {Exclusive: 1}, periodic: true}},
+        // A factor of the chroma: 0 greys the colour, 1 keeps it.
+        {id: "saturation", type: "Number", default: 1, editing: {soft_range: {min: 0, max: 2}}},
+        // Added to the lightness, which goes from 0 (black) to 1 (white).
+        {id: "lightness", type: "Number", default: 0, editing: {soft_range: {min: -1, max: 1}}},
+    ],
+    // OkLCh, whose axes the three adjustments are: a lightness moved keeps the hue and the chroma
+    // as they look.
+    outputs: [{id: "main", type: "Color", space: "oklch", role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["hue", "chroma", "brightness", "color correction", "vibrance", "desaturate"],
+}
+```
+
+```wgsl
+fn main() -> vec4f {
+    let color = color();
+    // OkLCh's hue is in degrees.
+    return vec4f(color.x + lightness(), color.y * saturation(), fract(color.z / 360.0 + hue_shift()) * 360.0, 1.0);
+}
+```

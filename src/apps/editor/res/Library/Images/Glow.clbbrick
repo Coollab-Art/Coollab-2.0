@@ -1,0 +1,50 @@
+```md
+The parts brighter than `threshold` blurred and added back as light.
+```
+
+```json5
+{
+    inputs: [
+        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "modifier.input", bounds: {dilate: "abs({size})"}},
+        {id: "threshold", type: "Percentage", default: 0.5},
+        {id: "size", type: "Length", default: 0.15, editing: {scale: "log"}},
+        {id: "strength", type: "Number", default: 1.5, editing: {scale: "log"}},
+        {id: "samples", type: "Integer", default: 32, domain: {min: {Inclusive: 1}, max: {Inclusive: 128}}},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "modifier.output"}],
+    categories: ["Stylize"],
+    keywords: ["bloom", "halo", "light", "shine", "radiance"],
+}
+```
+
+```wgsl
+import coollab::blend::{luminance_of, unpremultiplied};
+
+// Coollab 1's Glow, after illtellyoulater's request (https://github.com/Coollab-Art/Coollab/issues/110).
+// Light adds up: in linear sRGB, premultiplied, so the glow spreads over transparent parts too.
+fn main(p: vec2f) -> vec4f {
+    // A Vogel spiral, its samples spread evenly over the disk of radius `size`, each turned by the
+    // golden angle from the last, weighted by a Gaussian of its distance.
+    let count = max(samples(), 1);
+    var sum = vec4f(0.0);
+    var total_weight = 0.0;
+    for (var i = 0; i < count; i++) {
+        let area_fraction = (f32(i) + 0.5) / f32(count);
+        let angle = f32(i) * 2.39996323;
+        let offset = size() * sqrt(area_fraction) * vec2f(cos(angle), sin(angle));
+        let weight = exp(-3.0 * area_fraction);
+        sum += weight * bright_part(image(p + offset));
+        total_weight += weight;
+    }
+    let glow = sum / total_weight * strength();
+    let base = image(p);
+    // Its colour unclamped: premultiplied, a colour brighter than its coverage is light added.
+    return vec4f(base.rgb + glow.rgb, min(base.a + glow.a, 1.0));
+}
+
+// `color` where it is brighter than `threshold`, fading to nothing at it.
+fn bright_part(color: vec4f) -> vec4f {
+    let brightness = luminance_of(unpremultiplied(color));
+    return color * clamp((brightness - threshold()) / max(1.0 - threshold(), 1e-4), 0.0, 1.0);
+}
+```

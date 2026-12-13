@@ -1,0 +1,50 @@
+```md
+The light a camera lens scatters from a bright `source`: a glare around it, and ghosts along the line from it through the middle of the image.
+
+Tip: lay it over an image with Add.
+```
+
+```json5
+{
+    inputs: [
+        {id: "source", type: "Position2D", default: [0.6, 0.4]},
+        {id: "size", type: "Length", default: 1, editing: {scale: "log"}},
+        {id: "brightness", type: "Number", default: 1, editing: {scale: "log"}},
+        {id: "ghosts", type: "Integer", default: 6, domain: {min: {Inclusive: 0}, max: {Inclusive: 32}}},
+        {id: "seed", type: "Integer", default: 0},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "generator.output"}],
+    categories: ["Stylize"],
+    keywords: ["lens", "sun", "glare", "light leak", "anamorphic"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+import coollab::random::hashed_unit;
+
+// Coollab's own take on Coollab 1's Flare, which adapted a Shadertoy lens flare whose link it did
+// not keep. Ghosts on the line through the source and the image's middle, as John Chapman's
+// "Pseudo Lens Flare" places them (https://john-chapman-graphics.blogspot.com/2013/02/pseudo-lens-flare.html).
+fn main(p: vec2f) -> vec4f {
+    let seed_bits = bitcast<u32>(seed());
+    let to_source = length(p - source()) / size();
+    // A sharp core in a wide, warm glare.
+    var light = vec3f(1.0, 0.9, 0.75) * (0.02 / (to_source + 0.02) + 0.3 * exp(-4.0 * to_source));
+    for (var i = 0; i < ghosts(); i++) {
+        let index = bitcast<u32>(i);
+        // How far along the line: 1 on the source, 0 in the middle, negative past it.
+        let along = mix(-1.2, 0.8, hashed_unit(seed_bits, index, 0u));
+        let radius = size() * mix(0.02, 0.15, hashed_unit(seed_bits, index, 1u));
+        let distance_to_ghost = length(p - source() * along) / radius;
+        // A soft disk with a brighter rim.
+        let disk = smoothstep(1.0, 0.85, distance_to_ghost) * (0.4 + 0.6 * smoothstep(0.5, 1.0, distance_to_ghost));
+        // Tinted by where it lies, as a lens splits colours, and dimmer the bigger it is.
+        let tint = 0.5 + 0.5 * cos(TAU * (along * 0.7 + vec3f(0.0, 0.33, 0.67)));
+        light += tint * disk * 0.04 / (radius / size() + 0.05);
+    }
+    light *= brightness();
+    // Premultiplied, a colour brighter than its coverage is light added.
+    return vec4f(light, min(max(light.r, max(light.g, light.b)), 1.0));
+}
+```

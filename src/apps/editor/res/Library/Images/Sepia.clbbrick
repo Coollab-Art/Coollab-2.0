@@ -1,0 +1,19 @@
+```json5
+{
+    inputs: [
+        {id: "color", type: "Color", space: "srgb", role: "modifier.input"},
+    ],
+    outputs: [{id: "main", type: "Color", space: "srgb", role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["old photo", "vintage", "retro", "brown", "antique"],
+}
+```
+
+```wgsl
+// The colour's luma, warmed by a constant tone, as in
+// https://forum.unity.com/threads/sepia-tone-shader-with-adjustable-tone-alpha.483030/
+fn main() -> vec4f {
+    let luma = dot(color().rgb, vec3f(0.299, 0.587, 0.114));
+    return vec4f(clamp(vec3f(luma) + vec3f(0.191, -0.054, -0.221), vec3f(0.0), vec3f(1.0)), 1.0);
+}
+```

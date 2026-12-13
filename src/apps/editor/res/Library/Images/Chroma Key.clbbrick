@@ -1,0 +1,29 @@
+```md
+Makes the colours near the key colour transparent, fading over `softness` past `tolerance`, both distances in Oklab, where 0.1 sets apart colours that look close.
+```
+
+```json5
+{
+    inputs: [
+        // Straight, as it handles alpha itself: the key compared to the colour, not to the colour
+        // times its coverage.
+        {id: "color", type: "Color", space: "oklab", alpha: "Straight", role: "modifier.input"},
+        {id: "key", type: "Color", space: "oklab", default: {r: 0.03, g: 0.54, b: 0, a: 1}},
+        {id: "tolerance", type: "Number", default: 0.1, editing: {soft_range: {min: 0}}},
+        {id: "softness", type: "Number", default: 0.1, editing: {soft_range: {min: 0}}},
+    ],
+    outputs: [{id: "main", type: "Color", space: "oklab", alpha: "Straight", role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["green screen", "blue screen", "keying", "remove background", "transparent", "matte"],
+}
+```
+
+```wgsl
+// Oklab, where a distance between two colours is about how different they look.
+fn main() -> vec4f {
+    let color = color();
+    let distance_to_key = distance(color.xyz, key().xyz);
+    let kept = smoothstep(tolerance(), tolerance() + softness(), distance_to_key);
+    return vec4f(color.xyz, color.a * kept);
+}
+```

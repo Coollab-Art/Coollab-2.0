@@ -20,6 +20,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- 🟦 Coollab 1's colour effects are back: HSL Adjustments, Filter Tone, Tint Shadows and Highlights, Posterize, Sepia, Monochrome, Chroma Key, Vignetting, Film Grain, Glow, RGB Split, Chromatic Aberration and Glitch, and Flare draws a lens flare to lay over an image.
 - 🟦 Coollab 1's transforms are back: Flip, Skew, Pixelate (squares, triangles or hexagons), Kaleidoscope, Symmetry, Star Symmetry, Fisheye, Bulge, Perspective Warp, Circular Inversion, Mobius and Joukowsky Transforms, Julia, Repeat, Hexagonal Tiling, Mirror Repeat in Circle, Liquid Warp, Screen Shake, Dithered Blur and Drop. Rotate turns around a center of your choice, and Scale zooms around one, scaling the right way.
 - 🟦 Combine Color's hue goes round the colour wheel: dragged past 100% it comes back to 0%.
 - 🤏 Fewer tooltips on the shipped nodes: an input keeps one only where moving its value would not show what it does.

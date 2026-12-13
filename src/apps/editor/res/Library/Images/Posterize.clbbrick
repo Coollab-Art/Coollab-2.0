@@ -1,0 +1,22 @@
+```json5
+{
+    inputs: [
+        {id: "color", type: "Color", space: "srgb", role: "modifier.input"},
+        // One level is black everywhere.
+        {id: "levels", type: "Integer", default: 3, domain: {min: {Inclusive: 2}, max: "Unbounded"}},
+    ],
+    // sRGB, whose steps look even, a channel of each between 0 and 1.
+    outputs: [{id: "main", type: "Color", space: "srgb", role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["quantize", "levels", "steps", "banding", "reduce colors", "cel shading"],
+}
+```
+
+```wgsl
+// Each channel cut into `levels` bands as wide as one another, from black to full.
+fn main() -> vec4f {
+    let levels = f32(levels());
+    let band = clamp(floor(color().rgb * levels), vec3f(0.0), vec3f(levels - 1.0));
+    return vec4f(band / (levels - 1.0), 1.0);
+}
+```

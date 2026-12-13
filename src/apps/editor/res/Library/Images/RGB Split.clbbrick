@@ -1,0 +1,25 @@
+```json5
+{
+    inputs: [
+        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "modifier.input", bounds: {dilate: "abs({distance})"}},
+        {id: "distance", type: "Length", default: 0.02, editing: {scale: "log"}},
+        {id: "angle", type: "Angle", default: 0, unit: "Radians"},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "modifier.output"}],
+    categories: ["Stylize"],
+    keywords: ["channel shift", "color fringe", "anaglyph", "chromatic", "offset"],
+}
+```
+
+```wgsl
+// The red channel read `distance` one way, the blue one the other way, the green one in place.
+fn main(p: vec2f) -> vec4f {
+    let offset = distance() * vec2f(cos(angle()), sin(angle()));
+    let red = image(p + offset);
+    let green = image(p);
+    let blue = image(p - offset);
+    // Premultiplied, each channel stays within the coverage of its own sample, so within the
+    // widest of the three.
+    return vec4f(red.r, green.g, blue.b, max(red.a, max(green.a, blue.a)));
+}
+```

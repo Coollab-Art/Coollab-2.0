@@ -1,0 +1,28 @@
+```md
+Colours a level from black to white through `color`, which the level `color_level` takes: the other levels follow a power curve in each channel.
+```
+
+```json5
+{
+    inputs: [
+        {id: "level", type: "Percentage", role: "modifier.input"},
+        {id: "color", type: "Color", space: "srgb", default: {r: 0.36, g: 0.05, b: 0.53, a: 1}},
+        {id: "color_level", type: "Percentage", default: 0.35, domain: {min: {Exclusive: 0}, max: {Exclusive: 1}}},
+    ],
+    outputs: [{id: "main", type: "Color", space: "srgb", role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["duotone", "tint", "colorize", "single color"],
+}
+```
+
+```wgsl
+// Each channel `level ^ exponent`, the exponent making `color_level ^ exponent` the colour's channel:
+// `exponent = log(channel) / log(color_level)`. A channel kept off 0 and 1, where the curve is
+// flat.
+fn main() -> vec4f {
+    let channels = clamp(color().rgb, vec3f(1e-4), vec3f(1.0 - 1e-4));
+    let anchor = clamp(color_level(), 1e-4, 1.0 - 1e-4);
+    let exponent = log(channels) / log(anchor);
+    return vec4f(pow(vec3f(max(level(), 0.0)), exponent), 1.0);
+}
+```

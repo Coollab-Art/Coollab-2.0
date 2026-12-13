@@ -1,0 +1,28 @@
+```md
+Adds a colour to the dark, the middle and the bright levels of each channel, blending between them: black adds nothing.
+```
+
+```json5
+{
+    inputs: [
+        {id: "color", type: "Color", space: "linear_srgb", role: "modifier.input"},
+        {id: "shadows", type: "Color", space: "linear_srgb", default: {r: 0, g: 0.01, b: 0.34, a: 1}},
+        {id: "midtones", type: "Color", space: "linear_srgb", default: {r: 0.31, g: 0.13, b: 0, a: 1}},
+        {id: "highlights", type: "Color", space: "linear_srgb", default: {r: 0, g: 0, b: 0, a: 1}},
+    ],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", role: "modifier.output"}],
+    categories: ["Color"],
+    keywords: ["color grading", "split toning", "teal and orange", "midtones", "color correction"],
+}
+```
+
+```wgsl
+// Wunkolo's correction filter, https://www.shadertoy.com/view/tllfRf, adding a light instead of
+// scaling: in linear sRGB, where light adds up.
+fn main() -> vec4f {
+    let color = color().rgb;
+    let dark = mix(color + shadows().rgb, color + midtones().rgb, color / 0.5);
+    let bright = mix(color + midtones().rgb, color + highlights().rgb, (color - 0.5) / 0.5);
+    return vec4f(select(dark, bright, color >= vec3f(0.5)), 1.0);
+}
+```
