@@ -13,6 +13,4 @@ Expose all MIDI info (velocity, etc.)
 - **The preview's time is not mappable** (scrubbing with a fader): a TimePoint has no range for a fader's travel to span. A `PreviewValue::Time` with a range chosen at learn, once someone asks.
 - **No encoders on the virtual controller**: it only sends positions and presses, so no editor test learns an encoder through the router (the `control` tests cover that path).
 - **Paste carries no mappings**: the root table names UiNodes by id and a paste mints new ones; a knob suddenly driving two copies would surprise more than mapping it again.
-- **The speed fader's learned ends**: 0.1x to 10x, logarithmic, real time in its middle (`SPEED_SPAN` in `mappable_value.rs`). Narrower, 0.25x to 4x?
-- **Reset time can't be right-clicked to map it when nothing is compiled**: its button is disabled then, so mapping it needs Learn mode or `controllers.map`. Acceptable?
 - **A knob jumping from 63 straight to 65 reads as a binary-offset encoder**, and a relative reading never turns absolute again, so only the Controllers window fixes it. Rare enough?

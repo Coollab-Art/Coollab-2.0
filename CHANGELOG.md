@@ -43,7 +43,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ✨ Learn mode, in the Controllers window, maps many values in a row: click a value in the Inspector, move a control, then the next.
 - ✨ The virtual controller (View menu), 8 sliders and 8 buttons, tries mappings without a controller.
 - ✨ The preview's speed, play and pause, and reset time can be mapped to a controller too: right-click them in the bar under the preview, or use Learn mode. A fader on the speed spans 0.1x to 10x, real time in its middle.
-- ✨ Endless encoders work: Coollab tells them from knobs as you turn them, whichever of the three usual conventions they send, and the Controllers window lets you set it by hand.
+- ✨ Endless encoders work: Coollab tells them from knobs as you turn them, whichever of the three usual conventions they send, and the Controllers window lets you set it by hand, once for the control: every value it drives reads it alike.
+- ✨ The Controllers window lists a MIDI controller that could not be opened, another app holding it for instance, with why and what to try.
 - ✨ A mapping onto a value whose slider is logarithmic (a radius, a size) is logarithmic too, so a knob spends its travel where the slider does; the Controllers window switches a mapping between linear and logarithmic.
 - ✨ Double-click a node to wire it into its scene's output, such as a generator scene's Image.
 - 💥 "Preview this node" is gone from a node's menu: double-click the node to wire it into the scene's output and see it.
