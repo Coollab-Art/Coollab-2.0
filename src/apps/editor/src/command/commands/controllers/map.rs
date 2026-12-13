@@ -5,7 +5,7 @@ use crate::command::{
 };
 use crate::document::{ControllerMapping, Edit, MappingId, ValueAddress};
 use crate::mappable_value::ValueSources;
-use control::{Control, Mapping, Reading};
+use control::{Control, Mapping};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -16,7 +16,8 @@ use utils::Result;
 /// control then sets the value, as its widget does. A continuous control spans the value's soft
 /// range on its scale and picks its value up; a button triggers an Event, toggles a Bool, steps an
 /// Enum and recalls the current value of anything else - each editable afterwards
-/// (`controllers.set_range`, `set_takeover`, `set_action`). Answers the mapping's id.
+/// (`controllers.set_range`, `set_takeover`, `set_action`); how a control change is read is its
+/// control's (`controllers.set_reading`). Answers the mapping's id.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Map {
@@ -28,10 +29,6 @@ pub struct Map {
     /// the virtual controller is the device `Virtual controller`, its controls
     /// `{"Slider": 0}` to `{"Slider": 7}` and `{"Button": 0}` to `{"Button": 7}`.
     pub control: Control,
-    /// How its control changes are read (`controllers.set_reading`); left out, read as
-    /// positions until the control's messages show it is an endless encoder.
-    #[serde(default)]
-    pub reading: Option<Reading>,
 }
 
 impl Command for Map {
@@ -39,8 +36,7 @@ impl Command for Map {
         let value = self
             .target
             .resolve(ValueSources::of(ctx.document, ctx.preview.clock()))?;
-        let reading = (self.reading).unwrap_or(Reading::unheard(self.control.kind));
-        let mapping = Mapping::learned(self.control, reading, &value)?;
+        let mapping = Mapping::learned(self.control, &value)?;
         // Learned: what it waited for came.
         if ctx.controllers.is_learning(&self.target) {
             ctx.controllers.learning = None;

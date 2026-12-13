@@ -10,6 +10,7 @@ use super::{
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use compiler::particles::ParticleShape;
+use control::{Control, Reading};
 use coollab_formats::ui_graph::Owner;
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
@@ -280,6 +281,11 @@ pub enum Edit {
         mapping: ControllerMapping,
     },
     RemoveControllerMapping(MappingId),
+    /// How `control`'s messages are read, for every mapping of it. Recompiles nothing.
+    SetControlReading {
+        control: Control,
+        reading: Reading,
+    },
     /// How fast the preview plays the project. Recompiles nothing.
     SetPlaybackSpeed(PlaybackSpeed),
 }
@@ -711,6 +717,9 @@ impl Edit {
                 }
                 store::remove_controller_mapping(loro, id)?;
             }
+            Edit::SetControlReading { control, reading } => {
+                store::set_control_reading(loro, &control, reading)?;
+            }
             Edit::SetPlaybackSpeed(speed) => store::set_playback_speed(loro, speed)?,
         }
         document.commit_edit()
@@ -884,7 +893,6 @@ mod tests {
         };
         let mapping = control::Mapping::learned(
             control,
-            control::Reading::unheard(control::ControlKind::ControlChange(14)),
             &control::MappableValue {
                 value_type: slots::ValueType::Number,
                 editing: slots::EditingSpec::of_soft_range(0.0, 1.0),

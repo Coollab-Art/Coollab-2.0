@@ -123,7 +123,16 @@ fn mapping_row(
                 show_error_body(ui, &error);
             }),
     };
-    ui.horizontal(|ui| action_editor(ui, id, &mapping.mapping, commands));
+    ui.horizontal(|ui| {
+        action_editor(ui, id, &mapping.mapping, commands);
+        // Only a control change can be an endless encoder.
+        let control = &mapping.mapping.control;
+        if let ControlKind::ControlChange(_) = control.kind {
+            let reading = (sources.document.control_reading(control))
+                .unwrap_or(Reading::unheard(control.kind));
+            reading_editor(ui, id, control, reading, commands);
+        }
+    });
     command_button_with(
         ui,
         commands,
@@ -133,7 +142,7 @@ fn mapping_row(
 }
 
 /// What a mapping does, edited: a continuous control's range, scale and takeover, a
-/// button's action onto a Bool, and how a control change is read.
+/// button's action onto a Bool.
 fn action_editor(ui: &mut Ui, id: MappingId, mapping: &Mapping, commands: &mut CommandQueue) {
     match &mapping.action {
         Action::Continuous { range, takeover } => {
@@ -178,10 +187,6 @@ fn action_editor(ui: &mut Ui, id: MappingId, mapping: &Mapping, commands: &mut C
         Action::Button(button) => {
             ui.label(button_label(button));
         }
-    }
-    // Only a control change can be an endless encoder.
-    if let ControlKind::ControlChange(_) = mapping.control.kind {
-        reading_editor(ui, id, mapping.reading, commands);
     }
 }
 
@@ -270,9 +275,16 @@ fn range_editor(
         .on_hover_text("How the control's travel spreads over the range");
 }
 
-/// How a control change's values are read, as positions or as an encoder's steps: a pick is the
-/// user's, never revised by what the control sends.
-fn reading_editor(ui: &mut Ui, id: MappingId, reading: Reading, commands: &mut CommandQueue) {
+/// How `control`'s values are read, as positions or as an encoder's steps, in the row of the
+/// mapping `id`: the control's, so a pick applies to every mapping of it, and is never revised by
+/// what the control sends.
+fn reading_editor(
+    ui: &mut Ui,
+    id: MappingId,
+    control: &Control,
+    reading: Reading,
+    commands: &mut CommandQueue,
+) {
     let selected = match reading.set_by {
         SetBy::Detected { settled: false } => {
             format!("{} (detecting)", reading_label(reading.mode))
@@ -293,12 +305,15 @@ fn reading_editor(ui: &mut Ui, id: MappingId, reading: Reading, commands: &mut C
                     .clicked()
                     && !is_chosen
                 {
-                    commands.push(controllers::SetReading { mapping: id, mode });
+                    commands.push(controllers::SetReading {
+                        control: control.clone(),
+                        mode,
+                    });
                 }
             }
         })
         .response
-        .on_hover_text("A knob or fader sends positions; an endless encoder sends steps, written as its firmware does. Detected from what the control sends until you pick one");
+        .on_hover_text("A knob or fader sends positions; an endless encoder sends steps, written as its firmware does. Detected from what the control sends until you pick one, for every mapping of this control");
 }
 
 fn scale_label(scale: RangeScale) -> &'static str {

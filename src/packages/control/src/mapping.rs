@@ -1,18 +1,15 @@
-use crate::{Control, Reading};
+use crate::Control;
 use serde::{Deserialize, Serialize};
 use slots::prelude::*;
 use slots::{EditingSpec, Scale, SoftRange, ValueRange, ValueType};
 use utils::{Result, user_error};
 
-/// What a control does to the value it is mapped onto. The value itself, its
-/// target, is the host's to name.
+/// What a control does to the value it is mapped onto. The value itself, its target, is the
+/// host's to name, and how the control's messages are read is the control's
+/// ([`crate::Reading`]), shared by every mapping of it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Mapping {
     pub control: Control,
-    /// How its control's control changes are read: as positions or as an encoder's steps. Apart
-    /// from the action, as a property of the control's messages, so a host storing each field
-    /// on its own revises it without touching what the user set of the action.
-    pub reading: Reading,
     pub action: Action,
     /// The ValueType it was learned for: onto a value of another, the
     /// mapping is broken.
@@ -162,11 +159,10 @@ impl MappableKind {
 
 impl Mapping {
     /// `control` mapped onto `value`: a continuous control spans its `display_range` on its
-    /// editing's scale, reads its control changes as `reading` says ([`crate::Router::route`]
-    /// detects it while learning) and picks the value up; a button triggers an Event, toggles a
+    /// editing's scale and picks the value up; a button triggers an Event, toggles a
     /// Bool, steps an Enum and recalls the value now for anything else. Errs on a value no control
     /// can drive.
-    pub fn learned(control: Control, reading: Reading, value: &MappableValue) -> Result<Self> {
+    pub fn learned(control: Control, value: &MappableValue) -> Result<Self> {
         let MappableValue {
             value_type,
             editing,
@@ -225,7 +221,6 @@ impl Mapping {
         };
         Ok(Self {
             control,
-            reading,
             action,
             learned_for: value_type,
         })
@@ -366,7 +361,6 @@ mod tests {
             for value in &values {
                 let mapping = Mapping::learned(
                     control.clone(),
-                    Reading::unheard(kind),
                     &MappableValue {
                         value_type: value.value_type(),
                         editing: EditingSpec::of_options(options.clone()),

@@ -535,7 +535,6 @@ fn a_relative_step_on_a_logarithmic_range_moves_along_its_scale() {
 fn a_logarithmic_range_reaching_0_is_refused() {
     let mapping = Mapping::learned(
         control(ControlKind::ControlChange(1)),
-        ABSOLUTE,
         &mappable(
             number(0.5),
             EditingSpec::of_soft_range(1.0, 10.0),
@@ -570,7 +569,6 @@ fn a_mapping_learned_on_a_logarithmic_input_is_logarithmic() {
         };
         let mapping = Mapping::learned(
             control(ControlKind::ControlChange(1)),
-            ABSOLUTE,
             &mappable(
                 number(1.0),
                 editing.clone(),
@@ -603,7 +601,6 @@ fn a_mapping_onto_a_vector_is_refused() {
     assert!(
         Mapping::learned(
             control(ControlKind::ControlChange(1)),
-            Reading::unheard(ControlKind::ControlChange(1)),
             &mappable(vector, EditingSpec::default(), SoftRange::default()),
         )
         .is_err()
@@ -614,7 +611,6 @@ fn a_mapping_onto_a_vector_is_refused() {
 fn a_continuous_control_learned_on_a_number_spans_its_soft_range() {
     let mapping = Mapping::learned(
         control(ControlKind::ControlChange(1)),
-        Reading::unheard(ControlKind::ControlChange(1)),
         &mappable(
             number(5.0),
             EditingSpec::of_soft_range(2.0, 8.0),
@@ -639,7 +635,6 @@ fn a_continuous_control_learned_on_a_number_spans_its_soft_range() {
 fn an_action_must_suit_the_value_it_was_learned_for() {
     let mapping = Mapping::learned(
         control(ControlKind::Button(0)),
-        Reading::unheard(ControlKind::Button(0)),
         &mappable(
             Value::Bool(BoolValue(false)),
             EditingSpec::default(),
@@ -679,7 +674,6 @@ fn an_action_must_suit_the_value_it_was_learned_for() {
 fn an_action_stepping_through_no_option_is_refused() {
     let mapping = Mapping::learned(
         control(ControlKind::Button(0)),
-        Reading::unheard(ControlKind::Button(0)),
         &mappable(
             selected(0),
             EditingSpec::of_options(options()),

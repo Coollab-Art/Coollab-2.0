@@ -14,7 +14,7 @@ pub struct TakeoverState {
     last_position: Option<f64>,
 }
 
-/// A [`Motion`] once its mapping's reading said what a control change means.
+/// A [`Motion`] once its control's reading said what a control change means.
 #[derive(Clone, Copy, Debug)]
 enum ReadMotion {
     Position(f64),

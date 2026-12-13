@@ -5,7 +5,7 @@
 
 use super::{Document, NodeId, UiNode};
 use crate::random::random_u64;
-use control::{MappableKind, Mapping};
+use control::{Control, MappableKind, Mapping, Reading};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use slots::{InputSlot, SlotId, ValueType};
@@ -74,6 +74,12 @@ impl Document {
 
     pub fn controller_mapping(&self, id: MappingId) -> Option<&ControllerMapping> {
         self.controller_mappings.get(&id)
+    }
+
+    /// How `control`'s messages are read, once it was heard or picked: shared by every mapping
+    /// of it.
+    pub fn control_reading(&self, control: &Control) -> Option<Reading> {
+        self.control_readings.get(control).copied()
     }
 
     /// The mappings driving the value at `target`.

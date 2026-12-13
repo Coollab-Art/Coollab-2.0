@@ -1,14 +1,15 @@
-//! How a mapping reads a MIDI control change: a knob's position, or an endless encoder's step,
-//! the direction hidden in the value by its firmware's convention. Nothing in one message tells
-//! them apart, so the reading is detected from the first messages of the control, and goes on
-//! being detected after learn until it is sure (`355-Controller Mappings.md`).
+//! How a MIDI control change is read: a knob's position, or an endless encoder's step, the
+//! direction hidden in the value by its firmware's convention. The reading is the control's, so
+//! every mapping of it reads it alike. Nothing in one message tells them apart, so the reading is
+//! detected from the first messages of the control, and goes on being detected after learn until
+//! it is sure (`355-Controller Mappings.md`).
 
 use crate::ControlKind;
 use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
 use wmidi::U7;
 
-/// How a mapping reads its control's control changes, and who said so.
+/// How a control's control changes are read, and who said so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Reading {
     pub mode: ReadingMode,
@@ -59,7 +60,7 @@ pub enum SetBy {
 const MAX_DETENTS: i64 = 16;
 
 impl Reading {
-    /// The reading of a control mapped before any of its messages is heard: absolute, and,
+    /// The reading of a control none of whose messages was heard yet: absolute, and,
     /// for a control change, still to be detected from its messages. Any other control is read
     /// as it says, for good.
     pub fn unheard(kind: ControlKind) -> Self {

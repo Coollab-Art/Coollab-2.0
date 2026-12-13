@@ -138,6 +138,7 @@ impl Document {
             | Edit::AddControllerMapping { .. }
             | Edit::SetControllerMapping { .. }
             | Edit::RemoveControllerMapping(_)
+            | Edit::SetControlReading { .. }
             | Edit::SetPlaybackSpeed(_)
             | Edit::AddRow { .. }
             | Edit::RemoveRow { .. }

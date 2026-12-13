@@ -228,7 +228,6 @@ fn a_detected_reading_is_no_undo_entry_a_chosen_one_is() {
     let answer = editor.run_command_json(controllers::Map {
         target: value_address(value),
         control: control.clone(),
-        reading: None,
     });
     let mapping: MappingId = serde_json::from_value(answer["mapping"].clone()).unwrap();
     let before = number_of(&editor, value);
@@ -239,7 +238,7 @@ fn a_detected_reading_is_no_undo_entry_a_chosen_one_is() {
         mode: ReadingMode::Relative(RelativeEncoding::TwosComplement),
         set_by: SetBy::Detected { settled: false },
     };
-    assert_eq!(reading_of(&editor, mapping), detected);
+    assert_eq!(reading_of(&editor, &control), detected);
     // The value the steps drove, then the takeover the user set.
     undo(&mut editor);
     editor.settle();
@@ -247,11 +246,11 @@ fn a_detected_reading_is_no_undo_entry_a_chosen_one_is() {
     undo(&mut editor);
     editor.settle();
     assert_eq!(takeover_of(&editor, mapping), Takeover::Pickup);
-    assert_eq!(reading_of(&editor, mapping), detected);
+    assert_eq!(reading_of(&editor, &control), detected);
 
     editor
         .run_command(controllers::SetReading {
-            mapping,
+            control: control.clone(),
             mode: ReadingMode::Absolute,
         })
         .unwrap();
@@ -259,10 +258,10 @@ fn a_detected_reading_is_no_undo_entry_a_chosen_one_is() {
         mode: ReadingMode::Absolute,
         set_by: SetBy::Chosen,
     };
-    assert_eq!(reading_of(&editor, mapping), chosen);
+    assert_eq!(reading_of(&editor, &control), chosen);
     undo(&mut editor);
     editor.settle();
-    assert_eq!(reading_of(&editor, mapping), detected);
+    assert_eq!(reading_of(&editor, &control), detected);
 }
 
 /// Plays `values` on the MIDI control change `control`, as a controller sends them.
@@ -289,13 +288,8 @@ fn takeover_of(editor: &TestEditor, mapping: MappingId) -> Takeover {
     takeover
 }
 
-fn reading_of(editor: &TestEditor, mapping: MappingId) -> Reading {
-    editor
-        .document()
-        .controller_mapping(mapping)
-        .unwrap()
-        .mapping
-        .reading
+fn reading_of(editor: &TestEditor, control: &Control) -> Reading {
+    editor.document().control_reading(control).unwrap()
 }
 
 /// A slider onto the preview's speed sets it, a gesture one undo entry, which undo takes back;
@@ -441,7 +435,6 @@ fn map_control(editor: &mut TestEditor, target: ValueAddress, kind: ControlKind)
     let answer = editor.run_command_json(controllers::Map {
         target,
         control: VirtualController::control(kind),
-        reading: None,
     });
     serde_json::from_value(answer["mapping"].clone()).unwrap()
 }

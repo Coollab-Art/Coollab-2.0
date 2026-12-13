@@ -65,6 +65,9 @@ impl Document {
         if touched.controller_mappings {
             self.controller_mappings = store::controller_mappings(&self.loro)?;
         }
+        if touched.control_readings {
+            self.control_readings = store::control_readings(&self.loro)?;
+        }
         if touched.playback {
             self.playback_speed = store::playback_speed(&self.loro)?;
         }
@@ -250,6 +253,7 @@ impl Document {
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
         self.controller_mappings = store::controller_mappings(&self.loro)?;
+        self.control_readings = store::control_readings(&self.loro)?;
         self.playback_speed = store::playback_speed(&self.loro)?;
 
         let changed_scenes = refresh_derived_entries(&mut self.entries, &stored, &self.assets);
@@ -567,6 +571,10 @@ impl Document {
         assert_eq!(
             self.controller_mappings, fresh.controller_mappings,
             "controller mappings differ"
+        );
+        assert_eq!(
+            self.control_readings, fresh.control_readings,
+            "control readings differ"
         );
         assert_eq!(self.playback_speed, fresh.playback_speed, "speeds differ");
     }

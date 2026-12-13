@@ -2,7 +2,7 @@
 //! and what their moves do: each frame, the controls moved since the last one
 //! become commands, a value set as its widget sets it, an Event triggered as
 //! its button triggers it, a control learned onto the value waiting for one, or
-//! the reading of an encoder's mapping as its messages reveal it.
+//! how an encoder is read as its messages reveal it.
 //! See `355-Controller Mappings.md`.
 
 use crate::command::commands::controllers;
@@ -10,7 +10,7 @@ use crate::command::{Command, CommandContext};
 use crate::document::{Document, Edit, MappingId, ValueAddress};
 use crate::errors::{Errors, Location, StatusKey};
 use crate::mappable_value::ValueSources;
-use control::{Devices, MappableValue, Mapping, OpenMidi, Reading, Routed, Router, TakeoverState};
+use control::{Devices, MappableValue, Mapping, OpenMidi, Routed, Router, TakeoverState};
 use slots::prelude::{EventValue, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
@@ -18,7 +18,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey, Tasks,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{OptionExt, Result};
+use utils::Result;
 use web_time::Instant;
 
 /// The devices, and what the session remembers of them: never saved.
@@ -112,6 +112,7 @@ pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>>
         controllers.learning.is_some(),
         now,
         &usable,
+        |control| sources.document.control_reading(control),
         |target| {
             let (id, _, _) = usable.iter().find(|(_, usable, _)| usable == target)?;
             Some(verified.get(id)?.as_ref().ok()?.current.clone())
@@ -135,17 +136,20 @@ fn commands_of(
     ctx: &mut CommandContext,
 ) -> Vec<Box<dyn Command>> {
     let mut commands: Vec<Box<dyn Command>> = Vec::new();
-    if let (Some((control, reading)), Some(target)) = (routed.learned, &ctx.controllers.learning) {
+    if let (Some(control), Some(target)) = (routed.learned, &ctx.controllers.learning) {
         commands.push(Box::new(controllers::Map {
             target: target.clone(),
             control,
-            reading: Some(reading),
         }));
     }
-    for (mapping, reading) in routed.revisions {
-        if let Err(error) = write_revised_reading(ctx.document, mapping, reading) {
-            ctx.errors.report(error, None);
-        }
+    let revisions = (routed.revisions.into_iter())
+        .map(|(control, reading)| Edit::SetControlReading { control, reading })
+        .collect();
+    if let Err(error) = ctx.document.apply_unrecorded(revisions) {
+        ctx.errors.report(
+            error.context("writing how a control is read, as its messages told"),
+            None,
+        );
     }
     let triggers = (routed.triggers.into_iter())
         .map(|target| (target, Value::Event(EventValue::triggered_if(true))));
@@ -156,15 +160,6 @@ fn commands_of(
         }
     }
     commands
-}
-
-/// Gives the mapping `id` the reading `reading`, which detection revised.
-fn write_revised_reading(document: &mut Document, id: MappingId, reading: Reading) -> Result<()> {
-    let mut mapping = (document.controller_mapping(id))
-        .with_internal_context(|| format!("revising the reading of mapping {id}, routed but gone"))?
-        .clone();
-    mapping.mapping.reading = reading;
-    document.apply_unrecorded(vec![Edit::SetControllerMapping { id, mapping }])
 }
 
 /// Keeps a task sleeping until the control change being learned is learned even if it sends

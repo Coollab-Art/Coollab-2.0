@@ -12,7 +12,9 @@ use wmidi::U7;
 pub struct DeviceName(pub String);
 
 /// One knob, fader, key or button of a device.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub struct Control {
     pub device: DeviceName,
     /// A MIDI channel (0-15), which tells apart the layers of one device.
@@ -20,7 +22,19 @@ pub struct Control {
     pub kind: ControlKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 pub enum ControlKind {
     /// A MIDI knob or fader, by its controller number.
     ControlChange(u8),
@@ -41,7 +55,7 @@ pub enum Motion {
     /// An absolute control moved to this position, in [0, 1].
     Position(f64),
     /// A MIDI control change's value, as the device sent it: a knob's position or an endless
-    /// encoder's step, as its mapping's [`crate::Reading`] says.
+    /// encoder's step, as its control's [`crate::Reading`] says.
     ControlChange(U7),
     Press,
     Release,
