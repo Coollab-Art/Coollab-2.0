@@ -513,6 +513,22 @@ fn main() -> f32 {
 ```
 "#;
 
+/// The fraction of a second of the time it is given: a Brick reading its caller's clock.
+pub const CLOCK_BRICK: &str = r#"
+```json5
+{
+    inputs: [{id: "time", type: "TimePoint", role: "current_time"}],
+    outputs: [{id: "main", type: "Number", role: "generator.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return fract(time());
+}
+```
+"#;
+
 /// A blend of colours whose main pins are named otherwise than Normal's: what picking it in place
 /// of Normal moves the wires onto.
 pub const LAYERED_BRICK: &str = r#"
@@ -614,6 +630,7 @@ pub fn library() -> SceneLibrary {
         ("Bricks/Sine.clbbrick", SINE_BRICK),
         ("Bricks/Plot.clbbrick", PLOT_BRICK),
         ("Bricks/Half.clbbrick", HALF_BRICK),
+        ("Bricks/Clock.clbbrick", CLOCK_BRICK),
         ("Bricks/Rings.clbbrick", RINGS_BRICK),
         ("Bricks/Keyed.clbbrick", KEYED_BRICK),
         ("Bricks/Keyframed.clbbrick", KEYFRAMED_BRICK),

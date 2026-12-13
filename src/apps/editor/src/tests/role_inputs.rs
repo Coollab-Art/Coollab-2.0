@@ -13,7 +13,7 @@ use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene};
 use crate::command::commands::history::Batch;
 use crate::command::commands::{SceneToRun, canvas};
 use crate::document::test_support::{brick_entry, entry_id, input};
-use crate::document::{NodeId, TakesAFunction, WirePlug, output_id};
+use crate::document::{NodeId, PinKind, TakesAFunction, WirePlug, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -420,4 +420,30 @@ fn a_brick_also_read_as_a_value_has_no_argument() {
     assert!(projected.function_arguments.is_some());
     let payload = &editor.document().node(sine).unwrap().payload;
     assert!(!payload.is_function_argument(&id("x")));
+}
+
+/// A Brick reading its caller's clock shows it as an inherited pin, on Auto, as any scene placed
+/// does, and is given the preview's time.
+#[test]
+fn a_brick_reading_the_time_shows_its_inherited_pin_and_is_given_the_preview_s() {
+    let mut editor = TestEditor::new();
+    let clock = add(&mut editor, "Clock", 0.0);
+    let pins: Vec<bool> = (editor
+        .document()
+        .node(clock)
+        .unwrap()
+        .payload
+        .input_pins()
+        .iter())
+    .map(|pin| pin.kind == PinKind::Inherited)
+    .collect();
+    assert_eq!(pins, [true], "its time is an inherited pin");
+    let mut grey_at = |time_in_seconds: f64| {
+        editor.set_preview_time((time_in_seconds * 1e9) as i64);
+        editor.step();
+        render(&mut editor, clock).get_pixel(0, 0).0[0]
+    };
+    let early = grey_at(0.25);
+    let late = grey_at(0.75);
+    assert!(late > early, "{late} at 0.75s, {early} at 0.25s");
 }
