@@ -513,6 +513,27 @@ fn main() -> f32 {
 ```
 "#;
 
+/// A blend of colours whose main pins are named otherwise than Normal's: what picking it in place
+/// of Normal moves the wires onto.
+pub const LAYERED_BRICK: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "top", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "bottom", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
+        {id: "opacity", type: "Number", default: 1},
+    ],
+    outputs: [{id: "layered", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
+}
+```
+
+```wgsl
+fn layered() -> vec4f {
+    return mix(bottom(), top() + bottom() * (1.0 - top().a), opacity());
+}
+```
+"#;
+
 /// The library entry of the Brick `text`, its file at `path`.
 pub fn brick_entry(path: &str, text: &str) -> LibraryEntry {
     LibraryEntry::of_brick(&location(path), text, &SharedModuleResolver::none())
@@ -627,6 +648,20 @@ pub fn library() -> SceneLibrary {
         (
             "Bricks/Linear Gradient.clbbrick",
             include_str!("../../res/Library/Bricks/Linear Gradient.clbbrick"),
+        ),
+        // Blends of colours, one group, and a shape blend, which is none (`tests::grouped_nodes`).
+        (
+            "Bricks/Normal.clbbrick",
+            include_str!("../../res/Library/Bricks/Normal.clbbrick"),
+        ),
+        (
+            "Bricks/Screen.clbbrick",
+            include_str!("../../res/Library/Bricks/Screen.clbbrick"),
+        ),
+        ("Bricks/Layered.clbbrick", LAYERED_BRICK),
+        (
+            "Bricks/Union.clbbrick",
+            include_str!("../../res/Library/Bricks/Union.clbbrick"),
         ),
         // A modifier of a position.
         (

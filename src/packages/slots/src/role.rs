@@ -752,6 +752,17 @@ sided_part!(
 );
 
 impl Archetype {
+    /// What the user reads it as: "Blend".
+    pub fn label(self) -> &'static str {
+        match self {
+            Archetype::Generator => "Generator",
+            Archetype::Modifier => "Modifier",
+            Archetype::Sink => "Sink",
+            Archetype::Transition => "Transition",
+            Archetype::Blend => "Blend",
+        }
+    }
+
     /// The parts a scene needs, all of them, to be of this archetype.
     pub fn parts(self) -> &'static [ArchetypePart] {
         match self {

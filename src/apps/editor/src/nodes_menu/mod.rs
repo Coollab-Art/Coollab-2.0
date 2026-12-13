@@ -21,7 +21,7 @@ use crate::document::{
     imagined_node,
 };
 use crate::node_graph::{GraphContent, NodesMenuRequest, canvas_style};
-use crate::placeable::{self, DanglingWire, Fits, PlaceAt, WireToFit};
+use crate::placeable::{self, DanglingWire, Fits, PlaceAt, PlaceableEntry, WireToFit};
 use crate::theme::Theme;
 use crate::type_look::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
@@ -29,7 +29,7 @@ use compiler::particles::{Dimension, RuleDeclaration};
 use coollab_formats::{AuthoredSceneKind, RuleId, intrinsic_ui_node_entry};
 use coollab_scenes::{
     EntrySpot, Format, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab,
-    SpotPlace, TypeColumn, scene_spots,
+    SpotPlace, TypeColumn, default_implementation, grouped_archetype, grouped_name, scene_spots,
 };
 use egui::{Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
@@ -37,7 +37,7 @@ use egui_noodle::{CanvasStyle, Wire, show_node};
 use egui_phosphor::regular as icons;
 use masonry::masonry;
 use scene_format::EntryMetadata;
-use slots::{ElementRole, Interface, Package, SlotId};
+use slots::{Archetype, ElementRole, Interface, Package, SlotId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
@@ -78,7 +78,13 @@ enum Pick {
 #[derive(Clone)]
 struct MenuEntry {
     pick: Pick,
+    /// What a search lists it as: "Blend (Multiply)" for an implementation of a group
+    /// (`coollab_scenes::grouped_name`).
     name: String,
+    /// What its tile reads while browsing: its name, its group's archetype for the one the group
+    /// places before another is picked ("Blend"); `None` for any other of a group, which only a
+    /// search lists.
+    browsed_as: Option<String>,
     /// Markdown.
     description: Option<String>,
     spots: Vec<EntrySpot>,
@@ -102,6 +108,11 @@ struct MenuEntry {
 impl MenuEntry {
     fn fits(&self) -> bool {
         self.fit.is_ok()
+    }
+
+    /// What its tile reads ([`Self::browsed_as`]).
+    fn tile_name(&self) -> &str {
+        self.browsed_as.as_deref().unwrap_or(&self.name)
     }
 
     /// The inputs a dragged wire may go into, when there are several.
@@ -321,7 +332,20 @@ fn menu_entries(
             .collect()
     };
     let mut entries: Vec<MenuEntry> = (placeable.into_iter().enumerate())
-        .map(|(index, entry)| MenuEntry {
+        .map(|(index, entry)| {
+            let name = if users_namesakes.contains(&index) {
+                format!("{} {USERS_MARKER}", entry.name)
+            } else {
+                entry.name.to_owned()
+            };
+            let (name, browsed_as) = match grouped(&entry) {
+                Some((archetype, is_default)) => (
+                    grouped_name(archetype, &name),
+                    is_default.then(|| archetype.label().to_owned()),
+                ),
+                None => (name.clone(), Some(name)),
+            };
+            MenuEntry {
             as_placed: intrinsic_as_placed(document, &entry.placing, placed_in),
             fit: entry.fit(document, wire),
             newer_file_error: entry.newer_file_error.cloned(),
@@ -336,20 +360,31 @@ fn menu_entries(
                     (input.contract.id.clone(), label)
                 })
                 .collect(),
-            name: if users_namesakes.contains(&index) {
-                format!("{} {USERS_MARKER}", entry.name)
-            } else {
-                entry.name.to_owned()
-            },
+            name,
+            browsed_as,
             description: entry.metadata.description.clone(),
             spots: entry.spots.into_owned(),
             pick: Pick::Place(entry.placing),
+        }
         })
         .collect();
     entries.extend(import_files_entries(document, into, wire));
     entries.extend(unloadable_entries(library));
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
+}
+
+/// The archetype `entry` implements as one of a group, and whether it is the one the group places
+/// before another is picked (`coollab_scenes::default_implementation`).
+fn grouped(entry: &PlaceableEntry) -> Option<(Archetype, bool)> {
+    let archetype = grouped_archetype(entry.interface.as_deref()?)?;
+    let is_default = match &entry.placing {
+        Placing::Scene(SceneToRun::Library(id)) => {
+            (default_implementation(archetype).ok().flatten()).as_ref() == Some(id)
+        }
+        Placing::Scene(SceneToRun::Scene(_)) | Placing::Pack(_) | Placing::Intrinsic(_) => false,
+    };
+    Some((archetype, is_default))
 }
 
 /// The name of the entry importing files of `format`, with the extensions it
@@ -426,6 +461,7 @@ fn import_files_entry(
         pick: Pick::ImportFiles(format),
         description: metadata.description.clone(),
         search_keys: search::search_keys(&name, &metadata, &spots),
+        browsed_as: Some(name.clone()),
         name,
         spots,
         fit,
@@ -447,6 +483,7 @@ fn unloadable_entries(library: &SceneLibrary) -> impl Iterator<Item = MenuEntry>
             MenuEntry {
                 pick: Pick::Nothing,
                 search_keys: search::search_keys(&name, &EntryMetadata::default(), &[]),
+                browsed_as: Some(name.clone()),
                 name,
                 description: None,
                 spots: Vec::new(),
@@ -863,7 +900,9 @@ impl MenuView<'_> {
             self.theme,
         );
         let response = show_node(ui, &mut content, imagined_node(), node, &self.canvas_style);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &entry.name));
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, entry.tile_name())
+        });
         self.show_hover(&response, entry, &[]);
         if response.clicked() {
             entry.action(None)
@@ -990,7 +1029,13 @@ fn in_tab<'a>(
     main_tab: MainTab,
 ) -> impl Iterator<Item = (&'a MenuEntry, &'a EntrySpot)> + 'a {
     (entries.iter()).flat_map(move |entry| {
-        (entry.spots.iter())
+        // A group's other implementations are listed by a search only.
+        let spots = if entry.browsed_as.is_some() {
+            entry.spots.as_slice()
+        } else {
+            &[]
+        };
+        (spots.iter())
             .filter(move |spot| spot.main_tab == main_tab)
             .map(move |spot| (*entry, spot))
     })

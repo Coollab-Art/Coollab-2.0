@@ -1,5 +1,5 @@
-//! The shipped Over laying a Checkerboard over a Disk, at half its opacity: where Screen would
-//! brighten, Over covers. The picture: the Checkerboard's squares, a quarter of the image's height
+//! The shipped Normal blend laying a Checkerboard over a Disk, at half its opacity: where Screen would
+//! brighten, Normal covers. The picture: the Checkerboard's squares, a quarter of the image's height
 //! wide, half covering the Disk, white, centred, half the image's height across - inside it, the
 //! white squares white and the black ones mid grey; outside it, over nothing, the squares half
 //! transparent.
@@ -41,7 +41,7 @@ pub fn test() -> Result<Project> {
     for (id, name) in [
         (DISK, "Disk"),
         (CHECKERBOARD, "Checkerboard"),
-        (OVER, "Over"),
+        (OVER, "Normal"),
     ] {
         scenes.insert_keeping_compiles(shipped_brick(id, name)?);
     }

@@ -16,6 +16,7 @@ mod export_dialog;
 mod feedback;
 mod fit;
 mod graph_scenes;
+mod grouped_nodes;
 mod history;
 mod import;
 mod inspector;

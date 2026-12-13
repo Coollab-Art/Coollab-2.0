@@ -16,9 +16,9 @@ const BADGE_RADIUS: f32 = 5.0;
 pub fn show(ui: &mut egui::Ui, entry: &MenuEntry) -> (egui::Response, Option<MenuAction>) {
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(TILE_WIDTH, TILE_HEIGHT), egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &entry.name));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, entry.tile_name()));
     let thumbnail = egui::Rect::from_min_size(rect.min, egui::Vec2::splat(THUMBNAIL_SIZE));
-    paint_thumbnail(ui, thumbnail, &entry.name);
+    paint_thumbnail(ui, thumbnail, entry.tile_name());
     if entry.belongs_to_project {
         let center = thumbnail.right_top() + egui::vec2(-2.0 * BADGE_RADIUS, 2.0 * BADGE_RADIUS);
         let badge = ui.visuals().selection.stroke.color;
@@ -27,7 +27,7 @@ pub fn show(ui: &mut egui::Ui, entry: &MenuEntry) -> (egui::Response, Option<Men
     ui.painter().text(
         egui::pos2(rect.center().x, thumbnail.bottom() + 4.0),
         egui::Align2::CENTER_TOP,
-        &entry.name,
+        entry.tile_name(),
         egui::TextStyle::Body.resolve(ui.style()),
         ui.visuals().text_color(),
     );

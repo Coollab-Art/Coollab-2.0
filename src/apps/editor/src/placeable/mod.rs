@@ -6,7 +6,7 @@
 
 mod fitting;
 
-pub use fitting::FittingScene;
+pub use fitting::{FittingScene, implementations};
 
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, NodeId, Placements, SceneId};

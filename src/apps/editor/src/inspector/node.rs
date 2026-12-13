@@ -15,13 +15,13 @@ use crate::document::{
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
 use crate::node_graph::node_toggles;
-use crate::placeable::FittingScene;
+use crate::placeable::{FittingScene, implementations};
 use crate::searchable_dropdown::{DropdownEntry, searchable_dropdown};
 use crate::widgets::{self, Enabled};
 use compiler::BakeDecisions;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse, places_a_function};
-use coollab_scenes::SceneLibrary;
+use coollab_scenes::{SceneLibrary, grouped_archetype};
 use egui::{Label, RichText, Sense, Ui};
 use egui_noodle::{InPin, InputId};
 use scene_format::InterfaceState;
@@ -61,7 +61,10 @@ pub(super) fn show_node(
         filter_editor(ui, document, id, node, commands);
     }
     match node.kind() {
-        UiNodeKind::Scene(call) => placed_as_editor(ui, document, id, call, commands),
+        UiNodeKind::Scene(call) => {
+            implementation_dropdown(ui, context, (id, node), call, commands);
+            placed_as_editor(ui, document, id, call, commands);
+        }
         UiNodeKind::Rule(_) => {}
         UiNodeKind::TableOfParticles(table) => {
             hint(
@@ -179,6 +182,33 @@ fn show_inputs(
     show_picks(ui, context, (id, node), widget_renders, commands)
         + value_grid(ui, context, id, node, wired, commands)
         + table_inputs(ui, document, id, node, wired, widget_renders, commands)
+}
+
+/// For a UiNode of a group - a Blend of colours, a Transition between them - which scene
+/// implements it (`coollab_scenes::grouped_archetype`); nothing for any other.
+fn implementation_dropdown(
+    ui: &mut Ui,
+    context: &InspectorContext,
+    (id, node): (NodeId, &UiNode),
+    call: &PlacedScene,
+    commands: &mut CommandQueue,
+) {
+    let Some(archetype) = node.interface().and_then(grouped_archetype) else {
+        return;
+    };
+    let (document, library) = (context.document(), context.library);
+    let pick = Pick {
+        key: "implementation",
+        label: archetype.label(),
+        picked: Some(call.scene),
+        enabled: Enabled::Yes,
+    };
+    let chosen = pick_dropdown(ui, document, library, id, pick, || {
+        implementations(document, library, id, archetype)
+    });
+    if let Some(scene) = chosen {
+        commands.push(graph::PickImplementation { node: id, scene });
+    }
 }
 
 /// For a particle scene placed in a particle scene: whether it runs on its
@@ -516,7 +546,7 @@ fn show_picks(
             continue;
         }
         let pick = Pick {
-            slot,
+            key: slot.as_str(),
             label: &label,
             picked: picked_for(slot),
             enabled: Enabled::when(
@@ -524,9 +554,16 @@ fn show_picks(
                 ARGUMENT_HINT,
             ),
         };
-        pick_dropdown(ui, document, library, id, pick, commands, || {
+        let chosen = pick_dropdown(ui, document, library, id, pick, || {
             input.fitting_scenes(document, library)
         });
+        if let Some(scene) = chosen {
+            commands.push(graph::PickScene {
+                node: id,
+                slot: slot.to_string(),
+                scene,
+            });
+        }
         nested_inspector(ui, context, (id, slot), widget_renders, commands);
     }
     inputs.len()
@@ -616,9 +653,10 @@ fn collapse_row(
     });
 }
 
-/// What one dropdown of [`show_picks`] picks for.
+/// What one dropdown of [`show_picks`] or [`implementation_dropdown`] picks for.
 struct Pick<'a> {
-    slot: &'a SlotId,
+    /// Tells its dropdown from the UiNode's others: the input it picks for.
+    key: &'a str,
     label: &'a str,
     /// What it shows picked: the scene picked, or the default an input places.
     picked: Option<SceneId>,
@@ -629,16 +667,15 @@ struct Pick<'a> {
 type FittingScenes = Vec<FittingScene>;
 
 /// The dropdown of `pick`, listing what `fitting` gives only while open: it reads every scene's
-/// interface.
+/// interface. The scene chosen in it, if one was.
 fn pick_dropdown(
     ui: &mut Ui,
     document: &Document,
     library: &SceneLibrary,
     id: NodeId,
     pick: Pick,
-    commands: &mut CommandQueue,
     fitting: impl FnOnce() -> FittingScenes,
-) {
+) -> Option<SceneToRun> {
     let picked = pick.picked;
     let shown = match picked {
         None => "(none)".to_owned(),
@@ -659,9 +696,10 @@ fn pick_dropdown(
     };
     // Asked each frame while open: every scene is fit again only once the document or the
     // library changed.
-    let cache = egui::Id::unique(("scenes_fitting", id, pick.slot.as_str()));
+    let cache = egui::Id::unique(("scenes_fitting", id, pick.key));
     let revisions = (document.revision(), library.revision());
     let mut listed = None;
+    let mut chosen = None;
     ui.horizontal(|ui| {
         ui.label(pick.label);
         widgets::enabled_scope(ui, pick.enabled, |ui| {
@@ -687,17 +725,12 @@ fn pick_dropdown(
                 listed = Some(fitting);
                 entries
             });
-            if let (Some(index), Some(listed)) = (clicked, &listed)
-                && let Some(chosen) = listed.get(index)
-            {
-                commands.push(graph::PickScene {
-                    node: id,
-                    slot: pick.slot.to_string(),
-                    scene: chosen.scene.clone(),
-                });
+            if let (Some(index), Some(listed)) = (clicked, &listed) {
+                chosen = listed.get(index).map(|scene| scene.scene.clone());
             }
         });
     });
+    chosen
 }
 
 #[cfg(test)]
