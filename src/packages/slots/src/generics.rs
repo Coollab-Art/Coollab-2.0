@@ -68,6 +68,11 @@ pub enum GenericBound {
     /// A `Color` or a `Radiance`, one value or an image: a blur of a `Color` gives one, of
     /// `Radiance` `Radiance`. A number reaches it through the wire's grey, binding it to `Color`.
     ColorOrRadiance,
+    /// A number or a vector of numbers, what arithmetic is done on, component by component: a
+    /// scalar, a position, a displacement, a size, a vector. Of floats only, so one code serves
+    /// them all (`cos`, `pow` and a float literal are no integer's); not a colour, which adds in a
+    /// blend's space.
+    Arithmetic,
 }
 
 /// Attached to the refusal of a colour where an Interpolable is taken, for an app to name what
@@ -81,6 +86,7 @@ impl GenericBound {
         match self {
             GenericBound::Interpolable => "Interpolable",
             GenericBound::ColorOrRadiance => "Color or Radiance",
+            GenericBound::Arithmetic => "Number or Vector",
         }
     }
 
@@ -88,6 +94,7 @@ impl GenericBound {
         match self {
             GenericBound::Interpolable => value_type.is_interpolable() && !value_type.is_color(),
             GenericBound::ColorOrRadiance => value_type.is_color(),
+            GenericBound::Arithmetic => value_type.is_arithmetic(),
         }
     }
 
@@ -98,7 +105,9 @@ impl GenericBound {
             GenericBound::Interpolable if value_type.is_color() => refusal
                 .fix("mix colours with what mixes them in a colour space you pick")
                 .attach(ColorsMixInAPickedSpace),
-            GenericBound::Interpolable | GenericBound::ColorOrRadiance => refusal,
+            GenericBound::Interpolable
+            | GenericBound::ColorOrRadiance
+            | GenericBound::Arithmetic => refusal,
         }
     }
 
@@ -106,7 +115,7 @@ impl GenericBound {
     /// wiring nothing into them binds it to.
     pub fn unbound_value_type(self) -> ValueType {
         match self {
-            GenericBound::Interpolable => ValueType::Number,
+            GenericBound::Interpolable | GenericBound::Arithmetic => ValueType::Number,
             GenericBound::ColorOrRadiance => ValueType::Color,
         }
     }
@@ -118,7 +127,9 @@ impl GenericBound {
     pub fn binding_of(self, declared: &LeafType, wired: &LeafType) -> Option<ValueType> {
         let value_type = *wired.value_type();
         match self {
-            GenericBound::Interpolable => self.admits(value_type).then_some(value_type),
+            GenericBound::Interpolable | GenericBound::Arithmetic => {
+                self.admits(value_type).then_some(value_type)
+            }
             GenericBound::ColorOrRadiance => {
                 if value_type == ValueType::Radiance {
                     return Some(ValueType::Radiance);
@@ -255,5 +266,26 @@ mod tests {
         assert_eq!(bound(ValueType::Number), Some(ValueType::Color));
         assert_eq!(bound(ValueType::Radiance), Some(ValueType::Radiance));
         assert_eq!(bound(ValueType::Text), None);
+    }
+
+    /// Arithmetic takes the numbers and vectors of floats one code serves: not an integer, whose
+    /// code has no `cos` nor float literal, nor a value a sum would break.
+    #[test]
+    fn arithmetic_binds_numbers_and_vectors_of_floats() {
+        let declared = LeafType::single(ValueType::Number);
+        let bound = |wired: ValueType| {
+            GenericBound::Arithmetic.binding_of(&declared, &LeafType::single(wired))
+        };
+        for admitted in [ValueType::Length, ValueType::Position2D, ValueType::Vector3] {
+            assert_eq!(bound(admitted), Some(admitted));
+        }
+        for refused in [
+            ValueType::Integer,
+            ValueType::Color,
+            ValueType::Direction2D,
+            ValueType::Bool,
+        ] {
+            assert_eq!(bound(refused), None, "{refused:?}");
+        }
     }
 }

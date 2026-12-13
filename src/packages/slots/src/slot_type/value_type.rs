@@ -220,6 +220,26 @@ impl ValueType {
         )
     }
 
+    /// Whether arithmetic is done on it, component by component, in floats
+    /// (`GenericBound::Arithmetic`): a scalar number, an angle, a position, a displacement, a size,
+    /// a vector - not an integer, nor what has a meaning of its own a sum would break (a direction,
+    /// a rotation, a colour, a time).
+    pub fn is_arithmetic(self) -> bool {
+        self.is_scalar_number()
+            || matches!(
+                self,
+                ValueType::Angle
+                    | ValueType::Position2D
+                    | ValueType::Position3D
+                    | ValueType::Displacement2D
+                    | ValueType::Displacement3D
+                    | ValueType::Size2D
+                    | ValueType::Vector2
+                    | ValueType::Vector3
+                    | ValueType::Vector4
+            )
+    }
+
     /// Whether two values of it mix into one between them (`Bound::Interpolable`): a number, an
     /// angle, a colour, a position, a direction, a rotation - not a text, a bool, an option nor an
     /// event, which have nothing between two of them.

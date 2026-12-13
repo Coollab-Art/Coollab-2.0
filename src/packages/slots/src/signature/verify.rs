@@ -94,7 +94,7 @@ impl Signature {
                 &ValueType::Color
             }
             Some(Genericity::Parameter(Generic {
-                bound: GenericBound::Interpolable,
+                bound: GenericBound::Interpolable | GenericBound::Arithmetic,
                 ..
             }))
             | None => leaf.slot_type.value_type(),
