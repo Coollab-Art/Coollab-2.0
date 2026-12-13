@@ -46,7 +46,9 @@ pub fn show_mappings(
     response: Response,
     commands: &mut CommandQueue,
 ) {
-    response.context_menu(|ui| controller_menu(ui, target, mappings, commands));
+    // Opened on the widget even greyed - the preview's reset before anything compiles: mapping a
+    // control onto a value never depends on whether its widget can act now.
+    response.container_context_menu(|ui| controller_menu(ui, target, mappings, commands));
     if !mappings.is_empty() {
         // Resolved once for all its mappings.
         let value = target.resolve(context.sources);

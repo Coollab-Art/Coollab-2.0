@@ -97,6 +97,7 @@ From PowerShell: `Invoke-RestMethod -Uri http://127.0.0.1:1509/command -Method P
 
 - **`widgets.rs` holds the editor's own widgets: the ones egui lacks (tabs, a chips field, a text field committed on blur, `cached` for what a frame must not work out again), and our forms of the egui calls that make a UI mistake easy, whose plain forms the editor's `clippy.toml` forbids**, so the rule is enforced rather than remembered. Add both halves when you find another such call.
   - **A disabled widget always says why, on hover**: `widgets::add_enabled(ui, Enabled::when(condition, "why not, and what to do"), widget)`. `Enabled::No` cannot be built without a reason; `Ui::add_enabled`, `add_enabled_ui`, `disable`, `UiBuilder::disabled` and `CollapsingHeader::enabled` are disallowed.
+  - **A disabled widget senses no click, so its `Response::context_menu` never opens**: a menu that must open on a greyed widget (mapping a controller onto the playback bar's reset before anything compiles) uses `container_context_menu`, which reads the pointer over the widget instead (`controller_widgets::show_mappings`).
   - **A placeholder never reads as text already typed in**: `widgets::text_field(ui, text_edit, placeholder)` draws it italic and dimmer than real text. egui's own `TextEdit::hint_text` (disallowed) uses the weak text color, close enough to real text to read as a value already chosen.
 - **Call Google's sync service "Google Drive", never "Drive" alone**, in code, docs and user-facing text: bare, it reads as a disk drive.
 

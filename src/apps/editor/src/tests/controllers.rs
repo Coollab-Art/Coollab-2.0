@@ -17,6 +17,7 @@ use control::{
 };
 use coollab_formats::value_input_id;
 use egui::Pos2;
+use egui_kittest::kittest::Queryable;
 use runtime::PlaybackSpeed;
 use slots::SlotId;
 use slots::prelude::{BoolValue, NumberValue, Value};
@@ -365,6 +366,24 @@ fn a_button_resets_the_preview_time() {
     press_button(&mut editor, 1, false);
     assert_eq!(editor.preview_clock().time_in_nanoseconds(), 0);
     assert!(editor.take_error().is_none());
+}
+
+/// Mapping a control onto the preview's time reset needs nothing compiled: its button, greyed
+/// until something compiles, still opens its menu on a right-click.
+#[test]
+fn reset_time_is_mapped_before_anything_compiles() {
+    let mut editor = TestEditor::new();
+    editor.settle();
+    let reset = ValueAddress::PreviewEvent(PreviewEvent::ResetTime);
+    editor
+        .ui()
+        .get_by_label("Reset time to 0")
+        .click_secondary();
+    editor.settle();
+    click_label(&mut editor, "Map to a controller");
+    press_button(&mut editor, 1, true);
+    press_button(&mut editor, 1, false);
+    assert_eq!(editor.document().controller_mappings_of(&reset).count(), 1);
 }
 
 /// The mappings onto the preview are the project's: saved with it.

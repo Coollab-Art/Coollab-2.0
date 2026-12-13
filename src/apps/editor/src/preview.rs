@@ -3,7 +3,7 @@
 use crate::command::commands::history::EndEntry;
 use crate::command::commands::preview::{Pause, Play, ResetTime, Seek, SeekBy, SetSpeed};
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::command_button::{command_button, command_icon_button};
+use crate::command_button::command_icon_button;
 use crate::controller_widgets::{CellName, MappingContext, learn_mode_cell, show_mappings};
 use crate::document::output_ui_nodes;
 use crate::document::{
@@ -230,12 +230,12 @@ pub fn show_playback_bar(ui: &mut egui::Ui, context: MappingContext, commands: &
             learn_mode_cell(ui, context, target, Some(name), mapped, commands);
         }
     } else {
-        let response = command_button::<ResetTime>(
+        let response = command_icon_button::<ResetTime>(
             ui,
             commands,
             egui::Button::new(icons::ARROW_COUNTER_CLOCKWISE),
-        )
-        .on_hover_text("Reset time to 0");
+            "Reset time to 0",
+        );
         show_mappings(ui, context, &reset, onto_reset, response, commands);
         let response = play_or_pause(ui, commands, egui::Button::new(play_icon), play_action);
         show_mappings(ui, context, &playing, onto_playing, response, commands);
