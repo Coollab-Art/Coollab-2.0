@@ -26,6 +26,8 @@ pub enum Family {
     Shapes2D,
     /// A function of a `Position3D` to a shape's distances.
     Shapes3D,
+    /// A curve: a function of a `Percentage` to a `Position2D`.
+    Curves2D,
     /// Text, rich text, a path, an option of a list.
     Text,
     /// Every other value, single or a function: numbers, vectors, time, Bool; a greyscale image,
@@ -43,14 +45,14 @@ pub enum Family {
 
 impl Family {
     /// The family of the ValueType `slot_type` carries, whatever its form but a 3D shape's and a
-    /// curve's, drawn as the 2D shapes it is drawn into; a Table's.
+    /// curve's; a Table's.
     pub fn of(slot_type: &SlotType) -> Family {
         let Some(leaf) = slot_type.as_leaf() else {
             return Family::Tables;
         };
         match MainTab::of(slot_type) {
             MainTab::Shapes3D => return Family::Shapes3D,
-            MainTab::Curves2D => return Family::Shapes2D,
+            MainTab::Curves2D => return Family::Curves2D,
             _ => {}
         }
         Family::of_tab(MainTab::of(&SlotType::single(*leaf.value_type())))
@@ -60,7 +62,8 @@ impl Family {
     pub fn of_tab(tab: MainTab) -> Family {
         match tab {
             MainTab::Images => Family::Images,
-            MainTab::Shapes2D | MainTab::Curves2D => Family::Shapes2D,
+            MainTab::Shapes2D => Family::Shapes2D,
+            MainTab::Curves2D => Family::Curves2D,
             MainTab::Shapes3D => Family::Shapes3D,
             MainTab::Text => Family::Text,
             MainTab::Math => Family::Math,
@@ -80,6 +83,8 @@ impl Family {
             (Family::Shapes2D, Theme::Light) => Color32::from_rgb(0x48, 0x80, 0x68),
             (Family::Shapes3D, Theme::Dark) => Color32::from_rgb(0x90, 0x58, 0x88),
             (Family::Shapes3D, Theme::Light) => Color32::from_rgb(0x60, 0x30, 0x68),
+            (Family::Curves2D, Theme::Dark) => Color32::from_rgb(0x78, 0x90, 0xf8),
+            (Family::Curves2D, Theme::Light) => Color32::from_rgb(0x88, 0x30, 0xf8),
             (Family::Text, Theme::Dark) => Color32::from_rgb(0xd3, 0xa4, 0xe8),
             (Family::Text, Theme::Light) => Color32::from_rgb(0x43, 0x15, 0x55),
             (Family::Math, Theme::Dark) => Color32::from_rgb(0x94, 0x94, 0x94),
