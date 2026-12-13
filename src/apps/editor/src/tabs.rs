@@ -95,7 +95,12 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                         .max_rect(bar.shrink2(egui::vec2(6.0, 2.0)))
                         .layout(layout),
                 );
-                show_playback_bar(&mut bar_ui, self.playback, self.commands);
+                show_playback_bar(
+                    &mut bar_ui,
+                    self.playback,
+                    self.document.playback_speed(),
+                    self.commands,
+                );
                 ui.advance_cursor_after_rect(tab);
             }
             Tab::NodeGraph => {

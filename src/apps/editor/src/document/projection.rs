@@ -53,7 +53,7 @@ impl Document {
     }
 
     /// The touched UiNodes and wires of authored scenes, the sessions, the
-    /// missing files and the controller mappings brought in line.
+    /// missing files, the controller mappings and the speed brought in line.
     fn project_nodes_and_wires(&mut self, touched: &Touched) -> Result<Changes> {
         let mut changes = Changes::default();
         if touched.sessions {
@@ -64,6 +64,9 @@ impl Document {
         }
         if touched.controller_mappings {
             self.controller_mappings = store::controller_mappings(&self.loro)?;
+        }
+        if touched.playback {
+            self.playback_speed = store::playback_speed(&self.loro)?;
         }
         let mut scenes_to_rewire = BTreeSet::new();
         // Their graph changed, but none of their pins: derived again, not
@@ -247,6 +250,7 @@ impl Document {
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
         self.controller_mappings = store::controller_mappings(&self.loro)?;
+        self.playback_speed = store::playback_speed(&self.loro)?;
 
         let changed_scenes = refresh_derived_entries(&mut self.entries, &stored, &self.assets);
 
@@ -564,6 +568,7 @@ impl Document {
             self.controller_mappings, fresh.controller_mappings,
             "controller mappings differ"
         );
+        assert_eq!(self.playback_speed, fresh.playback_speed, "speeds differ");
     }
 }
 

@@ -1,15 +1,17 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
-    StaticRisk,
+    Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
+    Risk, StaticRisk,
 };
+use crate::document::Edit;
 use runtime::PlaybackSpeed;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
 /// Set how fast the preview plays: how many seconds of the scene's time a second of real time
-/// is. Strictly positive - pause it to stop time. This user's, never the project's: nothing to
-/// undo.
+/// is. Strictly positive - pause it to stop time. The project's, undone and shared with the
+/// people working on it; consecutive speeds merge into one undo entry, which `history.end_entry`
+/// closes.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetSpeed {
@@ -18,13 +20,14 @@ pub struct SetSpeed {
 
 impl Command for SetSpeed {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let speed = PlaybackSpeed::new(self.speed)?;
-        ctx.preview.clock_mut().set_speed(speed);
-        ctx.projects.view_changed()?;
+        ctx.apply(Edit::SetPlaybackSpeed(PlaybackSpeed::new(self.speed)?))?;
         Ok(CommandOutput::Nothing.into())
     }
 
-    fn availability(&self, _ctx: &CommandContext) -> Availability {
+    fn availability(&self, ctx: &CommandContext) -> Availability {
+        if ctx.document.playback_speed().get() == self.speed {
+            return Availability::nothing_to_do("the preview plays at this speed already");
+        }
         Availability::Available
     }
 
@@ -33,10 +36,13 @@ impl Command for SetSpeed {
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
-        None
+        Some(Coalesce {
+            key: CoalesceKey::PlaybackSpeed,
+            idle_timeout: None,
+        })
     }
 }
 
 impl StaticRisk for SetSpeed {
-    const RISK: Risk = Risk::NonDestructive;
+    const RISK: Risk = Risk::Undoable;
 }

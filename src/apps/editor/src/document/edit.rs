@@ -14,7 +14,7 @@ use coollab_formats::ui_graph::Owner;
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, Wire};
-use runtime::ColumnId;
+use runtime::{ColumnId, PlaybackSpeed};
 use scene_format::EntryMetadata;
 use slots::prelude::Value;
 use slots::{Conversion, ResolutionScale, SlotId, SlotPath};
@@ -280,6 +280,8 @@ pub enum Edit {
         mapping: ControllerMapping,
     },
     RemoveControllerMapping(MappingId),
+    /// How fast the preview plays the project. Recompiles nothing.
+    SetPlaybackSpeed(PlaybackSpeed),
 }
 
 impl Edit {
@@ -709,6 +711,7 @@ impl Edit {
                 }
                 store::remove_controller_mapping(loro, id)?;
             }
+            Edit::SetPlaybackSpeed(speed) => store::set_playback_speed(loro, speed)?,
         }
         document.commit_edit()
     }

@@ -3,7 +3,7 @@ use super::project::folder;
 use super::{connect, place, reload_library_file};
 use crate::command::commands;
 use crate::command::commands::preview::SeekBy;
-use crate::command::{CommandCompletion, CommandOutput};
+use crate::command::{CoalesceKey, CommandCompletion, CommandOutput};
 use crate::document::NodeId;
 use crate::errors::StatusKey;
 use crate::project::{MANIFEST, Playback, PreviewView, read_view};
@@ -355,7 +355,8 @@ fn a_reset_while_paused_shows_frame_0_and_plays_on_from_it() {
     assert_eq!((played.frame_index, played.step_index), (1, 1));
 }
 
-/// Reopening a project comes back to where its preview's time was, and to how it played.
+/// Reopening a project comes back to where its preview's time was and whether it played, this
+/// user's, and to its speed, the project's.
 #[test]
 fn reopening_a_project_restores_its_playback() {
     const TIME: i64 = 90_000_000_000;
@@ -375,10 +376,7 @@ fn reopening_a_project_restores_its_playback() {
     let first = folder(&editor);
     let views_folder = editor.projects().views_folder.clone();
     let id = editor.projects().current.as_ref().unwrap().id().to_owned();
-    let expected = Playback {
-        playing: false,
-        speed: PlaybackSpeed::new(0.5).unwrap(),
-    };
+    let expected = Playback { playing: false };
     editor.step_until("the view saved", |_| {
         read_view(&views_folder, &id)
             .ok()
@@ -391,6 +389,7 @@ fn reopening_a_project_restores_its_playback() {
     editor.run_command(commands::project::New).unwrap();
     editor.settle();
     assert!(editor.preview_clock().is_playing());
+    assert_eq!(editor.preview_clock().speed(), PlaybackSpeed::REAL_TIME);
     editor
         .run_command(commands::project::Open {
             path: first.join(MANIFEST),
@@ -398,12 +397,42 @@ fn reopening_a_project_restores_its_playback() {
         .unwrap();
     editor.settle();
     assert_eq!(
+        editor.preview_clock().speed(),
+        PlaybackSpeed::new(0.5).unwrap()
+    );
+    assert_eq!(
         PreviewView::of(editor.preview_clock()),
         PreviewView {
             time_in_nanoseconds: TIME,
             playback: expected
         }
     );
+}
+
+/// A speed dragged in the playback bar is one undo entry, which undo takes back.
+#[test]
+fn a_speed_dragged_is_one_undo_entry() {
+    let mut editor = TestEditor::new();
+    for speed in [1.5, 2.0, 3.0] {
+        editor
+            .run_command(commands::preview::SetSpeed { speed })
+            .unwrap();
+    }
+    editor
+        .run_command(commands::history::EndEntry {
+            key: CoalesceKey::PlaybackSpeed,
+        })
+        .unwrap();
+    editor.step();
+    assert_eq!(
+        editor.preview_clock().speed(),
+        PlaybackSpeed::new(3.0).unwrap()
+    );
+
+    editor.run_command(commands::history::Undo).unwrap();
+    editor.step();
+    assert_eq!(editor.document().playback_speed(), PlaybackSpeed::REAL_TIME);
+    assert_eq!(editor.preview_clock().speed(), PlaybackSpeed::REAL_TIME);
 }
 
 /// Opening the project open already keeps where its preview is, not where it was last saved.

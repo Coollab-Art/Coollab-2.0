@@ -23,8 +23,9 @@
 //! the assets - the files they use - keyed by id, one of the sessions that
 //! wrote to the document - who each is - keyed by session, one of who misses
 //! which linked file, keyed by `<asset>/<machine>` so each machine writes
-//! keys of its own, and one of the controller mappings, keyed by id, each a
-//! map of its fields, written only when they change. See
+//! keys of its own, one of the controller mappings, keyed by id, each a
+//! map of its fields, written only when they change, and one of how the
+//! project plays, its speed. See
 //! `207-Project Document and Sync.md`, `208-Project Assets.md`,
 //! `211-Scenes and Library Copies.md` and
 //! `257-Authored Tables in the Document.md`.
@@ -32,6 +33,7 @@
 mod assets;
 mod controller_mappings;
 mod nodes;
+mod playback;
 mod tables;
 mod undo;
 mod wires;
@@ -46,6 +48,7 @@ pub(super) use nodes::{
     set_enabled, set_filter, set_kind, set_owner, set_pos, set_resolution_scale, set_slot_value,
     set_split,
 };
+pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
 pub(super) use tables::{
     add_column, convert_to_authored_table, insert_node_table, insert_row, insert_table_scene,
     read_table, remove_column, remove_row, set_cell, set_column, table_map,

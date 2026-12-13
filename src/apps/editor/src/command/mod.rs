@@ -459,6 +459,8 @@ pub enum CoalesceKey {
     SceneResolutionScale(SceneId),
     /// What a controller mapping does: a drag of its range.
     ControllerMapping(MappingId),
+    /// How fast the preview plays the project.
+    PlaybackSpeed,
     /// A row of a table: a drag of a key moves its position and its value at once, one undo
     /// entry.
     TableRow {

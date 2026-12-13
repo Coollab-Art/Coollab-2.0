@@ -1,19 +1,20 @@
 //! The last frame the graph produced, and the widget that draws it.
 
+use crate::command::commands::history::EndEntry;
 use crate::command::commands::preview::{Pause, Play, ResetTime, Seek, SeekBy, SetSpeed};
-use crate::command::{CommandQueue, commands};
+use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::command_button::{command_button, command_icon_button};
 use crate::document::output_ui_nodes;
 use crate::document::{Document, EntryInProject, NodeId, UiNode};
 use crate::errors::{Errors, StatusKey, highlight_nodes, show_error_body, show_location_link};
 use crate::node_graph::NodeGraphState;
-use crate::number_widget::{NumberWidget, Shown, time_field};
+use crate::number_widget::{NumberWidget, Shown, gesture_ended, time_field};
 use crate::project::PreviewView;
 use coollab_formats::ui_graph::makes_no_particles;
 use coollab_formats::{AuthoredSceneKind, TableUse};
 use egui_noodle::Graph;
 use egui_phosphor::regular as icons;
-use runtime::ImageData;
+use runtime::{ImageData, PlaybackSpeed};
 use slots::{Domain, DragSpeed};
 use utils::{ImageSize, MillisecondsShown, Result};
 
@@ -187,9 +188,14 @@ pub const PLAYBACK_BAR_HEIGHT: f32 = 28.0;
 /// What the playback bar is named for a screen reader.
 const PLAYBACK_BAR_LABEL: &str = "Playback";
 
-/// Under the preview: reset, play or pause, the speed, and the time, each a command. `shown` is
-/// read from the preview's clock before the frame's commands move it.
-pub fn show_playback_bar(ui: &mut egui::Ui, shown: PreviewView, commands: &mut CommandQueue) {
+/// Under the preview: reset, play or pause, the project's speed, and the time, each a command.
+/// `shown` is read from the preview's clock before the frame's commands move it.
+pub fn show_playback_bar(
+    ui: &mut egui::Ui,
+    shown: PreviewView,
+    speed: PlaybackSpeed,
+    commands: &mut CommandQueue,
+) {
     // A named group, so a screen reader names it.
     ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
         node.set_role(egui::accesskit::Role::Group);
@@ -207,7 +213,7 @@ pub fn show_playback_bar(ui: &mut egui::Ui, shown: PreviewView, commands: &mut C
         command_icon_button::<Play>(ui, commands, egui::Button::new(icons::PLAY), "Play");
     }
 
-    let mut speed = shown.playback.speed.get();
+    let mut speed = speed.get();
     // Tinted off x1, so a preview playing slower or faster is no surprise: off what its decimals
     // show as 1, a drag rarely landing on 1 exactly.
     let shown_as = |speed: f64| Shown::AsIs.format(speed, Some(SPEED_DECIMALS));
@@ -228,6 +234,11 @@ pub fn show_playback_bar(ui: &mut egui::Ui, shown: PreviewView, commands: &mut C
         .on_hover_text("Speed");
     if response.changed() {
         commands.push(SetSpeed { speed });
+    }
+    if gesture_ended(&response) {
+        commands.push(EndEntry {
+            key: CoalesceKey::PlaybackSpeed,
+        });
     }
 
     let mut time_in_nanoseconds = shown.time_in_nanoseconds;

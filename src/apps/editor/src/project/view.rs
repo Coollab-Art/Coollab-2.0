@@ -1,7 +1,8 @@
 //! What one user last saw of a project, kept on their machine and never in its document, which
-//! its collaborators share: where the preview's time stood and how it played. Reopening the
+//! its collaborators share: where the preview's time stood and whether it played. Reopening the
 //! project comes back to it. Per machine: the same person on two machines finds each one's own.
-//! The shape saved, converted to and from the preview's clock (`runtime::LiveClock`).
+//! The speed is the project's, in its document. The shape saved, converted to and from the
+//! preview's clock (`runtime::LiveClock`).
 
 use crate::editor_state::EditorState;
 use crate::settings::SaveEditorFile;
@@ -25,27 +26,24 @@ pub struct ProjectView {
     pub preview: PreviewView,
 }
 
-/// Where the preview's time stands, and how it plays.
+/// Where the preview's time stands, and whether it plays.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct PreviewView {
     pub time_in_nanoseconds: i64,
     pub playback: Playback,
 }
 
+/// A file a development build wrote with a `speed` still reads, the speed ignored: it is the
+/// project's now, which no release kept per user.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Playback {
     pub playing: bool,
-    /// A file holding one that is not positive and finite does not read.
-    pub speed: PlaybackSpeed,
 }
 
-/// A project never opened on this machine plays, at the real speed.
+/// A project never opened on this machine plays.
 impl Default for Playback {
     fn default() -> Self {
-        Self {
-            playing: true,
-            speed: PlaybackSpeed::REAL_TIME,
-        }
+        Self { playing: true }
     }
 }
 
@@ -56,17 +54,17 @@ impl PreviewView {
             time_in_nanoseconds: clock.time_in_nanoseconds(),
             playback: Playback {
                 playing: clock.is_playing(),
-                speed: clock.speed(),
             },
         }
     }
 
-    /// Frame 0 of a clock at this time, playing as this says: where a project reopens.
-    pub fn clock(&self, frame_rate_in_hertz: f64) -> LiveClock {
+    /// Frame 0 of a clock at this time, playing as this says, at the project's `speed`: where a
+    /// project reopens.
+    pub fn clock(&self, speed: PlaybackSpeed, frame_rate_in_hertz: f64) -> LiveClock {
         LiveClock::starting_at(
             self.time_in_nanoseconds,
             self.playback.playing,
-            self.playback.speed,
+            speed,
             frame_rate_in_hertz,
         )
     }
@@ -94,7 +92,7 @@ pub fn view_file(views_folder: &Path, project_id: &str) -> PathBuf {
 pub fn view_saver(tasks: &Tasks, path: PathBuf) -> Trigger<SaveEditorFile> {
     Trigger::new(
         tasks,
-        // Written a second after a change settles - a speed dragged, a time scrubbed - and every
+        // Written a second after a change settles - a time scrubbed - and every
         // few seconds while one goes on.
         Coalesce {
             settle: Duration::from_secs(1),
@@ -137,12 +135,25 @@ mod tests {
             ProjectView {
                 preview: PreviewView {
                     time_in_nanoseconds: 821_280_000_000,
-                    playback: Playback {
-                        playing: false,
-                        speed: PlaybackSpeed::new(0.5).unwrap(),
-                    },
+                    playback: Playback { playing: false },
                 },
             }
         );
+    }
+
+    /// Development builds kept the speed per user, before it moved into the document.
+    #[test]
+    fn a_view_holding_a_speed_still_reads() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("view.json5");
+        std::fs::write(
+            &path,
+            "{version: 1, data: {preview: {time_in_nanoseconds: 5, playback: {playing: false, speed: 0.5}}}}",
+        )
+        .unwrap();
+        let view: ProjectView = persistence::read_versioned(&path, MIGRATIONS)
+            .unwrap()
+            .unwrap();
+        assert!(!view.preview.playback.playing);
     }
 }

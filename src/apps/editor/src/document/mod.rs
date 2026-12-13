@@ -71,7 +71,7 @@ use coollab_scenes::{CopySource, SceneCopySource};
 use egui_noodle::{Graph, InputId, Node};
 use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
-use runtime::{TableId, ValueKey};
+use runtime::{PlaybackSpeed, TableId, ValueKey};
 use scene_format::{InterfaceState, Scenes};
 use slots::prelude::Value;
 use slots::{InputSlot, Interface, SlotId, SlotPath};
@@ -111,6 +111,8 @@ pub struct Document {
     missing: BTreeMap<AssetId, BTreeMap<String, String>>,
     /// Which control of which device drives which value.
     controller_mappings: BTreeMap<MappingId, ControllerMapping>,
+    /// How fast the preview plays the project: its own, undone and synced like an edit.
+    playback_speed: PlaybackSpeed,
     /// Bumped by every projection but one that only moved UiNodes: what tells a
     /// cache of something derived from the document to derive it again. Where a
     /// UiNode sits means nothing, and the canvas reads it from the graph.
@@ -204,6 +206,7 @@ impl Document {
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
             controller_mappings: BTreeMap::new(),
+            playback_speed: PlaybackSpeed::REAL_TIME,
             revision: 0,
             interfaces_read: BTreeSet::new(),
             default_failures: None,
@@ -380,6 +383,11 @@ impl Document {
     /// an asset's file.
     pub fn own_name(&self) -> Option<String> {
         self.own_person().map(|person| person.name.clone())
+    }
+
+    /// How fast the preview plays the project: real time until the user sets a speed.
+    pub fn playback_speed(&self) -> PlaybackSpeed {
+        self.playback_speed
     }
 
     /// Who misses the linked file of `asset`: the persons, by machine.

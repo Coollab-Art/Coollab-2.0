@@ -239,7 +239,11 @@ impl EditorState {
         // The document's values reach the simulation even in a frame that
         // renders nothing: its next step applies them.
         self.project_authored_document();
-        // Every simulation it drives steps on the frame's clock, whether or not one renders.
+        // Every simulation it drives steps on the frame's clock, whether or not one renders, at
+        // the speed the document says, which an undo or a collaborator may have changed.
+        self.gpu_lane
+            .clock
+            .set_speed(self.document.playback_speed());
         self.gpu_lane.clock.next(Instant::now());
         // A frame the GPU is behind on submits nothing (`FramesInFlight`,
         // report `2026-12-09-edeca033`). Polled first, to see the last
