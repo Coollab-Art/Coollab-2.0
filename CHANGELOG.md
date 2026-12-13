@@ -20,6 +20,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- 🤏 The nodes menu's Shapes tab is now 2D Shapes, beside a 3D Shapes tab for the 3D shapes (Sphere, Gyroid, Tunnel) and their renderers; what works on a shape of either dimension, an Outline, is listed in both. A 3D shape's node and wires have a colour of their own.
 - ✨ One Blend node for every way to blend two colours or images: pick the mode in the Inspector, Normal, Multiply, Screen and the others, and the wires stay plugged. Searching a mode lists it as "Blend (Multiply)", and a Transition node groups Mix Colors and the transitions to come the same way.
 - 🟦 The standard blend modes: Multiply, Darken, Lighten, Overlay, Hard Light, Soft Light, Color Dodge, Color Burn, Difference, Exclusion, Hue, Saturation, Color, Luminosity, Add, Subtract, Divide and Linear Burn. They blend in linear colours, so Multiply and Overlay look softer than in image editors.
 - 🟦 Over is renamed Normal, and projects using it open with it.

@@ -7,8 +7,8 @@ use compiler::particles::{Field, RuleDeclaration};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
 use slots::{
-    Archetype, ArchetypePart, ElementRole, Form, Genericity, Interface, SimulationRole, SlotType,
-    ValueType,
+    Archetype, ArchetypePart, ElementRole, Form, Genericity, InputSlotContract, Interface,
+    OutputSlotContract, SimulationRole, SlotType, ValueType,
 };
 
 /// What an entry works on: the menu's tabs on the left.
@@ -130,9 +130,10 @@ pub struct TypeColumn {
 }
 
 impl MainTab {
-    /// The main tab a value of `slot_type` belongs in: a shape's distances with the shapes of
-    /// their dimension, those of a function of a `Position3D` in 3D, single ones in 2D; an image - any function of a 2D position, or of a 3D one to a scalar - or
-    /// a single colour beside the images; a Table; a value by its ValueType.
+    /// The main tab a value of `slot_type` belongs in: a shape's distances in 3D Shapes for a
+    /// function of a `Position3D`, in 2D Shapes otherwise (a single one included); an image - any
+    /// function of a 2D position, or of a 3D one to a scalar - or a single colour beside the
+    /// images; a Table; a value by its ValueType.
     pub fn of(slot_type: &SlotType) -> MainTab {
         let leaf = match slot_type {
             SlotType::Bundle { .. } => return MainTab::Tables,
@@ -152,6 +153,7 @@ impl MainTab {
             return MainTab::Images;
         }
         match leaf.value_type() {
+            // Returned above.
             ValueType::SignedDistance => MainTab::Shapes2D,
             ValueType::Color | ValueType::Radiance => MainTab::Images,
             ValueType::Text | ValueType::RichText | ValueType::Path | ValueType::Enum => {
@@ -432,10 +434,20 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
     let archetype = interface.archetype();
     // TODO(Library): a scene with no main pin type has no spot, so browsing never lists it, and
     // only a search finds it, with nothing saying why.
-    let Some(main_type) = main_pin_type(interface, archetype) else {
+    let Some(main_pin) = MainPin::of(interface, archetype) else {
         return Vec::new();
     };
-    let main_tabs = main_tabs_of(&main_type, archetype, interface.follows_dimension());
+    // A main pin following the dimension is listed where each of its dimension's types is.
+    // TODO(Library): following the dimension does not mean its code compiles in both: Scale's
+    // Size2D lists it in 3D Shapes, where placing it fails. Record the dimensions a scene was
+    // verified in, and list it only there.
+    // TODO(Library): a generator following the dimension, placed from 3D Shapes, is placed in the
+    // dimension of the graph, not in 3D.
+    let mut main_tabs: Vec<MainTab> = (main_pin.types_by_dimension().iter())
+        .flat_map(|main_type| main_tabs_of(main_type, archetype))
+        .collect();
+    main_tabs.sort();
+    main_tabs.dedup();
     let secondary_tab = SecondaryTab::of(interface);
     let mut spots: Vec<EntrySpot> = (main_tabs.iter())
         .flat_map(|main_tab| scene_spots_in_tab(*main_tab, secondary_tab, metadata))
@@ -506,19 +518,14 @@ pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
 /// effect, which is lifted onto functions of a position when they are wired into it. One on a
 /// single scalar or colour is listed where a function of a 2D position to that value is (Images),
 /// one on a single distance with the shapes of both dimensions, which it works on alike, and one on
-/// a position where what is drawn at it is: Images and 2D Shapes for a `Position2D`, 3D Shapes for a
-/// `Position3D` (`339-Shapes Tab and Type Colours.md`). A scene following the dimension
-/// (`follows_dimension`), read in 2D, is listed with the 3D shapes too wherever it is with the 2D
-/// ones.
-fn main_tabs_of(
-    main_type: &SlotType,
-    archetype: Option<Archetype>,
-    follows_dimension: bool,
-) -> Vec<MainTab> {
+/// a position where what is drawn at it is (`339-Shapes Tab and Type Colours.md`,
+/// `362-2D and 3D Shapes Tabs.md`).
+fn main_tabs_of(main_type: &SlotType, archetype: Option<Archetype>) -> Vec<MainTab> {
     let is_effect = archetype.is_some_and(Archetype::is_effect);
-    let mut tabs = match main_type.single_value_type() {
+    match main_type.single_value_type() {
         Some(ValueType::SignedDistance) if is_effect => vec![MainTab::Shapes2D, MainTab::Shapes3D],
-        Some(ValueType::Position3D) if is_effect => vec![MainTab::Shapes3D],
+        // A volume of grey is an image, as a function of a 2D position is.
+        Some(ValueType::Position3D) if is_effect => vec![MainTab::Images, MainTab::Shapes3D],
         Some(value_type) if is_effect && value_type.is_position() => {
             vec![MainTab::Images, MainTab::Shapes2D]
         }
@@ -530,12 +537,7 @@ fn main_tabs_of(
             ))]
         }
         _ => vec![MainTab::of(main_type)],
-    };
-    if follows_dimension && tabs.contains(&MainTab::Shapes2D) && !tabs.contains(&MainTab::Shapes3D)
-    {
-        tabs.push(MainTab::Shapes3D);
     }
-    tabs
 }
 
 /// The spots of a scene in `main_tab`, each tab laid out its own way.
@@ -569,26 +571,65 @@ fn scene_spots_in_tab(
         .collect()
 }
 
-/// The type of the pin a scene of `archetype` is chosen for: its main input,
-/// a generator's output; with no archetype, its first output, else its
-/// first input.
+/// The type of the pin a scene of `archetype` is chosen for ([`MainPin::of`]), as no placement
+/// binds it.
 pub(crate) fn main_pin_type(
     interface: &Interface,
     archetype: Option<Archetype>,
 ) -> Option<SlotType> {
-    let input_type = |part| (interface.input_playing(part)).map(|input| input.contract.slot_type());
-    match archetype {
-        Some(Archetype::Generator) => (interface.output_playing(ArchetypePart::GeneratorOutput))
-            .map(|output| output.contract.slot_type()),
-        Some(Archetype::Modifier) => input_type(ArchetypePart::ModifierInput),
-        Some(Archetype::Sink) => input_type(ArchetypePart::SinkInput),
-        Some(Archetype::Transition) => input_type(ArchetypePart::TransitionFrom),
-        Some(Archetype::Blend) => input_type(ArchetypePart::BlendOver),
-        None => (interface.outputs.first())
-            .map(|output| output.contract.slot_type())
-            .or_else(|| {
-                (interface.positional_inputs().next()).map(|input| input.contract.slot_type())
-            }),
+    Some(match MainPin::of(interface, archetype)? {
+        MainPin::Input(contract) => contract.slot_type(),
+        MainPin::Output(contract) => contract.slot_type(),
+    })
+}
+
+/// The pin a scene is chosen for.
+enum MainPin<'a> {
+    Input(&'a InputSlotContract),
+    Output(&'a OutputSlotContract),
+}
+
+impl<'a> MainPin<'a> {
+    /// The main pin of a scene of `archetype`: its main input, a generator's output; with no
+    /// archetype, its first output, else its first input.
+    fn of(interface: &'a Interface, archetype: Option<Archetype>) -> Option<Self> {
+        let input =
+            |part| (interface.input_playing(part)).map(|input| MainPin::Input(&input.contract));
+        match archetype {
+            Some(Archetype::Generator) => (interface
+                .output_playing(ArchetypePart::GeneratorOutput))
+            .map(|output| MainPin::Output(&output.contract)),
+            Some(Archetype::Modifier) => input(ArchetypePart::ModifierInput),
+            Some(Archetype::Sink) => input(ArchetypePart::SinkInput),
+            Some(Archetype::Transition) => input(ArchetypePart::TransitionFrom),
+            Some(Archetype::Blend) => input(ArchetypePart::BlendOver),
+            None => (interface.outputs.first())
+                .map(|output| MainPin::Output(&output.contract))
+                .or_else(|| {
+                    (interface.positional_inputs().next())
+                        .map(|input| MainPin::Input(&input.contract))
+                }),
+        }
+    }
+
+    /// Its type in each dimension it follows, else its one type.
+    fn types_by_dimension(&self) -> Vec<SlotType> {
+        let leaves: Vec<SlotType> = match self {
+            MainPin::Input(contract) => (contract.leaves())
+                .map(|leaf| SlotType::Leaf(leaf.slot_type.clone()))
+                .collect(),
+            MainPin::Output(contract) => (contract.leaves())
+                .map(|leaf| SlotType::Leaf(leaf.slot_type.clone()))
+                .collect(),
+        };
+        if !leaves.is_empty() {
+            return leaves;
+        }
+        // A Bundle, or what its inputs received.
+        vec![match self {
+            MainPin::Input(contract) => contract.slot_type(),
+            MainPin::Output(contract) => contract.slot_type(),
+        }]
     }
 }
 
@@ -859,11 +900,17 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         );
         assert_eq!(
             sphere,
-            [spot_in_other_box(MainTab::Shapes3D, SecondaryTab::Generators)]
+            [spot_in_other_box(
+                MainTab::Shapes3D,
+                SecondaryTab::Generators
+            )]
         );
         assert_eq!(
             generator("SignedDistance"),
-            [spot_in_other_box(MainTab::Shapes2D, SecondaryTab::Generators)]
+            [spot_in_other_box(
+                MainTab::Shapes2D,
+                SecondaryTab::Generators
+            )]
         );
     }
 
@@ -893,7 +940,10 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         );
         assert_eq!(
             modifier("Position3D", "vec3f"),
-            [spot_in_other_box(MainTab::Shapes3D, SecondaryTab::Modifiers)]
+            [
+                spot_in_other_box(MainTab::Images, SecondaryTab::Modifiers),
+                spot_in_other_box(MainTab::Shapes3D, SecondaryTab::Modifiers),
+            ]
         );
         // Following the dimension, it deforms the 3D shapes too.
         assert_eq!(

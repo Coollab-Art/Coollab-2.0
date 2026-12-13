@@ -625,8 +625,8 @@ impl MenuView<'_> {
         Some(MainTab::of(&wire_type))
     }
 
-    /// The main tab `main_tab`: Images and Shapes by secondary tab, then each tab its
-    /// group boxes, or one flat grid.
+    /// The main tab `main_tab`: by secondary tab where it has them
+    /// (`MainTab::has_secondary_tabs`), then each tab its group boxes, or one flat grid.
     fn show_main_tab(
         &self,
         ui: &mut egui::Ui,

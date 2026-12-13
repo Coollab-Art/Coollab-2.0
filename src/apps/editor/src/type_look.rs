@@ -2,9 +2,9 @@
 //! colour of each family of types, which a pin and a UiNode's header take:
 //! one hue per family, told apart under colour blindness, each fitted to the
 //! theme's background. Chosen by search, with the check the test below runs.
-//! Images are blue as in Coollab 1, 2D Shapes green as in Coollab 1, 3D Shapes mauve, Math the
-//! neutral grey of what drives them - a greyscale image's included -
-//! Particles and Tables kin as amber and yellow. A new family's colour that
+//! Images are blue as in Coollab 1, 2D Shapes green as in Coollab 1, 3D
+//! Shapes mauve, Math the neutral grey of what drives them - a greyscale
+//! image's included - Particles and Tables kin as amber and yellow. A new family's colour that
 //! cannot pass the tests makes room by shifting the others slightly, or
 //! changing one completely as a last resort: no family's colour is fixed
 //! (`339-Shapes Tab and Type Colours.md`).
@@ -14,7 +14,7 @@ use crate::theme::Theme;
 use coollab_scenes::MainTab;
 use egui::Color32;
 use egui_noodle::{PinLook, PinShape};
-use slots::{ArchetypePart, OutputContent, Side, SlotId, SlotPath, SlotType, ValueType};
+use slots::{ArchetypePart, OutputContent, Side, SlotId, SlotPath, SlotType};
 
 /// What a type carries for the user, whatever its form: a colour, a shape's distance, a number...
 /// The nodes menu's main tabs are close to it, but file an entry by where a user looks for it.
@@ -22,7 +22,7 @@ use slots::{ArchetypePart, OutputContent, Side, SlotId, SlotPath, SlotType, Valu
 pub enum Family {
     /// A colour, single or an image of it.
     Images,
-    /// A shape's distances, single or a function of a `Position2D`.
+    /// Any other shape's distances, a single one included.
     Shapes2D,
     /// A function of a `Position3D` to a shape's distances.
     Shapes3D,
@@ -48,8 +48,7 @@ impl Family {
         let Some(leaf) = slot_type.as_leaf() else {
             return Family::Tables;
         };
-        if *leaf.value_type() == ValueType::SignedDistance && leaf.form().is_function_of_a_position_3d()
-        {
+        if MainTab::of(slot_type) == MainTab::Shapes3D {
             return Family::Shapes3D;
         }
         Family::of_tab(MainTab::of(&SlotType::single(*leaf.value_type())))
@@ -78,7 +77,7 @@ impl Family {
             (Family::Shapes2D, Theme::Dark) => Color32::from_rgb(0x88, 0xd0, 0x9c),
             (Family::Shapes2D, Theme::Light) => Color32::from_rgb(0x48, 0x80, 0x68),
             (Family::Shapes3D, Theme::Dark) => Color32::from_rgb(0x90, 0x58, 0x88),
-            (Family::Shapes3D, Theme::Light) => Color32::from_rgb(0x20, 0x08, 0x98),
+            (Family::Shapes3D, Theme::Light) => Color32::from_rgb(0x60, 0x30, 0x68),
             (Family::Text, Theme::Dark) => Color32::from_rgb(0xd3, 0xa4, 0xe8),
             (Family::Text, Theme::Light) => Color32::from_rgb(0x43, 0x15, 0x55),
             (Family::Math, Theme::Dark) => Color32::from_rgb(0x94, 0x94, 0x94),
@@ -186,7 +185,7 @@ mod tests {
     use coollab_formats::PlacedScene;
     use egui::ecolor;
     use runtime::SceneId;
-    use slots::{Form, LeafType};
+    use slots::{Form, LeafType, ValueType};
     use strum::IntoEnumIterator;
     use utils::Clamped;
 
