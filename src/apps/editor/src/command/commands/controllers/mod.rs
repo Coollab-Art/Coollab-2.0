@@ -29,10 +29,10 @@ use control::{Action, MappedRange, Takeover};
 use slots::SlotId;
 use utils::{OptionExt, Result};
 
-/// Available while a control can be mapped onto the input `pin` of `node`: a
+/// Available while a control can be mapped onto the input `slot` of `node`: a
 /// single value a control can drive, nothing wired into it.
-fn require_mappable(ctx: &CommandContext, node: NodeId, pin: &SlotId) -> Availability {
-    Availability::from(&ctx.document.verify_mappable(node, pin))
+fn require_mappable(ctx: &CommandContext, node: NodeId, slot: &SlotId) -> Availability {
+    Availability::from(&ctx.document.verify_mappable(node, slot))
 }
 
 /// Available while the mapping `id` is in the project.

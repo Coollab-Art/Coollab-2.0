@@ -63,7 +63,7 @@ fn a_split_output_draws_its_members_under_it_and_undo_folds_it_back() {
     editor
         .run_command_from_json(
             "graph.split_pin",
-            json!({"node": node, "side": "output", "pin": "table"}),
+            json!({"node": node, "side": "output", "slot": "table"}),
         )
         .unwrap();
     assert_eq!(output_paths(&editor, node), ["table", "table.x", "table.y"]);
@@ -143,12 +143,12 @@ fn only_a_drawn_bundle_pin_splits() {
     let mut editor = TestEditor::new();
     let node = table_node(&mut editor);
     let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
-    let split = |editor: &mut TestEditor, node, side, pin: &str| {
+    let split = |editor: &mut TestEditor, node, side, slot: &str| {
         editor
             .try_run_command(SplitPin {
                 node,
                 side,
-                pin: path(pin),
+                slot: path(slot),
             })
             .unwrap()
     };

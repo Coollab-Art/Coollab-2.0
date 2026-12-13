@@ -25,12 +25,15 @@ pub fn describe(document: &Document, field: &Field) -> String {
         }
         Field::NodeBake(node) => format!("the bake switch of {}", node_name(*node)),
         Field::NodeKind(node, key) => format!("the {key} of {}", node_name(*node)),
-        Field::PinValue(node, input) => {
-            let pin = document
+        Field::SlotValue(node, input) => {
+            let slot = document
                 .node(*node)
                 .and_then(|placed| placed.payload.scene_input(*input))
-                .map_or_else(|| "a pin".to_owned(), |pin| pin.contract.id.to_string());
-            format!("{pin} on {}", node_name(*node))
+                .map_or_else(
+                    || "an input".to_owned(),
+                    |slot| slot.contract.id.to_string(),
+                );
+            format!("{slot} on {}", node_name(*node))
         }
         Field::SplitPin(node, pin) => {
             format!("whether {} on {} is split", pin.path, node_name(*node))

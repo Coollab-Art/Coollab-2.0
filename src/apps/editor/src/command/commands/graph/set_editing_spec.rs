@@ -13,7 +13,7 @@ use utils::{Result, internal_error};
 /// and the values the UiNodes placing its scene set on that input - is
 /// edited: its soft range, its scale and drag speed, its step, its
 /// precision. Not the value itself
-/// (`graph.set_pin_value` on its input `own_value`). Consecutive specs on the
+/// (`graph.set_slot_value` on its input `own_value`). Consecutive specs on the
 /// same UiNode merge into one undo entry, which `EndEntry` with the same key
 /// closes.
 #[derive(Deserialize, JsonSchema)]

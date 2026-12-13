@@ -51,7 +51,7 @@ pub enum Field {
     /// One field of what the UiNode is (`UiNodeKind`), by its key: its
     /// variant (`kind`), what it runs, an Input's label...
     NodeKind(NodeId, String),
-    PinValue(NodeId, InputId),
+    SlotValue(NodeId, InputId),
     /// Whether the pin is split.
     SplitPin(NodeId, PinAddress),
     SceneName(SceneId),
@@ -116,7 +116,7 @@ fn edit_setting(
             id: *id,
             bake: store::from_loro(value)?,
         },
-        Field::PinValue(id, input) => Edit::SetPinValue {
+        Field::SlotValue(id, input) => Edit::SetSlotValue {
             id: *id,
             input: *input,
             value: match value {

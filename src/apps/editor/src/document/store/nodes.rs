@@ -1,6 +1,6 @@
 use super::{
-    BAKE_SETTING, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, PIN_VALUES, POS,
-    RESOLUTION_SCALE, SPLIT_PINS, TABLES, TableFields, VALUES_SET_BY_OWNER, child_map, from_loro,
+    BAKE_SETTING, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, POS, RESOLUTION_SCALE,
+    SLOT_VALUES, SPLIT_PINS, TABLES, TableFields, VALUES_SET_BY_OWNER, child_map, from_loro,
     scene_child, to_loro,
 };
 use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, UiNodeKind};
@@ -24,7 +24,8 @@ pub(in crate::document) struct StoredNode {
     #[serde(deserialize_with = "deserialize_stored_kind")]
     pub kind: UiNodeKind,
     pub pos: Pos2,
-    pub pin_values: BTreeMap<InputId, Value>,
+    #[serde(rename = "pin_values")]
+    pub slot_values: BTreeMap<InputId, Value>,
     /// By `PinAddress::key`: read with [`Self::split_pins`].
     split_pins: BTreeMap<String, bool>,
     /// By `SlotPath`: read with [`Self::take_tables`].
@@ -67,8 +68,8 @@ pub(in crate::document) fn insert_node(
         .internal_context("could not add a node to the document")?;
     write_kind(&node, kind)?;
     write_pos(&node, pos)?;
-    node.insert_container(PIN_VALUES, LoroMap::new())
-        .internal_context("could not write a node's pin values")?;
+    node.insert_container(SLOT_VALUES, LoroMap::new())
+        .internal_context("could not write a node's slot values")?;
     node.insert_container(SPLIT_PINS, LoroMap::new())
         .internal_context("could not write a node's split pins")?;
     node.insert_container(TABLES, LoroMap::new())
@@ -151,16 +152,16 @@ pub(in crate::document) fn set_kind(
     write_kind(&node(doc, scene, id)?, kind)
 }
 
-pub(in crate::document) fn set_pin_value(
+pub(in crate::document) fn set_slot_value(
     doc: &LoroDoc,
     scene: SceneId,
     id: NodeId,
     input: InputId,
     value: Option<&Value>,
 ) -> Result<()> {
-    let values = child_map(&node(doc, scene, id)?, PIN_VALUES)
-        .internal_context("a node in the document has no pin values")?;
-    write_pin_value(&values, input, value)
+    let values = child_map(&node(doc, scene, id)?, SLOT_VALUES)
+        .internal_context("a node in the document has no slot values")?;
+    write_slot_value(&values, input, value)
 }
 
 /// Splits `pin`, or with `split` false, recomposes it.
@@ -340,12 +341,12 @@ fn write_pos(node: &LoroMap, pos: Pos2) -> Result<()> {
         .internal_context("could not write a node's position")
 }
 
-/// `None` puts the pin back to its default.
-fn write_pin_value(values: &LoroMap, input: InputId, value: Option<&Value>) -> Result<()> {
+/// `None` puts the input back to its default.
+fn write_slot_value(values: &LoroMap, input: InputId, value: Option<&Value>) -> Result<()> {
     let key = input.0.to_string();
     match value {
         Some(value) => values.insert(&key, to_loro(value)?),
         None => values.delete(&key),
     }
-    .internal_context("could not write a pin value")
+    .internal_context("could not write a slot value")
 }

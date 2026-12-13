@@ -88,7 +88,7 @@ impl Document {
             Edit::SetEnabled { id, enabled: true } | Edit::SetFilter { id, .. } => {
                 changes.winners.insert(*id);
             }
-            Edit::SetPinValue { id, input, value } => {
+            Edit::SetSlotValue { id, input, value } => {
                 let Some(slot) = (self.node(*id))
                     .and_then(|node| node.payload.scene_input(*input))
                     .filter(|slot| slot.contract.compile_time)
@@ -237,7 +237,7 @@ impl Document {
             for turn_off in parts.resolve(self, &changes.winners) {
                 turned_off.push(self.describe(&turn_off));
                 edits.push(match turn_off {
-                    TurnOff::Drive { node, role } => Edit::SetPinValue {
+                    TurnOff::Drive { node, role } => Edit::SetSlotValue {
                         id: node,
                         input: input_id(drive_toggle_id(role).as_str()),
                         value: Some(Value::Bool(BoolValue(false))),

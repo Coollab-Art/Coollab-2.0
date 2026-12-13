@@ -523,17 +523,17 @@ impl EditorState {
     /// matter: an executable reads the columns it was compiled for by id, newer cells included
     /// (`OpReadTable`).
     ///
-    /// A value that no longer fits its pin - its shader changed the pin's type
-    /// since - is reported on the UiNode, and the pin keeps its default.
+    /// A value that no longer fits its input - its shader changed the input's type
+    /// since - is reported on the UiNode, and the input keeps its default.
     pub(super) fn project_authored_document(&mut self) {
         let Some(projected) = self.gpu_lane.preview.project(&self.document) else {
             return;
         };
         self.errors.replace_statuses(
-            |key| matches!(key, StatusKey::PinValue(_)),
+            |key| matches!(key, StatusKey::SlotValue(_)),
             projected.misfits.into_iter().map(|(node, error)| {
                 (
-                    StatusKey::PinValue(node),
+                    StatusKey::SlotValue(node),
                     error,
                     Some(Location::Nodes(vec![node])),
                 )

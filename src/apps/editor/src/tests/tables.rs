@@ -6,7 +6,7 @@
 use super::library_copies::render;
 use super::project::{files_under, folder};
 use super::{built_in, redo, reload_entry, undo};
-use crate::command::commands::graph::{AddNode, Connect, SetPinValue};
+use crate::command::commands::graph::{AddNode, Connect, SetSlotValue};
 use crate::command::commands::{canvas, project, table};
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::{DISK_BRICK, KEYED_BRICK, brick_entry, input};
@@ -740,9 +740,9 @@ fn a_built_in_scene_keeps_the_first_rows_of_a_table() {
 
     let compiles = editor.compiles_ended();
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: first_rows,
-            pin: SlotId::new("count").unwrap(),
+            slot: SlotId::new("count").unwrap(),
             value: Some(Value::Integer(IntegerValue(2))),
         })
         .unwrap();
@@ -784,11 +784,11 @@ fn sort_is_bound_to_each_table_it_is_placed_on() {
     }
 
     let compiles = editor.compiles_ended();
-    let set = |editor: &mut TestEditor, pin: &str, value: Value| {
+    let set = |editor: &mut TestEditor, slot: &str, value: Value| {
         editor
-            .run_command(SetPinValue {
+            .run_command(SetSlotValue {
                 node: sorts_words,
-                pin: SlotId::new(pin).unwrap(),
+                slot: SlotId::new(slot).unwrap(),
                 value: Some(value),
             })
             .unwrap();
@@ -827,9 +827,9 @@ fn a_built_in_scene_is_there_again_after_a_restart() {
     let mut editor = TestEditor::new();
     let (_, first_rows) = first_rows_of_a_new_table(&mut editor);
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: first_rows,
-            pin: SlotId::new("count").unwrap(),
+            slot: SlotId::new("count").unwrap(),
             value: Some(Value::Integer(IntegerValue(1))),
         })
         .unwrap();

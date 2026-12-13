@@ -10,7 +10,7 @@ use super::{built_in, click_label, is_shown, place, reload_entries, selection, u
 use crate::command::CommandCompletion;
 use crate::command::commands::SceneToRun;
 use crate::command::commands::graph::{
-    self, AddNode, CollapseIntoInput, Connect, PickScene, SetPinValue,
+    self, AddNode, CollapseIntoInput, Connect, PickScene, SetSlotValue,
 };
 use crate::command::commands::{canvas, scene, table};
 use crate::document::test_support::{brick_entry, entry_id, input};
@@ -363,10 +363,10 @@ fn owned(editor: &TestEditor, owner: NodeId, slot: &str) -> NodeId {
     editor.document().owned_at(owner, &slot).unwrap()
 }
 
-/// The value set on the input `pin` of `node`.
-fn pin_value(editor: &TestEditor, node: NodeId, pin: &str) -> Option<Value> {
+/// The value set on the input `slot` of `node`.
+fn slot_value(editor: &TestEditor, node: NodeId, slot: &str) -> Option<Value> {
     let node = editor.document().node(node).unwrap();
-    node.payload.pin_value(input_id(pin)).cloned()
+    node.payload.slot_value(input_id(slot)).cloned()
 }
 
 /// An Outline whose shape is a Square picked, its size edited.
@@ -375,9 +375,9 @@ fn outline_of_an_edited_square(editor: &mut TestEditor) -> (NodeId, NodeId) {
     pick_entry(editor, outline, "shape", "Bricks/Square.clbbrick");
     let square = owned(editor, outline, "shape");
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: square,
-            pin: SlotId::new("size").unwrap(),
+            slot: SlotId::new("size").unwrap(),
             value: Some(QUARTER),
         })
         .unwrap();
@@ -394,7 +394,7 @@ fn assert_copied_with_its_square(editor: &TestEditor, copy: NodeId, square: Node
     assert_ne!(copied, square);
     let scene_of = |node: NodeId| editor.document().node(node).unwrap().payload.scene();
     assert_eq!(scene_of(copied), scene_of(square));
-    assert_eq!(pin_value(editor, copied, "size"), Some(QUARTER));
+    assert_eq!(slot_value(editor, copied, "size"), Some(QUARTER));
     assert!(!selection(editor).contains(&copied));
 }
 
@@ -543,7 +543,7 @@ fn a_pick_expanded_then_unwired_leaves_its_input_free_for_the_same_scene() {
     assert!(editor.take_error().is_none());
 }
 
-/// Expanded, the Soft Shape a Sprites places for its sprite sets on its pins the values the
+/// Expanded, the Soft Shape a Sprites places for its sprite sets on its inputs the values the
 /// Sprites' default set on it, which then show, and keeps the Particle Shape it owns.
 #[test]
 fn an_expanded_default_carries_the_values_its_owner_set_as_its_own() {
@@ -572,7 +572,7 @@ fn an_expanded_default_carries_the_values_its_owner_set_as_its_own() {
     editor.settle();
     let expanded = wired_into(&editor, sprites, "sprite");
     assert!(set_by_owner(&editor, expanded).is_empty());
-    assert!(pin_value(&editor, expanded, "align").is_some());
+    assert!(slot_value(&editor, expanded, "align").is_some());
     owned(&editor, expanded, "shape");
     assert!(editor.take_error().is_none());
 }
@@ -594,7 +594,7 @@ fn a_pick_is_edited_in_its_owner_s_inspector_and_expanded_into_a_node() {
     assert!(editor.document().node(square).is_none());
     let node = editor.document().node(expanded).unwrap();
     assert!(node.payload.owner().is_none());
-    assert_eq!(pin_value(&editor, expanded, "size"), Some(QUARTER));
+    assert_eq!(slot_value(&editor, expanded, "size"), Some(QUARTER));
     let shape = SlotId::new("shape").unwrap();
     assert!(editor.document().owned_at(outline, &shape).is_none());
     assert!(editor.take_error().is_none());

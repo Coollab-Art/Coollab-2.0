@@ -451,7 +451,7 @@ type SceneWires = (
 );
 
 /// An authored scene's UiNodes as shown, for a test to compare: their position,
-/// what they place, their pin values and split pins, whether their pins are
+/// what they place, their slot values and split pins, whether their pins are
 /// known.
 #[cfg(test)]
 type SceneNodes = (
@@ -508,9 +508,9 @@ impl Document {
                         .nodes()
                         .map(|(node, shown)| {
                             let payload = &shown.payload;
-                            let pin_values_and_split_pins = format!(
+                            let slot_values_and_split_pins = format!(
                                 "{:?} {:?} {:?} {} {:?} {:?}",
-                                payload.pin_values,
+                                payload.slot_values,
                                 payload.split_pins,
                                 payload.placement(),
                                 payload.enabled,
@@ -522,7 +522,7 @@ impl Document {
                                 node,
                                 shown.pos,
                                 payload.kind.clone(),
-                                pin_values_and_split_pins,
+                                slot_values_and_split_pins,
                                 has_interface,
                             )
                         })
@@ -575,7 +575,7 @@ enum NodeChange {
     /// What its graph compiles to, or what only its graph's interface reads
     /// (the default set on an Input), none of its pins: derived again.
     Graph,
-    /// Nothing its graph reads: a pin's value, a Value's value.
+    /// Nothing its graph reads: a slot value, a Value's value.
     Values,
     /// Nothing it means: where it sits, or nothing at all.
     Layout,
@@ -622,14 +622,14 @@ impl GraphSource {
                 let interface_changed = existing
                     .payload
                     .kind
-                    .interface_only_hash(existing.payload.pin_value(own_value_input()))
+                    .interface_only_hash(existing.payload.slot_value(own_value_input()))
                     != node
                         .kind
-                        .interface_only_hash(node.pin_values.get(&own_value_input()));
+                        .interface_only_hash(node.slot_values.get(&own_value_input()));
                 // What its compile-time inputs take is compiled: read through
                 // the pins it has now, which change only with `Pins`.
                 let compile_time_changed = existing.payload.compile_time_values()
-                    != existing.payload.compile_time_values_of(&node.pin_values);
+                    != existing.payload.compile_time_values_of(&node.slot_values);
                 let change = match (
                     pins_changed || existing.payload.split_pins != split_pins,
                     compiled_changed
@@ -646,7 +646,7 @@ impl GraphSource {
                     // A table it holds is read by its version, as a value is.
                     (false, false)
                         if existing.payload.kind != node.kind
-                            || existing.payload.pin_values != node.pin_values
+                            || existing.payload.slot_values != node.slot_values
                             || !changed_tables.is_empty() =>
                     {
                         NodeChange::Values
@@ -655,7 +655,7 @@ impl GraphSource {
                 };
                 existing.payload.kind = node.kind;
                 existing.payload.split_pins = split_pins;
-                existing.payload.pin_values = node.pin_values;
+                existing.payload.slot_values = node.slot_values;
                 existing.payload.tables = tables;
                 existing.payload.enabled = node.enabled;
                 existing.payload.filter = node.filter;
@@ -675,7 +675,7 @@ impl GraphSource {
             None => {
                 let authored = AuthoredUiNode {
                     kind: node.kind,
-                    pin_values: node.pin_values,
+                    slot_values: node.slot_values,
                     split_pins,
                     tables,
                     enabled: node.enabled,

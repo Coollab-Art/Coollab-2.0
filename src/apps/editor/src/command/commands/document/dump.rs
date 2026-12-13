@@ -100,16 +100,16 @@ fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
             "editing_spec": value.editing_spec,
         }),
     };
-    // By pin name; a value whose pin is gone shows its input id.
-    let pin_values: serde_json::Map<String, serde_json::Value> = node
+    // By slot name; a value whose input is gone shows its input id.
+    let slot_values: serde_json::Map<String, serde_json::Value> = node
         .payload
-        .pin_values()
+        .slot_values()
         .iter()
         .map(|(input, value)| {
             let name = node
                 .payload
                 .scene_input(*input)
-                .map_or_else(|| input.0.to_string(), |pin| pin.contract.id.to_string());
+                .map_or_else(|| input.0.to_string(), |slot| slot.contract.id.to_string());
             (name, json!(value))
         })
         .collect();
@@ -117,7 +117,7 @@ fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
         "id": id,
         "pos": node.pos,
         "payload": payload,
-        "pin_values": pin_values,
+        "slot_values": slot_values,
         "split_pins": node.payload.split_pins(),
         "enabled": node.payload.enabled(),
         "filter": node.payload.filter(),

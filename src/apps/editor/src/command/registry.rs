@@ -91,7 +91,7 @@ registry! {
     entry!(graph::move_node_into_wire::MoveNodeIntoWire),
     entry!(graph::move_nodes::MoveNodes),
     entry!(graph::move_nodes_by::MoveNodesBy),
-    entry!(graph::set_pin_value::SetPinValue),
+    entry!(graph::set_slot_value::SetSlotValue),
     entry!(graph::set_editing_spec::SetEditingSpec),
     entry!(graph::set_enabled::SetEnabled),
     entry!(graph::set_filter::SetFilter),

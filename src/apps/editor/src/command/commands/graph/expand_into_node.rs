@@ -42,7 +42,7 @@ impl Command for ExpandIntoNode {
         add_again_under_id(ctx, self.node, id, |node| {
             node.owner = None;
             node.pos = owner_pos + EXPANDED_OFFSET;
-            write_values_set_by_owner_onto_pins(node, interface.as_deref(), dimension);
+            write_values_set_by_owner_onto_slots(node, interface.as_deref(), dimension);
         })?;
         Ok(CommandOutput::Nothing.into())
     }
@@ -78,12 +78,12 @@ impl StaticRisk for ExpandIntoNode {
     const RISK: Risk = Risk::Undoable;
 }
 
-/// `node`, of `interface`, placed in `dimension`, with the values its owner's default set on it written onto its pins
+/// `node`, of `interface`, placed in `dimension`, with the values its owner's default set on it written onto its inputs
 /// where none is set, so a UiNode of its own carries no value the canvas does not show. Kept only
-/// what a pin value cannot stand for: a value on an input placing a function, which keeps its
+/// what a slot value cannot stand for: a value on an input placing a function, which keeps its
 /// default function from being placed, and the rows of a Table it holds no table for yet. All of
 /// them while its interface is not ready.
-fn write_values_set_by_owner_onto_pins(
+fn write_values_set_by_owner_onto_slots(
     node: &mut PortableNode,
     interface: Option<&Interface>,
     dimension: Dimension,
@@ -109,7 +109,7 @@ fn write_values_set_by_owner_onto_pins(
         }
         // One that no longer reads was left for the scene's default already.
         if let Ok(value) = input.value_from_written(&written) {
-            node.pin_values
+            node.slot_values
                 .entry(input_id(slot.as_str()))
                 .or_insert(value);
         }

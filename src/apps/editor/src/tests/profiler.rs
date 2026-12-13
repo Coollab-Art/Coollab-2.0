@@ -107,9 +107,9 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
     let node = place(&mut editor, "float_then_image.fs", egui::Pos2::ZERO);
     // The preview is still by now: a value set after a frame's preview is
     // rendered by the next frame, the one the read runs in.
-    let mut answer = editor.queue_command(graph::SetPinValue {
+    let mut answer = editor.queue_command(graph::SetSlotValue {
         node,
-        pin: SlotId::new("amount").unwrap(),
+        slot: SlotId::new("amount").unwrap(),
         value: Some(Value::Number(NumberValue(0.75))),
     });
     editor.step();

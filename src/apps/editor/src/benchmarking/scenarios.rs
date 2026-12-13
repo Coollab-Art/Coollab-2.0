@@ -3,7 +3,7 @@
 //! again.
 
 use super::sampler::Sampler;
-use crate::command::commands::graph::{AddNode, Connect, SetPinValue};
+use crate::command::commands::graph::{AddNode, Connect, SetSlotValue};
 use crate::command::commands::{debug_options, history, nodes_menu, palette};
 use crate::debug_options::all_options;
 use crate::document::NodeId;
@@ -112,7 +112,8 @@ fn node_drag_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     measured
 }
 
-/// A pin's value set, as a slider sets it, until the preview shows it.
+/// An input's value set, as a slider sets it, until the preview shows it. Named as the past
+/// releases' benchmarks name it.
 fn set_pin_value_until_shown(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = TestEditor::new();
     let scene = editor.shown_scene();
@@ -130,12 +131,12 @@ fn set_pin_value_until_shown(sampler: &Sampler) -> Result<ScenarioMeasurements> 
     sampler.measure(|| {
         sample += 1;
         editor
-            .run_command(SetPinValue {
+            .run_command(SetSlotValue {
                 node,
-                pin: amount.clone(),
+                slot: amount.clone(),
                 value: Some(Value::Number(NumberValue(f64::from(sample % 100) / 100.0))),
             })
-            .expect("the amount pin takes a float");
+            .expect("the amount input takes a float");
     })
 }
 

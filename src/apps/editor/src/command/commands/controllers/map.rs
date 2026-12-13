@@ -24,7 +24,7 @@ pub struct Map {
     pub node: NodeId,
     /// The input's id, as its scene declares it: `own_value` for a Value
     /// UiNode's value or an Input UiNode's default.
-    pub pin: SlotId,
+    pub slot: SlotId,
     /// `{"device": "nanoKONTROL2", "channel": 0, "kind": {"ControlChange": 14}}`;
     /// the virtual controller is the device `Virtual controller`, its controls
     /// `{"Slider": 0}` to `{"Slider": 7}` and `{"Button": 0}` to `{"Button": 7}`.
@@ -34,21 +34,21 @@ pub struct Map {
 impl Command for Map {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let node = &(ctx.document.node(self.node))
-            .internal_context("mapping a pin of a node availability found")?
+            .internal_context("mapping an input of a node availability found")?
             .payload;
-        let slot = (node.scene_input(input_id(self.pin.as_str())))
-            .internal_context("mapping a pin availability found")?;
-        let (current, _) = (node.unwired_value(&SlotPath::of_slot(self.pin.clone())))
-            .internal_context("mapping a pin availability found a value on")?;
+        let input = (node.scene_input(input_id(self.slot.as_str())))
+            .internal_context("mapping an input availability found")?;
+        let (current, _) = (node.unwired_value(&SlotPath::of_slot(self.slot.clone())))
+            .internal_context("mapping an input availability found a value on")?;
         let dimension = node.dimension();
         let mapping = Mapping::learned(
             self.control,
             &current,
-            &slot.fields(dimension).editing_spec,
-            slot.display_range(dimension),
+            &input.fields(dimension).editing_spec,
+            input.display_range(dimension),
         )?;
         // Learned: what it waited for came.
-        if ctx.controllers.is_learning(self.node, &self.pin) {
+        if ctx.controllers.is_learning(self.node, &self.slot) {
             ctx.controllers.learning = None;
         }
         let id = MappingId::new()?;
@@ -56,7 +56,7 @@ impl Command for Map {
             id,
             mapping: ControllerMapping {
                 node: self.node,
-                pin: self.pin,
+                slot: self.slot,
                 mapping,
             },
         })?;
@@ -64,13 +64,13 @@ impl Command for Map {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_mappable(ctx, self.node, &self.pin).and_then(|| {
-            if (ctx.document.controller_mappings_of(self.node, &self.pin))
+        require_mappable(ctx, self.node, &self.slot).and_then(|| {
+            if (ctx.document.controller_mappings_of(self.node, &self.slot))
                 .any(|(_, mapping)| mapping.mapping.control == self.control)
             {
                 return Availability::nothing_to_do(format!(
-                    "{} already drives pin \"{}\"",
-                    self.control, self.pin
+                    "{} already drives input \"{}\"",
+                    self.control, self.slot
                 ));
             }
             Availability::Available
@@ -78,7 +78,7 @@ impl Command for Map {
     }
 
     fn display_name(&self) -> String {
-        format!("Map {} to {}", self.control, self.pin)
+        format!("Map {} to {}", self.control, self.slot)
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

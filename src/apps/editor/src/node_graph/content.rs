@@ -369,7 +369,7 @@ pub fn node_toggles(
             &format!("Its particles' {} is driven inside the scene", role.label()),
         );
     }
-    for (role, pin, on) in node.drive_toggles() {
+    for (role, slot, on) in node.drive_toggles() {
         let name = format!("Drive {}", role.label());
         let hover = if on {
             format!("Drives its {}: click to stop", role.label())
@@ -377,9 +377,9 @@ pub fn node_toggles(
             format!("Leaves its {} be: click to drive it", role.label())
         };
         if icon_toggle(ui, attribute_icon(role), on, ink, &name, &hover).clicked() {
-            commands.push(commands::graph::SetPinValue {
+            commands.push(commands::graph::SetSlotValue {
                 node: id,
-                pin,
+                slot,
                 value: Some(Value::Bool(BoolValue(!on))),
             });
         }

@@ -17,7 +17,7 @@ use slots::prelude::Value;
 /// A value input of a UiNode, as the Inspector shows it now.
 pub(super) struct Target<'a> {
     pub node: NodeId,
-    pub pin: &'a SlotId,
+    pub slot: &'a SlotId,
     pub value: &'a Value,
 }
 
@@ -32,7 +32,7 @@ pub(super) fn mappable_label(
     commands: &mut CommandQueue,
 ) {
     let mappings: Vec<(MappingId, &ControllerMapping)> = document
-        .controller_mappings_of(target.node, target.pin)
+        .controller_mappings_of(target.node, target.slot)
         .collect();
     ui.horizontal(|ui| {
         let response = ui.add(Label::new(label).sense(Sense::click()));
@@ -42,7 +42,7 @@ pub(super) fn mappable_label(
         for (id, mapping) in &mappings {
             mapping_badge(ui, document, controllers, *id, mapping, target.value);
         }
-        if controllers.is_learning(target.node, target.pin) && !controllers.learn_mode {
+        if controllers.is_learning(target.node, target.slot) && !controllers.learn_mode {
             let text = with_chords_text(
                 ui.ctx(),
                 "Move a control, or cancel",
@@ -60,11 +60,11 @@ pub(super) fn learn_mode_cell(
     document: &Document,
     controllers: &Controllers,
     node: NodeId,
-    pin: &SlotId,
+    slot: &SlotId,
     commands: &mut CommandQueue,
 ) {
-    let selected = controllers.is_learning(node, pin);
-    let mapped = document.controller_mappings_of(node, pin).next().is_some();
+    let selected = controllers.is_learning(node, slot);
+    let mapped = document.controller_mappings_of(node, slot).next().is_some();
     let text = match (selected, mapped) {
         (true, _) => "Move a control to map it",
         (false, true) => "Mapped - click to map another control",
@@ -73,7 +73,7 @@ pub(super) fn learn_mode_cell(
     if ui.selectable_label(selected, text).clicked() && !selected {
         commands.push(controllers::Learn {
             node,
-            pin: pin.clone(),
+            slot: slot.clone(),
         });
     }
 }
@@ -86,7 +86,7 @@ fn controller_menu(
 ) {
     let learn = controllers::Learn {
         node: target.node,
-        pin: target.pin.clone(),
+        slot: target.slot.clone(),
     };
     if command_button_with(ui, commands, Button::new("Map to a controller"), learn).clicked() {
         ui.close();

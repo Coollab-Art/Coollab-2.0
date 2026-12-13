@@ -23,9 +23,9 @@ pub(in crate::command) mod set_editing_spec;
 pub(in crate::command) mod set_enabled;
 pub(in crate::command) mod set_filter;
 pub(in crate::command) mod set_label;
-pub(in crate::command) mod set_pin_value;
 pub(in crate::command) mod set_placed_as;
 pub(in crate::command) mod set_resolution_scale;
+pub(in crate::command) mod set_slot_value;
 pub(in crate::command) mod set_wire_conversion;
 pub(in crate::command) mod split_pin;
 pub(in crate::command) mod update_all_nodes;
@@ -42,6 +42,7 @@ pub use cut::Cut;
 pub use delete::Delete;
 pub use duplicate::Duplicate;
 pub use expand_into_node::ExpandIntoNode;
+pub use halve_resolution_scale::HalveResolutionScale;
 pub use move_node_into_wire::MoveNodeIntoWire;
 pub use move_nodes::MoveNodes;
 pub use move_nodes_by::MoveNodesBy;
@@ -55,10 +56,9 @@ pub use set_editing_spec::SetEditingSpec;
 pub use set_enabled::SetEnabled;
 pub use set_filter::SetFilter;
 pub use set_label::SetLabel;
-pub use set_pin_value::SetPinValue;
 pub use set_placed_as::{SetPlacedAs, placed_as_label};
-pub use halve_resolution_scale::HalveResolutionScale;
 pub use set_resolution_scale::SetResolutionScale;
+pub use set_slot_value::SetSlotValue;
 pub use set_wire_conversion::SetWireConversion;
 pub use split_pin::SplitPin;
 pub use update_all_nodes::UpdateAllNodes;
@@ -272,24 +272,24 @@ fn require_some_nodes(ctx: &CommandContext, nodes: &BTreeSet<NodeId>) -> Availab
     }
 }
 
-/// Available while the UiNode `node` draws a Bundle pin at `pin` on `side`:
+/// Available while the UiNode `node` draws a Bundle pin at `slot` on `side`:
 /// what splits or recomposes.
 fn require_bundle_pin(
     ctx: &CommandContext,
     node: NodeId,
     side: Side,
-    pin: &SlotPath,
+    slot: &SlotPath,
 ) -> Availability {
     let Some(placed) = ctx.document.node(node) else {
         return require_nodes(ctx, [&node]);
     };
-    match placed.payload.pin_type_at(side, pin) {
+    match placed.payload.pin_type_at(side, slot) {
         None => Availability::unavailable(format!(
-            "node {node} draws no {side} pin \"{pin}\" - split the Bundle holding it first"
+            "node {node} draws no {side} pin \"{slot}\" - split the Bundle holding it first"
         )),
         Some(slot_type) if !matches!(slot_type, SlotType::Bundle { .. }) => {
             Availability::unavailable(format!(
-                "pin \"{pin}\" is a {slot_type}, not a Bundle: only a Bundle has members"
+                "pin \"{slot}\" is a {slot_type}, not a Bundle: only a Bundle has members"
             ))
         }
         Some(_) => Availability::Available,

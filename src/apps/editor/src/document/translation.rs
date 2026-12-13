@@ -14,7 +14,7 @@ impl Document {
     /// `Scene`'s compile hash, which the projection keeps current -
     /// its name, its UiGraph (the values of compile-time inputs and whether
     /// each UiNode is enabled among it) and the compile hash of each scene it
-    /// runs. Not any other pin's value, a Value's value, an editing spec or a
+    /// runs. Not any other slot value, a Value's value, an editing spec or a
     /// UiNode's position, which the runtime or only the UI reads, or nothing
     /// does: changing one recompiles nothing. Within a session only.
     pub fn compiled_scene_key(&self, scene: SceneId) -> Result<u64> {

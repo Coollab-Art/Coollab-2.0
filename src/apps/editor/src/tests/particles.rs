@@ -87,7 +87,7 @@ fn shows_a_particle(editor: &mut TestEditor) -> bool {
 
 pub(super) fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
     (editor.document().node(node).unwrap().payload.scene_inputs())
-        .map(|pin| pin.contract.id.to_string())
+        .map(|slot| slot.contract.id.to_string())
         .collect()
 }
 
@@ -567,7 +567,7 @@ fn the_inspector_button_triggers_an_event_for_one_step() {
     let mut steps_triggered = 0;
     for _ in 0..4 {
         editor.step();
-        if let Some(Value::Event(event)) = editor.pin_value_read(burst, "burst")
+        if let Some(Value::Event(event)) = editor.slot_value_read(burst, "burst")
             && event.triggered()
         {
             steps_triggered += 1;
@@ -874,9 +874,9 @@ fn place_particles_previewed(
 
 fn set_min_rate(editor: &mut TestEditor, placed: NodeId, rate_in_hertz: f64) {
     editor
-        .run_command(graph::SetPinValue {
+        .run_command(graph::SetSlotValue {
             node: placed,
-            pin: SlotId::new(MIN_RATE_INPUT).unwrap(),
+            slot: SlotId::new(MIN_RATE_INPUT).unwrap(),
             value: Some(Value::Frequency(FrequencyValue(rate_in_hertz))),
         })
         .unwrap();
@@ -1380,9 +1380,9 @@ fn a_rule_s_value_set_in_2d_keeps_its_z_in_3d() {
     editor.settle();
     let shown = serde_json::from_str::<Value>(r#"{"Displacement2D": [1, 2]}"#).unwrap();
     editor
-        .run_command(graph::SetPinValue {
+        .run_command(graph::SetSlotValue {
             node: push,
-            pin: SlotId::new("offset").unwrap(),
+            slot: SlotId::new("offset").unwrap(),
             value: Some(shown),
         })
         .unwrap();
@@ -1415,7 +1415,7 @@ fn read_and_held_offset(editor: &TestEditor, node: NodeId) -> (Vec<f64>, Value) 
     let (read, misfit) =
         (payload.unwired_value(&SlotPath::of_slot(SlotId::new("offset").unwrap()))).unwrap();
     assert!(misfit.is_none(), "{misfit:?}");
-    let held = payload.pin_value(input_id("offset")).unwrap().clone();
+    let held = payload.slot_value(input_id("offset")).unwrap().clone();
     (read.float_components().unwrap().to_vec(), held)
 }
 
@@ -1432,7 +1432,7 @@ fn paste_rule_holding(
             id: "1:0".parse().unwrap(),
             kind,
             pos: Pos2::ZERO,
-            pin_values: [(input_id("offset"), held.clone())].into(),
+            slot_values: [(input_id("offset"), held.clone())].into(),
             split_pins: Default::default(),
             tables: Default::default(),
             enabled: true,

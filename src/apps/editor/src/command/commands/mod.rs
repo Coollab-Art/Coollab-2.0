@@ -470,7 +470,7 @@ enum ArchetypeParts {
     Strip,
 }
 
-/// Adds the UiNodes `nodes` to `scene`, moved by `offset`, with their pin
+/// Adds the UiNodes `nodes` to `scene`, moved by `offset`, with their slot
 /// values and the wires between them, under fresh ids - so the same UiNodes can
 /// be added twice - but those `given`, sharing the scenes and files the project
 /// already holds and adding the others. Returns each UiNode's new id by its old one.
@@ -565,8 +565,8 @@ fn add_portable_nodes(
             kind,
             pos: node.pos + offset,
         })?;
-        for (input, value) in node.pin_values {
-            ctx.apply(Edit::SetPinValue {
+        for (input, value) in node.slot_values {
+            ctx.apply(Edit::SetSlotValue {
                 id,
                 input,
                 value: Some(value),

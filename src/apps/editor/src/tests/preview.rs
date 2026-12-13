@@ -242,15 +242,15 @@ fn a_paused_preview_takes_an_edit() {
     editor.step();
     let stepped_on = editor.preview_stepped_on();
     editor
-        .run_command(commands::graph::SetPinValue {
+        .run_command(commands::graph::SetSlotValue {
             node,
-            pin: SlotId::new("amount").unwrap(),
+            slot: SlotId::new("amount").unwrap(),
             value: Some(Value::Number(NumberValue(0.25))),
         })
         .unwrap();
     editor.step();
     assert_eq!(
-        editor.pin_value_read(node, "amount"),
+        editor.slot_value_read(node, "amount"),
         Some(Value::Number(NumberValue(0.25)))
     );
     assert_eq!(editor.preview_stepped_on(), stepped_on);

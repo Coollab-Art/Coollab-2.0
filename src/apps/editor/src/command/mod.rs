@@ -444,10 +444,10 @@ pub struct Coalesce {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 pub enum CoalesceKey {
     NodePositions(BTreeSet<NodeId>),
-    /// A pin, by its name.
-    PinValue {
+    /// The value set on an input of a UiNode, by its slot.
+    SlotValue {
         node: NodeId,
-        pin: SlotId,
+        slot: SlotId,
     },
     /// The conversion of the wire into this input.
     WireConversion(#[schemars(with = "schema::InPin")] InPin<NodeId>),

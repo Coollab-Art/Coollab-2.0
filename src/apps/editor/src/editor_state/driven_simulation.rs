@@ -18,8 +18,8 @@ use utils::{Error, ImageSize, Result, user_error};
 
 /// Writes into `simulation`, for each value its graph reads, what `document` says it holds: the
 /// value the user set on an input left unwired, or its default, and each Value's value. The store
-/// drops a write that changes nothing. Returns, by UiNode, a value that no longer fits its pin -
-/// its shader changed the pin's type since - which keeps its default.
+/// drops a write that changes nothing. Returns, by UiNode, a value that no longer fits its input -
+/// its shader changed the input's type since - which keeps its default.
 fn write_authored_values(
     document: &Document,
     simulation: &mut Simulation,
@@ -196,7 +196,7 @@ impl DrivenSimulation {
 
 /// What [`DrivenSimulation::project`] wrote that did not fit.
 pub(super) struct Projected {
-    /// The values that no longer fit their pins, by UiNode.
+    /// The values that no longer fit their inputs, by UiNode.
     pub misfits: BTreeMap<NodeId, Error>,
     /// The tables whose cells could not be read.
     pub table_failures: Vec<Error>,

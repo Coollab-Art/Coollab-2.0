@@ -8,7 +8,7 @@
 
 use super::{forget_library_files, open_nodes_menu, reload_entry, reload_rule_file};
 use crate::command::commands::graph::{
-    AddNode, Connect, Delete, MoveNodes, Paste, SetEnabled, SetFilter, SetLabel, SetPinValue,
+    AddNode, Connect, Delete, MoveNodes, Paste, SetEnabled, SetFilter, SetLabel, SetSlotValue,
 };
 use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun};
@@ -77,7 +77,7 @@ fn place_population(editor: &mut TestEditor, scene: SceneId) -> NodeId {
 /// Whether `node`'s `drive_position` toggle is set off.
 fn drives_position(editor: &TestEditor, node: NodeId) -> bool {
     let set = (editor.document().node(node).unwrap().payload)
-        .pin_value(input_id("drive_position"))
+        .slot_value(input_id("drive_position"))
         .cloned();
     set != Some(Value::Bool(BoolValue(false)))
 }
@@ -162,9 +162,9 @@ fn an_init_rule_filtered_to_one_spawner_conflicts_with_it_alone() {
     editor.settle();
     let notices = editor.notices().len();
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: second,
-            pin: SlotId::new("drive_position").unwrap(),
+            slot: SlotId::new("drive_position").unwrap(),
             value: Some(Value::Bool(BoolValue(true))),
         })
         .unwrap();
@@ -268,9 +268,9 @@ fn a_toggle_turned_on_turns_the_others_off() {
     assert!(!drives_position(&editor, click));
 
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: click,
-            pin: SlotId::new("drive_position").unwrap(),
+            slot: SlotId::new("drive_position").unwrap(),
             value: Some(Value::Bool(BoolValue(true))),
         })
         .unwrap();
@@ -331,12 +331,12 @@ fn add_pack(editor: &mut TestEditor) -> (NodeId, NodeId, SceneId) {
 fn placing_an_init_rule_beside_a_pack_turns_the_pack_s_toggle_off() {
     let mut editor = TestEditor::new();
     let (pack, click, host) = add_pack(&mut editor);
-    let pins: Vec<SlotId> = (editor.document().node(pack).unwrap().payload)
+    let slots: Vec<SlotId> = (editor.document().node(pack).unwrap().payload)
         .drive_toggles()
         .into_iter()
-        .map(|(_, pin, _)| pin)
+        .map(|(_, slot, _)| slot)
         .collect();
-    assert_eq!(pins, [SlotId::new("drive_position").unwrap()]);
+    assert_eq!(slots, [SlotId::new("drive_position").unwrap()]);
     assert!(drives_position(&editor, pack));
 
     let sphere = place(&mut editor, host, "sphere.clbbrick");
@@ -481,9 +481,9 @@ fn a_toggle_made_between_the_edit_and_the_landing_survives_the_landing() {
 
     // Run in the frame starting the rule's reflection, which lands on a later one.
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: sphere,
-            pin: SlotId::new("drive_position").unwrap(),
+            slot: SlotId::new("drive_position").unwrap(),
             value: Some(Value::Bool(BoolValue(true))),
         })
         .unwrap();
@@ -554,18 +554,18 @@ fn a_toggle_recompiles_and_a_value_does_not() {
     let before = key(&editor);
 
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: spray,
-            pin: SlotId::new("speed").unwrap(),
+            slot: SlotId::new("speed").unwrap(),
             value: Some(Value::Number(NumberValue(3.0))),
         })
         .unwrap();
     assert_eq!(key(&editor), before);
 
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: spray,
-            pin: SlotId::new("drive_velocity").unwrap(),
+            slot: SlotId::new("drive_velocity").unwrap(),
             value: Some(Value::Bool(BoolValue(false))),
         })
         .unwrap();
@@ -651,9 +651,9 @@ fn an_input_is_greyed_while_what_it_reaches_is_not_driven() {
     assert_eq!(disabled_spin_buttons(&editor), 0);
 
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: sized,
-            pin: SlotId::new("drive_size").unwrap(),
+            slot: SlotId::new("drive_size").unwrap(),
             value: Some(Value::Bool(BoolValue(false))),
         })
         .unwrap();
@@ -883,9 +883,9 @@ fn a_toggle_recompiles_the_shown_particle_scene() {
     let before = editor.last_compiled_scene_key();
     assert!(before.is_some());
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: spray,
-            pin: SlotId::new("drive_velocity").unwrap(),
+            slot: SlotId::new("drive_velocity").unwrap(),
             value: Some(Value::Bool(BoolValue(false))),
         })
         .unwrap();

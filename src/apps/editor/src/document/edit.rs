@@ -169,8 +169,8 @@ pub enum Edit {
         scene: SceneId,
         scale: ResolutionScale,
     },
-    /// The UiNode arrives isolated, at its pins' defaults - those of a graph
-    /// scene copied from its Inputs onto its pin values
+    /// The UiNode arrives isolated, at its inputs' defaults - those of a graph
+    /// scene copied from its Inputs onto its slot values
     /// (`Document::defaults_copied_onto`): its wires and the values set on
     /// it later are separate edits. A user error when it places, directly or
     /// through others, the scene it is added to.
@@ -206,23 +206,23 @@ pub enum Edit {
         to: Pos2,
     },
     /// Replaces what the UiNode is - everything authored on it besides its
-    /// position and the values set on its pins, which it keeps, a graph
+    /// position and the values set on its inputs, which it keeps, a graph
     /// scene it places anew adding its Inputs' defaults where none is set
     /// (`Document::defaults_copied_onto`): those change
-    /// through `SetPinValue` only. One variant covers every authored field,
+    /// through `SetSlotValue` only. One variant covers every authored field,
     /// present and future. A user error when it places, directly or through
     /// others, the scene it is in.
     SetKind {
         id: NodeId,
         kind: UiNodeKind,
     },
-    /// The value of one of the UiNode's pins; `None` puts it back to its
-    /// default. Recompiles nothing - a pin value is not part of what the
+    /// The value of one of the UiNode's inputs; `None` puts it back to its
+    /// default. Recompiles nothing - a slot value is not part of what the
     /// UiNode compiles to - but on a compile-time input (a rule's
-    /// `drive_<role>` toggle), whose value is. Whether the value fits the pin
-    /// is the command's to check - after a reload the pin may be gone while
+    /// `drive_<role>` toggle), whose value is. Whether the value fits the input
+    /// is the command's to check - after a reload the input may be gone while
     /// the value stays.
-    SetPinValue {
+    SetSlotValue {
         id: NodeId,
         input: InputId,
         value: Option<Value>,
@@ -556,7 +556,7 @@ impl Edit {
                 document.verify_may_hold(scene, &kind)?;
                 store::insert_node(loro, scene, id, &kind, pos)?;
                 for (input, default) in document.defaults_copied_onto(&kind, None) {
-                    store::set_pin_value(loro, scene, id, input, Some(&default))?;
+                    store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
             }
             Edit::RemoveNode(id) => {
@@ -646,13 +646,13 @@ impl Edit {
                 document.verify_may_hold(scene, &kind)?;
                 let placed = document.node(id).map(|node| &node.payload);
                 for (input, default) in document.defaults_copied_onto(&kind, placed) {
-                    store::set_pin_value(loro, scene, id, input, Some(&default))?;
+                    store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
                 store::set_kind(loro, scene, id, &kind)?;
             }
-            Edit::SetPinValue { id, input, value } => {
-                let scene = scene_of(id, "setting a pin value on")?;
-                store::set_pin_value(loro, scene, id, input, value.as_ref())?;
+            Edit::SetSlotValue { id, input, value } => {
+                let scene = scene_of(id, "setting a slot value on")?;
+                store::set_slot_value(loro, scene, id, input, value.as_ref())?;
             }
             Edit::SetEnabled { id, enabled } => {
                 store::set_enabled(loro, scene_of(id, "enabling")?, id, enabled)?;
@@ -742,7 +742,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     /// What the round-trip tests compare: the wires, and where every UiNode is,
-    /// what it is and the values set on its pins.
+    /// what it is and the values set on its inputs.
     type Shape = (
         BTreeSet<Wire<NodeId>>,
         Vec<(NodeId, Pos2, String, BTreeMap<InputId, Value>)>,
@@ -756,7 +756,7 @@ mod tests {
                 .nodes()
                 .map(|(id, node)| {
                     let what = node.payload.name(document.entries());
-                    (id, node.pos, what, node.payload.pin_values().clone())
+                    (id, node.pos, what, node.payload.slot_values().clone())
                 })
                 .collect(),
         )
@@ -793,18 +793,18 @@ mod tests {
                 kind: scene_kind(&mut document, "post.fs"),
             },
             // From the default to a value, then from one value to another.
-            Edit::SetPinValue {
+            Edit::SetSlotValue {
                 id: b,
                 input: input_id("amount"),
                 value: Some(Value::Number(NumberValue(0.25))),
             },
-            Edit::SetPinValue {
+            Edit::SetSlotValue {
                 id: b,
                 input: input_id("amount"),
                 value: Some(Value::Number(NumberValue(0.75))),
             },
             // And back to the default.
-            Edit::SetPinValue {
+            Edit::SetSlotValue {
                 id: b,
                 input: input_id("amount"),
                 value: None,
@@ -871,7 +871,7 @@ mod tests {
         assert!(scene.stored_wires.is_empty());
     }
 
-    fn mapping_onto(node: NodeId, pin: &str) -> ControllerMapping {
+    fn mapping_onto(node: NodeId, slot: &str) -> ControllerMapping {
         let control = control::Control {
             device: control::DeviceName("Test".into()),
             channel: 0,
@@ -886,7 +886,7 @@ mod tests {
         .unwrap();
         ControllerMapping {
             node,
-            pin: SlotId::new(pin).unwrap(),
+            slot: SlotId::new(slot).unwrap(),
             mapping,
         }
     }
@@ -1414,7 +1414,7 @@ mod tests {
         }
         .apply(&mut document)
         .unwrap();
-        Edit::SetPinValue {
+        Edit::SetSlotValue {
             id,
             input: input_id(slot),
             value: Some(value),
@@ -1428,7 +1428,7 @@ mod tests {
         (read.into_owned(), outside.is_some())
     }
 
-    /// A value outside its pin's domain - set by a peer, by hand, or before a scene update
+    /// A value outside its input's domain - set by a peer, by hand, or before a scene update
     /// narrowed the domain - is read brought into it, and says so: the Rings' count is never
     /// negative.
     #[test]

@@ -6,7 +6,7 @@
 //! output, each its own key - and, created with it, a map of the conversion
 //! chosen on it, a key per part, so a peer changing its source and another
 //! its conversion both keep theirs. A UiNode is a map
-//! of what it is, its position and, created with it, a map of its pin
+//! of what it is, its position and, created with it, a map of its slot
 //! values and one of its split pins, keyed by `PinAddress::key`. What it is
 //! (`UiNodeKind`) is a map of its variant's name, under `kind`, and of each
 //! of the variant's fields, which an edit writes only when they change, so
@@ -43,7 +43,7 @@ pub(super) use controller_mappings::{
 };
 pub(super) use nodes::{
     StoredNode, insert_node, kind_with_field, node_read, parse_node, remove_node, set_bake,
-    set_enabled, set_filter, set_kind, set_owner, set_pin_value, set_pos, set_resolution_scale,
+    set_enabled, set_filter, set_kind, set_owner, set_pos, set_resolution_scale, set_slot_value,
     set_split,
 };
 pub(super) use tables::{
@@ -98,7 +98,8 @@ const NODE_KIND: &str = "kind";
 /// The key of the name of a `NODE_KIND` map's variant (`Scene`, `Input`).
 const KIND_VARIANT: &str = "kind";
 const POS: &str = "pos";
-const PIN_VALUES: &str = "pin_values";
+/// Named before slots were told from the pins drawing them: a project keeps it.
+const SLOT_VALUES: &str = "pin_values";
 const SPLIT_PINS: &str = "split_pins";
 /// The tables a UiNode holds for its unwired Table inputs, by input.
 const TABLES: &str = "tables";
@@ -466,11 +467,11 @@ pub(super) fn field_at(path: &[Index]) -> Field {
             .parse()
             .ok()
             .map(|node| Field::NodeKind(node, (*key).to_owned())),
-        [SCENES, _, NODES, node, PIN_VALUES, input] => node
+        [SCENES, _, NODES, node, SLOT_VALUES, input] => node
             .parse()
             .ok()
             .zip(input.parse().ok())
-            .map(|(node, input)| Field::PinValue(node, InputId(input))),
+            .map(|(node, input)| Field::SlotValue(node, InputId(input))),
         [SCENES, _, NODES, node, SPLIT_PINS, key] => node
             .parse()
             .ok()

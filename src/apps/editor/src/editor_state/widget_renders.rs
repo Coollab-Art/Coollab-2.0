@@ -197,7 +197,7 @@ impl EditorState {
             return;
         };
         render.apply_finished_compile();
-        // The preview says which values no longer fit their pins.
+        // The preview says which values no longer fit their inputs.
         if let Some(projected) = render.driven.project(&self.document) {
             render.fill_failure = projected.table_failures.into_iter().next();
         }
@@ -250,7 +250,7 @@ impl EditorState {
             .internal_context("compiling a widget render before its drawing scene is made")?;
         let mut compilable_scenes = self.document.compilable_scenes().clone();
         compilable_scenes.insert_keeping_compiles(drawing.clone());
-        // TODO(Editor) an input of the UiNode a wire feeds is read at its pin's value here, not as
+        // TODO(Editor) an input of the UiNode a wire feeds is read at its slot value here, not as
         // the wire gives it: the render of a Keyframes whose extrapolation is wired shows its own.
         self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Widget(at.clone()),

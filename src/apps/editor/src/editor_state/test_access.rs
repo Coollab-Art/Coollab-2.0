@@ -25,11 +25,11 @@ impl EditorState {
         &self.document
     }
 
-    /// The value the preview's simulation reads `node`'s unwired `pin`
-    /// through, as its last step read it. `None` while that pin is not
+    /// The value the preview's simulation reads `node`'s unwired `slot`
+    /// through, as its last step read it. `None` while that input is not
     /// compiled.
-    pub fn pin_value_read(&self, node: NodeId, pin: &str) -> Option<Value> {
-        let key = (self.document).unwired_input_key(node, &SlotId::new(pin).ok()?)?;
+    pub fn slot_value_read(&self, node: NodeId, slot: &str) -> Option<Value> {
+        let key = (self.document).unwired_input_key(node, &SlotId::new(slot).ok()?)?;
         let simulation = self.gpu_lane.preview.simulation()?;
         simulation.values().value(&key).cloned()
     }

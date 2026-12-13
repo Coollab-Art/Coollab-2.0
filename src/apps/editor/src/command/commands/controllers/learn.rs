@@ -20,24 +20,24 @@ pub struct Learn {
     pub node: NodeId,
     /// The input's id, as its scene declares it: `own_value` for a Value
     /// UiNode's value or an Input UiNode's default.
-    pub pin: SlotId,
+    pub slot: SlotId,
 }
 
 impl Command for Learn {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         ctx.controllers.learning = Some(LearnTarget {
             node: self.node,
-            pin: self.pin,
+            slot: self.slot,
         });
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_mappable(ctx, self.node, &self.pin)
+        require_mappable(ctx, self.node, &self.slot)
     }
 
     fn display_name(&self) -> String {
-        format!("Map a controller to {}", self.pin)
+        format!("Map a controller to {}", self.slot)
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

@@ -888,22 +888,22 @@ fn the_same_value_set_by_both_is_no_conflict() {
     assert!(conflicts(&editor).is_empty());
 }
 
-/// A pin value both sessions set is offered, and using the other one sets it.
+/// A slot value both sessions set is offered, and using the other one sets it.
 #[test]
-fn a_pin_value_both_set_is_offered_and_settled() {
+fn a_slot_value_both_set_is_offered_and_settled() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     editor.settle();
     let mut teammate = Teammate::join(&folder(&editor));
     editor
-        .run_command(graph::SetPinValue {
+        .run_command(graph::SetSlotValue {
             node,
-            pin: SlotId::new("amount").unwrap(),
+            slot: SlotId::new("amount").unwrap(),
             value: Some(Value::Number(NumberValue(0.25))),
         })
         .unwrap();
     editor.settle();
-    teammate.apply(Edit::SetPinValue {
+    teammate.apply(Edit::SetSlotValue {
         id: node,
         input: input_id("amount"),
         value: Some(Value::Number(NumberValue(0.75))),
@@ -912,11 +912,11 @@ fn a_pin_value_both_set_is_offered_and_settled() {
         !conflicts(editor).is_empty()
     });
     let (id, conflict) = conflicts(&editor)[0].clone();
-    assert_eq!(conflict.field, Field::PinValue(node, input_id("amount")));
+    assert_eq!(conflict.field, Field::SlotValue(node, input_id("amount")));
 
     editor.run_command(conflicts::UseOther { id }).unwrap();
     let value =
-        editor.document().node(node).unwrap().payload.pin_values()[&input_id("amount")].clone();
+        editor.document().node(node).unwrap().payload.slot_values()[&input_id("amount")].clone();
     let expected = if conflict.kept_mine { 0.75 } else { 0.25 };
     assert_eq!(value, Value::Number(NumberValue(expected)));
 }

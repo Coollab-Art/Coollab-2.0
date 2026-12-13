@@ -5,7 +5,7 @@
 use super::{add_intrinsic, built_in, connect, place};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{
-    AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetEditingSpec, SetPinValue,
+    AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetEditingSpec, SetSlotValue,
 };
 use crate::command::commands::{Placing, SceneToRun, preview, scene};
 use crate::document::output_ui_node_pin;
@@ -37,7 +37,7 @@ fn paste(editor: &mut TestEditor, scene: SceneId, kind: UiNodeKind) {
             id: "1:0".parse().unwrap(),
             kind,
             pos: Pos2::ZERO,
-            pin_values: Default::default(),
+            slot_values: Default::default(),
             split_pins: Default::default(),
             tables: Default::default(),
             enabled: true,
@@ -118,7 +118,7 @@ fn previewed_number(editor: &mut TestEditor) -> f64 {
 }
 
 /// Placed in another graph, a graph scene runs with its input at its
-/// default, then at the value set on the pin of the UiNode placing it.
+/// default, then at the value set on the input of the UiNode placing it.
 #[test]
 fn a_graph_scene_runs_inside_another_with_the_value_set_on_its_input() {
     let mut editor = TestEditor::new();
@@ -137,9 +137,9 @@ fn a_graph_scene_runs_inside_another_with_the_value_set_on_its_input() {
     assert_eq!(previewed_number(&mut editor), 2.0);
 
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: placed,
-            pin: SlotId::new("number").unwrap(),
+            slot: SlotId::new("number").unwrap(),
             value: Some(Value::Number(NumberValue(3.0))),
         })
         .unwrap();
@@ -222,9 +222,9 @@ fn wire_into_output(editor: &mut TestEditor, from: NodeId, output: &str, to: Nod
 /// `node`: on its input no wire feeds, as the Inspector does.
 fn set_number(editor: &mut TestEditor, node: NodeId, number: f64) {
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node,
-            pin: SlotId::new(VALUE_INPUT).unwrap(),
+            slot: SlotId::new(VALUE_INPUT).unwrap(),
             value: Some(Value::Number(NumberValue(number))),
         })
         .unwrap();
@@ -283,7 +283,7 @@ fn a_value_s_edit_does_not_recompile() {
     assert_eq!(compile_key_of(&editor, value), before);
     assert_eq!(editor.compiles_ended(), compiles);
     assert_eq!(
-        editor.pin_value_read(value, VALUE_INPUT),
+        editor.slot_value_read(value, VALUE_INPUT),
         Some(Value::Number(NumberValue(4.0)))
     );
 }
@@ -409,9 +409,9 @@ fn a_percentage_is_remapped_onto_the_range_the_input_showed_when_connected() {
         Pos2::new(0.0, 200.0),
     );
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: level,
-            pin: SlotId::new(VALUE_INPUT).unwrap(),
+            slot: SlotId::new(VALUE_INPUT).unwrap(),
             value: Some(Value::Percentage(PercentageValue(0.5))),
         })
         .unwrap();
@@ -463,7 +463,7 @@ fn a_placed_scene_keeps_the_default_it_was_placed_with() {
             .node(placed)
             .unwrap()
             .payload
-            .pin_value(input_id("number"))
+            .slot_value(input_id("number"))
             .cloned()
     };
     assert_eq!(
@@ -482,9 +482,9 @@ fn a_placed_scene_keeps_the_default_it_was_placed_with() {
 
     // Reset, it takes the default set on the Input now, not its type's.
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: placed,
-            pin: SlotId::new("number").unwrap(),
+            slot: SlotId::new("number").unwrap(),
             value: None,
         })
         .unwrap();

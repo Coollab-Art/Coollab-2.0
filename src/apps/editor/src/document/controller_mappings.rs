@@ -24,14 +24,14 @@ impl MappingId {
     }
 }
 
-/// A control mapped onto the input `pin` of the UiNode `node`: the value it
+/// A control mapped onto the input `slot` of the UiNode `node`: the value it
 /// takes while nothing is wired into it, which every placement of the
 /// UiNode's scene shares. Lives as long as its UiNode
 /// (`Edit::RemoveNode`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ControllerMapping {
     pub node: NodeId,
-    pub pin: SlotId,
+    pub slot: SlotId,
     #[serde(flatten)]
     pub mapping: Mapping,
 }
@@ -47,14 +47,14 @@ impl Document {
         self.controller_mappings.get(&id)
     }
 
-    /// The mappings driving the input `pin` of the UiNode `node`.
+    /// The mappings driving the input `slot` of the UiNode `node`.
     pub fn controller_mappings_of<'a>(
         &'a self,
         node: NodeId,
-        pin: &'a SlotId,
+        slot: &'a SlotId,
     ) -> impl Iterator<Item = (MappingId, &'a ControllerMapping)> {
         (self.controller_mappings())
-            .filter(move |(_, mapping)| mapping.node == node && mapping.pin == *pin)
+            .filter(move |(_, mapping)| mapping.node == node && mapping.slot == *slot)
     }
 
     /// The mappings whose UiNode `targets` accepts.
@@ -68,22 +68,22 @@ impl Document {
             .collect()
     }
 
-    /// The ValueType of the input `pin` of `node`, if a control can be mapped onto it: a single
+    /// The ValueType of the input `slot` of `node`, if a control can be mapped onto it: a single
     /// value a control can drive, nothing wired into it.
-    pub fn verify_mappable(&self, node: NodeId, pin: &SlotId) -> Result<ValueType> {
+    pub fn verify_mappable(&self, node: NodeId, slot: &SlotId) -> Result<ValueType> {
         let ui_node = (self.node(node)).ok_or_else(|| user_error!("UiNode {node} is gone"))?;
-        let input = input_id(pin.as_str());
-        let slot = (ui_node.payload.scene_input(input))
-            .ok_or_else(|| user_error!("its UiNode has no input '{pin}'"))?;
+        let input = input_id(slot.as_str());
+        let declared = (ui_node.payload.scene_input(input))
+            .ok_or_else(|| user_error!("its UiNode has no input '{slot}'"))?;
         if self.wired_inputs(node).contains(&input) {
-            return Err(user_error!("a wire feeds input '{pin}'")
+            return Err(user_error!("a wire feeds input '{slot}'")
                 .fix("remove the wire for a controller to drive the value"));
         }
-        let shown = ui_node.payload.shown_type(slot);
+        let shown = ui_node.payload.shown_type(declared);
         (shown.single_value_type().copied())
             .filter(|value_type| MappableKind::of(*value_type).is_some())
             .ok_or_else(|| {
-                user_error!("input '{pin}' takes a {shown}, which no single control can drive")
+                user_error!("input '{slot}' takes a {shown}, which no single control can drive")
                     .fix("map a number, an integer, a Bool, an Enum or an Event instead")
             })
     }
@@ -93,7 +93,7 @@ impl Document {
     /// learned for, an action that suits it no longer (a project edited by
     /// hand). Kept, so editing back brings it back.
     pub fn verify_controller_mapping(&self, mapping: &ControllerMapping) -> Result<()> {
-        let value_type = (self.verify_mappable(mapping.node, &mapping.pin))
+        let value_type = (self.verify_mappable(mapping.node, &mapping.slot))
             .map_err(|error| error.fix("remove the mapping"))?;
         mapping.mapping.verify_drives(value_type)?;
         mapping.mapping.verify_action(&mapping.mapping.action)

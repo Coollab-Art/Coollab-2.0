@@ -46,9 +46,9 @@ pub struct UiNode {
     /// the UiNode compiles to, so it never recompiles - but on a
     /// compile-time input ([`Self::compile_time_values`]). The preview's value
     /// store is written from these, see `210-Authored and Live Values.md`. A
-    /// value whose pin is gone after a reload stays, like a wire into a
+    /// value whose input is gone after a reload stays, like a wire into a
     /// missing input.
-    pub(super) pin_values: BTreeMap<InputId, Value>,
+    pub(super) slot_values: BTreeMap<InputId, Value>,
     /// The Bundle pins the user split, each drawn with its members' pins
     /// under it. Beside `kind`, in a map of its own in the document, so
     /// two people splitting two pins both keep theirs. A split whose pin is
@@ -56,7 +56,7 @@ pub struct UiNode {
     pub(super) split_pins: BTreeSet<PinAddress>,
     /// The tables it holds for its Table inputs, read while nothing is wired into them (a
     /// Keyframes' keys), by input: one for each, from the moment it is placed
-    /// (`Document::edits_holding_node_tables`). Beside `kind`, like `pin_values`: editing one never
+    /// (`Document::edits_holding_node_tables`). Beside `kind`, like `slot_values`: editing one never
     /// recompiles, the executable reads it by its version (`TableAt::NodeInput`).
     pub(super) tables: BTreeMap<SlotPath, AuthoredTable>,
     /// Whether it takes part in its scene: a disabled rule or Table of
@@ -104,7 +104,7 @@ pub struct UiNode {
     /// it with): what its placement binds such an input to, unwired. Set with `interface`.
     pub(super) picker_defaults: BTreeMap<SlotId, Arriving>,
     /// What errors and profiles call it: its name and its id. Display only;
-    /// what keys its unwired pins' values is its id. Set with `interface`.
+    /// what keys its unwired inputs' values is its id. Set with `interface`.
     pub(super) instance_label: String,
     /// What it is to the system of the particle scene it is placed in: a
     /// pack's pins are a rule's (`coollab_formats::ParticleScene::pack_pins`),
@@ -203,7 +203,7 @@ pub enum PinKind {
 /// What the user authored on a UiNode, as the document stores it: what [`UiNode::new`] takes.
 pub struct AuthoredUiNode {
     pub kind: UiNodeKind,
-    pub pin_values: BTreeMap<InputId, Value>,
+    pub slot_values: BTreeMap<InputId, Value>,
     pub split_pins: BTreeSet<PinAddress>,
     pub tables: BTreeMap<SlotPath, AuthoredTable>,
     pub enabled: bool,
@@ -219,7 +219,7 @@ impl AuthoredUiNode {
     pub fn placing(kind: UiNodeKind) -> Self {
         Self {
             kind,
-            pin_values: BTreeMap::new(),
+            slot_values: BTreeMap::new(),
             split_pins: BTreeSet::new(),
             tables: BTreeMap::new(),
             enabled: true,
@@ -244,7 +244,7 @@ impl UiNode {
     ) -> Self {
         let AuthoredUiNode {
             kind,
-            pin_values,
+            slot_values,
             split_pins,
             tables,
             enabled,
@@ -255,7 +255,7 @@ impl UiNode {
         } = authored;
         let mut node = Self {
             kind,
-            pin_values,
+            slot_values,
             split_pins,
             tables,
             enabled,
@@ -408,12 +408,12 @@ impl UiNode {
     }
 
     /// The value set on `input`; `None` when it is at its default.
-    pub fn pin_value(&self, input: InputId) -> Option<&Value> {
-        self.pin_values.get(&input)
+    pub fn slot_value(&self, input: InputId) -> Option<&Value> {
+        self.slot_values.get(&input)
     }
 
-    pub fn pin_values(&self) -> &BTreeMap<InputId, Value> {
-        &self.pin_values
+    pub fn slot_values(&self) -> &BTreeMap<InputId, Value> {
+        &self.slot_values
     }
 
     pub fn split_pins(&self) -> &BTreeSet<PinAddress> {
@@ -451,29 +451,29 @@ impl UiNode {
 
     /// The values its compile-time inputs take where one is set on them
     /// (a rule's `drive_<role>` toggles), by slot: what the compile reads
-    /// of its pin values. One whose pin is gone, or no longer fits, is left
-    /// out: the compile takes the default, as the pin does.
+    /// of its slot values. One whose input is gone, or no longer fits, is left
+    /// out: the compile takes the default, as the input does.
     pub fn compile_time_values(&self) -> BTreeMap<SlotId, Value> {
-        self.compile_time_values_of(&self.pin_values)
+        self.compile_time_values_of(&self.slot_values)
     }
 
-    /// [`Self::compile_time_values`] as they would be with `pin_values` set
-    /// on its pins.
+    /// [`Self::compile_time_values`] as they would be with `slot_values` set
+    /// on its inputs.
     pub(super) fn compile_time_values_of(
         &self,
-        pin_values: &BTreeMap<InputId, Value>,
+        slot_values: &BTreeMap<InputId, Value>,
     ) -> BTreeMap<SlotId, Value> {
         (self.scene_inputs())
             .filter(|slot| slot.contract.compile_time)
             .filter_map(|slot| {
-                let value = pin_values.get(&input_id(slot.contract.id.as_str()))?;
-                pin_takes(slot, value).then(|| (slot.contract.id.clone(), value.clone()))
+                let value = slot_values.get(&input_id(slot.contract.id.as_str()))?;
+                slot_takes(slot, value).then(|| (slot.contract.id.clone(), value.clone()))
             })
             .collect()
     }
 
     /// A rule's or a pack's `drive_<role>` toggles: each attribute it can
-    /// drive, the pin turning it on, and whether it is on; none for any other
+    /// drive, the input turning it on, and whether it is on; none for any other
     /// UiNode.
     pub fn drive_toggles(&self) -> Vec<(ElementRole, SlotId, bool)> {
         if !self.particle_role.has_drive_toggles() {
@@ -483,7 +483,7 @@ impl UiNode {
             .filter_map(|role| {
                 let id = drive_toggle_id(role);
                 let slot = self.scene_inputs().find(|slot| slot.contract.id == id)?;
-                let Value::Bool(BoolValue(on)) = *self.pin_value_or_default(slot)?.0 else {
+                let Value::Bool(BoolValue(on)) = *self.slot_value_or_default(slot)?.0 else {
                     return None;
                 };
                 Some((role, id, on))
@@ -507,55 +507,56 @@ impl UiNode {
             .map_or(&[], |particles| particles.driven_roles())
     }
 
-    /// The value set on `pin`, when it is of the type the pin takes now -
+    /// The value set on `slot`, when it is of the type the input takes now -
     /// inside its domain or not.
-    pub fn pin_value_as_set<'a>(&'a self, pin: &InputSlot) -> Option<&'a Value> {
-        (self.pin_value(input_id(pin.contract.id.as_str()))).filter(|value| pin_takes(pin, value))
+    pub fn slot_value_as_set<'a>(&'a self, slot: &InputSlot) -> Option<&'a Value> {
+        (self.slot_value(input_id(slot.contract.id.as_str())))
+            .filter(|value| slot_takes(slot, value))
     }
 
-    /// The value `pin` takes: the one set on it, else the one its owner's default function sets
-    /// on it, else its default; `None` for an input only a wire feeds. A value that no longer fits the pin comes
+    /// The value `slot` takes: the one set on it, else the one its owner's default function sets
+    /// on it, else its default; `None` for an input only a wire feeds. A value that no longer fits the input comes
     /// back with the error saying why: of another type (its shader changed
-    /// the pin's type since it was set), the pin takes its default; outside
-    /// the pin's domain (a scene update narrowed it), it is brought into it.
-    pub fn pin_value_or_default<'a>(
+    /// the input's type since it was set), the input takes its default; outside
+    /// the input's domain (a scene update narrowed it), it is brought into it.
+    pub fn slot_value_or_default<'a>(
         &'a self,
-        pin: &'a InputSlot,
+        slot: &'a InputSlot,
     ) -> Option<(Cow<'a, Value>, Option<Error>)> {
         let dimension = self.dimension();
-        let default = pin.fields(dimension).default.as_ref()?;
-        Some(match self.pin_value(input_id(pin.contract.id.as_str())) {
+        let default = slot.fields(dimension).default.as_ref()?;
+        Some(match self.slot_value(input_id(slot.contract.id.as_str())) {
             // What its owner's default declares, read as the scene's default is - one that no
             // longer reads leaves the scene's, and says so.
-            None => match self.values_set_by_owner.get(&pin.contract.id) {
+            None => match self.values_set_by_owner.get(&slot.contract.id) {
                 None => (Cow::Borrowed(default), None),
-                Some(written) => match pin.value_from_written(written) {
+                Some(written) => match slot.value_from_written(written) {
                     Ok(declared) => (Cow::Owned(declared), None),
                     Err(error) => {
                         let misfit = error.context(format!(
-                            "the value its default function sets on pin \"{}\" no longer fits it",
-                            pin.label(dimension)
+                            "the value its default function sets on input \"{}\" no longer fits it",
+                            slot.label(dimension)
                         ));
                         (Cow::Borrowed(default), Some(misfit))
                     }
                 },
             },
-            Some(value) if !pin_takes(pin, value) => {
+            Some(value) if !slot_takes(slot, value) => {
                 let of_another_type = user_error!(
-                    "the value set on pin \"{}\" is a {}, but the pin now takes a {}",
-                    pin.label(dimension),
+                    "the value set on input \"{}\" is a {}, but the input now takes a {}",
+                    slot.label(dimension),
                     DataType::of_value(value),
-                    pin.contract.slot_type()
+                    slot.contract.slot_type()
                 )
                 .fix("set the value again, or reset it to its default");
                 (Cow::Borrowed(default), Some(of_another_type))
             }
-            Some(value) => match pin.fitted_if_outside(value, dimension) {
+            Some(value) => match slot.fitted_if_outside(value, dimension) {
                 Ok(None) => (Cow::Borrowed(value), None),
                 Ok(Some(fitted)) => {
                     let outside = user_error!(
-                        "the value set on pin \"{}\" is outside what it accepts now: it is brought into it",
-                        pin.label(dimension)
+                        "the value set on input \"{}\" is outside what it accepts now: it is brought into it",
+                        slot.label(dimension)
                     )
                     .fix("set the value again, or reset it to its default");
                     (Cow::Owned(fitted), Some(outside))
@@ -583,9 +584,9 @@ impl UiNode {
         if !slot.member.is_root() {
             return None;
         }
-        let pin = self.scene_input(input_id(slot.slot.as_str()))?;
-        let (held, misfit) = self.pin_value_or_default(pin)?;
-        Some(match self.value_in_bound_dimension(pin, &held) {
+        let input = self.scene_input(input_id(slot.slot.as_str()))?;
+        let (held, misfit) = self.slot_value_or_default(input)?;
+        Some(match self.value_in_bound_dimension(input, &held) {
             Ok(Some(projected)) => (Cow::Owned(projected), misfit),
             Ok(None) => (held, misfit),
             Err(error) => (held, Some(error)),
@@ -943,9 +944,9 @@ pub fn output_ui_nodes(graph: &Graph<UiNode, NodeId>) -> Vec<OutputUiNode> {
     outputs
 }
 
-/// Whether `value` is exactly of the type `pin` holds a value set on it in
+/// Whether `value` is exactly of the type `slot` holds a value set on it in
 /// ([`DataType::holds`], `slots::InputSlotContract::held_value_type`): its 3D
-/// form for a pin following the dimension.
-pub fn pin_takes(pin: &InputSlot, value: &Value) -> bool {
-    DataType::Slot(pin.contract.held_value_type()).holds(value)
+/// form for an input following the dimension.
+pub fn slot_takes(slot: &InputSlot, value: &Value) -> bool {
+    DataType::Slot(slot.contract.held_value_type()).holds(value)
 }

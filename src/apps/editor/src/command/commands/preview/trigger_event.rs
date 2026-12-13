@@ -20,12 +20,12 @@ pub struct TriggerEvent {
     pub node: NodeId,
     /// The input's id, as its scene declares it: `own_value` for a Value
     /// node's value or an Input node's default.
-    pub pin: SlotId,
+    pub slot: SlotId,
 }
 
 impl TriggerEvent {
     fn key(&self, document: &Document) -> Option<ValueKey> {
-        document.unwired_input_key(self.node, &self.pin)
+        document.unwired_input_key(self.node, &self.slot)
     }
 }
 
@@ -34,7 +34,7 @@ impl Command for TriggerEvent {
         let key = (self.key(ctx.document)).with_internal_context(|| {
             format!(
                 "triggering \"{}\" of node {}, which availability refuses",
-                self.pin, self.node
+                self.slot, self.node
             )
         })?;
         ctx.events_to_trigger.push(key);
@@ -45,29 +45,29 @@ impl Command for TriggerEvent {
         let Some(node) = ctx.document.node(self.node) else {
             return require_nodes(ctx, [&self.node]);
         };
-        let Some(pin) = node.payload.scene_input(input_id(self.pin.as_str())) else {
+        let Some(slot) = node.payload.scene_input(input_id(self.slot.as_str())) else {
             return Availability::unavailable(format!(
-                "node {} has no pin named \"{}\"",
-                self.node, self.pin
+                "node {} has no input named \"{}\"",
+                self.node, self.slot
             ));
         };
-        let slot_type = pin.contract.slot_type();
+        let slot_type = slot.contract.slot_type();
         if !slot_type.is_event() {
             return Availability::unavailable(format!(
-                "pin \"{}\" takes a {slot_type}, not an Event",
-                self.pin
+                "input \"{}\" takes a {slot_type}, not an Event",
+                self.slot
             ));
         }
-        if !ctx.document.is_input_used(self.node, pin) {
+        if !ctx.document.is_input_used(self.node, slot) {
             return Availability::unavailable(format!(
-                "pin \"{}\" of node {} is unused: what it changes is not driven. Turn on the toggle driving it to use it",
-                self.pin, self.node
+                "input \"{}\" of node {} is unused: what it changes is not driven. Turn on the toggle driving it to use it",
+                self.slot, self.node
             ));
         }
         if !(self.key(ctx.document)).is_some_and(|key| ctx.preview.reads_value(&key)) {
             return Availability::unavailable(format!(
-                "the preview does not read pin \"{}\" of node {}: preview a scene running it, with nothing wired into the pin",
-                self.pin, self.node
+                "the preview does not read input \"{}\" of node {}: preview a scene running it, with nothing wired into the input",
+                self.slot, self.node
             ));
         }
         Availability::Available

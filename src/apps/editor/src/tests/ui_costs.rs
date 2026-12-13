@@ -57,9 +57,9 @@ fn moving_a_slider_recompiles_nothing() {
     let compiles = editor.compiles_ended();
     for step in 0..100 {
         editor
-            .run_command(graph::SetPinValue {
+            .run_command(graph::SetSlotValue {
                 node,
-                pin: SlotId::new("amount").unwrap(),
+                slot: SlotId::new("amount").unwrap(),
                 value: Some(Value::Number(NumberValue(f64::from(step) / 100.0))),
             })
             .unwrap();
@@ -78,9 +78,9 @@ fn moving_a_bricks_slider_recompiles_nothing() {
     let compiles = editor.compiles_ended();
     for step in 0..10 {
         editor
-            .run_command(graph::SetPinValue {
+            .run_command(graph::SetSlotValue {
                 node,
-                pin: SlotId::new("radius").unwrap(),
+                slot: SlotId::new("radius").unwrap(),
                 value: Some(Value::Length(LengthValue(f64::from(step) / 10.0))),
             })
             .unwrap();
@@ -283,15 +283,15 @@ fn applying_a_rule_edit_reflects_nothing_on_the_ui_thread() {
 
 /// A frame of delay is invisible in a frame's time: a slider would lag.
 #[test]
-fn a_pin_value_shows_in_the_preview_the_frame_after_it_is_set() {
+fn a_slot_value_shows_in_the_preview_the_frame_after_it_is_set() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     editor.settle();
     editor.step();
     assert!(!preview_ran_ops(&editor), "a still preview runs nothing");
-    let mut answer = editor.queue_command(graph::SetPinValue {
+    let mut answer = editor.queue_command(graph::SetSlotValue {
         node,
-        pin: SlotId::new("amount").unwrap(),
+        slot: SlotId::new("amount").unwrap(),
         value: Some(Value::Number(NumberValue(0.75))),
     });
     // Its commands run after the preview rendered: the value is set, not
@@ -406,9 +406,9 @@ fn switching_a_colour_space_recompiles_nothing() {
             shown_as: None,
         });
         editor
-            .run_command(graph::SetPinValue {
+            .run_command(graph::SetSlotValue {
                 node,
-                pin: SlotId::new("space").unwrap(),
+                slot: SlotId::new("space").unwrap(),
                 value: Some(Value::Enum(linear)),
             })
             .unwrap();
@@ -427,7 +427,7 @@ fn slider_driving_amount(editor: &mut TestEditor) -> NodeId {
     editor.settle();
     let answer = editor.run_command_json(controllers::Map {
         node,
-        pin: SlotId::new("amount").unwrap(),
+        slot: SlotId::new("amount").unwrap(),
         control: VirtualController::control(ControlKind::Slider(0)),
     });
     let mapping = serde_json::from_value(answer["mapping"].clone()).unwrap();
@@ -461,7 +461,7 @@ fn driving_a_value_with_a_controller_recompiles_nothing() {
 }
 
 /// A control's move reaches the editor between two frames: the next frame takes it into the
-/// document, the one after renders it, as a pin value set by a command is.
+/// document, the one after renders it, as a slot value set by a command is.
 #[test]
 fn a_control_moved_shows_in_the_preview_the_frame_after_it_is_read() {
     let mut editor = TestEditor::new();

@@ -20,14 +20,14 @@ pub struct SplitPin {
     /// The pin: an input or output id, `transform`, or a member of one split
     /// already, `transform.position`.
     #[schemars(with = "String")]
-    pub pin: SlotPath,
+    pub slot: SlotPath,
 }
 
 impl Command for SplitPin {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let pin = document::PinAddress {
             side: self.side,
-            path: self.pin,
+            path: self.slot,
         };
         let is_split = ctx
             .document
@@ -44,11 +44,11 @@ impl Command for SplitPin {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        super::require_bundle_pin(ctx, self.node, self.side, &self.pin)
+        super::require_bundle_pin(ctx, self.node, self.side, &self.slot)
     }
 
     fn display_name(&self) -> String {
-        format!("Split {}", self.pin)
+        format!("Split {}", self.slot)
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

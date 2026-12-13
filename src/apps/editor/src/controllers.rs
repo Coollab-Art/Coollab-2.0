@@ -36,7 +36,7 @@ pub struct Controllers {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LearnTarget {
     pub node: NodeId,
-    pub pin: SlotId,
+    pub slot: SlotId,
 }
 
 impl Controllers {
@@ -68,9 +68,9 @@ impl Controllers {
         self.router.takeover(id)
     }
 
-    /// Whether the next control moved maps onto the input `pin` of `node`.
-    pub fn is_learning(&self, node: NodeId, pin: &SlotId) -> bool {
-        (self.learning.as_ref()).is_some_and(|target| target.node == node && target.pin == *pin)
+    /// Whether the next control moved maps onto the input `slot` of `node`.
+    pub fn is_learning(&self, node: NodeId, slot: &SlotId) -> bool {
+        (self.learning.as_ref()).is_some_and(|target| target.node == node && target.slot == *slot)
     }
 }
 
@@ -88,13 +88,13 @@ pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>>
     let document: &Document = ctx.document;
     let usable: Vec<(MappingId, (NodeId, SlotId), &Mapping)> = (document.controller_mappings())
         .filter(|(_, mapping)| document.verify_controller_mapping(mapping).is_ok())
-        .map(|(id, mapping)| (id, (mapping.node, mapping.pin.clone()), &mapping.mapping))
+        .map(|(id, mapping)| (id, (mapping.node, mapping.slot.clone()), &mapping.mapping))
         .collect();
     let routed = controllers.router.route(
         &events,
         controllers.learning.is_some(),
         &usable,
-        |(node, pin)| current_value(document, *node, pin),
+        |(node, slot)| current_value(document, *node, slot),
     );
     show_failures(
         ctx.errors,
@@ -106,23 +106,23 @@ pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>>
     if let (Some(control), Some(target)) = (routed.learned, &controllers.learning) {
         commands.push(Box::new(controllers::Map {
             node: target.node,
-            pin: target.pin.clone(),
+            slot: target.slot.clone(),
             control,
         }));
     }
-    for ((node, pin), value) in routed.values {
-        commands.push(Box::new(controllers::DriveValue { node, pin, value }));
+    for ((node, slot), value) in routed.values {
+        commands.push(Box::new(controllers::DriveValue { node, slot, value }));
     }
-    for (node, pin) in routed.triggers {
-        commands.push(Box::new(preview::TriggerEvent { node, pin }));
+    for (node, slot) in routed.triggers {
+        commands.push(Box::new(preview::TriggerEvent { node, slot }));
     }
     commands
 }
 
-/// The value the input `pin` of `node` takes while nothing is wired into it.
-fn current_value(document: &Document, node: NodeId, pin: &SlotId) -> Option<Value> {
+/// The value the input `slot` of `node` takes while nothing is wired into it.
+fn current_value(document: &Document, node: NodeId, slot: &SlotId) -> Option<Value> {
     let node = &document.node(node)?.payload;
-    let (value, _) = node.unwired_value(&SlotPath::of_slot(pin.clone()))?;
+    let (value, _) = node.unwired_value(&SlotPath::of_slot(slot.clone()))?;
     Some(value.into_owned())
 }
 
@@ -153,7 +153,7 @@ fn show_failures(
             (Err(error), Some(mapping)) => {
                 let context = format!(
                     "driving \"{}\" with {}",
-                    mapping.pin, mapping.mapping.control
+                    mapping.slot, mapping.mapping.control
                 );
                 errors.set_status(
                     key,

@@ -669,7 +669,7 @@ mod tests {
             }),
         );
         let set_default = |document: &mut Document, value: f64| {
-            Edit::SetPinValue {
+            Edit::SetSlotValue {
                 id: speed,
                 input: own_value_input(),
                 value: Some(number(value)),
@@ -689,7 +689,7 @@ mod tests {
                 .node(placed)
                 .unwrap()
                 .payload
-                .pin_value(input_id("speed"))
+                .slot_value(input_id("speed"))
                 .cloned()
         };
         assert_eq!(value_on_placed(&document), Some(number(2.0)));

@@ -1,9 +1,9 @@
 //! The Inspector's widgets for a UiNode's values: each issues
-//! `graph.set_pin_value`, whatever the type it edits, and showing one
+//! `graph.set_slot_value`, whatever the type it edits, and showing one
 //! issues nothing.
 
 use super::place;
-use crate::command::commands::graph::{AddNode, SetEditingSpec, SetPinValue};
+use crate::command::commands::graph::{AddNode, SetEditingSpec, SetSlotValue};
 use crate::command::commands::{Placing, canvas};
 use crate::document::{NodeId, input_id};
 use crate::placeable::PlaceAt;
@@ -40,7 +40,7 @@ fn set_on(editor: &TestEditor, node: NodeId, input: &str) -> Option<Value> {
         .document()
         .node(node)?
         .payload
-        .pin_value(input_id(input))
+        .slot_value(input_id(input))
         .cloned()
 }
 
@@ -344,7 +344,7 @@ fn the_cursor_comes_back_when_the_dragged_number_goes_away() {
 }
 
 /// A value outside the input's domain is brought into it, from the widget or from
-/// `graph.set_pin_value`, whose answer says so: the Rings' count is never negative.
+/// `graph.set_slot_value`, whose answer says so: the Rings' count is never negative.
 #[test]
 fn a_value_past_the_domain_is_brought_into_it() {
     let mut editor = TestEditor::new();
@@ -356,9 +356,9 @@ fn a_value_past_the_domain_is_brought_into_it() {
         Some(Value::Integer(IntegerValue(0)))
     );
 
-    let answer = editor.run_command_json(SetPinValue {
+    let answer = editor.run_command_json(SetSlotValue {
         node: rings,
-        pin: SlotId::new("count").unwrap(),
+        slot: SlotId::new("count").unwrap(),
         value: Some(Value::Integer(IntegerValue(-2))),
     });
     assert_eq!(
@@ -372,7 +372,7 @@ fn a_value_past_the_domain_is_brought_into_it() {
 }
 
 /// A percentage of a range is not bounded - 3 is 300% of its range - so a value past its range
-/// is kept as it is, from the widget or from `graph.set_pin_value`.
+/// is kept as it is, from the widget or from `graph.set_slot_value`.
 #[test]
 fn a_percentage_past_its_range_is_kept_as_it_is() {
     let mut editor = TestEditor::new();
@@ -384,9 +384,9 @@ fn a_percentage_past_its_range_is_kept_as_it_is() {
     );
 
     editor
-        .run_command(SetPinValue {
+        .run_command(SetSlotValue {
             node: value,
-            pin: SlotId::new(VALUE_INPUT).unwrap(),
+            slot: SlotId::new(VALUE_INPUT).unwrap(),
             value: Some(Value::Percentage(PercentageValue(-2.0))),
         })
         .unwrap();

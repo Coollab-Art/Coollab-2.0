@@ -752,13 +752,13 @@ impl Document {
         self.scene_of.get(&node).copied()
     }
 
-    /// The entry of a simulation's value store the input `pin` of the UiNode
+    /// The entry of a simulation's value store the input `slot` of the UiNode
     /// `node` is read through while nothing is wired into it.
-    pub fn unwired_input_key(&self, node: NodeId, pin: &SlotId) -> Option<ValueKey> {
+    pub fn unwired_input_key(&self, node: NodeId, slot: &SlotId) -> Option<ValueKey> {
         Some(ValueKey::UnwiredNodeInput {
             scene: self.scene_of(node)?,
             node,
-            slot: SlotPath::of_slot(pin.clone()),
+            slot: SlotPath::of_slot(slot.clone()),
         })
     }
 
@@ -787,7 +787,7 @@ impl Document {
             }
             let placed = placed?;
             let controller = placed.scene_input(input)?;
-            (placed.pin_value_as_set(controller))
+            (placed.slot_value_as_set(controller))
                 .or(controller.fields(placed.dimension()).default.as_ref())
         })
     }
@@ -827,7 +827,7 @@ impl Document {
                     return None;
                 };
                 let input = input_id(input.id.as_str());
-                if placed.is_some_and(|placed| placed.pin_value(input).is_some()) {
+                if placed.is_some_and(|placed| placed.slot_value(input).is_some()) {
                     return None;
                 }
                 let (default, _) = node.payload.own_value()?;
@@ -1014,7 +1014,7 @@ mod tests {
             .unwrap()
             .payload
             .scene_inputs()
-            .map(|pin| pin.contract.id.as_str())
+            .map(|slot| slot.contract.id.as_str())
             .collect();
         assert_eq!(names, vec!["input_image"]);
     }

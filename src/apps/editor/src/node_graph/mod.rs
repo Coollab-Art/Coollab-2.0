@@ -469,12 +469,20 @@ impl NodeGraphState {
                 match item {
                     PinMenuItem::Split(pin) => {
                         if ui.button("Split into members").clicked() {
-                            commands.push(commands::graph::SplitPin { node, side, pin });
+                            commands.push(commands::graph::SplitPin {
+                                node,
+                                side,
+                                slot: pin,
+                            });
                         }
                     }
                     PinMenuItem::Recompose(pin) => {
                         if ui.button(format!("Recompose {pin}")).clicked() {
-                            commands.push(commands::graph::RecomposePin { node, side, pin });
+                            commands.push(commands::graph::RecomposePin {
+                                node,
+                                side,
+                                slot: pin,
+                            });
                         }
                     }
                 }

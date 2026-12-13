@@ -72,8 +72,8 @@ pub enum StatusKey {
     LibraryFolder,
     /// Two entries of one package share an id, which identifies neither.
     LibraryIds,
-    /// A value set on one of the UiNode's pins no longer fits it.
-    PinValue(NodeId),
+    /// A value set on one of the UiNode's inputs no longer fits it.
+    SlotValue(NodeId),
     /// The UiNode has no pins: its scene or its rule does not load, its rule does not compile in
     /// its particle scene's dimension, a pack's Inputs collide (`InterfaceState::Failed`).
     Interface(NodeId),

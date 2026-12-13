@@ -19,7 +19,7 @@ pub struct RecomposePin {
     /// The pin: an input or output id, `transform`, or a member of one,
     /// `transform.position`.
     #[schemars(with = "String")]
-    pub pin: SlotPath,
+    pub slot: SlotPath,
 }
 
 impl Command for RecomposePin {
@@ -31,7 +31,7 @@ impl Command for RecomposePin {
             .document
             .graph_of(self.node)
             .with_internal_context(|| format!("node {} is in no graph", self.node))?;
-        let is_member = |path: &SlotPath| path.is_member_of(&self.pin);
+        let is_member = |path: &SlotPath| path.is_member_of(&self.slot);
         let mut edits: Vec<Edit> = graph
             .wires()
             .iter()
@@ -57,7 +57,7 @@ impl Command for RecomposePin {
             node.payload
                 .split_pins()
                 .iter()
-                .filter(|split| split.side == self.side && split.path.is_at_or_within(&self.pin))
+                .filter(|split| split.side == self.side && split.path.is_at_or_within(&self.slot))
                 .map(|split| Edit::SetSplit {
                     id: self.node,
                     pin: split.clone(),
@@ -71,11 +71,11 @@ impl Command for RecomposePin {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        super::require_bundle_pin(ctx, self.node, self.side, &self.pin)
+        super::require_bundle_pin(ctx, self.node, self.side, &self.slot)
     }
 
     fn display_name(&self) -> String {
-        format!("Recompose {}", self.pin)
+        format!("Recompose {}", self.slot)
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

@@ -60,16 +60,16 @@ fn ticking_an_option_in_the_debug_menu_switches_it_on() {
     );
 }
 
-/// A value set on a pin is listed once a step applied it, with its UiNode's
+/// A value set on an input is listed once a step applied it, with its UiNode's
 /// input and who wrote it.
 #[test]
-fn the_value_changes_window_lists_a_value_set_on_a_pin() {
+fn the_value_changes_window_lists_a_value_set_on_an_input() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     editor
-        .run_command(graph::SetPinValue {
+        .run_command(graph::SetSlotValue {
             node,
-            pin: SlotId::new("amount").unwrap(),
+            slot: SlotId::new("amount").unwrap(),
             value: Some(Value::Number(NumberValue(0.75))),
         })
         .unwrap();

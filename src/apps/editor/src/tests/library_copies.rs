@@ -28,7 +28,7 @@ fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
         .unwrap()
         .payload
         .scene_inputs()
-        .map(|pin| pin.contract.id.to_string())
+        .map(|slot| slot.contract.id.to_string())
         .collect()
 }
 

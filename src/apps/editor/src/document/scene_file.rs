@@ -90,7 +90,8 @@ pub struct PortableNode {
     pub id: NodeId,
     pub kind: UiNodeKind,
     pub pos: Pos2,
-    pub pin_values: BTreeMap<InputId, Value>,
+    #[serde(rename = "pin_values")]
+    pub slot_values: BTreeMap<InputId, Value>,
     pub split_pins: BTreeSet<PinAddress>,
     /// The tables it holds for its unwired Table inputs (`UiNode::tables`).
     pub tables: BTreeMap<SlotPath, AuthoredTable>,
@@ -145,7 +146,7 @@ impl PortableNodes {
                     id: *id,
                     kind: node.payload.kind.clone(),
                     pos: node.pos,
-                    pin_values: node.payload.pin_values.clone(),
+                    slot_values: node.payload.slot_values.clone(),
                     split_pins: node.payload.split_pins.clone(),
                     tables: node.payload.tables.clone(),
                     enabled: node.payload.enabled,

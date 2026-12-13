@@ -123,15 +123,15 @@ fn mapping_row(
 
 /// "Blur - radius": the UiNode and the input a mapping drives.
 fn target_label(document: &Document, mapping: &ControllerMapping) -> String {
-    let pin = (document.node(mapping.node))
+    let input = (document.node(mapping.node))
         .and_then(|node| {
-            let slot = node.payload.scene_input(input_id(mapping.pin.as_str()))?;
+            let slot = node.payload.scene_input(input_id(mapping.slot.as_str()))?;
             Some(slot.label(node.payload.dimension()).into_owned())
         })
-        .unwrap_or_else(|| mapping.pin.to_string());
+        .unwrap_or_else(|| mapping.slot.to_string());
     match document.node(mapping.node) {
-        Some(_) => format!("{} - {pin}", document.label_of(mapping.node)),
-        None => format!("a deleted node - {pin}"),
+        Some(_) => format!("{} - {input}", document.label_of(mapping.node)),
+        None => format!("a deleted node - {input}"),
     }
 }
 

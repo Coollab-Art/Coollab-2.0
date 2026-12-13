@@ -227,7 +227,7 @@ fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
 }
 
 /// A widget per value input of `node` nothing is wired into, from its
-/// editing spec, issuing `graph.set_pin_value`, coalesced while dragged: a
+/// editing spec, issuing `graph.set_slot_value`, coalesced while dragged: a
 /// placed scene's inputs, a Value's value, an Input's default. One its
 /// `used_when` says is unused is greyed out; a particle scene's minimum
 /// rate says the rate it applies. An Event shows a button triggering it
@@ -252,7 +252,7 @@ fn value_grid(
         .num_columns(2)
         .show(ui, |ui| {
             let toggles: Vec<SlotId> = (node.drive_toggles().into_iter())
-                .map(|(_, pin, _)| pin)
+                .map(|(_, slot, _)| slot)
                 .collect();
             for slot in node.scene_inputs() {
                 // Drawn above as icon toggles, or as the pick of the function it places, or
@@ -264,15 +264,15 @@ fn value_grid(
                 {
                     continue;
                 }
-                // A value set outside the pin's domain is shown as set, the
+                // A value set outside the input's domain is shown as set, the
                 // widget outlining it, though it is read brought into it.
                 // An input only a wire feeds has no default, and no widget.
                 let Some(default) = &slot.fields(node.dimension()).default else {
                     continue;
                 };
-                let held = node.pin_value_as_set(slot).unwrap_or(default);
+                let held = node.slot_value_as_set(slot).unwrap_or(default);
                 shown += 1;
-                let pin = &slot.contract.id;
+                let slot_id = &slot.contract.id;
                 // A value following the dimension is held in 3D, shown in its UiNode's.
                 let in_dimension = match node.value_in_bound_dimension(slot, held) {
                     Ok(in_dimension) => in_dimension,
@@ -287,10 +287,10 @@ fn value_grid(
                 let mappable = is_mappable(node, slot);
                 let label = slot.label(node.dimension());
                 // A mapping its input no longer suits still shows, saying why it drives nothing.
-                if mappable || document.controller_mappings_of(id, pin).next().is_some() {
+                if mappable || document.controller_mappings_of(id, slot_id).next().is_some() {
                     let target = Target {
                         node: id,
-                        pin,
+                        slot: slot_id,
                         value,
                     };
                     mappable_label(ui, document, controllers, &target, &label, commands);
@@ -298,17 +298,17 @@ fn value_grid(
                     ui.label(label);
                 }
                 if mappable && controllers.learn_mode {
-                    learn_mode_cell(ui, document, controllers, id, pin, commands);
+                    learn_mode_cell(ui, document, controllers, id, slot_id, commands);
                     ui.end_row();
                     continue;
                 }
                 if slot.contract.slot_type().is_event() {
-                    trigger_button(ui, id, pin, commands);
+                    trigger_button(ui, id, slot_id, commands);
                     ui.end_row();
                     continue;
                 }
-                let widget_id = egui::Id::unique(("inspector_value", id, pin));
-                let enabled = Enabled::when(!node.is_function_argument(pin), ARGUMENT_HINT)
+                let widget_id = egui::Id::unique(("inspector_value", id, slot_id));
+                let enabled = Enabled::when(!node.is_function_argument(slot_id), ARGUMENT_HINT)
                     .and_when(
                         document.is_input_used(id, slot),
                         "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
@@ -319,17 +319,17 @@ fn value_grid(
                 if let Some((edited, released)) = widget {
                     if edited != *value {
                         // Of the type shown, which the command sets in `held`.
-                        commands.push(graph::SetPinValue {
+                        commands.push(graph::SetSlotValue {
                             node: id,
-                            pin: pin.clone(),
+                            slot: slot_id.clone(),
                             value: Some(edited),
                         });
                     }
                     if released {
                         commands.push(history::EndEntry {
-                            key: CoalesceKey::PinValue {
+                            key: CoalesceKey::SlotValue {
                                 node: id,
-                                pin: pin.clone(),
+                                slot: slot_id.clone(),
                             },
                         });
                     }
@@ -350,12 +350,12 @@ fn value_grid(
     shown
 }
 
-/// The button issuing `preview.trigger_event` on the input `pin` of `id`,
+/// The button issuing `preview.trigger_event` on the input `slot` of `id`,
 /// greyed while the command can't run.
-fn trigger_button(ui: &mut Ui, id: NodeId, pin: &SlotId, commands: &mut CommandQueue) {
+fn trigger_button(ui: &mut Ui, id: NodeId, slot: &SlotId, commands: &mut CommandQueue) {
     let trigger = preview::TriggerEvent {
         node: id,
-        pin: pin.clone(),
+        slot: slot.clone(),
     };
     command_button_with(ui, commands, egui::Button::new("Trigger"), trigger).on_hover_text(
         "Fires the event at the preview's next step: paused, once it plays or its time moves.",

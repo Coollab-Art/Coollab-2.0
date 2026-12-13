@@ -1,4 +1,4 @@
-//! Values set on a UiNode's pins: they live in the document, undo like any
+//! Values set on a UiNode's inputs: they live in the document, undo like any
 //! edit, and reach the graph through the simulation's value store.
 
 use super::{connect, load_library_file_after_opening, place, redo, render_node, undo};
@@ -15,23 +15,23 @@ use std::collections::BTreeSet;
 
 fn set_amount(editor: &mut TestEditor, node: NodeId, value: Option<Value>) {
     editor
-        .run_command(graph::SetPinValue {
+        .run_command(graph::SetSlotValue {
             node,
-            pin: SlotId::new("amount").unwrap(),
+            slot: SlotId::new("amount").unwrap(),
             value,
         })
         .unwrap();
 }
 
 fn amount_read(editor: &TestEditor, node: NodeId) -> f64 {
-    match editor.pin_value_read(node, "amount") {
+    match editor.slot_value_read(node, "amount") {
         Some(Value::Number(NumberValue(value))) => value,
-        other => panic!("the amount pin reads a float, not {other:?}"),
+        other => panic!("the amount input reads a float, not {other:?}"),
     }
 }
 
 #[test]
-fn a_pin_value_reaches_the_graph_and_undo_puts_the_default_back() {
+fn a_slot_value_reaches_the_graph_and_undo_puts_the_default_back() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     let default = amount_read(&editor, node);
@@ -53,7 +53,7 @@ fn a_pin_value_reaches_the_graph_and_undo_puts_the_default_back() {
 /// A slider sends a value every frame of its drag: one undo takes the whole
 /// drag back.
 #[test]
-fn consecutive_values_on_one_pin_are_one_undo_entry() {
+fn consecutive_values_on_one_input_are_one_undo_entry() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     let default = amount_read(&editor, node);
@@ -73,12 +73,12 @@ fn consecutive_values_on_one_pin_are_one_undo_entry() {
 }
 
 #[test]
-fn a_value_that_does_not_fit_the_pin_is_refused() {
+fn a_value_that_does_not_fit_the_input_is_refused() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
-    let set = |pin: &str, value: Value| graph::SetPinValue {
+    let set = |slot: &str, value: Value| graph::SetSlotValue {
         node,
-        pin: SlotId::new(pin).unwrap(),
+        slot: SlotId::new(slot).unwrap(),
         value: Some(value),
     };
     for command in [
@@ -94,10 +94,10 @@ fn a_value_that_does_not_fit_the_pin_is_refused() {
     }
 }
 
-/// The shader changed the pin's type since the value was set: the pin falls
+/// The shader changed the input's type since the value was set: the input falls
 /// back to its default and the UiNode says why, until the value is reset.
 #[test]
-fn a_value_that_no_longer_fits_its_pin_is_reported_on_the_node() {
+fn a_value_that_no_longer_fits_its_input_is_reported_on_the_node() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     set_amount(&mut editor, node, Some(Value::Number(NumberValue(0.5))));
@@ -108,14 +108,14 @@ fn a_value_that_no_longer_fits_its_pin_is_reported_on_the_node() {
         .run_command(crate::command::commands::scene::UpdateAllFromOrigin)
         .unwrap();
     editor.settle();
-    assert!(editor.errors.status(&StatusKey::PinValue(node)).is_some());
+    assert!(editor.errors.status(&StatusKey::SlotValue(node)).is_some());
     assert!(editor.take_error().is_some(), "the status was surfaced");
 
     set_amount(&mut editor, node, None);
-    assert!(editor.errors.status(&StatusKey::PinValue(node)).is_none());
+    assert!(editor.errors.status(&StatusKey::SlotValue(node)).is_none());
 }
 
-/// Two placements of one scene keep the values of their unwired pins apart,
+/// Two placements of one scene keep the values of their unwired inputs apart,
 /// whatever they are called: each is read under its own UiNode's id.
 #[test]
 fn two_placements_of_one_scene_keep_separate_values() {
@@ -129,10 +129,10 @@ fn two_placements_of_one_scene_keep_separate_values() {
     assert_eq!(amount_read(&editor, second), 0.75);
 }
 
-/// A copy is a new UiNode: its pins are read under keys of its own, which
+/// A copy is a new UiNode: its inputs are read under keys of its own, which
 /// start at the values copied.
 #[test]
-fn a_duplicated_node_reads_its_pins_under_keys_of_its_own() {
+fn a_duplicated_node_reads_its_inputs_under_keys_of_its_own() {
     let mut editor = TestEditor::new();
     let original = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     set_amount(
@@ -155,7 +155,7 @@ fn a_duplicated_node_reads_its_pins_under_keys_of_its_own() {
     render_node(&mut editor, copy);
     assert_eq!(amount_read(&editor, copy), 0.75);
     assert!(
-        editor.pin_value_read(original, "amount").is_none(),
+        editor.slot_value_read(original, "amount").is_none(),
         "the copy's graph reads none of the original's keys"
     );
 }

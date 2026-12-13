@@ -195,11 +195,11 @@ fn a_reopened_project_keeps_its_mappings() {
     assert_eq!(target(&editor, mapping), value);
 }
 
-/// Maps the virtual controller's slider `index` onto the input `pin` of `node`.
-fn map_slider(editor: &mut TestEditor, node: NodeId, pin: &str, index: u8) -> MappingId {
+/// Maps the virtual controller's slider `index` onto the input `slot` of `node`.
+fn map_slider(editor: &mut TestEditor, node: NodeId, slot: &str, index: u8) -> MappingId {
     let answer = editor.run_command_json(controllers::Map {
         node,
-        pin: SlotId::new(pin).unwrap(),
+        slot: SlotId::new(slot).unwrap(),
         control: VirtualController::control(ControlKind::Slider(index)),
     });
     serde_json::from_value(answer["mapping"].clone()).unwrap()
@@ -242,7 +242,7 @@ fn learn(editor: &mut TestEditor, node: NodeId) {
     editor
         .run_command(controllers::Learn {
             node,
-            pin: value_input_id(),
+            slot: value_input_id(),
         })
         .unwrap();
 }
@@ -263,8 +263,8 @@ fn press_button(editor: &mut TestEditor, button: usize, pressed: bool) {
 
 /// The mappings onto the value of the Value UiNode `node`.
 fn mappings_of(editor: &TestEditor, node: NodeId) -> Vec<MappingId> {
-    let pin = value_input_id();
-    (editor.document().controller_mappings_of(node, &pin))
+    let slot = value_input_id();
+    (editor.document().controller_mappings_of(node, &slot))
         .map(|(id, _)| id)
         .collect()
 }
