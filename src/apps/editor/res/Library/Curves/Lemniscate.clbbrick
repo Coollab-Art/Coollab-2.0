@@ -1,0 +1,21 @@
+```json5
+{
+    inputs: [
+        {id: "radius", type: "Length", default: 0.5, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "generator.output"}],
+    keywords: ["infinity", "figure eight", "bernoulli"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+
+// The lemniscate of Bernoulli.
+fn main(t: f32) -> vec2f {
+    let angle = t * TAU;
+    let c = cos(angle);
+    let s = sin(angle);
+    return radius() * c / (1.0 + s * s) * vec2f(1.0, s);
+}
+```

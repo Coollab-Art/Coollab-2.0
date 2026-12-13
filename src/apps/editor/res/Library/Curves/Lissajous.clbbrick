@@ -1,0 +1,21 @@
+```json5
+{
+    inputs: [
+        {id: "radius", type: "Length", default: 0.8, editing: {scale: "log"}},
+        {id: "waves_x", type: "Integer", default: 3},
+        {id: "waves_y", type: "Integer", default: 5},
+        {id: "phase", type: "Percentage", default: 0, domain: {min: {Inclusive: 0}, max: {Exclusive: 1}, periodic: true}},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "generator.output"}],
+    keywords: ["harmonograph", "oscilloscope", "knot"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+
+fn main(t: f32) -> vec2f {
+    let angle = t * TAU;
+    return radius() * vec2f(cos(f32(waves_x()) * angle + phase() * TAU), sin(f32(waves_y()) * angle));
+}
+```

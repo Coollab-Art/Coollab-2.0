@@ -1,0 +1,36 @@
+```md
+Joins each of `segments` points of the curve to the point `offset` further along it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "curve", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "modifier.input"},
+        {id: "segments", type: "Integer", default: 67, domain: {min: {Inclusive: 1}, max: "Unbounded"}, editing: {scale: "log"}},
+        {id: "offset", type: "Percentage", default: 0.3},
+        {id: "thickness", type: "Length", default: 0.004, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "modifier.output"}],
+    keywords: ["string art", "threads", "chords", "lines", "cardioid"],
+}
+```
+
+```wgsl
+// After Inigo Quilez's segment distance, https://iquilezles.org/articles/distfunctions2d/
+fn main(p: vec2f) -> f32 {
+    let count = max(segments(), 1);
+    var distance = 3.4e38;
+    for (var i = 0; i <= count; i++) {
+        let t = f32(i) / f32(count);
+        distance = min(distance, segment(p, curve(t), curve(t + offset())) - thickness());
+    }
+    return distance;
+}
+
+fn segment(p: vec2f, a: vec2f, b: vec2f) -> f32 {
+    let pa = p - a;
+    let ba = b - a;
+    let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-12), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+```

@@ -1,0 +1,19 @@
+```json5
+{
+    inputs: [
+        {id: "radius", type: "Length", default: 0.5, editing: {scale: "log"}},
+        {id: "center", type: "Position2D", default: [0, 0]},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "generator.output"}],
+    keywords: ["ring", "round", "loop"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+
+fn main(t: f32) -> vec2f {
+    let angle = t * TAU;
+    return center() + radius() * vec2f(cos(angle), sin(angle));
+}
+```

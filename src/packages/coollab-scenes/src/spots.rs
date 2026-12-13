@@ -17,6 +17,8 @@ pub enum MainTab {
     Images,
     /// Shapes in 2D: functions of a `Position2D` to a SignedDistance, and what works on them.
     Shapes2D,
+    /// Curves in 2D: functions of a `Percentage` to a `Position2D`, and what works on them.
+    Curves2D,
     /// Shapes in 3D: functions of a `Position3D` to a SignedDistance, and what works on them.
     Shapes3D,
     Text,
@@ -131,7 +133,8 @@ pub struct TypeColumn {
 
 impl MainTab {
     /// The main tab a value of `slot_type` belongs in: any function of a `Position3D` in 3D Shapes,
-    /// images being 2D; a single distance in 2D Shapes; an image - any function of a 2D position -
+    /// images being 2D; a single distance in 2D Shapes; a curve, a function of a `Percentage` to a
+    /// `Position2D`, in 2D Curves; an image - any function of a 2D position -
     /// or a single colour beside the images; a Table; a value by its ValueType.
     pub fn of(slot_type: &SlotType) -> MainTab {
         let leaf = match slot_type {
@@ -143,6 +146,11 @@ impl MainTab {
         }
         if *leaf.value_type() == ValueType::SignedDistance {
             return MainTab::Shapes2D;
+        }
+        if leaf.form().is_function_of(ValueType::Percentage)
+            && *leaf.value_type() == ValueType::Position2D
+        {
+            return MainTab::Curves2D;
         }
         if leaf.is_function_of_a_position_2d() {
             return MainTab::Images;
@@ -196,6 +204,7 @@ impl MainTab {
         match self {
             MainTab::Images => "Images",
             MainTab::Shapes2D => "2D Shapes",
+            MainTab::Curves2D => "2D Curves",
             MainTab::Shapes3D => "3D Shapes",
             MainTab::Text => "Text",
             MainTab::Math => "Math",
@@ -209,7 +218,7 @@ impl MainTab {
     /// Whether it is laid out by archetype first ([`SecondaryTab`]), then by group box.
     pub fn has_secondary_tabs(self) -> bool {
         match self {
-            MainTab::Images | MainTab::Shapes2D | MainTab::Shapes3D => true,
+            MainTab::Images | MainTab::Shapes2D | MainTab::Curves2D | MainTab::Shapes3D => true,
             MainTab::Text
             | MainTab::Math
             | MainTab::Events
@@ -909,6 +918,49 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         );
     }
 
+    /// A curve, a function of a `Percentage` to a `Position2D`, and what works on one are listed in
+    /// 2D Curves; drawn into a shape, in 2D Shapes too.
+    #[test]
+    fn a_curve_is_listed_in_the_2d_curves() {
+        const CURVE: &str = r#"{parameters: ["Percentage"], returns: "Position2D"}"#;
+        let circle = brick_spots(
+            &format!(r#"{{outputs: [{{id: "main", type: {CURVE}, role: "generator.output"}}]}}"#),
+            "fn main(t: f32) -> vec2f { return vec2f(cos(t), sin(t)); }",
+        );
+        assert_eq!(
+            circle,
+            [spot_in_other_box(
+                MainTab::Curves2D,
+                SecondaryTab::Generators
+            )]
+        );
+        let portion = brick_spots(
+            &format!(
+                r#"{{inputs: [{{id: "curve", type: {CURVE}, role: "modifier.input"}}], outputs: [{{id: "main", type: {CURVE}, role: "modifier.output"}}]}}"#
+            ),
+            "fn main(t: f32) -> vec2f { return curve(t * 0.5); }",
+        );
+        assert_eq!(
+            portion,
+            [spot_in_other_box(
+                MainTab::Curves2D,
+                SecondaryTab::Modifiers
+            )]
+        );
+        let to_shape = brick_spots(
+            &format!(
+                r#"{{inputs: [{{id: "curve", type: {CURVE}, role: "modifier.input"}}], outputs: [{{id: "main", type: {{parameters: ["Position2D"], returns: "SignedDistance"}}, role: "modifier.output"}}]}}"#
+            ),
+            "fn main(p: vec2f) -> f32 { return length(p - curve(0.0)); }",
+        );
+        assert!(
+            to_shape
+                .iter()
+                .any(|spot| spot.main_tab == MainTab::Curves2D),
+            "{to_shape:?}"
+        );
+    }
+
     /// An effect on a single value works on the images of it it is lifted onto: a ramp of a
     /// number is an image modifier, one of a 2D position deforms images and 2D shapes alike, one of
     /// a 3D position 3D shapes, and one of a distance works on the shapes of both dimensions.
@@ -935,7 +987,10 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
         );
         assert_eq!(
             modifier("Position3D", "vec3f"),
-            [spot_in_other_box(MainTab::Shapes3D, SecondaryTab::Modifiers)]
+            [spot_in_other_box(
+                MainTab::Shapes3D,
+                SecondaryTab::Modifiers
+            )]
         );
         // Following the dimension, it deforms the 3D shapes too.
         assert_eq!(

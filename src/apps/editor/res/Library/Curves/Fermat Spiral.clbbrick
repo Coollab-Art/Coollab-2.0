@@ -1,0 +1,30 @@
+```json5
+{
+    inputs: [
+        {id: "radius", type: "Length", default: 1, editing: {scale: "log"}},
+        {id: "twist", type: "Integer", default: 2},
+        {id: "swirl", type: "Number", default: 2},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "generator.output"}],
+    keywords: ["double spiral", "swirl", "yin yang"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+
+// Two arms winding into the center: the first half of the curve comes in along one, the second
+// half goes out along the other.
+fn main(t: f32) -> vec2f {
+    if t < 0.5 {
+        return arm(radius(), 1.0 - 2.0 * t);
+    }
+    return arm(-radius(), 2.0 * t - 1.0);
+}
+
+fn arm(radius: f32, t: f32) -> vec2f {
+    let distance = radius * pow(t, swirl());
+    let angle = TAU * t * f32(twist());
+    return distance * vec2f(cos(angle), sin(angle));
+}
+```

@@ -17,12 +17,13 @@ use utils::{Result, ResultExt};
 /// the function, an entry of the package `coollab`.
 // TODO(Functions) the designed test card in place of the Checkerboard, once the shipped library
 // has it (and its pair, `ROLE_STAND_IN_FUNCTIONS`).
-const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 5] = [
+const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 6] = [
     (ValueType::Position2D, ValueType::SignedDistance, "Disk"),
     (ValueType::Position2D, ValueType::Color, "Checkerboard"),
     (ValueType::Position2D, ValueType::Percentage, "Checkerboard"),
     (ValueType::Number, ValueType::Number, "Sine"),
     (ValueType::Number, ValueType::Color, "Color Ramp"),
+    (ValueType::Percentage, ValueType::Position2D, "Circle"),
 ];
 
 /// What an unwired picker of a single value declaring no default places, by its ValueType: the
@@ -387,6 +388,13 @@ mod tests {
         assert_eq!(
             default_of(ValueType::Color, OF_A_NUMBER),
             Some("Color Ramp")
+        );
+        let of_a_percentage = Form::Function {
+            parameters: slots::Parameters::new(vec![ValueType::Percentage]).unwrap(),
+        };
+        assert_eq!(
+            default_of(ValueType::Position2D, of_a_percentage),
+            Some("Circle")
         );
     }
 

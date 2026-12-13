@@ -1,0 +1,21 @@
+```json5
+{
+    inputs: [
+        {id: "radius", type: "Length", default: 0.02, editing: {scale: "log"}},
+        {id: "spread", type: "Number", default: 5.65},
+        {id: "twist", type: "Integer", default: 6},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "generator.output"}],
+    keywords: ["logarithmic spiral", "swirl", "coil", "snail"],
+}
+```
+
+```wgsl
+import coollab::angle::TAU;
+
+// A logarithmic spiral: its radius grows exponentially as it turns.
+fn main(t: f32) -> vec2f {
+    let angle = f32(twist()) * TAU * t;
+    return radius() * exp(spread() * t) * vec2f(cos(angle), sin(angle));
+}
+```

@@ -42,14 +42,16 @@ pub enum Family {
 }
 
 impl Family {
-    /// The family of the ValueType `slot_type` carries, whatever its form but a 3D shape's; a
-    /// Table's.
+    /// The family of the ValueType `slot_type` carries, whatever its form but a 3D shape's and a
+    /// curve's, drawn as the 2D shapes it is drawn into; a Table's.
     pub fn of(slot_type: &SlotType) -> Family {
         let Some(leaf) = slot_type.as_leaf() else {
             return Family::Tables;
         };
-        if MainTab::of(slot_type) == MainTab::Shapes3D {
-            return Family::Shapes3D;
+        match MainTab::of(slot_type) {
+            MainTab::Shapes3D => return Family::Shapes3D,
+            MainTab::Curves2D => return Family::Shapes2D,
+            _ => {}
         }
         Family::of_tab(MainTab::of(&SlotType::single(*leaf.value_type())))
     }
@@ -58,7 +60,7 @@ impl Family {
     pub fn of_tab(tab: MainTab) -> Family {
         match tab {
             MainTab::Images => Family::Images,
-            MainTab::Shapes2D => Family::Shapes2D,
+            MainTab::Shapes2D | MainTab::Curves2D => Family::Shapes2D,
             MainTab::Shapes3D => Family::Shapes3D,
             MainTab::Text => Family::Text,
             MainTab::Math => Family::Math,

@@ -1,0 +1,17 @@
+```json5
+{
+    inputs: [
+        {id: "curve", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "modifier.input"},
+        {id: "start", type: "Percentage", default: 0},
+        {id: "end", type: "Percentage", default: 0.2},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "modifier.output"}],
+    keywords: ["trim", "segment", "part", "section"],
+}
+```
+
+```wgsl
+fn main(t: f32) -> vec2f {
+    return curve(mix(start(), end(), t));
+}
+```

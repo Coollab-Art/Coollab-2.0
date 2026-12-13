@@ -1,0 +1,24 @@
+```md
+Pushes each point of the curve sideways, by the function wired into `displacement` along the curve.
+```
+
+```json5
+{
+    inputs: [
+        {id: "curve", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "modifier.input"},
+        {id: "displacement", type: {parameters: ["Number"], returns: "Number"}},
+        {id: "amplitude", type: "Length", default: 0.2},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "modifier.output"}],
+    keywords: ["add displacement", "wiggle", "wave", "offset", "normal"],
+}
+```
+
+```wgsl
+fn main(t: f32) -> vec2f {
+    let point = curve(t);
+    let along = curve(t + 0.001) - point;
+    let normal = normalize(vec2f(along.y, -along.x));
+    return point + normal * displacement(t) * amplitude();
+}
+```

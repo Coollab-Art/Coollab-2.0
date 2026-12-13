@@ -1,0 +1,20 @@
+```md
+The graph of the function wired into `f`, from x = -1 to 1.
+```
+
+```json5
+{
+    inputs: [
+        {id: "f", type: {parameters: ["Number"], returns: "Number"}, role: "modifier.input"},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "modifier.output"}],
+    keywords: ["graph", "plot", "y = f(x)"],
+}
+```
+
+```wgsl
+fn main(t: f32) -> vec2f {
+    let x = 2.0 * t - 1.0;
+    return vec2f(x, f(x));
+}
+```

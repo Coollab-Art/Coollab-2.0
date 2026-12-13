@@ -1,0 +1,23 @@
+```json5
+{
+    inputs: [
+        {id: "anchor_1", type: "Position2D", default: [-0.75, 0.5]},
+        {id: "handle_1", type: "Position2D", default: [-0.5, -0.5]},
+        {id: "handle_2", type: "Position2D", default: [0.5, -0.5]},
+        {id: "anchor_2", type: "Position2D", default: [0.75, 0.5]},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Percentage"], returns: "Position2D"}, role: "generator.output"}],
+    keywords: ["cubic", "spline", "path", "control points"],
+}
+```
+
+```wgsl
+// A cubic Bezier curve, from `anchor_1` to `anchor_2`, pulled toward the two handles.
+fn main(t: f32) -> vec2f {
+    let u = 1.0 - t;
+    return u * u * u * anchor_1()
+        + 3.0 * t * u * u * handle_1()
+        + 3.0 * t * t * u * handle_2()
+        + t * t * t * anchor_2();
+}
+```
