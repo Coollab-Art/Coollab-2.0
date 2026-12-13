@@ -550,7 +550,7 @@ fn the_inspector_button_triggers_an_event_for_one_step() {
     const SPAWN_BURST: &str = "Particles/Spawn Burst on Event.clbbrick";
     let mut editor = TestEditor::new();
     let text = include_str!("../../res/Library/Particles/Spawn Burst on Event.clbbrick").replace(
-        r#"widget: "function", default: "coollab::events.on_first_frame", "#,
+        r#", widget: "function", default: "coollab::events.on_first_frame""#,
         "",
     );
     reload_entry(&mut editor, rule_entry(SPAWN_BURST, &text));
