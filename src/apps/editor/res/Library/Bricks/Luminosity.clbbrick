@@ -1,0 +1,29 @@
+```md
+The luminance of the colour on top, with the hue and the saturation of the one below.
+```
+
+```json5
+{
+    inputs: [
+        {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
+        {id: "opacity", type: "Percentage", default: 1},
+    ],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
+    keywords: ["luminance"],
+}
+```
+
+```wgsl
+import coollab::blend::{composited, unpremultiplied, luminance_of, with_luminance};
+
+// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingluminosity
+fn main() -> vec4f {
+    let above = over();
+    let below = under();
+    let backdrop = unpremultiplied(below);
+    let source = unpremultiplied(above);
+    let blended = with_luminance(backdrop, luminance_of(source));
+    return composited(above, below, blended, opacity());
+}
+```

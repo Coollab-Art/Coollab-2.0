@@ -1,0 +1,28 @@
+```md
+Darker than Multiply: the two colours added, less white.
+```
+
+```json5
+{
+    inputs: [
+        {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
+        {id: "opacity", type: "Percentage", default: 1},
+    ],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
+}
+```
+
+```wgsl
+import coollab::blend::{composited, unpremultiplied};
+
+// An image editors' blend mode, laid as W3C's Compositing and Blending Level 1 lays its own: https://www.w3.org/TR/compositing-1/
+fn main() -> vec4f {
+    let above = over();
+    let below = under();
+    let backdrop = unpremultiplied(below);
+    let source = unpremultiplied(above);
+    let blended = max(backdrop + source - 1.0, vec3f(0.0));
+    return composited(above, below, blended, opacity());
+}
+```

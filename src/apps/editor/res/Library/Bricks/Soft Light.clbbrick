@@ -1,0 +1,36 @@
+```md
+Darkens or lightens the image below as the colour on top is darker or lighter than mid grey, as a diffuse spotlight.
+```
+
+```json5
+{
+    inputs: [
+        {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
+        {id: "opacity", type: "Percentage", default: 1},
+    ],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
+}
+```
+
+```wgsl
+import coollab::blend::{composited, unpremultiplied};
+
+// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingsoftlight
+fn main() -> vec4f {
+    let above = over();
+    let below = under();
+    let backdrop = unpremultiplied(below);
+    let source = unpremultiplied(above);
+    let darkened = backdrop - (1.0 - 2.0 * source) * backdrop * (1.0 - backdrop);
+    let lightened = backdrop + (2.0 * source - 1.0) * (under_white(backdrop) - backdrop);
+    let blended = select(darkened, lightened, source > vec3f(0.5));
+    return composited(above, below, blended, opacity());
+}
+
+/// What `backdrop` becomes under a white source (W3C's `D(Cb)`).
+fn under_white(backdrop: vec3f) -> vec3f {
+    let curve = ((16.0 * backdrop - 12.0) * backdrop + 4.0) * backdrop;
+    return select(sqrt(backdrop), curve, backdrop <= vec3f(0.25));
+}
+```

@@ -1,0 +1,25 @@
+```json5
+{
+    inputs: [
+        {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
+        {id: "opacity", type: "Percentage", default: 1},
+    ],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
+    keywords: ["max"],
+}
+```
+
+```wgsl
+import coollab::blend::{composited, unpremultiplied};
+
+// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendinglighten
+fn main() -> vec4f {
+    let above = over();
+    let below = under();
+    let backdrop = unpremultiplied(below);
+    let source = unpremultiplied(above);
+    let blended = max(backdrop, source);
+    return composited(above, below, blended, opacity());
+}
+```

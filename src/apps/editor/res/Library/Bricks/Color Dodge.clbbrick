@@ -1,0 +1,29 @@
+```md
+Brightens the image below toward the colour on top, saturating it: black on top leaves it unchanged.
+```
+
+```json5
+{
+    inputs: [
+        {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
+        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
+        {id: "opacity", type: "Percentage", default: 1},
+    ],
+    outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
+}
+```
+
+```wgsl
+import coollab::blend::{composited, unpremultiplied};
+
+// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingcolordodge
+fn main() -> vec4f {
+    let above = over();
+    let below = under();
+    let backdrop = unpremultiplied(below);
+    let source = unpremultiplied(above);
+    let dodged = min(vec3f(1.0), backdrop / max(1.0 - source, vec3f(1e-6)));
+    let blended = select(dodged, vec3f(0.0), backdrop <= vec3f(0.0));
+    return composited(above, below, blended, opacity());
+}
+```

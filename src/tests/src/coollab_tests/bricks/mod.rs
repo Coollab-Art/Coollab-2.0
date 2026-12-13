@@ -54,6 +54,10 @@ coollab_tests!(
     radial_gradient,
     ramp_into_a_colour_without_alpha,
     ramp_of_an_image_keeps_its_transparency,
+    rainbow_multiplied_over_a_gradient,
+    rainbow_color_dodged_over_a_gradient,
+    rainbow_soft_lit_over_a_gradient,
+    rainbow_coloring_a_gradient,
     ring_of_diamonds,
     rotated_twice,
     screen_of_two_images,
@@ -181,6 +185,15 @@ fn into_dithering_offset(offset_brick: &str, timed: Option<&str>) -> Result<Proj
 /// same scene twice -, wired as `wires` wires them (by their indices in `bricks`: from a UiNode's output to
 /// another's input), their unwired inputs set as `values` sets them, the last shown through an
 /// image Output.
+/// The shipped Palette's rainbow laid over the shipped Radial Gradient by the shipped blend `mode`.
+fn rainbow_over_gradient(mode: &str) -> Result<Project> {
+    shipped_chain(
+        &["Palette", "Radial Gradient", mode],
+        &[(0, "main", 2, "over"), (1, "main", 2, "under")],
+        &[],
+    )
+}
+
 fn shipped_chain(
     bricks: &[&str],
     wires: &[(usize, &str, usize, &str)],

@@ -71,41 +71,87 @@ impl FileFormat for ModuleText {
 /// editor's resources as its library reads them: `coollab::dimension` a file per dimension.
 #[cfg(any(test, feature = "test-support"))]
 pub fn shipped_modules() -> compiler::SharedModuleResolver {
-    compiler::SharedModuleResolver::new(compiler::StaticModules(&[
-        (
-            "coollab::angle",
-            None,
-            include_str!("../../../../apps/editor/res/Library/Modules/angle.wgsl"),
-        ),
-        (
-            "coollab::random",
-            None,
-            include_str!("../../../../apps/editor/res/Library/Modules/random.wgsl"),
-        ),
-        (
-            "coollab::particle_shape",
-            None,
-            include_str!("../../../../apps/editor/res/Library/Modules/particle_shape.wgsl"),
-        ),
-        (
-            "coollab::dimension",
-            Some(Dimension::Two),
-            include_str!("../../../../apps/editor/res/Library/Modules/dimension/2d.wgsl"),
-        ),
-        (
-            "coollab::dimension",
-            Some(Dimension::Three),
-            include_str!("../../../../apps/editor/res/Library/Modules/dimension/3d.wgsl"),
-        ),
-        (
-            "coollab::keyframe_table",
-            None,
-            include_str!("../../../../apps/editor/res/Library/Modules/keyframe_table.wgsl"),
-        ),
-        (
-            "coollab::extrapolation",
-            None,
-            include_str!("../../../../apps/editor/res/Library/Modules/extrapolation.wgsl"),
-        ),
-    ]))
+    compiler::SharedModuleResolver::new(compiler::StaticModules(SHIPPED_MODULES))
+}
+
+/// Each module of the shipped library: its path, its dimension, its text. Every file is listed
+/// (`every_shipped_module_is_listed`).
+#[cfg(any(test, feature = "test-support"))]
+const SHIPPED_MODULES: &[(&str, Option<Dimension>, &str)] = &[
+    (
+        "coollab::angle",
+        None,
+        include_str!("../../../../apps/editor/res/Library/Modules/angle.wgsl"),
+    ),
+    (
+        "coollab::random",
+        None,
+        include_str!("../../../../apps/editor/res/Library/Modules/random.wgsl"),
+    ),
+    (
+        "coollab::particle_shape",
+        None,
+        include_str!("../../../../apps/editor/res/Library/Modules/particle_shape.wgsl"),
+    ),
+    (
+        "coollab::dimension",
+        Some(Dimension::Two),
+        include_str!("../../../../apps/editor/res/Library/Modules/dimension/2d.wgsl"),
+    ),
+    (
+        "coollab::dimension",
+        Some(Dimension::Three),
+        include_str!("../../../../apps/editor/res/Library/Modules/dimension/3d.wgsl"),
+    ),
+    (
+        "coollab::keyframe_table",
+        None,
+        include_str!("../../../../apps/editor/res/Library/Modules/keyframe_table.wgsl"),
+    ),
+    (
+        "coollab::extrapolation",
+        None,
+        include_str!("../../../../apps/editor/res/Library/Modules/extrapolation.wgsl"),
+    ),
+    (
+        "coollab::blend",
+        None,
+        include_str!("../../../../apps/editor/res/Library/Modules/blend.wgsl"),
+    ),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::SHIPPED_MODULES;
+    use std::path::Path;
+
+    /// A module missing from the list would leave the tests app unable to compile a Brick
+    /// importing it, while the editor reads it fine.
+    #[test]
+    fn every_shipped_module_is_listed() {
+        let folder =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../apps/editor/res/Library/Modules");
+        let mut unlisted = Vec::new();
+        let mut pending = vec![folder];
+        while let Some(directory) = pending.pop() {
+            for entry in std::fs::read_dir(&directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path
+                    .extension()
+                    .is_some_and(|extension| extension == "wgsl")
+                {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    if !SHIPPED_MODULES.iter().any(|(_, _, listed)| *listed == text) {
+                        unlisted.push(path);
+                    }
+                }
+            }
+        }
+        assert!(
+            unlisted.is_empty(),
+            "add them to `SHIPPED_MODULES`: {unlisted:?}"
+        );
+    }
 }
