@@ -11,7 +11,7 @@ use super::GpuLane;
 use super::driven_simulation::bind_texture;
 use super::widget_renders::WidgetSubject;
 use crate::command::PreviewSource;
-use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE, FAULT_GPU_DEVICE};
+use crate::debug_options::{self, CACHE_TINY_BUDGET, FAULT_COMPILE, FAULT_GPU_DEVICE};
 use crate::document::{NodeId, SceneId, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
@@ -36,7 +36,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{Error, OptionExt, Result, internal_error, user_error};
+use utils::{Error, ErrorKind, OptionExt, Result, internal_error, user_error};
 use web_time::Instant;
 
 /// The UiNode of `node_ids` an error or a warning points at, by the
@@ -551,15 +551,11 @@ impl EditorState {
         let Some(render_size) = self.preview_size else {
             return Ok(()); // The Preview tab hasn't been laid out yet.
         };
-        // Told by its own status (`StatusKey::GpuCrash`).
+        // Paused by a GPU crash: no render, and no error here, `StatusKey::GpuCrash` shows it. A
+        // capture under way is told no frame comes.
         if self.preview_gpu_crash.is_some() {
+            self.preview_captures.no_frame();
             return Ok(());
-        }
-        if FAULT_GPU_DEVICE.is_on() {
-            self.pause_after_a_gpu_crash(user_error!(
-                "the GPU was lost (pretend, from the Debug menu)"
-            ));
-            return self.projects.view_changed();
         }
         // A few textures' worth.
         const TINY_BUDGET_IN_BYTES: u64 = 16 << 20;
@@ -592,6 +588,9 @@ impl EditorState {
         else {
             return Ok(());
         };
+        let rendered = debug_options::or_pretend(&FAULT_GPU_DEVICE, rendered, || {
+            user_error!("the GPU was lost (pretend, from the Debug menu)").attach(DeviceLost)
+        });
         self.preview_captures.after_frame(runtime, frame_capture);
         // A one-off: the frames go on, untimed.
         if let Err(error) = self.preview_profile.after_frame(runtime) {
@@ -613,10 +612,10 @@ impl EditorState {
             }
             // The device was recreated, the simulation dropped: the graph compiles again, for the
             // new one, in the background, and renders once the user resumes it - a scene too
-            // heavy for the GPU would crash it again and again (feedback 2026-12-12-fdbc76c9).
+            // heavy for the GPU would crash it again and again
+            // (`368-Preview Paused by a GPU Crash.md`).
             Err(error) if error.find::<DeviceLost>().is_some() => {
-                self.pause_after_a_gpu_crash(error);
-                return self.projects.view_changed();
+                return self.pause_after_a_gpu_crash(error);
             }
             Err(error) if error.find::<OutOfGpuMemory>().is_some() => {
                 return Err(error.fix("reset the preview's time to 0"));
@@ -635,10 +634,11 @@ impl EditorState {
 
 impl EditorState {
     /// The GPU crashed rendering the preview, as `lost` says: its simulation, built for the device
-    /// gone, is dropped, and it renders nothing until resumed.
-    fn pause_after_a_gpu_crash(&mut self, lost: Error) {
+    /// gone, is dropped, and it renders nothing until resumed, the project's view keeping it.
+    fn pause_after_a_gpu_crash(&mut self, lost: Error) -> Result<()> {
         self.drop_simulation();
-        self.preview_gpu_crash = Some(gpu_crash(Some(lost)));
+        self.preview_gpu_crash = Some(paused_by_a_gpu_crash(Some(lost)));
+        self.projects.view_changed()
     }
 
     /// Everything the compiled executable depends on. Moving a UiNode is not in
@@ -712,16 +712,19 @@ impl GpuLane {
     }
 }
 
-/// Why the preview renders nothing until resumed: the GPU crashed rendering it, of `lost` when
-/// it did in this session. "Crashed" for the user, whatever lost the device: a timeout's reset,
-/// a driver's crash, its memory.
-pub(super) fn gpu_crash(lost: Option<Error>) -> Error {
+/// Why the preview renders nothing until resumed: the GPU crashed rendering it. `lost` is the
+/// device's loss when it happened in this session, `None` when the reopened project remembers it.
+/// "Crashed" for the user, whatever lost the device: a timeout's reset, a driver's crash, its
+/// memory.
+pub(super) fn paused_by_a_gpu_crash(lost: Option<Error>) -> Error {
     let headline = "paused the preview: the GPU crashed while rendering this scene";
     match lost {
-        Some(lost) => lost.context(headline),
-        None => user_error!("{headline}"),
+        // The runtime tells the loss itself to the first pull only: a later one, of a simulation
+        // built for the device lost, is told it is stale, which is no bug here.
+        Some(lost) if lost.kind() == ErrorKind::User => lost.context(headline),
+        Some(_) | None => user_error!("{headline}"),
     }
-    .fix("make the scene lighter (fewer particles, a smaller radius, a lower resolution), then click Resume")
+    .fix("make the scene lighter (fewer particles, a smaller radius, a lower resolution), then resume the preview")
 }
 
 /// The preview as `preview.screenshot` reads it: frames read back from
@@ -732,7 +735,8 @@ pub(super) struct RuntimePreview<'a> {
     /// The values its simulation reads; `None` until a compile lands.
     pub values: Option<&'a ValueStore>,
     pub clock: &'a mut LiveClock,
-    pub is_paused_by_a_gpu_crash: bool,
+    /// Why it renders nothing until resumed, if the GPU crashed rendering it.
+    pub gpu_crash: &'a mut Option<Error>,
 }
 
 impl PreviewSource for RuntimePreview<'_> {
@@ -741,7 +745,11 @@ impl PreviewSource for RuntimePreview<'_> {
     }
 
     fn is_paused_by_a_gpu_crash(&self) -> bool {
-        self.is_paused_by_a_gpu_crash
+        self.gpu_crash.is_some()
+    }
+
+    fn resume_after_a_gpu_crash(&mut self) {
+        *self.gpu_crash = None;
     }
 
     fn has_simulation(&self) -> bool {

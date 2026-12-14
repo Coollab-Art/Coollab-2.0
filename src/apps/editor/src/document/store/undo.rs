@@ -9,15 +9,15 @@ use loro::{LoroDoc, LoroMap, PeerID, ValueOrContainer};
 use std::collections::BTreeSet;
 use utils::{Result, ResultExt};
 
-/// After an undo: puts back every field the undo changed although another
-/// peer was the last to write it before - an undo reverts my own work, never
-/// a teammate's newer one. Loro's undo alone writes my old value over it.
+/// After an undo of `before`, the document as it was: puts back every field the undo changed
+/// although another peer was the last to write it before - an undo reverts my own work, never a
+/// teammate's newer one. Loro's undo alone writes my old value over it.
 /// See `209-Undo Scope and Drag Preview.md`.
-pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, old: &LoroDoc) -> Result<()> {
+pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &LoroDoc) -> Result<()> {
     let me = doc.peer_id();
     // A scene or a UiNode the undo deleted loses a teammate's changes to it
     // with it: accepted, see `209-Undo Scope and Drag Preview.md`.
-    for (old_scene, scene) in common_children(&old.get_map(SCENES), &doc.get_map(SCENES)) {
+    for (old_scene, scene) in common_children(&before.get_map(SCENES), &doc.get_map(SCENES)) {
         for field in [NAME, ORDER, SOURCE, ORIGIN, FOLDER, SHAPE, RESOLUTION_SCALE] {
             keep_other_change(&old_scene, &scene, field, me)?;
         }
@@ -106,7 +106,7 @@ pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, old: &LoroDoc) -> 
             }
         }
     }
-    for (old_asset, asset) in common_children(&old.get_map(ASSETS), &doc.get_map(ASSETS)) {
+    for (old_asset, asset) in common_children(&before.get_map(ASSETS), &doc.get_map(ASSETS)) {
         for field in [FILE, COPY_FROM, CONTENT_HASH, REVISION] {
             keep_other_change(&old_asset, &asset, field, me)?;
         }

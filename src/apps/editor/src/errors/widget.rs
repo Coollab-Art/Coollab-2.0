@@ -68,6 +68,11 @@ pub fn show_location_link(ui: &mut Ui, report: &Report, commands: &mut CommandQu
                 commands.push(commands::image_export_dialog::Open);
             }
         }
+        Some(Location::PausedPreview) => {
+            if ui.link("Resume the preview").clicked() {
+                commands.push(commands::preview::ResumeAfterGpuCrash);
+            }
+        }
         Some(Location::CostliestNodes(nodes)) => {
             if let Some(costliest) = nodes.first() {
                 let halve = ui.link("Render the costliest node at half its resolution");

@@ -509,6 +509,25 @@ impl LeafType {
         Self::of(value_type, Form::Value)
     }
 
+    /// The type of a `Value` of `value_type`: a colour's always has an alpha.
+    pub const fn of_a_value(value_type: ValueType) -> Self {
+        Self {
+            value_type,
+            form: Form::Value,
+            wrappers: Wrappers {
+                with_alpha: value_type.is_color(),
+                ..Wrappers::NONE
+            },
+        }
+    }
+
+    /// The type of the `Value`s a slot of it holds ([`Self::of_a_value`]): itself, with alpha for
+    /// an opaque colour's, a colour value's alpha unused there.
+    pub fn of_its_values(self) -> Self {
+        let is_a_colour_value = self.form == Form::Value && self.value_type.is_color();
+        self.with_alpha_if(is_a_colour_value)
+    }
+
     /// A function of a `Position2D` giving `value_type`.
     pub const fn function_of_a_position_2d(value_type: ValueType) -> Self {
         Self::of(value_type, Form::FUNCTION_OF_A_POSITION_2D)

@@ -43,7 +43,6 @@ use slots::LibraryEntryId;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{EditingSpec, ElementRole, SlotId, SlotPath, SlotType, ValueType};
 use std::collections::BTreeSet;
-use utils::DebugOptionValue;
 
 pub(super) const SPRAY: &str = "spray.clbbrick";
 
@@ -800,10 +799,7 @@ fn a_render_warning_is_located_on_its_node() {
 fn a_pool_stops_growing_at_the_gpu_budget() {
     let mut editor = TestEditor::new();
     editor
-        .run_command(debug_options::Set {
-            id: "cache.tiny_budget".to_owned(),
-            value: DebugOptionValue::Switch(true),
-        })
+        .run_command(debug_options::Set::switch("cache.tiny_budget", true))
         .unwrap();
     let graph = editor.shown_scene();
     let particles = add_particle_scene(&mut editor);
@@ -886,10 +882,7 @@ fn set_min_rate(editor: &mut TestEditor, placed: NodeId, rate_in_hertz: f64) {
 /// Turns `fault.call_error` on: every call of a placed scene fails.
 fn fail_every_call(editor: &mut TestEditor) {
     editor
-        .run_command(debug_options::Set {
-            id: "fault.call_error".to_owned(),
-            value: DebugOptionValue::Switch(true),
-        })
+        .run_command(debug_options::Set::switch("fault.call_error", true))
         .unwrap();
 }
 

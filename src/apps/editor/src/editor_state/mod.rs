@@ -286,7 +286,7 @@ pub struct EditorState {
     /// `FramesInFlight::MAX` are, a frame submits none.
     frames_in_flight: FramesInFlight,
     /// Why the preview renders nothing: the GPU crashed rendering it, here or in an earlier
-    /// session of the project (`ProjectView`), until `preview.resume`.
+    /// session of the project (`ProjectView`), until `preview.resume_after_gpu_crash`.
     preview_gpu_crash: Option<Error>,
     /// `gpu.capture_frames` under way or waiting.
     preview_captures: PreviewCaptures,

@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Refusal,
-    Risk, StaticRisk,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -11,11 +11,11 @@ use utils::Result;
 /// again: lighten the scene, then resume.
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Resume;
+pub struct ResumeAfterGpuCrash;
 
-impl Command for Resume {
+impl Command for ResumeAfterGpuCrash {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        ctx.resume_requested = true;
+        ctx.preview.resume_after_a_gpu_crash();
         ctx.projects.view_changed()?;
         Ok(CommandOutput::Nothing.into())
     }
@@ -24,10 +24,7 @@ impl Command for Resume {
         if ctx.preview.is_paused_by_a_gpu_crash() {
             Availability::Available
         } else {
-            Availability::Unavailable {
-                reason: "the preview is not paused by a GPU crash".to_owned(),
-                refusal: Refusal::NothingToDo,
-            }
+            Availability::nothing_to_do("the preview is not paused by a GPU crash")
         }
     }
 
@@ -41,6 +38,6 @@ impl Command for Resume {
 }
 
 /// It may crash the GPU again, which pauses the preview again: nothing of the project is lost.
-impl StaticRisk for Resume {
+impl StaticRisk for ResumeAfterGpuCrash {
     const RISK: Risk = Risk::NonDestructive;
 }

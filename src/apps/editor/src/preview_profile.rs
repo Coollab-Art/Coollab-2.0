@@ -119,15 +119,17 @@ impl PreviewProfile {
     /// cache.
     pub fn is_animating(&self, now: Instant) -> bool {
         // A frame is counted a frame or two late: a count older than this,
-        // past the time the GPU takes for the frames it may have queued,
-        // means the preview stopped. A preview slower than the UI is counted
-        // as seldom as it renders, and a UI frame waiting behind it begins
-        // long after the last count.
+        // past the time the frames the GPU may have queued take - estimated
+        // from the last counted frame's UiNodes -, means the preview stopped.
+        // A preview slower than the UI is counted as seldom as it renders,
+        // and a UI frame waiting behind it begins long after the last count.
         const STOPPED_AFTER: Duration = Duration::from_millis(200);
+        const QUEUED_FRAMES: u32 = FramesInFlight::MAX as u32;
         self.last_counted.is_some_and(|counted| {
-            let queued = counted.nodes_time * FramesInFlight::MAX as u32;
+            let queued_gpu_time = counted.nodes_time.saturating_mul(QUEUED_FRAMES);
             counted.executed_any
-                && now.saturating_duration_since(counted.at) < queued + STOPPED_AFTER
+                && now.saturating_duration_since(counted.at)
+                    < queued_gpu_time.saturating_add(STOPPED_AFTER)
         })
     }
 
@@ -408,7 +410,27 @@ mod tests {
         assert!(costliest_of(&[]).is_empty());
     }
 
-    fn counted(ago: Duration, nodes_time: Duration) -> (PreviewProfile, Instant) {
+    /// The preview's last frame took 1.5 s and was counted 1 s ago: it still
+    /// animates, up to two such frames may still be queued (reports
+    /// 2026-12-14-009b12a9 and others, wrongly blamed on the UI).
+    #[test]
+    fn a_slow_preview_animates_until_its_next_frames_are_overdue() {
+        let (profile, now) =
+            profile_counted_ago(Duration::from_secs(1), Duration::from_millis(1500));
+        assert!(profile.is_animating(now));
+        let (profile, now) =
+            profile_counted_ago(Duration::from_secs(4), Duration::from_millis(1500));
+        assert!(!profile.is_animating(now));
+    }
+
+    #[test]
+    fn a_fast_preview_not_counted_for_a_while_has_stopped() {
+        let (profile, now) = profile_counted_ago(Duration::from_secs(1), Duration::from_millis(5));
+        assert!(!profile.is_animating(now));
+    }
+
+    /// A profile whose last frame, of UiNodes taking `nodes_time`, was counted `ago`.
+    fn profile_counted_ago(ago: Duration, nodes_time: Duration) -> (PreviewProfile, Instant) {
         let now = Instant::now();
         let profile = PreviewProfile {
             last_counted: Some(CountedFrame {
@@ -419,23 +441,6 @@ mod tests {
             ..PreviewProfile::default()
         };
         (profile, now)
-    }
-
-    /// A UI frame waiting a second behind a preview frame of a second and a
-    /// half begins a second after its count: the preview still animates
-    /// (reports 2026-12-14-009b12a9 and others, wrongly blamed on the UI).
-    #[test]
-    fn a_slow_preview_animates_until_its_next_frames_are_overdue() {
-        let (profile, now) = counted(Duration::from_secs(1), Duration::from_millis(1500));
-        assert!(profile.is_animating(now));
-        let (profile, now) = counted(Duration::from_secs(4), Duration::from_millis(1500));
-        assert!(!profile.is_animating(now));
-    }
-
-    #[test]
-    fn a_fast_preview_not_counted_for_a_while_has_stopped() {
-        let (profile, now) = counted(Duration::from_secs(1), Duration::from_millis(5));
-        assert!(!profile.is_animating(now));
     }
 
     #[test]

@@ -11,7 +11,6 @@ use crate::test_harness::TestEditor;
 use egui_kittest::kittest::Queryable;
 use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
-use utils::DebugOptionValue;
 
 fn is_unavailable(completion: CommandCompletion) -> bool {
     matches!(completion, CommandCompletion::Unavailable { .. })
@@ -85,10 +84,7 @@ fn closing_the_window_leaves_the_commands_recording_running() {
     let mut editor = TestEditor::new();
     let switch = |editor: &mut TestEditor, value| {
         editor
-            .run_command(Set {
-                id: PROFILER_SCOPE_TIMINGS.id.to_owned(),
-                value: DebugOptionValue::Switch(value),
-            })
+            .run_command(Set::switch(PROFILER_SCOPE_TIMINGS.id, value))
             .unwrap();
         editor.step();
     };
@@ -165,10 +161,7 @@ fn the_op_profile_window_and_the_performance_badges_draw() {
     editor.add_blank_graph_scene();
     place(&mut editor, "trail.fs", egui::Pos2::ZERO);
     editor
-        .run_command(Set {
-            id: PROFILER_OP_PROFILE.id.to_owned(),
-            value: DebugOptionValue::Switch(true),
-        })
+        .run_command(Set::switch(PROFILER_OP_PROFILE.id, true))
         .unwrap();
     editor.ui().get_by_label("Performance").click();
     editor.settle();

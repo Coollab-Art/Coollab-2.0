@@ -1,6 +1,7 @@
 //! Switching the editor to another project, and the steps of saving it that
 //! need the editor: what the tasks in `project` call on the Main lane.
 
+use super::graph::paused_by_a_gpu_crash;
 use super::{EditorState, NEW_PROJECT_TEMPLATE, PREVIEW_FRAME_RATE_IN_HERTZ};
 use crate::cleanup_prompt::Cleanup;
 use crate::command::History;
@@ -19,7 +20,6 @@ use crate::project::{
 use scene_format::EntryMetadata;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use super::graph::gpu_crash;
 use utils::{Error, Result, ResultExt};
 
 impl EditorState {
@@ -125,7 +125,9 @@ impl EditorState {
         // happens even when the same project is opened again.
         self.drop_simulation();
         self.gpu_lane.clock = (view.preview).clock(PREVIEW_FRAME_RATE_IN_HERTZ);
-        self.preview_gpu_crash = view.preview_crashed_the_gpu.then(|| gpu_crash(None));
+        self.preview_gpu_crash = view
+            .preview_crashed_the_gpu
+            .then(|| paused_by_a_gpu_crash(None));
         self.brought_in_assets.clear();
         self.bring_ins_looked_for_at = None;
         self.show_every_interface_failure();
@@ -217,7 +219,7 @@ impl EditorState {
             return Ok(None);
         }
         encode_view(&self.view())
-            .internal_context("could not encode where the preview was")
+            .internal_context("could not encode the view of the project")
             .map(Some)
     }
 

@@ -13,7 +13,7 @@ use image::GenericImageView;
 use runtime::PlaybackSpeed;
 use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
-use utils::DebugOptionValue;
+use utils::ErrorKind;
 
 /// The user can fix it, so it must not read as a bug of ours.
 #[test]
@@ -418,15 +418,18 @@ fn a_gpu_crash_pauses_the_preview_until_resumed_even_once_reopened() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
-    let fault = |value| commands::debug_options::Set {
-        id: "fault.gpu_device_lost".to_owned(),
-        value: DebugOptionValue::Switch(value),
-    };
+    let fault = |value| commands::debug_options::Set::switch("fault.gpu_device_lost", value);
     editor.run_command(fault(true)).unwrap();
     editor.step();
     editor.run_command(fault(false)).unwrap();
     editor.settle();
-    while editor.take_error().is_some() {}
+    // The crash, told as the user's to act on, never as a bug.
+    let take_user_errors = |editor: &mut TestEditor| {
+        while let Some(error) = editor.take_error() {
+            assert_eq!(error.kind(), ErrorKind::User, "{error}");
+        }
+    };
+    take_user_errors(&mut editor);
     let is_paused = |editor: &mut TestEditor| {
         editor.errors.status(&StatusKey::GpuCrash).is_some()
             && matches!(
@@ -436,7 +439,7 @@ fn a_gpu_crash_pauses_the_preview_until_resumed_even_once_reopened() {
     };
     assert!(is_paused(&mut editor));
 
-    let first = folder(&editor);
+    let crashed_project = folder(&editor);
     let views_folder = editor.projects().views_folder.clone();
     let id = editor.projects().current.as_ref().unwrap().id().to_owned();
     editor.step_until("the view saved", |_| {
@@ -450,16 +453,18 @@ fn a_gpu_crash_pauses_the_preview_until_resumed_even_once_reopened() {
     assert!(editor.errors.status(&StatusKey::GpuCrash).is_none());
     editor
         .run_command(commands::project::Open {
-            path: first.join(MANIFEST),
+            path: crashed_project.join(MANIFEST),
         })
         .unwrap();
     // What a reopened project previews is what is placed next, which an edit does not resume.
     place(&mut editor, "generator.fs", Pos2::new(100.0, 0.0));
     editor.settle();
-    while editor.take_error().is_some() {}
+    take_user_errors(&mut editor);
     assert!(is_paused(&mut editor));
 
-    editor.run_command(commands::preview::Resume).unwrap();
+    editor
+        .run_command(commands::preview::ResumeAfterGpuCrash)
+        .unwrap();
     editor.settle();
     assert!(editor.errors.status(&StatusKey::GpuCrash).is_none());
     assert!(!matches!(

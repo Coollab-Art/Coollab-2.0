@@ -305,8 +305,14 @@ impl EditorState {
         // fires from here when the frame submitted nothing.
         let polled = self.gpu_lane.runtime.poll_device();
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
-        let crash = self.preview_gpu_crash.clone().map_or(Ok(()), Err);
-        self.errors.set_status_from(StatusKey::GpuCrash, crash);
+        match &self.preview_gpu_crash {
+            Some(crash) => {
+                let resume = Some(Location::PausedPreview);
+                self.errors
+                    .set_status(StatusKey::GpuCrash, crash.clone(), resume);
+            }
+            None => self.errors.clear_status(&StatusKey::GpuCrash),
+        }
         self.keep_audio_input_open();
         let (audio, audio_file) = self.audio_problems();
         let audio = debug_options::or_pretend(&FAULT_AUDIO_DEVICE, audio, || {
@@ -372,7 +378,7 @@ impl EditorState {
             preview_texture,
             values: self.gpu_lane.preview.simulation().map(Simulation::values),
             clock: &mut self.gpu_lane.clock,
-            is_paused_by_a_gpu_crash: self.preview_gpu_crash.is_some(),
+            gpu_crash: &mut self.preview_gpu_crash,
         };
         let preview_values = preview_source.values;
         let preview_size = &mut self.preview_size;
@@ -679,12 +685,8 @@ impl EditorState {
         // Taken while `ctx` still borrows the GPU lane. A restart keeps the
         // value store: they fire in the restarted simulation.
         let events_to_trigger = take(&mut ctx.events_to_trigger);
-        let resume_requested = ctx.resume_requested;
         if ctx.restart_requested {
             self.gpu_lane.restart_preview();
-        }
-        if resume_requested {
-            self.preview_gpu_crash = None;
         }
         for key in events_to_trigger {
             if let Err(error) = self.gpu_lane.trigger_event(key) {

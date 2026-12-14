@@ -9,15 +9,9 @@ use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
-use utils::DebugOptionValue;
 
 fn switch_on(editor: &mut TestEditor, id: &str) {
-    editor
-        .run_command(Set {
-            id: id.to_owned(),
-            value: DebugOptionValue::Switch(true),
-        })
-        .unwrap();
+    editor.run_command(Set::switch(id, true)).unwrap();
 }
 
 #[test]
@@ -93,10 +87,7 @@ fn a_choice_is_set_by_name_and_refuses_on_or_off() {
         )
         .unwrap();
     assert_eq!(BAKES_FORCE.choice(), Some("never"));
-    let refused = editor.try_run_command(Set {
-        id: BAKES_FORCE.id.to_owned(),
-        value: DebugOptionValue::Switch(true),
-    });
+    let refused = editor.try_run_command(Set::switch(BAKES_FORCE.id, true));
     assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
 
     let _editor = editor.restart();

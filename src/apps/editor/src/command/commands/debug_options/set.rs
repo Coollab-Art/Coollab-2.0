@@ -19,6 +19,16 @@ pub struct Set {
     pub value: DebugOptionValue,
 }
 
+impl Set {
+    /// Switches the toggle or the window `id` on or off.
+    pub fn switch(id: &str, on: bool) -> Self {
+        Self {
+            id: id.to_owned(),
+            value: DebugOptionValue::Switch(on),
+        }
+    }
+}
+
 impl Command for Set {
     fn execute(self: Box<Self>, _ctx: &mut CommandContext) -> Result<CommandCompletion> {
         find_option(&self.id)?.set_value(&self.value)?;

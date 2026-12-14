@@ -69,10 +69,7 @@ fn show_entries(ui: &mut egui::Ui, query: &mut String, commands: &mut CommandQue
                         .checkbox(&mut on, label(option))
                         .on_hover_text(option.description());
                     if response.changed() || picked_with_enter {
-                        commands.push(Set {
-                            id: option.id.to_owned(),
-                            value: DebugOptionValue::Switch(!option.is_on()),
-                        });
+                        commands.push(Set::switch(option.id, !option.is_on()));
                     }
                 }
             },

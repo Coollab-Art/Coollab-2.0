@@ -322,7 +322,7 @@ impl ValueType {
     }
 
     /// `Color` or `Radiance`: what a colour encoding stores.
-    pub fn is_color(&self) -> bool {
+    pub const fn is_color(&self) -> bool {
         matches!(self, ValueType::Color | ValueType::Radiance)
     }
 

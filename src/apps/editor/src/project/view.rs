@@ -1,6 +1,6 @@
 //! What one user last saw of a project, kept on their machine and never in its document, which
-//! its collaborators share: where the preview's time stood and whether it played. Reopening the
-//! project comes back to it. Per machine: the same person on two machines finds each one's own.
+//! its collaborators share: where the preview's time stood, whether it played, and whether a GPU
+//! crash paused it. Reopening the project comes back to it. Per machine: the same person on two machines finds each one's own.
 //! The speed is the project's, in its document. The shape saved, converted to and from the
 //! preview's clock (`runtime::LiveClock`).
 

@@ -43,6 +43,8 @@ pub enum Location {
     /// The few UiNodes that cost the preview the most, the costliest first: its links turn the
     /// performance badges on and show them, or halve the costliest's resolution.
     CostliestNodes(Vec<NodeId>),
+    /// The preview a GPU crash paused: its link resumes it.
+    PausedPreview,
 }
 
 /// An ongoing condition, one at a time per key.
@@ -55,6 +57,7 @@ pub enum StatusKey {
     /// The graph renders, degraded: a pool past the slots the GPU indexes.
     /// Not drawn over the preview, which still shows what was asked.
     RenderWarning,
+    /// Polling the GPU device for what it finished failed.
     GpuDevice,
     /// The GPU crashed rendering the preview, which renders nothing until resumed.
     GpuCrash,
@@ -119,7 +122,10 @@ impl Report {
         match &self.location {
             Some(Location::Nodes(nodes)) => nodes,
             // Slow is no fault of the UiNode's: no badge on it.
-            Some(Location::ExportDialog | Location::CostliestNodes(_)) | None => &[],
+            Some(
+                Location::ExportDialog | Location::CostliestNodes(_) | Location::PausedPreview,
+            )
+            | None => &[],
         }
     }
 }
@@ -364,6 +370,7 @@ impl Errors {
             // Before the details, which run over several lines.
             Some(Location::Nodes(nodes)) => format!("at nodes {nodes:?}: "),
             Some(Location::ExportDialog) => "in the export dialog: ".to_owned(),
+            Some(Location::PausedPreview) => "in the preview: ".to_owned(),
             Some(Location::CostliestNodes(nodes)) => format!("costliest nodes {nodes:?}: "),
             None => String::new(),
         };

@@ -145,14 +145,10 @@ pub fn show_preview(
     if shown.is_empty() {
         return;
     }
-    let crashed = errors.status(&StatusKey::GpuCrash).is_some();
     egui::Frame::popup(ui.style()).show(ui, |ui| {
         for report in shown {
             show_error_body(ui, &report.error);
             show_location_link(ui, report, commands);
-        }
-        if crashed && ui.button("Resume").clicked() {
-            commands.push(commands::preview::Resume);
         }
     });
 }

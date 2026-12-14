@@ -4,7 +4,6 @@ use crate::debug_options::all_options;
 use crate::test_harness::TestEditor;
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
-use utils::DebugOptionValue;
 
 fn open_and_type(editor: &mut TestEditor, query: &str) {
     editor.run_command(commands::palette::Open).unwrap();
@@ -78,14 +77,13 @@ fn every_fault_surfaces_an_error() {
     for id in &faults {
         for value in [true, false] {
             editor
-                .run_command(commands::debug_options::Set {
-                    id: (*id).to_owned(),
-                    value: DebugOptionValue::Switch(value),
-                })
+                .run_command(commands::debug_options::Set::switch(id, value))
                 .unwrap();
         }
-        // A device lost pauses the preview until resumed, which the faults after it render.
-        editor.try_run_command(commands::preview::Resume).unwrap();
+        // A lost device pauses the preview until resumed, and the faults after it need it rendering.
+        editor
+            .try_run_command(commands::preview::ResumeAfterGpuCrash)
+            .unwrap();
     }
     let surfaced = std::iter::from_fn(|| editor.take_error()).count();
     assert_eq!(surfaced, faults.len());

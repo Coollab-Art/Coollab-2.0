@@ -81,6 +81,7 @@ fn a_bug_report_s_project_opens_and_is_edited() {
     place(&mut editor, "generator.fs", Pos2::new(100.0, 0.0));
     editor.settle();
     editor.run_command(history::Undo).unwrap();
+    editor.settle();
     assert_eq!(editor.shown_graph().nodes().count(), 1);
     editor.run_command(history::Redo).unwrap();
     editor.settle();

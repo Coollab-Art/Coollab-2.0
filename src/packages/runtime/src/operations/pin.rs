@@ -288,20 +288,8 @@ macro_rules! declaration_of {
 // with alpha but into a reader declaring `AlphaRemoval::Drop` (an `OpConvert`
 // whose alpha step drops it), or a value without alpha of its own.
 macro_rules! value_type_data_type {
-    (Color) => {
-        DataType::Slot(SlotType::Leaf(LeafType::of_with_alpha(
-            ValueType::Color,
-            Form::Value,
-        )))
-    };
-    (Radiance) => {
-        DataType::Slot(SlotType::Leaf(LeafType::of_with_alpha(
-            ValueType::Radiance,
-            Form::Value,
-        )))
-    };
     ($variant:ident) => {
-        DataType::Slot(SlotType::single(ValueType::$variant))
+        DataType::Slot(SlotType::Leaf(LeafType::of_a_value(ValueType::$variant)))
     };
 }
 
@@ -563,7 +551,7 @@ macro_rules! define_pin_data_types {
             /// registered Rust enum's `Dty*` marker knows them
             /// (`StaticPinKind::editable_default`). See `133-ISF Inputs as Boundary Ports.md`.
             pub fn default_value(&self) -> Option<Value> {
-                let held = self.of_the_values_it_holds();
+                let held = self.type_of_held_values();
                 $(
                     if held == value_type_data_type!($variant) {
                         return Value::default_of_value_type(ValueType::$variant);
@@ -782,18 +770,14 @@ impl DataType {
     /// colour too, its alpha unused. What a store entry and a pin both ask of
     /// a value set on them.
     pub fn holds(&self, value: &Value) -> bool {
-        DataType::of_value(value) == self.of_the_values_it_holds()
+        DataType::of_value(value) == self.type_of_held_values()
     }
 
-    /// The type of the `Value`s it holds: itself, with alpha for an opaque
-    /// colour's.
-    fn of_the_values_it_holds(&self) -> DataType {
+    /// The type of the `Value`s it holds (`LeafType::of_its_values`).
+    fn type_of_held_values(&self) -> DataType {
         match self {
-            DataType::Slot(SlotType::Leaf(leaf))
-                if *leaf.form() == Form::Value
-                    && matches!(leaf.value_type(), ValueType::Color | ValueType::Radiance) =>
-            {
-                DataType::Slot(SlotType::Leaf(leaf.clone().with_alpha()))
+            DataType::Slot(SlotType::Leaf(leaf)) => {
+                DataType::Slot(SlotType::Leaf(leaf.clone().of_its_values()))
             }
             other => other.clone(),
         }
@@ -860,7 +844,7 @@ mod tests {
     /// An opaque colour's input is set, and seeded, with a colour value
     /// (report 2026-12-14-bcceffb9's log: Tint Shadows and Highlights placed).
     #[test]
-    fn an_opaque_colour_holds_a_colour_value_and_starts_at_one() {
+    fn an_opaque_colour_holds_a_colour_value_and_has_a_default() {
         let opaque = DataType::Slot(SlotType::single(ValueType::Color));
         let colour = Value::default_of_value_type(ValueType::Color).unwrap();
         assert!(opaque.holds(&colour));

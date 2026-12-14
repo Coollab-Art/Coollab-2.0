@@ -22,7 +22,7 @@ use crate::resource_monitor::ResourceMonitor;
 use crate::scope_recordings::ScopeRecordings;
 use compiler::BakeDecisions;
 use runtime::ValueStore;
-use utils::{DebugOption, DebugOptionKind, DebugOptionValue};
+use utils::{DebugOption, DebugOptionKind};
 
 /// Applies the options egui reads, and draws the debug windows that are on.
 #[expect(
@@ -100,9 +100,6 @@ fn show_window(
         .open(&mut open)
         .show(ctx, |ui| add_contents(ui, commands));
     if !open {
-        commands.push(Set {
-            id: option.id.to_owned(),
-            value: DebugOptionValue::Switch(false),
-        });
+        commands.push(Set::switch(option.id, false));
     }
 }

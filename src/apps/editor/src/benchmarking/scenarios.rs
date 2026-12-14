@@ -16,7 +16,7 @@ use egui::{Event, Key, Modifiers, MouseWheelUnit, Pos2, Vec2};
 use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
 use std::collections::BTreeSet;
-use utils::{DebugOptionKind, DebugOptionValue, Result};
+use utils::{DebugOptionKind, Result};
 
 /// A scenario: its name, and how it measures.
 pub(super) type Scenario = (&'static str, fn(&Sampler) -> Result<ScenarioMeasurements>);
@@ -164,10 +164,7 @@ fn every_window_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = large_graph();
     for option in all_options().filter(|option| option.kind == DebugOptionKind::Window) {
         editor
-            .run_command(debug_options::Set {
-                id: option.id.to_owned(),
-                value: DebugOptionValue::Switch(true),
-            })
+            .run_command(debug_options::Set::switch(option.id, true))
             .expect("a debug window opens");
     }
     editor.settle();

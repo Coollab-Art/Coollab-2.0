@@ -256,6 +256,10 @@ impl EditorState {
             Ok(LiveEvaluation::Done(None) | LiveEvaluation::Loading(None)) => Ok(()),
             // The device was recreated, the simulation dropped: it compiles again, for the new
             // one, at the next frame.
+            //
+            // TODO(Editor) Only the preview pauses after a GPU crash, at its next pull whoever saw
+            // the loss first: a widget render too heavy for the GPU renders again and crashes it
+            // again (`368-Preview Paused by a GPU Crash.md`).
             Err(error) if error.find::<DeviceLost>().is_some() => {
                 (render.compiled_from, render.keyed_at) = (None, None);
                 if let Some(texture) = render.texture.take() {

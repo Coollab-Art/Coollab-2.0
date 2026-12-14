@@ -11,7 +11,7 @@ use crate::test_harness::TestEditor;
 use coollab_scenes::LibraryFileChange;
 use egui::{Key, Pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
-use utils::{DebugOptionValue, ErrorKind, user_error};
+use utils::{ErrorKind, user_error};
 
 /// A bug of ours asks to be reported; a user's mistake does not.
 #[test]
@@ -93,10 +93,7 @@ fn a_fault_option_shows_its_error_until_turned_off() {
         ),
     ];
     for (id, key, kind) in faults {
-        let set = |value| commands::debug_options::Set {
-            id: id.to_owned(),
-            value: DebugOptionValue::Switch(value),
-        };
+        let set = |value| commands::debug_options::Set::switch(id, value);
         editor.run_command(set(true)).unwrap();
         editor.settle();
         assert_eq!(
@@ -126,10 +123,7 @@ fn a_preview_out_of_gpu_memory_halts_until_its_time_is_reset() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
-    let set = |value| commands::debug_options::Set {
-        id: "fault.out_of_gpu_memory".to_owned(),
-        value: DebugOptionValue::Switch(value),
-    };
+    let set = |value| commands::debug_options::Set::switch("fault.out_of_gpu_memory", value);
     editor.run_command(set(true)).unwrap();
     editor.step();
     editor.run_command(set(false)).unwrap();
