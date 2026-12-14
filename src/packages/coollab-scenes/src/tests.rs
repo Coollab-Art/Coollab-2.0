@@ -17,8 +17,8 @@ const GENERATOR_ISF: &str = r#"/*
 void main() { gl_FragColor = vec4(1.0); }
 "#;
 
-/// Declares an audio input, for which the compiler declares no pin, and an
-/// image one, which it does.
+/// Declares an audio input, which its scene reads through the inherited `audio` role, and an
+/// image one.
 const POST_PROCESS_ISF: &str = r#"/*
 {
   "DESCRIPTION": "modifier",
@@ -224,7 +224,7 @@ fn an_entrys_inputs_are_its_interfaces() {
         .iter()
         .map(|input| input.contract.id.as_str())
         .collect();
-    assert_eq!(ids, vec!["input_image", "render_size"]);
+    assert_eq!(ids, vec!["input_image", "render_size", "audio"]);
     assert_eq!(
         Some(&inputs[0].contract.slot_type()),
         DataType::COLOR_IMAGE.as_slot()
@@ -260,7 +260,7 @@ fn replacing_an_entry_replaces_its_scene() {
 
     lib.add_or_replace_isf(&location, POST_PROCESS_ISF.into())
         .unwrap();
-    assert_eq!(lib.entry_at(&location).unwrap().interface().inputs.len(), 2);
+    assert_eq!(lib.entry_at(&location).unwrap().interface().inputs.len(), 3);
     assert_eq!(
         (lib.listed_entries())
             .filter(|entry| entry.location() == &location)
@@ -303,7 +303,7 @@ fn inserting_an_entry_of_the_same_content_changes_nothing() {
     let (changed, _) = LibraryEntry::read_isf_beside(root, &location, POST_PROCESS_ISF).unwrap();
     lib.add_or_replace_entry(changed);
     assert_ne!(lib.revision(), revision);
-    assert_eq!(lib.entry_at(&location).unwrap().interface().inputs.len(), 2);
+    assert_eq!(lib.entry_at(&location).unwrap().interface().inputs.len(), 3);
 }
 
 #[test]
