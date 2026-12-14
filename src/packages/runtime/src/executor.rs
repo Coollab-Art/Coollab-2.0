@@ -448,9 +448,9 @@ impl Runtime {
     /// `clock`, or held, `clock` with its jump told already ([`Clock::held`]).
     // TODO(Perf) A held frame renders an identical image every frame: it could keep the last
     // image and render again only on a value write, a change of the roles (the size, the plot
-    // view, a jump), a compile or a reset, or a Loading evaluation. The audio input and the date
-    // move while paused (the `TODO(Time)`s where the editor reads them), so they would have to
-    // count as changes.
+    // view, a jump), a compile or a reset, or a Loading evaluation. The date moves while paused
+    // (the `TODO(Time)` where the editor reads it), so it would have to count as a change, as
+    // would a new audio snapshot, taken again while a file's window is not decoded yet.
     pub fn advance_to(
         &mut self,
         simulation: &mut Simulation,

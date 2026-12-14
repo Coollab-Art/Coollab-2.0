@@ -45,7 +45,7 @@ brew install cmake
 What each piece is for:
 - `cmake` - builds assimp (the 3D model importer) from source.
 - `pkg-config` - used by Rust build scripts to locate system libraries. Linux only.
-- `libasound2-dev` - ALSA development headers, required by `cpal` (audio capture) at compile time. Linux only; macOS uses CoreAudio.
+- `libasound2-dev` - ALSA development headers, required by `cpal` (audio capture and playback) at compile time. Linux only; macOS uses CoreAudio.
 - `libclang-dev` - libclang, for `bindgen`. Linux only; macOS has it from Xcode.
 
 ### On Windows

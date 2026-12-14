@@ -1,6 +1,7 @@
-//! The audio the preview hears, and the Inspector's widget renders with it: the audio input's
-//! snapshot, taken once per step, so the step and the renders until the next one hear the same
-//! samples, and a pause freezes them.
+//! The audio the preview hears, and the Inspector's widget renders with it: the project's source's
+//! snapshot - the audio input's latest samples, or the file's window ending at the step's time -
+//! taken once per step, so the step and the renders until the next one hear the same samples, and
+//! a pause freezes them.
 
 use super::EditorState;
 use super::audio_source::heard_snapshot;

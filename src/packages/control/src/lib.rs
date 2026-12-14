@@ -1,7 +1,9 @@
 //! External control: the devices a user moves (MIDI controllers, the virtual
-//! controller) or that listen (the audio input, whose samples a driver gives
-//! the audio role), the events they send, and what a mapping makes of an event - a
-//! value for its target, or nothing. It knows no value store and no document:
+//! controller), that listen (the audio input, whose samples a driver gives
+//! the audio role) or that play (the output an audio file is heard on, whose
+//! played position a driver's clock follows), the events they send, and what a
+//! mapping makes of an event - a value for its target, or nothing. It knows no
+//! value store and no document:
 //! the host applies what [`Router::route`] returns, as an edit of the document
 //! in the editor (`355-Controller Mappings.md`).
 // TODO(Web) not built for a browser: only a Player there would need it, and midir has a Web MIDI
@@ -24,7 +26,7 @@ pub use routing::*;
 pub use wmidi::U7;
 
 /// Counts the unit tests' allocations, per thread too: what says the audio
-/// callback allocates nothing.
+/// callbacks, the input's and the output's, allocate nothing.
 #[cfg(test)]
 #[global_allocator]
 static ALLOCATOR: benchmark::CountingAllocator = benchmark::CountingAllocator::new();
