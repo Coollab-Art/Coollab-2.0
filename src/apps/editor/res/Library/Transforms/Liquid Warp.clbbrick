@@ -4,6 +4,7 @@
         {id: "point", type: "Position", role: "modifier.input"},
         {id: "amplitude", type: "Length", default: 0.25, editing: {scale: "log"}},
         {id: "frequency", type: "Number", default: 2, editing: {scale: "log"}},
+        {id: "speed", type: "Frequency", default: 1, editing: {scale: "log"}},
         {id: "time", type: "TimePoint", role: "current_time"},
     ],
     outputs: [{id: "main", type: "Position", role: "modifier.output"}],
@@ -13,9 +14,9 @@
 ```
 
 ```wgsl
-// Each coordinate pushed along itself by a sine of itself, shifted with time. After "Liquid Warp"
-// on Shadertoy (https://www.shadertoy.com/view/ldyXRR).
+// After the Shadertoy "Liquid Warp" (https://www.shadertoy.com/view/ldyXRR).
+// Each coordinate pushed along itself by a sine of itself, shifted with time.
 fn main() -> Position {
-    return point() + sin((point() + time()) * frequency()) * amplitude();
+    return point() + sin((point() + time() * speed()) * frequency()) * amplitude();
 }
 ```

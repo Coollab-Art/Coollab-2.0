@@ -34,6 +34,6 @@ pub fn test() -> Result<Project> {
 /// defaults resolve to, as a project copies them along with it.
 fn scenes() -> Result<Scenes> {
     let mut scenes = Scenes::new();
-    add_shipped_brick(&mut scenes, SCREEN, "Screen")?;
+    add_shipped_brick(&mut scenes, SCREEN, "Screen Blend")?;
     Ok(scenes)
 }

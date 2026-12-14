@@ -16,6 +16,9 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 ### All changes
 
 - 🟦 Three particle rules from Coollab 1 are back: Init Velocity Away from Point (an explosion out of a point, or into it), Set Max Speed, and Init Position on Curve, its particles born along any curve.
+- 🟦 Drop and Liquid Warp have a Speed, which stills them at 0.
+- 🐛 Polar Coordinates' vertical scale works: a project that had changed it looks different.
+- 🤏 Difference and Engrave label their two shapes, the one cut and the one cutting; Glow and Chromatic Aberration take as many samples as you type.
 
 ## 2.0.0-alpha.4 Live
 

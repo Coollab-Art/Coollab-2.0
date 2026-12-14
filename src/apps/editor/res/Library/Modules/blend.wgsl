@@ -1,6 +1,6 @@
-// Blend modes, as W3C's Compositing and Blending Level 1 defines them
-// (https://www.w3.org/TR/compositing-1/), on colours premultiplied in linear sRGB: what the
-// blends of colours share. A mode's `B(Cb, Cs)` takes the colour below (the backdrop, `Cb`) and
+// After W3C's "Compositing and Blending Level 1" (https://www.w3.org/TR/compositing-1/).
+// Blend modes, as it defines them, on colours premultiplied in linear sRGB: what the blends of
+// colours share. A mode's `B(Cb, Cs)` takes the colour below (the backdrop, `Cb`) and
 // the one over it (the source, `Cs`), each unpremultiplied; `composited` lays the result source-over.
 // TODO(Layers) A layer scene blending two passes lowers Normal and Add to a pipeline blend state
 // instead of a shader reading both.

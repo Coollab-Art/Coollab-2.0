@@ -17,7 +17,7 @@ Iterates z -> z^power + seed on the complex plane: the fractal of a Julia set, d
 ```
 
 ```wgsl
-// https://en.wikipedia.org/wiki/Julia_set
+// After Wikipedia's "Julia set" (https://en.wikipedia.org/wiki/Julia_set).
 fn main() -> vec2f {
     var z = point();
     for (var i = 0; i < iterations(); i++) {

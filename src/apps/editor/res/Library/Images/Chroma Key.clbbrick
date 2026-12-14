@@ -1,5 +1,5 @@
 ```md
-Makes the colours near the key colour transparent, fading over `softness` past `tolerance`, both distances in Oklab, where 0.1 sets apart colours that look close.
+Makes the colours near the key colour transparent, fading over the softness past the tolerance, both distances in Oklab, where 0.1 sets apart colours that look close.
 ```
 
 ```json5

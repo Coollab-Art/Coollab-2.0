@@ -17,7 +17,7 @@ Multiplies the dark colours below and screens the light ones: deepens the contra
 ```wgsl
 import coollab::blend::{composited, unpremultiplied};
 
-// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingoverlay
+// After W3C's "Compositing and Blending Level 1" (https://www.w3.org/TR/compositing-1/#blendingoverlay).
 fn main() -> vec4f {
     let above = over();
     let below = under();

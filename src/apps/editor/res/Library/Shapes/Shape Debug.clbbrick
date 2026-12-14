@@ -16,8 +16,8 @@ The whole distance field: its inside and outside, darker near the edge, with lin
 ```
 
 ```wgsl
-// Inigo Quilez's view of a distance field (https://www.shadertoy.com/view/3ltSW2). Scaling an Oklab
-// colour mixes it toward black, evenly to the eye.
+// After Inigo Quilez's view of a distance field (https://www.shadertoy.com/view/3ltSW2).
+// Scaling an Oklab colour mixes it toward black, evenly to the eye.
 fn main() -> vec4f {
     let distance = shape();
     var color = outside().rgb;

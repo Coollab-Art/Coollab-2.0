@@ -15,7 +15,7 @@
 ```wgsl
 import coollab::shape_edges::{union_beads, union_slope, union_smooth, union_stairs};
 
-// The edges are the hg_sdf library's (https://mercury.sexy/hg_sdf/).
+// After Mercury's "hg_sdf" (https://mercury.sexy/hg_sdf/): its edges.
 fn main() -> f32 {
     let a = shape1();
     let b = shape2();

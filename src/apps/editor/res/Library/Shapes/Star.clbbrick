@@ -13,7 +13,7 @@
 ```
 
 ```wgsl
-// From Inigo Quilez's 2D distance functions (https://iquilezles.org/articles/distfunctions2d/).
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
 import coollab::star::star_distance;
 
 // A pointiness of 0 is a regular polygon. Shrunk, then grown back rounded: its tips stay `radius`

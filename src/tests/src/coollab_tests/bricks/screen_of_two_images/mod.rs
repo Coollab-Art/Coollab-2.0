@@ -40,7 +40,7 @@ pub fn test() -> Result<Project> {
     for (id, name) in [
         (DISK, "Disk"),
         (CHECKERBOARD, "Checkerboard"),
-        (SCREEN, "Screen"),
+        (SCREEN, "Screen Blend"),
     ] {
         scenes.insert_keeping_compiles(shipped_brick(id, name)?);
     }

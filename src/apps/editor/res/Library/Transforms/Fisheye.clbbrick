@@ -15,7 +15,7 @@ Shows the whole plane inside a disk of radius 1, as the Poincare disk shows the 
 ```
 
 ```wgsl
-// The Poincare disk model: https://en.wikipedia.org/wiki/Poincar%C3%A9_disk_model
+// After Wikipedia's "Poincare disk model" (https://en.wikipedia.org/wiki/Poincar%C3%A9_disk_model).
 fn main() -> vec2f {
     let p = point();
     let squared_radius = dot(p, p);

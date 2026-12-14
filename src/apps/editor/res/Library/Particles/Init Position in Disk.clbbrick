@@ -1,5 +1,5 @@
 ```md
-Tip: on its edge with Init Velocity at Random, a ring bursting outward or caving in.
+Tip: on its edge with Init Velocity Away from Point, a ring bursting outward; with a negative speed, caving in.
 ```
 
 ```json5

@@ -15,7 +15,7 @@ A band along where the edges of the two shapes cross, and nothing of the shapes 
 ```
 
 ```wgsl
-// The hg_sdf library's fOpPipe (https://mercury.sexy/hg_sdf/).
+// After Mercury's "hg_sdf" (https://mercury.sexy/hg_sdf/): its fOpPipe.
 fn main() -> f32 {
     return length(vec2f(shape1(), shape2())) - 0.5 * thickness();
 }

@@ -12,7 +12,7 @@
 ```
 
 ```wgsl
-// Inspired by https://www.shadertoy.com/view/ls2XWD
+// After https://www.shadertoy.com/view/ls2XWD.
 fn main() -> vec2f {
     let offset = point() - center();
     let distance = length(offset);

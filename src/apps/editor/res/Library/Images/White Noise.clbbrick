@@ -1,5 +1,5 @@
 ```md
-A random level drawn apart in each cell `size` wide: at a size of 0, in each pixel.
+A random level drawn apart in each cell as wide as the size: at a size of 0, in each pixel.
 ```
 
 ```json5

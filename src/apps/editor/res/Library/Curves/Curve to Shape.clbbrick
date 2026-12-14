@@ -13,8 +13,8 @@
 ```
 
 ```wgsl
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
 // The curve sampled at `samples` points, joined by segments: the distance to the nearest.
-// After Inigo Quilez's segment distance, https://iquilezles.org/articles/distfunctions2d/
 fn main(p: vec2f) -> f32 {
     let count = max(samples(), 2);
     var distance = 3.4e38;

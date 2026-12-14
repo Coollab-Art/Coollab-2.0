@@ -10,6 +10,7 @@
         {id: "offset", type: "Number", default: 0},
     ],
     outputs: [{id: "main", type: "Position", role: "modifier.output"}],
+    categories: ["Transform"],
     keywords: ["octaves", "distortion"],
 }
 ```
@@ -22,16 +23,15 @@ fn main() -> Position {
     var rot = gold;
     var frequency = base_frequency();
     var amplitude = base_amplitude();
-    
     for (var octave = 1; octave < octaves(); octave++) {
-        sum += rot[0]*cos(dot(sum,rot[1])*frequency+offset())*amplitude;
+        sum += rot[0] * cos(dot(sum, rot[1]) * frequency + offset()) * amplitude;
         rot = gold * rot;
         frequency *= lacunarity();
         amplitude *= gain();
     }
     var pos = position();
-    pos.x=sum.x;
-    pos.y=sum.y;
+    pos.x = sum.x;
+    pos.y = sum.y;
     return pos;
 }
 ```

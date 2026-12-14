@@ -22,12 +22,11 @@ Tip: wire it into Fractalize for finer detail.
 import coollab::angle::TAU;
 import coollab::random::hash;
 
-// Ken Perlin's simplex noise in 3D, after Stefan Gustavson's "Simplex noise demystified"
-// (https://weber.itn.liu.se/~stegu/simplexnoise/simplexnoise.pdf), with the kernel and the scale
-// of Ashima Arts' and Stefan Gustavson's webgl-noise (https://github.com/stegu/webgl-noise): the
-// space skewed into a grid of tetrahedra, each corner of the one holding the point adding a ramp
-// along a random direction, fading with the distance to it. The image is a slice of it, moving
-// along z with time.
+// After Stefan Gustavson's "Simplex noise demystified" (https://weber.itn.liu.se/~stegu/simplexnoise/simplexnoise.pdf).
+// After Ashima Arts' and Stefan Gustavson's "webgl-noise" (https://github.com/stegu/webgl-noise).
+// Ken Perlin's simplex noise in 3D, with the kernel and the scale of webgl-noise: the space skewed
+// into a grid of tetrahedra, each corner of the one holding the point adding a ramp along a random
+// direction, fading with the distance to it. The image is a slice of it, moving along z with time.
 
 // Skews a point onto the grid of cubes split into tetrahedra, and back.
 const SKEW: f32 = 1.0 / 3.0;

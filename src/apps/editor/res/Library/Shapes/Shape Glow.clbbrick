@@ -11,9 +11,8 @@
 ```
 
 ```wgsl
-// Coollab 1's Glow, after inspirnathan's glow shader
-// (https://inspirnathan.com/posts/65-glow-shader-in-shadertoy/): 1 inside, fading as a power of
-// the distance outside.
+// After inspirnathan's "Glow Shader in Shadertoy" (https://inspirnathan.com/posts/65-glow-shader-in-shadertoy/).
+// Coollab 1's Glow: 1 inside, fading as a power of the distance outside.
 fn main() -> f32 {
     return pow(max(shape() / size(), 0.0) + 1.0, -1.0 / strength());
 }

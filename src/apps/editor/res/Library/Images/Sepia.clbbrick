@@ -10,8 +10,8 @@
 ```
 
 ```wgsl
-// The colour's luma, warmed by a constant tone, as in
-// https://forum.unity.com/threads/sepia-tone-shader-with-adjustable-tone-alpha.483030/
+// After enzoravo's "Sepia tone shader with adjustable tone/alpha?" (https://discussions.unity.com/threads/sepia-tone-shader-with-adjustable-tone-alpha.483030/).
+// The colour's luma, warmed by a constant tone.
 fn main() -> vec4f {
     let luma = dot(color().rgb, vec3f(0.299, 0.587, 0.114));
     return vec4f(clamp(vec3f(luma) + vec3f(0.191, -0.054, -0.221), vec3f(0.0), vec3f(1.0)), 1.0);

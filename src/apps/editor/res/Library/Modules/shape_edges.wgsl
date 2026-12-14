@@ -1,8 +1,8 @@
+// After Mercury's "hg_sdf" (https://mercury.sexy/hg_sdf/).
 // The edges a union of two shapes can give the corner where they meet, of size `size`, on the
-// distances `a` and `b` to them: the hg_sdf library's combination operators
-// (https://mercury.sexy/hg_sdf/). An intersection is the union of the shapes' outsides turned
-// inside out, `-union(-a, -b)`, and a difference `-union(-a, b)`: the edge then cuts the corner
-// instead of filling it.
+// distances `a` and `b` to them: hg_sdf's combination operators. An intersection is the union of
+// the shapes' outsides turned inside out, `-union(-a, -b)`, and a difference `-union(-a, b)`: the
+// edge then cuts the corner instead of filling it.
 
 const SQRT_2: f32 = 1.4142135;
 const SQRT_HALF: f32 = 0.70710677;

@@ -1,5 +1,5 @@
 ```md
-Wired the time, it animates; wired any number, it reshapes it; with nothing wired into `t`, it is the curve itself, for whatever reads one.
+Wired the time, it animates; wired any number, it reshapes it; with nothing wired into its main input, it is the curve itself, for whatever reads one.
 ```
 
 ```json5

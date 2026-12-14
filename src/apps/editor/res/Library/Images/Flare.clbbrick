@@ -1,7 +1,7 @@
 ```md
-The light a camera lens scatters from a bright `source`: a glare around it, and ghosts along the line from it through the middle of the image.
+The light a camera lens scatters from a bright source: a glare around it, and ghosts along the line from it through the middle of the image.
 
-Tip: lay it over an image with Add.
+Tip: lay it over an image with a Blend in Add mode.
 ```
 
 ```json5
@@ -23,9 +23,9 @@ Tip: lay it over an image with Add.
 import coollab::angle::TAU;
 import coollab::random::hashed_unit;
 
+// After John Chapman's "Pseudo Lens Flare" (https://john-chapman-graphics.blogspot.com/2013/02/pseudo-lens-flare.html).
 // Coollab's own take on Coollab 1's Flare, which adapted a Shadertoy lens flare whose link it did
-// not keep. Ghosts on the line through the source and the image's middle, as John Chapman's
-// "Pseudo Lens Flare" places them (https://john-chapman-graphics.blogspot.com/2013/02/pseudo-lens-flare.html).
+// not keep. Ghosts on the line through the source and the image's middle, as Chapman places them.
 fn main(p: vec2f) -> vec4f {
     let seed_bits = bitcast<u32>(seed());
     let to_source = length(p - source()) / size();

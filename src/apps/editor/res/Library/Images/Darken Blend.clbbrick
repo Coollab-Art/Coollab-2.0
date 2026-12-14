@@ -14,7 +14,7 @@
 ```wgsl
 import coollab::blend::{composited, unpremultiplied};
 
-// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingdarken
+// After W3C's "Compositing and Blending Level 1" (https://www.w3.org/TR/compositing-1/#blendingdarken).
 fn main() -> vec4f {
     let above = over();
     let below = under();

@@ -20,8 +20,8 @@
 ```wgsl
 import coollab::random::hash;
 
+// After https://youtube.com/shorts/mQp_Klk2gJs.
 // Each grain's lightness scaled by a random factor around 1, drawn again `speed` times a second.
-// Inspired by https://youtube.com/shorts/mQp_Klk2gJs
 fn main(p: vec2f) -> vec4f {
     let cell = vec2i(floor(p / (size() + footprint())));
     let frame = i32(floor(time() * speed()));

@@ -15,8 +15,8 @@
 ```wgsl
 import coollab::shape_edges::{union_beads, union_slope, union_smooth, union_stairs};
 
-// The edges are the hg_sdf library's (https://mercury.sexy/hg_sdf/), on the union of the two
-// shapes' outsides, turned inside out: the edge cuts the corner.
+// After Mercury's "hg_sdf" (https://mercury.sexy/hg_sdf/).
+// Its edges, on the union of the two shapes' outsides, turned inside out: the edge cuts the corner.
 fn main() -> f32 {
     let a = -shape1();
     let b = -shape2();

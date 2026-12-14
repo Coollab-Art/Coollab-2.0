@@ -11,7 +11,7 @@
 ```
 
 ```wgsl
-// From Inigo Quilez's 2D distance functions (https://iquilezles.org/articles/distfunctions2d/).
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
 
 fn main(p: vec2f) -> f32 {
     let from_start = p - start();

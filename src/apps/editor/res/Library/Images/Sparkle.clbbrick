@@ -12,8 +12,9 @@
 ```
 
 ```wgsl
-// After The Art of Code's "Starfield" (https://www.shadertoy.com/view/tlyGW3): a glow falling as
-// one over the distance, thin rays where x or y is near 0, both fading out at `size`.
+// After The Art of Code's "Starfield" (https://www.shadertoy.com/view/tlyGW3).
+// A glow falling as one over the distance, thin rays where x or y is near 0, both fading out at
+// `size`.
 fn main(p: vec2f) -> f32 {
     let scaled = p / size();
     let distance = length(scaled);

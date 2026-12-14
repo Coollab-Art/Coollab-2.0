@@ -1,7 +1,7 @@
 ```md
 How long each point takes to escape the Mandelbrot set, smoothly: 1 inside it.
 
-Tip: zoom into its edge with Scale, raising `iterations` as the details get finer.
+Tip: zoom into its edge with Scale, raising the iterations as the details get finer.
 ```
 
 ```json5
@@ -17,9 +17,9 @@ Tip: zoom into its edge with Scale, raising `iterations` as the details get fine
 ```
 
 ```wgsl
-// Iterates z -> z^2 + p from `start` (https://en.wikipedia.org/wiki/Mandelbrot_set), the
-// iteration it escapes at smoothed after Inigo Quilez's "Smooth Iteration Count"
-// (https://iquilezles.org/articles/msetsmooth/).
+// After Wikipedia's "Mandelbrot set" (https://en.wikipedia.org/wiki/Mandelbrot_set).
+// After Inigo Quilez's "Smooth Iteration Count" (https://iquilezles.org/articles/msetsmooth/).
+// Iterates z -> z^2 + p from `start`, the iteration it escapes at smoothed.
 fn main(p: vec2f) -> f32 {
     var z = start();
     for (var iteration = 1; iteration <= iterations(); iteration++) {

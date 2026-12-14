@@ -1,5 +1,5 @@
 ```md
-Colours a level from black to white through `color`, which the level `color_level` takes: the other levels follow a power curve in each channel.
+Colours a level from black to white through the colour, reached at the colour level: the other levels follow a power curve in each channel.
 ```
 
 ```json5

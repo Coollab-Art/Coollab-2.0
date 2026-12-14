@@ -18,7 +18,7 @@ The map z -> (a z + b) / (c z + d) of the complex plane: it sends circles and li
 ```
 
 ```wgsl
-// https://en.wikipedia.org/wiki/M%C3%B6bius_transformation
+// After Wikipedia's "Mobius transformation" (https://en.wikipedia.org/wiki/M%C3%B6bius_transformation).
 fn main() -> vec2f {
     let z = point();
     return complex_division(complex_product(a(), z) + b(), complex_product(c(), z) + d());

@@ -1,5 +1,5 @@
 ```md
-The channels smeared toward `center`, more the farther from it, the third one most and the first one least: in linear sRGB, the blue one and the red one, as a cheap lens does. `spread` is the third channel's smear at a distance of 1 from `center`.
+The channels smeared toward the center, more the farther from it, the third one most and the first one least: in linear sRGB, the blue one and the red one, as a cheap lens does. The spread is the third channel's smear at a distance of 1 from the center.
 ```
 
 ```json5
@@ -10,7 +10,7 @@ The channels smeared toward `center`, more the farther from it, the third one mo
         {id: "center", type: "Position2D", default: [0, 0]},
         {id: "spread", type: "Length", default: 0.1, editing: {scale: "log"}},
         {id: "falloff", type: "Number", default: 2, editing: {scale: "log"}},
-        {id: "samples", type: "Integer", default: 10, domain: {min: {Inclusive: 1}, max: {Inclusive: 64}}},
+        {id: "samples", type: "Integer", default: 10, domain: {min: {Inclusive: 1}, max: "Unbounded"}, editing: {scale: "log", soft_range: {min: 1, max: 64}}},
         {id: "space", label: "Color Space", type: "ColorSpace", default: "linear_srgb"},
     ],
     outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}}, role: "modifier.output"}],

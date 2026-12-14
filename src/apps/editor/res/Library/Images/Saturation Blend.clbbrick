@@ -17,7 +17,7 @@ The saturation of the colour on top, with the hue and the luminance of the one b
 ```wgsl
 import coollab::blend::{composited, unpremultiplied, saturation_of, with_saturation, luminance_of, with_luminance};
 
-// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingsaturation
+// After W3C's "Compositing and Blending Level 1" (https://www.w3.org/TR/compositing-1/#blendingsaturation).
 fn main() -> vec4f {
     let above = over();
     let below = under();

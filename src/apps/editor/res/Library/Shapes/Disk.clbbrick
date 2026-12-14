@@ -10,6 +10,7 @@
 ```
 
 ```wgsl
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
 fn main(p: vec2f) -> f32 {
     return length(p - center()) - radius();
 }

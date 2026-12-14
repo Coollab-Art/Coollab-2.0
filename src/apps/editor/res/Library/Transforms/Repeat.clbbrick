@@ -16,9 +16,9 @@ Tip: wire it into another Repeat along another direction for a grid.
 ```
 
 ```wgsl
-// The copy nearest the point, among `count` ones: the point read moved back onto the original.
-// Limited repetition, after Inigo Quilez's "Domain Repetition"
-// (https://iquilezles.org/articles/sdfrepetition/).
+// After Inigo Quilez's "Domain Repetition" (https://iquilezles.org/articles/sdfrepetition/).
+// Limited repetition: the copy nearest the point, among `count` ones, the point read moved back
+// onto the original.
 fn main() -> Position {
     let spacing = spacing();
     let last = f32(max(count(), 1) - 1);

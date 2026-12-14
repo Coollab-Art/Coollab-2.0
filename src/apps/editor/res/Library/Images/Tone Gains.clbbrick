@@ -17,9 +17,9 @@ Scales the dark, the middle and the bright levels of each channel apart, blendin
 ```
 
 ```wgsl
-// Wunkolo's correction filter, https://www.shadertoy.com/view/tllfRf: each channel scaled by a
-// gain that goes, piece by piece, from the shadows' at 0 to the midtones' at 0.5 and the
-// highlights' at 1.
+// After Wunkolo's correction filter (https://www.shadertoy.com/view/tllfRf).
+// Each channel scaled by a gain that goes, piece by piece, from the shadows' at 0 to the midtones'
+// at 0.5 and the highlights' at 1.
 fn main() -> vec4f {
     let color = color().rgb;
     let dark = mix(color * shadows(), color * midtones(), color / 0.5);

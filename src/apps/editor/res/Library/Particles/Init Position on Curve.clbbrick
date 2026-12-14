@@ -5,7 +5,7 @@ Each particle is born at a random point along the curve. In 3D, the curve lies i
 ```json5
 {
     inputs: [
-        {id: "curve", type: {parameters: ["Percentage"], returns: "Position2D"}, default: "coollab::Circle"},
+        {id: "curve", type: {parameters: ["Percentage"], returns: "Position2D"}},
     ],
     outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "position"}}}],
     keywords: ["path", "line", "along", "spawn on curve"],

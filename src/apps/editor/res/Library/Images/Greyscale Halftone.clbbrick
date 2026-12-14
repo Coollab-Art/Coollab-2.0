@@ -1,5 +1,5 @@
 ```md
-A dot in each cell of a grid, sized by the level at its middle: a light dot on black where the level is above a half, a dark one on white below. A cell over which the level varies is cut into four, `subdivisions` times at most, so details get smaller dots.
+A dot in each cell of a grid, sized by the level at its middle: a light dot on black where the level is above a half, a dark one on white below. A cell over which the level varies is cut into four, at most as many times as the subdivisions, so details get smaller dots.
 
 Tip: Halftone prints a colour image in cyan, magenta and yellow.
 ```
@@ -23,6 +23,7 @@ Tip: Halftone prints a colour image in cyan, magenta and yellow.
 ```
 
 ```wgsl
+// After https://www.shadertoy.com/view/4sBBDK.
 // From Coollab 1's Adaptive Halftone, which cut a cell where the spread of the level over its four
 // quarters passed a threshold.
 

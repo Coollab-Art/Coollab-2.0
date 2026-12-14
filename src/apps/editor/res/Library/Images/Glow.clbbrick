@@ -1,5 +1,5 @@
 ```md
-The parts brighter than `threshold` blurred and added back as light.
+The parts brighter than the threshold blurred and added back as light.
 ```
 
 ```json5
@@ -9,7 +9,7 @@ The parts brighter than `threshold` blurred and added back as light.
         {id: "threshold", type: "Percentage", default: 0.5},
         {id: "size", type: "Length", default: 0.15, editing: {scale: "log"}},
         {id: "strength", type: "Number", default: 1.5, editing: {scale: "log"}},
-        {id: "samples", type: "Integer", default: 32, domain: {min: {Inclusive: 1}, max: {Inclusive: 128}}},
+        {id: "samples", type: "Integer", default: 32, domain: {min: {Inclusive: 1}, max: "Unbounded"}, editing: {scale: "log", soft_range: {min: 1, max: 128}}},
     ],
     outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "modifier.output"}],
     categories: ["Stylize"],
@@ -20,7 +20,8 @@ The parts brighter than `threshold` blurred and added back as light.
 ```wgsl
 import coollab::blend::{luminance_of, unpremultiplied};
 
-// Coollab 1's Glow, after illtellyoulater's request (https://github.com/Coollab-Art/Coollab/issues/110).
+// After illtellyoulater's "[New node] glow-effect" (https://github.com/Coollab-Art/Coollab/issues/110).
+// Coollab 1's Glow.
 // Light adds up: in linear sRGB, premultiplied, so the glow spreads over transparent parts too.
 fn main(p: vec2f) -> vec4f {
     // A Vogel spiral, its samples spread evenly over the disk of radius `size`, each turned by the

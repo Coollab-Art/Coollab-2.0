@@ -17,7 +17,7 @@ How far apart the two colours are: white on top inverts the image below, black l
 ```wgsl
 import coollab::blend::{composited, unpremultiplied};
 
-// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingdifference
+// After W3C's "Compositing and Blending Level 1" (https://www.w3.org/TR/compositing-1/#blendingdifference).
 fn main() -> vec4f {
     let above = over();
     let below = under();

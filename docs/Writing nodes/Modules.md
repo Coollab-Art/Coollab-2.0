@@ -161,11 +161,10 @@ fn rotate(p: vec2f, angle: f32) -> vec2f {
 ```json5
 {
     inputs: [
-        {id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "modifier.input"},
+        {id: "shape", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "modifier.input", bounds: "unbounded"},
         {id: "count", type: "Integer", default: 6},
     ],
     outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "modifier.output"}],
-    categories: ["Shapes"],
 }
 ```
 

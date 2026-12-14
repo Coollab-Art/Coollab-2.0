@@ -18,9 +18,8 @@ Puts the square from -1 to 1 into the quadrilateral of the four corners, in pers
 ```
 
 ```wgsl
-// The projective map from the unit square to a quadrilateral, from Paul Heckbert's "Fundamentals
-// of Texture Mapping and Image Warping" (1989), section 2.2.3:
-// https://www2.eecs.berkeley.edu/Pubs/TechRpts/1989/CSD-89-516.pdf
+// After Paul Heckbert's "Fundamentals of Texture Mapping and Image Warping" (https://www2.eecs.berkeley.edu/Pubs/TechRpts/1989/CSD-89-516.pdf).
+// The projective map from the unit square to a quadrilateral, its section 2.2.3.
 fn main() -> vec2f {
     let square_to_quad = square_to_quadrilateral(bottom_left(), bottom_right(), top_right(), top_left());
     // The rows of its adjugate, its inverse up to a factor the division by w cancels.

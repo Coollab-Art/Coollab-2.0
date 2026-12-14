@@ -6,6 +6,7 @@ Seen through a tumbling blob of liquid, which refracts it.
 {
     inputs: [
         {id: "point", type: "Position2D", role: "modifier.input"},
+        {id: "speed", type: "Frequency", default: 0.7, editing: {scale: "log"}},
         {id: "time", type: "TimePoint", role: "current_time"},
         {id: "drop_size", type: "Length", default: 0.1, editing: {scale: "log"}},
         {id: "refraction", type: "Number", default: 1},
@@ -20,8 +21,9 @@ Seen through a tumbling blob of liquid, which refracts it.
 ```
 
 ```wgsl
-// After "Drop" on Shadertoy (https://www.shadertoy.com/view/WdKXWt): a ray marched from a camera
-// through the point into a kaleidoscopic iterated function system, bent where it enters it.
+// After the Shadertoy "Drop" (https://www.shadertoy.com/view/WdKXWt).
+// A ray marched from a camera through the point into a kaleidoscopic iterated function system,
+// bent where it enters it.
 
 fn rotation(angle: f32) -> mat2x2f {
     let c = cos(angle);
@@ -72,7 +74,7 @@ fn kifs(start: vec3f, t: f32) -> vec3f {
 
 fn distance_to_blob(start: vec3f) -> f32 {
     var p = start;
-    let t0 = time() * 0.7;
+    let t0 = time() * speed();
     let t1 = tick(t0, 1.3) * 0.3 + t0 * 0.1;
     let xy = p.xy * rotation(t1);
     p = vec3f(xy.x, xy.y, p.z);

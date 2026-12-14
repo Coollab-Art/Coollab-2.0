@@ -17,7 +17,7 @@ Darkens or lightens the image below as the colour on top is darker or lighter th
 ```wgsl
 import coollab::blend::{composited, unpremultiplied};
 
-// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingsoftlight
+// After W3C's "Compositing and Blending Level 1" (https://www.w3.org/TR/compositing-1/#blendingsoftlight).
 fn main() -> vec4f {
     let above = over();
     let below = under();

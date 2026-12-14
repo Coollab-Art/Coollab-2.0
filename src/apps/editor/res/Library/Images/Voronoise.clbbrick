@@ -1,5 +1,5 @@
 ```md
-Between Voronoi cells and a smooth noise: `jitter` moves the cells off their square grid, and `smoothness` blends each cell's level into its neighbours'.
+Between Voronoi cells and a smooth noise: the jitter moves the cells off their square grid, and the smoothness blends each cell's level into its neighbours'.
 ```
 
 ```json5
@@ -19,9 +19,8 @@ Between Voronoi cells and a smooth noise: `jitter` moves the cells off their squ
 ```wgsl
 import coollab::random::hash;
 
-// Inigo Quilez's Voronoise (https://iquilezles.org/articles/voronoise/,
-// https://www.shadertoy.com/view/Xd23Dh): a random level at a point of each cell, jittered off its
-// corner, averaged over the cells around with weights falling with the distance to their points,
+// After Inigo Quilez's "Voronoise" (https://iquilezles.org/articles/voronoise/).
+// A random level at a point of each cell, jittered off its corner, averaged over the cells around with weights falling with the distance to their points,
 // sharper the less smooth.
 fn main(p: vec2f) -> f32 {
     let scaled = p / size();

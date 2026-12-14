@@ -15,7 +15,7 @@ The map z -> (z + c^2 / z) / 2 of the complex plane, which turns circles into th
 ```
 
 ```wgsl
-// https://en.wikipedia.org/wiki/Joukowsky_transform
+// After Wikipedia's "Joukowsky transform" (https://en.wikipedia.org/wiki/Joukowsky_transform).
 fn main() -> vec2f {
     let z = point();
     return 0.5 * (z + complex_division(complex_product(c(), c()), z));

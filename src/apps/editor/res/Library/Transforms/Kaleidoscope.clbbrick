@@ -17,7 +17,7 @@ Tip: wire a time into the offset to make what it shows flow through it.
 ```
 
 ```wgsl
-// Inspired by Gatkan's https://www.shadertoy.com/view/XdtBWH
+// After Gatkan's shader (https://www.shadertoy.com/view/XdtBWH).
 import coollab::angle::TAU;
 
 fn main() -> vec2f {

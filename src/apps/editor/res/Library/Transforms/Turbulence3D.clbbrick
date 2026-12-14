@@ -10,24 +10,21 @@
         {id: "shift", type: "Number", default: 0},
     ],
     outputs: [{id: "main", type: "Position3D", role: "modifier.output"}],
+    categories: ["Transform"],
     keywords: ["octaves", "distortion"],
 }
 ```
 
 ```wgsl
 fn main() -> vec3f {
-    
     var pos = position();
-
     var frequency = base_frequency();
     var amplitude = base_amplitude();
-    
     for (var octave = 0; octave < octaves(); octave++) {
-        pos+=cos(pos.yzx*frequency+shift())*amplitude;
+        pos += cos(pos.yzx * frequency + shift()) * amplitude;
         frequency *= lacunarity();
         amplitude *= gain();
     }
-    
     return pos;
 }
 ```

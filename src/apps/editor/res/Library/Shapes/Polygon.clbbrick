@@ -12,7 +12,7 @@
 ```
 
 ```wgsl
-// From Inigo Quilez's 2D distance functions (https://iquilezles.org/articles/distfunctions2d/).
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
 import coollab::star::star_distance;
 
 // Shrunk, then grown back rounded: its corners stay `radius` from its centre, a disk at a

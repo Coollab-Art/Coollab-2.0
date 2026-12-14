@@ -17,8 +17,9 @@
 ```wgsl
 import coollab::random::hash;
 
-// Coollab 1's Glitch, after https://www.shadertoy.com/view/lsXSWl: random blocks where the green
-// and blue channels slide sideways, drawn anew `speed` times a second.
+// After https://www.shadertoy.com/view/lsXSWl.
+// Coollab 1's Glitch: random blocks where the green and blue channels slide sideways, drawn anew
+// `speed` times a second.
 fn main(p: vec2f) -> vec4f {
     let step = bitcast<u32>(i32(floor(time() * speed())));
     let seed_bits = bitcast<u32>(seed());

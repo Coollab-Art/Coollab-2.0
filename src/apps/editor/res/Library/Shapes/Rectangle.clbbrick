@@ -12,8 +12,8 @@
 ```
 
 ```wgsl
-// From Inigo Quilez's 2D distance functions (https://iquilezles.org/articles/distfunctions2d/), its
-// rounding after Ned Makes Games' "Rounded rectangle" (https://www.youtube.com/watch?v=WuNdmjca7eM).
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
+// After Ned Makes Games' "Rounded rectangle" (https://www.youtube.com/watch?v=WuNdmjca7eM).
 
 // Shrunk, then grown back rounded: a roundness of 1 rounds its shorter sides into half disks.
 fn main(p: vec2f) -> f32 {

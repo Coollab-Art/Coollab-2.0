@@ -17,7 +17,8 @@ Darker than Multiply: the two colours added, less white.
 ```wgsl
 import coollab::blend::{composited, unpremultiplied};
 
-// Not one of W3C's blend modes but an image editors' one, composited as W3C's Compositing and Blending Level 1 composites its own: https://www.w3.org/TR/compositing-1/
+// After W3C's "Compositing and Blending Level 1" (https://www.w3.org/TR/compositing-1/).
+// Not one of its blend modes but an image editors' one, composited as it composites its own.
 fn main() -> vec4f {
     let above = over();
     let below = under();

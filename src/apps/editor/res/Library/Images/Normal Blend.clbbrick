@@ -5,6 +5,7 @@ The image on top covers the one below where it is opaque, and lets it show throu
 ```json5
 {
     id: "Over",
+    name: "Normal",
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 1}, role: "blend.under", widget: "value"},
@@ -18,7 +19,7 @@ The image on top covers the one below where it is opaque, and lets it show throu
 ```wgsl
 import coollab::blend::{composited, unpremultiplied};
 
-// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingnormal
+// After W3C's "Compositing and Blending Level 1" (https://www.w3.org/TR/compositing-1/#blendingnormal).
 fn main() -> vec4f {
     let above = over();
     let below = under();

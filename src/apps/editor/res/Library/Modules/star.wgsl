@@ -1,5 +1,5 @@
-// Stars and regular polygons, from Inigo Quilez's 2D distance functions
-// (https://iquilezles.org/articles/distfunctions2d/).
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
+// Stars and regular polygons.
 
 import coollab::angle::TAU;
 

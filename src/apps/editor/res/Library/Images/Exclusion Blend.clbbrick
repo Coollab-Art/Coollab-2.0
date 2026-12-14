@@ -17,7 +17,7 @@ As Difference, with less contrast.
 ```wgsl
 import coollab::blend::{composited, unpremultiplied};
 
-// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingexclusion
+// After W3C's "Compositing and Blending Level 1" (https://www.w3.org/TR/compositing-1/#blendingexclusion).
 fn main() -> vec4f {
     let above = over();
     let below = under();

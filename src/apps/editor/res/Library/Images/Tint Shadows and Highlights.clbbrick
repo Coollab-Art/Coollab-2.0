@@ -17,8 +17,8 @@ Adds a colour to the dark, the middle and the bright levels of each channel, ble
 ```
 
 ```wgsl
-// Wunkolo's correction filter, https://www.shadertoy.com/view/tllfRf, adding a light instead of
-// scaling: in linear sRGB, where light adds up.
+// After Wunkolo's correction filter (https://www.shadertoy.com/view/tllfRf).
+// Adding a light instead of scaling: in linear sRGB, where light adds up.
 fn main() -> vec4f {
     let color = color().rgb;
     let dark = mix(color + shadows().rgb, color + midtones().rgb, color / 0.5);

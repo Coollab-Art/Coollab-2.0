@@ -1,16 +1,13 @@
-
-
 ```json5
 {
     inputs: [
         {id: "position", type: "Position", role: "modifier.input"},
-        
         {id: "normalized", type: "Bool", default: true},
-        {id: "scale", type: "Size2D", default: [1.,1.]},
+        {id: "scale", type: "Size2D", default: [1, 1], editing: {scale: "log"}},
         {id: "logarithmic", type: "Bool", default: false},
-        
     ],
     outputs: [{id: "main", type: "Position", role: "modifier.output"}],
+    categories: ["Transform"],
     keywords: ["radial"],
 }
 ```
@@ -19,26 +16,18 @@
 import coollab::angle::TAU;
 
 fn main() -> Position {
-    var pos = position();
-    if(normalized()==1u){
-    pos.x=atan2(position().y,position().x)/TAU;
+    let xy = position().xy;
+    var angle = atan2(xy.y, xy.x);
+    if normalized() == 1u {
+        angle /= TAU;
     }
-    else{
-    pos.x=atan2(position().y,position().x);
+    var radius = length(xy);
+    if logarithmic() == 1u {
+        radius = log(radius);
     }
-    pos.x*=scale().x;
-    pos.y*=scale().y;
-
-    if(logarithmic()==1u){
-        pos.y=log(length(position().xy));
-
-    }
-    else{
-        pos.y=length(position().xy);
-    }
-    
-
-
-    return pos;
+    var polar = position();
+    polar.x = angle * scale().x;
+    polar.y = radius * scale().y;
+    return polar;
 }
 ```

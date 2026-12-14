@@ -17,7 +17,7 @@ Brightens the image below toward the colour on top, saturating it: black on top 
 ```wgsl
 import coollab::blend::{composited, unpremultiplied};
 
-// The blend mode of W3C's Compositing and Blending Level 1: https://www.w3.org/TR/compositing-1/#blendingcolordodge
+// After W3C's "Compositing and Blending Level 1" (https://www.w3.org/TR/compositing-1/#blendingcolordodge).
 fn main() -> vec4f {
     let above = over();
     let below = under();

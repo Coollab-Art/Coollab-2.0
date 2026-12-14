@@ -12,7 +12,7 @@
 ```
 
 ```wgsl
-// From Inigo Quilez's 2D distance functions (https://iquilezles.org/articles/distfunctions2d/).
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
 
 // A disk, cut by a second one `cut_offset` to its right.
 fn main(p: vec2f) -> f32 {

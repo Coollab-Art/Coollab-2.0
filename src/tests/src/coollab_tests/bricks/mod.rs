@@ -129,7 +129,7 @@ fn three_aligned(aligned: &str, values: &[(&str, Value)]) -> Result<Project> {
     nodes.push(image_output_node()?);
     connections.push(wire(screens + 1, "main", image, GRAPH_UI_NODE_PIN)?);
     let mut scenes = Scenes::new();
-    for (id, name) in [(DISK, "Disk"), (SCREEN, "Screen"), (ALIGNED, aligned)] {
+    for (id, name) in [(DISK, "Disk"), (SCREEN, "Screen Blend"), (ALIGNED, aligned)] {
         scenes.insert_keeping_compiles(shipped_brick(id, name)?);
     }
     Ok(Project {

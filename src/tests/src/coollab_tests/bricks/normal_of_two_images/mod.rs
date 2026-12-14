@@ -41,7 +41,7 @@ pub fn test() -> Result<Project> {
     for (id, name) in [
         (DISK, "Disk"),
         (CHECKERBOARD, "Checkerboard"),
-        (NORMAL, "Normal"),
+        (NORMAL, "Normal Blend"),
     ] {
         scenes.insert_keeping_compiles(shipped_brick(id, name)?);
     }

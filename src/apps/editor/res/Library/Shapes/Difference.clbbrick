@@ -1,8 +1,8 @@
 ```json5
 {
     inputs: [
-        {id: "shape1", type: "SignedDistance", role: "blend.under"},
-        {id: "shape2", type: "SignedDistance", role: "blend.over"},
+        {id: "shape1", type: "SignedDistance", label: "Shape", role: "blend.under"},
+        {id: "shape2", type: "SignedDistance", label: "Cut", role: "blend.over"},
         {id: "edge", type: "Enum", options: ["sharp", "smooth", "bead", "slope", "stairs"]},
         {id: "edge_size", type: "Length", default: 0.1, editing: {scale: "log"}},
         {id: "steps", type: "Integer", default: 3, domain: {min: {Inclusive: 1}, max: "Unbounded"}},
@@ -15,8 +15,9 @@
 ```wgsl
 import coollab::shape_edges::{union_beads, union_slope, union_smooth, union_stairs};
 
-// The edges are the hg_sdf library's (https://mercury.sexy/hg_sdf/), on the union of the first
-// shape's outside and the second, turned inside out: the edge cuts the corner.
+// After Mercury's "hg_sdf" (https://mercury.sexy/hg_sdf/).
+// Its edges, on the union of the shape's outside and the cut, turned inside out: the edge cuts the
+// corner.
 fn main() -> f32 {
     let a = -shape1();
     let b = shape2();

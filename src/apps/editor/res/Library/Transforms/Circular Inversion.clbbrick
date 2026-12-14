@@ -16,7 +16,8 @@ Turns the disk inside out: what was near its center goes far away, what was far 
 ```
 
 ```wgsl
-// Inversion in a circle: https://en.wikipedia.org/wiki/Inversive_geometry
+// After Wikipedia's "Inversive geometry" (https://en.wikipedia.org/wiki/Inversive_geometry).
+// Inversion in a circle.
 // Its own inverse, so the point read is the inverted point.
 fn main() -> vec2f {
     let offset = point() - center();

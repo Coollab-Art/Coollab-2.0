@@ -1,5 +1,5 @@
 ```md
-Joins each of `segments` points of the curve to the point `offset` further along it.
+Joins points spread evenly along the curve, one per segment, each to the point further along by the offset.
 ```
 
 ```json5
@@ -16,7 +16,7 @@ Joins each of `segments` points of the curve to the point `offset` further along
 ```
 
 ```wgsl
-// After Inigo Quilez's segment distance, https://iquilezles.org/articles/distfunctions2d/
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
 fn main(p: vec2f) -> f32 {
     let count = max(segments(), 1);
     var distance = 3.4e38;

@@ -1,12 +1,12 @@
 ```md
-A groove cut into the first shape along the edge of the second.
+A groove cut into the shape along the edge of the engraving.
 ```
 
 ```json5
 {
     inputs: [
-        {id: "shape1", type: "SignedDistance", role: "blend.under"},
-        {id: "shape2", type: "SignedDistance", role: "blend.over"},
+        {id: "shape1", type: "SignedDistance", label: "Shape", role: "blend.under"},
+        {id: "shape2", type: "SignedDistance", label: "Engraving", role: "blend.over"},
         {id: "groove", type: "Enum", options: ["sharp", "flat"]},
         {id: "depth", type: "Length", default: 0.05, editing: {scale: "log"}},
         {id: "width", type: "Length", default: 0.12, editing: {scale: "log"}},
@@ -17,7 +17,7 @@ A groove cut into the first shape along the edge of the second.
 ```
 
 ```wgsl
-// The hg_sdf library's fOpEngrave and fOpGroove (https://mercury.sexy/hg_sdf/).
+// After Mercury's "hg_sdf" (https://mercury.sexy/hg_sdf/): its fOpEngrave and fOpGroove.
 fn main() -> f32 {
     let a = shape1();
     let b = shape2();

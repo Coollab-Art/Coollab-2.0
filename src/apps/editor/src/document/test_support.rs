@@ -668,11 +668,11 @@ pub fn library() -> SceneLibrary {
         // Blends of colours, one group, and a shape blend, which is none (`tests::grouped_nodes`).
         (
             "Bricks/Normal.clbbrick",
-            include_str!("../../res/Library/Images/Normal.clbbrick"),
+            include_str!("../../res/Library/Images/Normal Blend.clbbrick"),
         ),
         (
             "Bricks/Screen.clbbrick",
-            include_str!("../../res/Library/Images/Screen.clbbrick"),
+            include_str!("../../res/Library/Images/Screen Blend.clbbrick"),
         ),
         ("Bricks/Layered.clbbrick", LAYERED_BRICK),
         (

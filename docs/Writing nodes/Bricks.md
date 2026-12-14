@@ -8,33 +8,26 @@ This page is the complete reference: it is meant to be enough, on its own, for a
 
 A Brick file is a Markdown-like file holding up to three fenced code blocks, in any order:
 
-- a ` ```md ` block (optional): its description, shown to the user. Write what it does, then one bullet per input.
+- a ` ```md ` block (optional): its description, shown to the user under its name. Write only what the name, the types and the inputs cannot say - a non-obvious behaviour, a unit, a tip on what to combine it with - and never a bullet per input: the user learns an input by moving it.
 - a ` ```json5 ` block (required): what it declares - its inputs, its output, its id, name, categories and keywords.
 - a ` ```wgsl ` block (required): its code.
 
 Disk, the whole file:
 
 ````
-```md
-A disk: a shape, drawn white on transparent wherever an image is read.
-
-- **Center**: where it is, `(0, 0)` the middle of the image.
-- **Radius**: how big, 1 being half the image's height.
-```
-
 ```json5
 {
     inputs: [
         {id: "center", type: "Position2D", default: [0, 0]},
-        {id: "radius", type: "Length", default: 0.5},
+        {id: "radius", type: "Length", default: 0.5, editing: {scale: "log"}},
     ],
     outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "generator.output"}],
-    categories: ["Shapes"],
     keywords: ["circle", "dot"],
 }
 ```
 
 ```wgsl
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
 fn main(p: vec2f) -> f32 {
     return length(p - center()) - radius();
 }
@@ -52,7 +45,7 @@ The json5 block refuses keys it does not know, so a misspelt key is an error rat
 | `attributes` | no       | For a Brick playing simulation roles: what it keeps of each particle besides its roles (see *Simulation roles*). |
 | `id`         | no       | What references name it by in its package, `"Disk"` for `coollab::Disk`: by default its file's name without the extension. Declare it to keep every reference to it working once its file is renamed or moved. Two entries of one id in one library are both refused. |
 | `name`       | no       | What the menus show it as: by default its file's name without the extension.                     |
-| `categories` | no       | Where the library files it, `["Shapes"]`.                                                          |
+| `categories` | no       | Where the menu files it, in a tab that has categories (Images): one of Patterns, Noise, Gradients, Color, Transform, Blur, Stylize, Feedback - `["Transform"]`. |
 | `keywords`   | no       | Words a user would search it by instead of its name: "circle" for Disk. None when there is no natural synonym. |
 
 ## Types
@@ -293,7 +286,7 @@ An input nothing is wired into shows a **picker** of the function it places, or 
 - an input playing what an effect works on - a `modifier.input`, a blend's `over` and `under`, a transition's `from` and `to` - is a picker when a function stands in for its type: a `SignedDistance` (a Disk), a `Color` and a `Position2D` (a Checkerboard). So Outline, Invert Color and Rotate write nothing: a lone Rotate shows a turned checkerboard;
 - every other input is a value widget: a subject no function stands in for (Sine's `Number` `x`), a parameter (a transition's `progress`), an input playing no role.
 
-Write `widget: "value"` where an effect's subject reads better as a value to set: Mix Colors' two colours, and Over's `under` (opaque black, so that the blend shows), are colours to pick while nothing is wired into them. Write `widget: "function"` for a picker on an input that would be a widget, an easing on a `Number`; it then names the function it places, since none stands in for a `Number`. An `Event` input takes `widget: "function"` the same way: Spawn Burst on Event's `burst` is a picker placing On First Frame (`default: "coollab::events.on_first_frame"`), so it bursts once at the start until another event is picked or wired in.
+Write `widget: "value"` where an effect's subject reads better as a value to set: Mix Colors' two colours, and Normal's `under` (opaque black, so that the blend shows), are colours to pick while nothing is wired into them. Write `widget: "function"` for a picker on an input that would be a widget, an easing on a `Number`; it then names the function it places, since none stands in for a `Number`. An `Event` input takes `widget: "function"` the same way: Spawn Burst on Event's `burst` is a picker placing On First Frame (`default: "coollab::events.on_first_frame"`), so it bursts once at the start until another event is picked or wired in.
 
 A picker places:
 
@@ -319,7 +312,7 @@ A default that places itself (its own default is itself, directly or through oth
 
 ## Generic types
 
-A Brick may take a value of any of several types: `generics: {T: "Interpolable"}` declares a type `T`, which a slot names as its `type` (`type: "T"`, or `"KeyframeTable<T>"` for keys of it), and its code as a WGSL type (`fn main() -> T`). `Interpolable` is any value two of which mix - a number, a position, an angle, a direction, a rotation - but a colour: colours mix in a space chosen for them, which **Mix Colors** does.
+A Brick may take a value of any of several types: `generics: {T: "Interpolable"}` declares a type `T`, which a slot names as its `type` (`type: "T"`, or `"KeyframeTable<T>"` for keys of it), and its code as a WGSL type (`fn main() -> T`). `Interpolable` is any value two of which mix - a number, a position, an angle, a direction, a rotation - but a colour: colours mix in a space chosen for them, which **Mix Colors** does. `Arithmetic` ("Number or Vector") is a number or a vector of floats, what arithmetic works on component by component: Add, Multiply and the other math operations. `ColorOrRadiance` is a `Color` or a `Radiance`, so an effect on light gives back what it is given (a blur of a `Radiance`, a `Radiance`); a number wired into it reads as a grey `Color`.
 
 Where the Brick is placed, every slot of `T` holds one type, in one encoding: that of what is wired into its first wired slot of `T`, in the order they are declared - an angle in degrees wired into `a` makes `T` an angle in degrees for `b` and the output too, `b` converting what is wired into it - else that of the value set on it. A slot of `T` therefore declares no encoding of its own (`unit`, `space`, ...).
 
@@ -355,23 +348,14 @@ A file that does not read says why, naming the block, and for the code the line:
 ### Outline: a role input
 
 ````
-```md
-The outline of a shape: a band along its edge.
-
-- **Shape**: the shape to outline, a disk while nothing is wired into it.
-- **Thickness**: how wide the band is, 1 being half the image's height.
-- **Align**: where the band sits: centred on the edge, inside the shape, or outside it.
-```
-
 ```json5
 {
     inputs: [
         {id: "shape", type: "SignedDistance", role: "modifier.input"},
-        {id: "thickness", type: "Length", default: 0.05},
+        {id: "thickness", type: "Length", default: 0.05, editing: {scale: "log"}},
         {id: "align", type: "Enum", options: ["centered", "inside", "outside"]},
     ],
     outputs: [{id: "main", type: "SignedDistance", role: "modifier.output"}],
-    categories: ["Shapes"],
     keywords: ["stroke", "border", "contour"],
 }
 ```
@@ -393,28 +377,40 @@ fn main() -> f32 {
 ```
 ````
 
-### Screen: a blend of two colours, or two images
+### Screen Blend: a blend of two colours, or two images
+
+A blend mode, which the Blend node offers by its types alone. Its file is named "Screen Blend" and declares the name the menus show, and the id it had before that rename.
 
 ````
+```md
+As two slides projected on one wall, the result is never darker than either: black leaves the other colour unchanged, white gives white.
+```
+
 ```json5
 {
+    id: "Screen",
+    name: "Screen",
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
-        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 0}, role: "blend.under", widget: "value"},
+        {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
         {id: "opacity", type: "Percentage", default: 1},
     ],
     outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
-    categories: ["Blend"],
     keywords: ["lighten"],
 }
 ```
 
 ```wgsl
+import coollab::blend::{composited, unpremultiplied};
+
+// After W3C's "Compositing and Blending Level 1" (https://www.w3.org/TR/compositing-1/#blendingscreen).
 fn main() -> vec4f {
-    let below = under();
     let above = over();
-    let screened = above + below - above * below;
-    return mix(below, screened, opacity());
+    let below = under();
+    let backdrop = unpremultiplied(below);
+    let source = unpremultiplied(above);
+    let blended = backdrop + source - backdrop * source;
+    return composited(above, below, blended, opacity());
 }
 ```
 ````
@@ -458,7 +454,6 @@ A shape read at points of its own choosing needs a function input, declaring how
         {id: "count", type: "Integer", default: 6},
     ],
     outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "modifier.output"}],
-    categories: ["Shapes"],
 }
 ```
 
