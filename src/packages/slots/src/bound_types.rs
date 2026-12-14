@@ -13,13 +13,13 @@ use crate::prelude::Value;
 use crate::{
     AcceptedEncodings, AlphaEncoding, Application, Carrier, CodeEncoding, Conversion, Dimension,
     Encoding, Generic, GenericBound, GenericName, Genericity, Held, InputSlotContract, Interface,
-    KeyframeTable, LeafAcceptance, LeafProduction, LiftedAlpha, MemberPath, OutputContent,
-    OutputSlotContract, ParameterBindings, ProducedEncoding, ResolvedValueConversion, SlotId,
-    SlotPath, SlotType, ValueType, columns_added_produces, nearest_code_encoding,
-    row_function_type, same_as_produces,
+    KeyframeTable, LeafAcceptance, LeafProduction, LeafType, LiftedAlpha, MemberPath,
+    OutputContent, OutputSlotContract, ParameterBindings, ProducedEncoding,
+    ResolvedValueConversion, SlotId, SlotPath, SlotType, ValueType, columns_added_produces,
+    nearest_code_encoding, row_function_type, same_as_produces,
 };
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// The types a placement binds its scene's generic inputs to
 /// (`InputSlotContract::generic`), and the inputs whose code applies a function wired into them
@@ -247,8 +247,8 @@ impl Interface {
 
     /// Binds each generic input to the type of what `arriving` says is wired whole into it: a
     /// Bundle generic by subtype to that type; each generic parameter to the ValueType what is
-    /// wired into the slots naming it binds it to, all the same one ([`GenericBound::binding_of`]),
-    /// its bound's unbound one when nothing is ([`GenericBound::unbound_value_type`]) - and, for
+    /// wired into the slots naming it binds it to, what its bound admits not converted into it
+    /// (`Self::bound_parameters`), its bound's unbound one when nothing is wired - and, for
     /// one slots of code name, to one encoding every slot of it shares: the one arriving into the
     /// first slot of it, in declaration order, that a wire feeds a value of known encoding - the
     /// other slots converted into it, its outputs produced in it - else the one a value set on its
@@ -418,26 +418,47 @@ impl Interface {
         Ok(bound)
     }
 
-    /// What each generic parameter its inputs name is bound to by what `wired` wires into them.
+    /// What each generic parameter its inputs name is bound to by what `wired` wires into them:
+    /// the ValueType of the wires its bound admits, all the same one; where it admits none of
+    /// them, what the first one converts into ([`GenericBound::binding_converting`]); else its
+    /// unbound one. Every other wire is converted into it, as into a slot of that ValueType - a
+    /// Time Point into a Number (`GenericBound::converts`).
     fn bound_parameters(
         &self,
         wired: &impl Fn(&SlotId) -> Option<SlotType>,
     ) -> Result<ParameterBindings> {
-        let mut parameters: BTreeMap<GenericName, (ValueType, Option<(SlotId, SlotType)>)> =
-            BTreeMap::new();
+        /// The wires into the slots naming one parameter.
+        struct ParameterWires<'a> {
+            generic: &'a Generic,
+            /// The first wire binding it: its binding, its slot and what it carries.
+            binding: Option<(ValueType, &'a SlotId, SlotType)>,
+            /// The wires its bound admits not, each into its slot.
+            converted: Vec<(&'a InputSlotContract, LeafType)>,
+        }
+        let mut parameters: BTreeMap<&GenericName, ParameterWires> = BTreeMap::new();
         for input in self.inputs.iter().map(|input| &input.contract) {
             let Some(generic) = input.parameter() else {
                 continue;
             };
             let found = parameters
-                .entry(generic.name.clone())
-                .or_insert((generic.bound.unbound_value_type(), None));
+                .entry(&generic.name)
+                .or_insert_with(|| ParameterWires {
+                    generic,
+                    binding: None,
+                    converted: Vec::new(),
+                });
             let Some(wired) = wired(&input.id) else {
                 continue;
             };
-            let binding = binding_of(input, generic, &wired)?;
-            match &found.1 {
-                Some((other_input, other)) if found.0 != binding => {
+            let binding = match binding_of(input, generic, &wired)? {
+                WireBinding::Binds(binding) => binding,
+                WireBinding::Converted(leaf) => {
+                    found.converted.push((input, leaf));
+                    continue;
+                }
+            };
+            match &found.binding {
+                Some((other_binding, other_input, other)) if *other_binding != binding => {
                     return Err(user_error!(
                         "'{other_input}' is wired a {other} and '{}' a {wired}, which `{}` cannot both be",
                         input.id,
@@ -446,13 +467,34 @@ impl Interface {
                     .fix("wire values of one type into them"));
                 }
                 Some(_) => {}
-                None => *found = (binding, Some((input.id.clone(), wired))),
+                None => found.binding = Some((binding, &input.id, wired)),
             }
         }
-        Ok((parameters.into_iter())
-            .map(|(name, (binding, _))| (name, binding))
-            .collect())
+        (parameters.into_iter())
+            .map(|(name, found)| {
+                let bound = found.generic.bound;
+                let binding = match (&found.binding, found.converted.first()) {
+                    (Some((binding, ..)), _) => *binding,
+                    (None, Some((_, leaf))) => bound.binding_converting(*leaf.value_type()),
+                    (None, None) => bound.unbound_value_type(),
+                };
+                for (input, leaf) in &found.converted {
+                    if !bound.converts(leaf, binding) {
+                        return Err(refusal(input, found.generic, &SlotType::Leaf(leaf.clone())));
+                    }
+                }
+                Ok((name.clone(), binding))
+            })
+            .collect()
     }
+}
+
+/// How a wire into a slot naming a generic parameter takes part in binding it.
+enum WireBinding {
+    /// It binds the parameter to this ValueType, which its bound admits.
+    Binds(ValueType),
+    /// It is converted into what the parameter is bound to: a leaf its bound admits not.
+    Converted(LeafType),
 }
 
 /// The encoding code holds a value of `value_type` in where nothing wired says another: the one
@@ -465,15 +507,24 @@ pub fn default_code_encoding(value_type: ValueType) -> Result<Encoding> {
     nearest_code_encoding(&stored)
 }
 
-/// What the generic parameter `generic`, named by `input`, is bound to with `wired` wired into it:
-/// a leaf's ValueType, or the parameter of the named Table (`KeyframeTable<T>`) wired - the
-/// ValueType of its values for a Table of the same members known by no name. A user error where
-/// its bound admits none.
-fn binding_of(input: &InputSlotContract, generic: &Generic, wired: &SlotType) -> Result<ValueType> {
-    let declared = input.slot_type();
-    let binding = match (&declared, wired) {
-        (SlotType::Leaf(declared), SlotType::Leaf(wired)) => {
-            generic.bound.binding_of(declared, wired)
+/// How `wired`, wired into `input`, which names the generic parameter `generic`, takes part in
+/// binding it: a leaf binds it to its ValueType where its bound admits it, and is converted into
+/// its binding otherwise; a named Table (`KeyframeTable<T>`) binds it to its parameter - the
+/// ValueType of its values for a Table of the same members known by no name. A user error for a
+/// Table its bound admits not, or a leaf where a Table is taken and back.
+fn binding_of(
+    input: &InputSlotContract,
+    generic: &Generic,
+    wired: &SlotType,
+) -> Result<WireBinding> {
+    let binding = match (&input.slot_type(), wired) {
+        (SlotType::Leaf(_), SlotType::Leaf(leaf)) => {
+            let value_type = *leaf.value_type();
+            return Ok(if generic.bound.admits(value_type) {
+                WireBinding::Binds(value_type)
+            } else {
+                WireBinding::Converted(leaf.clone())
+            });
         }
         (SlotType::Bundle { .. }, SlotType::Bundle { bundle, .. }) => {
             let value = bundle.name().map(|named| named.parameter()).or_else(|| {
@@ -487,22 +538,28 @@ fn binding_of(input: &InputSlotContract, generic: &Generic, wired: &SlotType) ->
         (SlotType::Leaf(_), SlotType::Bundle { .. })
         | (SlotType::Bundle { .. }, SlotType::Leaf(_)) => None,
     };
-    binding.ok_or_else(|| {
-        let error = user_error!(
-            "'{}' takes any {}, but a {wired} is wired into it",
-            input.id,
-            generic.bound.label()
-        );
-        let error = match wired.as_leaf() {
-            Some(leaf) => generic.bound.explain_refusal(*leaf.value_type(), error),
-            None => error,
-        };
-        if error.fixes().is_empty() {
-            error.fix(format!("wire a {} into it", generic.bound.label()))
-        } else {
-            error
-        }
-    })
+    binding
+        .map(WireBinding::Binds)
+        .ok_or_else(|| refusal(input, generic, wired))
+}
+
+/// The refusal of `wired` into `input`, which names the generic parameter `generic`, whose bound
+/// takes it neither as it is nor converted.
+fn refusal(input: &InputSlotContract, generic: &Generic, wired: &SlotType) -> Error {
+    let error = user_error!(
+        "'{}' takes any {}, but a {wired} is wired into it",
+        input.id,
+        generic.bound.label()
+    );
+    let error = match wired.as_leaf() {
+        Some(leaf) => generic.bound.explain_refusal(*leaf.value_type(), error),
+        None => error,
+    };
+    if error.fixes().is_empty() {
+        error.fix(format!("wire a {} into it", generic.bound.label()))
+    } else {
+        error
+    }
 }
 
 /// The encoding code holds a slot in at a placement binding `bound_types`, `declared` the one it
@@ -949,6 +1006,21 @@ mod tests {
         let interface = mixes();
         let text = wired(Some(ValueType::Text), None);
         assert!(interface.bind(None, text).is_err());
+    }
+
+    /// A Time Point binds no Interpolable: it is converted into what the other wire binds, or
+    /// alone into a Number, and refused where nothing converts it into the binding.
+    #[test]
+    fn a_wire_its_bound_admits_not_is_converted_into_the_binding() {
+        let interface = mixes();
+        let binding = |a, b| (interface.bind(None, wired(a, b))).map(|bound| bound.parameter(&t()));
+        let time = Some(ValueType::TimePoint);
+        assert_eq!(
+            binding(Some(ValueType::Number), time).unwrap(),
+            Some(ValueType::Number)
+        );
+        assert_eq!(binding(time, None).unwrap(), Some(ValueType::Number));
+        assert!(binding(time, Some(ValueType::Length)).is_err());
     }
 
     fn column(name: &str, value_type: ValueType, role: Option<Role>) -> InputSlotContract {

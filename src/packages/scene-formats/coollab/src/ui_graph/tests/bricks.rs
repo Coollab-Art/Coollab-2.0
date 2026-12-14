@@ -1278,6 +1278,42 @@ fn colours_into_a_generic_mix_are_refused() {
     assert!(compile_against(&previewed, &scenes).is_err());
 }
 
+const ADD_ID: SceneId = SceneId::from_raw(78);
+
+/// A Time Point wired into the shipped Add, which binds no time, is read as a number of seconds
+/// on its wire, binding Add to a Number.
+#[test]
+fn a_time_point_into_a_generic_add_is_read_as_a_number() {
+    let time = crate::ValueDeclaration {
+        label: "time".to_owned(),
+        slot_type: SlotType::single(slots::ValueType::TimePoint),
+        editing_spec: slots::EditingSpec::default(),
+    };
+    let previewed = shown_last(
+        vec![
+            ui_node_of(UiNodeKind::Value(time), "time"),
+            ui_node(ADD_ID, "add"),
+        ],
+        vec![connection(0, GRAPH_UI_NODE_PIN, 1, "a")],
+    );
+    let mut scenes = scenes();
+    scenes.insert_keeping_compiles(brick_scene(
+        ADD_ID,
+        "Add",
+        include_str!("../../../../../../apps/editor/res/Library/Math/Add.clbbrick"),
+    ));
+    let executable = compile_against(&previewed, &scenes).unwrap();
+    assert!(
+        (executable.entry_function().code.operations.iter()).any(|operation| matches!(
+            operation,
+            Operation::Convert(convert) if matches!(
+                convert.conversion.value.value_type_step,
+                Some(ValueTypeStep::Reading(WireReading::TimePointToNumber(_)))
+            )
+        ))
+    );
+}
+
 const SMOOTH_ID: SceneId = SceneId::from_raw(46);
 const DOUBLE_ID: SceneId = SceneId::from_raw(47);
 
