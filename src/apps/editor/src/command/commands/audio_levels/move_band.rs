@@ -32,7 +32,7 @@ impl Command for MoveBand {
     }
 
     fn display_name(&self) -> String {
-        format!("Move the band {} to {}", self.band, self.index)
+        format!("Move a band to position {}", self.index + 1)
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

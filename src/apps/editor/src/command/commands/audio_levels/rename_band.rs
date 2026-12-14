@@ -32,7 +32,7 @@ impl Command for RenameBand {
     }
 
     fn display_name(&self) -> String {
-        format!("Rename the band {} to {}", self.band, self.name)
+        format!("Rename a band to {}", self.name)
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

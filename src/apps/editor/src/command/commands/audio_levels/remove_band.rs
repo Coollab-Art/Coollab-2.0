@@ -34,7 +34,7 @@ impl Command for RemoveBand {
     }
 
     fn display_name(&self) -> String {
-        format!("Remove the band {}", self.band)
+        "Remove a band".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
