@@ -7,7 +7,7 @@ pub(in crate::command) mod move_band;
 pub(in crate::command) mod remove_band;
 pub(in crate::command) mod rename_band;
 
-pub use add_band::AddBand;
+pub use add_band::{AddBand, new_band_id};
 pub use move_band::MoveBand;
 pub use remove_band::RemoveBand;
 pub use rename_band::RenameBand;

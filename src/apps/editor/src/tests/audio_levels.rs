@@ -1,17 +1,27 @@
 //! The Audio Levels UiNode: its bands added, removed, renamed and moved through their commands,
-//! its pins following them, the wires and values of a band staying on it.
+//! its pins following them, the wires, values and mappings of a band staying on it; and its band
+//! editor in the Inspector, over the spectrum its widget render draws: a band dragged, resized,
+//! added with a double click and removed.
 
-use super::{add_intrinsic, undo, wires};
+use super::{add_intrinsic, double_click_at, undo, wires};
 use crate::command::commands::audio_levels::{AddBand, MoveBand, RemoveBand, RenameBand};
+use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{Connect, Duplicate, SetSlotValue};
+use crate::command::commands::{controllers, virtual_controller};
 use crate::command::{CommandCompletion, CommandOutput};
-use crate::document::{NodeId, UiNodeKind, output_id, output_ui_node_pin};
+use crate::document::{
+    MappingId, NodeId, UiNodeKind, ValueAddress, input_id, output_id, output_ui_node_pin,
+};
+use crate::inspector::{ADD_BAND_LABEL, REMOVE_BAND_LABEL, SPECTRUM_LABEL};
 use crate::test_harness::TestEditor;
-use coollab_formats::BandId;
-use egui::Pos2;
-use egui_noodle::{OutPin, Wire};
+use control::{ControlKind, Takeover, VirtualController};
+use coollab_formats::{BandId, spectrum_frequency_in_hertz, spectrum_position};
+use egui::{Modifiers, PointerButton, Pos2, Rect};
+use egui_kittest::kittest::{NodeT, Queryable};
+use egui_noodle::{OutPin, Wire, testing};
 use slots::SlotId;
-use slots::prelude::{FrequencyValue, Value};
+use slots::prelude::{FrequencyValue, NumberValue, Value};
+use std::collections::BTreeSet;
 
 const BASS: BandId = BandId::from_raw(1);
 
@@ -41,6 +51,8 @@ fn a_band_renamed_and_moved_keeps_its_wire_and_each_edit_is_undone() {
         .run_command(AddBand {
             node: levels,
             name: Some("Kick".to_owned()),
+            center_in_hertz: None,
+            band: None,
         })
         .unwrap();
     editor.settle();
@@ -78,6 +90,8 @@ fn two_bands_added_draw_ids_of_their_own() {
                 .run_command(AddBand {
                     node: levels,
                     name: None,
+                    center_in_hertz: None,
+                    band: None,
                 })
                 .unwrap(),
         )
@@ -151,6 +165,8 @@ fn two_audio_levels_are_edited_apart() {
         .run_command(AddBand {
             node: first,
             name: None,
+            center_in_hertz: None,
+            band: None,
         })
         .unwrap();
     editor
@@ -203,6 +219,164 @@ fn a_duplicate_holds_its_own_copy_of_the_bands() {
         band_names(&editor, original),
         ["Volume", "Sub", "Mids", "Highs"]
     );
+}
+
+/// A slider mapped onto a band's center still drives it once the band is moved and renamed: the
+/// mapping names the band's input by its id, which neither changes.
+#[test]
+fn a_mapping_stays_on_its_band_through_a_move_and_a_rename() {
+    let mut editor = TestEditor::new();
+    let (levels, _) = levels_wired_out(&mut editor);
+    let center = center_slot(BASS);
+    let mapping = map_slider(&mut editor, levels, &center);
+    editor
+        .run_command(MoveBand {
+            node: levels,
+            band: BASS,
+            index: 3,
+        })
+        .unwrap();
+    editor
+        .run_command(RenameBand {
+            node: levels,
+            band: BASS,
+            name: "Low end".to_owned(),
+        })
+        .unwrap();
+    editor.settle();
+
+    for position in [0.0, 1.0] {
+        editor
+            .run_command(virtual_controller::MoveSlider {
+                slider: 0,
+                position,
+            })
+            .unwrap();
+        editor.settle();
+    }
+    assert_ne!(number_set(&editor, levels, &center), DEFAULT_BASS_CENTER);
+    let target = &editor
+        .document()
+        .controller_mapping(mapping)
+        .unwrap()
+        .target;
+    assert_eq!(
+        *target,
+        ValueAddress::NodeInput {
+            node: levels,
+            slot: SlotId::new(&center).unwrap()
+        }
+    );
+    assert!(editor.take_error().is_none());
+}
+
+/// The Inspector of an Audio Levels UiNode draws the spectrum it hears: its widget render
+/// compiles, though nothing is wired out of it.
+#[test]
+fn the_spectrum_of_an_audio_levels_compiles_in_its_inspector() {
+    let mut editor = TestEditor::new();
+    selected_levels(&mut editor);
+    let failures = editor.widget_render_failures();
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(editor.widget_renders_shown(), 1);
+    assert!(editor.take_error().is_none());
+}
+
+/// A band's body dragged moves its center along the spectrum's axis, recompiling nothing, the
+/// drag one undo entry; its edge dragged widens it about the same center.
+#[test]
+fn a_band_dragged_moves_and_its_edge_resizes_it() {
+    let mut editor = TestEditor::new();
+    let levels = selected_levels(&mut editor);
+    let compiles = editor.compiles_ended();
+    let shift = 0.2;
+    let body = on_band(&editor, 1, spectrum_position(DEFAULT_BASS_CENTER));
+    drag(&mut editor, body, shift);
+    let moved = spectrum_frequency_in_hertz(spectrum_position(DEFAULT_BASS_CENTER) + shift);
+    let center = number_set(&editor, levels, &center_slot(BASS));
+    assert!(
+        (spectrum_position(center) - spectrum_position(moved)).abs() < 0.01,
+        "{center} Hz, not about {moved} Hz"
+    );
+    assert_eq!(editor.compiles_ended(), compiles);
+    undo(&mut editor);
+    assert_eq!(
+        number_set(&editor, levels, &center_slot(BASS)),
+        DEFAULT_BASS_CENTER
+    );
+
+    // Bass ends at 250 Hz: dragged to 500 Hz, it is twice as wide on either side of its center.
+    let edge = on_band(&editor, 1, spectrum_position(250.0));
+    drag(
+        &mut editor,
+        edge,
+        spectrum_position(500.0) - spectrum_position(250.0),
+    );
+    let width = number_set(&editor, levels, &width_slot(BASS));
+    let expected = 2.0 * (500.0 / DEFAULT_BASS_CENTER).log2();
+    assert!(
+        (width - expected).abs() < 0.1,
+        "{width} octaves, not about {expected}"
+    );
+    assert_eq!(
+        number_set(&editor, levels, &center_slot(BASS)),
+        DEFAULT_BASS_CENTER
+    );
+    assert_eq!(editor.compiles_ended(), compiles);
+    assert!(editor.take_error().is_none());
+}
+
+/// A double click on a lane where its band is not adds a band there, selected: "-" then removes
+/// it.
+#[test]
+fn a_double_click_adds_a_band_there_which_is_selected() {
+    let mut editor = TestEditor::new();
+    let levels = selected_levels(&mut editor);
+    let at = on_band(&editor, 1, 0.8);
+    double_click_at(&mut editor, at);
+    let added = bands_of(&editor, levels);
+    assert_eq!(added.len(), 5);
+    let center = number_set(&editor, levels, &center_slot(added[4]));
+    assert!(
+        (spectrum_position(center) - 0.8).abs() < 0.01,
+        "added at {center} Hz"
+    );
+
+    editor.ui().get_by_label(REMOVE_BAND_LABEL).click();
+    editor.settle();
+    assert_eq!(
+        bands_of(&editor, levels),
+        DEFAULT_BANDS.map(BandId::from_raw)
+    );
+    assert!(editor.take_error().is_none());
+}
+
+/// "-" removes the band selected, then selects the one that took its place, else the one before:
+/// pressed again and again, it removes all but one, and is then disabled. "+" adds a band.
+#[test]
+fn minus_removes_the_selected_band_then_its_neighbour_until_one_is_left() {
+    let mut editor = TestEditor::new();
+    let levels = selected_levels(&mut editor);
+    let mids = on_band(&editor, 2, spectrum_position(1000.0));
+    super::click_at(&mut editor, mids, PointerButton::Primary);
+    for left in [[0, 1, 3].as_slice(), &[0, 1], &[0]] {
+        editor.ui().get_by_label(REMOVE_BAND_LABEL).click();
+        editor.settle();
+        assert_eq!(
+            bands_of(&editor, levels),
+            left.iter()
+                .copied()
+                .map(BandId::from_raw)
+                .collect::<Vec<_>>()
+        );
+    }
+    let remove = editor.ui().get_by_label(REMOVE_BAND_LABEL);
+    assert!(remove.accesskit_node().is_disabled());
+
+    editor.ui().get_by_label(ADD_BAND_LABEL).click();
+    editor.settle();
+    assert_eq!(bands_of(&editor, levels).len(), 2);
+    assert!(editor.take_error().is_none());
 }
 
 /// An Audio Levels UiNode in a blank graph scene, its Bass wired into a Number Output, which the
@@ -262,4 +436,91 @@ fn output_pins(editor: &TestEditor, node: NodeId) -> Vec<String> {
         .iter())
     .map(|pin| pin.path.to_string())
     .collect()
+}
+
+/// The center the Bass band starts at: the geometric middle of 20 and 250 Hz.
+const DEFAULT_BASS_CENTER: f64 = 70.710_678_118_654_76;
+/// The ids of the bands an Audio Levels starts with: Volume, Bass, Mids, Highs.
+const DEFAULT_BANDS: [u64; 4] = [0, 1, 2, 3];
+
+/// An Audio Levels UiNode, placed and selected: its band editor shown in the Inspector.
+fn selected_levels(editor: &mut TestEditor) -> NodeId {
+    let scene = editor.shown_scene();
+    let levels = add_intrinsic(editor, scene, "audio.levels", Pos2::ZERO);
+    editor
+        .run_command(Select {
+            nodes: BTreeSet::from([levels]),
+            wires: Default::default(),
+        })
+        .unwrap();
+    editor.settle();
+    levels
+}
+
+/// A point in the lane of the band at `index`, at `position` along the spectrum's axis.
+fn on_band(editor: &TestEditor, index: usize, position: f64) -> Pos2 {
+    let rect: Rect = editor.ui().get_by_label(SPECTRUM_LABEL).rect();
+    let lane_height = rect.height() / DEFAULT_BANDS.len() as f32;
+    Pos2::new(
+        rect.left() + position as f32 * rect.width(),
+        rect.top() + lane_height * (index as f32 + 0.5),
+    )
+}
+
+/// Drags from `from` by `by` of the spectrum's width, a frame per move.
+fn drag(editor: &mut TestEditor, from: Pos2, by: f64) {
+    let width = editor.ui().get_by_label(SPECTRUM_LABEL).rect().width();
+    let to = from + egui::vec2(by as f32 * width, 0.0);
+    for event in testing::drag(from, to, PointerButton::Primary, Modifiers::NONE) {
+        editor.ui().event(event);
+        editor.step();
+    }
+    editor.settle();
+}
+
+fn center_slot(band: BandId) -> String {
+    format!("{}_center", output_pin(band))
+}
+
+fn width_slot(band: BandId) -> String {
+    format!("{}_width", output_pin(band))
+}
+
+/// The number the input `slot` of `node` takes: the value set on it, else its default.
+fn number_set(editor: &TestEditor, node: NodeId, slot: &str) -> f64 {
+    let payload = &editor.document().node(node).unwrap().payload;
+    let input = payload.scene_input(input_id(slot)).unwrap();
+    let (value, _) = payload.slot_value_or_default(input).unwrap();
+    match value.as_ref() {
+        Value::Frequency(FrequencyValue(number)) | Value::Number(NumberValue(number)) => *number,
+        other => panic!("{slot} takes no number but {other:?}"),
+    }
+}
+
+fn bands_of(editor: &TestEditor, node: NodeId) -> Vec<BandId> {
+    let UiNodeKind::AudioLevels(bands) = editor.document().node(node).unwrap().payload.kind()
+    else {
+        panic!("node {node} is no Audio Levels node");
+    };
+    bands.bands().iter().map(|band| band.id).collect()
+}
+
+/// Maps the virtual controller's slider 0 onto the input `slot` of `node`, its position winning
+/// at once.
+fn map_slider(editor: &mut TestEditor, node: NodeId, slot: &str) -> MappingId {
+    let answer = editor.run_command_json(controllers::Map {
+        target: ValueAddress::NodeInput {
+            node,
+            slot: SlotId::new(slot).unwrap(),
+        },
+        control: VirtualController::control(ControlKind::Slider(0)),
+    });
+    let mapping = serde_json::from_value(answer["mapping"].clone()).unwrap();
+    editor
+        .run_command(controllers::SetTakeover {
+            mapping,
+            takeover: Takeover::Jump,
+        })
+        .unwrap();
+    mapping
 }

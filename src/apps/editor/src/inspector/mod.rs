@@ -11,6 +11,9 @@
 //! when several things are selected; with nothing selected, the shown
 //! scene's name, categories and keywords.
 
+mod audio_levels;
+#[cfg(test)]
+pub(crate) use audio_levels::{ADD_BAND_LABEL, REMOVE_BAND_LABEL, SPECTRUM_LABEL};
 mod color_ramp;
 #[cfg(test)]
 pub(crate) use color_ramp::{ADD_LABEL, DELETE_LABEL, MARK_HALF_WIDTH, RAMP_LABEL};

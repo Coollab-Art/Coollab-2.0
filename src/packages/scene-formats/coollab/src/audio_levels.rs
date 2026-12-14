@@ -106,10 +106,16 @@ impl AudioBands {
         self.bands.iter().find(|band| band.id == id)
     }
 
-    /// The same bands and a band `id` named `name` after them, at 1 kHz, an octave wide: `id`
-    /// drawn at random by the caller ([`BandId`]). Without a name, "Band <n>", `n` its place among
-    /// them, or the first after it no band is named. An error for an `id` a band already has.
-    pub fn with_band_added(&self, id: BandId, name: Option<&str>) -> Result<Self> {
+    /// The same bands and a band `id` named `name` after them, centered on `center_in_hertz` (1 kHz
+    /// without one), an octave wide: `id` drawn at random by the caller ([`BandId`]). Without a
+    /// name, "Band <n>", `n` its place among them, or the first after it no band is named. An
+    /// error for an `id` a band already has.
+    pub fn with_band_added(
+        &self,
+        id: BandId,
+        name: Option<&str>,
+        center_in_hertz: Option<f64>,
+    ) -> Result<Self> {
         if self.band(id).is_some() {
             return Err(internal_error!(
                 "adding the band {id} to an Audio Levels that already has one"
@@ -126,7 +132,7 @@ impl AudioBands {
         bands.push(AudioBand {
             id,
             name,
-            center_in_hertz: FloatBits(ADDED_CENTER_IN_HERTZ),
+            center_in_hertz: FloatBits(center_in_hertz.unwrap_or(ADDED_CENTER_IN_HERTZ)),
             width_in_octaves: FloatBits(ADDED_WIDTH_IN_OCTAVES),
         });
         Ok(Self::new(bands))
@@ -392,7 +398,7 @@ mod tests {
     fn a_band_added_gets_pins_of_its_id_and_no_id_a_band_has() {
         let bands = AudioBands::default();
         let kick = BandId::from_raw(u64::MAX);
-        let bands = bands.with_band_added(kick, Some("Kick")).unwrap();
+        let bands = bands.with_band_added(kick, Some("Kick"), None).unwrap();
         let output = bands.band(kick).unwrap().output_id().unwrap();
         let interface = bands.interface().unwrap();
         assert_eq!(interface.outputs.len(), 5);
@@ -400,8 +406,12 @@ mod tests {
             interface.outputs.last().map(|last| &last.contract.id),
             Some(&output)
         );
-        assert!(bands.with_band_added(kick, None).is_err());
-        assert!(bands.with_band_added(BandId::from_raw(1), None).is_err());
+        assert!(bands.with_band_added(kick, None, None).is_err());
+        assert!(
+            bands
+                .with_band_added(BandId::from_raw(1), None, None)
+                .is_err()
+        );
     }
 
     /// A band added without a name is named after its place, never repeating a name it has.
@@ -410,7 +420,7 @@ mod tests {
         let band = |id, name: &str| AudioBand::between(BandId::from_raw(id), name, 100.0, 200.0);
         let bands = AudioBands::new(vec![band(0, "Band 2"), band(1, "Band 3")]);
         let added = BandId::from_raw(2);
-        let bands = bands.with_band_added(added, None).unwrap();
+        let bands = bands.with_band_added(added, None, None).unwrap();
         assert_eq!(
             bands.band(added).map(|band| band.name.as_str()),
             Some("Band 4")

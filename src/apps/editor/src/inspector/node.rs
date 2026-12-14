@@ -1,3 +1,4 @@
+use super::audio_levels::{band_editor, shown_inputs};
 use super::editing_spec::editing_spec_editor;
 use super::hint;
 use super::quality::quality_editor;
@@ -84,7 +85,7 @@ pub(super) fn show_node(
         }
         UiNodeKind::Value(value) => {
             label_editor(ui, id, &value.label, commands);
-            value_grid(ui, context, id, node, wired, commands);
+            value_grid(ui, context, (id, node), wired, &|_| true, commands);
             return editing_spec_editor(ui, id, node, &value.editing_spec, commands);
         }
         UiNodeKind::Input(input) => {
@@ -108,7 +109,7 @@ pub(super) fn show_node(
                     ),
                 );
             }
-            value_grid(ui, context, id, node, wired, commands);
+            value_grid(ui, context, (id, node), wired, &|_| true, commands);
             return editing_spec_editor(ui, id, node, &input.editing_spec, commands);
         }
         UiNodeKind::Output(output) => {
@@ -120,8 +121,19 @@ pub(super) fn show_node(
             );
         }
         UiNodeKind::Expression(expression) => expression_editor(ui, id, expression, commands),
-        // TODO(Audio) its bands drawn over the live spectrum, dragged and edited there: step 5b.
-        UiNodeKind::AudioLevels(_) => {}
+        UiNodeKind::AudioLevels(bands) => {
+            let shown = band_editor(ui, (id, node), bands, wired, widget_renders, commands)
+                .and_then(|selected| shown_inputs(bands, selected));
+            match shown {
+                Ok(shown) => {
+                    value_grid(ui, context, (id, node), wired, &shown, commands);
+                }
+                Err(error) => {
+                    show_error_body(ui, &error);
+                }
+            }
+            return;
+        }
         UiNodeKind::InheritedInput(_) => {
             return hint(
                 ui,
@@ -185,7 +197,7 @@ fn show_inputs(
 ) -> usize {
     let document = context.document();
     show_picks(ui, context, (id, node), widget_renders, commands)
-        + value_grid(ui, context, id, node, wired, commands)
+        + value_grid(ui, context, (id, node), wired, &|_| true, commands)
         + table_inputs(ui, document, id, node, wired, widget_renders, commands)
 }
 
@@ -272,13 +284,13 @@ fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
 /// for the preview's next step. One a controller can drive
 /// says the controls mapped onto it, and its label's menu maps another; in
 /// Learn mode it is selected for the next control moved instead of edited.
-/// Returns how many it shows.
+/// Only the inputs `keep` keeps. Returns how many it shows.
 fn value_grid(
     ui: &mut Ui,
     context: &InspectorContext,
-    id: NodeId,
-    node: &UiNode,
+    (id, node): (NodeId, &UiNode),
     wired: &BTreeSet<InputId>,
+    keep: &dyn Fn(&SlotId) -> bool,
     commands: &mut CommandQueue,
 ) -> usize {
     let mapping_context = context.mapping;
@@ -296,7 +308,8 @@ fn value_grid(
             for slot in node.scene_inputs() {
                 // Drawn above as icon toggles, or as the pick of the function it places, or
                 // below as the table it holds.
-                if wired.contains(&input_id(slot.contract.id.as_str()))
+                if !keep(&slot.contract.id)
+                    || wired.contains(&input_id(slot.contract.id.as_str()))
                     || toggles.contains(&slot.contract.id)
                     || places_a_function(slot, node.dimension())
                     || slot.contract.slot_type().named_table().is_some()

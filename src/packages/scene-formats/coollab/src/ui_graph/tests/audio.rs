@@ -28,7 +28,7 @@ fn audio_levels_compiles_hearing_the_audio_inherited() {
 #[test]
 fn audio_levels_compiles_once_its_bands_are_edited() {
     let added = BandId::from_raw(u64::MAX);
-    let bands = (AudioBands::default().with_band_added(added, Some("Kick")))
+    let bands = (AudioBands::default().with_band_added(added, Some("Kick"), None))
         .and_then(|bands| bands.with_band_moved(added, 0))
         .and_then(|bands| bands.with_band_renamed(BandId::from_raw(1), "Low"))
         .and_then(|bands| bands.with_band_removed(BandId::from_raw(3)))

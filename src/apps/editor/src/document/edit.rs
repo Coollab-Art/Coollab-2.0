@@ -1393,7 +1393,7 @@ mod tests {
             &|bands| bands.with_band_renamed(bass, "Low end"),
             &|bands| bands.with_band_moved(mids, 0),
             &|bands| {
-                (bands.with_band_added(kick, Some("Kick")))
+                (bands.with_band_added(kick, Some("Kick"), None))
                     .and_then(|bands| bands.with_band_renamed(mids, "Middle"))
             },
             &|bands| bands.with_band_removed(highs),
@@ -1438,7 +1438,7 @@ mod tests {
         let mut history = History::new(&document);
         let [volume, bass, kick] = [0, 1, 99].map(BandId::from_raw);
         let edits: [&dyn Fn(&AudioBands) -> Result<AudioBands>; 4] = [
-            &|bands| bands.with_band_added(kick, None),
+            &|bands| bands.with_band_added(kick, None, None),
             &|bands| bands.with_band_moved(volume, 4),
             &|bands| bands.with_band_renamed(bass, "Low end"),
             &|bands| bands.with_band_removed(bass),
