@@ -1309,7 +1309,7 @@ fn a_time_point_into_a_generic_add_is_read_as_a_number() {
             operation,
             Operation::Convert(convert) if matches!(
                 (convert.conversion.value.value_type_step).and_then(|step| step.route()),
-                Some(Route { out: ReadOut::InTimeUnit(_), .. })
+                Some(Route { read_out: ReadOut::InTimeUnit(_), .. })
             )
         ))
     );

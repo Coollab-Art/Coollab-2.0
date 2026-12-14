@@ -6,11 +6,9 @@ use super::*;
 use crate::{GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, ValueDeclaration};
 use compiler::pin::PinType;
 use slots::{
-    AlphaEncoding, AngleUnit, ColorSpaceId, ColorToNumber, Conversion, EditingSpec, Fit,
-    FrequencyUnit, LeafType, Offer, PercentageToNumber, PlugEnd, PlugInto, RadianceToColor,
-    ReadIn, ReadOut, ResolutionScale, Rounding, TimeUnit, TruthThreshold, ValueRange, ValueType,
+    AlphaEncoding, Conversion, EditingSpec, Fit, LeafType, Offer, PlugEnd, PlugInto,
+    ResolutionScale, ValueRange, ValueType,
 };
-use strum::IntoEnumIterator;
 use std::fmt::Write;
 
 const WRAPPED_GENERATOR_ID: SceneId = SceneId::from_raw(90);
@@ -276,12 +274,7 @@ fn typed() -> Vec<Typed> {
             r#"type: "TimePoint""#,
             None,
         ),
-        float(
-            "Duration",
-            ValueType::Duration,
-            r#"type: "Duration""#,
-            None,
-        ),
+        float("Duration", ValueType::Duration, r#"type: "Duration""#, None),
         colour_typed(
             "sRGB colour without alpha",
             ValueType::Color,
@@ -571,51 +564,6 @@ fn reads(types: &[Typed]) -> Vec<Read> {
     reads
 }
 
-/// Each choice of the kind of `out`.
-fn read_outs_like(out: ReadOut) -> Vec<ReadOut> {
-    match out {
-        ReadOut::AsIs => vec![ReadOut::AsIs],
-        ReadOut::InTimeUnit(_) => time_units().map(ReadOut::InTimeUnit).collect(),
-        ReadOut::InFrequencyUnit(_) => FrequencyUnit::iter().map(ReadOut::InFrequencyUnit).collect(),
-        ReadOut::InAngleUnit(_) => AngleUnit::iter().map(ReadOut::InAngleUnit).collect(),
-        ReadOut::OfRange(_) => [
-            PercentageToNumber::AsIs,
-            PercentageToNumber::Remap(ValueRange::new(-1., 3.)),
-        ]
-        .map(ReadOut::OfRange)
-        .to_vec(),
-        ReadOut::ColorAsNumber(_) => ColorToNumber::iter().map(ReadOut::ColorAsNumber).collect(),
-        ReadOut::Channels(_) => ColorSpaceId::iter().map(ReadOut::Channels).collect(),
-    }
-}
-
-/// Each choice of the kind of `into`.
-fn read_ins_like(into: ReadIn) -> Vec<ReadIn> {
-    match into {
-        ReadIn::AsIs => vec![ReadIn::AsIs],
-        ReadIn::Normalized => vec![ReadIn::Normalized],
-        ReadIn::InTimeUnit(_) => time_units().map(ReadIn::InTimeUnit).collect(),
-        ReadIn::InFrequencyUnit(_) => FrequencyUnit::iter().map(ReadIn::InFrequencyUnit).collect(),
-        ReadIn::InAngleUnit(_) => AngleUnit::iter().map(ReadIn::InAngleUnit).collect(),
-        ReadIn::Rounded(_) => Rounding::iter().map(ReadIn::Rounded).collect(),
-        ReadIn::AboveThreshold(_) => [TruthThreshold::DEFAULT, TruthThreshold::SIGNED]
-            .map(ReadIn::AboveThreshold)
-            .to_vec(),
-        ReadIn::Channels(_) => ColorSpaceId::iter().map(ReadIn::Channels).collect(),
-        ReadIn::ShownAsColor(_) => RadianceToColor::iter().map(ReadIn::ShownAsColor).collect(),
-    }
-}
-
-fn time_units() -> impl Iterator<Item = TimeUnit> {
-    [
-        TimeUnit::Seconds,
-        TimeUnit::Milliseconds,
-        TimeUnit::Minutes,
-        TimeUnit::Beats(slots::Tempo::DEFAULT),
-    ]
-    .into_iter()
-}
-
 /// Each conversion a wire offering `offer` is tested with: its default, then each part's every
 /// other choice, the others at their default - a reading's, the fit.
 fn choices(offer: &Offer) -> Vec<Option<Conversion>> {
@@ -625,18 +573,18 @@ fn choices(offer: &Offer) -> Vec<Option<Conversion>> {
     }
     let default = offer.default_choice();
     if let Some(route) = offer.route() {
-        for out in read_outs_like(route.out) {
-            if out != route.out {
+        for read_out in route.read_out.choices_of_its_kind() {
+            if read_out != route.read_out {
                 choices.push(Some(Conversion {
-                    read_out: Some(out),
+                    read_out: Some(read_out),
                     ..default.clone()
                 }));
             }
         }
-        for into in read_ins_like(route.into) {
-            if into != route.into {
+        for read_in in route.read_in.choices_of_its_kind() {
+            if read_in != route.read_in {
                 choices.push(Some(Conversion {
-                    read_in: Some(into),
+                    read_in: Some(read_in),
                     ..default.clone()
                 }));
             }
@@ -692,7 +640,10 @@ fn is_not_built_yet(wired: &Wired, offer: &Offer) -> bool {
     match wired.made {
         Some((
             Producer::DataFunction,
-            ValueType::Integer | ValueType::Vector2 | ValueType::Position2D | ValueType::Direction2D,
+            ValueType::Integer
+            | ValueType::Vector2
+            | ValueType::Position2D
+            | ValueType::Direction2D,
         )) => true,
         Some((
             Producer::DataFunction,

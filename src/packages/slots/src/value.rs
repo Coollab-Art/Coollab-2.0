@@ -372,6 +372,18 @@ impl Value {
         Some(splatted)
     }
 
+    /// A value of `value_type` whose float components are `components`; `None` for one made of
+    /// other than floats ([`Self::float_components_mut`]), or of another count of them.
+    pub fn with_float_components(value_type: ValueType, components: &[f64]) -> Option<Value> {
+        let mut value = Value::default_of_value_type(value_type)?;
+        let own = value.float_components_mut()?;
+        if own.len() != components.len() {
+            return None;
+        }
+        own.copy_from_slice(components);
+        Some(value)
+    }
+
     /// What a value of `value_type` starts at when nothing says otherwise: zero,
     /// black, the identity matrix, a Full HD image size... `None` for an
     /// Enum, whose options are its slot's, not its ValueType's.

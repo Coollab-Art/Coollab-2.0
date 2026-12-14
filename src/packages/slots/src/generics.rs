@@ -146,11 +146,7 @@ impl GenericBound {
         if self.refuses(value_type) {
             return false;
         }
-        // Only a function of a position is drawn: anything else of distances reads as them.
-        if value_type == ValueType::SignedDistance && !wired.is_function_of_a_position_2d() {
-            return ValueTypeStep::route_between(&value_type, &binding).is_some();
-        }
-        ValueTypeStep::between(&value_type, &binding).is_some()
+        ValueTypeStep::between(&value_type, wired.form(), &binding).is_some()
     }
 
     /// Whether it refuses `value_type` outright, even converted: a colour where an Interpolable is

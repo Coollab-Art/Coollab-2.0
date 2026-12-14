@@ -302,7 +302,7 @@ fn int_from_an_op(pool: &mut Pool, id: &str) -> Operation {
         },
         to: DataType::INTEGER,
         conversion: ResolvedConversion::of_value_type_step(
-            ValueTypeStep::between(&ValueType::Number, &ValueType::Integer).unwrap(),
+            ValueTypeStep::between(&ValueType::Number, &Form::Value, &ValueType::Integer).unwrap(),
         ),
     })
 }

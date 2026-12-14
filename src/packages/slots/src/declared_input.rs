@@ -1098,7 +1098,12 @@ impl DeclaredInput {
                 .fix("remove `options`: its options are the colour spaces"));
         }
         ColorSpaceId::iter()
-            .map(|space| Ok((OptionId::new(space.option_id())?, space.label().to_owned())))
+            .map(|space| {
+                Ok((
+                    OptionId::new(space.option_id())?,
+                    space.display_name().to_owned(),
+                ))
+            })
             .collect()
     }
 

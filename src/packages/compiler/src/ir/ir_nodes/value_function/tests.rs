@@ -426,15 +426,9 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
     let clamp = ResolvedFit::new(Fit::Clamp, &Domain::NON_NEGATIVE, ValueType::Length).unwrap();
     let wrap = ResolvedFit::new(Fit::Wrap, &Domain::UNIT, ValueType::Percentage).unwrap();
     let remap = ResolvedFit::Remap(Affine::new(-0.5, 1.));
-    let route = |from: ValueType, to: ValueType, out: Option<ReadOut>, into: Option<ReadIn>| {
-        let route = (ValueTypeStep::route_between(&from, &to))
-            .and_then(|step| step.route())
-            .unwrap();
-        ValueTypeStep::Route(Route {
-            out: out.unwrap_or(route.out),
-            into: into.unwrap_or(route.into),
-            ..route
-        })
+    let route = |from, to, read_out: Option<ReadOut>, read_in: Option<ReadIn>| {
+        let route = Route::between(from, to).unwrap();
+        ValueTypeStep::Route(route.with_halves(read_out, read_in))
     };
     let conversions = [
         (
@@ -478,9 +472,9 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
             route(
                 ValueType::Percentage,
                 ValueType::Number,
-                Some(ReadOut::OfRange(PercentageToNumber::Remap(ValueRange::new(
-                    -2., 2.,
-                )))),
+                Some(ReadOut::OfRange(PercentageToNumber::Remap(
+                    ValueRange::new(-2., 2.),
+                ))),
                 None,
             ),
             None,
@@ -537,7 +531,7 @@ fn a_function_of_a_number_is_converted_into_a_function_of_a_percentage() {
     ));
     let fade = typed(ValueType::Opacity, of(ValueType::Percentage));
     let conversion = ResolvedConversion::of_value_type_step(
-        ValueTypeStep::between(&ValueType::Number, &ValueType::Opacity).unwrap(),
+        ValueTypeStep::between(&ValueType::Number, &Form::Value, &ValueType::Opacity).unwrap(),
     );
     let converted = convert_function_with(&mut graph, curve, fade.clone(), &conversion).unwrap();
     let mut reader = function(
@@ -611,12 +605,10 @@ fn a_function_computing_a_colour_is_read_as_a_number() {
         ));
         let conversion = ResolvedConversion {
             alpha,
-            ..ResolvedConversion::of_route(Route {
-                out: ReadOut::ColorAsNumber(reading),
-                ..(ValueTypeStep::between(&ValueType::Color, &ValueType::Number))
-                    .and_then(|step| step.route())
-                    .unwrap()
-            })
+            ..ResolvedConversion::of_route(
+                (Route::between(ValueType::Color, ValueType::Number).unwrap())
+                    .with_halves(Some(ReadOut::ColorAsNumber(reading)), None),
+            )
         };
         let converted = convert_function_with(
             &mut graph,

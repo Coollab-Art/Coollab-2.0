@@ -6,7 +6,7 @@ use slots::prelude::{
     BoolValue, ColorValue, EnumOption, EnumValue, IntegerValue, TextValue, Value,
 };
 use slots::{ColorSpace, Encoding, LeafType, ValueType};
-use utils::{Clamped, OptionExt, Result, ResultExt, internal_error, unsupported_error};
+use utils::{Clamped, OptionExt, Result, ResultExt, unsupported_error};
 
 /// `value` as a cell of a column stored as `encoding` holds it: a number as Rust prints it,
 /// shortest first, a vector's components separated by spaces, an option by its number
@@ -96,20 +96,13 @@ pub fn cell_value(text: &str, leaf: &LeafType, options: &[EnumOption]) -> Result
             channel(3, 1.0),
         )));
     }
-    let mut value = Value::default_of_value_type(value_type)
-        .with_internal_context(|| format!("a {} has no default value", value_type.label()))?;
-    let components = (value.float_components_mut())
-        .with_internal_context(|| format!("a {}'s cell read as numbers", value_type.label()))?;
-    if components.len() != floats.len() {
-        return Err(internal_error!(
-            "a {} of {} numbers, read from a cell of {}",
+    Value::with_float_components(value_type, &floats).with_internal_context(|| {
+        format!(
+            "a {} read from a cell of {} numbers",
             value_type.label(),
-            components.len(),
             floats.len()
-        ));
-    }
-    components.copy_from_slice(&floats);
-    Ok(value)
+        )
+    })
 }
 
 #[cfg(test)]

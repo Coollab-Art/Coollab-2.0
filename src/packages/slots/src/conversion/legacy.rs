@@ -1,5 +1,6 @@
 //! The shapes of a wire's [`Conversion`] earlier releases stored, read into the current one and
-//! never written: a project's history keeps them for good (`guidelines/GENERAL.md`).
+//! never written: a project's history keeps them for good (`guidelines/GENERAL.md`). See
+//! `367-Conversion Routes.md`.
 
 use super::{
     ColorToNumber, Conversion, Fit, FrequencyUnit, PercentageToNumber, RadianceToColor, ReadIn,
@@ -15,7 +16,7 @@ pub(super) struct StoredConversion {
     read_out: Option<ReadOut>,
     #[serde(default)]
     read_in: Option<ReadIn>,
-    /// One reading per pair of ValueTypes, up to 2.0.0-alpha.2.
+    /// One reading per pair of ValueTypes, up to document format 11 (`DOCUMENT_FORMAT`).
     #[serde(default)]
     wire_reading: Option<WireReading>,
     #[serde(default)]
@@ -117,9 +118,9 @@ mod tests {
             (
                 r#"{"PercentageToNumber":{"Remap":{"min":2.0,"max":5.0}}}"#,
                 (
-                    Some(ReadOut::OfRange(PercentageToNumber::Remap(ValueRange::new(
-                        2., 5.,
-                    )))),
+                    Some(ReadOut::OfRange(PercentageToNumber::Remap(
+                        ValueRange::new(2., 5.),
+                    ))),
                     None,
                 ),
             ),

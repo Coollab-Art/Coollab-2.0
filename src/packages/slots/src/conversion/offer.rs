@@ -1,5 +1,5 @@
 use super::{
-    Conversion, Family, FitTarget, PercentageToNumber, RadianceToColor, ReadIn, ReadOut,
+    Conversion, FitTarget, PercentageToNumber, PlainType, RadianceToColor, ReadIn, ReadOut,
     ResolvedFit, Rounding, Route, ValueRange, ValueTypeStep,
 };
 use crate::{AlphaRemoval, Application, Form, ResolutionSource, SlotId, SlotType, ValueType};
@@ -169,10 +169,10 @@ impl Offer {
     /// where it stores its default.
     pub fn choice_on_plugging(&self, shown_range: ValueRange) -> Option<Conversion> {
         let route = self.route()?;
-        let into_a_percentage = (self.target_value_type())
-            .is_some_and(|to| to.percentage_range().is_some());
-        if !matches!(route.out, ReadOut::OfRange(_))
-            || route.into != ReadIn::AsIs
+        let into_a_percentage =
+            (self.target_value_type()).is_some_and(|to| to.percentage_range().is_some());
+        if !matches!(route.read_out, ReadOut::OfRange(_))
+            || route.read_in != ReadIn::AsIs
             || into_a_percentage
         {
             return None;
@@ -191,11 +191,14 @@ impl Offer {
     /// The route `choice` takes, each half its own or else the default: `None` where it offers no
     /// route.
     pub fn chosen_route(&self, choice: &Conversion) -> Option<Route> {
-        self.route().map(|route| Route {
-            out: choice.read_out.unwrap_or(route.out),
-            into: choice.read_in.unwrap_or(route.into),
-            ..route
-        })
+        (self.route()).map(|route| route.with_halves(choice.read_out, choice.read_in))
+    }
+
+    /// Whether it reads bare numbers as a value measured in the frame's unit (a number as a
+    /// `Length`): what 1 is then depends on the dimension the wire is in.
+    pub fn measures_bare_numbers(&self) -> bool {
+        (self.route().zip(self.value_types))
+            .is_some_and(|(route, types)| route.measures_bare_numbers(types.from, types.to))
     }
 
     /// The step converting the ValueType, at its default.
@@ -232,7 +235,7 @@ impl Offer {
     /// Whether there is anything to choose.
     pub fn has_choice(&self) -> bool {
         self.route()
-            .is_some_and(|route| route.out.has_choice() || route.into.has_choice())
+            .is_some_and(|route| route.read_out.has_choice() || route.read_in.has_choice())
             || self.fit_into.is_some()
             || self.resolution.is_some()
     }
@@ -243,8 +246,10 @@ impl Offer {
     pub fn admits(&self, choice: &Conversion) -> bool {
         let route_offered = match self.route() {
             Some(route) => {
-                (choice.read_out).is_none_or(|out| out.is_same_reading_as(&route.out))
-                    && (choice.read_in).is_none_or(|into| into.is_same_reading_as(&route.into))
+                (choice.read_out)
+                    .is_none_or(|read_out| read_out.is_same_reading_as(&route.read_out))
+                    && (choice.read_in)
+                        .is_none_or(|read_in| read_in.is_same_reading_as(&route.read_in))
             }
             None => choice.read_out.is_none() && choice.read_in.is_none(),
         };
@@ -365,24 +370,24 @@ impl ResolvedConversion {
     /// A `Number` read as an `Integer`, rounded as `rounding` says, and nothing else.
     pub fn number_rounded(rounding: Rounding) -> Self {
         Self::of_route(Route {
-            family: Family::Number,
-            out: ReadOut::AsIs,
-            into: ReadIn::Rounded(rounding),
+            through: PlainType::Number,
+            read_out: ReadOut::AsIs,
+            read_in: ReadIn::Rounded(rounding),
         })
     }
 
     /// `Radiance` shown as a `Color` as `reading` says, and nothing else.
     pub fn radiance_shown_as_color(reading: RadianceToColor) -> Self {
         Self::of_route(Route {
-            family: Family::Vector4,
-            out: ReadOut::AsIs,
-            into: ReadIn::ShownAsColor(reading),
+            through: PlainType::Vector4,
+            read_out: ReadOut::AsIs,
+            read_in: ReadIn::ShownAsColor(reading),
         })
     }
 
     /// How it shows `Radiance` as a `Color`, if it does.
     pub fn radiance_to_color(&self) -> Option<RadianceToColor> {
-        match self.value.value_type_step?.route()?.into {
+        match self.value.value_type_step?.route()?.read_in {
             ReadIn::ShownAsColor(radiance_to_color) => Some(radiance_to_color),
             _ => None,
         }
@@ -392,7 +397,7 @@ impl ResolvedConversion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Domain, Fit, Rounding};
+    use crate::{ColorSpaceId, Domain, Fit, Rounding};
 
     fn value_types(from: ValueType, to: ValueType) -> WireValueTypes {
         WireValueTypes { from, to }
@@ -400,7 +405,7 @@ mod tests {
 
     fn rounding_offer() -> Offer {
         Offer::new(
-            ValueTypeStep::between(&ValueType::Number, &ValueType::Integer),
+            ValueTypeStep::between(&ValueType::Number, &Form::Value, &ValueType::Integer),
             None,
             None,
             value_types(ValueType::Number, ValueType::Integer),
@@ -431,7 +436,7 @@ mod tests {
             "a half left out is its default"
         );
         let colour_channels = Conversion {
-            read_out: Some(ReadOut::Channels(crate::ColorSpaceId::Srgb)),
+            read_out: Some(ReadOut::Channels(ColorSpaceId::Srgb)),
             ..Conversion::default()
         };
         assert!(rounding.resolved(&colour_channels).is_err());

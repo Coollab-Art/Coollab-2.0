@@ -65,17 +65,17 @@ pub(super) fn show_wire(
     let mut released = false;
     ui.push_id(("inspector_wire", wire), |ui| {
         // Each half shows what it applies, its default where the wire stores none, and is stored
-        // once edited.
-        if let Some(route) = offer.chosen_route(&current) {
-            let (mut out, mut into) = (route.out, route.into);
+        // once edited - as none when edited back to its default, which follows the wire's types.
+        if let (Some(chosen), Some(default)) = (offer.chosen_route(&current), offer.route()) {
+            let (mut read_out, mut read_in) = (chosen.read_out, chosen.read_in);
             let shown_range = || document.input_shown_range(wire.to);
-            read_out_editor(ui, &mut out, shown, shown_range, &mut released);
-            read_in_editor(ui, &mut into, &mut released);
-            if out != route.out {
-                edited.read_out = Some(out);
+            read_out_editor(ui, &mut read_out, shown, shown_range, &mut released);
+            read_in_editor(ui, &mut read_in, &mut released);
+            if read_out != chosen.read_out {
+                edited.read_out = (read_out != default.read_out).then_some(read_out);
             }
-            if into != route.into {
-                edited.read_in = Some(into);
+            if read_in != chosen.read_in {
+                edited.read_in = (read_in != default.read_in).then_some(read_in);
             }
         }
         if let (Some(fit), Some(target)) = (&mut edited.fit, offer.fit_into()) {
@@ -103,79 +103,57 @@ pub(super) fn show_wire(
     );
 }
 
-/// `out`, how a wire reads what it carries as plain numbers, into an input whose values are shown
-/// as `shown` says, and whose control shows `shown_range` when it has both ends
-/// (`Document::input_shown_range`). Nothing for the same numbers.
+/// `read_out`, how a wire reads what it carries as plain numbers, into an input whose values are
+/// shown as `shown` says, and whose control shows `shown_range` when it has both ends
+/// (`Document::input_shown_range`). Nothing where there is no choice.
 fn read_out_editor(
     ui: &mut Ui,
-    out: &mut ReadOut,
+    read_out: &mut ReadOut,
     shown: Shown,
     shown_range: impl FnOnce() -> Option<ValueRange>,
     released: &mut bool,
 ) {
-    match out {
+    if !read_out.has_choice() {
+        return;
+    }
+    match read_out {
         ReadOut::AsIs => {}
-        ReadOut::InTimeUnit(unit) => time_unit_editor(ui, "Read in", unit, released),
-        ReadOut::InFrequencyUnit(unit) => variant_dropdown(
-            ui,
-            "Read in",
-            unit,
-            &FrequencyUnit::iter().collect::<Vec<_>>(),
-        ),
-        ReadOut::InAngleUnit(unit) => {
-            variant_dropdown(ui, "Read in", unit, &AngleUnit::iter().collect::<Vec<_>>())
-        }
+        ReadOut::InTimeUnit(unit) => time_unit_editor(ui, "From", unit, released),
+        ReadOut::InFrequencyUnit(unit) => variant_dropdown(ui, "From", unit, FrequencyUnit::iter()),
+        ReadOut::InAngleUnit(unit) => variant_dropdown(ui, "From", unit, AngleUnit::iter()),
         ReadOut::OfRange(reading) => percentage_editor(ui, reading, shown, shown_range, released),
-        ReadOut::ColorAsNumber(reading) => variant_dropdown(
-            ui,
-            "Read as",
-            reading,
-            &ColorToNumber::iter().collect::<Vec<_>>(),
-        ),
-        ReadOut::Channels(space) => variant_dropdown(
-            ui,
-            "Channels in",
-            space,
-            &ColorSpaceId::iter().collect::<Vec<_>>(),
-        ),
+        ReadOut::ColorAsNumber(reading) => {
+            variant_dropdown(ui, "Read as", reading, ColorToNumber::iter())
+        }
+        ReadOut::Channels(space) => {
+            variant_dropdown(ui, "Channels in", space, ColorSpaceId::iter())
+        }
     }
 }
 
-/// `into`, how a wire reads plain numbers as what its input takes. Nothing where there is no
-/// choice: the same numbers, a vector normalized into a direction.
-fn read_in_editor(ui: &mut Ui, into: &mut ReadIn, released: &mut bool) {
-    match into {
-        ReadIn::AsIs | ReadIn::Normalized => {}
-        ReadIn::InTimeUnit(unit) => time_unit_editor(ui, "As", unit, released),
-        ReadIn::InFrequencyUnit(unit) => {
-            variant_dropdown(ui, "As", unit, &FrequencyUnit::iter().collect::<Vec<_>>())
-        }
-        ReadIn::InAngleUnit(unit) => {
-            variant_dropdown(ui, "As", unit, &AngleUnit::iter().collect::<Vec<_>>())
-        }
-        ReadIn::Rounded(rounding) => variant_dropdown(
-            ui,
-            "Rounding",
-            rounding,
-            &Rounding::iter().collect::<Vec<_>>(),
-        ),
+/// `read_in`, how a wire reads plain numbers as what its input takes. Nothing where there is no
+/// choice.
+fn read_in_editor(ui: &mut Ui, read_in: &mut ReadIn, released: &mut bool) {
+    if !read_in.has_choice() {
+        return;
+    }
+    match read_in {
+        ReadIn::AsIs | ReadIn::Whole | ReadIn::Normalized => {}
+        ReadIn::InTimeUnit(unit) => time_unit_editor(ui, "Into", unit, released),
+        ReadIn::InFrequencyUnit(unit) => variant_dropdown(ui, "Into", unit, FrequencyUnit::iter()),
+        ReadIn::InAngleUnit(unit) => variant_dropdown(ui, "Into", unit, AngleUnit::iter()),
+        ReadIn::Rounded(rounding) => variant_dropdown(ui, "Rounding", rounding, Rounding::iter()),
         ReadIn::AboveThreshold(TruthThreshold(threshold)) => {
             let threshold =
                 NumberWidget::new(&mut threshold.0).speed(DragSpeed::Linear { per_cm: 0.2 });
             labelled_number(ui, "True above", threshold, released);
         }
-        ReadIn::Channels(space) => variant_dropdown(
-            ui,
-            "From channels in",
-            space,
-            &ColorSpaceId::iter().collect::<Vec<_>>(),
-        ),
-        ReadIn::ShownAsColor(reading) => variant_dropdown(
-            ui,
-            "Shown as",
-            reading,
-            &RadianceToColor::iter().collect::<Vec<_>>(),
-        ),
+        ReadIn::Channels(space) => {
+            variant_dropdown(ui, "As channels in", space, ColorSpaceId::iter())
+        }
+        ReadIn::ShownAsColor(reading) => {
+            variant_dropdown(ui, "Shown as", reading, RadianceToColor::iter())
+        }
     }
 }
 
@@ -196,7 +174,7 @@ fn percentage_editor(
         ui,
         "Percentage",
         reading,
-        &[
+        [
             PercentageToNumber::AsIs,
             PercentageToNumber::Remap(current_range),
         ],
@@ -231,7 +209,7 @@ fn time_unit_editor(ui: &mut Ui, label: &str, unit: &mut TimeUnit, released: &mu
         ui,
         label,
         unit,
-        &[
+        [
             TimeUnit::Seconds,
             TimeUnit::Milliseconds,
             TimeUnit::Minutes,
@@ -292,7 +270,7 @@ fn fit_editor(ui: &mut Ui, fit: &mut Fit, target: &FitTarget, shown: Shown, rele
         ui,
         "Out of its range",
         fit,
-        &Fit::choices_into(target, current_range),
+        Fit::choices_into(target, current_range),
     );
     if let Fit::Remap(range) = fit {
         range_editor(ui, "From", range, shown, released);
@@ -341,7 +319,7 @@ fn variant_dropdown<T: Copy + ChoiceLabel>(
     ui: &mut Ui,
     label: &str,
     current: &mut T,
-    options: &[T],
+    options: impl IntoIterator<Item = T>,
 ) {
     ui.horizontal(|ui| {
         ui.label(label);
@@ -349,9 +327,9 @@ fn variant_dropdown<T: Copy + ChoiceLabel>(
             .selected_text(current.label())
             .show_ui(ui, |ui| {
                 for option in options {
-                    let selected = discriminant(option) == discriminant(current);
+                    let selected = discriminant(&option) == discriminant(current);
                     if ui.selectable_label(selected, option.label()).clicked() && !selected {
-                        *current = *option;
+                        *current = option;
                     }
                 }
             });

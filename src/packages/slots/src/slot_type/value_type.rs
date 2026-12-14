@@ -331,6 +331,55 @@ impl ValueType {
         matches!(self, ValueType::Position2D | ValueType::Position3D)
     }
 
+    /// Whether it is measured in its dimension's one unit (`frame.rs`): half the image's height
+    /// in 2D, a meter in 3D.
+    pub fn is_in_frame_units(self) -> bool {
+        match self {
+            ValueType::Length
+            | ValueType::SignedDistance
+            | ValueType::Position2D
+            | ValueType::Displacement2D
+            | ValueType::Size2D
+            | ValueType::Position3D
+            | ValueType::Displacement3D => true,
+            ValueType::Number
+            | ValueType::Integer
+            | ValueType::Index
+            | ValueType::Bool
+            | ValueType::Percentage
+            | ValueType::SignedPercentage
+            | ValueType::Opacity
+            | ValueType::Angle
+            | ValueType::Duration
+            | ValueType::TimePoint
+            | ValueType::Frequency
+            | ValueType::Color
+            | ValueType::Radiance
+            | ValueType::Vector2
+            | ValueType::Direction2D
+            | ValueType::IntVector2
+            | ValueType::ImageSize
+            | ValueType::Vector3
+            | ValueType::Direction3D
+            | ValueType::IntVector3
+            | ValueType::Vector4
+            | ValueType::IntVector4
+            | ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::Enum
+            | ValueType::Event
+            | ValueType::Rotation2D
+            | ValueType::Rotation3D
+            | ValueType::ImageStorage
+            | ValueType::Date
+            | ValueType::Depth
+            | ValueType::RelativeDepth
+            | ValueType::Matrix3
+            | ValueType::Matrix4 => false,
+        }
+    }
+
     /// Whether its encoding has a choice (a colour's space, an angle's
     /// unit, a direction's frame): what every reader of it declares it
     /// accepts and every producer of it what it produces. A shader's type

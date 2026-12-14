@@ -16,8 +16,7 @@ use runtime::operations::prelude::{DataType, DtyFrequency, DtyNumber, FloatTextF
 use slots::prelude::*;
 use slots::{
     BoundTypes, ClockRole, EditingSpec, InheritedRole, InputSlot, Interface, LeafType, OutputSlot,
-    OutputSlotContract, ProducedEncoding, ReadOut, ResolvedConversion, Route, SlotId, TimeUnit,
-    ValueType, ValueTypeStep,
+    OutputSlotContract, ProducedEncoding, SlotId, ValueType,
 };
 use std::num::NonZeroUsize;
 
@@ -64,14 +63,9 @@ fn spring() -> HirGraph {
     let mut spring = HirGraph::new();
     let frame_delta = {
         let frame_delta = spring.role_parameter(&InheritedRole::Clock(ClockRole::FrameDelta));
-        let mut in_seconds = HirConvertTo::<DtyNumber>::new_from(DataType::DURATION);
-        let route = ValueTypeStep::between(&ValueType::Duration, &ValueType::Number)
-            .and_then(|step| step.route())
+        // In seconds, as a new wire reads it.
+        let mut in_seconds = HirConvertTo::<DtyNumber>::as_a_wire_reads(DataType::DURATION)
             .expect("a duration reads as a number");
-        in_seconds.conversion = ResolvedConversion::of_route(Route {
-            out: ReadOut::InTimeUnit(TimeUnit::Seconds),
-            ..route
-        });
         in_seconds
             .input
             .connect(frame_delta)

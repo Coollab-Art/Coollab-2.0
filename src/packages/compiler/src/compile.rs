@@ -339,10 +339,11 @@ impl Rendered {
             // the ImageData.
             PinType::ValueFunction(function_type) => {
                 let value_type = function_type.encoding.value_type();
-                let is_drawn = ValueTypeStep::between(&value_type, &ValueType::Color)
-                    == Some(ValueTypeStep::Drawn);
+                let is_drawn =
+                    ValueTypeStep::between(&value_type, &function_type.form, &ValueType::Color)
+                        == Some(ValueTypeStep::Drawn);
                 // Only a function of a 2D position is drawn: a distance alone is no shape.
-                if is_drawn && !function_type.form.is_function_of_a_position_2d() {
+                if value_type == ValueType::SignedDistance && !is_drawn {
                     return Err(unsupported_error!(
                         "showing the output `{name}`, a {}: a distance is shown drawn, as a function of a 2D position",
                         function_type.pin_type()

@@ -4,7 +4,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::{AcceptedEncodings, ResolvedConversion, SlotType, ValueTypeStep};
+use slots::{AcceptedEncodings, Form, ResolvedConversion, SlotType, ValueTypeStep};
 use std::marker::PhantomData;
 use utils::{OptionExt, Result};
 
@@ -89,7 +89,7 @@ impl<To: WithDataType> HirConvertTo<To> {
         let step = (from.as_slot().and_then(SlotType::single_value_type))
             .zip(to.as_slot().and_then(SlotType::single_value_type))
             .and_then(|(from_value_type, to_value_type)| {
-                ValueTypeStep::between(from_value_type, to_value_type)
+                ValueTypeStep::between(from_value_type, &Form::Value, to_value_type)
             })
             .with_internal_context(|| format!("no wire reads a {from:?} as a {to:?}"))?;
         Ok(Self {

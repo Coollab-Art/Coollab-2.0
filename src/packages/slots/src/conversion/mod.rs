@@ -15,19 +15,21 @@ use crate::ResolutionSource;
 use serde::{Deserialize, Serialize};
 
 /// The conversion chosen on a wire: what it does to what it carries, beyond
-/// passing it on, in the parts its [`Offer`] offers, each carrying only its
-/// own choices, so an invalid pair can't be written. Applied in order: the ValueType conversion,
+/// passing it on, in the parts its [`Offer`] offers, each carrying only its own choices; a part
+/// of a kind the offer does not take, a half of another reading, it refuses
+/// ([`Offer::admits`]). Applied in order: the ValueType conversion,
 /// the fit - and for a function read as stored data, the bake, at its resolution. A colour losing
 /// its alpha loses it as the input it goes into declares (`Offer::alpha_removal`): the choice
 /// earlier releases stored on a wire is read and ignored. Each part `None` is its offer's default,
 /// or nothing where it offers none. Reads also the `wire_reading` earlier releases stored, never
-/// writing it (`legacy.rs`). See `264-Wire Conversions.md` and `357-Alpha Forwarding.md`.
+/// writing it (`legacy.rs`). See `264-Wire Conversions.md`, `357-Alpha Forwarding.md` and
+/// `367-Conversion Routes.md`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, schemars::JsonSchema)]
 pub struct Conversion {
-    /// How what arrives is read as its family's plain type ([`Route::out`]).
+    /// How what arrives is read as a plain type ([`Route::read_out`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_out: Option<ReadOut>,
-    /// How the plain type is read as the input's ValueType ([`Route::into`]).
+    /// How the plain type is read as the input's ValueType ([`Route::read_in`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_in: Option<ReadIn>,
     /// Present when what arrives can leave what its offer fits it into ([`FitTarget`]).
@@ -48,17 +50,16 @@ impl<'de> Deserialize<'de> for Conversion {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{ColorSpaceId, SlotId};
 
     /// A wire's conversion is saved in a project: its form must not move.
     #[test]
     fn a_conversion_reads_back_as_it_was_written() {
         let conversion = Conversion {
             read_out: Some(ReadOut::InTimeUnit(TimeUnit::Beats(Tempo::DEFAULT))),
-            read_in: Some(ReadIn::Channels(crate::ColorSpaceId::Oklab)),
+            read_in: Some(ReadIn::Channels(ColorSpaceId::Oklab)),
             fit: Some(Fit::Remap(ValueRange::new(2., 5.))),
-            resolution: Some(ResolutionSource::FromInput(
-                crate::SlotId::new("size").unwrap(),
-            )),
+            resolution: Some(ResolutionSource::FromInput(SlotId::new("size").unwrap())),
         };
         let json = serde_json::to_string(&conversion).unwrap();
         assert_eq!(

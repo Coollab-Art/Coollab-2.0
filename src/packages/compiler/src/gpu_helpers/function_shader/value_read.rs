@@ -258,7 +258,8 @@ impl ValueRead {
         if let Some((encoding, wgsl)) = colour {
             return Ok(Some(ValueRead::Subtype(encoding, wgsl)));
         }
-        match ValueTypeStep::between(&from, &value_type) {
+        // Evaluated over a footprint, as a function of a position is.
+        match ValueTypeStep::between(&from, &Form::FUNCTION_OF_A_POSITION_2D, &value_type) {
             Some(ValueTypeStep::Drawn) => {
                 let (encoding, wgsl) = coverage_read_as(value_type)?;
                 Ok(Some(ValueRead::Drawn(encoding, wgsl)))

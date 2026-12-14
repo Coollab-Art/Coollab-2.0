@@ -609,13 +609,17 @@ fn a_percentage_into_a_number_is_remapped_onto_the_range_its_wire_stores() {
     let remap_of = |conversion| {
         let step: Option<ValueTypeStep> = level_into_ranged_number(conversion).value_type_step;
         let route = step.and_then(|step| step.route()).expect("a route");
-        route.out.remap_of(ValueType::Percentage).unwrap()
+        route.read_out.remap_of(ValueType::Percentage).unwrap()
     };
-    assert_eq!(remap_of(None), None, "the input's soft range is not followed");
+    assert_eq!(
+        remap_of(None),
+        None,
+        "the input's soft range is not followed"
+    );
     let onto_one_to_three = Conversion {
-        read_out: Some(ReadOut::OfRange(PercentageToNumber::Remap(ValueRange::new(
-            1.0, 3.0,
-        )))),
+        read_out: Some(ReadOut::OfRange(PercentageToNumber::Remap(
+            ValueRange::new(1.0, 3.0),
+        ))),
         ..Conversion::default()
     };
     let remap = remap_of(Some(onto_one_to_three)).expect("a percentage remapped onto a range");

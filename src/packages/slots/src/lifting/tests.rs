@@ -2,8 +2,8 @@ use super::*;
 use crate::test_support::{code_input, id};
 use crate::{
     AlphaEncoding, ArchetypePart, Arriving, ByDimension, ColorAccepts, ColorToNumber, Conversion,
-    Encoding, InputSlot, LeafInput, OutputSlot, OutputSlotContract, PlugInto, QuickFix, SlotPath,
-    ReadOut, UnplugSourceInput, ValueType, ValueTypeStep, refusal_error,
+    Encoding, InputSlot, LeafInput, OutputSlot, OutputSlotContract, PlugInto, QuickFix, ReadOut,
+    SlotPath, UnplugSourceInput, ValueType, ValueTypeStep, refusal_error,
 };
 
 fn function_of(parameters: &[ValueType], value_type: ValueType) -> LeafType {
@@ -645,7 +645,7 @@ fn a_colour_modifier_forwards_the_alpha_of_its_subject() {
     for (subject, step) in [
         (
             ValueType::Number,
-            ValueTypeStep::between(&ValueType::Color, &ValueType::Number),
+            ValueTypeStep::between(&ValueType::Color, &Form::Value, &ValueType::Number),
         ),
         (ValueType::Color, None),
     ] {
@@ -741,7 +741,7 @@ fn a_forwarding_subject_reads_what_its_wire_chose() {
     assert_eq!(
         (forwarding.straight_read_conversion.value_type_step)
             .and_then(|step| step.route())
-            .map(|route| route.out),
+            .map(|route| route.read_out),
         Some(average)
     );
 }

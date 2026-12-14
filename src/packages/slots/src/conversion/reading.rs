@@ -134,6 +134,49 @@ pub enum FrequencyUnit {
     Bpm,
 }
 
+impl Rounding {
+    /// `number` rounded to a whole number, as a float: a half to the even one, as WGSL's `round`
+    /// does, so a value and a pixel round alike.
+    pub fn applied(self, number: f64) -> f64 {
+        match self {
+            Rounding::Round => number.round_ties_even(),
+            Rounding::Floor => number.floor(),
+            Rounding::Ceil => number.ceil(),
+        }
+    }
+
+    /// The WGSL built-in rounding as it does.
+    pub fn wgsl_function(self) -> &'static str {
+        match self {
+            Rounding::Round => "round",
+            Rounding::Floor => "floor",
+            Rounding::Ceil => "ceil",
+        }
+    }
+}
+
+impl TimeUnit {
+    /// The seconds one of it lasts.
+    pub fn seconds_per_unit(self) -> f64 {
+        match self {
+            TimeUnit::Seconds => 1.,
+            TimeUnit::Milliseconds => 0.001,
+            TimeUnit::Minutes => 60.,
+            TimeUnit::Beats(tempo) => 60. / tempo.in_bpm(),
+        }
+    }
+}
+
+impl FrequencyUnit {
+    /// The hertz one of it is.
+    pub fn hertz_per_unit(self) -> f64 {
+        match self {
+            FrequencyUnit::Hertz => 1.,
+            FrequencyUnit::Bpm => 1. / 60.,
+        }
+    }
+}
+
 impl Tempo {
     /// What a wire reading beats starts at.
     pub const DEFAULT: Tempo = Tempo(FloatBits(120.));

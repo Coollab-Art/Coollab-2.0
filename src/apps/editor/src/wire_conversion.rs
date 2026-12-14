@@ -5,8 +5,8 @@
 use crate::number_widget::Shown;
 use slots::{
     AngleUnit, ColorSpaceId, ColorToNumber, Conversion, Dimension, Fit, FitTarget, FrequencyUnit,
-    Offer, PercentageToNumber, RadianceToColor, ReadIn, ReadOut, ResolutionOffer,
-    ResolutionSource, Rounding, TimeUnit, TruthThreshold, ValueRange, ValueType,
+    Offer, PercentageToNumber, RadianceToColor, ReadIn, ReadOut, ResolutionOffer, ResolutionSource,
+    Rounding, TimeUnit, TruthThreshold, ValueRange, ValueType,
 };
 
 /// A choice of a conversion's part, named for a user.
@@ -16,8 +16,8 @@ pub trait ChoiceLabel {
 
 /// The badge text of a wire plugging as `offer` offers, `stored` chosen on it, into a UiNode
 /// placed in `dimension`: "function" where it `reads_function`, a scene passed as a function, what
-/// bare numbers read as a length or a position measure, then the conversion's [`short_label`];
-/// `None` when empty.
+/// 1 is where it reads bare numbers as a value measured in the frame's unit, then the
+/// conversion's [`short_label`]; `None` when empty.
 pub fn wire_badge(
     offer: &Offer,
     reads_function: bool,
@@ -25,36 +25,18 @@ pub fn wire_badge(
     dimension: Dimension,
 ) -> Option<String> {
     let function_part = reads_function.then(|| "function".to_owned());
-    let measures = |value_type: Option<ValueType>| value_type.is_some_and(is_measured);
-    let length_part = (offer.route()).is_some_and(|route| route.keeps_the_numbers())
-        && measures(offer.target_value_type())
-        && !measures(offer.source_value_type());
-    let length_part = length_part.then(|| length_unit_label(dimension).to_owned());
+    let unit_part = (offer.measures_bare_numbers()).then(|| frame_unit_label(dimension).to_owned());
     let conversion = short_label(offer.applied(stored).conversion(), offer);
     let parts: Vec<String> = (function_part.into_iter())
-        .chain(length_part)
+        .chain(unit_part)
         .chain(conversion)
         .collect();
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
-/// Whether a value of `value_type` is measured in its dimension's one unit (`slots`'s `frame.rs`).
-fn is_measured(value_type: ValueType) -> bool {
-    matches!(
-        value_type,
-        ValueType::Length
-            | ValueType::SignedDistance
-            | ValueType::Position2D
-            | ValueType::Displacement2D
-            | ValueType::Size2D
-            | ValueType::Position3D
-            | ValueType::Displacement3D
-    )
-}
-
-/// What a number wired into a length in `dimension` is a multiple of, for its wire's badge: the
-/// one unit of lengths in that dimension (`slots`'s `frame.rs`).
-fn length_unit_label(dimension: Dimension) -> &'static str {
+/// What bare numbers read as a value measured in the frame's unit in `dimension` are a multiple
+/// of, for their wire's badge: that dimension's one unit (`ValueType::is_in_frame_units`).
+fn frame_unit_label(dimension: Dimension) -> &'static str {
     match dimension {
         Dimension::Two => "1 = half the image's height",
         Dimension::Three => "1 = 1 meter",
@@ -62,14 +44,14 @@ fn length_unit_label(dimension: Dimension) -> &'static str {
 }
 
 /// What the wire's badge reads: each part chosen, at its default or not, in the order they apply,
-/// of a wire plugging as `offer` offers; `None` for a conversion with nothing to choose (a
-/// subtype, an alpha removed as the input declares).
+/// of a wire plugging as `offer` offers; `None` where nothing converts the numbers but a subtype
+/// or an alpha removed as the input declares.
 fn short_label(conversion: &Conversion, offer: &Offer) -> Option<String> {
     let (from, to) = (offer.source_value_type(), offer.target_value_type());
     let mut parts = Vec::new();
     if let Some(route) = offer.chosen_route(conversion) {
-        parts.extend(read_out_label(route.out, from, to));
-        parts.extend(read_in_label(route.into));
+        parts.extend(read_out_label(route.read_out, from, to));
+        parts.extend(read_in_label(route.read_in));
     }
     if let Some(fit) = conversion.fit {
         parts.push(match fit {
@@ -109,9 +91,13 @@ fn resolution_label(source: &ResolutionSource) -> String {
     }
 }
 
-/// How `out` reads a value of `from` on its way to `to`; `None` for the same numbers.
-fn read_out_label(out: ReadOut, from: Option<ValueType>, to: Option<ValueType>) -> Option<String> {
-    Some(match out {
+/// How `read_out` reads a value of `from` on its way to `to`; `None` for the same numbers.
+fn read_out_label(
+    read_out: ReadOut,
+    from: Option<ValueType>,
+    to: Option<ValueType>,
+) -> Option<String> {
+    Some(match read_out {
         ReadOut::AsIs => return None,
         ReadOut::InTimeUnit(unit) => time_unit_label(unit),
         ReadOut::InFrequencyUnit(unit) => unit.label().to_owned(),
@@ -124,21 +110,21 @@ fn read_out_label(out: ReadOut, from: Option<ValueType>, to: Option<ValueType>) 
         ),
         ReadOut::OfRange(reading @ PercentageToNumber::AsIs) => reading.label().to_owned(),
         ReadOut::ColorAsNumber(reading) => reading.label().to_owned(),
-        ReadOut::Channels(space) => format!("{} channels", ColorSpaceId::label(space)),
+        ReadOut::Channels(space) => format!("{} channels", space.label()),
     })
 }
 
-/// How `into` reads the plain numbers; `None` for the same numbers.
-fn read_in_label(into: ReadIn) -> Option<String> {
-    Some(match into {
-        ReadIn::AsIs => return None,
+/// How `read_in` reads the plain numbers; `None` for the same numbers.
+fn read_in_label(read_in: ReadIn) -> Option<String> {
+    Some(match read_in {
+        ReadIn::AsIs | ReadIn::Whole => return None,
         ReadIn::Normalized => "normalized".to_owned(),
         ReadIn::InTimeUnit(unit) => time_unit_label(unit),
         ReadIn::InFrequencyUnit(unit) => unit.label().to_owned(),
         ReadIn::InAngleUnit(unit) => unit.label().to_owned(),
         ReadIn::Rounded(rounding) => rounding.label().to_owned(),
         ReadIn::AboveThreshold(TruthThreshold(threshold)) => format!("above {}", threshold.0),
-        ReadIn::Channels(space) => format!("from {} channels", ColorSpaceId::label(space)),
+        ReadIn::Channels(space) => format!("as {} channels", space.label()),
         ReadIn::ShownAsColor(reading) => reading.label().to_owned(),
     })
 }
@@ -199,7 +185,7 @@ impl ChoiceLabel for PercentageToNumber {
 
 impl ChoiceLabel for ColorSpaceId {
     fn label(&self) -> &'static str {
-        ColorSpaceId::label(*self)
+        self.display_name()
     }
 }
 
@@ -290,9 +276,9 @@ mod tests {
         );
         let into_number = offer(ValueType::Percentage, ValueType::Number);
         let remap = Conversion {
-            read_out: Some(ReadOut::OfRange(PercentageToNumber::Remap(ValueRange::new(
-                -2.0, -5.0,
-            )))),
+            read_out: Some(ReadOut::OfRange(PercentageToNumber::Remap(
+                ValueRange::new(-2.0, -5.0),
+            ))),
             ..Conversion::default()
         };
         let label = short_label(&remap, &into_number).unwrap();
@@ -313,9 +299,10 @@ mod tests {
         assert_eq!(short_label(&Conversion::default(), &subtype), None);
     }
 
-    /// A number read as a length says what 1 is in the dimension it is read in.
+    /// Bare numbers read as a length or a position say what 1 is in the dimension they are read
+    /// in.
     #[test]
-    fn a_number_read_as_a_length_names_its_unit() {
+    fn bare_numbers_read_as_a_length_name_their_unit() {
         let into_length = offer(ValueType::Number, ValueType::Length);
         let badge = |dimension| wire_badge(&into_length, false, None, dimension).unwrap();
         assert!(badge(Dimension::Two).contains("image"));

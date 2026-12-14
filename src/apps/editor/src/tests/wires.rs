@@ -124,7 +124,7 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
     assert_eq!(
         offered_kind(&editor, into_bool)
             .and_then(|step| step.route())
-            .map(|route| route.into),
+            .map(|route| route.read_in),
         Some(ReadIn::AboveThreshold(TruthThreshold::DEFAULT))
     );
     let above_one = Conversion {
@@ -169,7 +169,7 @@ fn a_conversion_chosen_on_a_wire_recompiles_and_shows_in_the_inspector() {
     assert_eq!(
         offered_kind(&editor, wire)
             .and_then(|step| step.route())
-            .map(|route| route.into),
+            .map(|route| route.read_in),
         Some(ReadIn::Rounded(Rounding::Round))
     );
 

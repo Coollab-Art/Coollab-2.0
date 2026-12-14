@@ -1,5 +1,5 @@
-use super::{ReadIn, ReadOut, Route};
-use crate::{EnumValueBridge, SlotType, ValueType};
+use super::Route;
+use crate::{EnumValueBridge, Form, SlotType, ValueType};
 use std::mem::discriminant;
 
 /// What a conversion op does to a value's ValueType.
@@ -22,9 +22,9 @@ pub enum ValueTypeStep {
     /// A `SignedDistance` drawn into its coverage, an opacity - 1 inside, 0 outside, antialiased
     /// over the footprint its consumer evaluates it at (`footprint()`: a pixel) - then read as an
     /// opacity is, into what `is_drawn_into` accepts. Never asked about, as a subtype; only from
-    /// a function of a position, which a footprint is the size of an area of: a single distance
-    /// takes the route reading its distance ([`Self::route_between`]). A function's distance is
-    /// read by a UiNode saying so (`350-Shapes Read as Numbers.md`).
+    /// a function of a 2D position, which a footprint is the size of an area of: a single distance
+    /// takes the route reading its distance ([`Self::between`]). A function's distance is read by
+    /// a UiNode saying so (`350-Shapes Read as Numbers.md`).
     Drawn,
 }
 
@@ -34,31 +34,18 @@ impl ValueTypeStep {
         ValueTypeStep::EnumPosition(T::labels())
     }
 
-    /// The step from a value of `from` to one of another ValueType, `to`, a route at its
-    /// defaults; `None` when no step makes sense. In order: a subtype, a `SignedDistance` drawn,
-    /// `Radiance` shown as a `Color`, then the route through a family both are in. Never
-    /// `ShaderStorage`, which only the runtime knows. `Drawn` whatever the forms, which only a
-    /// function of a position takes (`plug`), and a `SignedDistance` into anything else `None`.
-    pub fn between(from: &ValueType, to: &ValueType) -> Option<ValueTypeStep> {
+    /// The step from a value of `from`, of `form`, to one of another ValueType, `to`, a route at
+    /// its defaults; `None` when no step makes sense. In order: a subtype, a `SignedDistance`
+    /// function of a 2D position drawn - a single distance, or a function of anything else, reads
+    /// its distance by its route -, then the route through a plain type both are held as
+    /// ([`Route::between`]). Never `ShaderStorage`, which only the runtime knows.
+    pub fn between(from: &ValueType, form: &Form, to: &ValueType) -> Option<ValueTypeStep> {
         if from.is_subtype_of(to) {
             return Some(ValueTypeStep::Subtype);
         }
-        if *from == ValueType::SignedDistance {
+        // A pixel gives its antialiasing a width: anything else has none.
+        if *from == ValueType::SignedDistance && form.is_function_of_a_position_2d() {
             return is_drawn_into(to).then_some(ValueTypeStep::Drawn);
-        }
-        Self::route_between(from, to)
-    }
-
-    /// The route from `from` to `to` at its defaults, what is no subtype, drawing nothing - a
-    /// single `SignedDistance` read as its distance. `Radiance` into a `Color` is read as its
-    /// linear channels, then shown.
-    pub fn route_between(from: &ValueType, to: &ValueType) -> Option<ValueTypeStep> {
-        if (*from, *to) == (ValueType::Radiance, ValueType::Color) {
-            return Some(ValueTypeStep::Route(Route {
-                family: super::Family::Vector4,
-                out: ReadOut::AsIs,
-                into: ReadIn::ShownAsColor(super::RadianceToColor::default()),
-            }));
         }
         Route::between(*from, *to).map(ValueTypeStep::Route)
     }
@@ -104,7 +91,7 @@ impl ValueTypeStep {
 /// rounded into an `Integer`, thresholded into a `Bool` nor read in a unit.
 fn is_drawn_into(to: &ValueType) -> bool {
     // Never drawn again: an `Opacity` is no `SignedDistance`.
-    match ValueTypeStep::between(&ValueType::Opacity, to) {
+    match ValueTypeStep::between(&ValueType::Opacity, &Form::Value, to) {
         Some(ValueTypeStep::Subtype) => true,
         Some(ValueTypeStep::Route(route)) => route.keeps_the_numbers(),
         _ => false,
@@ -114,14 +101,27 @@ fn is_drawn_into(to: &ValueType) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Family, Form, RadianceToColor};
+    use crate::{ColorToNumber, PlainType, RadianceToColor, ReadIn, ReadOut};
 
-    /// A signed distance is drawn into what an opacity reads as keeping its number - a number, a
-    /// length (a Disk sizing a Checkerboard), a colour - never read as its distance; not into what
-    /// an opacity reaches rounded, thresholded or in a unit, which a single distance reaches by
-    /// its route.
+    fn between(from: ValueType, to: ValueType) -> Option<ValueTypeStep> {
+        ValueTypeStep::between(&from, &Form::Value, &to)
+    }
+
+    /// A shape is drawn into what an opacity reads as keeping its number - a number, a length (a
+    /// Disk sizing a Checkerboard), a colour - never read as its distance; not into what an
+    /// opacity reaches rounded, thresholded or in a unit. A single distance reads as its distance,
+    /// into all of them.
     #[test]
-    fn a_signed_distance_is_drawn_into_what_an_opacity_reads_as() {
+    fn a_shape_is_drawn_into_what_an_opacity_reads_as() {
+        let shape = |to| {
+            ValueTypeStep::between(
+                &ValueType::SignedDistance,
+                &Form::FUNCTION_OF_A_POSITION_2D,
+                &to,
+            )
+        };
+        let distance =
+            |to| between(ValueType::SignedDistance, to).is_some_and(|step| step.route().is_some());
         for to in [
             ValueType::Opacity,
             ValueType::Number,
@@ -131,27 +131,12 @@ mod tests {
             ValueType::Color,
             ValueType::Radiance,
         ] {
-            assert_eq!(
-                ValueTypeStep::between(&ValueType::SignedDistance, &to),
-                Some(ValueTypeStep::Drawn),
-                "into {to:?}"
-            );
-            assert!(
-                (ValueTypeStep::route_between(&ValueType::SignedDistance, &to))
-                    .is_some_and(|step| step.route().is_some()),
-                "a single distance into {to:?}"
-            );
+            assert_eq!(shape(to), Some(ValueTypeStep::Drawn), "into {to:?}");
+            assert!(distance(to), "a single distance into {to:?}");
         }
         for to in [ValueType::Integer, ValueType::Bool, ValueType::Angle] {
-            assert_eq!(
-                ValueTypeStep::between(&ValueType::SignedDistance, &to),
-                None,
-                "into {to:?}"
-            );
-            assert!(
-                ValueTypeStep::route_between(&ValueType::SignedDistance, &to).is_some(),
-                "a single distance into {to:?}"
-            );
+            assert_eq!(shape(to), None, "into {to:?}");
+            assert!(distance(to), "a single distance into {to:?}");
         }
     }
 
@@ -166,7 +151,7 @@ mod tests {
             (ValueType::Position2D, ValueType::Size2D),
         ] {
             assert!(
-                ValueTypeStep::between(&from, &to)
+                between(from, to)
                     .and_then(|step| step.route())
                     .is_some_and(|route| route.keeps_the_numbers()),
                 "{from:?} into {to:?}"
@@ -219,26 +204,26 @@ mod tests {
     #[test]
     fn light_into_a_display_colour_is_read_not_a_subtype() {
         assert_eq!(
-            ValueTypeStep::between(&ValueType::Number, &ValueType::Radiance),
+            between(ValueType::Number, ValueType::Radiance),
             Some(ValueTypeStep::Subtype)
         );
         assert_eq!(
-            ValueTypeStep::between(&ValueType::Color, &ValueType::Radiance),
+            between(ValueType::Color, ValueType::Radiance),
             Some(ValueTypeStep::Subtype)
         );
         assert_eq!(
-            ValueTypeStep::between(&ValueType::Radiance, &ValueType::Color),
+            between(ValueType::Radiance, ValueType::Color),
             Some(ValueTypeStep::Route(Route {
-                family: Family::Vector4,
-                out: ReadOut::AsIs,
-                into: ReadIn::ShownAsColor(RadianceToColor::Tonemap),
+                through: PlainType::Vector4,
+                read_out: ReadOut::AsIs,
+                read_in: ReadIn::ShownAsColor(RadianceToColor::Tonemap),
             }))
         );
         assert_eq!(
-            ValueTypeStep::between(&ValueType::Radiance, &ValueType::Number)
+            between(ValueType::Radiance, ValueType::Number)
                 .and_then(|step| step.route())
-                .map(|route| route.out),
-            Some(ReadOut::ColorAsNumber(crate::ColorToNumber::Lightness))
+                .map(|route| route.read_out),
+            Some(ReadOut::ColorAsNumber(ColorToNumber::Lightness))
         );
     }
 }

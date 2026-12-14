@@ -152,7 +152,7 @@ impl ColorSpaceId {
     }
 
     /// Its name for a user, in a `ColorSpace` Enum's dropdown.
-    pub fn label(self) -> &'static str {
+    pub fn display_name(self) -> &'static str {
         match self {
             ColorSpaceId::LinearSrgb => "Linear sRGB",
             ColorSpaceId::Srgb => "sRGB",
@@ -597,6 +597,21 @@ impl Encoding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The schema an agent writes a colour space by, written by hand, lists every space as serde
+    /// writes it.
+    #[test]
+    fn the_schema_of_a_colour_space_lists_what_serde_writes() {
+        let schema = schemars::schema_for!(ColorSpaceId);
+        let listed = schema
+            .get("enum")
+            .and_then(|listed| listed.as_array())
+            .unwrap();
+        for space in ColorSpaceId::iter() {
+            let written = serde_json::to_value(space).unwrap();
+            assert!(listed.contains(&written), "{written}");
+        }
+    }
 
     /// By default a colour shows over black what it would over anything,
     /// its light times its alpha: half-transparent sRGB red is linear 0.5,
