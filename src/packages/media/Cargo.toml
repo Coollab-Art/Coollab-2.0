@@ -6,6 +6,10 @@ publish = false
 
 # Native only: FFmpeg doesn't build for a browser. Its users depend on it under
 # `[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`.
+[features]
+# `test_audio_file`, for the tests of the crates decoding it.
+test-support = []
+
 [dependencies]
 ffmpeg = {workspace = true, features = ["codec", "format", "software-resampling", "software-scaling"]}
 ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt"}

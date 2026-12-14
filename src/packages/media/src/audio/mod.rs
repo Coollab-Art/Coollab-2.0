@@ -5,18 +5,24 @@ mod resampler;
 #[cfg(test)]
 mod tests;
 
-use crate::{EAGAIN_ERRNO, ensure_ffmpeg_initialized};
+use crate::stream_reader::{StreamKind, StreamReader};
 use resampler::{Resampler, ResamplerInput};
 use slots::{
     AUDIO_CHANNELS, SILENT_SAMPLE_RATE_IN_HERTZ, audio_sample_count, laid_on_audio_channels,
 };
 use std::path::Path;
 use std::time::Duration;
-use utils::{Error, Result, ResultExt, user_error};
+use utils::{Error, Result, ResultExt};
 
 /// The one rate every file is decoded at, whatever its own: the rate audio devices commonly run
 /// at, so a file and a device rarely differ.
 pub const DECODED_SAMPLE_RATE_IN_HERTZ: u32 = SILENT_SAMPLE_RATE_IN_HERTZ;
+
+/// The extensions of the audio files [`AudioDecoder`] reads, lowercase and without the dot: those
+/// whose demuxer our FFmpeg build enables (`.github/scripts/build-ffmpeg.sh`).
+pub const AUDIO_FILE_EXTENSIONS: &[&str] = &[
+    "wav", "mp3", "flac", "aac", "aif", "aiff", "ogg", "oga", "opus", "m4a",
+];
 
 /// Samples decoded in a row, at [`DECODED_SAMPLE_RATE_IN_HERTZ`].
 #[derive(Clone, Debug, PartialEq)]
@@ -29,13 +35,7 @@ pub struct AudioChunk {
 
 /// An open audio file, decoding its samples in order from its last seek.
 pub struct AudioDecoder {
-    input: ffmpeg::format::context::Input,
-    decoder: ffmpeg::codec::decoder::Audio,
-    stream_index: usize,
-    time_base: ffmpeg::Rational,
-    /// The pts of its first sample.
-    start_pts: i64,
-    duration: Option<Duration>,
+    reader: StreamReader<ffmpeg::codec::decoder::Audio>,
     /// What converts its frames to planar f32 at [`DECODED_SAMPLE_RATE_IN_HERTZ`], made for the
     /// format, rate and channels of the last one. Dropped at a seek: what it keeps to filter
     /// with is from before.
@@ -44,90 +44,46 @@ pub struct AudioDecoder {
     next_sample: Option<i64>,
     /// The sample a seek asked for, the ones before it dropped.
     first_sample_wanted: i64,
-    sent_end_of_stream: bool,
 }
 
 impl AudioDecoder {
     pub fn open(path: &Path) -> Result<Self> {
         utils::debug_assert_off_ui_thread("opening an audio file");
-        ensure_ffmpeg_initialized()?;
-
-        let input = ffmpeg::format::input(path)
-            .with_context(|| format!("Failed to open the audio file '{}'", path.display()))
-            .fix("check the path, and that the file is an audio file")?;
-        let stream = input
-            .streams()
-            .best(ffmpeg::media::Type::Audio)
-            .ok_or_else(|| user_error!("the file '{}' holds no audio", path.display()))?;
-        let stream_index = stream.index();
-        let time_base = stream.time_base();
-        if time_base.numerator() <= 0 || time_base.denominator() <= 0 {
-            return Err(
-                user_error!("the audio file '{}' has no time base", path.display())
-                    .fix("re-encode it"),
-            );
-        }
-        let start_pts = Some(stream.start_time())
-            .filter(|start| *start != ffmpeg::ffi::AV_NOPTS_VALUE)
-            .unwrap_or(0);
-        let duration_in_seconds = if stream.duration() > 0 {
-            Some(stream.duration() as f64 * f64::from(time_base))
-        } else if input.duration() > 0 {
-            Some(input.duration() as f64 / f64::from(ffmpeg::ffi::AV_TIME_BASE))
-        } else {
-            None
-        };
-        let duration =
-            duration_in_seconds.and_then(|seconds| Duration::try_from_secs_f64(seconds).ok());
-
-        let context = ffmpeg::codec::Context::from_parameters(stream.parameters())
-            .context("Failed to create the audio's codec context")?;
-        let decoder = context
-            .decoder()
-            .audio()
-            .with_context(|| {
-                format!(
-                    "Failed to open a decoder for the audio file '{}'",
-                    path.display()
-                )
-            })
-            .fix("its codec may not be supported: re-encode it as FLAC, MP3, AAC or WAV")?;
-
+        let reader = StreamReader::open(path, StreamKind::Audio, |context| {
+            context
+                .decoder()
+                .audio()
+                .map_err(Error::from)
+                .fix("its codec may not be supported: re-encode it as FLAC, MP3, AAC or WAV")
+        })?;
         Ok(Self {
-            input,
-            decoder,
-            stream_index,
-            time_base,
-            start_pts,
-            duration,
+            reader,
             resampler: None,
             next_sample: None,
             first_sample_wanted: 0,
-            sent_end_of_stream: false,
         })
     }
 
     /// How long the file plays, when it says.
     pub fn duration(&self) -> Option<Duration> {
-        self.duration
+        self.reader.duration
     }
 
     /// Puts the decoder at `time` from the file's start: the next chunk starts at its sample.
+    // TODO(Audio) the resampler restarts at the packet the seek lands on, so after a mid-file seek
+    // of a file not at 48 kHz the samples sit a fraction of a frame off a decode from the start,
+    // and the file can end a frame off: `control`'s read-ahead takes a loop's length only from a
+    // decode from the start for it (`366-Audio File Playback.md`). Carrying the resampler's phase
+    // across a seek would make every decode agree.
     pub fn seek(&mut self, time: Duration) -> Result<()> {
         use ffmpeg::Rescale;
         let sample = sample_index(time);
         let timestamp = sample.rescale(decoded_time_base(), ffmpeg::rescale::TIME_BASE)
-            + self
-                .start_pts
-                .rescale(self.time_base, ffmpeg::rescale::TIME_BASE);
-        self.input
-            .seek(timestamp, ..=timestamp)
-            .context("Failed to seek in the audio file")?;
-        self.decoder.flush();
+            + (self.reader.start_pts).rescale(self.reader.time_base, ffmpeg::rescale::TIME_BASE);
+        self.reader.seek(timestamp)?;
         self.resampler = None;
         self.next_sample = None;
         self.first_sample_wanted = sample;
-        self.sent_end_of_stream = false;
         Ok(())
     }
 
@@ -135,51 +91,39 @@ impl AudioDecoder {
     pub fn next_chunk(&mut self) -> Result<Option<AudioChunk>> {
         let mut frame = ffmpeg::frame::Audio::empty();
         loop {
-            match self.decoder.receive_frame(&mut frame) {
-                Ok(()) => {
-                    if let Some(chunk) = self.resampled(&frame)? {
-                        return Ok(Some(chunk));
-                    }
-                    continue;
-                }
-                // It needs more packets.
-                Err(ffmpeg::Error::Other { errno }) if errno == EAGAIN_ERRNO => {}
-                Err(ffmpeg::Error::Eof) => return self.flushed(),
-                Err(error) => {
-                    return Err(Error::from(error).context("Failed to decode the audio"));
-                }
-            }
-            if self.sent_end_of_stream {
+            if !self.reader.receive(&mut frame)? {
                 return self.flushed();
             }
-            self.send_next_packet()?;
+            if let Some(chunk) = self.resample_next(&frame)? {
+                return Ok(Some(chunk));
+            }
         }
     }
 
     /// `frame`'s samples, resampled, as a chunk: `None` when it holds none past the sample a
     /// seek asked for.
-    fn resampled(&mut self, frame: &ffmpeg::frame::Audio) -> Result<Option<AudioChunk>> {
+    fn resample_next(&mut self, frame: &ffmpeg::frame::Audio) -> Result<Option<AudioChunk>> {
         let input = ResamplerInput::of(frame);
-        if self
-            .resampler
-            .as_ref()
-            .is_none_or(|resampler| resampler.input() != input)
-        {
+        if (self.resampler.as_ref()).is_some_and(|resampler| resampler.input() != input) {
             // A stream changing format midway loses what the previous resampler kept, a few
             // samples.
-            self.resampler = Some(Resampler::new(frame, DECODED_SAMPLE_RATE_IN_HERTZ)?);
+            self.resampler = None;
         }
+        let resampler = match &mut self.resampler {
+            Some(resampler) => resampler,
+            none => none.insert(Resampler::new(frame, DECODED_SAMPLE_RATE_IN_HERTZ)?),
+        };
+        let channels = resampler.convert(frame)?;
         if self.next_sample.is_none() {
             use ffmpeg::Rescale;
-            let pts = frame.timestamp().or(frame.pts()).unwrap_or(self.start_pts);
-            self.next_sample =
-                Some((pts - self.start_pts).rescale(self.time_base, decoded_time_base()));
+            // A frame that does not say where it is: where the seek asked, the file's start at
+            // first.
+            let sample = (frame.timestamp().or(frame.pts())).map(|pts| {
+                (pts - self.reader.start_pts).rescale(self.reader.time_base, decoded_time_base())
+            });
+            self.next_sample = Some(sample.unwrap_or(self.first_sample_wanted));
         }
-        let channels = match self.resampler.as_mut() {
-            Some(resampler) => resampler.convert(frame)?,
-            None => Vec::new(),
-        };
-        Ok(self.chunk_of(channels))
+        Ok(self.take_chunk(channels))
     }
 
     /// What the resampler kept, once the decoder gave everything: `None` when it kept nothing.
@@ -188,14 +132,14 @@ impl AudioDecoder {
             Some(mut resampler) => resampler.flush()?,
             None => return Ok(None),
         };
-        Ok(self.chunk_of(channels))
+        Ok(self.take_chunk(channels))
     }
 
     /// `channels` as the chunk of the next samples, without those before the sample a seek asked
     /// for: `None` when that leaves none.
-    fn chunk_of(&mut self, channels: Vec<Vec<f32>>) -> Option<AudioChunk> {
+    fn take_chunk(&mut self, channels: Vec<Vec<f32>>) -> Option<AudioChunk> {
         let mut channels = laid_on_audio_channels(channels);
-        let first_sample = self.next_sample.unwrap_or(0);
+        let first_sample = self.next_sample.unwrap_or(self.first_sample_wanted);
         let length = channels.first().map_or(0, Vec::len);
         self.next_sample = Some(first_sample + length as i64);
         let skipped = usize::try_from(self.first_sample_wanted - first_sample)
@@ -212,23 +156,6 @@ impl AudioDecoder {
             channels,
         })
     }
-
-    /// Sends the decoder the stream's next packet, or the end of the stream.
-    fn send_next_packet(&mut self) -> Result<()> {
-        for packet in self.input.packets() {
-            let (stream, packet) = packet.context("Failed to read a packet of the audio file")?;
-            if stream.index() == self.stream_index {
-                return self
-                    .decoder
-                    .send_packet(&packet)
-                    .context("Failed to decode a packet of the audio file");
-            }
-        }
-        self.sent_end_of_stream = true;
-        self.decoder
-            .send_eof()
-            .context("Failed to end the audio's decoding")
-    }
 }
 
 /// A whole audio file decoded, from its start.
@@ -243,13 +170,9 @@ impl DecodedAudio {
     pub fn decode(path: &Path) -> Result<Self> {
         let mut decoder = AudioDecoder::open(path)?;
         let mut channels: [Vec<f32>; AUDIO_CHANNELS.len()] = Default::default();
+        // Each chunk follows the last, none before the file's start (`AudioDecoder::take_chunk`).
         while let Some(chunk) = decoder.next_chunk()? {
-            let Ok(first_sample) = usize::try_from(chunk.first_sample) else {
-                continue;
-            };
             for (decoded, samples) in channels.iter_mut().zip(chunk.channels) {
-                // A gap in the file's timestamps is silence, an overlap overwritten.
-                decoded.resize(first_sample, 0.0);
                 decoded.extend(samples);
             }
         }
@@ -265,10 +188,8 @@ impl DecodedAudio {
         length: Duration,
     ) -> [Vec<f32>; AUDIO_CHANNELS.len()] {
         let sample_count = audio_sample_count(length, f64::from(DECODED_SAMPLE_RATE_IN_HERTZ));
-        let end = (i128::from(end_in_nanoseconds) * i128::from(DECODED_SAMPLE_RATE_IN_HERTZ)
-            + 500_000_000)
-            .div_euclid(1_000_000_000);
-        let start = end - sample_count as i128;
+        let end = decoded_sample_at(end_in_nanoseconds);
+        let start = end - sample_count as i64;
         self.channels.each_ref().map(|samples| {
             (start..end)
                 .map(|index| {
@@ -281,6 +202,14 @@ impl DecodedAudio {
                 .collect()
         })
     }
+}
+
+/// The index of the sample at [`DECODED_SAMPLE_RATE_IN_HERTZ`] that `time_in_nanoseconds` from
+/// the file's start falls on, rounded to the nearest: what every reader of decoded audio rounds a
+/// time by, so they all hear the same window at the same time.
+pub fn decoded_sample_at(time_in_nanoseconds: i64) -> i64 {
+    ((i128::from(time_in_nanoseconds) * i128::from(DECODED_SAMPLE_RATE_IN_HERTZ) + 500_000_000)
+        .div_euclid(1_000_000_000)) as i64
 }
 
 /// The index of the sample `time` from the file's start falls on.

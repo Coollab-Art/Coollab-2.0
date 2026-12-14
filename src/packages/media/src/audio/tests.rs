@@ -3,11 +3,6 @@ use std::path::PathBuf;
 
 const RATE: usize = DECODED_SAMPLE_RATE_IN_HERTZ as usize;
 
-/// What the tests app hears: 4 s of stereo at 44.1 kHz (`src/tests/test-audio/README.md`).
-fn kicks_and_sweeps() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/test-audio/kicks_and_sweeps.wav")
-}
-
 /// A 16-bit WAV of `channels`, as long as each other, at `rate_in_hertz`, in `folder`.
 fn write_wav(folder: &Path, rate_in_hertz: u32, channels: &[Vec<f32>]) -> PathBuf {
     let frame_count = channels[0].len();
@@ -54,9 +49,9 @@ fn assert_near(actual: f32, expected: f32) {
 
 #[test]
 fn the_test_wav_is_decoded_at_the_decoded_rate() {
-    let decoder = AudioDecoder::open(&kicks_and_sweeps()).unwrap();
+    let decoder = AudioDecoder::open(&crate::test_audio_file()).unwrap();
     assert_eq!(decoder.duration(), Some(Duration::from_secs(4)));
-    let audio = DecodedAudio::decode(&kicks_and_sweeps()).unwrap();
+    let audio = DecodedAudio::decode(&crate::test_audio_file()).unwrap();
     let [left, right] = &audio.channels;
     // Resampled from 44.1 kHz: within a few samples of 4 s at the decoded rate.
     assert!(left.len().abs_diff(4 * RATE) < 8, "{} samples", left.len());
@@ -115,7 +110,7 @@ fn a_seek_lands_on_the_sample_asked_for() {
 /// A window reaching before the file's start is silence there, and always as long as asked.
 #[test]
 fn a_window_is_padded_before_the_start() {
-    let audio = DecodedAudio::decode(&kicks_and_sweeps()).unwrap();
+    let audio = DecodedAudio::decode(&crate::test_audio_file()).unwrap();
     let length = Duration::from_millis(100);
     let at_start = audio.window_ending_at(0, length);
     assert!(at_start.iter().all(|channel| channel.len() == RATE / 10));
@@ -135,4 +130,44 @@ fn a_file_of_no_audio_is_refused() {
     let path = folder.path().join("not_audio.wav");
     std::fs::write(&path, b"not a sound").unwrap();
     assert!(AudioDecoder::open(&path).is_err());
+}
+
+/// The demuxers that read a file by probing its content, claiming no extension of it, by the
+/// extensions they read.
+const PROBING_DEMUXERS: &[(&str, &str)] = &[
+    ("wav", "wav"),
+    ("aif", "aiff"),
+    ("aiff", "aiff"),
+    ("oga", "ogg"),
+    ("opus", "ogg"),
+];
+
+/// The FFmpeg we build enables its demuxers one by one (`build-ffmpeg.sh`): an extension the file
+/// picker offers with no demuxer reading it is a file picked that never plays.
+#[test]
+fn every_audio_file_extension_has_a_demuxer() {
+    let demuxers = crate::demuxers();
+    let names: Vec<&str> = demuxers.iter().map(|(name, _)| name.as_str()).collect();
+    let unread: Vec<_> = (AUDIO_FILE_EXTENSIONS.iter())
+        .filter(|extension| {
+            let claimed = (demuxers.iter())
+                .flat_map(|(_, extensions)| extensions)
+                .any(|claimed| claimed.eq_ignore_ascii_case(extension));
+            let probed = (PROBING_DEMUXERS.iter())
+                .any(|(probed, demuxer)| probed == *extension && names.contains(demuxer));
+            !claimed && !probed
+        })
+        .collect();
+    assert!(
+        unread.is_empty(),
+        "no demuxer reads {unread:?}; the demuxers are {demuxers:?}"
+    );
+}
+
+/// A time falls on the nearest sample, before the file's start too.
+#[test]
+fn a_time_falls_on_the_nearest_sample() {
+    assert_eq!(decoded_sample_at(1_000_000_000), 48_000);
+    assert_eq!(decoded_sample_at(10_417), 1, "rounded");
+    assert_eq!(decoded_sample_at(-1_000_000_000), -48_000);
 }

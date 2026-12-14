@@ -1,9 +1,10 @@
 //! The FFmpeg decoder of a video file, which the runtime's video player keeps open between
 //! frames. See `66-Video Playback Node.md`.
 
-use crate::{EAGAIN_ERRNO, ensure_ffmpeg_initialized};
+use crate::stream_reader::{StreamKind, StreamReader};
 use std::path::Path;
-use utils::{Error, ImageSize, OptionExt, Result, ResultExt, user_error};
+use std::time::Duration;
+use utils::{Error, ImageSize, OptionExt, Result, ResultExt};
 
 /// A frame FFmpeg decoded, in its own pixel format.
 pub type DecodedFrame = ffmpeg::frame::Video;
@@ -17,19 +18,16 @@ const DECODER_THREADS: usize = 2;
 
 /// An open video file, decoding its frames in order from its last seek.
 pub struct VideoDecoder {
-    input: ffmpeg::format::context::Input,
-    decoder: ffmpeg::codec::decoder::Video,
-    stream_index: usize,
-    time_base: ffmpeg::Rational,
+    reader: StreamReader<ffmpeg::codec::decoder::Video>,
     /// The pts of its first frame.
     pub start_pts: i64,
-    pub duration_in_seconds: Option<f64>,
+    /// How long it plays, when the file says.
+    pub duration: Option<Duration>,
     /// Its frames' size, as the stream declares it.
     pub size: ImageSize,
     /// The end of the last frame given, which a frame without a timestamp
     /// starts at.
     next_pts: i64,
-    sent_end_of_stream: bool,
     /// What converts its frames to RGBA, made for the format, size and
     /// colours of the last one.
     scaler: Option<(ScalerInput, ffmpeg::software::scaling::Context)>,
@@ -47,128 +45,56 @@ struct ScalerInput {
 impl VideoDecoder {
     pub fn open(path: &Path) -> Result<Self> {
         utils::debug_assert_off_ui_thread("opening a video");
-        ensure_ffmpeg_initialized()?;
-
-        let input = ffmpeg::format::input(path)
-            .with_context(|| format!("Failed to open the video '{}'", path.display()))
-            .fix("check the path, and that the file is a video")?;
-        let stream = input
-            .streams()
-            .best(ffmpeg::media::Type::Video)
-            .with_context(|| format!("No video stream found in '{}'", path.display()))?;
-        let stream_index = stream.index();
-        let time_base = stream.time_base();
-        if time_base.numerator() <= 0 || time_base.denominator() <= 0 {
-            return Err(
-                user_error!("the video '{}' has no time base", path.display()).fix("re-encode it"),
-            );
-        }
-        let start_pts = Some(stream.start_time())
-            .filter(|start| *start != ffmpeg::ffi::AV_NOPTS_VALUE)
-            .unwrap_or(0);
-        let duration_in_seconds = if stream.duration() > 0 {
-            Some(stream.duration() as f64 * f64::from(time_base))
-        } else if input.duration() > 0 {
-            Some(input.duration() as f64 / f64::from(ffmpeg::ffi::AV_TIME_BASE))
-        } else {
-            None
-        };
-
-        let mut context = ffmpeg::codec::Context::from_parameters(stream.parameters())
-            .context("Failed to create the video's codec context")?;
-        context.set_threading(ffmpeg::codec::threading::Config {
-            kind: ffmpeg::codec::threading::Type::Frame,
-            ..ffmpeg::codec::threading::Config::count(DECODER_THREADS)
-        });
-        let decoder = context
-            .decoder()
-            .video()
-            .with_context(|| {
-                format!(
-                    "Failed to open a decoder for the video '{}'",
-                    path.display()
-                )
-            })
-            .fix("its codec may not be supported: re-encode it as H.264 or VP9")?;
-        let size = ImageSize::new_clamped(decoder.width(), decoder.height());
-
+        let reader = StreamReader::open(path, StreamKind::Video, |mut context| {
+            context.set_threading(ffmpeg::codec::threading::Config {
+                kind: ffmpeg::codec::threading::Type::Frame,
+                ..ffmpeg::codec::threading::Config::count(DECODER_THREADS)
+            });
+            context
+                .decoder()
+                .video()
+                .map_err(Error::from)
+                .fix("its codec may not be supported: re-encode it as H.264 or VP9")
+        })?;
+        let size = ImageSize::new_clamped(reader.decoder.width(), reader.decoder.height());
         Ok(Self {
-            input,
-            decoder,
-            stream_index,
-            time_base,
-            start_pts,
-            duration_in_seconds,
+            start_pts: reader.start_pts,
+            duration: reader.duration,
             size,
-            next_pts: start_pts,
-            sent_end_of_stream: false,
+            next_pts: reader.start_pts,
             scaler: None,
+            reader,
         })
     }
 
     /// The pts showing `seconds` after its start, rounded down.
     pub fn pts_at(&self, seconds: f64) -> i64 {
         // A hair past, so a time a frame starts at is not rounded below it.
-        self.start_pts + (seconds / f64::from(self.time_base) + 1e-6).floor() as i64
+        self.start_pts + (seconds / f64::from(self.reader.time_base) + 1e-6).floor() as i64
     }
 
     pub fn one_second_in_pts(&self) -> i64 {
-        (1. / f64::from(self.time_base)).round() as i64
+        (1. / f64::from(self.reader.time_base)).round() as i64
     }
 
     /// Puts the decoder at the keyframe at or before `target_pts`.
     pub fn seek(&mut self, target_pts: i64) -> Result<()> {
         use ffmpeg::Rescale;
-        let timestamp = target_pts.rescale(self.time_base, ffmpeg::rescale::TIME_BASE);
-        self.input
-            .seek(timestamp, ..=timestamp)
-            .context("Failed to seek in the video")?;
-        self.decoder.flush();
-        self.sent_end_of_stream = false;
-        Ok(())
+        self.reader
+            .seek(target_pts.rescale(self.reader.time_base, ffmpeg::rescale::TIME_BASE))
     }
 
     /// The next frame, with its pts and its duration when known: `None` at
     /// the end of the stream.
     pub fn next_frame(&mut self) -> Result<Option<(i64, Option<i64>, DecodedFrame)>> {
         let mut frame = ffmpeg::frame::Video::empty();
-        loop {
-            match self.decoder.receive_frame(&mut frame) {
-                Ok(()) => {
-                    let pts = (frame.timestamp().or(frame.pts())).unwrap_or(self.next_pts);
-                    let duration = frame_duration(&frame);
-                    self.next_pts = pts + duration.unwrap_or(1);
-                    return Ok(Some((pts, duration, frame)));
-                }
-                // It needs more packets.
-                Err(ffmpeg::Error::Other { errno }) if errno == EAGAIN_ERRNO => {}
-                Err(ffmpeg::Error::Eof) => return Ok(None),
-                Err(error) => {
-                    return Err(Error::from(error).context("Failed to decode a video frame"));
-                }
-            }
-            if self.sent_end_of_stream {
-                return Ok(None);
-            }
-            self.send_next_packet()?;
+        if !self.reader.receive(&mut frame)? {
+            return Ok(None);
         }
-    }
-
-    /// Sends the decoder the stream's next packet, or the end of the stream.
-    fn send_next_packet(&mut self) -> Result<()> {
-        for packet in self.input.packets() {
-            let (stream, packet) = packet.context("Failed to read a packet of the video")?;
-            if stream.index() == self.stream_index {
-                return self
-                    .decoder
-                    .send_packet(&packet)
-                    .context("Failed to decode a packet of the video");
-            }
-        }
-        self.sent_end_of_stream = true;
-        self.decoder
-            .send_eof()
-            .context("Failed to end the video's decoding")
+        let pts = (frame.timestamp().or(frame.pts())).unwrap_or(self.next_pts);
+        let duration = frame_duration(&frame);
+        self.next_pts = pts + duration.unwrap_or(1);
+        Ok(Some((pts, duration, frame)))
     }
 
     /// `frame` in 8-bit sRGB with straight alpha.

@@ -11,9 +11,13 @@
 use ffmpeg_prebuilt as _;
 
 mod audio;
+mod stream_reader;
 mod video;
 
-pub use audio::{AudioChunk, AudioDecoder, DECODED_SAMPLE_RATE_IN_HERTZ, DecodedAudio};
+pub use audio::{
+    AUDIO_FILE_EXTENSIONS, AudioChunk, AudioDecoder, DECODED_SAMPLE_RATE_IN_HERTZ, DecodedAudio,
+    decoded_sample_at,
+};
 pub use video::{DecodedFrame, VideoDecoder};
 
 use std::sync::OnceLock;
@@ -50,4 +54,12 @@ pub fn demuxers() -> Vec<(String, Vec<String>)> {
             (demuxer.name().to_owned(), extensions)
         })
         .collect()
+}
+
+/// The audio file the tests hear, of every crate decoding it and of the tests app
+/// (`src/tests/test-audio/README.md`).
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_audio_file() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/test-audio/kicks_and_sweeps.wav")
 }

@@ -180,7 +180,8 @@ impl Decoding {
         counters: &RuntimeCounters,
     ) -> Result<ImageData> {
         let video = self.open(file)?;
-        let seconds = match video_time(time_in_seconds, video.decoder.duration_in_seconds, ending) {
+        let duration_in_seconds = (video.decoder.duration).map(|duration| duration.as_secs_f64());
+        let seconds = match video_time(time_in_seconds, duration_in_seconds, ending) {
             VideoTime::At(seconds) => seconds,
             VideoTime::Outside => {
                 let size = video.decoder.size;
