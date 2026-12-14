@@ -3,6 +3,7 @@ Into [0, period): a modulo that stays positive for a negative value.
 ```
 
 ```json5
+// Its file is not "Wrap": the particle rule Wrap has that id, unique in the package.
 {
     name: "Wrap",
     generics: {T: "Arithmetic"},

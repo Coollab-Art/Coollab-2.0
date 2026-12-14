@@ -25,7 +25,7 @@ use runtime::operations::prelude::{
 use slots::{
     AcceptedEncodings, AcceptedRange, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts,
     ColorLosses, ColorParts, ColorSpaceId, Form, GridShape, InheritedRole, LeafType, Part,
-    RadianceToColor, SlotType, ValueType,
+    RadianceToColor, SlotType, ValueType, ValueTypeStep,
 };
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -312,8 +312,8 @@ impl Rendered {
     /// How the root renders an output of `pin_type`: a function of one number plotted, or shown
     /// as a ramp where it computes a colour; a single value a colour input reads - a number -
     /// shown as the colour it reads, a grey. Errors on any other ValueFunction - of a 3D position,
-    /// of a parameter no grid holds, of a value no ImageFunction shows - and on a Bundle holding an
-    /// ImageData.
+    /// of a parameter no grid holds, of a value no ImageFunction shows, a distance of no 2D
+    /// position - and on a Bundle holding an ImageData.
     fn of(name: &str, pin_type: &PinType) -> Result<Self> {
         match pin_type {
             PinType::ValueFunction(function_type) if is_shown_as_a_plot(function_type) => {
@@ -338,6 +338,17 @@ impl Rendered {
             // A shape is shown drawn, as a colour, a number as a grey; a constant function fills
             // the ImageData.
             PinType::ValueFunction(function_type) => {
+                let value_type = function_type.encoding.value_type();
+                let is_drawn = ValueTypeStep::between(&value_type, &ValueType::Color)
+                    == Some(ValueTypeStep::Drawn);
+                // Only a function of a 2D position is drawn: a distance alone is no shape.
+                if is_drawn && !function_type.form.is_function_of_a_position_2d() {
+                    return Err(unsupported_error!(
+                        "showing the output `{name}`, a {}: a distance is shown drawn, as a function of a 2D position",
+                        function_type.pin_type()
+                    )
+                    .attach(NotShownAsAnImage));
+                }
                 if !is_read_as(&function_type.encoding, ValueType::Color)? {
                     return Err(unsupported_error!(
                         "showing the output `{name}`, a {} computed by a function: only colours, shapes and functions of one number are shown yet",

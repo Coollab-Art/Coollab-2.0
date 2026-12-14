@@ -100,8 +100,8 @@ fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
             "editing_spec": value.editing_spec,
         }),
         UiNodeKind::Expression(expression) => json!({
-            "expression": expression.code,
-            "returns": expression.returns,
+            "code": expression.code(),
+            "returns": expression.returns(),
         }),
     };
     // By slot name; a value whose input is gone shows its input id.

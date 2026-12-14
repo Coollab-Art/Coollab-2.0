@@ -70,6 +70,10 @@ pub struct DeclaredInput {
     /// What its code reads it in, beyond what a WGSL type says.
     #[serde(flatten)]
     pub encoding: DeclaredEncoding,
+    /// Whether its type named a generic parameter, now bound ([`Self::bound`]): a number written
+    /// for it is then each component of what it is bound to ([`Value::splat`]).
+    #[serde(skip)]
+    pub is_bound_generic: bool,
 }
 
 /// The widget an input shows while nothing is wired into it ([`DeclaredInput::widget`]).
@@ -564,6 +568,8 @@ impl DeclaredInput {
         Ok(Self {
             declared_type,
             encoding,
+            is_bound_generic: self.is_bound_generic
+                || matches!(self.declared_type, DeclaredType::Generic(_)),
             ..self.clone()
         })
     }
@@ -612,7 +618,9 @@ impl DeclaredInput {
             (None, false) => {
                 let is_subject = (self.role.and_then(DeclaredInputRole::archetype_part))
                     .is_some_and(|input_part| input_part.part().is_subject());
-                if !is_subject {
+                // A generic one starting at a value keeps its value widget whatever it is bound
+                // to: Multiply's `b: 1` multiplies a position by 1, as it multiplies a number.
+                if !is_subject || (self.is_bound_generic && self.writes_a_default_value()) {
                     return Ok((Widget::Value, None));
                 }
                 let role = self.role.map(DeclaredInputRole::role);
@@ -661,6 +669,19 @@ impl DeclaredInput {
             || (self.identity.as_ref()).is_some_and(ByDimension::follows_dimension)
             || (self.domain.as_ref()).is_some_and(ByDimension::follows_dimension)
             || self.editing.follows_dimension()
+    }
+
+    /// Whether its `default` is written as a value, a number or a list of them, never the function
+    /// a picker places, a string or an object.
+    fn writes_a_default_value(&self) -> bool {
+        (self.written_default.as_ref()).is_some_and(|written| {
+            written.iter().all(|written| {
+                matches!(
+                    written,
+                    serde_json::Value::Number(_) | serde_json::Value::Array(_)
+                )
+            })
+        })
     }
 
     /// Whether it declares an identity, a domain or how it is edited, which only a value has.
@@ -963,8 +984,15 @@ impl DeclaredInput {
     /// `payload` as a value of `value_type`; for a ValueType named without its dimension, written
     /// as a 2D or a 3D value - a rotation as an angle in radians or a quaternion `[x, y, z, w]` -
     /// read in its 3D form (a 2D one gets a z of 0, an angle turns about the z axis), then as
-    /// `value_type` reads it (`Value::as_family_member`: a 3D one loses its z in 2D).
+    /// `value_type` reads it (`Value::as_family_member`: a 3D one loses its z in 2D); a number
+    /// written for a generic input, each component of what it is bound to.
     fn read_value(&self, value_type: ValueType, payload: &Json) -> Result<Value> {
+        if self.is_bound_generic
+            && let Some(number) = payload.as_f64()
+            && let Some(splatted) = Value::splat(value_type, number)
+        {
+            return Ok(splatted);
+        }
         let Some(family) = self.declared_type.family() else {
             return Value::from_payload(value_type, payload);
         };
@@ -1108,7 +1136,7 @@ mod tests {
     use crate::ColorSpace;
     use crate::EntryId;
     use crate::InputKind;
-    use crate::prelude::{IntegerValue, NumberValue, Vector2Value};
+    use crate::prelude::{IntegerValue, NumberValue, Position2DValue, Vector2Value};
 
     #[test]
     fn a_default_is_read_as_its_kind_holds_it() {
@@ -1677,6 +1705,26 @@ mod tests {
         assert_eq!(as_angle.shader_encoding(Dimension::Two).unwrap(), degrees);
         let with_unit = &read(r#"[{"id": "a", "type": "T", "unit": "Degrees"}]"#)[0];
         assert!(with_unit.bound(|_| Ok(degrees)).is_err());
+    }
+
+    /// A number written for a generic input - Multiply's `b: 1` - is each component of a vector it
+    /// is bound to, as WGSL's `vec2(1.0)` is, edited as a value though a function stands in for a
+    /// subject of that vector.
+    #[test]
+    fn a_number_written_for_a_generic_input_splats_once_bound_to_a_vector() {
+        let declared = &read(
+            r#"[{"id": "b", "type": "T", "role": "blend.under", "default": 1, "identity": 1}]"#,
+        )[0];
+        let bound = declared.bound(|_| Ok(Encoding::Position2D)).unwrap();
+        let stand_in = |_: Option<&Role>, _: &LeafType| Ok(Some("coollab::Disk".parse()?));
+        let slots = declared_input_slots(&[bound], Carrier::Code, &stand_in).unwrap();
+        let ones = Value::Position2D(Position2DValue(glam::DVec2::ONE));
+        let fields = slots[0].fields(Dimension::Two);
+        assert_eq!(fields.default, Some(ones.clone()));
+        assert_eq!(fields.identity, Some(ones));
+        // Only a generic input's: a Position2D's own default is written as one.
+        let own = read(r#"[{"id": "b", "type": "Position2D", "default": 1}]"#);
+        assert!(declared_input_slots(&own, Carrier::Code, &|_, _| Ok(None)).is_err());
     }
 
     /// A `unit` is read on the declared ValueType's own axis: `Radiance` in nits, an angle in

@@ -225,19 +225,50 @@ impl ValueType {
     /// a vector - not an integer, nor what has a meaning of its own a sum would break (a direction,
     /// a rotation, a colour, a time).
     pub fn is_arithmetic(self) -> bool {
-        self.is_scalar_number()
-            || matches!(
-                self,
-                ValueType::Angle
-                    | ValueType::Position2D
-                    | ValueType::Position3D
-                    | ValueType::Displacement2D
-                    | ValueType::Displacement3D
-                    | ValueType::Size2D
-                    | ValueType::Vector2
-                    | ValueType::Vector3
-                    | ValueType::Vector4
-            )
+        match self {
+            ValueType::Number
+            | ValueType::Percentage
+            | ValueType::SignedPercentage
+            | ValueType::Opacity
+            | ValueType::Length
+            | ValueType::SignedDistance
+            | ValueType::Frequency
+            | ValueType::Angle
+            | ValueType::Position2D
+            | ValueType::Position3D
+            | ValueType::Displacement2D
+            | ValueType::Displacement3D
+            | ValueType::Size2D
+            | ValueType::Vector2
+            | ValueType::Vector3
+            | ValueType::Vector4 => true,
+            ValueType::Integer
+            | ValueType::Index
+            | ValueType::Bool
+            | ValueType::Color
+            | ValueType::Radiance
+            | ValueType::Direction2D
+            | ValueType::Direction3D
+            | ValueType::Rotation2D
+            | ValueType::Rotation3D
+            | ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::Enum
+            | ValueType::Event
+            | ValueType::ImageSize
+            | ValueType::ImageStorage
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Date
+            | ValueType::Depth
+            | ValueType::RelativeDepth
+            | ValueType::IntVector2
+            | ValueType::IntVector3
+            | ValueType::IntVector4
+            | ValueType::Matrix3
+            | ValueType::Matrix4 => false,
+        }
     }
 
     /// Whether two values of it mix into one between them (`Bound::Interpolable`): a number, an

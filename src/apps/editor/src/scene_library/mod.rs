@@ -152,7 +152,9 @@ pub fn apply_library_file_changes(
 mod tests {
     use super::*;
     use crate::document::{Document, NewVersion, SceneId};
+    use compiler::BoundSlots;
     use compiler::hir_graph::HirGraph;
+    use compiler::ir::UpdateRate;
     use compiler::ir::{HirConstantDyn, HirEmbeddedFile, HirParseCsv};
     use compiler::particles::ParticleShape;
     use compiler::particles::{
@@ -174,9 +176,14 @@ mod tests {
     use runtime::{NodeId, UiNodePath};
     use slots::LibraryEntryId;
     use slots::prelude::Value;
-    use slots::{ElementRole, Member, SimulationRole, SlotId, SlotType, Table, ValueType};
+    use slots::{
+        Arriving, ElementRole, GenericBound, GenericName, LeafType, Member, SimulationRole, SlotId,
+        SlotType, Table, ValueType, default_code_encoding,
+    };
     use std::collections::{BTreeSet, HashSet};
     use std::sync::Arc;
+    use strum::IntoEnumIterator;
+    use utils::OptionExt;
 
     const GENERATOR: &str = r#"/*
 { "DESCRIPTION": "generator", "CATEGORIES": [], "INPUTS": [] }
@@ -609,6 +616,95 @@ void main() { gl_FragColor = vec4(1.0); }
         assert!(
             failures.is_empty(),
             "{} rule(s) failed to compile:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+    }
+
+    /// Every shipped Brick generic over a parameter builds bound to each ValueType its bound
+    /// admits, each of its inputs at its default - a number written for a `T` read in the vector
+    /// `T` is bound to (Multiply's `b: 1`) - and compiles where the preview shows what it outputs:
+    /// placed alone, it shows no vector. Bound as a placement binds it, by what arrives into the
+    /// inputs naming the parameter; one only a Table names is not bound here.
+    #[test]
+    fn every_shipped_generic_brick_builds_at_each_type_its_bound_admits() {
+        let scene_library = load_scene_library();
+        let (document, placed) = placed_in_a_project(&scene_library);
+        let scenes = document.compilable_scenes().clone();
+        let bricks: BTreeSet<LibraryEntryId> = (scene_library.listed_entries())
+            .filter(|entry| matches!(entry.source(), CopySource::Scene(SceneCopySource::Brick(_))))
+            .map(|entry| entry.id().clone())
+            .collect();
+        // Each placement: the Brick, the parameter bound, and the ValueType it is bound to.
+        let mut placements = Vec::new();
+        for (entry, scene) in placed {
+            let Some(interface) = (bricks.contains(&entry))
+                .then(|| scenes.interface(scene))
+                .flatten()
+            else {
+                continue;
+            };
+            let generics: BTreeMap<GenericName, GenericBound> = (interface.inputs.iter())
+                .filter_map(|input| input.contract.parameter())
+                .map(|generic| (generic.name.clone(), generic.bound))
+                .collect();
+            for (name, bound) in generics {
+                for value_type in ValueType::iter().filter(|value_type| bound.admits(*value_type)) {
+                    placements.push((entry.clone(), scene, name.clone(), value_type));
+                }
+            }
+        }
+        assert!(!placements.is_empty(), "no generic Brick is shipped");
+
+        let failures: Vec<String> = compile_tasks()
+            .run_and_wait("build every shipped generic Brick", |task| async move {
+                let mut failures = Vec::new();
+                for (entry, scene, name, value_type) in placements {
+                    let compiled = async {
+                        let scene = scenes.get(scene)?;
+                        let interface = scene.interface().ready_or_error()?;
+                        let mut leaf = LeafType::single(value_type);
+                        if value_type.is_color() {
+                            leaf = leaf.with_alpha();
+                        }
+                        let encoding = default_code_encoding(value_type)?;
+                        let types = interface.bind(None, |slot| {
+                            let contract = &interface.input(slot.as_str())?.contract;
+                            let names_it = contract.parameter()?.name == name
+                                && contract.slot_type().named_table().is_none();
+                            names_it.then(|| Arriving {
+                                slot_type: SlotType::Leaf(leaf.clone()),
+                                encoding: Some(encoding.into()),
+                                conversion: None,
+                            })
+                        })?;
+                        let bound = BoundSlots {
+                            types,
+                            ..BoundSlots::default()
+                        };
+                        let callee = scene.callee_for(&bound);
+                        callee.start_build(&task).await?;
+                        callee
+                            .built()
+                            .internal_context("a callee is built once its build is awaited")??;
+                        let (call, _) =
+                            scene.place(entry.to_string(), &bound, UpdateRate::EveryFrame)?;
+                        let options = CompileDebugOptions::current();
+                        match compiler::compile_root(Box::new(call), options, &task).await {
+                            Err(error) if error.find::<NotShownAsAnImage>().is_some() => Ok(()),
+                            compiled => compiled.map(|_| ()),
+                        }
+                    };
+                    if let Err(error) = compiled.await {
+                        failures.push(format!("{entry} with `{name}` a {value_type:?}: {error}"));
+                    }
+                }
+                Ok(failures)
+            })
+            .unwrap();
+        assert!(
+            failures.is_empty(),
+            "{} placement(s) failed:\n{}",
             failures.len(),
             failures.join("\n")
         );

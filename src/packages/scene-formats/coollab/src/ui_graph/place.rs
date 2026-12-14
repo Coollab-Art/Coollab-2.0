@@ -214,9 +214,7 @@ impl<'a> SceneLowering<'a> {
     pub(super) fn scene_placed_by(&self, ui_node: &UiNode) -> Result<Cow<'a, Scene>> {
         match &ui_node.kind {
             UiNodeKind::Scene(placed) => Ok(Cow::Borrowed(self.scenes.get(placed.scene)?)),
-            UiNodeKind::Expression(expression) => {
-                Ok(Cow::Owned(expression.scene(&ui_node.instance_label)?))
-            }
+            UiNodeKind::Expression(expression) => Ok(Cow::Owned(expression.scene()?)),
             _ => Err(internal_error!(
                 "'{}' places no scene",
                 ui_node.instance_label
@@ -907,20 +905,22 @@ impl SceneLowering<'_> {
         bound_types: &BoundTypes,
     ) -> Result<BoundFunction> {
         let ui_node = self.ui_node(index)?;
-        let Some(placed_scene) = ui_node.kind.as_placed_scene() else {
+        if !ui_node.kind.places_a_scene() {
             return Err(user_error!(
                 "'{}' places no scene to call as a function",
                 ui_node.instance_label
             )
             .fix("wire a node placing a scene into the input instead"));
-        };
-        if self.scenes.name(placed_scene.scene).is_none() {
+        }
+        if let UiNodeKind::Scene(placed) = &ui_node.kind
+            && self.scenes.name(placed.scene).is_none()
+        {
             return Err(
                 user_error!("the scene of '{}' is gone", ui_node.instance_label)
                     .fix("pick another one in its dropdown"),
             );
         }
-        let scene = self.scenes.get(placed_scene.scene)?;
+        let scene = self.scene_placed_by(ui_node)?;
         let interface = scene.interface().ready_or_error()?;
         // TODO(Functions) the inputs of a scene called on each row that read no column as
         // captures: what is wired into them, or set on them.
@@ -959,7 +959,7 @@ impl SceneLowering<'_> {
         }
         for wire in wires {
             // Only a scene takes one: an Output returning a function has no interface to read.
-            if self.ui_node(wire.to)?.kind.as_placed_scene().is_none() {
+            if !self.ui_node(wire.to)?.kind.places_a_scene() {
                 return Ok(false);
             }
             let reader = self.readable_interface(wire.to)?;

@@ -1,6 +1,6 @@
 //! What a UiNode of the graph format is: the call of a scene, one of its
 //! graph's own inputs or outputs, which make the graph's interface
-//! (`graph_scene`), or a value local to its graph - and in a particle scene
+//! (`graph_scene`), a value local to its graph, a Math Expression - and in a particle scene
 //! (`particle_scene`), a particle rule, or a Table of its particles: their
 //! population, or a spawner of a particle per row.
 //! What the document stores of it, and what the lowering matches on.
@@ -69,7 +69,9 @@ pub enum UiNodeKind {
     // spawner, once a scene takes a Table input - no Input UiNode holds a Table yet.
     TableOfParticles(TableOfParticlesDeclaration),
     /// A Math Expression: the WGSL expression typed on it, a Number input per name it reads
-    /// ([`ExpressionDeclaration`]). Placed as the Brick it makes, which no project holds.
+    /// ([`ExpressionDeclaration`]). Placed as the Brick it makes, which no project holds: its own
+    /// interface is that scene's, and it places a scene ([`Self::places_a_scene`]) though it
+    /// names none of the project ([`Self::scene`]).
     Expression(ExpressionDeclaration),
 }
 
@@ -376,7 +378,7 @@ impl UiNodeKind {
 
     /// The id of the input or output of its graph it declares; `None` for
     /// a UiNode placing a scene or a rule, reading an inherited input,
-    /// holding a value, or a Table of particles.
+    /// holding a value, a Table of particles, or a Math Expression.
     pub fn slot_id(&self) -> Option<&SlotId> {
         match self {
             UiNodeKind::Scene(_)
@@ -432,6 +434,11 @@ impl UiNodeKind {
         self.as_placed_scene().map(|call| call.scene)
     }
 
+    /// Whether a scene is placed for it: a project's, or the one a Math Expression makes.
+    pub fn places_a_scene(&self) -> bool {
+        matches!(self, UiNodeKind::Scene(_) | UiNodeKind::Expression(_))
+    }
+
     /// The call it is; `None` for a UiNode intrinsic to the scene.
     pub fn as_placed_scene(&self) -> Option<&PlacedScene> {
         let UiNodeKind::Scene(call) = self else {
@@ -469,8 +476,9 @@ impl UiNodeKind {
     /// others, each [`GRAPH_UI_NODE_PIN`], the input no wire feeds of a
     /// Value and of an Input of a value ([`VALUE_INPUT`]), the input of an Input of an image the
     /// UiNode it owns feeds ([`DEFAULT_FUNCTION_INPUT`]), and the one input
-    /// pin of a Table of particles. `None` for a UiNode placing a scene or a
-    /// rule, whose slots are that scene's or that rule's.
+    /// pin of a Table of particles, and a Math Expression's, those of the Brick it makes: a
+    /// Number input per name it reads. `None` for a UiNode placing a scene or a rule of the
+    /// project, whose slots are that scene's or that rule's.
     pub fn own_interface(&self) -> Option<Result<Interface>> {
         match self.pins_from() {
             PinsFrom::Own(interface) => Some(interface),
@@ -1059,10 +1067,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     entries.push(IntrinsicUiNodeEntry {
         id: "math.expression".to_owned(),
         name: "Math Expression".to_owned(),
-        kind: UiNodeKind::Expression(ExpressionDeclaration {
-            code: "a + b".to_owned(),
-            returns: ValueType::Number,
-        }),
+        kind: UiNodeKind::Expression(ExpressionDeclaration::new("a + b", ValueType::Number)),
         listed: true,
     });
     for table_use in TableUse::iter() {

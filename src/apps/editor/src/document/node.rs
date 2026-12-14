@@ -406,7 +406,7 @@ impl UiNode {
             UiNodeKind::InheritedInput(input) => inherited_input_name(&input.role),
             UiNodeKind::Output(output) => output.label.clone(),
             UiNodeKind::Value(value) => value.label.clone(),
-            UiNodeKind::Expression(expression) => expression.code.trim().to_owned(),
+            UiNodeKind::Expression(expression) => expression.code().trim().to_owned(),
         }
     }
 

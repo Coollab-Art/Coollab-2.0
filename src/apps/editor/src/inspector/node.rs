@@ -500,9 +500,6 @@ fn hertz(rate_hz: f64) -> String {
     format!("{trimmed} Hz")
 }
 
-/// The label of an Input, Output or Value UiNode, renamed with
-/// `graph.set_label` once the field loses the keyboard: each keystroke
-/// would rename the scene's input, and recompile.
 /// A Math Expression's code, set as its field loses focus, and the type it returns: each issuing
 /// `graph.set_expression`.
 fn expression_editor(
@@ -519,11 +516,11 @@ fn expression_editor(
     let (_, committed) = widgets::text_field_committed_on_blur(
         ui,
         draft_id,
-        &expression.code,
+        expression.code(),
         widgets::Lines::Several,
         "Expression",
     );
-    let mut returns = expression.returns;
+    let mut returns = expression.returns();
     ui.horizontal(|ui| {
         ui.label("Returns");
         egui::ComboBox::from_id_salt(("expression_returns", id))
@@ -534,16 +531,19 @@ fn expression_editor(
                 }
             });
     });
-    let code = committed.unwrap_or_else(|| expression.code.clone());
-    if code != expression.code || returns != expression.returns {
+    let edited_code = committed.filter(|code| code != expression.code());
+    if edited_code.is_some() || returns != expression.returns() {
         commands.push(graph::SetExpression {
             node: id,
-            code,
+            code: edited_code.unwrap_or_else(|| expression.code().to_owned()),
             returns,
         });
     }
 }
 
+/// The label of an Input, Output or Value UiNode, renamed with
+/// `graph.set_label` once the field loses the keyboard: each keystroke
+/// would rename the scene's input, and recompile.
 fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueue) {
     let (_, committed) = ui
         .horizontal(|ui| {

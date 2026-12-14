@@ -11,9 +11,9 @@ use slots::ValueType;
 use utils::{Result, internal_error};
 
 /// Set the code of a Math Expression UiNode, a WGSL expression reading each of its inputs by its
-/// name (`a * sin(b)`), and the type of what it returns (`"Number"`, `"Position2D"`): its inputs
-/// become the names the code reads, each a Number, the wires and the values set on those it
-/// still reads kept.
+/// name (`a * sin(b)`), and the type of what it returns (`"Number"`, `"Position2D"`). Its inputs
+/// become the names the code reads, each a Number; the wires and values of the names it still
+/// reads are kept.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetExpression {
@@ -32,10 +32,7 @@ impl Command for SetExpression {
                     "setting the expression of node {node}, which is no Math Expression"
                 ));
             };
-            *expression = ExpressionDeclaration {
-                code: self.code,
-                returns: self.returns,
-            };
+            *expression = ExpressionDeclaration::new(self.code, self.returns);
             Ok(())
         })?;
         Ok(CommandOutput::Nothing.into())
@@ -49,7 +46,7 @@ impl Command for SetExpression {
         if !matches!(kind, UiNodeKind::Expression(_)) {
             return Availability::unavailable(format!("node {id} is no Math Expression"));
         }
-        if !ExpressionDeclaration::returnable_types().any(|returnable| returnable == self.returns) {
+        if !ExpressionDeclaration::can_return(self.returns) {
             return Availability::unavailable(format!(
                 "a Math Expression returns a number or a vector, not a {}",
                 self.returns.label()

@@ -364,6 +364,14 @@ impl Value {
             .with_context(|| format!("reading {payload} as a {value_type:?}"))
     }
 
+    /// A value of `value_type` each of whose float components is `number`, as WGSL's
+    /// `vec2(1.0)`; `None` for one of no float component to set ([`Self::float_components_mut`]).
+    pub fn splat(value_type: ValueType, number: f64) -> Option<Value> {
+        let mut splatted = Value::default_of_value_type(value_type)?;
+        splatted.float_components_mut()?.fill(number);
+        Some(splatted)
+    }
+
     /// What a value of `value_type` starts at when nothing says otherwise: zero,
     /// black, the identity matrix, a Full HD image size... `None` for an
     /// Enum, whose options are its slot's, not its ValueType's.
@@ -601,6 +609,26 @@ mod tests {
             assert_eq!(serde_json::to_value(&value).unwrap(), expected);
             let back: Value = serde_json::from_value(expected.clone()).unwrap();
             assert_eq!(back, value);
+        }
+    }
+
+    #[test]
+    fn a_number_splats_into_each_float_component() {
+        assert_eq!(
+            Value::splat(ValueType::Position2D, 1.0),
+            Some(Value::Position2D(Position2DValue(glam::DVec2::ONE)))
+        );
+        assert_eq!(
+            Value::splat(ValueType::Vector4, 2.0),
+            Some(Value::Vector4(Vector4Value(glam::DVec4::splat(2.0))))
+        );
+        assert_eq!(
+            Value::splat(ValueType::Length, 3.0),
+            Some(Value::Length(LengthValue(3.0)))
+        );
+        // No float component to set, or one a lone number changed would break.
+        for value_type in [ValueType::Integer, ValueType::Color, ValueType::Rotation3D] {
+            assert_eq!(Value::splat(value_type, 1.0), None);
         }
     }
 

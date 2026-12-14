@@ -581,12 +581,22 @@ impl InputSlotContract {
 
     /// `held`, a value set on it or its default ([`Self::held_value_type`]), as a placement
     /// binding it `bound_types` reads it: projected from its 3D form into the dimension bound for
-    /// one following the dimension (`Value::as_family_member`); `None` where it reads it as held.
+    /// one following the dimension (`Value::as_family_member`); a number held on a generic one,
+    /// set while nothing bound it, each component of what it is bound to (`Value::splat`); `None`
+    /// where it reads it as held.
     pub fn value_in_bound_dimension(
         &self,
         held: &Value,
         bound_types: &BoundTypes,
     ) -> Result<Option<Value>> {
+        if self.is_generic()
+            && held.value_type().is_scalar_number()
+            && let Some(bound) = bound_types.type_of(&self.id).and_then(SlotType::as_leaf)
+            && *bound.value_type() != held.value_type()
+            && let Some([number]) = held.float_components()
+        {
+            return Ok(Value::splat(*bound.value_type(), *number));
+        }
         let Some(leaf) = self.leaf_in(bound_types.dimension()) else {
             return Ok(None);
         };
@@ -600,9 +610,11 @@ impl InputSlotContract {
     /// The value it holds once `edited`, a value as a placement reads it
     /// ([`Self::value_in_bound_dimension`]), replaces `held`: `held` with what `edited` sets of
     /// it, so a flip of dimension loses nothing of it (its z in 2D); `edited` where it is of the
-    /// type held.
+    /// type held, or where `held` is a number on a generic one, read splatted.
     pub fn held_after_edit(&self, held: &Value, edited: Value) -> Result<Value> {
-        if edited.value_type() == held.value_type() {
+        if edited.value_type() == held.value_type()
+            || (self.is_generic() && held.value_type().is_scalar_number())
+        {
             return Ok(edited);
         }
         held.with_family_member_set(&edited)
@@ -742,6 +754,7 @@ impl OutputSlotContract {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prelude::{NumberValue, Vector2Value};
     use crate::{
         AcceptedRange, AlphaEncoding, AlphaRemoval, AngleUnit, BundleContract, ColorAccepts,
         ColorParts, ColorSpaceId, DeclaredInput, ElementRole, Encoding, InputSlot, LeafType,
@@ -810,6 +823,39 @@ mod tests {
         assert_eq!(one_wired.parameter(&t()), Some(ValueType::Length));
         let none_wired = interface.bind(None, wired(None, None)).unwrap();
         assert_eq!(none_wired.parameter(&t()), Some(ValueType::Number));
+    }
+
+    /// Multiply's `b`, holding a number set while nothing bound it, multiplies each component of
+    /// the vector wired into `a` by it.
+    #[test]
+    fn a_number_held_on_a_generic_input_splats_into_the_vector_it_is_bound_to() {
+        let of_t = |name: &str| {
+            InputSlotContract::read_by_code(
+                id(name),
+                LeafType::single(ValueType::Number),
+                Encoding::Number,
+            )
+            .generic_over(generic(GenericBound::Arithmetic))
+        };
+        let interface = Interface {
+            inputs: vec![InputSlot::new(of_t("a")), InputSlot::new(of_t("b"))],
+            outputs: Vec::new(),
+        };
+        let bound = (interface.bind(None, wired(Some(ValueType::Vector2), None))).unwrap();
+        let held = Value::Number(NumberValue(2.0));
+        assert_eq!(
+            (interface.inputs[1].contract)
+                .value_in_bound_dimension(&held, &bound)
+                .unwrap(),
+            Some(Value::Vector2(Vector2Value(glam::DVec2::splat(2.0))))
+        );
+        let edited = Value::Vector2(Vector2Value(glam::DVec2::new(2.0, 3.0)));
+        assert_eq!(
+            (interface.inputs[1].contract)
+                .held_after_edit(&held, edited.clone())
+                .unwrap(),
+            edited
+        );
     }
 
     #[test]

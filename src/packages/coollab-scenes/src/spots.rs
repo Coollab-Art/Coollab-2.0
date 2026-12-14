@@ -441,17 +441,17 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
     let Some(main_pin) = MainPin::of(interface, archetype) else {
         return Vec::new();
     };
-    // A main pin following the dimension is listed where each of its dimension's types is.
-    // TODO(Library): following the dimension does not mean its code compiles in both: Scale's
-    // Size2D lists it in 3D Shapes, where placing it fails. Record the dimensions a scene was
-    // verified in, and list it only there.
-    // TODO(Library): a generator following the dimension, placed from 3D Shapes, is placed in the
-    // dimension of the graph, not in 3D.
     // A math operation is listed with the math whatever it is wired to, though it lifts onto
     // images as any effect on numbers does.
-    let mut main_tabs: Vec<MainTab> = if main_pin.is_arithmetic() {
+    let mut main_tabs: Vec<MainTab> = if main_pin.has_arithmetic_bound() {
         vec![MainTab::Math]
     } else {
+        // A main pin following the dimension is listed where each of its dimension's types is.
+        // TODO(Library): following the dimension does not mean its code compiles in both: Scale's
+        // Size2D lists it in 3D Shapes, where placing it fails. Record the dimensions a scene was
+        // verified in, and list it only there.
+        // TODO(Library): a generator following the dimension, placed from 3D Shapes, is placed in
+        // the dimension of the graph, not in 3D.
         (main_pin.types_by_dimension().iter())
             .flat_map(|main_type| main_tabs_of(main_type, archetype))
             .collect()
@@ -630,12 +630,9 @@ impl<'a> MainPin<'a> {
     }
 
     /// Whether it is generic over the numbers and vectors (`GenericBound::Arithmetic`).
-    fn is_arithmetic(&self) -> bool {
+    fn has_arithmetic_bound(&self) -> bool {
         let generic = match self {
-            MainPin::Input(contract) => match &contract.generic {
-                Some(Genericity::Parameter(generic)) => Some(generic),
-                Some(_) | None => None,
-            },
+            MainPin::Input(contract) => contract.parameter(),
             MainPin::Output(contract) => contract.generic.as_ref(),
         };
         generic.is_some_and(|generic| matches!(generic.bound, GenericBound::Arithmetic))

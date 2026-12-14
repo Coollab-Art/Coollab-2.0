@@ -1,3 +1,7 @@
+```md
+Within a small tolerance, which float rounding would otherwise defeat.
+```
+
 ```json5
 {
     generics: {T: "Arithmetic"},
@@ -11,7 +15,6 @@
 ```
 
 ```wgsl
-// Within a small tolerance, which float rounding would otherwise defeat.
 fn main() -> u32 {
     return u32(all(abs(a() - b()) <= T(1e-5)));
 }

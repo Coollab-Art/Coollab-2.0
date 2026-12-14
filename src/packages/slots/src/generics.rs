@@ -68,10 +68,8 @@ pub enum GenericBound {
     /// A `Color` or a `Radiance`, one value or an image: a blur of a `Color` gives one, of
     /// `Radiance` `Radiance`. A number reaches it through the wire's grey, binding it to `Color`.
     ColorOrRadiance,
-    /// A number or a vector of numbers, what arithmetic is done on, component by component: a
-    /// scalar, a position, a displacement, a size, a vector. Of floats only, so one code serves
-    /// them all (`cos`, `pow` and a float literal are no integer's); not a colour, which adds in a
-    /// blend's space.
+    /// A number or a vector of floats, what arithmetic is done on component by component
+    /// ([`ValueType::is_arithmetic`]).
     Arithmetic,
 }
 

@@ -426,6 +426,12 @@ pub(crate) fn aliases_wgsl(bindings: &GenericBindings) -> Result<String> {
     Ok(aliases)
 }
 
+/// Whether `name` is a word of WGSL itself - a keyword, a reserved word, a predeclared type or
+/// enumerant, a built-in function - which code naming an item of its own cannot use.
+pub fn is_wgsl_word(name: &str) -> bool {
+    RESERVED_SET.contains(name) || BUILTIN_IDENTIFIER_SET.contains(name)
+}
+
 /// The WGSL declaring each ValueType family (`slots::ValueTypeFamily`) an alias of the WGSL type
 /// its member in `dimension` is held as in a shader: `alias Position = vec2<f32>;` in 2D. Code
 /// written against the dimension names them; naga resolves them, so they declare no item
