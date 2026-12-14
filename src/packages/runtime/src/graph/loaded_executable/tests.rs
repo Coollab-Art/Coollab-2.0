@@ -797,6 +797,35 @@ fn a_held_frame_is_no_jump() {
     assert!(!held.time_jump);
 }
 
+/// A paused preview recompiled keeps its clock, so steps nothing: its first held frame renders
+/// what the edit changed, and the frames after it run nothing again.
+#[test]
+fn a_held_frame_after_a_recompile_runs_its_render_once() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut previous = runtime
+        .instantiate(executable_of(constant_size_variable_color()))
+        .unwrap();
+    set(&mut previous, "tint", green());
+    let clock = Clock::starting_at(0, 60.0);
+    advance(&mut runtime, &mut previous, clock);
+    render_at(&mut runtime, &previous, size());
+    let mut simulation = runtime
+        .instantiate(executable_of(constant_size_variable_color()))
+        .unwrap();
+    simulation.take_state_from(previous).unwrap();
+    let held_frame = |runtime: &mut Runtime, simulation: &mut Simulation| {
+        let (counts, rendered) = counted(runtime, |runtime| {
+            advance(runtime, simulation, clock);
+            render_at(runtime, simulation, size())
+        });
+        assert_eq!(first_pixel(runtime, &rendered), [0, 255, 0, 255]);
+        counts.get(crate::Counter::OpsExecuted)
+    };
+    assert_eq!(held_frame(&mut runtime, &mut simulation), 1);
+    assert_eq!(held_frame(&mut runtime, &mut simulation), 0);
+    assert_eq!(held_frame(&mut runtime, &mut simulation), 0);
+}
+
 /// Restarting starts the states over, never the values set.
 #[test]
 fn a_restart_keeps_the_values() {

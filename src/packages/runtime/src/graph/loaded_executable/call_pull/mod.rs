@@ -322,9 +322,13 @@ impl<'a> CallPull<'a> {
 
     /// Puts the call's memory back in the simulation, in a step, after that
     /// of the calls it decided and did not make, with what its step was
-    /// (`record_step`).
+    /// (`record_step`). A render's is kept for the renders after it, unless
+    /// it reused the step's.
     pub(super) fn put_back(mut self, mut state: StateAccess<'_>) {
-        if let StateAccess::Render(_) = state {
+        if let StateAccess::Render(state) = state {
+            if !self.reused {
+                state.keep_rendered_call_memory(self.path, self.memory);
+            }
             return;
         }
         let mut unmade = Vec::new();

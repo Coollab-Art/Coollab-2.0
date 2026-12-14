@@ -201,7 +201,8 @@ impl CallingOp {
 /// roots' last outputs and keys, the states' histories, the switchers'
 /// selection - and a render only reads it; what a render may still change,
 /// behind a lock, changes nothing it shows: what its ops keep between
-/// frames (a video decoder's cursor), what it read, what ran.
+/// frames (a video decoder's cursor), what it read, what ran, what its
+/// calls keep for the next render.
 #[derive(Debug)]
 pub(crate) struct SimulationState {
     /// How many steps ran: what dates the calls' memories and the store's
@@ -223,6 +224,12 @@ pub(crate) struct SimulationState {
     /// pulled: what a step no longer pulls - a scene not shown, a state's
     /// seed once written - holds no GPU memory past the next step.
     pub(super) calls: HashMap<CallPath, Arc<CallMemory>>,
+    /// What the renders since a call's last step kept of it, its roots' outputs among them: what
+    /// the next render starts from, so a frame held on a clock that no step of this simulation
+    /// ran - a recompile while paused - runs its ops once, not every frame. Never settled, so a
+    /// render decides the call, finding the outputs by their keys. Dropped once a step puts the
+    /// call's own back, or begins.
+    pub(super) rendered_calls: Mutex<HashMap<CallPath, Arc<CallMemory>>>,
     pub states: StateStore,
     // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
     // redesigns it (`222-Flat Module.md`).
@@ -252,6 +259,7 @@ impl SimulationState {
             step_generation: 0,
             generations_begun: 0,
             calls: HashMap::new(),
+            rendered_calls: Mutex::default(),
             states: StateStore::default(),
             switchers: HashMap::new(),
             op_memory: Mutex::default(),
@@ -270,6 +278,7 @@ impl SimulationState {
             step_generation,
             generations_begun,
             calls,
+            rendered_calls: _,
             states,
             switchers,
             op_memory: _,
@@ -283,6 +292,7 @@ impl SimulationState {
             step_generation: *step_generation,
             generations_begun: *generations_begun,
             calls: calls.clone(),
+            rendered_calls: Mutex::default(),
             states: states.clone(),
             switchers: switchers.clone(),
             op_memory: Mutex::default(),
@@ -320,6 +330,7 @@ impl SimulationState {
         });
         self.step_count += 1;
         self.step_generation = self.begin_generation();
+        ignore_poison(self.rendered_calls.get_mut()).clear();
         ignore_poison(self.executed.get_mut()).clear();
         ignore_poison(self.working_set.get_mut()).clear();
     }
@@ -425,7 +436,20 @@ impl SimulationState {
     /// pulled.
     pub(super) fn put_back_call_memory(&mut self, path: CallPath, mut memory: Arc<CallMemory>) {
         Arc::make_mut(&mut memory).pulled_in_step = self.step_count;
+        ignore_poison(self.rendered_calls.get_mut()).remove(&path);
         self.calls.insert(path, memory);
+    }
+
+    /// Keeps what a render's pull of the call at `path` kept, when it changed what it started
+    /// from (`rendered_calls`).
+    pub(super) fn keep_rendered_call_memory(&self, path: CallPath, mut memory: Arc<CallMemory>) {
+        let mut rendered = lock(&self.rendered_calls);
+        let started_from = rendered.get(&path).or_else(|| self.calls.get(&path));
+        if started_from.is_some_and(|started_from| Arc::ptr_eq(started_from, &memory)) {
+            return;
+        }
+        Arc::make_mut(&mut memory).settled = false;
+        rendered.insert(path, memory);
     }
 }
 
@@ -506,8 +530,9 @@ impl StateAccess<'_> {
     /// What the call at `path`, running `function`, kept: taken from the
     /// simulation by a step, which puts it back
     /// (`SimulationState::put_back_call_memory`); shared with it by a
-    /// render, whose first write copies it. A fresh memory when it kept
-    /// nothing.
+    /// render, whose first write copies it, which the renders after it
+    /// start from (`SimulationState::rendered_calls`). A fresh memory when
+    /// it kept nothing.
     pub(super) fn call_memory(
         &mut self,
         path: &CallPath,
@@ -515,7 +540,10 @@ impl StateAccess<'_> {
     ) -> Arc<CallMemory> {
         let kept = match self {
             StateAccess::Step(state) => state.calls.remove(path),
-            StateAccess::Render(state) => state.calls.get(path).cloned(),
+            StateAccess::Render(state) => lock(&state.rendered_calls)
+                .get(path)
+                .or_else(|| state.calls.get(path))
+                .cloned(),
         };
         kept.unwrap_or_else(|| Arc::new(function.fresh_memory()))
     }
@@ -553,7 +581,7 @@ impl StateAccess<'_> {
 }
 
 /// What a call keeps between pulls, written by a step: a render starts from
-/// a copy and drops it.
+/// a copy, kept for the renders until the next step.
 #[derive(Debug, Clone)]
 pub(super) struct CallMemory {
     /// The last outputs of the outputs' ops and of the sinks. An output op's

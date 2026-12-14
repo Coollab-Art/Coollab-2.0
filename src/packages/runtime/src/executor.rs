@@ -477,7 +477,8 @@ impl Runtime {
     /// render is dropped: the warnings shown are the step's
     /// (`Simulation::warnings`). Publishes no op output, and what it changes
     /// - an upload published, an op's state behind its lock (a video
-    /// decoder's cursor), the working set, the jobs it starts - is keyed by
+    /// decoder's cursor), the working set, the jobs it starts, what its
+    /// calls keep for the renders after it - is keyed by
     /// content: an export at another size between two frames leaves the next
     /// frame as it would have been. Does NOT present to a window. The jobs
     /// it asks for are held by the simulation until its next step. See
