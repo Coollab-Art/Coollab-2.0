@@ -1035,8 +1035,8 @@ impl Document {
 
     /// What an undo or a redo leaves to do once Loro has run it: keep the
     /// changes of others it reverted, under an `origin` that keeps that off
-    /// the undo stack, then project. `before` is the version before it.
-    pub(crate) fn finish_undo(&mut self, before: &Frontiers, origin: &str) -> Result<Changes> {
+    /// the undo stack, then project. `before` is the document before it.
+    pub(crate) fn finish_undo(&mut self, before: &LoroDoc, origin: &str) -> Result<Changes> {
         let mut changes = self.project_touched()?;
         store::keep_others_changes(&self.loro, before)?;
         changes.extend(self.commit(Some(origin))?);

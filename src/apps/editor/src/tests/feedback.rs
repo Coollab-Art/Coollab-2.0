@@ -6,7 +6,7 @@
 use super::{click_label, is_shown, place};
 use crate::command::CommandCompletion;
 use crate::command::commands::profiler::{StartPerformanceReport, StopPerformanceReport};
-use crate::command::commands::project;
+use crate::command::commands::{history, project};
 use crate::feedback::{FeedbackKind, ProjectToSend, UnsentReport};
 use crate::performance_report::LONGEST_RECORDING;
 use crate::project::MANIFEST;
@@ -52,8 +52,8 @@ fn a_preview_holds_what_would_be_sent() {
 }
 
 /// The project a bug report sends, redacted, opens as a project of its own,
-/// holding what the user had, and goes on being edited and saved like any
-/// other.
+/// holding what the user had, and goes on being edited, undone and saved like
+/// any other - though its history before the report is gone.
 #[test]
 fn a_bug_report_s_project_opens_and_is_edited() {
     let mut editor = TestEditor::new();
@@ -79,6 +79,10 @@ fn a_bug_report_s_project_opens_and_is_edited() {
         .unwrap();
     assert_eq!(editor.shown_graph().nodes().count(), 1);
     place(&mut editor, "generator.fs", Pos2::new(100.0, 0.0));
+    editor.settle();
+    editor.run_command(history::Undo).unwrap();
+    assert_eq!(editor.shown_graph().nodes().count(), 1);
+    editor.run_command(history::Redo).unwrap();
     editor.settle();
     let editor = editor.restart();
     assert_eq!(editor.shown_graph().nodes().count(), 2);

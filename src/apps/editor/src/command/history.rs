@@ -299,7 +299,9 @@ impl History {
         step: fn(&mut UndoManager) -> loro::LoroResult<bool>,
     ) -> Result<Changes> {
         self.last_coalesce = None;
-        let before = document.loro().oplog_frontiers();
+        // A fork, not `fork_at` after the step: Loro refuses `fork_at` on a
+        // shallow document, which a bug report's project opens as.
+        let before = document.loro().fork();
         {
             let mut manager = lock(&self.manager);
             manager.group_end();

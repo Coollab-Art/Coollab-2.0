@@ -5,7 +5,7 @@ use super::{
     REVISION, ROWS, SCENES, SHAPE, SLOT_VALUES, SOURCE, SPLIT_PINS, WIRE_NODE, WIRE_OUTPUT, WIRES,
     child_map,
 };
-use loro::{Frontiers, LoroDoc, LoroMap, PeerID, ValueOrContainer};
+use loro::{LoroDoc, LoroMap, PeerID, ValueOrContainer};
 use std::collections::BTreeSet;
 use utils::{Result, ResultExt};
 
@@ -13,10 +13,7 @@ use utils::{Result, ResultExt};
 /// peer was the last to write it before - an undo reverts my own work, never
 /// a teammate's newer one. Loro's undo alone writes my old value over it.
 /// See `209-Undo Scope and Drag Preview.md`.
-pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<()> {
-    let old = doc
-        .fork_at(before)
-        .internal_context("could not read the document as it was before the undo")?;
+pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, old: &LoroDoc) -> Result<()> {
     let me = doc.peer_id();
     // A scene or a UiNode the undo deleted loses a teammate's changes to it
     // with it: accepted, see `209-Undo Scope and Drag Preview.md`.
