@@ -15,6 +15,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- 🟦 Three particle rules from Coollab 1 are back: Init Velocity Away from Point (an explosion out of a point, or into it), Set Max Speed, and Init Position on Curve, its particles born along any curve.
+
 ## 2.0.0-alpha.4 Live
 
 ### Highlights

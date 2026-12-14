@@ -1,0 +1,22 @@
+```json5
+{
+    inputs: [
+        {id: "max_speed", type: "Number", default: 1, editing: {soft_range: {min: 0}, scale: "log"}},
+    ],
+    // `evolve`, after the step derived the velocity: what the forces gave is capped before the
+    // next step moves the particle.
+    outputs: [{role: "evolve", type: {parameters: [{role: "velocity"}], returns: {role: "velocity"}}}],
+    keywords: ["limit", "clamp", "cap", "terminal velocity"],
+}
+```
+
+```wgsl
+fn evolve(velocity: Vector) -> Vector {
+    let limit = max(max_speed(), 0.0);
+    let speed = length(velocity);
+    if speed <= limit {
+        return velocity;
+    }
+    return velocity * (limit / speed);
+}
+```

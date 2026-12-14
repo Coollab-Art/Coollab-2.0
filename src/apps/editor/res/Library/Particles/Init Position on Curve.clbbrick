@@ -1,0 +1,25 @@
+```md
+Each particle is born at a random point along the curve. In 3D, the curve lies in the horizontal plane.
+```
+
+```json5
+{
+    inputs: [
+        {id: "curve", type: {parameters: ["Percentage"], returns: "Position2D"}, default: "coollab::Circle"},
+    ],
+    outputs: [{role: "init", type: {parameters: [{role: "rng"}], returns: {role: "position"}}}],
+    keywords: ["path", "line", "along", "spawn on curve"],
+}
+```
+
+```wgsl
+import coollab::random::random;
+
+fn init(rng: ptr<function, u32>) -> Vector {
+    let on_curve = curve(random(rng));
+    var position = Vector(0.0);
+    position.x = on_curve.x;
+    position.y = on_curve.y;
+    return position;
+}
+```

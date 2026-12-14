@@ -1,0 +1,29 @@
+```md
+Tip: with Init Position in Disk, a disk bursting outward; with a negative speed, caving in.
+```
+
+```json5
+{
+    inputs: [
+        {id: "point", type: "Vector", default: [0, 0]},
+        {id: "speed", type: "Number", default: 1},
+    ],
+    outputs: [{role: "init", type: {parameters: [{role: "position"}, {role: "rng"}], returns: {role: "velocity"}}}],
+    keywords: ["explosion", "burst", "outward", "radial", "repel"],
+}
+```
+
+```wgsl
+import coollab::random::random_direction;
+
+fn init(position: Vector, rng: ptr<function, u32>) -> Vector {
+    let away = position - point();
+    let distance = length(away);
+    // A particle born on the point leaves in a random direction, so particles all born there burst.
+    var direction = random_direction(rng);
+    if distance > 1e-6 {
+        direction = away / distance;
+    }
+    return speed() * direction;
+}
+```
