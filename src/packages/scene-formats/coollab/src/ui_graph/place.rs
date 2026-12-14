@@ -209,6 +209,21 @@ impl<'a> SceneLowering<'a> {
         node_at(self.ui_graph, index)
     }
 
+    /// The scene `ui_node` places: its project's, or the one a Math Expression makes. An error
+    /// for a UiNode placing none.
+    pub(super) fn scene_placed_by(&self, ui_node: &UiNode) -> Result<Cow<'a, Scene>> {
+        match &ui_node.kind {
+            UiNodeKind::Scene(placed) => Ok(Cow::Borrowed(self.scenes.get(placed.scene)?)),
+            UiNodeKind::Expression(expression) => {
+                Ok(Cow::Owned(expression.scene(&ui_node.instance_label)?))
+            }
+            _ => Err(internal_error!(
+                "'{}' places no scene",
+                ui_node.instance_label
+            )),
+        }
+    }
+
     /// The interface of the UiNode at `index`, read to know what it reads of a wire into it;
     /// `None` where it cannot be read, its own error, reported where it is built, never that of
     /// what is wired into it.
@@ -233,7 +248,9 @@ impl<'a> SceneLowering<'a> {
         }
         let ui_node = self.ui_node(index)?;
         let (placed, warnings) = match &ui_node.kind {
-            UiNodeKind::Scene(_) => self.place_scene(graph, index, None, inherited)?,
+            UiNodeKind::Scene(_) | UiNodeKind::Expression(_) => {
+                self.place_scene(graph, index, None, inherited)?
+            }
             UiNodeKind::Input(input) => {
                 let (producer, warnings) = match &self.inputs {
                     InputsFrom::Parameters(parameters) => {
@@ -468,8 +485,8 @@ impl<'a> SceneLowering<'a> {
         inherited: Option<&Inherited>,
     ) -> Result<(Placed, Vec<Error>)> {
         let ui_node = self.ui_node(index)?;
-        let placed_scene = (ui_node.kind.as_placed_scene()).internal_context("placing no scene")?;
-        let scene = self.scenes.get(placed_scene.scene)?;
+        let scene = self.scene_placed_by(ui_node)?;
+        let scene = scene.as_ref();
         let interface = scene.interface().ready_or_error()?;
         let owned = (self.index.owned_by.get(&ui_node.id).cloned()).unwrap_or_default();
         let is_owned = |from: UiNodeIndex| owned.iter().any(|(index, _)| *index == from);

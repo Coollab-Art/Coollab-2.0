@@ -22,6 +22,7 @@ mod import;
 mod inspector;
 mod keymap;
 mod library_copies;
+mod math_expression;
 mod nodes_menu;
 mod palette;
 mod particle_conflicts;

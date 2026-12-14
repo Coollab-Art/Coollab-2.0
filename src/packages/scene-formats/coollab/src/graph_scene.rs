@@ -443,8 +443,8 @@ fn wired_into_output(
             UiNodeKind::Output(_) | UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => {
                 continue;
             }
-            UiNodeKind::Scene(call) => {
-                let interface = scenes.interface(call.scene)?;
+            UiNodeKind::Scene(_) | UiNodeKind::Expression(_) => {
+                let interface = interface_of(&node.kind, scenes).ok()?;
                 let placement = interface
                     .placement(None, |input| {
                         let wired = wired_into(&outputs, upstream, input)?;

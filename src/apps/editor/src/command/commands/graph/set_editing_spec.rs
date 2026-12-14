@@ -38,7 +38,8 @@ impl Command for SetEditingSpec {
                 | UiNodeKind::InheritedInput(_)
                 | UiNodeKind::Output(_)
                 | UiNodeKind::Rule(_)
-                | UiNodeKind::TableOfParticles(_) => {
+                | UiNodeKind::TableOfParticles(_)
+                | UiNodeKind::Expression(_) => {
                     return Err(internal_error!(
                         "setting the editing spec of node {node}, which has none"
                     ));

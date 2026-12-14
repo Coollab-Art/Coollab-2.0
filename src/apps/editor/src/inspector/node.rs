@@ -20,7 +20,9 @@ use crate::searchable_dropdown::{DropdownEntry, searchable_dropdown};
 use crate::widgets::{self, Enabled};
 use compiler::BakeDecisions;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
-use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse, places_a_function};
+use coollab_formats::{
+    AuthoredSceneKind, ExpressionDeclaration, PlacedAs, PlacedScene, TableUse, places_a_function,
+};
 use coollab_scenes::{SceneLibrary, group_of};
 use egui::{Label, RichText, Sense, Ui};
 use egui_noodle::{InPin, InputId};
@@ -117,6 +119,7 @@ pub(super) fn show_node(
                 "An output of the scene: what is wired into it, it gives.",
             );
         }
+        UiNodeKind::Expression(expression) => expression_editor(ui, id, expression, commands),
         UiNodeKind::InheritedInput(_) => {
             return hint(
                 ui,
@@ -500,6 +503,47 @@ fn hertz(rate_hz: f64) -> String {
 /// The label of an Input, Output or Value UiNode, renamed with
 /// `graph.set_label` once the field loses the keyboard: each keystroke
 /// would rename the scene's input, and recompile.
+/// A Math Expression's code, set as its field loses focus, and the type it returns: each issuing
+/// `graph.set_expression`.
+fn expression_editor(
+    ui: &mut Ui,
+    id: NodeId,
+    expression: &ExpressionDeclaration,
+    commands: &mut CommandQueue,
+) {
+    hint(
+        ui,
+        "WGSL: each name it reads that is no function is an input, a Number (`a * sin(b)`).",
+    );
+    let draft_id = egui::Id::unique(("inspector_expression", id));
+    let (_, committed) = widgets::text_field_committed_on_blur(
+        ui,
+        draft_id,
+        &expression.code,
+        widgets::Lines::Several,
+        "Expression",
+    );
+    let mut returns = expression.returns;
+    ui.horizontal(|ui| {
+        ui.label("Returns");
+        egui::ComboBox::from_id_salt(("expression_returns", id))
+            .selected_text(returns.label())
+            .show_ui(ui, |ui| {
+                for returnable in ExpressionDeclaration::returnable_types() {
+                    ui.selectable_value(&mut returns, returnable, returnable.label());
+                }
+            });
+    });
+    let code = committed.unwrap_or_else(|| expression.code.clone());
+    if code != expression.code || returns != expression.returns {
+        commands.push(graph::SetExpression {
+            node: id,
+            code,
+            returns,
+        });
+    }
+}
+
 fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueue) {
     let (_, committed) = ui
         .horizontal(|ui| {

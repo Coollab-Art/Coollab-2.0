@@ -28,6 +28,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 💥 Sine takes Coollab 1's settings back: a period, and the minimum and maximum it goes between, from 0 to 1. A project's Sine taking its new version loses its frequency and amplitude.
 - 🚸 Film Grain, Glitch, Simplex Noise, Liquid Warp, Screen Shake and Drop move with the time on their own, with no time to wire into them.
 - 🟦 Coollab 1's curves are back, in a 2D Curves tab of their own, their pins a colour of their own: Circle, Spiral, Fermat Spiral, Lemniscate, Lissajous, Bezier Curve and Function to Curve; Curve Portion and Displace Curve change one; Curve to Shape and Curve Web draw one as a shape. An input taking a curve holds a Circle until something is wired into it.
+- 🟦 Coollab 1's math is back, in the Math tab: Add, Subtract, Multiply, Divide, Power, Min, Max, Abs, Clamp, Exp, Log, Wrap and Map Range work on a number, a vector or a greyscale image alike; Cos, Tan, Length, Get X, Get Y, Is Equal, Is Greater, And, Or and Not too.
+- ✨ Math Expression: type a formula, `a * sin(b)`, and each name it reads becomes an input. It runs per pixel like any node, and returns a number or a vector.
 - 🟦 Displacement Map is back, and Heightmap to Displacement turns a greyscale image into the field it moves each point by: down the slopes of a noise by default.
 - 🟦 Combine Color's hue goes round the colour wheel: dragged past 100% it comes back to 0%.
 - 🤏 Fewer tooltips on the shipped nodes: an input keeps one only where moving its value would not show what it does.

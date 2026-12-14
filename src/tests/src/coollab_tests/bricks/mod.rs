@@ -46,6 +46,7 @@ coollab_tests!(
     lissajous_drawn_into_a_shape,
     mixed_the_short_way,
     noise_into_dithering_offset,
+    noise_contours_by_an_expression,
     noise_radius_disk,
     normal_of_two_images,
     outline_of_a_picked_graph_scene,

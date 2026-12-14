@@ -5,6 +5,7 @@
 //! population, or a spawner of a particle per row.
 //! What the document stores of it, and what the lowering matches on.
 
+use crate::ExpressionDeclaration;
 use crate::default_function::slot_stand_in_function;
 use crate::{HeldRule, RuleId};
 use compiler::ir::ValueFunctionType;
@@ -67,6 +68,9 @@ pub enum UiNodeKind {
     // TODO(Particles) fireworks in the editor: another particle scene's deaths Table wired into a
     // spawner, once a scene takes a Table input - no Input UiNode holds a Table yet.
     TableOfParticles(TableOfParticlesDeclaration),
+    /// A Math Expression: the WGSL expression typed on it, a Number input per name it reads
+    /// ([`ExpressionDeclaration`]). Placed as the Brick it makes, which no project holds.
+    Expression(ExpressionDeclaration),
 }
 
 /// What the pins of a UiNode come from ([`UiNodeKind::pins_from`]).
@@ -335,7 +339,8 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Output(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::TableOfParticles(_) => self.scene().into_iter().collect(),
+            | UiNodeKind::TableOfParticles(_)
+            | UiNodeKind::Expression(_) => self.scene().into_iter().collect(),
         }
     }
 
@@ -354,7 +359,10 @@ impl UiNodeKind {
                 kind == AuthoredSceneKind::Particles
             }
             UiNodeKind::Output(_) => kind == AuthoredSceneKind::Graph,
-            UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => true,
+            UiNodeKind::Input(_)
+            | UiNodeKind::InheritedInput(_)
+            | UiNodeKind::Value(_)
+            | UiNodeKind::Expression(_) => true,
         }
     }
 
@@ -375,7 +383,8 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_) => None,
+            | UiNodeKind::TableOfParticles(_)
+            | UiNodeKind::Expression(_) => None,
             UiNodeKind::Input(input) => Some(&input.id),
             UiNodeKind::Output(output) => Some(&output.id),
         }
@@ -389,7 +398,8 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_) => {
+            | UiNodeKind::TableOfParticles(_)
+            | UiNodeKind::Expression(_) => {
                 return self;
             }
             UiNodeKind::Input(input) => (&mut input.id, &input.label),
@@ -412,7 +422,8 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Output(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::TableOfParticles(_) => None,
+            | UiNodeKind::TableOfParticles(_)
+            | UiNodeKind::Expression(_) => None,
         }
     }
 
@@ -447,7 +458,8 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Output(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::TableOfParticles(_) => {}
+            | UiNodeKind::TableOfParticles(_)
+            | UiNodeKind::Expression(_) => {}
         }
         self
     }
@@ -493,6 +505,7 @@ impl UiNodeKind {
                 inputs: vec![input],
                 outputs: Vec::new(),
             }),
+            UiNodeKind::Expression(expression) => expression.interface(),
         })
     }
 
@@ -508,7 +521,8 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Output(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_) => None,
+            | UiNodeKind::TableOfParticles(_)
+            | UiNodeKind::Expression(_) => None,
         }
     }
 
@@ -563,7 +577,8 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_) => None,
+            | UiNodeKind::TableOfParticles(_)
+            | UiNodeKind::Expression(_) => None,
         }
     }
 
@@ -577,7 +592,8 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_) => {}
+            | UiNodeKind::TableOfParticles(_)
+            | UiNodeKind::Expression(_) => {}
         }
     }
 }
@@ -617,6 +633,7 @@ impl UiNodeKind {
             UiNodeKind::Rule(rule) => rule.hash(compiled),
             UiNodeKind::TableOfParticles(table) => table.hash(compiled),
             UiNodeKind::InheritedInput(input) => input.hash(compiled),
+            UiNodeKind::Expression(expression) => expression.hash(compiled),
             // The part it plays is only its slot's role in the interface.
             UiNodeKind::Output(OutputDeclaration {
                 id,
@@ -964,8 +981,8 @@ pub struct IntrinsicUiNodeEntry {
 /// The UiNodes intrinsic to a scene the user places: a Value per value type,
 /// named by it ("Number"); an Input per value type and Image ("Number
 /// Input"), then the inherited inputs ("Time Input"); an Output per value
-/// type and Image ("Number Output"); a particle scene's Table of particles,
-/// one per use ("Particles from Table"). Each Input, Output and Value labelled by its
+/// type and Image ("Number Output"); the Math Expression; a particle scene's Table of
+/// particles, one per use ("Particles from Table"). Each Input, Output and Value labelled by its
 /// type, its default the type's. Built once.
 pub fn intrinsic_ui_node_entries() -> &'static [IntrinsicUiNodeEntry] {
     static ENTRIES: LazyLock<Vec<IntrinsicUiNodeEntry>> =
@@ -1039,6 +1056,15 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
             listed: true,
         });
     }
+    entries.push(IntrinsicUiNodeEntry {
+        id: "math.expression".to_owned(),
+        name: "Math Expression".to_owned(),
+        kind: UiNodeKind::Expression(ExpressionDeclaration {
+            code: "a + b".to_owned(),
+            returns: ValueType::Number,
+        }),
+        listed: true,
+    });
     for table_use in TableUse::iter() {
         let id = match table_use {
             TableUse::Population => "particles.from_table",

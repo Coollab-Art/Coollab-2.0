@@ -94,6 +94,7 @@ registry! {
     entry!(graph::set_slot_value::SetSlotValue),
     entry!(graph::set_editing_spec::SetEditingSpec),
     entry!(graph::set_enabled::SetEnabled),
+    entry!(graph::set_expression::SetExpression),
     entry!(graph::set_filter::SetFilter),
     entry!(graph::set_bake::SetBake),
     entry!(graph::set_resolution_scale::SetResolutionScale),

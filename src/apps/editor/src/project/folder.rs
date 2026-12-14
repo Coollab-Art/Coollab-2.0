@@ -46,7 +46,8 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 ///   integer nanoseconds, refuses. An older project's nanoseconds are read as seconds.
 /// - 6: a function type's parameters written as their ValueTypes alone (`["Position2D"]`), where
 ///   an older build requires each named (`{id, type}`): an image Input or Output UiNode's type.
-pub const DOCUMENT_FORMAT: u32 = 6;
+/// - 7: `UiNodeKind::Expression`, a Math Expression UiNode.
+pub const DOCUMENT_FORMAT: u32 = 7;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -128,7 +128,8 @@ fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
             | UiNodeKind::Output(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_) => None,
+            | UiNodeKind::TableOfParticles(_)
+            | UiNodeKind::Expression(_) => None,
         },
         enabled: node.payload.enabled(),
         compile_time_values: node.payload.compile_time_values(),

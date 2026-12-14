@@ -802,7 +802,8 @@ fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: NodeId, node: &
         | UiNodeKind::InheritedInput(_)
         | UiNodeKind::Output(_)
         | UiNodeKind::Rule(_)
-        | UiNodeKind::TableOfParticles(_) => {}
+        | UiNodeKind::TableOfParticles(_)
+        | UiNodeKind::Expression(_) => {}
     }
 }
 

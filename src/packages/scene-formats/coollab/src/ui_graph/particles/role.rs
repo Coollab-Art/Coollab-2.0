@@ -153,6 +153,7 @@ pub fn particle_role<'a>(
         },
         // A pack as the user placed it, never because of its host
         // (`301-Particle Scene Placements.md`).
+        UiNodeKind::Expression(_) => ParticleRole::Ordinary,
         UiNodeKind::Scene(call) => {
             let scene = scenes.get(call.scene);
             let interface = match &scene {

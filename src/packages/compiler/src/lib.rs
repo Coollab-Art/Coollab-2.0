@@ -136,6 +136,7 @@ pub use glsl_uniform_block::{
 };
 pub use plug_inputs::*;
 pub use roles::{RoleProducers, connect_role_inputs, role_input};
+pub use uniform_field::wgsl_type_of;
 #[cfg(any(test, feature = "test-support"))]
 pub use wgsl_composer::StaticModules;
 pub use wgsl_composer::{

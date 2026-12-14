@@ -18,7 +18,7 @@ pub(crate) fn glsl_type_of(stored: &Stored) -> Result<&'static str> {
 
 /// The WGSL type of a shader's value in `encoding`; errors for an encoding no WGSL value holds
 /// (a text).
-pub(crate) fn wgsl_type_of(encoding: &Encoding) -> Result<&'static str> {
+pub fn wgsl_type_of(encoding: &Encoding) -> Result<&'static str> {
     shader_type_of(encoding).map(ShaderType::wgsl)
 }
 

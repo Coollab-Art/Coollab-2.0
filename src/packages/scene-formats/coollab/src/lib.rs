@@ -8,7 +8,8 @@
 //! a scene placed as the ValueFunctions its code computes, whose outputs
 //! playing simulation roles a particle scene places as a rule, read into
 //! what `compiler::particles` reflects), the modules Bricks import
-//! (`module`), the particle scene (`particle_scene`: a UiGraph whose Rule UiNodes and
+//! (`module`), the Math Expression (`expression`: a line of WGSL a UiNode holds, placed as the
+//! Brick it makes), the particle scene (`particle_scene`: a UiGraph whose Rule UiNodes and
 //! population make one particle system, its renderers drawing it), one day
 //! the layer stack, the timeline, the mixer. The two scenes authored as a
 //! graph of UiNodes (`AuthoredSceneKind`) decide which UiNodes each holds
@@ -22,6 +23,7 @@ mod brick;
 mod built_in;
 mod declared_code;
 mod default_function;
+mod expression;
 mod graph_scene;
 mod graph_template;
 mod module;
@@ -40,6 +42,7 @@ pub use default_function::{
     DefaultFunctions, fits_in_place_of_default, has_no_function_unwired, picker_defaults_arriving,
     places_a_function, with_stand_in_functions,
 };
+pub use expression::ExpressionDeclaration;
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;
 pub use module::ModuleText;
