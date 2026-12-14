@@ -205,7 +205,7 @@ impl<'a> InspectorContext<'a> {
         }
     }
 
-    fn document(&self) -> &'a Document {
+    pub(super) fn document(&self) -> &'a Document {
         self.mapping.sources.document
     }
 }
@@ -666,10 +666,41 @@ fn nested_inspector(
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) {
-    let document = context.document();
-    let Some(owned) = document.owned_at(owner, slot) else {
+    let Some(owned) = context.document().owned_at(owner, slot) else {
         return;
     };
+    owned_inspector(
+        ui,
+        context,
+        owned,
+        widget_renders,
+        commands,
+        |ui, commands| {
+            let expand = graph::ExpandIntoNode { node: owned };
+            command_button_with(
+                ui,
+                commands,
+                egui::Button::new("Expand into a node"),
+                expand,
+            )
+            .on_hover_text(
+                "Shows it on the canvas as a node of its own, still wired into this input.",
+            );
+        },
+    );
+}
+
+/// The inputs of the UiNode `owned`, owned, collapsible, one deeper than `context`, below what
+/// `above` shows.
+pub(super) fn owned_inspector(
+    ui: &mut Ui,
+    context: &InspectorContext,
+    owned: NodeId,
+    widget_renders: &mut WidgetRenders,
+    commands: &mut CommandQueue,
+    above: impl FnOnce(&mut Ui, &mut CommandQueue),
+) {
+    let document = context.document();
     let Some(node) = document.node(owned) else {
         return;
     };
@@ -684,16 +715,7 @@ fn nested_inspector(
     egui::CollapsingHeader::new(RichText::new(header).weak())
         .id_salt(("nested_inspector", owned))
         .show(ui, |ui| {
-            let expand = graph::ExpandIntoNode { node: owned };
-            command_button_with(
-                ui,
-                commands,
-                egui::Button::new("Expand into a node"),
-                expand,
-            )
-            .on_hover_text(
-                "Shows it on the canvas as a node of its own, still wired into this input.",
-            );
+            above(ui, commands);
             if let Some(why) = why_nothing_loaded(node) {
                 return hint(ui, why);
             }

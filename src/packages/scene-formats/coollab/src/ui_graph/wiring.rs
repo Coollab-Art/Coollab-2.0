@@ -448,6 +448,9 @@ fn wire_offer(
     );
     match plug(from, to) {
         Plug::Allowed(offer) => Ok(offer),
+        Plug::Bridged { bridge, .. } => {
+            Err(bridge.unplaced_error(&plugged.from, &plugged.into, &path.to_string()))
+        }
         Plug::Refused(refusal) => Err(refusal_error(
             &plugged.from,
             &plugged.into,

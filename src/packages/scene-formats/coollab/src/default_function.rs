@@ -336,7 +336,7 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
         |_| None,
     ) {
         PlugInto::Allowed(offer) => offer.converts_nothing(),
-        PlugInto::Refused { .. } => false,
+        PlugInto::Bridged { .. } | PlugInto::Refused { .. } => false,
     };
     match read {
         ReadAs::Function(function) => plugs_as_it_is(function.plug_end()),

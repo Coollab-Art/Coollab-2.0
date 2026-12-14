@@ -117,7 +117,7 @@ fn wire_to_output(
     }
     let refusal = plugs.into_iter().find_map(|plug| match plug {
         WirePlug::Refused { error, .. } => Some(error),
-        WirePlug::Allowed(_) | WirePlug::Unknown => None,
+        WirePlug::Allowed(_) | WirePlug::Bridged { .. } | WirePlug::Unknown => None,
     });
     let error: Error = match refusal {
         Some(error) => error.context(format!(

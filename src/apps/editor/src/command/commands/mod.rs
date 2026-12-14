@@ -46,7 +46,7 @@ use crate::document::{
     PortableNode, PortableNodes, PortableScene, PortableWire, QualityTrade, SceneId, UiNodeKind,
     ValueAddress, new_scene_id,
 };
-use coollab_formats::ui_graph::{Owner, owned_id};
+use coollab_formats::ui_graph::Owner;
 use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};
 use coollab_scenes::MainTab;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -608,6 +608,11 @@ fn add_portable_nodes(
                 node: *added.get(&node)?,
                 input,
             }),
+            Owner::Wire { node, input, hop } => Some(Owner::Wire {
+                node: *added.get(&node)?,
+                input,
+                hop,
+            }),
             Owner::Scene => Some(Owner::Scene),
         });
         if owner.is_some() || !node.values_set_by_owner.is_empty() {
@@ -661,8 +666,9 @@ fn add_portable_nodes(
 }
 
 /// The id each of `nodes` takes once added, by its id there: the one `given`, else minted - or for
-/// a UiNode another of them owns, derived from its owner's (`ui_graph::owned_id`) as every owned
-/// UiNode's is, from the scene it places once `rename_scene` names it here.
+/// a UiNode another of them owns, or the wire into it, derived from its owner's
+/// (`ui_graph::Owner::derived_id`) as every owned UiNode's is, from the scene it places once
+/// `rename_scene` names it here.
 fn pasted_ids(
     nodes: &[PortableNode],
     rename_scene: impl Fn(SceneId) -> SceneId,
@@ -674,13 +680,8 @@ fn pasted_ids(
     let mut owned = Vec::new();
     for node in nodes {
         match (&node.owner, node.kind.scene()) {
-            (
-                Some(Owner::Input {
-                    node: owner, input, ..
-                }),
-                Some(scene),
-            ) if is_pasted(*owner) => {
-                owned.push((node, (*owner, input), scene));
+            (Some(owner), Some(scene)) if owner.node().is_some_and(is_pasted) => {
+                owned.push((node, owner, scene));
             }
             _ => {
                 let id = given.get(&node.id).copied();
@@ -691,11 +692,12 @@ fn pasted_ids(
     // Owners first: each round derives the ids of the UiNodes whose owner has one.
     while !owned.is_empty() {
         let before = owned.len();
-        owned.retain(|(node, (owner, input), scene)| {
-            let Some(&owner_id) = added.get(owner) else {
+        owned.retain(|(node, owner, scene)| {
+            let Some(&owner_id) = owner.node().and_then(|owner| added.get(&owner)) else {
                 return true;
             };
-            added.insert(node.id, owned_id(owner_id, input, rename_scene(*scene)));
+            let id = owner.derived_id(owner_id, rename_scene(*scene));
+            added.insert(node.id, id.unwrap_or_else(|| minter.mint()));
             false
         });
         if owned.len() == before {

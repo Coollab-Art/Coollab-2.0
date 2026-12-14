@@ -28,7 +28,8 @@ use utils::{Result, session_hash_with};
 #[serde(deny_unknown_fields)]
 pub struct Dependencies {
     /// The copy each default function its inputs - or its image Inputs - name places, by the
-    /// library entry they name (`slots::InputSlot::default_function`): `"coollab::Disk"`.
+    /// library entry they name (`slots::InputSlot::default_function`): `"coollab::Disk"`. Also
+    /// the copy of each scene its wires' bridges route them through (`slots::BridgeStep::entry`).
     pub default_functions: BTreeMap<LibraryEntryId, SceneId>,
     /// The copies of each module its code imports, by its path: `"user::shapes"` - one, or the
     /// two files of a module written once per dimension.

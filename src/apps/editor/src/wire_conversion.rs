@@ -258,6 +258,7 @@ mod tests {
         match plug(PlugEnd::new(&from), PlugTo::new(&to)) {
             Plug::Allowed(offer) => offer,
             Plug::Refused(refusal) => panic!("refused: {refusal:?}"),
+            Plug::Bridged { bridge, .. } => panic!("bridged through {bridge:?}"),
         }
     }
 

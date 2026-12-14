@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
-use crate::document::{Edit, NodeId, WirePlug};
+use crate::document::{Edit, NodeId};
 use egui_noodle::Wire;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -44,20 +44,15 @@ impl Command for SetWireConversion {
             Ok(wire) => wire,
             Err(unavailable) => return unavailable,
         };
-        match ctx
-            .document
-            .projected_plug(wire)
-            .map(|projected| &projected.plug)
-        {
-            Some(WirePlug::Allowed(offer)) if offer.admits(&self.conversion) => {
-                Availability::Available
-            }
-            Some(WirePlug::Allowed(_)) => Availability::unavailable(
+        // Through a bridge, what its last scene gives is converted.
+        let offer =
+            (ctx.document.projected_plug(wire)).and_then(|projected| projected.plug.offer());
+        match offer {
+            Some(offer) if offer.admits(&self.conversion) => Availability::Available,
+            Some(_) => Availability::unavailable(
                 "the wire does not offer that conversion: only the parts its two types need, its kind read between those two kinds, and a wrap or a remap only into a range with both ends",
             ),
-            Some(WirePlug::Refused { .. } | WirePlug::Unknown) | None => {
-                Availability::unavailable("that wire converts nothing there is a choice about")
-            }
+            None => Availability::unavailable("that wire converts nothing there is a choice about"),
         }
     }
 

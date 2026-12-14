@@ -6,7 +6,7 @@ use super::{Document, GraphSource, NodeId, input_id};
 use crate::wire_conversion::wire_badge;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::{
-    Arriving, Conversion, Dimension, InputSlot, InputSlotContract, Interface, Offer,
+    Arriving, Bridge, Conversion, Dimension, InputSlot, InputSlotContract, Interface, Offer,
     OutputSlotContract, PassableScene, PlugEnd, PlugInto, QuickFix, ReadAsFunction, SlotId,
     SlotPath, SlotType, UnplugSourceInput, UsersWires, ValueRange, refusal_error,
 };
@@ -21,7 +21,10 @@ pub enum WirePlug {
     /// unless the wire chooses another; nothing when the two types are the
     /// same.
     Allowed(Offer),
-    /// It does not plug: why, and the UiNodes that could bridge it.
+    /// It plugs through the scenes of `bridge`, placed as UiNodes the wire owns, then what `offer`
+    /// offers (`slots::Plug::Bridged`).
+    Bridged { bridge: Bridge, offer: Offer },
+    /// It does not plug: why, and the UiNodes that could be inserted between its ends.
     Refused { error: Error, fixes: Vec<QuickFix> },
     /// One of its pins is not known yet: its scene is missing, or does not
     /// load. Nothing to refuse it on.
@@ -48,6 +51,7 @@ impl From<PlugInto> for WirePlug {
     fn from(plug: PlugInto) -> Self {
         match plug {
             PlugInto::Allowed(offer) => WirePlug::Allowed(offer),
+            PlugInto::Bridged { bridge, offer } => WirePlug::Bridged { bridge, offer },
             PlugInto::Refused { error, fixes } => WirePlug::Refused { error, fixes },
         }
     }
@@ -59,7 +63,7 @@ impl WirePlug {
     /// offers on the drop, or not known yet.
     pub fn may_connect(&self) -> bool {
         match self {
-            WirePlug::Allowed(_) | WirePlug::Unknown => true,
+            WirePlug::Allowed(_) | WirePlug::Bridged { .. } | WirePlug::Unknown => true,
             WirePlug::Refused { fixes, .. } => {
                 !fixes.is_empty() || self.input_to_unplug().is_some()
             }
@@ -73,7 +77,7 @@ impl WirePlug {
             WirePlug::Refused { error, .. } => {
                 error.find::<UnplugSourceInput>().map(|unplug| &unplug.0)
             }
-            WirePlug::Allowed(_) | WirePlug::Unknown => None,
+            WirePlug::Allowed(_) | WirePlug::Bridged { .. } | WirePlug::Unknown => None,
         }
     }
 
@@ -82,15 +86,32 @@ impl WirePlug {
     pub fn verify_plugs_or_unknown(self) -> Result<()> {
         match self {
             WirePlug::Refused { error, .. } => Err(error),
-            WirePlug::Allowed(_) | WirePlug::Unknown => Ok(()),
+            WirePlug::Allowed(_) | WirePlug::Bridged { .. } | WirePlug::Unknown => Ok(()),
         }
     }
 
     /// Whether it is known to plug.
     pub fn plugs(&self) -> bool {
         match self {
-            WirePlug::Allowed(_) => true,
+            WirePlug::Allowed(_) | WirePlug::Bridged { .. } => true,
             WirePlug::Refused { .. } | WirePlug::Unknown => false,
+        }
+    }
+
+    /// What it offers to convert what reaches its input by: through a bridge, its last scene's
+    /// output. `None` where it does not plug.
+    pub fn offer(&self) -> Option<&Offer> {
+        match self {
+            WirePlug::Allowed(offer) | WirePlug::Bridged { offer, .. } => Some(offer),
+            WirePlug::Refused { .. } | WirePlug::Unknown => None,
+        }
+    }
+
+    /// The bridge it plugs through, if it does.
+    pub fn bridge(&self) -> Option<Bridge> {
+        match self {
+            WirePlug::Bridged { bridge, .. } => Some(*bridge),
+            WirePlug::Allowed(_) | WirePlug::Refused { .. } | WirePlug::Unknown => None,
         }
     }
 }
@@ -161,10 +182,8 @@ impl Document {
         };
         source.value_type().percentage_range()?;
         let shown_range = self.input_shown_range(wire.to)?;
-        let WirePlug::Allowed(offer) = self.compute_plug(wire.from, wire.to) else {
-            return None;
-        };
-        offer.choice_on_plugging(shown_range)
+        let plug = self.compute_plug(wire.from, wire.to);
+        plug.offer()?.choice_on_plugging(shown_range)
     }
 
     /// Whether the graph shows `wire`: the document also holds wires it hides, from an output
@@ -478,15 +497,21 @@ impl GraphSource {
                 let passable = self.passable_scene(wire.from.node);
                 let (plug, function_arguments) =
                     self.plug_and_function_arguments(wire.from, wire.to, passable.as_ref());
-                let badge = match &plug {
-                    // A wire into a UiNode missing gets no badge.
-                    WirePlug::Allowed(offer) => (self.graph.node(wire.to.node)).and_then(|node| {
+                // A wire into a UiNode missing gets no badge.
+                let badge =
+                    (plug.offer().zip(self.graph.node(wire.to.node))).and_then(|(offer, node)| {
                         let dimension = node.payload.dimension();
                         let reads_function = function_arguments.is_some();
-                        wire_badge(offer, reads_function, self.conversion(wire.to), dimension)
-                    }),
-                    WirePlug::Refused { .. } | WirePlug::Unknown => None,
-                };
+                        let converted =
+                            wire_badge(offer, reads_function, self.conversion(wire.to), dimension);
+                        match (plug.bridge(), converted) {
+                            (Some(bridge), Some(converted)) => {
+                                Some(format!("{}, {converted}", bridge.label()))
+                            }
+                            (Some(bridge), None) => Some(bridge.label().to_owned()),
+                            (None, converted) => converted,
+                        }
+                    });
                 (
                     wire.to,
                     ProjectedPlug {

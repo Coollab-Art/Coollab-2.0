@@ -33,7 +33,7 @@ pub(super) const SPECTRUM: BuiltInScene = BuiltInScene {
     keywords: &["fft", "frequencies", "equalizer", "analyzer"],
     // The numbers are checked by `the_spectrum_description_s_numbers_hold`.
     description: Some(
-        "The level of a frequency, on a log scale, from 20 Hz at 0 to 20 kHz at 1: 1 kHz is at about 0.57, and each octave 0.1 further. Tip: draw it with Bars, or with Function to Curve then Curve to Shape.",
+        "The level of a frequency, on a log scale, from 20 Hz at 0 to 20 kHz at 1: 1 kHz is at about 0.57, and each octave 0.1 further. Tip: draw it with Bars, or wire it straight into a shape or an image to draw its curve.",
     ),
     interface: spectrum_interface,
     quick_fixes: &[],
@@ -47,7 +47,7 @@ pub(super) const WAVEFORM: BuiltInScene = BuiltInScene {
     categories: &[],
     keywords: &["oscilloscope", "samples", "signal"],
     description: Some(
-        "From the oldest sample heard, at 0, to the newest, at 1. Tip: draw it with Bars, or with Function to Curve then Curve to Shape.",
+        "From the oldest sample heard, at 0, to the newest, at 1. Tip: draw it with Bars, or wire it straight into a shape or an image to draw its curve.",
     ),
     interface: waveform_interface,
     quick_fixes: &[],

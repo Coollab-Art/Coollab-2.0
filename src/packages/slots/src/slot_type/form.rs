@@ -30,6 +30,12 @@ impl Form {
         parameters: Parameters(Cow::Borrowed(&[ValueType::Number])),
     };
 
+    /// A function of one `Percentage`: of a curve, a `Position2D` along it from its start to its
+    /// end.
+    pub const FUNCTION_OF_A_PERCENTAGE: Form = Form::Function {
+        parameters: Parameters(Cow::Borrowed(&[ValueType::Percentage])),
+    };
+
     /// A function of one `Position2D`, of any ValueType: of a colour, the form of an ImageFunction
     /// and of an ImageData.
     pub const FUNCTION_OF_A_POSITION_2D: Form = Form::Function {

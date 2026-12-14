@@ -1,3 +1,7 @@
+```md
+A curve wired into a shape or an image goes through it on its own: its thickness is in the wire's Inspector.
+```
+
 ```json5
 {
     inputs: [

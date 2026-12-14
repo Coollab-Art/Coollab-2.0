@@ -624,7 +624,7 @@ fn offer_of(scenes: &Scenes, wired: &Wired, read: &Read) -> Option<Option<Offer>
     );
     Some(match plugged {
         PlugInto::Allowed(offer) => Some(offer),
-        PlugInto::Refused { .. } => None,
+        PlugInto::Bridged { .. } | PlugInto::Refused { .. } => None,
     })
 }
 

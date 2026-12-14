@@ -7,6 +7,7 @@ mod audio;
 mod audio_file;
 mod audio_levels;
 mod automation;
+mod bridges;
 mod canvas;
 mod clipboard;
 mod color_ramp;

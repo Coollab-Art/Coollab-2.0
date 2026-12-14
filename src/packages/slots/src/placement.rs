@@ -4,10 +4,10 @@
 //! `260-Generic Interfaces.md`.
 
 use crate::{
-    AlphaForwarding, Application, AppliedInput, ArchetypePart, Arriving, BoundTypes, Carrier,
-    CodeEncoding, Conversion, Dimension, Form, Interface, LiftedAlpha, Offer, OutputSlotContract,
-    Plug, PlugEnd, PlugTo, QuickFix, ResolvedValueConversion, Role, SlotId, SlotPath, SlotType,
-    applied_code_encoding, placed_output, plug, refusal_error,
+    AlphaForwarding, Application, AppliedInput, ArchetypePart, Arriving, BoundTypes, Bridge,
+    Carrier, CodeEncoding, Conversion, Dimension, Form, Interface, LiftedAlpha, Offer,
+    OutputSlotContract, Plug, PlugEnd, PlugTo, QuickFix, ResolvedValueConversion, Role, SlotId,
+    SlotPath, SlotType, applied_code_encoding, placed_output, plug, refusal_error,
 };
 use utils::{Error, Result, internal_error, user_error};
 
@@ -29,7 +29,10 @@ pub enum PlugInto {
     /// Through what the offer offers, each part at its default unless the
     /// wire chooses another; nothing when the two types are the same.
     Allowed(Offer),
-    /// It does not plug: why, and the scenes that could bridge it.
+    /// Through the scenes of `bridge`, placed on the wire, then what `offer` offers
+    /// ([`Plug::Bridged`]).
+    Bridged { bridge: Bridge, offer: Offer },
+    /// It does not plug: why, and the scenes that could be inserted between them.
     Refused { error: Error, fixes: Vec<QuickFix> },
 }
 
@@ -101,6 +104,7 @@ impl Interface {
         );
         match plug(from, to) {
             Plug::Allowed(offer) => PlugInto::Allowed(offer),
+            Plug::Bridged { bridge, offer } => PlugInto::Bridged { bridge, offer },
             Plug::Refused(refusal) => PlugInto::Refused {
                 error: refusal_error(from.slot_type, &to_type, label, &refusal),
                 fixes: refusal.fixes().to_vec(),
@@ -253,7 +257,10 @@ impl Interface {
         );
         // The wire's own end, its domain and options, no offer of a colour reads.
         match plug(PlugEnd::new(&wired), to) {
-            Plug::Allowed(offer) => Ok(offer.resolved(offer.applied(chosen).conversion())?.value),
+            // Bridged, it reads its bridge's last scene.
+            Plug::Allowed(offer) | Plug::Bridged { offer, .. } => {
+                Ok(offer.resolved(offer.applied(chosen).conversion())?.value)
+            }
             Plug::Refused(refusal) => Err(refusal_error(
                 &wired,
                 &declared,

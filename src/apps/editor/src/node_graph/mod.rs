@@ -405,7 +405,10 @@ impl NodeGraphState {
                                 opening: true,
                             });
                         }
-                        WirePlug::Allowed(_) | WirePlug::Refused { .. } | WirePlug::Unknown => {
+                        WirePlug::Allowed(_)
+                        | WirePlug::Bridged { .. }
+                        | WirePlug::Refused { .. }
+                        | WirePlug::Unknown => {
                             commands.push(commands::graph::Connect {
                                 from,
                                 to,

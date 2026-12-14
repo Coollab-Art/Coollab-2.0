@@ -1,12 +1,17 @@
 //! The UiNodes a graph places itself, as UiNodes it hides ([`UiNode::owner`]): each function an
 //! input left unwired places - its default, the functions nested in it, or the scene the user
-//! picks in its place -, and the renderer a particle scene placing none draws with. One pure
+//! picks in its place -, the renderer a particle scene placing none draws with, and the scenes a
+//! wire's bridge routes it through ([`BridgedWire`]). One pure
 //! planner, [`plan_owned_nodes`], says which a graph should hold and the tables each of its
 //! UiNodes holds as placed: what the editor keeps its document converged to after each command,
 //! and what [`place_owned_defaults`] does to a [`UiGraph`] built without an editor. See
 //! `333-Function Inputs and Owned Picks.md`.
 
-use super::{Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, rendered_table_input};
+use super::bridges::declared_bridged_wires;
+use super::{
+    BridgedWire, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, bridge_step_id,
+    bridge_step_pins, rendered_table_input,
+};
 use crate::default_function::places_a_function;
 use crate::{PlacedAs, PlacedScene, UiNodeKind};
 use runtime::NodeId;
@@ -33,6 +38,9 @@ pub trait OwnedNodesView {
     /// Whether the input `input` of `node` is an argument of the function every wire out of it
     /// passes it as: what reads it passes that input, so nothing is placed into it.
     fn is_function_argument(&self, node: NodeId, input: &SlotId) -> bool;
+
+    /// Its wires plugging through a bridge, the scenes in `scenes`.
+    fn bridged_wires(&self, scenes: &Scenes) -> Vec<BridgedWire>;
 }
 
 /// What [`plan_owned_nodes`] reads of a UiNode.
@@ -118,6 +126,8 @@ pub fn plan_owned_nodes(
 ) -> Result<OwnedPlan> {
     let ui_nodes = graph.ui_nodes();
     let mut plan = OwnedPlan::default();
+    let (bridge_steps, bridge_errors) = bridge_steps(graph, default_function_copies, scenes);
+    plan.errors.extend(bridge_errors);
     let has_renderer = places_a_renderer(graph, scenes);
     let implicit_id = implicit.map(|implicit| implicit_renderer_id(implicit.particle_scene));
     let is_orphan = |node: &UiNodeView| {
@@ -126,16 +136,18 @@ pub fn plan_owned_nodes(
         };
         let scene_gone = (node.kind.scene()).is_some_and(|scene| scenes.name(scene).is_none());
         scene_gone
-            || match owner.fed() {
-                Some((owner, input)) => {
-                    graph.wired_into(owner, input) != Some(node.id)
-                        || graph.is_function_argument(owner, input)
+            || match owner {
+                Owner::Input { node: owner, input } => {
+                    graph.wired_into(*owner, input) != Some(node.id)
+                        || graph.is_function_argument(*owner, input)
                 }
-                None => {
+                Owner::Scene => {
                     has_renderer
                         || implicit_id != Some(node.id)
                         || node.kind.scene() != implicit.map(|implicit| implicit.renderer)
                 }
+                // Its id names its wire's target, its rank in its bridge and its scene.
+                Owner::Wire { .. } => !bridge_steps.contains_key(&node.id),
             }
     };
     let mut owned_by: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
@@ -176,9 +188,31 @@ pub fn plan_owned_nodes(
             Err(error) => plan.errors.push((id, error)),
         }
     }
+    let kept_ids: BTreeSet<NodeId> = kept().map(|node| node.id).collect();
+    for step in bridge_steps.values() {
+        if kept_ids.contains(&step.id) {
+            continue;
+        }
+        plan.placed.push(OwnedNode {
+            id: step.id,
+            name: scenes.get(step.scene)?.name().to_owned(),
+            scene: step.scene,
+            owner: step.owner.clone(),
+            values_set_by_owner: BTreeMap::new(),
+            output: None,
+        });
+        let is_routed = |input: &SlotId| *input == step.routed_input;
+        match defaults_to_place(scenes, step.scene, is_routed) {
+            Ok(defaults) => push_owned_tree(&mut plan, scenes, step.id, &defaults)?,
+            Err(error) => plan.errors.push((step.id, error)),
+        }
+    }
     for node in kept() {
+        // A wire's own takes the wire into the input its bridge routes it into.
+        let routed_input = (bridge_steps.get(&node.id)).map(|step| &step.routed_input);
         let is_fed = |input: &SlotId| {
-            node.values_set_by_owner.contains_key(input)
+            routed_input == Some(input)
+                || node.values_set_by_owner.contains_key(input)
                 || graph.is_function_argument(node.id, input)
                 || (graph.wired_into(node.id, input)).is_some_and(|from| !removed.contains(&from))
         };
@@ -238,6 +272,54 @@ pub fn plan_owned_nodes(
 
 fn at(node: NodeId) -> String {
     format!("node {node}")
+}
+
+/// A UiNode a wire's bridge places, routed through ([`Owner::Wire`]).
+struct BridgeStepNode {
+    id: NodeId,
+    scene: SceneId,
+    owner: Owner,
+    /// Its input the wire is routed into.
+    routed_input: SlotId,
+}
+
+/// The UiNodes the bridged wires of `graph` place, by id, each scene the copy `copies` holds of its
+/// entry, and the errors of the wires whose scenes are no bridge's, by their target. A bridge is
+/// placed whole or not at all: one whose entry the project holds no copy of yet, or whose copy is
+/// still loading, is left out - its wire unrouted, for the compile to say so.
+fn bridge_steps(
+    graph: &impl OwnedNodesView,
+    copies: &BTreeMap<LibraryEntryId, SceneId>,
+    scenes: &Scenes,
+) -> (BTreeMap<NodeId, BridgeStepNode>, Vec<(NodeId, Error)>) {
+    let (mut steps, mut errors) = (BTreeMap::new(), Vec::new());
+    for wire in graph.bridged_wires(scenes) {
+        let placed = (0..).zip(wire.bridge.steps()).map(|(hop, step)| {
+            let Some(&scene) = copies.get(&step.entry()) else {
+                return Ok(None);
+            };
+            let Some(interface) = scenes.interface(scene) else {
+                return Ok(None);
+            };
+            let (routed_input, _) = bridge_step_pins(interface)?;
+            Ok(Some(BridgeStepNode {
+                id: bridge_step_id(wire.node, &wire.input, hop, scene),
+                scene,
+                owner: Owner::Wire {
+                    node: wire.node,
+                    input: wire.input.clone(),
+                    hop,
+                },
+                routed_input,
+            }))
+        });
+        match placed.collect::<Result<Option<Vec<_>>>>() {
+            Ok(Some(placed)) => steps.extend(placed.into_iter().map(|step| (step.id, step))),
+            Ok(None) => {}
+            Err(error) => errors.push((wire.node, error)),
+        }
+    }
+    (steps, errors)
 }
 
 /// Whether the particle scene of `graph` places a renderer of its own, drawing its particles: else
@@ -548,6 +630,10 @@ impl OwnedNodesView for UiGraph {
     // defaults, which that input never reads.
     fn is_function_argument(&self, _: NodeId, _: &SlotId) -> bool {
         false
+    }
+
+    fn bridged_wires(&self, scenes: &Scenes) -> Vec<BridgedWire> {
+        declared_bridged_wires(self, scenes)
     }
 }
 

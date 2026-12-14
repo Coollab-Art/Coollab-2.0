@@ -55,7 +55,8 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 ///   nothing uses, which its cleanup offers to remove, ticked by default.
 /// - 12: a wire's conversion in two halves (`read_out`, `read_in`), which an older build reads
 ///   past, losing the choice. An older project's `wire_reading` is read into them.
-pub const DOCUMENT_FORMAT: u32 = 12;
+/// - 13: `Owner::Wire`, a UiNode a wire's bridge places: a variant an older build refuses.
+pub const DOCUMENT_FORMAT: u32 = 13;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

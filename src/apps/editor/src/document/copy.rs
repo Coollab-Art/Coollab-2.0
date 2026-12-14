@@ -13,6 +13,7 @@ use super::{
     PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use compiler::ModulePath;
+use coollab_formats::ui_graph::OwnedNodesView;
 use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
 use scene_format::FileOnDisk;
 use slots::LibraryEntryId;
@@ -278,15 +279,20 @@ impl Document {
     }
 
     /// The edits giving each authored scene the copies the default functions of its image Inputs
-    /// resolve to - those the UiNodes placing it place, and each Input shown on its own: each it
-    /// resolves already kept, the others copied from `library` ([`Self::dependencies_of`]), one
-    /// it no longer names dropped. None for a scene resolving them already. See
-    /// `309-Default Functions.md`.
+    /// resolve to - those the UiNodes placing it place, and each Input shown on its own -, and the
+    /// scenes its bridged wires go through: each it resolves already kept, the others copied from
+    /// `library` ([`Self::dependencies_of`]), one it no longer names dropped. None for a scene
+    /// resolving them already. See `309-Default Functions.md`.
     pub(super) fn default_function_copy_edits(&self, library: &SceneLibrary) -> Result<Vec<Edit>> {
         let mut plan = DependencyPlan::new(library, Vec::new());
         let mut resolving = Vec::new();
         for (scene, entry, source) in self.authored_scenes() {
-            let mut named = Vec::new();
+            // What its bridged wires route through, too.
+            let mut named: BTreeSet<LibraryEntryId> = (source
+                .bridged_wires(self.compilable_scenes()))
+            .into_iter()
+            .flat_map(|wire| wire.bridge.steps().iter().map(|step| step.entry()))
+            .collect();
             for (_, node) in source.graph().nodes() {
                 // One that cannot be an input (of a Bundle) names none: its UiNode says why.
                 if let UiNodeKind::Input(input) = node.payload.kind()

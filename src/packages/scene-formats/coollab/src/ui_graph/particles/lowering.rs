@@ -257,8 +257,12 @@ fn lower_scene<'a>(
     // A UiNode owned by a scene is placed by it, inheriting from it: a renderer's sprite the
     // shape of the particles it draws. A rule's are lowered for its kernels to read.
     let node = |index: UiNodeIndex| parts.ui_graph.nodes.get(index.0);
+    // A wire's own are routed through, placed by nobody.
+    // TODO(Particles) route a wire through the scenes of its bridge (`routed_through_bridges`), as
+    // a graph scene's are: its compile refuses one meanwhile.
     let placed_by_its_owner = |wire: &&UiConnection| {
-        node(wire.from).is_some_and(|from| from.owner.is_some())
+        node(wire.from)
+            .is_some_and(|from| (from.owner.as_ref()).is_some_and(Owner::is_placed_by_its_owner))
             && node(wire.to).is_some_and(|to| to.kind.as_placed_scene().is_some())
     };
     let wanted: Vec<UiNodeIndex> = (parts.ui_graph.connections.iter())

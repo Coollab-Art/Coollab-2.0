@@ -61,7 +61,7 @@ pub fn show_inspector(
             show_node(ui, &context, *node, widget_renders, errors, commands);
         }
         (None, Some(wire)) if selection.wires.len() == 1 => {
-            show_wire(ui, document, *wire, commands);
+            show_wire(ui, &context, *wire, widget_renders, commands);
         }
         (None, None) => match node_graph.shown_scene(document) {
             Some(scene) => show_scene(ui, document, context.library, scene, commands),

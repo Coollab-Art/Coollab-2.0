@@ -136,7 +136,8 @@ pub fn application_of_types(declared: &LeafType, kind: InputKind, wired: &LeafTy
         },
     );
     match plugged {
-        Plug::Allowed(offer) => offer.application(),
+        // Bridged, it reads its bridge's last scene.
+        Plug::Allowed(offer) | Plug::Bridged { offer, .. } => offer.application(),
         Plug::Refused(_) => Application::Direct,
     }
 }

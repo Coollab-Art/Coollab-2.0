@@ -113,6 +113,7 @@ registry! {
     entry!(graph::pick_scene::PickScene),
     entry!(graph::pick_implementation::PickImplementation),
     entry!(graph::expand_into_node::ExpandIntoNode),
+    entry!(graph::expand_bridge::ExpandBridge),
     entry!(graph::collapse_into_input::CollapseIntoInput),
     entry!(graph::split_pin::SplitPin),
     entry!(graph::recompose_pin::RecomposePin),

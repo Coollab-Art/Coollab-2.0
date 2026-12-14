@@ -51,6 +51,12 @@ impl Command for ExpandIntoNode {
         let Some(node) = ctx.document.node(self.node) else {
             return require_nodes(ctx, [&self.node]);
         };
+        if let Some(Owner::Wire { node, input, .. }) = node.payload.owner() {
+            return Availability::unavailable(format!(
+                "node {} is one a wire goes through: expand the wire into '{input}' of node {node} with `graph.expand_bridge`",
+                self.node
+            ));
+        }
         let Some(owner) = node.payload.owner().and_then(Owner::node) else {
             return Availability::unavailable(format!(
                 "node {} is already a node of its own",
@@ -83,7 +89,7 @@ impl StaticRisk for ExpandIntoNode {
 /// what a slot value cannot stand for: a value on an input placing a function, which keeps its
 /// default function from being placed, and the rows of a Table it holds no table for yet. All of
 /// them while its interface is not ready.
-fn write_values_set_by_owner_onto_slots(
+pub(super) fn write_values_set_by_owner_onto_slots(
     node: &mut PortableNode,
     interface: Option<&Interface>,
     dimension: Dimension,

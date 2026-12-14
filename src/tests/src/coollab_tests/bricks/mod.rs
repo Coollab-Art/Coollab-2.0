@@ -43,7 +43,10 @@ coollab_tests!(
     gradient_mapped_distances,
     isf_read_by_a_brick,
     linear_gradient,
-    lissajous_drawn_into_a_shape,
+    lissajous_drawn_into_a_shape {
+        test_by_hand,
+        test_straight
+    },
     mixed_the_short_way,
     noise_into_dithering_offset,
     noise_contours_by_an_expression,

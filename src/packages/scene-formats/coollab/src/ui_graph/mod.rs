@@ -35,9 +35,11 @@
 //! A wire plugs as `slots::plug` says: a subtype as it is, the compiler converting it like every
 //! subtype (`insert_conversions`), a plug with several readings through the conversion the user
 //! chose on the wire (`UiConnection::conversion`), or each part's default, made an explicit
-//! conversion HirNode here. A wire `plug` refuses is an error naming the UiNodes that could bridge
-//! it.
+//! conversion HirNode here. A wire `plug` refuses is an error naming the UiNodes that could be
+//! inserted between its ends. A wire `plug` routes through a bridge goes through the hidden UiNodes
+//! it owns (`bridges.rs`).
 
+mod bridges;
 mod owned;
 mod particles;
 mod place;
@@ -45,6 +47,7 @@ mod place;
 mod tests;
 mod wiring;
 
+pub use bridges::{BridgedWire, bridge_step_id, bridge_step_pins};
 pub use compiler::particles::ColumnOverride;
 pub use owned::{
     DefaultToPlace, ImplicitRenderer, OwnedNode, OwnedNodesView, OwnedPlan, UiNodeView,
@@ -63,6 +66,7 @@ pub(crate) use particles::{
 
 use crate::ui_node_kind::{split_hashes, value_encoding};
 use crate::{AuthoredSceneKind, OutputDeclaration, UiNodeKind};
+use bridges::routed_through_bridges;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, UpdateRate};
 use compiler::particles::ParticleFilter;
@@ -164,20 +168,51 @@ pub enum Owner {
     /// The particle scene holding it: the renderer drawing its particles while it places none
     /// of its own ([`implicit_renderer_id`]).
     Scene,
+    /// The wire into the input `input` of the UiNode `node`, which a bridge routes through it, its
+    /// `hop`-th scene ([`BridgedWire`]): a wire is keyed by its target, one per input.
+    Wire {
+        node: NodeId,
+        input: SlotId,
+        hop: u8,
+    },
 }
 
 impl Owner {
-    /// The UiNode whose input it feeds, and that input; `None` for the scene's own.
+    /// The UiNode whose input it feeds, and that input; `None` for the scene's own, and for one a
+    /// wire is routed through.
     pub fn fed(&self) -> Option<(NodeId, &SlotId)> {
         match self {
             Owner::Input { node, input, .. } => Some((*node, input)),
+            Owner::Scene | Owner::Wire { .. } => None,
+        }
+    }
+
+    /// The UiNode its id is derived from: its owner, or the target of the wire owning it; `None`
+    /// for the scene's own.
+    pub fn node(&self) -> Option<NodeId> {
+        match self {
+            Owner::Input { node, .. } | Owner::Wire { node, .. } => Some(*node),
             Owner::Scene => None,
         }
     }
 
-    /// The UiNode owning it; `None` for the scene's own.
-    pub fn node(&self) -> Option<NodeId> {
-        self.fed().map(|(node, _)| node)
+    /// The id of the UiNode placing `scene` it owns, were [`Self::node`] `node`; `None` for the
+    /// scene's own, which is no derived id.
+    pub fn derived_id(&self, node: NodeId, scene: SceneId) -> Option<NodeId> {
+        match self {
+            Owner::Input { input, .. } => Some(owned_id(node, input, scene)),
+            Owner::Wire { input, hop, .. } => Some(bridge_step_id(node, input, *hop, scene)),
+            Owner::Scene => None,
+        }
+    }
+
+    /// Whether lowering its owner places it: what feeds an input, and the scene's own renderer;
+    /// never one a wire is routed through, placed as any other UiNode.
+    pub fn is_placed_by_its_owner(&self) -> bool {
+        match self {
+            Owner::Input { .. } | Owner::Scene => true,
+            Owner::Wire { .. } => false,
+        }
     }
 }
 
@@ -285,7 +320,8 @@ pub struct UiGraph {
     /// The scene each library entry its own default functions name resolves to - those its image
     /// Inputs place while nothing is wired into them -, as its project resolves them: what its
     /// Input UiNodes give shown on their own (`plan_owned_nodes`), and its scene resolves them
-    /// to (`scene_format::Scene::with_default_function_copies`).
+    /// to (`scene_format::Scene::with_default_function_copies`). Also the copies of the scenes
+    /// its wires' bridges route them through (`slots::BridgeStep::entry`).
     pub default_function_copies: BTreeMap<LibraryEntryId, SceneId>,
 }
 
@@ -426,8 +462,9 @@ pub fn build_scene_graph(
             .fix("add an Output node, and wire what the scene makes into it"));
     }
     let wanted: Vec<UiNodeIndex> = outputs.values().map(|(index, _)| *index).collect();
+    let routed = routed_through_bridges(ui_graph, scenes)?;
     let mut lowering = SceneLowering::new(
-        ui_graph,
+        &routed,
         scenes,
         AuthoredSceneKind::Graph,
         Vec::new(),
@@ -508,8 +545,9 @@ pub fn build_preview_graph(
     scenes: &Scenes,
 ) -> Result<(HirGraph, Vec<Error>)> {
     let mut graph = HirGraph::new();
+    let routed = routed_through_bridges(ui_graph, scenes)?;
     let mut lowering = SceneLowering::new(
-        ui_graph,
+        &routed,
         scenes,
         AuthoredSceneKind::Graph,
         Vec::new(),
@@ -574,9 +612,9 @@ pub(crate) fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode>
 }
 
 /// The UiNodes `wanted` depend on, dependency-first (a post-order walk up
-/// the wires). Errors on a cycle, which a `HirGraph` cannot express. An owned
-/// UiNode ([`UiNode::owner`]) is left out, unless wanted: its owner places it,
-/// and an owned UiNode's producers count as its owner's.
+/// the wires). Errors on a cycle, which a `HirGraph` cannot express. A UiNode
+/// its owner places ([`Owner::is_placed_by_its_owner`]) is left out, unless
+/// wanted, and its producers count as its owner's.
 pub(crate) fn upstream_of(ui_graph: &UiGraph, wanted: &[UiNodeIndex]) -> Result<Vec<UiNodeIndex>> {
     let (order, cycle_at) = utils::producers_first(wanted.iter().copied(), |index| {
         let mut producers = Vec::new();
@@ -587,9 +625,11 @@ pub(crate) fn upstream_of(ui_graph: &UiGraph, wanted: &[UiNodeIndex]) -> Result<
                 continue;
             }
             for connection in (ui_graph.connections.iter()).filter(|wire| wire.to == reader) {
-                let is_owned = node_at(ui_graph, connection.from)
-                    .is_ok_and(|producer| producer.owner.is_some());
-                if is_owned {
+                let placed_by_its_owner =
+                    node_at(ui_graph, connection.from).is_ok_and(|producer| {
+                        (producer.owner.as_ref()).is_some_and(Owner::is_placed_by_its_owner)
+                    });
+                if placed_by_its_owner {
                     to_visit.push(connection.from);
                 } else {
                     producers.push(connection.from);

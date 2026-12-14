@@ -5,7 +5,9 @@
 
 use crate::Result;
 use crate::coollab_tests;
-use crate::coollab_tests::{Project, add_shipped_brick, image_output_node, ui_node, wire};
+use crate::coollab_tests::{
+    Project, add_shipped_brick, image_output_node, ui_node, wire, with_bridge_copies,
+};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
@@ -20,7 +22,10 @@ use scene_format::{Scene, SceneHashes, SceneId, Scenes};
 coollab_tests!(
     bars_of_the_spectrum,
     bars_of_the_waveform,
-    curve_of_the_spectrum,
+    curve_of_the_spectrum {
+        test_by_hand,
+        test_straight
+    },
     curve_of_the_waveform,
     levels_over_the_kicks,
     spectrum_plotted,
@@ -79,6 +84,26 @@ fn plotted(heard: Heard) -> Result<Project> {
                 ui_node("plot", UiNodeKind::Scene(PlacedScene::new(DRAWING))),
             ],
             vec![wire(0, heard.output(), 1, DRAWN_FUNCTION_INPUT)?],
+        ),
+        shown: UiNodeIndex(1),
+        scenes,
+        authored: Authored::default(),
+    })
+}
+
+/// `heard` wired straight into an image Output: drawn through the scenes its wire goes through.
+fn drawn_straight(heard: Heard) -> Result<Project> {
+    let mut scenes = Scenes::new();
+    scenes.insert_keeping_compiles(heard.scene());
+    let nodes = vec![
+        ui_node("heard", UiNodeKind::Scene(PlacedScene::new(HEARD))),
+        image_output_node()?,
+    ];
+    with_bridge_copies(Project {
+        graph: UiGraph::new(
+            ROOT,
+            nodes,
+            vec![wire(0, heard.output(), 1, GRAPH_UI_NODE_PIN)?],
         ),
         shown: UiNodeIndex(1),
         scenes,

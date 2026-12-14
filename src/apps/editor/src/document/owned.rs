@@ -9,13 +9,13 @@ use super::{Document, Edit, NodeId, PlacedScene, UiNodeKind, input_id, output_id
 use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::{
-    ImplicitRenderer, OwnedNode, OwnedNodesView, OwnedPlan, UiNodeView, places_a_renderer,
-    plan_owned_nodes,
+    BridgedWire, ImplicitRenderer, OwnedNode, OwnedNodesView, OwnedPlan, Owner, UiNodeView,
+    places_a_renderer, plan_owned_nodes,
 };
 use coollab_scenes::SceneLibrary;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
-use scene_format::SceneId;
+use scene_format::{SceneId, Scenes};
 use slots::{BoundTypes, Dimension, InputSlot, Interface, SlotId, SlotPath};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -58,6 +58,28 @@ impl Document {
                 .is_some_and(|(_, fed)| fed == input)
         })?;
         Some(owned)
+    }
+
+    /// The UiNodes the wire into `to` goes through, owned by it, in order
+    /// (`ui_graph::Owner::Wire`).
+    pub fn bridge_nodes(&self, to: InPin<NodeId>) -> Vec<NodeId> {
+        let Some(source) = self.graph_source_of(to.node) else {
+            return Vec::new();
+        };
+        let Some(slot) = (source.graph.node(to.node))
+            .and_then(|node| node.payload.input_pin(to.input))
+            .map(|pin| pin.path.slot)
+        else {
+            return Vec::new();
+        };
+        let mut steps: Vec<(u8, NodeId)> = (source.owned_by.get(&to.node).into_iter().flatten())
+            .filter_map(|owned| match source.graph.node(*owned)?.payload.owner()? {
+                Owner::Wire { input, hop, .. } if *input == slot => Some((*hop, *owned)),
+                Owner::Wire { .. } | Owner::Input { .. } | Owner::Scene => None,
+            })
+            .collect();
+        steps.sort();
+        steps.into_iter().map(|(_, step)| step).collect()
     }
 
     /// The interface of the entry `node` places, as a scene ([`UiNodeKind::scene_or_rule_entry`]):
@@ -321,6 +343,21 @@ impl OwnedNodesView for GraphSource {
 
     fn is_function_argument(&self, node: NodeId, input: &SlotId) -> bool {
         (self.graph.node(node)).is_some_and(|node| node.payload.is_function_argument(input))
+    }
+
+    // As the projection plugs them, at their UiNodes' placements.
+    fn bridged_wires(&self, _: &Scenes) -> Vec<BridgedWire> {
+        (self.plugs.iter())
+            .filter_map(|(to, projected)| {
+                let bridge = projected.plug.bridge()?;
+                let pin = self.graph.node(to.node)?.payload.input_pin(to.input)?;
+                (pin.path.member.is_root()).then_some(BridgedWire {
+                    node: to.node,
+                    input: pin.path.slot,
+                    bridge,
+                })
+            })
+            .collect()
     }
 }
 

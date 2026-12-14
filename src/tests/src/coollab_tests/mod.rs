@@ -25,7 +25,7 @@ use coollab_formats::{
 use coollab_scenes::SceneCopySource;
 use runtime::{AuthoredTables, NodeId, TableId};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
-use slots::{EditingSpec, LeafType, LibraryEntryId, SlotId, SlotType, ValueType};
+use slots::{BridgeStep, EditingSpec, LeafType, LibraryEntryId, SlotId, SlotType, ValueType};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use utils::{ResultExt, internal_error};
@@ -127,6 +127,25 @@ fn add_sprites(scenes: &mut Scenes, id: SceneId) -> Result<()> {
         ("coollab::Particle Shape".parse()?, DEFAULT_PARTICLE_SHAPE),
     ])));
     Ok(())
+}
+
+/// The copies of the shipped Function to Curve and Curve to Shape a wire goes through.
+const BRIDGE_STEPS: [(BridgeStep, SceneId); 2] = [
+    (BridgeStep::FunctionToCurve, SceneId::from_raw(54)),
+    (BridgeStep::CurveToShape, SceneId::from_raw(55)),
+];
+
+/// `project`, its graph resolving the scenes a wire goes through ([`slots::Bridge`]) to copies of
+/// the shipped Bricks, as a project copies them for its bridged wires.
+fn with_bridge_copies(mut project: Project) -> Result<Project> {
+    for (step, id) in BRIDGE_STEPS {
+        add_shipped_brick(&mut project.scenes, id, step.name())?;
+        project
+            .graph
+            .default_function_copies
+            .insert(step.entry(), id);
+    }
+    Ok(project)
 }
 
 /// A UiNode labelled `label`, its id derived from the label.

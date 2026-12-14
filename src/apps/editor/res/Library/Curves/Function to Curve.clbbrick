@@ -1,5 +1,5 @@
 ```md
-The graph of the function wired into it, read from 0 at x = -1 to 1 at x = 1. Tip: wire it into Curve to Shape to draw it.
+The graph of the function wired into it, read from 0 at x = -1 to 1 at x = 1. A function of a number wired into a curve, a shape or an image goes through it on its own: its settings are in the wire's Inspector.
 ```
 
 ```json5

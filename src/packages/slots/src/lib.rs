@@ -16,6 +16,7 @@ extern crate self as slots;
 
 mod arguments;
 mod bound_types;
+mod bridge;
 mod contract_encodings;
 mod conversion;
 mod declared_input;
@@ -94,6 +95,7 @@ mod written_by_dimension;
 
 pub use arguments::*;
 pub use bound_types::*;
+pub use bridge::*;
 pub use contract_encodings::*;
 pub use conversion::*;
 pub use declared_input::*;

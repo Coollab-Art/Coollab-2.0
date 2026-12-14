@@ -627,6 +627,9 @@ mod bakes;
 /// What a wire converts, built through the compiler for every wire `slots::plug` allows.
 mod conversions;
 
+/// Wires routed through the scenes of their bridge, placed as UiNodes the wire owns.
+mod bridges;
+
 /// Audio Levels, and the Spectrum and the Waveform drawn, hearing the audio their graph inherits.
 mod audio;
 

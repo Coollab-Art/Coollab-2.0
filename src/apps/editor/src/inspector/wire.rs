@@ -1,18 +1,20 @@
 use super::hint;
+use super::node::{InspectorContext, owned_inspector};
 use super::value_widgets::range_drags;
 use crate::command::commands::graph::ResetWireConversion;
 use crate::command::commands::{graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
-use crate::command_button::command_button;
-use crate::document::{Document, NodeId, WirePlug};
+use crate::command_button::{command_button, command_button_with};
+use crate::document::{NodeId, WirePlug};
+use crate::editor_state::WidgetRenders;
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use crate::wire_conversion::{ChoiceLabel, range_label, resolution_choice_label};
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
-    AngleUnit, ColorSpaceId, ColorToNumber, Domain, DragSpeed, Fit, FitTarget, FrequencyUnit,
-    PercentageToNumber, RadianceToColor, ReadIn, ReadOut, ResolutionOffer, ResolutionSource,
-    Rounding, Tempo, TimeUnit, TruthThreshold, ValueRange,
+    AngleUnit, Bridge, ColorSpaceId, ColorToNumber, Domain, DragSpeed, Fit, FitTarget,
+    FrequencyUnit, PercentageToNumber, RadianceToColor, ReadIn, ReadOut, ResolutionOffer,
+    ResolutionSource, Rounding, Tempo, TimeUnit, TruthThreshold, ValueRange,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
@@ -20,16 +22,22 @@ use utils::capitalized;
 
 pub(super) fn show_wire(
     ui: &mut Ui,
-    document: &Document,
+    context: &InspectorContext,
     wire: Wire<NodeId>,
+    widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) {
+    let document = context.document();
     ui.heading("Wire");
     let Some(projected) = document.projected_plug(wire) else {
         return hint(ui, "That wire is gone.");
     };
     let offer = match &projected.plug {
         WirePlug::Allowed(offer) => offer,
+        WirePlug::Bridged { bridge, offer } => {
+            bridge_inspector(ui, context, wire, *bridge, widget_renders, commands);
+            offer
+        }
         WirePlug::Refused { error, .. } => {
             ui.label(RichText::new(error.headline()).color(ui.visuals().error_fg_color));
             // A scene passed as a function, a value wired into the input taking its argument.
@@ -101,6 +109,29 @@ pub(super) fn show_wire(
         commands,
         egui::Button::new("Reset every part to its default"),
     );
+}
+
+/// What the wire `wire` goes through, `bridge`: its scenes' inputs, in order, and the button
+/// expanding them into nodes of their own.
+fn bridge_inspector(
+    ui: &mut Ui,
+    context: &InspectorContext,
+    wire: Wire<NodeId>,
+    bridge: Bridge,
+    widget_renders: &mut WidgetRenders,
+    commands: &mut CommandQueue,
+) {
+    ui.label(format!("Through {}", bridge.label()));
+    command_button_with(
+        ui,
+        commands,
+        egui::Button::new("Expand into nodes"),
+        graph::ExpandBridge { to: wire.to },
+    )
+    .on_hover_text("Shows them on the canvas as nodes of their own, the wire going through them.");
+    for step in context.document().bridge_nodes(wire.to) {
+        owned_inspector(ui, context, step, widget_renders, commands, |_, _| {});
+    }
 }
 
 /// `read_out`, how a wire reads what it carries as plain numbers, into an input whose values are

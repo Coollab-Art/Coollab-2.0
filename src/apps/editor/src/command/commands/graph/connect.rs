@@ -60,8 +60,10 @@ impl Command for Connect {
             ctx.document.compute_plug(self.from, self.to),
             self.quick_fix,
         ) {
-            (WirePlug::Allowed(_) | WirePlug::Unknown, None) => Availability::Available,
-            (WirePlug::Allowed(_) | WirePlug::Unknown, Some(_)) => {
+            (WirePlug::Allowed(_) | WirePlug::Bridged { .. } | WirePlug::Unknown, None) => {
+                Availability::Available
+            }
+            (WirePlug::Allowed(_) | WirePlug::Bridged { .. } | WirePlug::Unknown, Some(_)) => {
                 Availability::unavailable("that wire plugs as it is - leave `quick_fix` out")
             }
             (WirePlug::Refused { error, fixes }, None) => {

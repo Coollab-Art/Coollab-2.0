@@ -98,8 +98,8 @@ pub struct PortableNode {
     pub enabled: bool,
     /// Its sources by the ids of the UiNodes beside it, which a paste maps to their copies.
     pub filter: ParticleFilter<NodeId>,
-    /// The input of a UiNode beside it it feeds (`ui_graph::UiNode::owner`), which a paste maps
-    /// to its copy's.
+    /// What placed it beside the others (`ui_graph::UiNode::owner`): the input it feeds, or the
+    /// wire it is routed through, which a paste maps to its copy's.
     pub owner: Option<Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     pub quality: QualityTrade,

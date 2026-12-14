@@ -1,10 +1,10 @@
 use crate::conversion::WireValueTypes;
 use crate::{
-    AlphaRemoval, Application, Blocked, Carrier, ConvertedInto, Dimension, Domain, Feeding,
+    AlphaRemoval, Application, Blocked, Bridge, Carrier, ConvertedInto, Dimension, Domain, Feeding,
     FitTarget, Form, InputKind, InputSlotContract, LeafType, Offer, OptionId, OutputSlotContract,
     PlainType, RadianceToColor, ReadIn, ReadPoint, ResolutionOffer, ResolutionSource, Route,
-    SlotId, SlotType, StorageRequirement, ValueType, ValueTypeStep, fits_the_domain_of,
-    lifted_type, parameters_besides_the_point, refused_wire_into_value_only,
+    SlotId, SlotType, StorageRequirement, ValueType, ValueTypeStep, bridge_routing,
+    fits_the_domain_of, lifted_type, parameters_besides_the_point, refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -17,6 +17,12 @@ pub enum Plug {
     /// Through a conversion, each part at its default unless the wire
     /// chooses another; nothing when the types are the same.
     Allowed(Offer),
+    /// Through the scenes of `bridge`, which no conversion replaces, placed on the wire: `offer`
+    /// what the output of its last takes into the input.
+    Bridged {
+        bridge: Bridge,
+        offer: Offer,
+    },
     Refused(Refusal),
 }
 
@@ -248,15 +254,36 @@ impl QuickFix {
     }
 }
 
-/// What plugging `from` into `to` takes.
+/// What plugging `from` into `to` takes: through a [`Bridge`] only where nothing else plugs it,
+/// or where it would lift a function of something other than a point - a function of a number
+/// into a shape, making its reader a function of that number, a meaning nobody wires one there
+/// for.
 pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
-    match plug_values(from, to) {
-        Plug::Allowed(offer) => Plug::Allowed(match resolution_offer(from, to) {
-            Some(resolution) => offer.baked_at(resolution),
-            None => offer,
-        }),
-        refused @ Plug::Refused(_) => refused,
+    let direct = plug_directly(from, to);
+    let bridgeable = match &direct {
+        Err(_) => true,
+        Ok(offer) => {
+            offer.application() == Application::Lifted
+                && (from.slot_type.as_leaf())
+                    .is_some_and(|leaf| !leaf.form().is_function_of_a_point())
+        }
+    };
+    if bridgeable && let Some((bridge, offer)) = bridge_routing(from, to, plug_directly) {
+        return Plug::Bridged { bridge, offer };
     }
+    match direct {
+        Ok(offer) => Plug::Allowed(offer),
+        Err(refusal) => Plug::Refused(refusal),
+    }
+}
+
+/// [`plug`], through no bridge.
+pub(crate) fn plug_directly(from: PlugEnd<'_>, to: PlugTo<'_>) -> Result<Offer, Refusal> {
+    let offer = plug_values(from, to)?;
+    Ok(match resolution_offer(from, to) {
+        Some(resolution) => offer.baked_at(resolution),
+        None => offer,
+    })
 }
 
 /// Where a function from `from` may be baked at for `to`, an input of stored data whose own
@@ -279,9 +306,9 @@ fn resolution_offer(from: PlugEnd<'_>, to: PlugTo<'_>) -> Option<ResolutionOffer
 }
 
 /// What plugging `from` into `to` takes of the values it carries.
-fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
+fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Result<Offer, Refusal> {
     if !to.feeding.takes_a_wire() {
-        return Plug::Refused(Refusal::NoWire);
+        return Err(Refusal::NoWire);
     }
     let (SlotType::Leaf(from_type), SlotType::Leaf(to_type)) = (from.slot_type, to.end.slot_type)
     else {
@@ -292,7 +319,7 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         && *from_type.form() == Form::Value
         && *to_type.form() == Form::Value
     {
-        return Plug::Refused(Refusal::SingleValueOfCode);
+        return Err(Refusal::SingleValueOfCode);
     }
     // An Enum only plugs into one that has every option it can send.
     if *from_type.value_type() == ValueType::Enum
@@ -302,7 +329,7 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
             .iter()
             .any(|option| !to.end.options.contains(option))
     {
-        return Plug::Refused(Refusal::Types(vec![]));
+        return Err(Refusal::Types(vec![]));
     }
     if to.end.carrier == Carrier::Code
         && to.read_point == ReadPoint::ItsPoint
@@ -312,7 +339,7 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     }
     if *from_type.form() != Form::Value && *to_type.form() == Form::Value {
         let fixes = sampling_fixes(from_type);
-        return Plug::Refused(match to.read_point {
+        return Err(match to.read_point {
             ReadPoint::ItsPoint => Refusal::Types(fixes),
             ReadPoint::NoPoint => Refusal::ReadAtNoPoint(fixes),
         });
@@ -323,11 +350,11 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         if to.read_point == ReadPoint::NoPoint
             && from_type.form().lifts_into_function(to_type.form())
         {
-            return Plug::Refused(Refusal::ReadAtNoPoint(sampling_fixes(from_type)));
+            return Err(Refusal::ReadAtNoPoint(sampling_fixes(from_type)));
         }
         let besides_the_point = parameters_besides_the_point(to_type, from_type);
         if !besides_the_point.is_empty() {
-            return Plug::Refused(Refusal::ParametersBesidesThePoint(besides_the_point));
+            return Err(Refusal::ParametersBesidesThePoint(besides_the_point));
         }
     }
     // TODO(Slots) a column whose values need a conversion, value by value.
@@ -335,10 +362,10 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         return connect_as_is(from.slot_type, to.end.slot_type);
     }
     let Some((kind, alpha_removal)) = type_conversion(from_type, to_type, &to) else {
-        return Plug::Refused(Refusal::Types(vec![]));
+        return Err(Refusal::Types(vec![]));
     };
     if from_type.wrappers().optional && !to_type.wrappers().optional {
-        return Plug::Refused(Refusal::Types(vec![QuickFix::HandleAbsence]));
+        return Err(Refusal::Types(vec![QuickFix::HandleAbsence]));
     }
     let fit_into = if kind == Some(ValueTypeStep::Drawn) {
         // Drawn into its coverage, an opacity, already in [0, 1]: no fit to offer, which the
@@ -347,13 +374,13 @@ fn plug_values(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         if fit_into(&coverage, to_type, None, to.end.domain).is_some() {
             // TODO(Slots) a coverage fitted into a domain leaving out part of [0, 1], once the
             // shader drawing it applies a fit.
-            return Plug::Refused(Refusal::Types(vec![]));
+            return Err(Refusal::Types(vec![]));
         }
         None
     } else {
         fit_into(from_type, to_type, from.domain, to.end.domain)
     };
-    Plug::Allowed(Offer::new(
+    Ok(Offer::new(
         kind,
         alpha_removal,
         fit_into,
@@ -389,7 +416,7 @@ fn plug_lifted_or_by_domain(
     to_type: &LeafType,
     from: PlugEnd<'_>,
     to: PlugTo<'_>,
-) -> Option<Plug> {
+) -> Option<Result<Offer, Refusal>> {
     let lifted = lifted_type(to_type, from_type)?;
     let forwarded = to.lifted_alpha == LiftedAlpha::Forwarded
         && *to_type.form() == Form::Value
@@ -403,11 +430,11 @@ fn plug_lifted_or_by_domain(
         },
         ..to
     };
-    if let Plug::Allowed(offer) = plug_values(from, into_lifted) {
-        return Some(Plug::Allowed(offer.applied_as(Application::Lifted)));
+    if let Ok(offer) = plug_values(from, into_lifted) {
+        return Some(Ok(offer.applied_as(Application::Lifted)));
     }
     (to.input_kind == InputKind::Role && fits_the_domain_of(to_type, from_type))
-        .then(|| Plug::Allowed(Offer::NOTHING.applied_as(Application::ByDomainRule)))
+        .then(|| Ok(Offer::NOTHING.applied_as(Application::ByDomainRule)))
 }
 
 /// The user error of a wire from `from` into `to`, an input the user knows
@@ -472,13 +499,13 @@ fn insertion(fixes: &[QuickFix]) -> Option<String> {
 /// volume, whose conversion would take one per member or per value.
 // TODO(Slots) a wire into a Bundle whose members need a conversion, member
 // by member.
-fn connect_as_is(from: &SlotType, to: &SlotType) -> Plug {
+fn connect_as_is(from: &SlotType, to: &SlotType) -> Result<Offer, Refusal> {
     if from.connects_as_is(to) {
-        Plug::Allowed(Offer::NOTHING)
+        Ok(Offer::NOTHING)
     } else if from.clone().optional() == to.clone().optional() {
-        Plug::Refused(Refusal::Types(vec![QuickFix::HandleAbsence]))
+        Err(Refusal::Types(vec![QuickFix::HandleAbsence]))
     } else {
-        Plug::Refused(Refusal::Types(vec![]))
+        Err(Refusal::Types(vec![]))
     }
 }
 
@@ -653,6 +680,7 @@ mod tests {
     fn allowed(plug: Plug) -> Offer {
         match plug {
             Plug::Allowed(offer) => offer,
+            Plug::Bridged { bridge, .. } => panic!("bridged through {bridge:?}"),
             Plug::Refused(refusal) => panic!("refused: {refusal:?}"),
         }
     }
