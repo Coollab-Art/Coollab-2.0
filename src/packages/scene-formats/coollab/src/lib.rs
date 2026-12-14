@@ -38,8 +38,9 @@ pub use brick::{
     Brick, BrickOutput, BrickSource, BrickText, ParsedBrick, RuleId, read_brick, read_rule_source,
 };
 pub use built_in::{
-    Audience, BuiltInScene, BuiltInSource, DrawnBy, built_in_scenes, default_particle_renderer,
-    scene_for_quick_fix,
+    Audience, BuiltInScene, BuiltInSource, DrawnBy, SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ,
+    SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ, built_in_scenes, default_particle_renderer,
+    scene_for_quick_fix, spectrum_frequency_in_hertz, spectrum_position,
 };
 pub use default_function::{
     DefaultFunctions, fits_in_place_of_default, has_no_function_unwired, picker_defaults_arriving,

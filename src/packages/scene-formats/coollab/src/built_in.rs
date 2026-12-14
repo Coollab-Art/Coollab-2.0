@@ -33,6 +33,10 @@ pub(crate) use audio::{
     ATTACK_INPUT, FLOOR_INPUT, RELEASE_INPUT, downmixed_audio, heard_audio, smoothing_inputs,
     spectrum_of,
 };
+pub use audio::{
+    SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ, SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ,
+    spectrum_frequency_in_hertz, spectrum_position,
+};
 
 use compiler::BoundSlots;
 use compiler::gpu_helpers::{DRAWN_FUNCTION_INPUT, HirColorPlot, HirPlot, PREVIEW_ENCODING};
@@ -117,6 +121,8 @@ pub struct BuiltInScene {
     /// Its [`EntryMetadata::keywords`]: words a user would naturally search
     /// it by, never one already in its label.
     keywords: &'static [&'static str],
+    /// Its [`EntryMetadata::description`].
+    description: Option<&'static str>,
     interface: fn() -> Result<Interface>,
     /// The wires `slots::plug` refuses that placing it between their two
     /// ends bridges (`slots::QuickFix`): what the editor inserts for one.
@@ -132,6 +138,7 @@ const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
     label: "Keep the first rows",
     categories: &[],
     keywords: &["head", "limit", "top"],
+    description: None,
     interface: keep_first_rows_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -147,6 +154,7 @@ const SORT: BuiltInScene = BuiltInScene {
     label: "Sort",
     categories: &[],
     keywords: &["order", "rank"],
+    description: None,
     interface: sort_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -158,6 +166,7 @@ const FILTER: BuiltInScene = BuiltInScene {
     label: "Filter",
     categories: &[],
     keywords: &["where", "select", "query"],
+    description: None,
     interface: filter_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -175,6 +184,7 @@ const ADD_COLUMNS: BuiltInScene = BuiltInScene {
     label: "Add columns",
     categories: &[],
     keywords: &["join", "merge", "append"],
+    description: None,
     interface: add_columns_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -191,6 +201,7 @@ const IMAGE_PIXELS: BuiltInScene = BuiltInScene {
     label: "Image pixels",
     categories: &[],
     keywords: &["texels", "sample"],
+    description: None,
     interface: image_pixels_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -202,6 +213,7 @@ const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
     label: "Sprites",
     categories: &[],
     keywords: &["points", "billboards", "quads"],
+    description: None,
     interface: particle_sprites_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -218,6 +230,7 @@ const PLOT: BuiltInScene = BuiltInScene {
     label: "Plot",
     categories: &[],
     keywords: &["graph", "curve"],
+    description: None,
     interface: plot_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -233,6 +246,7 @@ const COLOR_PLOT: BuiltInScene = BuiltInScene {
     label: "Color Plot",
     categories: &["Color"],
     keywords: &["gradient", "preview"],
+    description: None,
     interface: color_plot_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -357,7 +371,7 @@ impl BuiltInScene {
             metadata: EntryMetadata {
                 categories: strings(self.categories),
                 keywords: strings(self.keywords),
-                description: None,
+                description: self.description.map(str::to_owned),
             },
         })
     }
@@ -723,6 +737,7 @@ mod test_scenes {
         label: "Call on each row",
         categories: &["Rows"],
         keywords: &[],
+        description: None,
         interface: on_each_row_interface,
         quick_fixes: &[],
         audience: Audience::Tests,
@@ -734,6 +749,7 @@ mod test_scenes {
         label: "Double x",
         categories: &["Functions"],
         keywords: &[],
+        description: None,
         interface: || doubling_interface("x", ValueType::Number),
         quick_fixes: &[],
         audience: Audience::Tests,
@@ -745,6 +761,7 @@ mod test_scenes {
         label: "Double z",
         categories: &["Functions"],
         keywords: &[],
+        description: None,
         interface: || doubling_interface("z", ValueType::Angle),
         quick_fixes: &[],
         audience: Audience::Tests,
@@ -756,6 +773,7 @@ mod test_scenes {
         label: "x greater than y",
         categories: &["Functions"],
         keywords: &[],
+        description: None,
         interface: x_greater_than_y_interface,
         quick_fixes: &[],
         audience: Audience::Tests,
@@ -770,6 +788,7 @@ mod test_scenes {
         label: "Sample Image (stand-in)",
         categories: &["Quick fixes"],
         keywords: &[],
+        description: None,
         interface: sample_image_interface,
         quick_fixes: &[QuickFix::SampleImage],
         audience: Audience::Tests,

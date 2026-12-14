@@ -1,8 +1,9 @@
-//! The built-in scenes of what the audio sounds like, as functions of a number Plot draws:
-//! Spectrum, the level of each frequency, smoothed as Audio Levels smooths its bands, and
-//! Waveform, the samples of the last moments. Each hears the audio its caller passes
-//! (`InheritedRole::Audio`) through one window, its channels downmixed. Audio Levels builds on the
-//! same analysis (`audio_levels.rs`).
+//! The built-in scenes of what the audio sounds like, as functions of a number Plot draws, each of
+//! an argument from 0 to 1: Spectrum, the level of each frequency on a logarithmic axis from
+//! [`SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ`] to [`SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ`], smoothed as
+//! Audio Levels smooths its bands, and Waveform, the samples of the window heard, from its oldest
+//! to its newest. Each hears the audio its caller passes (`InheritedRole::Audio`) through one
+//! window, its channels downmixed. Audio Levels builds on the same analysis (`audio_levels.rs`).
 
 use super::{Audience, BuiltInScene, function_of_a_number};
 use compiler::CodeEnvironment;
@@ -30,9 +31,13 @@ pub(super) const SPECTRUM: BuiltInScene = BuiltInScene {
     label: "Spectrum",
     categories: &[],
     keywords: &["fft", "frequencies", "equalizer", "analyzer"],
+    // The numbers are checked by `the_spectrum_description_s_numbers_hold`.
+    description: Some(
+        "Of a frequency on a log scale, from 20 Hz at 0 to 20 kHz at 1: 1 kHz is at about 0.57, and each octave 0.1 further.",
+    ),
     interface: spectrum_interface,
     quick_fixes: &[],
-    // TODO(Audio) Users once their argument's unit is settled and Audio Levels' editor ships.
+    // TODO(Audio) Users once Audio Levels' editor ships.
     audience: Audience::Unreleased,
     hir_node: |_| spectrum(),
 };
@@ -42,12 +47,35 @@ pub(super) const WAVEFORM: BuiltInScene = BuiltInScene {
     label: "Waveform",
     categories: &[],
     keywords: &["oscilloscope", "samples", "signal"],
+    description: Some("From the oldest sample heard, at 0, to the newest, at 1."),
     interface: waveform_interface,
     quick_fixes: &[],
-    // TODO(Audio) Users once their argument's unit is settled and Audio Levels' editor ships.
+    // TODO(Audio) Users once Audio Levels' editor ships.
     audience: Audience::Unreleased,
     hir_node: |_| waveform(),
 };
+
+/// The frequency Spectrum's argument 0 reads: the lowest a human hears.
+pub const SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ: f64 = 20.0;
+/// The frequency Spectrum's argument 1 reads: the highest a human hears.
+pub const SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ: f64 = 20_000.0;
+
+/// The frequency Spectrum reads at the argument `position`, on a logarithmic axis: 0 is
+/// [`SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ`], 1 [`SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ`], and past
+/// them the same axis goes on.
+pub fn spectrum_frequency_in_hertz(position: f64) -> f64 {
+    SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ * spectrum_frequency_ratio().powf(position)
+}
+
+/// The argument at which Spectrum reads `frequency_in_hertz`: the inverse of
+/// [`spectrum_frequency_in_hertz`], minus infinity at 0 Hz.
+pub fn spectrum_position(frequency_in_hertz: f64) -> f64 {
+    (frequency_in_hertz / SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ).ln() / spectrum_frequency_ratio().ln()
+}
+
+fn spectrum_frequency_ratio() -> f64 {
+    SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ / SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ
+}
 
 /// How much of the audio an analysis hears: the [`SPECTRUM_MAX_SAMPLE_COUNT`] samples its
 /// spectrum reads at most from 41 kHz up; a slower device's spectrum reads fewer.
@@ -200,14 +228,15 @@ fn one_column_table(column: &str) -> Result<Table> {
 const SAMPLE_RATE_INPUT: &str = "sample_rate";
 
 /// A function of a number computing a number, of the code `wgsl` defining `fn main`, reading the
-/// sample rate `sample_rate` and the Table `input` of the one column `column`, `values` its rows.
+/// Table `input` of the one column `column`, `values` its rows, and the sample rate
+/// `sample_rate` if given.
 fn function_reading(
     graph: &mut HirGraph,
-    wgsl: &'static str,
+    wgsl: String,
     input: &str,
     column: &str,
     values: OutputPin<DtyBuffer<DtyNumber>>,
-    sample_rate: OutputPin<TypedAtConstruction>,
+    sample_rate: Option<OutputPin<TypedAtConstruction>>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let table = one_column_table(column)?;
     let rows = {
@@ -215,27 +244,26 @@ fn function_reading(
         rows.input_pin(column)?.connect(values)?;
         graph.add_node(rows)
     };
-    let sample_rate_type = ValueFunctionType {
-        encoding: Encoding::Frequency.into(),
-        form: Form::Value,
-    };
     let computed = function_of_a_number(Encoding::Number);
     let environment = CodeEnvironment::none().computing(computed.encoding, None);
-    let mut function = HirValueFunction::new(
-        wgsl,
-        "main",
-        computed,
-        vec![(
+    let inputs = match sample_rate {
+        Some(_) => vec![(
             SlotId::new(SAMPLE_RATE_INPUT)?,
-            sample_rate_type,
+            ValueFunctionType {
+                encoding: Encoding::Frequency.into(),
+                form: Form::Value,
+            },
             InputKind::Ordinary,
         )],
-        environment,
-    )?;
+        None => Vec::new(),
+    };
+    let mut function = HirValueFunction::new(wgsl, "main", computed, inputs, environment)?;
     function.add_table(SlotId::new(input)?, RowLayout::of_columns(table)?)?;
-    function
-        .input_pin(SAMPLE_RATE_INPUT)?
-        .connect(sample_rate)?;
+    if let Some(sample_rate) = sample_rate {
+        function
+            .input_pin(SAMPLE_RATE_INPUT)?
+            .connect(sample_rate)?;
+    }
     function.input_pin(input)?.connect(rows)?;
     Ok(graph.add_node(function))
 }
@@ -255,19 +283,20 @@ fn function_output(id: &str, label: &str) -> Result<OutputSlot> {
 }
 
 /// The floor, the attack and the release in, and the audio heard; the level of each frequency out,
-/// a function of a number of hertz.
+/// a function of its [`spectrum_position`].
 fn spectrum_interface() -> Result<Interface> {
     let mut inputs = smoothing_inputs()?;
     inputs.push(InputSlot::of_inherited_role(heard_audio()));
     Ok(Interface {
         inputs,
-        outputs: vec![function_output("spectrum", "Level of a frequency (Hz)")?],
+        outputs: vec![function_output("spectrum", "Level of a frequency")?],
     })
 }
 
 /// The level of each bin of the spectrum, smoothed from the last step's in a state of its own,
-/// read between bins by a function interpolating them along a logarithmic frequency axis: from 0
-/// at the floor to 1 at full scale, 0 out of the spectrum.
+/// read at the frequency [`spectrum_frequency_in_hertz`] of its argument, between bins by a
+/// function interpolating them along a logarithmic frequency axis: from 0 at the floor to 1 at
+/// full scale, 0 out of the spectrum.
 fn spectrum() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let (floor, attack, release) = smoothing_parameters(&mut graph);
@@ -296,79 +325,108 @@ fn spectrum() -> Result<Box<dyn ErasedHirNode>> {
     state.write(&mut graph, levels);
     let function = function_reading(
         &mut graph,
-        SPECTRUM_WGSL,
+        spectrum_wgsl(),
         "levels",
         "level",
         levels,
-        sample_rate,
+        Some(sample_rate),
     )?;
     graph.add_output("spectrum", function);
     Ok(Box::new(graph))
 }
 
-/// Bin `k` of `count` is at `k * sample_rate / (2 * (count - 1))` hertz, from DC to Nyquist.
-const SPECTRUM_WGSL: &str = r"
-fn main(frequency: f32) -> f32 {
+/// [`spectrum_frequency_in_hertz`] in WGSL, then the spectrum read at that frequency: bin `k` of
+/// `count` is at `k * sample_rate / (2 * (count - 1))` hertz, from DC to Nyquist.
+fn spectrum_wgsl() -> String {
+    let lowest = SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ;
+    let ratio = spectrum_frequency_ratio();
+    format!(
+        r"
+fn main(position: f32) -> f32 {{
+    let frequency = {lowest:?} * pow({ratio:?}, position);
     let count = levels_count();
-    if count < 2u || frequency < 0.0 {
+    if count < 2u {{
         return 0.0;
-    }
+    }}
     let last = count - 1u;
     let bin_width = sample_rate() / f32(2u * last);
-    let position = frequency / bin_width;
-    if position >= f32(last) {
-        return select(0.0, levels_level(last), position == f32(last));
-    }
-    let below = u32(floor(position));
+    let bin = frequency / bin_width;
+    if bin >= f32(last) {{
+        return select(0.0, levels_level(last), bin == f32(last));
+    }}
+    let below = u32(floor(bin));
     let above = below + 1u;
     // Between DC and the first bin no logarithm holds: linear there.
-    var fraction = position - f32(below);
-    if below > 0u {
-        fraction = log(position / f32(below)) / log(f32(above) / f32(below));
-    }
+    var fraction = bin - f32(below);
+    if below > 0u {{
+        fraction = log(bin / f32(below)) / log(f32(above) / f32(below));
+    }}
     return mix(levels_level(below), levels_level(above), fraction);
+}}
+"
+    )
 }
-";
 
-/// The audio heard; its samples out, a function of how long ago in seconds.
+/// The audio heard; its samples out, a function of where in the window heard, from 0 to 1.
 fn waveform_interface() -> Result<Interface> {
     Ok(Interface {
         inputs: vec![InputSlot::of_inherited_role(heard_audio())],
-        outputs: vec![function_output("waveform", "Sample (s ago)")?],
+        outputs: vec![function_output("waveform", "Sample")?],
     })
 }
 
-/// The downmixed window, read by a function between its samples: the last at 0, 0 before the
-/// first and in the future.
+/// The downmixed window, read by a function between its samples: the oldest at 0, the newest at 1,
+/// 0 out of them.
 fn waveform() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
-    let (samples, sample_rate) = downmixed_audio(&mut graph)?;
+    let (samples, _) = downmixed_audio(&mut graph)?;
     let function = function_reading(
         &mut graph,
-        WAVEFORM_WGSL,
+        WAVEFORM_WGSL.to_owned(),
         "window",
         "sample",
         samples,
-        sample_rate,
+        None,
     )?;
     graph.add_output("waveform", function);
     Ok(Box::new(graph))
 }
 
 const WAVEFORM_WGSL: &str = r"
-fn main(seconds_ago: f32) -> f32 {
+fn main(position: f32) -> f32 {
     let count = window_count();
-    if count == 0u || seconds_ago < 0.0 {
+    if count == 0u || position < 0.0 || position > 1.0 {
         return 0.0;
     }
-    let samples_ago = seconds_ago * sample_rate();
-    let last = f32(count - 1u);
-    if samples_ago > last {
-        return 0.0;
-    }
-    let position = last - samples_ago;
-    let before = u32(floor(position));
+    let sample = position * f32(count - 1u);
+    let before = u32(floor(sample));
     let after = min(before + 1u, count - 1u);
-    return mix(window_sample(before), window_sample(after), position - f32(before));
+    return mix(window_sample(before), window_sample(after), sample - f32(before));
 }
 ";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_spectrum_position_maps_back_to_its_frequency() {
+        for position in [-0.5, 0.0, 0.3, 1.0, 1.7] {
+            let back = spectrum_position(spectrum_frequency_in_hertz(position));
+            assert!(
+                (back - position).abs() < 1e-9,
+                "{position} came back as {back}"
+            );
+        }
+        assert!(
+            (spectrum_frequency_in_hertz(1.0) - SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ).abs() < 1e-6
+        );
+    }
+
+    /// Spectrum's description says 1 kHz is at about 0.57 and each octave 0.1 further.
+    #[test]
+    fn the_spectrum_description_s_numbers_hold() {
+        assert!((spectrum_position(1000.0) - 0.57).abs() < 0.005);
+        assert!((spectrum_position(2000.0) - spectrum_position(1000.0) - 0.1).abs() < 0.005);
+    }
+}
