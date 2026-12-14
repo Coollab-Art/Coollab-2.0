@@ -174,6 +174,11 @@ jobs:
       - name: Vault notes cited by file name
         run: python scripts/check_wiki_links_in_comments.py
 
+      # A bump's note is all a later reader has to tell what an older build
+      # misreads.
+      - name: Every document format has its note
+        run: python scripts/check_document_format.py
+
       # A limit lower on the endpoint refuses a report the editor thought fit.
       - name: The editor and the feedback endpoint agree on their limits
         run: python scripts/check_feedback_limits.py

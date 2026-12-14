@@ -55,7 +55,7 @@ fn the_audio_input_chosen_is_still_heard_after_a_restart() {
 #[test]
 fn an_audio_input_saved_by_its_name_is_still_heard() {
     let mut editor = TestEditor::starting_with(|directories| {
-        std::fs::create_dir_all(&directories.machine).unwrap();
+        utils::create_folder(&directories.machine).unwrap();
         std::fs::write(
             directories.machine.join(MachineSettings::FILE),
             r#"{ version: 1, data: { audio_input: { Named: "Test input" } } }"#,
