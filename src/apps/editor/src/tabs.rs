@@ -112,6 +112,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 self.library,
                 self.widget_renders,
                 self.bake_decisions,
+                self.errors,
                 self.commands,
             ),
             Tab::Project => show_project_tab(ui, document, self.origins, self.commands),

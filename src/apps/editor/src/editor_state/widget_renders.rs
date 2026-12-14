@@ -31,7 +31,7 @@ use utils::{Error, ImageSize, OptionExt, Result};
 
 /// What a widget render shows.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum WidgetOf {
+pub enum WidgetSubject {
     /// The table a UiNode holds for one of its inputs, drawn by the UiNode placed alone: a
     /// Keyframes' curve, a Color Ramp's colours.
     Table(TableAt),
@@ -40,14 +40,13 @@ pub enum WidgetOf {
     Spectrum(NodeId),
 }
 
-impl WidgetOf {
+impl WidgetSubject {
     /// The UiNode it shows something of; `None` for a scene's table, which no widget renders.
     fn node(&self) -> Option<NodeId> {
         match self {
-            WidgetOf::Table(TableAt::NodeInput { node, .. }) | WidgetOf::Spectrum(node) => {
-                Some(*node)
-            }
-            WidgetOf::Table(TableAt::Scene(_)) => None,
+            WidgetSubject::Table(TableAt::NodeInput { node, .. })
+            | WidgetSubject::Spectrum(node) => Some(*node),
+            WidgetSubject::Table(TableAt::Scene(_)) => None,
         }
     }
 }
@@ -88,8 +87,8 @@ impl WidgetImage<'_> {
 /// drawn; the next frame renders those asked for, and drops the others.
 #[derive(Default)]
 pub struct WidgetRenders {
-    requested: BTreeMap<WidgetOf, WidgetRequest>,
-    renders: BTreeMap<WidgetOf, WidgetRender>,
+    requested: BTreeMap<WidgetSubject, WidgetRequest>,
+    renders: BTreeMap<WidgetSubject, WidgetRender>,
     /// The built-in scenes they place, by their ids, each made the first time a widget asks for
     /// it, under a scene id of its own: the document holds one only where the user placed it.
     built_in_scenes: HashMap<&'static str, Scene>,
@@ -97,9 +96,12 @@ pub struct WidgetRenders {
 
 #[derive(Default)]
 struct WidgetRender {
-    /// The compile key of its UiNode placed alone (`widget_compile_key`) it was last compiled for:
-    /// set as the compile starts, so a failing one is not retried every frame.
+    /// The compile key (`widget_compile_key`) it was last compiled for: set as the compile starts,
+    /// so a failing one is not retried every frame.
     compiled_from: Option<u64>,
+    /// What its compile key was last worked out from: the key is worked out again only once one
+    /// of them changes, not every frame.
+    keyed_at: Option<KeyedAt>,
     compiling: Option<TaskHandle<CompiledSimulation>>,
     driven: DrivenSimulation,
     texture: Option<BoundTexture>,
@@ -110,10 +112,18 @@ struct WidgetRender {
     render_failure: Option<Error>,
 }
 
+/// All a widget render's compile key depends on.
+#[derive(Clone, Copy, PartialEq)]
+struct KeyedAt {
+    revision: u64,
+    drawn_by: DrawnBy,
+    debug_options: CompileDebugOptions,
+}
+
 impl WidgetRenders {
     /// Asks for the render of `of`, as `request` says, for the next frame; returns what the last
     /// one gave.
-    pub fn show(&mut self, of: WidgetOf, request: WidgetRequest) -> WidgetImage<'_> {
+    pub fn show(&mut self, of: WidgetSubject, request: WidgetRequest) -> WidgetImage<'_> {
         self.requested.insert(of.clone(), request);
         let Some(render) = self.renders.get(&of) else {
             return WidgetImage::Waiting;
@@ -170,9 +180,9 @@ impl EditorState {
     }
 
     /// Drops the widget renders not `requested`, freeing their textures.
-    fn drop_hidden_widget_renders(&mut self, requested: &BTreeMap<WidgetOf, WidgetRequest>) {
+    fn drop_hidden_widget_renders(&mut self, requested: &BTreeMap<WidgetSubject, WidgetRequest>) {
         let renders = &mut self.widget_renders.renders;
-        let hidden: Vec<WidgetOf> = (renders.keys())
+        let hidden: Vec<WidgetSubject> = (renders.keys())
             .filter(|at| !requested.contains_key(*at))
             .cloned()
             .collect();
@@ -191,35 +201,19 @@ impl EditorState {
     /// installs a compile once finished, and renders it as `request` asks.
     fn refresh_widget_render(
         &mut self,
-        of: &WidgetOf,
+        of: &WidgetSubject,
         (scene, node): (SceneId, NodeId),
         request: WidgetRequest,
     ) {
-        let debug_options = CompileDebugOptions::current();
-        let keyed = self.widget_compile_key(of, (scene, node), request.drawn_by, debug_options);
-        match keyed {
-            Ok((key, ui_graph)) => {
-                let compiled_from =
-                    (self.widget_renders.renders.get(of)).and_then(|render| render.compiled_from);
-                if compiled_from != Some(key) {
-                    let started = self.start_widget_compile(of, ui_graph, debug_options);
-                    let render = self.widget_renders.renders.entry(of.clone()).or_default();
-                    render.compiled_from = Some(key);
-                    match started {
-                        Ok(handle) => {
-                            render.compiling = Some(handle);
-                            render.compile_failure = None;
-                        }
-                        Err(error) => render.compile_failure = Some(error),
-                    }
-                }
-            }
-            // Compiled again once the key can be worked out.
-            Err(error) => {
-                let render = self.widget_renders.renders.entry(of.clone()).or_default();
-                render.compiled_from = None;
-                render.compile_failure = Some(error);
-            }
+        let keyed_at = KeyedAt {
+            revision: self.document.revision(),
+            drawn_by: request.drawn_by,
+            debug_options: CompileDebugOptions::current(),
+        };
+        let is_keyed = (self.widget_renders.renders.get(of))
+            .is_some_and(|render| render.keyed_at == Some(keyed_at));
+        if !is_keyed {
+            self.compile_widget_render_if_changed(of, (scene, node), keyed_at);
         }
         let clock = self.gpu_lane.clock.current();
         let audio = self.stepped_audio_argument(clock);
@@ -263,7 +257,7 @@ impl EditorState {
             // The device was recreated, the simulation dropped: it compiles again, for the new
             // one, at the next frame.
             Err(error) if error.find::<DeviceLost>().is_some() => {
-                render.compiled_from = None;
+                (render.compiled_from, render.keyed_at) = (None, None);
                 if let Some(texture) = render.texture.take() {
                     self.egui_renderer.free_texture(&texture.texture_id);
                 }
@@ -274,19 +268,60 @@ impl EditorState {
         render.render_failure = bound.err();
     }
 
+    /// Works out the compile key of the render of `of`, of the UiNode `node` of `scene`, as
+    /// `keyed_at` says, and compiles it when the key changed.
+    fn compile_widget_render_if_changed(
+        &mut self,
+        of: &WidgetSubject,
+        shown: (SceneId, NodeId),
+        keyed_at: KeyedAt,
+    ) {
+        let debug_options = keyed_at.debug_options;
+        let keyed = self.widget_compile_key(of, shown, keyed_at.drawn_by, debug_options);
+        let render = match keyed {
+            Ok((key, ui_graph)) => {
+                let compiled_from =
+                    (self.widget_renders.renders.get(of)).and_then(|render| render.compiled_from);
+                let started = (compiled_from != Some(key))
+                    .then(|| self.start_widget_compile(of, ui_graph, debug_options));
+                let render = self.widget_renders.renders.entry(of.clone()).or_default();
+                match started {
+                    Some(Ok(handle)) => {
+                        render.compiling = Some(handle);
+                        render.compile_failure = None;
+                    }
+                    Some(Err(error)) => render.compile_failure = Some(error),
+                    None => {}
+                }
+                render.compiled_from = Some(key);
+                render
+            }
+            // Compiled again once the key can be worked out, after the document changes.
+            Err(error) => {
+                let render = self.widget_renders.renders.entry(of.clone()).or_default();
+                render.compiled_from = None;
+                render.compile_failure = Some(error);
+                render
+            }
+        };
+        render.keyed_at = Some(keyed_at);
+    }
+
     /// The compile key of the render of `of`, of the UiNode `node` of `scene`, drawn as `drawn_by`
     /// says, and the graph it compiles.
     fn widget_compile_key(
         &mut self,
-        of: &WidgetOf,
+        of: &WidgetSubject,
         shown: (SceneId, NodeId),
         drawn_by: DrawnBy,
         debug_options: CompileDebugOptions,
     ) -> Result<(u64, UiGraph)> {
         let drawing = self.widget_renders.built_in_scene(drawn_by.built_in())?;
         match of {
-            WidgetOf::Table(_) => table_compile_key(&self.document, shown, &drawing, debug_options),
-            WidgetOf::Spectrum(_) => {
+            WidgetSubject::Table(_) => {
+                table_compile_key(&self.document, shown, &drawing, debug_options)
+            }
+            WidgetSubject::Spectrum(_) => {
                 let spectrum = self.widget_renders.built_in_scene(spectrum_built_in())?;
                 spectrum_compile_key(&self.document, shown, (&spectrum, &drawing), debug_options)
             }
@@ -296,7 +331,7 @@ impl EditorState {
     /// Compiles `ui_graph`, made by [`Self::widget_compile_key`], showing what draws it.
     fn start_widget_compile(
         &self,
-        of: &WidgetOf,
+        of: &WidgetSubject,
         ui_graph: UiGraph,
         debug_options: CompileDebugOptions,
     ) -> Result<TaskHandle<CompiledSimulation>> {

@@ -15,7 +15,7 @@ use super::value_widgets::color_picker;
 use crate::command::CommandQueue;
 use crate::command::commands::table::new_row_id;
 use crate::document::TableAt;
-use crate::editor_state::{PlotView, WidgetImage, WidgetOf, WidgetRenders, WidgetRequest};
+use crate::editor_state::{PlotView, WidgetImage, WidgetRenders, WidgetRequest, WidgetSubject};
 use crate::errors::show_error_body;
 use crate::number_widget::{NumberWidget, gesture_ended};
 use crate::preview::paint_checkerboard;
@@ -102,7 +102,7 @@ pub(super) fn color_ramp(
     let failure = draw_bar(
         ui,
         bar,
-        widget_renders.show(WidgetOf::Table(at.clone()), request),
+        widget_renders.show(WidgetSubject::Table(at.clone()), request),
     );
     let along = AxisMapping {
         screen: bar.x_range(),

@@ -1,15 +1,9 @@
 //! The band editor of an Audio Levels UiNode: the spectrum it hears, rendered by its widget render
-//! (`editor_state::widget_renders`, `WidgetOf::Spectrum`) on Spectrum's logarithmic axis, each
+//! (`editor_state::widget_renders`, `WidgetSubject::Spectrum`) on Spectrum's logarithmic axis, each
 //! band drawn over it as the range of frequencies it reads, through the mapping Spectrum's code
 //! reads its argument by (`coollab_formats::spectrum_position`), so a band sits over the curve it
 //! reads. Each band has a lane of its own, in their order, so a band covering the others (Volume)
-//! is grabbed as easily as they are. Dragging a band's body moves its center, dragging an edge
-//! moves that edge, the other staying (`audio_levels.set_band_span`): a command per frame, closed
-//! by one `history.end_entry` on release, one undo entry per drag recompiling nothing. A click selects a
-//! band, a double click on a lane where its band is not adds a band there, "+" adds one at 1 kHz,
-//! "-" and a band's right-click menu remove it. Under it, the selected band's name, then its
-//! center and width and the shared floor, attack and release (`node.rs`). A band is always
-//! selected: the one that took its place once it is gone, else the one before.
+//! is grabbed as easily as they are.
 
 use super::keys::{AxisMapping, on_pixels, widget_size};
 use crate::command::CommandQueue;
@@ -18,8 +12,8 @@ use crate::command::commands::audio_levels::{
 };
 use crate::command::commands::{graph, history};
 use crate::document::{NodeId, UiNode, ValueAddress, input_id};
-use crate::editor_state::{PlotView, WidgetOf, WidgetRenders, WidgetRequest};
-use crate::errors::show_error_body;
+use crate::editor_state::{PlotView, WidgetRenders, WidgetRequest, WidgetSubject};
+use crate::errors::{Errors, Location, show_error_body};
 use crate::widgets::{self, Enabled, context_menu, icon_button};
 use coollab_formats::{
     AudioBands, BandId, DrawnBy, spectrum_frequency_in_hertz, spectrum_position,
@@ -59,13 +53,15 @@ const VIEW: PlotView = PlotView {
 /// What the editor keeps between frames.
 #[derive(Clone, Default)]
 struct Memory {
+    /// The band whose center and width the Inspector shows.
     selected: Option<BandId>,
-    /// Where the band selected last was among the bands, whose band, or the one before, is selected
-    /// once it is gone.
+    /// The index of the selected band among the bands, as of the last frame it was there: once it
+    /// is gone, the band now at that index is selected, or the last one.
     selected_index: usize,
     /// The band added by the last double click or "+", until the document holds it: selected
     /// before then, so the selection does not jump away for the frame between.
     added: Option<BandId>,
+    /// The drag under way, from the press to the release.
     drag: Option<Drag>,
     /// The band whose menu is open.
     menu_on: Option<BandId>,
@@ -74,13 +70,22 @@ struct Memory {
 #[derive(Clone, Copy)]
 struct Drag {
     band: BandId,
-    part: Part,
-    /// Where the press was, and the band's center then.
+    /// What the drag sets, decided at the press.
+    target: DragTarget,
+    /// Where the press was.
     press_x: f32,
-    center_in_hertz: f64,
-    /// The band's edge that stays where it is while the other is dragged: its lowest and highest
-    /// frequencies then, the one of the edge not grabbed.
-    span_in_hertz: (f64, f64),
+}
+
+/// What a drag of a band sets.
+#[derive(Clone, Copy)]
+enum DragTarget {
+    /// Its center, shifted by as much as the pointer since the press, from where it was then.
+    Center { at_press_in_hertz: f64 },
+    /// Its width, an edge dragged about its center a wire feeds.
+    Width,
+    /// Its span, the edge `end` dragged, the other staying at `kept_in_hertz`, where it was at
+    /// the press.
+    Span { end: End, kept_in_hertz: f64 },
 }
 
 /// What of a band the pointer is on.
@@ -115,20 +120,21 @@ impl ShownBand {
     }
 
     /// [`Self::span_in_hertz`] as positions on Spectrum's axis.
-    fn span(&self) -> (f64, f64) {
+    fn span_on_axis(&self) -> (f64, f64) {
         let (low, high) = self.span_in_hertz();
         (spectrum_position(low), spectrum_position(high))
     }
 }
 
-/// The spectrum `node`, the Audio Levels UiNode `id`, hears, its `bands` over it, edited as the
-/// module says, then the selected band's name. Returns the band selected, whose inputs the
-/// Inspector shows.
+/// The spectrum `node`, the Audio Levels UiNode `id`, hears, its `bands` over it, then
+/// [`band_toolbar`]. Returns the band selected, whose center and width the Inspector shows under
+/// it, before the shared floor, attack and release.
 pub(super) fn band_editor(
     ui: &mut Ui,
     (id, node): (NodeId, &UiNode),
     bands: &AudioBands,
     wired: &BTreeSet<InputId>,
+    errors: &mut Errors,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> Result<Option<BandId>> {
@@ -152,7 +158,7 @@ pub(super) fn band_editor(
         view: VIEW,
         drawn_by: DrawnBy::Plot,
     };
-    let failure = (widget_renders.show(WidgetOf::Spectrum(id), request)).paint(&painter, rect);
+    let failure = (widget_renders.show(WidgetSubject::Spectrum(id), request)).paint(&painter, rect);
     let lanes = Lanes {
         rect,
         count: shown.len(),
@@ -165,58 +171,12 @@ pub(super) fn band_editor(
     draw_bands(ui, &lanes, &shown, memory.selected);
 
     let edits = BandEdits { node: id, wired };
-    select_and_add(&response, &lanes, &shown, id, &mut memory, commands)?;
-    drag(ui, &response, &lanes, &shown, &edits, &mut memory, commands);
-    menu(&response, &lanes, &shown, id, &mut memory, commands);
+    select_and_add(&response, &lanes, &shown, id, &mut memory, errors, commands);
+    drag_band(ui, &response, &lanes, &shown, &edits, &mut memory, commands);
+    band_menu(&response, &lanes, &shown, id, &mut memory, commands);
     if let Some(failure) = failure {
         ui.vertical(|ui| show_error_body(ui, &failure));
-    }
-
-    let selected =
-        (memory.selected).and_then(|selected| shown.iter().find(|band| band.id == selected));
-    ui.horizontal(|ui| -> Result<()> {
-        if icon_button(ui, Enabled::Yes, regular::PLUS, ADD_BAND_LABEL)
-            .on_hover_text(ADD_BAND_LABEL)
-            .clicked()
-        {
-            let band = new_band_id()?;
-            commands.push(AddBand {
-                node: id,
-                name: None,
-                center_in_hertz: None,
-                band: Some(band),
-            });
-            (memory.selected, memory.added) = (Some(band), Some(band));
-        }
-        if let Some(selected) = selected {
-            if icon_button(ui, may_remove(&shown), regular::MINUS, REMOVE_BAND_LABEL)
-                .on_hover_text(REMOVE_BAND_LABEL)
-                .clicked()
-            {
-                commands.push(RemoveBand {
-                    node: id,
-                    band: selected.id,
-                });
-            }
-            let draft_id = egui::Id::unique(("band_name", id, selected.id));
-            let (_, committed) = widgets::text_field_committed_on_blur(
-                ui,
-                draft_id,
-                &selected.name,
-                widgets::Lines::One,
-                "Name",
-            );
-            if let Some(name) = committed.filter(|name| !name.is_empty()) {
-                commands.push(RenameBand {
-                    node: id,
-                    band: selected.id,
-                    name,
-                });
-            }
-        }
-        Ok(())
-    })
-    .inner?;
+    band_toolbar(ui, id, &shown, &mut memory, errors, commands);
     if let Some(index) =
         (memory.selected).and_then(|selected| shown.iter().position(|band| band.id == selected))
     {
@@ -225,6 +185,77 @@ pub(super) fn band_editor(
     let selected = memory.selected;
     ui.data_mut(|data| data.insert_temp(memory_id, memory));
     Ok(selected)
+}
+    }
+/// "+" adds a band at 1 kHz, "-" removes the selected band, then the selected band's name.
+fn band_toolbar(
+    ui: &mut Ui,
+    node: NodeId,
+    shown: &[ShownBand],
+    memory: &mut Memory,
+    errors: &mut Errors,
+    commands: &mut CommandQueue,
+) {
+
+    let selected =
+        (memory.selected).and_then(|selected| shown.iter().find(|band| band.id == selected));
+    ui.horizontal(|ui| {
+        if icon_button(ui, Enabled::Yes, regular::PLUS, ADD_BAND_LABEL)
+            .on_hover_text(ADD_BAND_LABEL)
+            .clicked()
+        {
+            add_band(node, None, memory, errors, commands);
+        }
+        let Some(selected) = selected else {
+            return;
+        };
+        if icon_button(ui, may_remove(shown), regular::MINUS, REMOVE_BAND_LABEL)
+            .on_hover_text(REMOVE_BAND_LABEL)
+            .clicked()
+        {
+            commands.push(RemoveBand {
+                node,
+                band: selected.id,
+            });
+        }
+        let draft_id = egui::Id::unique(("band_name", node, selected.id));
+        let (_, committed) = widgets::text_field_committed_on_blur(
+            ui,
+            draft_id,
+            &selected.name,
+            widgets::Lines::One,
+            "Name",
+        );
+        if let Some(name) = committed.filter(|name| !name.is_empty()) {
+            commands.push(RenameBand {
+                node,
+                band: selected.id,
+                name,
+            });
+        }
+    });
+}
+
+/// Adds a band to `node`, at `center_in_hertz` (1 kHz when `None`), selected at once.
+fn add_band(
+    node: NodeId,
+    center_in_hertz: Option<f64>,
+    memory: &mut Memory,
+    errors: &mut Errors,
+    commands: &mut CommandQueue,
+) {
+    match new_band_id() {
+        Ok(band) => {
+            commands.push(AddBand {
+                node,
+                name: None,
+                center_in_hertz,
+                band: Some(band),
+            });
+            (memory.selected, memory.added) = (Some(band), Some(band));
+        }
+        Err(error) => errors.report(error, Some(Location::Nodes(vec![node]))),
+    }
 }
 
 /// Whether a band of `shown` may be removed: not the last, as `audio_levels.remove_band` refuses.
@@ -235,12 +266,12 @@ fn may_remove(shown: &[ShownBand]) -> Enabled {
     )
 }
 
-/// The inputs the Inspector shows under the band editor: the center and the width of `selected`,
-/// and every input not a band's.
-pub(super) fn shown_inputs(
+/// The inputs the Inspector hides under the band editor: the center and the width of each band
+/// but `selected`.
+pub(super) fn hidden_inputs(
     bands: &AudioBands,
     selected: Option<BandId>,
-) -> Result<impl Fn(&SlotId) -> bool> {
+) -> Result<BTreeSet<SlotId>> {
     let mut hidden = BTreeSet::new();
     for band in bands
         .bands()
@@ -250,7 +281,7 @@ pub(super) fn shown_inputs(
         hidden.insert(band.center_id()?);
         hidden.insert(band.width_id()?);
     }
-    Ok(move |slot: &SlotId| !hidden.contains(slot))
+    Ok(hidden)
 }
 
 /// The bands of `node`, at the values their inputs take.
@@ -281,8 +312,8 @@ fn shown_bands(node: &UiNode, bands: &AudioBands) -> Result<Vec<ShownBand>> {
         .collect()
 }
 
-/// Selects the band that took the place of the one selected when it is gone - the one before when
-/// it was the last - or the first when none was yet.
+/// Keeps a band always selected: the one that took the place of the one selected when it is gone -
+/// the one before when it was the last - or the first when none was yet.
 fn keep_a_band_selected(shown: &[ShownBand], memory: &mut Memory) {
     let is_shown = |band: BandId| shown.iter().any(|shown| shown.id == band);
     if (memory.selected)
@@ -317,7 +348,7 @@ impl Lanes {
 
     /// The left and right ends of `band` on the screen.
     fn ends(&self, band: &ShownBand) -> (f32, f32) {
-        let (low, high) = band.span();
+        let (low, high) = band.span_on_axis();
         (self.axis.to_screen(low), self.axis.to_screen(high))
     }
 
@@ -394,31 +425,24 @@ fn select_and_add(
     lanes: &Lanes,
     shown: &[ShownBand],
     node: NodeId,
+    errors: &mut Errors,
     memory: &mut Memory,
     commands: &mut CommandQueue,
-) -> Result<()> {
+) {
     let Some(pointer) = response.interact_pointer_pos() else {
-        return Ok(());
+        return;
     };
     let hit = lanes.hit(shown, pointer);
     if response.double_clicked() {
         if let Some((_, None)) | None = hit {
-            let band = new_band_id()?;
-            let position = lanes.axis.to_data(pointer.x);
-            commands.push(AddBand {
-                node,
-                name: None,
-                center_in_hertz: Some(spectrum_frequency_in_hertz(position)),
-                band: Some(band),
-            });
-            (memory.selected, memory.added) = (Some(band), Some(band));
+            let center = spectrum_frequency_in_hertz(lanes.axis.to_data(pointer.x));
+            add_band(node, Some(center), memory, errors, commands);
         }
     } else if response.clicked()
         && let Some((band, Some(_))) = hit
     {
         memory.selected = Some(band.id);
     }
-    Ok(())
 }
 
 /// What a drag sets: the values of a band's inputs no wire feeds.
@@ -432,7 +456,27 @@ impl BandEdits<'_> {
         self.wired.contains(&input_id(slot.as_str()))
     }
 
-    fn set_span(&self, band: BandId, (low, high): (f64, f64)) -> SetBandSpan {
+    /// What a drag of `band` pressed on `part` sets; `None` when a wire feeds it.
+    fn target(&self, band: &ShownBand, part: Part) -> Option<DragTarget> {
+        match part {
+            Part::Body if !self.is_wired(&band.center_slot) => Some(DragTarget::Center {
+                at_press_in_hertz: band.center_in_hertz,
+            }),
+            Part::Edge(_) if self.is_wired(&band.width_slot) => None,
+            Part::Edge(_) if self.is_wired(&band.center_slot) => Some(DragTarget::Width),
+            Part::Edge(end) => {
+                let (low, high) = band.span_in_hertz();
+                let kept_in_hertz = match end {
+                    End::Low => high,
+                    End::High => low,
+                };
+                Some(DragTarget::Span { end, kept_in_hertz })
+            }
+            Part::Body => None,
+        }
+    }
+
+    fn set_span_command(&self, band: BandId, (low, high): (f64, f64)) -> SetBandSpan {
         SetBandSpan {
             node: self.node,
             band,
@@ -441,7 +485,7 @@ impl BandEdits<'_> {
         }
     }
 
-    fn set(&self, slot: &SlotId, value: Value) -> graph::SetSlotValue {
+    fn set_slot_command(&self, slot: &SlotId, value: Value) -> graph::SetSlotValue {
         graph::SetSlotValue {
             node: self.node,
             slot: slot.clone(),
@@ -449,8 +493,17 @@ impl BandEdits<'_> {
         }
     }
 
-    /// The end of the undo entry of the drags of `slot`.
-    fn end_entry(&self, slot: &SlotId) -> Option<history::EndEntry> {
+    /// The end of the undo entry of a drag of `band` setting `target`.
+    fn end_entry(&self, band: &ShownBand, target: DragTarget) -> Option<history::EndEntry> {
+        let slot = match target {
+            DragTarget::Center { .. } => &band.center_slot,
+            DragTarget::Width => &band.width_slot,
+            DragTarget::Span { .. } => {
+                return Some(history::EndEntry {
+                    key: SetBandSpan::coalesce_key(self.node, band.id),
+                });
+            }
+        };
         let address = ValueAddress::NodeInput {
             node: self.node,
             slot: slot.clone(),
@@ -459,10 +512,11 @@ impl BandEdits<'_> {
     }
 }
 
-/// A band's body dragged moves its center, an edge that edge, the other kept; each pressed band
-/// is selected. A value a wire feeds stays: an edge of a band whose center is wired resizes it
-/// about its center.
-fn drag(
+/// A band's body dragged moves its center, an edge that edge, the other staying where it is
+/// (`audio_levels.set_band_span`); a pressed band is selected. A value a wire feeds stays: an edge
+/// of a band whose center is wired resizes it about its center. A command per frame, closed by one
+/// `history.end_entry` on release: one undo entry per drag, recompiling nothing.
+fn drag_band(
     ui: &Ui,
     response: &Response,
     lanes: &Lanes,
@@ -471,18 +525,18 @@ fn drag(
     memory: &mut Memory,
     commands: &mut CommandQueue,
 ) {
-    if response.drag_started()
-        && let Some(origin) = ui.input(|input| input.pointer.press_origin())
-        && let Some((band, Some(part))) = lanes.hit(shown, origin)
-    {
-        memory.selected = Some(band.id);
-        memory.drag = Some(Drag {
-            band: band.id,
-            part,
-            press_x: origin.x,
-            center_in_hertz: band.center_in_hertz,
-            span_in_hertz: band.span_in_hertz(),
-        });
+    if response.drag_started() {
+        memory.drag = None;
+        if let Some(origin) = ui.input(|input| input.pointer.press_origin())
+            && let Some((band, Some(part))) = lanes.hit(shown, origin)
+        {
+            memory.selected = Some(band.id);
+            memory.drag = (edits.target(band, part)).map(|target| Drag {
+                band: band.id,
+                target,
+                press_x: origin.x,
+            });
+        }
     }
     let dragged = memory.drag.and_then(|drag| {
         let band = shown.iter().find(|band| band.id == drag.band)?;
@@ -494,56 +548,48 @@ fn drag(
     if response.dragged()
         && let Some(pointer) = response.interact_pointer_pos()
     {
-        match drag.part {
-            Part::Body if !edits.is_wired(&band.center_slot) => {
+        let frequency = || spectrum_frequency_in_hertz(lanes.axis.to_data(pointer.x));
+        match drag.target {
+            DragTarget::Center { at_press_in_hertz } => {
                 let shift = f64::from(pointer.x - drag.press_x) * lanes.axis.data_per_point();
-                let position = (spectrum_position(drag.center_in_hertz) + shift).clamp(0.0, 1.0);
+                let position = (spectrum_position(at_press_in_hertz) + shift).clamp(0.0, 1.0);
                 let center =
                     Value::Frequency(FrequencyValue(spectrum_frequency_in_hertz(position)));
-                commands.push(edits.set(&band.center_slot, center));
+                commands.push(edits.set_slot_command(&band.center_slot, center));
             }
-            Part::Edge(end) if !edits.is_wired(&band.width_slot) => {
-                let frequency = spectrum_frequency_in_hertz(lanes.axis.to_data(pointer.x));
-                if edits.is_wired(&band.center_slot) {
-                    let width = (2.0 * (frequency / band.center_in_hertz).log2().abs())
-                        .max(MIN_WIDTH_IN_OCTAVES);
-                    commands.push(edits.set(&band.width_slot, Value::Number(NumberValue(width))));
-                } else {
-                    commands.push(edits.set_span(drag.band, dragged_span(drag, end, frequency)));
-                }
+            DragTarget::Width => {
+                let width = (2.0 * (frequency() / band.center_in_hertz).log2().abs())
+                    .max(MIN_WIDTH_IN_OCTAVES);
+                let width = Value::Number(NumberValue(width));
+                commands.push(edits.set_slot_command(&band.width_slot, width));
             }
-            Part::Body | Part::Edge(_) => {}
+            DragTarget::Span { end, kept_in_hertz } => {
+                let span = dragged_span(end, kept_in_hertz, frequency());
+                commands.push(edits.set_span_command(band.id, span));
+            }
         }
     }
     if response.drag_stopped() {
-        let end_entry = match drag.part {
-            Part::Body => edits.end_entry(&band.center_slot),
-            Part::Edge(_) if edits.is_wired(&band.center_slot) => edits.end_entry(&band.width_slot),
-            Part::Edge(_) => Some(history::EndEntry {
-                key: SetBandSpan::coalesce_key(edits.node, drag.band),
-            }),
-        };
-        if let Some(end_entry) = end_entry {
+        if let Some(end_entry) = edits.end_entry(band, drag.target) {
             commands.push(end_entry);
         }
         memory.drag = None;
     }
 }
 
-/// The span of the band `drag` holds once the edge `end` is dragged to `frequency`, the other edge
-/// where it was, the band never narrower than [`MIN_WIDTH_IN_OCTAVES`]: an edge dragged past the
+/// The span of a band once its edge `end` is dragged to `frequency`, its other edge kept at
+/// `kept_in_hertz`, the band never narrower than [`MIN_WIDTH_IN_OCTAVES`]: an edge dragged past the
 /// other stops short of it.
-fn dragged_span(drag: Drag, end: End, frequency: f64) -> (f64, f64) {
-    let (low, high) = drag.span_in_hertz;
+fn dragged_span(end: End, kept_in_hertz: f64, frequency: f64) -> (f64, f64) {
     let least_ratio = 2f64.powf(MIN_WIDTH_IN_OCTAVES);
     match end {
-        End::Low => (frequency.min(high / least_ratio), high),
-        End::High => (low, frequency.max(low * least_ratio)),
+        End::Low => (frequency.min(kept_in_hertz / least_ratio), kept_in_hertz),
+        End::High => (kept_in_hertz, frequency.max(kept_in_hertz * least_ratio)),
     }
 }
 
 /// A right click on a band opens its menu: remove it, unless it is the last.
-fn menu(
+fn band_menu(
     response: &Response,
     lanes: &Lanes,
     shown: &[ShownBand],

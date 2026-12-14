@@ -9,7 +9,7 @@
 use super::EditorState;
 use super::GpuLane;
 use super::driven_simulation::bind_texture;
-use super::widget_renders::WidgetOf;
+use super::widget_renders::WidgetSubject;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
 use crate::document::{NodeId, SceneId, TranslatedParticleScene};
@@ -98,7 +98,7 @@ pub(super) struct GraphCompile {
 pub(super) enum CompiledFor {
     Preview,
     /// The render an Inspector widget draws over (`widget_renders`).
-    Widget(WidgetOf),
+    Widget(WidgetSubject),
 }
 
 /// What of its graph a compile shows.

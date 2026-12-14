@@ -1,4 +1,4 @@
-use super::audio_levels::{band_editor, shown_inputs};
+use super::audio_levels::{band_editor, hidden_inputs};
 use super::editing_spec::editing_spec_editor;
 use super::hint;
 use super::quality::quality_editor;
@@ -14,7 +14,7 @@ use crate::document::{
     is_mappable,
 };
 use crate::editor_state::WidgetRenders;
-use crate::errors::show_error_body;
+use crate::errors::{Errors, show_error_body};
 use crate::node_graph::node_toggles;
 use crate::placeable::{FittingScene, implementations};
 use crate::searchable_dropdown::{DropdownEntry, searchable_dropdown};
@@ -39,6 +39,7 @@ pub(super) fn show_node(
     id: NodeId,
     widget_renders: &mut WidgetRenders,
     bake_decisions: &BakeDecisions,
+    errors: &mut Errors,
     commands: &mut CommandQueue,
 ) {
     let document = context.document();
@@ -85,7 +86,7 @@ pub(super) fn show_node(
         }
         UiNodeKind::Value(value) => {
             label_editor(ui, id, &value.label, commands);
-            value_grid(ui, context, (id, node), wired, &|_| true, commands);
+            value_grid(ui, context, (id, node), wired, &BTreeSet::new(), commands);
             return editing_spec_editor(ui, id, node, &value.editing_spec, commands);
         }
         UiNodeKind::Input(input) => {
@@ -109,7 +110,7 @@ pub(super) fn show_node(
                     ),
                 );
             }
-            value_grid(ui, context, (id, node), wired, &|_| true, commands);
+            value_grid(ui, context, (id, node), wired, &BTreeSet::new(), commands);
             return editing_spec_editor(ui, id, node, &input.editing_spec, commands);
         }
         UiNodeKind::Output(output) => {
@@ -122,11 +123,21 @@ pub(super) fn show_node(
         }
         UiNodeKind::Expression(expression) => expression_editor(ui, id, expression, commands),
         UiNodeKind::AudioLevels(bands) => {
-            let shown = band_editor(ui, (id, node), bands, wired, widget_renders, commands)
-                .and_then(|selected| shown_inputs(bands, selected));
-            match shown {
-                Ok(shown) => {
-                    value_grid(ui, context, (id, node), wired, &shown, commands);
+            // Errors only from deriving the bands' slots, the same every frame: shown in place,
+            // where they are looked for. What a gesture failed to do went to `errors`.
+            let hidden = band_editor(
+                ui,
+                (id, node),
+                bands,
+                wired,
+                widget_renders,
+                errors,
+                commands,
+            )
+            .and_then(|selected| hidden_inputs(bands, selected));
+            match hidden {
+                Ok(hidden) => {
+                    value_grid(ui, context, (id, node), wired, &hidden, commands);
                 }
                 Err(error) => {
                     show_error_body(ui, &error);
@@ -197,7 +208,7 @@ fn show_inputs(
 ) -> usize {
     let document = context.document();
     show_picks(ui, context, (id, node), widget_renders, commands)
-        + value_grid(ui, context, (id, node), wired, &|_| true, commands)
+        + value_grid(ui, context, (id, node), wired, &BTreeSet::new(), commands)
         + table_inputs(ui, document, id, node, wired, widget_renders, commands)
 }
 
@@ -284,13 +295,13 @@ fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
 /// for the preview's next step. One a controller can drive
 /// says the controls mapped onto it, and its label's menu maps another; in
 /// Learn mode it is selected for the next control moved instead of edited.
-/// Only the inputs `keep` keeps. Returns how many it shows.
+/// None of the inputs `hidden` holds. Returns how many it shows.
 fn value_grid(
     ui: &mut Ui,
     context: &InspectorContext,
     (id, node): (NodeId, &UiNode),
     wired: &BTreeSet<InputId>,
-    keep: &dyn Fn(&SlotId) -> bool,
+    hidden: &BTreeSet<SlotId>,
     commands: &mut CommandQueue,
 ) -> usize {
     let mapping_context = context.mapping;
@@ -308,7 +319,7 @@ fn value_grid(
             for slot in node.scene_inputs() {
                 // Drawn above as icon toggles, or as the pick of the function it places, or
                 // below as the table it holds.
-                if !keep(&slot.contract.id)
+                if hidden.contains(&slot.contract.id)
                     || wired.contains(&input_id(slot.contract.id.as_str()))
                     || toggles.contains(&slot.contract.id)
                     || places_a_function(slot, node.dimension())

@@ -41,7 +41,7 @@ mod widget_renders;
 pub use driven_simulation::PlotView;
 pub(crate) use driven_simulation::{first_image, role_values};
 pub use painting::PaintTarget;
-pub use widget_renders::{WidgetImage, WidgetOf, WidgetRenders, WidgetRequest};
+pub use widget_renders::{WidgetImage, WidgetRenders, WidgetRequest, WidgetSubject};
 
 use compiler::BakeDecisions;
 use coollab_formats::GraphTemplate;

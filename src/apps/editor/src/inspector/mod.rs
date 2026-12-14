@@ -30,6 +30,7 @@ mod wire;
 use crate::command::CommandQueue;
 use crate::controller_widgets::MappingContext;
 use crate::editor_state::WidgetRenders;
+use crate::errors::Errors;
 use crate::node_graph::NodeGraphState;
 use compiler::BakeDecisions;
 use coollab_scenes::SceneLibrary;
@@ -48,6 +49,7 @@ pub fn show_inspector(
     library: &SceneLibrary,
     widget_renders: &mut WidgetRenders,
     bake_decisions: &BakeDecisions,
+    errors: &mut Errors,
     commands: &mut CommandQueue,
 ) {
     let document = mapping.sources.document;
@@ -71,6 +73,7 @@ pub fn show_inspector(
                 *node,
                 widget_renders,
                 bake_decisions,
+                errors,
                 commands,
             );
         }
