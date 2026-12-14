@@ -11,6 +11,8 @@ use crate::test_harness::TestEditor;
 use crate::theme::Theme;
 use crate::window_placement::WindowPlacement;
 use control::{AudioDevice, AudioInputChoice};
+use persistence::Migration;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -84,20 +86,10 @@ fn the_machine_keeps_the_id_it_drew_the_first_time() {
 /// `deny_unknown_fields` makes a field renamed without its migration fail here.
 #[test]
 fn every_versions_files_still_load() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
-    let user: UserSettings = persistence::read_versioned(
-        &fixtures.join("user_settings.v1.json5"),
-        UserSettings::MIGRATIONS,
-    )
-    .unwrap()
-    .unwrap();
+    let user: UserSettings = read_fixture("user_settings.v1.json5", UserSettings::MIGRATIONS);
     assert_eq!(user.user_name.as_deref(), Some("Jules"));
-    let machine: MachineSettings = persistence::read_versioned(
-        &fixtures.join("machine_settings.v1.json5"),
-        MachineSettings::MIGRATIONS,
-    )
-    .unwrap()
-    .unwrap();
+    let machine: MachineSettings =
+        read_fixture("machine_settings.v1.json5", MachineSettings::MIGRATIONS);
     assert_eq!(machine.name.as_deref(), Some("laptop"));
     let mixer = |id: Option<&str>| {
         AudioInputChoice::Device(AudioDevice {
@@ -110,38 +102,36 @@ fn every_versions_files_still_load() {
         mixer(None),
         "a device saved by its name"
     );
-    let machine: MachineSettings = persistence::read_versioned(
-        &fixtures.join("machine_settings.v2.json5"),
-        MachineSettings::MIGRATIONS,
-    )
-    .unwrap()
-    .unwrap();
+    let machine: MachineSettings =
+        read_fixture("machine_settings.v2.json5", MachineSettings::MIGRATIONS);
     assert_eq!(
         machine.audio_input,
         mixer(Some(
             "wasapi:{0.0.1.00000000}.{6f3d5b2e-0000-0000-0000-000000000000}"
         ))
     );
-    let id: String =
-        persistence::read_versioned(&fixtures.join("machine_id.v1.json5"), MACHINE_ID_MIGRATIONS)
-            .unwrap()
-            .unwrap();
+    let id: String = read_fixture("machine_id.v1.json5", MACHINE_ID_MIGRATIONS);
     assert_eq!(id, "0123456789abcdef");
-    let recent: Vec<PathBuf> = persistence::read_versioned(
-        &fixtures.join("recent_projects.v1.json5"),
-        RECENT_PROJECTS_MIGRATIONS,
-    )
-    .unwrap()
-    .unwrap();
+    let recent: Vec<PathBuf> = read_fixture("recent_projects.v1.json5", RECENT_PROJECTS_MIGRATIONS);
     assert_eq!(recent, [PathBuf::from("C:/Projects/Waves")]);
-    let placement: WindowPlacement = persistence::read_versioned(
-        &fixtures.join("window_placement.v1.json5"),
-        WINDOW_PLACEMENT_MIGRATIONS,
-    )
-    .unwrap()
-    .unwrap();
+    let placement: WindowPlacement =
+        read_fixture("window_placement.v1.json5", WINDOW_PLACEMENT_MIGRATIONS);
     assert!(placement.maximized);
     assert_eq!(placement.monitor.area.x, 1920);
+}
+
+/// The fixture `name`, read from a copy: a file of an older version is kept beside it as a backup
+/// as it is read, which must not land in the fixtures.
+fn read_fixture<T: DeserializeOwned>(name: &str, migrations: &[Migration]) -> T {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join(name);
+    let folder = tempfile::tempdir().unwrap();
+    let copy = folder.path().join(name);
+    std::fs::copy(fixture, &copy).unwrap();
+    persistence::read_versioned(&copy, migrations)
+        .unwrap()
+        .unwrap()
 }
 
 /// The theme switches back and forth, and the editor draws in it.
