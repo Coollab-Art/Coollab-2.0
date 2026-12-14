@@ -13,6 +13,7 @@ use image::GenericImageView;
 use runtime::PlaybackSpeed;
 use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
+use utils::DebugOptionValue;
 
 /// The user can fix it, so it must not read as a bug of ours.
 #[test]
@@ -407,6 +408,64 @@ fn reopening_a_project_restores_its_playback() {
             playback: expected
         }
     );
+}
+
+/// The GPU crashing on the preview pauses it, the project reopened included, so a scene too
+/// heavy for the GPU does not crash it at every frame and every launch, until the user resumes
+/// it (feedback 2026-12-12-fdbc76c9).
+#[test]
+fn a_gpu_crash_pauses_the_preview_until_resumed_even_once_reopened() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let fault = |value| commands::debug_options::Set {
+        id: "fault.gpu_device_lost".to_owned(),
+        value: DebugOptionValue::Switch(value),
+    };
+    editor.run_command(fault(true)).unwrap();
+    editor.step();
+    editor.run_command(fault(false)).unwrap();
+    editor.settle();
+    while editor.take_error().is_some() {}
+    let is_paused = |editor: &mut TestEditor| {
+        editor.errors.status(&StatusKey::GpuCrash).is_some()
+            && matches!(
+                editor.try_run_command(commands::preview::Screenshot),
+                Ok(CommandCompletion::Unavailable { .. })
+            )
+    };
+    assert!(is_paused(&mut editor));
+
+    let first = folder(&editor);
+    let views_folder = editor.projects().views_folder.clone();
+    let id = editor.projects().current.as_ref().unwrap().id().to_owned();
+    editor.step_until("the view saved", |_| {
+        read_view(&views_folder, &id)
+            .ok()
+            .flatten()
+            .is_some_and(|view| view.preview_crashed_the_gpu)
+    });
+    editor.run_command(commands::project::New).unwrap();
+    editor.settle();
+    assert!(editor.errors.status(&StatusKey::GpuCrash).is_none());
+    editor
+        .run_command(commands::project::Open {
+            path: first.join(MANIFEST),
+        })
+        .unwrap();
+    // What a reopened project previews is what is placed next, which an edit does not resume.
+    place(&mut editor, "generator.fs", Pos2::new(100.0, 0.0));
+    editor.settle();
+    while editor.take_error().is_some() {}
+    assert!(is_paused(&mut editor));
+
+    editor.run_command(commands::preview::Resume).unwrap();
+    editor.settle();
+    assert!(editor.errors.status(&StatusKey::GpuCrash).is_none());
+    assert!(!matches!(
+        editor.try_run_command(commands::preview::Screenshot),
+        Ok(CommandCompletion::Unavailable { .. })
+    ));
 }
 
 /// A speed dragged in the playback bar is one undo entry, which undo takes back.

@@ -84,6 +84,8 @@ fn every_fault_surfaces_an_error() {
                 })
                 .unwrap();
         }
+        // A device lost pauses the preview until resumed, which the faults after it render.
+        editor.try_run_command(commands::preview::Resume).unwrap();
     }
     let surfaced = std::iter::from_fn(|| editor.take_error()).count();
     assert_eq!(surfaced, faults.len());

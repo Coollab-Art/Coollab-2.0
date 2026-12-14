@@ -55,7 +55,7 @@ use coollab_scenes::SceneLibrary;
 use frame::FrameBudget;
 use profiler::ScopeRecorder;
 use runtime::{LiveClock, Runtime};
-use utils::{ImageSize, Result, foldwatch};
+use utils::{Error, ImageSize, Result, foldwatch};
 use web_time::Instant;
 
 use crate::cleanup_prompt::Cleanup;
@@ -285,6 +285,9 @@ pub struct EditorState {
     /// The frames whose GPU work the GPU has not finished: once
     /// `FramesInFlight::MAX` are, a frame submits none.
     frames_in_flight: FramesInFlight,
+    /// Why the preview renders nothing: the GPU crashed rendering it, here or in an earlier
+    /// session of the project (`ProjectView`), until `preview.resume`.
+    preview_gpu_crash: Option<Error>,
     /// `gpu.capture_frames` under way or waiting.
     preview_captures: PreviewCaptures,
     /// What the preview's ops and UiNodes cost, every frame.
@@ -552,6 +555,7 @@ impl EditorState {
             scope_recordings: ScopeRecordings::new(scope_recorder),
             resource_monitor: ResourceMonitor::new(),
             frames_in_flight: FramesInFlight::default(),
+            preview_gpu_crash: None,
             preview_captures: PreviewCaptures::default(),
             preview_profile: PreviewProfile::default(),
             frame_times,

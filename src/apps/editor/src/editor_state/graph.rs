@@ -11,7 +11,7 @@ use super::GpuLane;
 use super::driven_simulation::bind_texture;
 use super::widget_renders::WidgetSubject;
 use crate::command::PreviewSource;
-use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
+use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE, FAULT_GPU_DEVICE};
 use crate::document::{NodeId, SceneId, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
@@ -551,6 +551,16 @@ impl EditorState {
         let Some(render_size) = self.preview_size else {
             return Ok(()); // The Preview tab hasn't been laid out yet.
         };
+        // Told by its own status (`StatusKey::GpuCrash`).
+        if self.preview_gpu_crash.is_some() {
+            return Ok(());
+        }
+        if FAULT_GPU_DEVICE.is_on() {
+            self.pause_after_a_gpu_crash(user_error!(
+                "the GPU was lost (pretend, from the Debug menu)"
+            ));
+            return self.projects.view_changed();
+        }
         // A few textures' worth.
         const TINY_BUDGET_IN_BYTES: u64 = 16 << 20;
         self.gpu_lane
@@ -602,10 +612,11 @@ impl EditorState {
                 return Ok(());
             }
             // The device was recreated, the simulation dropped: the graph compiles again, for the
-            // new one, in the background - and a failure is the compile's error.
+            // new one, in the background, and renders once the user resumes it - a scene too
+            // heavy for the GPU would crash it again and again (feedback 2026-12-12-fdbc76c9).
             Err(error) if error.find::<DeviceLost>().is_some() => {
-                self.drop_simulation();
-                return Err(error);
+                self.pause_after_a_gpu_crash(error);
+                return self.projects.view_changed();
             }
             Err(error) if error.find::<OutOfGpuMemory>().is_some() => {
                 return Err(error.fix("reset the preview's time to 0"));
@@ -623,6 +634,13 @@ impl EditorState {
 }
 
 impl EditorState {
+    /// The GPU crashed rendering the preview, as `lost` says: its simulation, built for the device
+    /// gone, is dropped, and it renders nothing until resumed.
+    fn pause_after_a_gpu_crash(&mut self, lost: Error) {
+        self.drop_simulation();
+        self.preview_gpu_crash = Some(gpu_crash(Some(lost)));
+    }
+
     /// Everything the compiled executable depends on. Moving a UiNode is not in
     /// it, so a drag does not recompile.
     pub(super) fn compile_key(&self, previewed: Previewed) -> CompileKey {
@@ -694,6 +712,18 @@ impl GpuLane {
     }
 }
 
+/// Why the preview renders nothing until resumed: the GPU crashed rendering it, of `lost` when
+/// it did in this session. "Crashed" for the user, whatever lost the device: a timeout's reset,
+/// a driver's crash, its memory.
+pub(super) fn gpu_crash(lost: Option<Error>) -> Error {
+    let headline = "paused the preview: the GPU crashed while rendering this scene";
+    match lost {
+        Some(lost) => lost.context(headline),
+        None => user_error!("{headline}"),
+    }
+    .fix("make the scene lighter (fewer particles, a smaller radius, a lower resolution), then click Resume")
+}
+
 /// The preview as `preview.screenshot` reads it: frames read back from
 /// the GPU and PNG-encoded by a task.
 pub(super) struct RuntimePreview<'a> {
@@ -702,11 +732,16 @@ pub(super) struct RuntimePreview<'a> {
     /// The values its simulation reads; `None` until a compile lands.
     pub values: Option<&'a ValueStore>,
     pub clock: &'a mut LiveClock,
+    pub is_paused_by_a_gpu_crash: bool,
 }
 
 impl PreviewSource for RuntimePreview<'_> {
     fn has_preview(&self) -> bool {
         self.preview_texture.is_some()
+    }
+
+    fn is_paused_by_a_gpu_crash(&self) -> bool {
+        self.is_paused_by_a_gpu_crash
     }
 
     fn has_simulation(&self) -> bool {

@@ -185,6 +185,7 @@ registry! {
     entry!(preview::pause::Pause),
     entry!(preview::play::Play),
     entry!(preview::reset_time::ResetTime),
+    entry!(preview::resume::Resume),
     entry!(preview::seek::Seek),
     entry!(preview::set_speed::SetSpeed),
     entry!(preview::show_output::ShowOutput),

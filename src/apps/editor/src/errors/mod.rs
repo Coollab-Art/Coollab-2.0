@@ -56,6 +56,8 @@ pub enum StatusKey {
     /// Not drawn over the preview, which still shows what was asked.
     RenderWarning,
     GpuDevice,
+    /// The GPU crashed rendering the preview, which renders nothing until resumed.
+    GpuCrash,
     /// The audio device the project needs - the input, or the output playing its file - could not
     /// be opened, or stopped.
     AudioDevice,

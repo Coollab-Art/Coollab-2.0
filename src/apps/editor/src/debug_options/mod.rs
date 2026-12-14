@@ -85,7 +85,8 @@ utils::debug_options! {
     /// and the machine can hold: what is cached gets dropped all the time,
     /// so a bug in dropping it shows.
     pub CACHE_TINY_BUDGET: Toggle = "cache.tiny_budget";
-    /// Pretend the GPU device is lost.
+    /// Pretend the GPU device is lost rendering the preview: it pauses, as after a GPU crash,
+    /// until resumed - turning the option off leaves it paused.
     pub FAULT_GPU_DEVICE: Toggle = "fault.gpu_device_lost";
     /// Pretend the GPU runs out of memory at every render of a simulation: the preview and the
     /// widget renders halt, turned off as well, until an edit - or for the preview, a restart.

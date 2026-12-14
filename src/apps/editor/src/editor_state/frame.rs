@@ -16,7 +16,7 @@ use crate::controller_widgets::MappingContext;
 use crate::controllers::commands_from_controls;
 use crate::controllers_window::{show_controllers_window, show_view_menu, show_virtual_controller};
 use crate::debug_options::{
-    self, FAULT_AUDIO_DEVICE, FAULT_GPU_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
+    self, FAULT_AUDIO_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
 };
 use crate::document::NodeId;
 use crate::errors::{Location, StatusKey, show_errors_menu, show_errors_window};
@@ -303,15 +303,10 @@ impl EditorState {
         }
         // What the GPU finished, to whoever awaits it: a readback's callback
         // fires from here when the frame submitted nothing.
-        let polled = debug_options::or_pretend(
-            &FAULT_GPU_DEVICE,
-            self.gpu_lane.runtime.poll_device(),
-            || {
-                user_error!("the GPU device was lost (pretend, from the Debug menu)")
-                    .fix("turn off Fault: Gpu device lost in the Debug menu")
-            },
-        );
+        let polled = self.gpu_lane.runtime.poll_device();
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
+        let crash = self.preview_gpu_crash.clone().map_or(Ok(()), Err);
+        self.errors.set_status_from(StatusKey::GpuCrash, crash);
         self.keep_audio_input_open();
         let (audio, audio_file) = self.audio_problems();
         let audio = debug_options::or_pretend(&FAULT_AUDIO_DEVICE, audio, || {
@@ -377,6 +372,7 @@ impl EditorState {
             preview_texture,
             values: self.gpu_lane.preview.simulation().map(Simulation::values),
             clock: &mut self.gpu_lane.clock,
+            is_paused_by_a_gpu_crash: self.preview_gpu_crash.is_some(),
         };
         let preview_values = preview_source.values;
         let preview_size = &mut self.preview_size;
@@ -683,8 +679,12 @@ impl EditorState {
         // Taken while `ctx` still borrows the GPU lane. A restart keeps the
         // value store: they fire in the restarted simulation.
         let events_to_trigger = take(&mut ctx.events_to_trigger);
+        let resume_requested = ctx.resume_requested;
         if ctx.restart_requested {
             self.gpu_lane.restart_preview();
+        }
+        if resume_requested {
+            self.preview_gpu_crash = None;
         }
         for key in events_to_trigger {
             if let Err(error) = self.gpu_lane.trigger_event(key) {

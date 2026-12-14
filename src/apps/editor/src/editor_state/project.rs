@@ -19,6 +19,7 @@ use crate::project::{
 use scene_format::EntryMetadata;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use super::graph::gpu_crash;
 use utils::{Error, Result, ResultExt};
 
 impl EditorState {
@@ -124,6 +125,7 @@ impl EditorState {
         // happens even when the same project is opened again.
         self.drop_simulation();
         self.gpu_lane.clock = (view.preview).clock(PREVIEW_FRAME_RATE_IN_HERTZ);
+        self.preview_gpu_crash = view.preview_crashed_the_gpu.then(|| gpu_crash(None));
         self.brought_in_assets.clear();
         self.bring_ins_looked_for_at = None;
         self.show_every_interface_failure();
@@ -203,6 +205,7 @@ impl EditorState {
     pub(super) fn view(&self) -> ProjectView {
         ProjectView {
             preview: PreviewView::of(&self.gpu_lane.clock),
+            preview_crashed_the_gpu: self.preview_gpu_crash.is_some(),
         }
     }
 

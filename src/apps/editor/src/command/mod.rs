@@ -200,6 +200,8 @@ pub trait PreviewSource {
     fn has_preview(&self) -> bool;
     /// Whether a compile has landed.
     fn has_simulation(&self) -> bool;
+    /// Whether a GPU crash paused it, until `preview.resume`.
+    fn is_paused_by_a_gpu_crash(&self) -> bool;
     /// The clock the preview plays on.
     fn clock(&self) -> &LiveClock;
     /// The clock the preview plays on, which the playback commands move.
@@ -536,6 +538,8 @@ pub struct CommandContext<'a> {
     pub recompile_requested: bool,
     /// Reset the preview's time once this frame's commands have run.
     pub restart_requested: bool,
+    /// Render the preview again, paused by a GPU crash, once this frame's commands have run.
+    pub resume_requested: bool,
     /// The Events of the preview's simulation to trigger once this frame's
     /// commands have run, for its next step.
     pub events_to_trigger: Vec<ValueKey>,
@@ -623,6 +627,7 @@ impl<'a> CommandContext<'a> {
             frame_times,
             recompile_requested: false,
             restart_requested: false,
+            resume_requested: false,
             events_to_trigger: Vec::new(),
             window_captures: Vec::new(),
             ui_tree_requests: Vec::new(),

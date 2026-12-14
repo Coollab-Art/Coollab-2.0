@@ -24,6 +24,11 @@ const WHAT: &str = "view of the project";
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct ProjectView {
     pub preview: PreviewView,
+    /// The GPU crashed rendering the preview, which stays paused, the project reopened included,
+    /// until the user resumes it: a scene too heavy for the GPU would crash it again at every
+    /// launch.
+    #[serde(default)]
+    pub preview_crashed_the_gpu: bool,
 }
 
 /// Where the preview's time stands, and whether it plays.
@@ -134,6 +139,7 @@ mod tests {
                     time_in_nanoseconds: 821_280_000_000,
                     playback: Playback { playing: false },
                 },
+                preview_crashed_the_gpu: false,
             }
         );
     }

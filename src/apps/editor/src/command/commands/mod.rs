@@ -84,6 +84,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(preview::Play),
         Box::new(preview::Pause),
         Box::new(preview::ResetTime),
+        Box::new(preview::Resume),
         Box::new(graph::ConvertToInput::default()),
         Box::new(graph::ConvertToLocalValue::default()),
         Box::new(image_export_dialog::Open),
