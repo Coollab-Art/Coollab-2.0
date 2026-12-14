@@ -1,7 +1,7 @@
 //! A Math Expression: a line of WGSL typed on its UiNode (`a * sin(b)`), placed as the Brick it
 //! makes - a generator whose inputs are the names it reads, each a `Number`, and whose one output
 //! is what it returns, of the type the user picks. No project holds its scene: each declaration
-//! makes its own.
+//! makes its own. See `363-Math Expression.md`.
 
 use crate::brick::BrickText;
 use compiler::{SharedModuleResolver, is_wgsl_word, wgsl_type_of};
