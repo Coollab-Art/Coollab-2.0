@@ -140,6 +140,7 @@ impl Document {
             | Edit::RemoveControllerMapping(_)
             | Edit::SetControlReading { .. }
             | Edit::SetPlaybackSpeed(_)
+            | Edit::SetAudioSource(_)
             | Edit::AddRow { .. }
             | Edit::RemoveRow { .. }
             | Edit::SetCell { .. }

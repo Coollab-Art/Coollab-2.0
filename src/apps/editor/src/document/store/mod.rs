@@ -28,13 +28,14 @@
 //! which linked file, keyed by `<asset>/<machine>` so each machine writes
 //! keys of its own, one of the controller mappings, keyed by id, each a
 //! map of its fields, written only when they change, one of how each
-//! control's messages are read, keyed by the control, and one of how the
-//! project plays, its speed. See
+//! control's messages are read, keyed by the control, one of how the
+//! project plays, its speed, and one of where its audio comes from. See
 //! `207-Project Document and Sync.md`, `208-Project Assets.md`,
 //! `211-Scenes and Library Copies.md` and
 //! `257-Authored Tables in the Document.md`.
 
 mod assets;
+mod audio;
 mod control_readings;
 mod controller_mappings;
 mod nodes;
@@ -44,6 +45,7 @@ mod undo;
 mod wires;
 
 pub(super) use assets::{assets, insert_asset, missing, remove_asset, set_missing, update_asset};
+pub(super) use audio::{AUDIO, audio_source, set_audio_source};
 pub(super) use control_readings::{CONTROL_READINGS, control_readings, set_control_reading};
 pub(super) use controller_mappings::{
     CONTROLLER_MAPPINGS, controller_mappings, insert_controller_mapping, remove_controller_mapping,

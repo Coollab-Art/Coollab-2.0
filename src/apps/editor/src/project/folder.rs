@@ -48,6 +48,9 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 ///   an older build requires each named (`{id, type}`): an image Input or Output UiNode's type.
 /// - 7: `UiNodeKind::Expression`, a Math Expression UiNode: a variant an older build refuses.
 /// - 8: `UiNodeKind::AudioLevels`, an Audio Levels UiNode: a variant an older build refuses.
+/// - 9: the `audio` root map, the project's audio source. An older build reads past a root map
+///   it doesn't know, but takes the file it names for one nothing uses, which its cleanup offers
+///   to remove, ticked by default.
 /// - 10: `WireReading::NumberToAngle`.
 pub const DOCUMENT_FORMAT: u32 = 10;
 

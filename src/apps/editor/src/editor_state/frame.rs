@@ -243,7 +243,8 @@ impl EditorState {
         self.project_authored_document();
         // Every simulation it drives steps on the frame's clock, whether or not one renders, at
         // the speed the document says, which an undo or a collaborator may have changed.
-        (self.gpu_lane.clock).next(Instant::now(), self.document.playback_speed());
+        // A file playing moves it by the time heard.
+        self.advance_preview_clock();
         // A frame the GPU is behind on submits nothing (`FramesInFlight`,
         // report `2026-12-09-edeca033`). Polled first, to see the last
         // frame's end: the poll below reports a failure.
@@ -311,12 +312,14 @@ impl EditorState {
             },
         );
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
-        let audio = self.keep_audio_input_open();
+        let (audio, audio_file) = self.audio_problems();
         let audio = debug_options::or_pretend(&FAULT_AUDIO_DEVICE, audio, || {
-            user_error!("the audio input can't be opened (pretend, from the Debug menu)")
+            user_error!("the audio device can't be opened (pretend, from the Debug menu)")
                 .fix("turn off Fault: Audio device in the Debug menu")
         });
         self.errors.set_status_from(StatusKey::AudioDevice, audio);
+        self.errors
+            .set_status_from(StatusKey::AudioFile, audio_file);
         in_task_slices
     }
 
@@ -367,6 +370,7 @@ impl EditorState {
         let requests = &mut self.requests;
         let nodes_menu_request = &mut self.nodes_menu_request;
         let preview_texture = self.preview_texture.as_ref();
+        let heard_at_in_nanoseconds = (self.gpu_lane.clock.current()).current_time_in_nanoseconds;
         let mut preview_source = RuntimePreview {
             runtime: &mut self.gpu_lane.runtime,
             preview_texture,
@@ -530,6 +534,8 @@ impl EditorState {
             ui.ctx(),
             controllers,
             &settings.machine.audio_input,
+            document,
+            heard_at_in_nanoseconds,
             commands,
         );
         show_cleanup_prompt(

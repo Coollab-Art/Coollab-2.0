@@ -136,6 +136,7 @@ pub fn show_preview(
         StatusKey::Render,
         StatusKey::GpuDevice,
         StatusKey::AudioDevice,
+        StatusKey::AudioFile,
     ]
     .iter()
     .filter_map(|key| errors.status(key))

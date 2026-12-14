@@ -100,12 +100,17 @@ fn a_missing_audio_input_is_a_status_while_heard() {
 }
 
 /// The left channel's last sample the preview's last step heard, if it heard any.
-fn last_left_sample(editor: &TestEditor) -> Option<f32> {
+pub(super) fn last_left_sample(editor: &TestEditor) -> Option<f32> {
+    last_left_samples(editor).last().copied()
+}
+
+/// The left channel the preview's last step heard.
+pub(super) fn last_left_samples(editor: &TestEditor) -> Vec<f32> {
     let argument = editor.preview_audio_argument();
     let Some(Data::Buffer(left)) = argument.first() else {
         panic!("the audio argument starts with the left channel, not {argument:?}");
     };
-    left.elements::<f32>().unwrap().last().copied()
+    left.elements::<f32>().unwrap().to_vec()
 }
 
 /// A scene hearing the audio keeps the input open while previewed: the preview's steps hear what

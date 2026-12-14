@@ -9,6 +9,7 @@
 //! `guidelines/editor.md`.
 
 mod asset;
+mod audio;
 mod authored_scenes;
 mod compilable;
 mod conflicts;
@@ -41,6 +42,7 @@ pub(crate) mod test_support;
 mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
+pub use audio::AudioSource;
 pub(crate) use authored_scenes::Placements;
 pub use compilable::{
     DerivedEntries, Landed, RuleToReflect, SceneToDerive, ToLand, derive_entries, table_id,
@@ -119,6 +121,8 @@ pub struct Document {
     control_readings: BTreeMap<ControlChangeId, Reading>,
     /// How fast the preview plays the project: its own, undone and synced like an edit.
     playback_speed: PlaybackSpeed,
+    /// Where the audio its scenes hear comes from: the project's, undone and synced like an edit.
+    audio_source: AudioSource,
     /// Bumped by every projection but one that only moved UiNodes: what tells a
     /// cache of something derived from the document to derive it again. Where a
     /// UiNode sits means nothing, and the canvas reads it from the graph.
@@ -214,6 +218,7 @@ impl Document {
             controller_mappings: BTreeMap::new(),
             control_readings: BTreeMap::new(),
             playback_speed: PlaybackSpeed::REAL_TIME,
+            audio_source: AudioSource::Live,
             revision: 0,
             interfaces_read: BTreeSet::new(),
             default_failures: None,
@@ -277,7 +282,8 @@ impl Document {
             library: Vec::new(),
             assets: Vec::new(),
         };
-        let mut used_assets = BTreeSet::new();
+        // The file the project hears is used, though no scene names it.
+        let mut used_assets: BTreeSet<AssetId> = self.audio_source.asset().into_iter().collect();
         for (id, scene) in self.copies_and_tables() {
             if used_scenes.contains(&id) {
                 used_assets.extend(scene.assets());
@@ -395,6 +401,12 @@ impl Document {
     /// How fast the preview plays the project: real time until the user sets a speed.
     pub fn playback_speed(&self) -> PlaybackSpeed {
         self.playback_speed
+    }
+
+    /// Where the audio the project's scenes hear comes from: the live input until the user picks
+    /// a file.
+    pub fn audio_source(&self) -> &AudioSource {
+        &self.audio_source
     }
 
     /// Who misses the linked file of `asset`: the persons, by machine.

@@ -19,6 +19,7 @@
 //! what no command can); Gpu right after the live render, handing its slices
 //! the [`GpuLane`]: the `Runtime` and the preview's simulation.
 
+mod audio_source;
 mod build_blitters;
 mod dispatch;
 mod driven_simulation;

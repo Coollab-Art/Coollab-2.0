@@ -71,6 +71,9 @@ impl Document {
         if touched.playback {
             self.playback_speed = store::playback_speed(&self.loro)?;
         }
+        if touched.audio {
+            self.audio_source = store::audio_source(&self.loro)?;
+        }
         let mut scenes_to_rewire = BTreeSet::new();
         // Their graph changed, but none of their pins: derived again, not
         // rewired.
@@ -255,6 +258,7 @@ impl Document {
         self.controller_mappings = store::controller_mappings(&self.loro)?;
         self.control_readings = store::control_readings(&self.loro)?;
         self.playback_speed = store::playback_speed(&self.loro)?;
+        self.audio_source = store::audio_source(&self.loro)?;
 
         let changed_scenes = refresh_derived_entries(&mut self.entries, &stored, &self.assets);
 
@@ -577,6 +581,10 @@ impl Document {
             "control readings differ"
         );
         assert_eq!(self.playback_speed, fresh.playback_speed, "speeds differ");
+        assert_eq!(
+            self.audio_source, fresh.audio_source,
+            "audio sources differ"
+        );
     }
 }
 

@@ -4,8 +4,9 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, AuthoredSceneSpec, ControllerMapping, Dependencies, Document, MappingId,
-    NodeId, Origin, Person, PinAddress, PortableScene, SceneId, TableAt, UiNodeKind, store,
+    Asset, AssetId, AudioSource, AuthoredSceneSpec, ControllerMapping, Dependencies, Document,
+    MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId, TableAt, UiNodeKind,
+    store,
 };
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
@@ -288,6 +289,8 @@ pub enum Edit {
     },
     /// How fast the preview plays the project. Recompiles nothing.
     SetPlaybackSpeed(PlaybackSpeed),
+    /// Where the audio the project's scenes hear comes from. Recompiles nothing.
+    SetAudioSource(AudioSource),
 }
 
 impl Edit {
@@ -721,6 +724,14 @@ impl Edit {
                 store::set_control_reading(loro, &control, reading)?;
             }
             Edit::SetPlaybackSpeed(speed) => store::set_playback_speed(loro, speed)?,
+            Edit::SetAudioSource(source) => {
+                if let Some(asset) = source.asset()
+                    && !document.assets.contains_key(&asset)
+                {
+                    return Err(internal_error!("hearing asset {asset}, which is not there"));
+                }
+                store::set_audio_source(loro, &source)?;
+            }
         }
         document.commit_edit()
     }

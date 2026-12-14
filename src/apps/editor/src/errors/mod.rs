@@ -56,8 +56,11 @@ pub enum StatusKey {
     /// Not drawn over the preview, which still shows what was asked.
     RenderWarning,
     GpuDevice,
-    /// The audio input the graph needs could not be opened, or stopped.
+    /// The audio device the project needs - the input, or the output playing its file - could not
+    /// be opened, or stopped.
     AudioDevice,
+    /// The project's audio file cannot be played: missing, of a format we don't decode.
+    AudioFile,
     /// The MIDI ports cannot be heard: a system without MIDI, a port another app holds.
     MidiDevice,
     /// The controller mapping's last move could not drive its value.

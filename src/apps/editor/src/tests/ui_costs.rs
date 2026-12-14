@@ -2,6 +2,8 @@
 //! gesture, drawing what is off screen, frames of delay before the preview
 //! shows a change (`guidelines/profiling.md`).
 
+use super::audio::last_left_sample;
+use super::audio_file::hear_the_test_file;
 use super::particles::{SPRAY, add_particle_scene, place_spray};
 use super::preview::export;
 use super::reload_rule_file;
@@ -487,4 +489,44 @@ fn a_control_moved_shows_in_the_preview_the_frame_after_it_is_read() {
     );
     editor.step();
     assert!(preview_ran_ops(&editor), "the next frame renders with it");
+}
+
+/// Samples the audio input heard between two frames are what the next frame's step hears, and
+/// the preview renders with them in that frame.
+#[test]
+fn audio_heard_shows_in_the_preview_the_frame_after_it_is_heard() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "audio.fs", Pos2::ZERO);
+    editor.step_until("the test input heard", |editor| {
+        editor.controller_devices().audio_device_name().is_some()
+    });
+    editor.settle();
+    editor.controller_devices().push_audio_samples(&[0.5, -0.5]);
+    editor.step();
+    assert_eq!(last_left_sample(&editor), Some(0.5));
+    assert!(preview_ran_ops(&editor), "the frame renders with them");
+}
+
+/// While a file plays, the time the output played between two frames is the next frame's: its
+/// step is at that time, and the preview renders it in that frame. Nothing played, the time holds.
+#[test]
+fn a_played_position_shows_in_the_preview_the_frame_after_it_is_played() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "audio.fs", Pos2::ZERO);
+    hear_the_test_file(&mut editor);
+    editor.settle();
+    editor.step();
+    let before = editor.preview_clock().current().current_time_in_nanoseconds;
+    editor.step();
+    let held = editor.preview_clock().current().current_time_in_nanoseconds;
+    assert_eq!(held, before, "nothing played: the time holds");
+    let a_tenth_of_a_second = control::STAND_IN_OUTPUT_RATE_IN_HERTZ as usize / 10;
+    (editor.controller_devices().audio_playback()).advance_stand_in_output(a_tenth_of_a_second);
+    editor.step();
+    let after = editor.preview_clock().current().current_time_in_nanoseconds;
+    assert!(
+        (after - before - 100_000_000).abs() < 1_000,
+        "{before} -> {after}"
+    );
+    assert!(preview_ran_ops(&editor), "the frame renders at that time");
 }

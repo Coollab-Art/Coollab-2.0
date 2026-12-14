@@ -4,6 +4,7 @@
 //! helpers below are what they share.
 
 mod audio;
+mod audio_file;
 mod audio_levels;
 mod automation;
 mod canvas;

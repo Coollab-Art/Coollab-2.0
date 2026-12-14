@@ -27,6 +27,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🤏 A number plugs into an angle (Rotate's, Cos's, a gradient's), read in turns by default - 0 to 1 a whole turn - or in degrees or radians, picked on the wire.
 - 🟦 Spectrum and Waveform: what you hear as a function of a number from 0 to 1 - the level of each frequency, from 20 Hz to 20 kHz on a logarithmic axis, or the last tenth of a second of sound, from its oldest sample to its newest - to plot or to feed anything taking a curve.
 - 🟦 Bars and Line: a function of a number drawn as a shape, as bars or as a line, such as the Spectrum as an equalizer or the Waveform as an oscilloscope.
+- ✨ A music file as what the project hears: pick it in the Audio window and it plays on your speakers, the preview following the song - paused, moved and sped up with it, its pitch too - and, past its end, looping or falling silent.
+- 🤏 The Audio window numbers two input devices of the same name, to tell them apart.
 
 ## 2.0.0-alpha.4 Live
 

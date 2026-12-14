@@ -3,8 +3,8 @@
 //! those. See `242-Projection from Change Events.md`.
 
 use super::store::{
-    ASSETS, CONTROL_READINGS, CONTROLLER_MAPPINGS, MISSING, NODES, PLAYBACK, SCENES, SESSIONS,
-    WIRES, wire_key_input,
+    ASSETS, AUDIO, CONTROL_READINGS, CONTROLLER_MAPPINGS, MISSING, NODES, PLAYBACK, SCENES,
+    SESSIONS, WIRES, wire_key_input,
 };
 use super::{NodeId, SceneId};
 use egui_noodle::InPin;
@@ -40,6 +40,8 @@ pub(super) struct Touched {
     pub control_readings: bool,
     /// How the project plays: its speed.
     pub playback: bool,
+    /// Where the project's audio comes from.
+    pub audio: bool,
     /// Something this version doesn't place: read everything again.
     pub unknown: bool,
 }
@@ -63,6 +65,7 @@ impl Touched {
             controller_mappings,
             control_readings,
             playback,
+            audio,
             unknown,
         } = self;
         scenes.is_empty()
@@ -75,6 +78,7 @@ impl Touched {
             && !controller_mappings
             && !control_readings
             && !playback
+            && !audio
             && !unknown
     }
 
@@ -148,6 +152,7 @@ impl Touched {
             [CONTROLLER_MAPPINGS, ..] => self.controller_mappings = true,
             [CONTROL_READINGS, ..] => self.control_readings = true,
             [PLAYBACK, ..] => self.playback = true,
+            [AUDIO, ..] => self.audio = true,
             _ => return None,
         }
         Some(())
