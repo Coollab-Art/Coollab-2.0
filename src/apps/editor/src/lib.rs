@@ -16,6 +16,7 @@
 #![recursion_limit = "256"]
 
 mod attribute_icons;
+mod audio_window;
 #[cfg(feature = "test-support")]
 #[expect(
     clippy::print_stdout,
@@ -252,7 +253,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 watch_for_freezes: true,
                 build_blitters_ahead: true,
                 clock: None,
-                open_midi: control::OpenMidi::Yes,
+                open_devices: control::OpenDevices::Yes,
             };
             EditorWindow::new(window.clone(), self.window_mode, environment)
         })();

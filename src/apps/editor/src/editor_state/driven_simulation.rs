@@ -8,7 +8,6 @@ use crate::preview::BoundTexture;
 use runtime::{
     Clock, Data, DeviceLost, EntryParameter, ImageData, Key, Live, LiveEvaluation, OpProfiler,
     OutOfGpuMemory, Runtime, SetOutcome, Simulation, TableId, ValueKey, WriteOrigin, roles_only,
-    silent_audio_argument,
 };
 use slots::prelude::{
     DateValue, ImageSizeValue, ImageStorageValue, IntegerValue, Value, Vector2Value, glam::DVec2,
@@ -264,15 +263,15 @@ pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
 /// shown or exported at and how it stores what it shows or saves, `date`,
 /// taken from the wall clock once per frame, and the frame of the preview's
 /// `clock` (`249-Role Parameters.md`), and the `view` a root plotting a
-/// function of one number shows. The root it builds has no inputs of its own.
-// TODO(Audio) the audio of the machine's input device, once `control` captures it: silence
-// until then.
+/// function of one number shows, and `audio`, the audio role's parts
+/// (`runtime::audio_argument`). The root it builds has no inputs of its own.
 pub(crate) fn role_values(
     render_size: ImageSize,
     output_storage: Stored,
     date: DateValue,
     clock: Clock,
     view: PlotView,
+    audio: Vec<Data>,
 ) -> impl Fn(EntryParameter<'_>) -> Result<Vec<Data>> {
     roles_only(move |role: &InheritedRole| {
         let value = match role {
@@ -284,7 +283,7 @@ pub(crate) fn role_values(
             InheritedRole::Placement => Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT)),
             InheritedRole::ViewedArguments => Value::Vector2(Vector2Value(view.arguments)),
             InheritedRole::ViewedValues => Value::Vector2(Vector2Value(view.values)),
-            InheritedRole::Audio { .. } => return Ok(silent_audio_argument()),
+            InheritedRole::Audio { .. } => return Ok(audio.clone()),
         };
         Ok(vec![Data::Value(value)])
     })

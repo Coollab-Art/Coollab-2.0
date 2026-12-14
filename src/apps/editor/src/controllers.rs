@@ -10,7 +10,7 @@ use crate::command::{Command, CommandContext};
 use crate::document::{Document, Edit, MappingId, ValueAddress};
 use crate::errors::{Errors, Location, StatusKey};
 use crate::mappable_value::ValueSources;
-use control::{Devices, MappableValue, Mapping, OpenMidi, Routed, Router, TakeoverState};
+use control::{Devices, MappableValue, Mapping, OpenDevices, Routed, Router, TakeoverState};
 use slots::prelude::{EventValue, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
@@ -38,26 +38,29 @@ pub struct Controllers {
     pub learn_mode: bool,
     /// Whether the Controllers window is open.
     pub window_open: bool,
+    /// Whether the Audio window is open: the audio input is a device, as the controllers are.
+    pub audio_window_open: bool,
     /// Whether the virtual controller's window is open.
     pub virtual_controller_open: bool,
 }
 
 impl Controllers {
-    /// Hears the MIDI ports when `open_midi` says so, watched by a task of `tasks`, calling
+    /// Hears the MIDI ports when `open_devices` says so, watched by a task of `tasks`, calling
     /// `wake` on each control moved, from the thread it arrives on.
     pub fn new(
         tasks: &Tasks,
-        open_midi: OpenMidi,
+        open_devices: OpenDevices,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         Self {
-            devices: Devices::new(tasks, open_midi, wake),
+            devices: Devices::new(tasks, open_devices, wake),
             router: Router::new(),
             failing: BTreeSet::new(),
             learn_wake: None,
             learning: None,
             learn_mode: false,
             window_open: false,
+            audio_window_open: false,
             virtual_controller_open: false,
         }
     }

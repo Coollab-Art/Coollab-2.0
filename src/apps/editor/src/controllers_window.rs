@@ -2,7 +2,9 @@
 //! Learn mode, and every controller mapping of the project with what it does, editable - and the
 //! virtual controller's window, both opened from the View menu.
 
-use crate::command::commands::{controllers, controllers_window, history, virtual_controller};
+use crate::command::commands::{
+    audio_window, controllers, controllers_window, history, virtual_controller,
+};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::{command_button, command_button_with};
 use crate::controller_widgets::MappingContext;
@@ -34,7 +36,12 @@ pub fn show_view_menu(ui: &mut Ui, commands: &mut CommandQueue, controllers: &Co
     } else {
         command_button::<virtual_controller::Open>(ui, commands, Button::new(label))
     };
-    if controllers_window.clicked() || virtual_controller.clicked() {
+    let audio_window = if controllers.audio_window_open {
+        command_button::<audio_window::Close>(ui, commands, selected("Audio"))
+    } else {
+        command_button::<audio_window::Open>(ui, commands, Button::new("Audio"))
+    };
+    if controllers_window.clicked() || virtual_controller.clicked() || audio_window.clicked() {
         ui.close();
     }
 }

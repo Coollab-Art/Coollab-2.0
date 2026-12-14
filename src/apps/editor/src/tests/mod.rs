@@ -3,6 +3,7 @@
 //! and the AccessKit tree out. Each file is one area of the editor; the
 //! helpers below are what they share.
 
+mod audio;
 mod automation;
 mod canvas;
 mod clipboard;

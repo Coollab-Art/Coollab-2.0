@@ -1,0 +1,38 @@
+use crate::command::{
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
+};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use utils::Result;
+
+/// Close the Audio window.
+#[derive(Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Close;
+
+impl Command for Close {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        ctx.controllers.audio_window_open = false;
+        Ok(CommandOutput::Nothing.into())
+    }
+
+    fn availability(&self, ctx: &CommandContext) -> Availability {
+        if !ctx.controllers.audio_window_open {
+            return Availability::nothing_to_do("The Audio window is already closed");
+        }
+        Availability::Available
+    }
+
+    fn display_name(&self) -> String {
+        "Close the Audio window".to_owned()
+    }
+
+    fn coalesce(&self) -> Option<Coalesce> {
+        None
+    }
+}
+
+impl StaticRisk for Close {
+    const RISK: Risk = Risk::NonDestructive;
+}

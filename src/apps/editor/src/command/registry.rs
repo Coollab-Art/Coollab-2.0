@@ -146,6 +146,8 @@ registry! {
     entry!(controllers::set_reading::SetReading),
     entry!(controllers::set_takeover::SetTakeover),
     entry!(controllers::stop_learning::StopLearning),
+    entry!(audio_window::close::Close),
+    entry!(audio_window::open::Open),
     entry!(controllers_window::close::Close),
     entry!(controllers_window::open::Open),
     entry!(table::new::New),

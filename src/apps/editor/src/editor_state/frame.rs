@@ -13,6 +13,7 @@ use crate::command_button::command_button;
 use crate::conflicts_window::show_conflicts_window;
 use crate::controller_widgets::MappingContext;
 use crate::controllers::commands_from_controls;
+use crate::audio_window::show_audio_window;
 use crate::controllers_window::{show_controllers_window, show_view_menu, show_virtual_controller};
 use crate::debug_options::{
     self, FAULT_AUDIO_DEVICE, FAULT_GPU_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
@@ -312,8 +313,7 @@ impl EditorState {
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
         let audio = debug_options::or_pretend(
             &FAULT_AUDIO_DEVICE,
-            // TODO(Audio) the input device's problem, once `control` captures it.
-            Ok(()),
+            self.listen_to_audio(),
             || {
                 user_error!("the audio input can't be opened (pretend, from the Debug menu)")
                     .fix("turn off Fault: Audio device in the Debug menu")
@@ -529,6 +529,7 @@ impl EditorState {
         }
         show_controllers_window(ui.ctx(), mapping, commands);
         show_virtual_controller(ui.ctx(), document, controllers, commands);
+        show_audio_window(ui.ctx(), controllers, &settings.machine.audio_input, commands);
         show_cleanup_prompt(
             ui.ctx(),
             cleanup,

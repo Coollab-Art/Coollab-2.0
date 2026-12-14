@@ -1274,6 +1274,8 @@ dependencies = [
 name = "control"
 version = "0.0.0"
 dependencies = [
+ "benchmark",
+ "cpal",
  "derivative",
  "midir",
  "schemars",
@@ -6411,11 +6413,9 @@ name = "runtime"
 version = "0.0.0"
 dependencies = [
  "ash",
- "benchmark",
  "bytemuck",
  "chrono",
  "cosmic-text",
- "cpal",
  "csv",
  "derivative",
  "etagere",

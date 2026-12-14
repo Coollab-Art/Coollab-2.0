@@ -17,7 +17,7 @@ use compiler::CompileDebugOptions;
 use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{DrawnBy, PlacedScene, UiNodeKind};
-use runtime::{DeviceLost, LiveEvaluation};
+use runtime::{DeviceLost, LiveEvaluation, silent_audio_argument};
 use scene_format::Scene;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
@@ -204,7 +204,16 @@ impl EditorState {
         let runtime = &mut self.gpu_lane.runtime;
         let date = runtime::wall_clock_date();
         let roles =
-            |clock| role_values(request.size, PNG_STORAGE, date.clone(), clock, request.view);
+            |clock| {
+            role_values(
+                request.size,
+                PNG_STORAGE,
+                date.clone(),
+                clock,
+                request.view,
+                silent_audio_argument(),
+            )
+        };
         let clock = self.gpu_lane.clock.current();
         let Some(rendered) = render
             .driven

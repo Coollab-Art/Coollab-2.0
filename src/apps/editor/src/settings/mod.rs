@@ -82,6 +82,9 @@ pub struct MachineSettings {
     /// How collaborators see this machine. `None` takes the operating
     /// system's name for it.
     pub name: Option<String>,
+    /// Which input device the live audio is: a device of this machine, so never in the shared
+    /// project.
+    pub audio_input: control::AudioInputChoice,
 }
 
 impl SettingsFile for MachineSettings {

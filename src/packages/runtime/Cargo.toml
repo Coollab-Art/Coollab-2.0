@@ -13,7 +13,6 @@ slots = {path = "../slots"}
 bytemuck = {workspace = true, features = ["derive", "extern_crate_alloc"]}
 chrono = {workspace = true}
 cosmic-text = {workspace = true}
-cpal = {workspace = true}
 csv = {workspace = true}
 derivative = {workspace = true}
 etagere = {workspace = true}
@@ -70,7 +69,6 @@ static-dxc = ["wgpu/static-dxc"]
 wgpu = {workspace = true, features = ["counters", "fragile-send-sync-non-atomic-wasm"]}
 
 [dev-dependencies]
-benchmark = {path = "../benchmark"}
 serde_json = {workspace = true}
 tempfile = {workspace = true}
 

@@ -489,6 +489,7 @@ impl EditorState {
     /// Installs the preview's new simulation (`DrivenSimulation::install`), reporting a state it
     /// could not take.
     fn install_simulation(&mut self, simulation: Simulation) {
+        self.preview_audio.hear_for(simulation.executable());
         if let Err(error) = self.gpu_lane.preview.install(simulation) {
             self.errors.report(
                 error.context("keeping the preview's state across the recompile"),
@@ -575,9 +576,11 @@ impl EditorState {
         // Once per frame: the render must find what the step made. In the
         // export's encoding, so that the preview shows what an export saves.
         // TODO(Editor) the preview's plot view panned and zoomed by the user.
-        // TODO(Time) a pause freezes no live input: the date read here, the audio input and a
+        // TODO(Time) a pause freezes no live input but the audio: the date read here and a
         // future webcam each sampled at the step would be (`Time.md`).
         let date = runtime::wall_clock_date();
+        let devices = self.controllers.devices();
+        let audio = (self.preview_audio).argument_on(clock, |history| devices.audio_snapshot(history));
         let roles = |clock| {
             role_values(
                 render_size,
@@ -585,6 +588,7 @@ impl EditorState {
                 date.clone(),
                 clock,
                 PlotView::default(),
+                audio.clone(),
             )
         };
         let Some(rendered) =

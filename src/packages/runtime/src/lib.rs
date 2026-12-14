@@ -16,7 +16,6 @@
 // the deriving enum is defined inside this crate.
 extern crate self as runtime;
 
-mod audio;
 mod audio_argument;
 mod buffer_data;
 mod clock;
@@ -95,9 +94,3 @@ pub use value_store::{
     ValueStore, WriteOrigin,
 };
 pub use wall_clock::wall_clock_date;
-
-/// Counts the unit tests' allocations, per thread too: what says the audio
-/// callback allocates nothing.
-#[cfg(test)]
-#[global_allocator]
-static ALLOCATOR: benchmark::CountingAllocator = benchmark::CountingAllocator::new();

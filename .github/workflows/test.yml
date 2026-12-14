@@ -56,7 +56,8 @@ jobs:
           submodules: false
 
       # Mesa/Vulkan: software rendering for wgpu via lavapipe (mesa-vulkan-drivers,
-      # libvulkan1, libgl1-mesa-dri). ALSA: required by cpal at compile time
+      # libvulkan1, libgl1-mesa-dri). ALSA: required at compile time by the
+      # `control` package's cpal and midir
       # (libasound2-dev).
       #
       # No caching. We tried `awalsh128/cache-apt-pkgs-action@v1` and burnt
@@ -198,7 +199,7 @@ jobs:
       - name: No shared package names Coollab
         run: python scripts/check_product_name.py
 
-      # ALSA for cpal.
+      # ALSA for the `control` package's cpal and midir.
       - name: Install system libraries
         run: |
           sudo apt-get update

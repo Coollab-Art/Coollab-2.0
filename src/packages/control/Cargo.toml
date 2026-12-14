@@ -5,6 +5,7 @@ license = "BSL-1.0"
 publish = false
 
 [dependencies]
+cpal = {workspace = true}
 derivative = {workspace = true}
 midir = {workspace = true}
 schemars = {workspace = true, features = ["derive"]}
@@ -16,6 +17,9 @@ tracing = {workspace = true}
 utils = {path = "../utils"}
 web-time = {workspace = true}
 wmidi = {workspace = true}
+
+[dev-dependencies]
+benchmark = {path = "../benchmark"}
 
 [lints]
 workspace = true

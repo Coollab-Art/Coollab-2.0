@@ -9,7 +9,7 @@ use crate::editor_state::PlotView;
 use crate::editor_state::{GpuLane, first_image, role_values};
 use crate::files;
 use crate::preview::encode_png;
-use runtime::{Await, AwaitedEvaluation, PendingImageReadback};
+use runtime::{Await, AwaitedEvaluation, PendingImageReadback, silent_audio_argument};
 use slots::Stored;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -59,7 +59,14 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                     .runtime
                     .render::<Await>(
                         &simulation,
-                        &role_values(size, PNG_STORAGE, date, clock, PlotView::default()),
+                        &role_values(
+                            size,
+                            PNG_STORAGE,
+                            date,
+                            clock,
+                            PlotView::default(),
+                            silent_audio_argument(),
+                        ),
                         None,
                     )
                     .and_then(|rendered| {

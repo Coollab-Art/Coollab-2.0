@@ -1,30 +1,37 @@
+mod audio;
 mod midi;
 mod virtual_controller;
 
 use crate::{ControlEvent, DeviceName};
+use audio::AudioInput;
+pub use audio::{AudioInputChoice, AudioSnapshot};
 use midi::MidiPorts;
 pub use midi::UnopenedPort;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tasks::Tasks;
 use utils::{Error, lock};
 pub use virtual_controller::*;
 
 /// Every device of the process, opened once and shared by whatever reads
 /// their events. Their messages arrive on threads of their own, which only
-/// queue them: [`Devices::drain_events`] takes them, once per frame.
+/// queue them: [`Devices::drain_events`] takes them, once per frame. The
+/// audio input's samples go into a ring a driver reads a snapshot of.
 pub struct Devices {
     midi: Option<MidiPorts>,
+    audio: AudioInput,
     virtual_controller: VirtualController,
     events: Events,
 }
 
-/// Whether [`Devices`] opens the computer's MIDI ports.
+/// Whether [`Devices`] opens the computer's devices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OpenMidi {
+pub enum OpenDevices {
     Yes,
-    /// Only the virtual controller: for tests, which must not hear a
-    /// controller plugged into the machine running them.
+    /// Only the virtual controller, and a stand-in audio input fed by
+    /// [`Devices::push_audio_samples`]: for tests, which must not hear a
+    /// controller or a microphone of the machine running them.
     No,
 }
 
@@ -46,11 +53,12 @@ impl EventQueue {
 
 impl Devices {
     /// Watches the MIDI ports with a task of `tasks`, opening each one plugged in, when
-    /// `open_midi` says so, until dropped. Calls `wake` on each event a device sends, from the
-    /// thread it arrives on: an app idle between frames runs one to read it.
+    /// `open_devices` says so, until dropped. Calls `wake` on each event a device sends, from the
+    /// thread it arrives on: an app idle between frames runs one to read it. The audio input
+    /// opens once required ([`Self::require_audio`]).
     pub fn new(
         tasks: &Tasks,
-        open_midi: OpenMidi,
+        open_devices: OpenDevices,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let events = Arc::new(EventQueue {
@@ -58,9 +66,13 @@ impl Devices {
             wake: Box::new(wake),
         });
         Self {
-            midi: match open_midi {
-                OpenMidi::Yes => Some(MidiPorts::watch(tasks, events.clone())),
-                OpenMidi::No => None,
+            midi: match open_devices {
+                OpenDevices::Yes => Some(MidiPorts::watch(tasks, events.clone())),
+                OpenDevices::No => None,
+            },
+            audio: match open_devices {
+                OpenDevices::Yes => AudioInput::system(),
+                OpenDevices::No => AudioInput::stand_in(),
             },
             virtual_controller: VirtualController::new(events.clone()),
             events,
@@ -99,6 +111,44 @@ impl Devices {
     /// open.
     pub fn unopened_midi_ports(&self) -> Arc<[UnopenedPort]> {
         (self.midi.as_ref()).map_or_else(Arc::default, MidiPorts::unopened)
+    }
+
+    /// Opens `wanted` as the audio input, instead of the device open now: at once while it is
+    /// required.
+    pub fn set_audio_input(&mut self, tasks: &Tasks, wanted: &AudioInputChoice) {
+        self.audio.set_wanted(tasks, wanted);
+    }
+
+    /// Keeps the audio input open, its ring holding `history` at least, or closes it on `None`:
+    /// what nothing reads holds no microphone, and asks for no permission.
+    pub fn require_audio(&mut self, tasks: &Tasks, history: Option<Duration>) {
+        self.audio.require(tasks, history);
+    }
+
+    /// The last `history` of the audio input: silence while none is open.
+    pub fn audio_snapshot(&self, history: Duration) -> AudioSnapshot {
+        self.audio.snapshot(history)
+    }
+
+    /// The name of the audio input open, if one is.
+    pub fn audio_device_name(&self) -> Option<String> {
+        self.audio.device_name()
+    }
+
+    /// The audio input devices plugged in, listed while the input is required.
+    pub fn audio_devices(&self) -> Vec<String> {
+        self.audio.devices()
+    }
+
+    /// What keeps the audio input from being heard now, if anything.
+    pub fn audio_problem(&self) -> Option<Error> {
+        self.audio.problem()
+    }
+
+    /// Feeds the stand-in audio input of [`OpenDevices::No`] interleaved stereo `samples`, at
+    /// 48 kHz: nothing on the machine's own.
+    pub fn push_audio_samples(&self, samples: &[f32]) {
+        self.audio.push_samples(samples);
     }
 
     pub fn virtual_controller(&self) -> &VirtualController {

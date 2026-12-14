@@ -183,6 +183,9 @@ impl EditorState {
             clock,
         } = &mut self.gpu_lane;
         let date = runtime::wall_clock_date();
+        let devices = self.controllers.devices();
+        let audio = (self.preview_audio)
+            .argument_on(clock.current(), |history| devices.audio_snapshot(history));
         let roles = |clock| {
             super::role_values(
                 render_size,
@@ -190,6 +193,7 @@ impl EditorState {
                 date.clone(),
                 clock,
                 super::PlotView::default(),
+                audio.clone(),
             )
         };
         let rendered = preview.advance_and_render(executor, clock.current(), roles, None)?;

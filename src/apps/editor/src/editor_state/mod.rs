@@ -31,6 +31,7 @@ mod project;
 mod project_files;
 mod sessions;
 mod shared_files;
+mod stepped_audio;
 #[cfg(any(test, feature = "test-support"))]
 mod test_access;
 mod ui_automation;
@@ -91,7 +92,7 @@ use crate::tabs::{Tab, create_dock_state};
 use crate::theme::{self, Theme};
 use crate::toasts::Toasts;
 use crate::window_placement::WindowPlacement;
-use control::OpenMidi;
+use control::OpenDevices;
 pub use driven_simulation::DrivenSimulation;
 use graph::{CompileKey, Compiling};
 use runtime::FramesInFlight;
@@ -149,7 +150,7 @@ pub struct EditorEnvironment {
     pub clock: Option<tasks::Clock>,
     /// Whether the controllers heard include the computer's MIDI ports: not
     /// in a test, which must not hear a controller plugged into the machine.
-    pub open_midi: OpenMidi,
+    pub open_devices: OpenDevices,
 }
 
 /// What the files a project uses were looked for at: the project, the
@@ -261,6 +262,8 @@ pub struct EditorState {
     nodes_menu_request: Option<NodesMenuRequest>,
     /// The controllers heard, and what the session remembers of them.
     controllers: Controllers,
+    /// The audio the preview hears, taken once per step.
+    preview_audio: stepped_audio::SteppedAudio,
     /// `window.screenshot`s waiting for this frame to be painted, which
     /// submits their readbacks.
     window_captures: Vec<WindowCaptureSender>,
@@ -342,7 +345,7 @@ impl EditorState {
             watch_for_freezes,
             build_blitters_ahead,
             clock,
-            open_midi,
+            open_devices,
         } = environment;
         let scene_library = scene_library.with_user_root(&directories.library);
         let device = runtime.gpu().device.clone();
@@ -480,7 +483,7 @@ impl EditorState {
             let _ = watch_for_freezes;
             EditorFrameTimes::default()
         };
-        let controllers = Controllers::new(&tasks, open_midi, {
+        let controllers = Controllers::new(&tasks, open_devices, {
             let egui_ctx = egui_ctx.clone();
             move || egui_ctx.request_repaint()
         });
@@ -538,6 +541,7 @@ impl EditorState {
             },
             nodes_menu_request: None,
             controllers,
+            preview_audio: stepped_audio::SteppedAudio::default(),
             window_captures: Vec::new(),
             ui_answers: Vec::new(),
             ui_automation: UiAutomation::installed_on(egui_ctx),
