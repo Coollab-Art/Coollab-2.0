@@ -1,7 +1,7 @@
 //! The audio devices: the input a periodic task opens, opens again once it stops - unplugged,
 //! taken by another app - or while it fails to open, and the snapshot of its last samples a driver
-//! gives the audio role; and the playback of a file (`playback/`). See `364-Audio Role and
-//! Devices.md` and `56-ISF Audio.md`.
+//! gives the audio role; and the playback of a file (`playback/`). See
+//! `364-Audio Role and Devices.md` and `56-ISF Audio.md`.
 
 mod capture;
 mod playback;
