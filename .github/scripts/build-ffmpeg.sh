@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the minimal LGPL FFmpeg Coollab ships (`build-ffmpeg.yml`): shared
-# libraries of avutil, avcodec, avformat and swscale, decoding the video files
-# `VIDEO_FILE_EXTENSIONS` lists (`runtime/src/operations/op_video_player/mod.rs`),
-# with dav1d (BSD) for AV1.
+# libraries of avutil, avcodec, avformat, swscale and swresample, decoding the
+# video files `VIDEO_FILE_EXTENSIONS` lists (`runtime/src/operations/op_video_player/mod.rs`),
+# with dav1d (BSD) for AV1, and the common audio files.
 #
 # Usage, from the repository root:
 #   build-ffmpeg.sh fetch
@@ -38,12 +38,15 @@ ffmpeg() {
         --enable-shared --disable-static --enable-pic \
         --disable-programs --disable-doc --disable-network \
         --disable-everything \
-        --disable-avdevice --disable-avfilter --disable-swresample \
+        --disable-avdevice --disable-avfilter \
         --enable-protocol=file \
         --enable-libdav1d --enable-decoder=libdav1d \
         --enable-decoder=h264,hevc,vp8,vp9,prores,mpeg1video,mpeg2video,mpeg4,h263,msmpeg4v1,msmpeg4v2,msmpeg4v3,wmv1,wmv2,wmv3,vc1,theora,flv,mjpeg \
         --enable-demuxer=mov,matroska,avi,mpegps,mpegvideo,ogg,asf,flv,m4v,h264,hevc \
         --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,mpegvideo,vc1,mjpeg \
+        --enable-decoder=aac,aac_latm,mp3,mp3float,mp2,mp2float,flac,vorbis,opus,alac,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le,pcm_f64le,pcm_u8,pcm_alaw,pcm_mulaw \
+        --enable-demuxer=wav,mp3,flac,aac,aiff \
+        --enable-parser=aac,aac_latm,mpegaudio,flac,vorbis,opus \
         "$@"
     make -j"$(getconf _NPROCESSORS_ONLN)"
     make install

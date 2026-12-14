@@ -18,9 +18,9 @@ env:
   FFMPEG_TAG: n9.0.3
   DAV1D_TAG: 1.5.5
   # Also the release's tag: bump the suffix to republish the same versions.
-  RELEASE_TAG: ffmpeg-n9.0.3-2
+  RELEASE_TAG: ffmpeg-n9.0.3-3
   # The libraries `build-ffmpeg.sh` builds.
-  FFMPEG_LIBRARIES: avutil avcodec avformat swscale
+  FFMPEG_LIBRARIES: avutil avcodec avformat swscale swresample
 
 permissions:
   contents: read
