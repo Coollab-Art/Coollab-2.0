@@ -38,7 +38,6 @@ pub(super) fn show_node(
     context: &InspectorContext,
     id: NodeId,
     widget_renders: &mut WidgetRenders,
-    bake_decisions: &BakeDecisions,
     errors: &mut Errors,
     commands: &mut CommandQueue,
 ) {
@@ -165,7 +164,7 @@ pub(super) fn show_node(
         }
     }
     if matches!(node.kind(), UiNodeKind::Scene(_)) {
-        quality_editor(ui, id, node.quality(), bake_decisions, commands);
+        quality_editor(ui, id, node.quality(), context.bake_decisions, commands);
     }
 }
 
@@ -181,16 +180,31 @@ fn why_nothing_loaded(node: &UiNode) -> Option<&'static str> {
 
 /// What the inspector of a UiNode, or of one nested in it, reads.
 #[derive(Clone, Copy)]
-pub(super) struct InspectorContext<'a> {
+pub struct InspectorContext<'a> {
     /// The document, what this user's preview shows and the controllers, which the mappings of
     /// its values read.
     pub mapping: MappingContext<'a>,
     pub library: &'a SceneLibrary,
+    pub bake_decisions: &'a BakeDecisions,
     /// How deep in [`nested_inspector`]s it is shown: 0 for a UiNode shown on its own.
-    pub depth: usize,
+    depth: usize,
 }
 
 impl<'a> InspectorContext<'a> {
+    /// For a UiNode shown on its own.
+    pub fn new(
+        mapping: MappingContext<'a>,
+        library: &'a SceneLibrary,
+        bake_decisions: &'a BakeDecisions,
+    ) -> Self {
+        Self {
+            mapping,
+            library,
+            bake_decisions,
+            depth: 0,
+        }
+    }
+
     fn document(&self) -> &'a Document {
         self.mapping.sources.document
     }

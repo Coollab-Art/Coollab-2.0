@@ -28,14 +28,12 @@ mod value_widgets;
 mod wire;
 
 use crate::command::CommandQueue;
-use crate::controller_widgets::MappingContext;
 use crate::editor_state::WidgetRenders;
 use crate::errors::Errors;
 use crate::node_graph::NodeGraphState;
-use compiler::BakeDecisions;
-use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
-use node::{InspectorContext, show_node};
+pub use node::InspectorContext;
+use node::show_node;
 use scene::show_scene;
 use wire::show_wire;
 
@@ -44,15 +42,13 @@ pub const INSPECTOR_LABEL: &str = "Inspector";
 
 pub fn show_inspector(
     ui: &mut Ui,
-    mapping: MappingContext,
+    context: InspectorContext,
     node_graph: &NodeGraphState,
-    library: &SceneLibrary,
     widget_renders: &mut WidgetRenders,
-    bake_decisions: &BakeDecisions,
     errors: &mut Errors,
     commands: &mut CommandQueue,
 ) {
-    let document = mapping.sources.document;
+    let document = context.mapping.sources.document;
     // A named group, so a screen reader names it, and a test tells its widgets from the other
     // tabs'.
     ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
@@ -62,26 +58,13 @@ pub fn show_inspector(
     let selection = node_graph.canvas.selection();
     match (selection.nodes.first(), selection.wires.first()) {
         (Some(node), None) if selection.nodes.len() == 1 => {
-            let context = InspectorContext {
-                mapping,
-                library,
-                depth: 0,
-            };
-            show_node(
-                ui,
-                &context,
-                *node,
-                widget_renders,
-                bake_decisions,
-                errors,
-                commands,
-            );
+            show_node(ui, &context, *node, widget_renders, errors, commands);
         }
         (None, Some(wire)) if selection.wires.len() == 1 => {
             show_wire(ui, document, *wire, commands);
         }
         (None, None) => match node_graph.shown_scene(document) {
-            Some(scene) => show_scene(ui, document, library, scene, commands),
+            Some(scene) => show_scene(ui, document, context.library, scene, commands),
             None => hint(ui, "Select a node or a wire to see its properties."),
         },
         (Some(_) | None, Some(_) | None) => {

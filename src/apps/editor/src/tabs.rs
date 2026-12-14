@@ -7,7 +7,7 @@ use crate::command::commands::table::shown_table;
 use crate::controller_widgets::MappingContext;
 use crate::editor_state::WidgetRenders;
 use crate::errors::Errors;
-use crate::inspector::show_inspector;
+use crate::inspector::{InspectorContext, show_inspector};
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::preview::{
     BoundTexture, Busy, PLAYBACK_BAR_HEIGHT, show_playback_bar, show_preview, show_preview_overlay,
@@ -107,11 +107,9 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             }
             Tab::Inspector => show_inspector(
                 ui,
-                self.mapping,
+                InspectorContext::new(self.mapping, self.library, self.bake_decisions),
                 self.node_graph,
-                self.library,
                 self.widget_renders,
-                self.bake_decisions,
                 self.errors,
                 self.commands,
             ),

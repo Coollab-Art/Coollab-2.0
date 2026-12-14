@@ -27,7 +27,7 @@ use slots::SlotId;
 use slots::prelude::glam::DVec2;
 use slots::prelude::{FrequencyValue, NumberValue, Value, band_span_in_hertz};
 use std::collections::BTreeSet;
-use utils::Result;
+use utils::{Clamped, Result};
 
 /// The widget's height while its lanes fit in it.
 const MIN_HEIGHT: f32 = 120.0;
@@ -133,8 +133,8 @@ pub(super) fn band_editor(
     (id, node): (NodeId, &UiNode),
     bands: &AudioBands,
     wired: &BTreeSet<InputId>,
-    errors: &mut Errors,
     widget_renders: &mut WidgetRenders,
+    errors: &mut Errors,
     commands: &mut CommandQueue,
 ) -> Result<Option<BandId>> {
     let shown = shown_bands(node, bands)?;
@@ -175,6 +175,7 @@ pub(super) fn band_editor(
     band_menu(&response, &lanes, &shown, id, &mut memory, commands);
     if let Some(failure) = failure {
         ui.vertical(|ui| show_error_body(ui, &failure));
+    }
     band_toolbar(ui, id, &shown, &mut memory, errors, commands);
     if let Some(index) =
         (memory.selected).and_then(|selected| shown.iter().position(|band| band.id == selected))
@@ -185,7 +186,7 @@ pub(super) fn band_editor(
     ui.data_mut(|data| data.insert_temp(memory_id, memory));
     Ok(selected)
 }
-    }
+
 /// "+" adds a band at 1 kHz, "-" removes the selected band, then the selected band's name.
 fn band_toolbar(
     ui: &mut Ui,
@@ -195,7 +196,6 @@ fn band_toolbar(
     errors: &mut Errors,
     commands: &mut CommandQueue,
 ) {
-
     let selected =
         (memory.selected).and_then(|selected| shown.iter().find(|band| band.id == selected));
     ui.horizontal(|ui| {
@@ -424,8 +424,8 @@ fn select_and_add(
     lanes: &Lanes,
     shown: &[ShownBand],
     node: NodeId,
-    errors: &mut Errors,
     memory: &mut Memory,
+    errors: &mut Errors,
     commands: &mut CommandQueue,
 ) {
     let Some(pointer) = response.interact_pointer_pos() else {
@@ -551,7 +551,7 @@ fn drag_band(
         match drag.target {
             DragTarget::Center { at_press_in_hertz } => {
                 let shift = f64::from(pointer.x - drag.press_x) * lanes.axis.data_per_point();
-                let position = (spectrum_position(at_press_in_hertz) + shift).clamp(0.0, 1.0);
+                let position = (spectrum_position(at_press_in_hertz) + shift).clamped(0.0, 1.0);
                 let center =
                     Value::Frequency(FrequencyValue(spectrum_frequency_in_hertz(position)));
                 commands.push(edits.set_slot_command(&band.center_slot, center));
