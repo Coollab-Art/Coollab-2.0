@@ -563,8 +563,9 @@ macro_rules! define_pin_data_types {
             /// registered Rust enum's `Dty*` marker knows them
             /// (`StaticPinKind::editable_default`). See `133-ISF Inputs as Boundary Ports.md`.
             pub fn default_value(&self) -> Option<Value> {
+                let held = self.of_the_values_it_holds();
                 $(
-                    if *self == value_type_data_type!($variant) {
+                    if held == value_type_data_type!($variant) {
                         return Value::default_of_value_type(ValueType::$variant);
                     }
                 )*
@@ -776,10 +777,26 @@ impl PinPayload for DtyAnyBuffer {
 }
 
 impl DataType {
-    /// Whether `value` is exactly of this type: no subtype, no conversion.
-    /// What a store entry and a pin both ask of a value set on them.
+    /// Whether `value` is exactly of this type: no subtype, no conversion -
+    /// but a colour value, which always has an alpha, is one of an opaque
+    /// colour too, its alpha unused. What a store entry and a pin both ask of
+    /// a value set on them.
     pub fn holds(&self, value: &Value) -> bool {
-        DataType::of_value(value) == *self
+        DataType::of_value(value) == self.of_the_values_it_holds()
+    }
+
+    /// The type of the `Value`s it holds: itself, with alpha for an opaque
+    /// colour's.
+    fn of_the_values_it_holds(&self) -> DataType {
+        match self {
+            DataType::Slot(SlotType::Leaf(leaf))
+                if *leaf.form() == Form::Value
+                    && matches!(leaf.value_type(), ValueType::Color | ValueType::Radiance) =>
+            {
+                DataType::Slot(SlotType::Leaf(leaf.clone().with_alpha()))
+            }
+            other => other.clone(),
+        }
     }
 
     /// The paths of its parts of a ValueType with an encoding choice
@@ -838,6 +855,19 @@ mod tests {
             )* } };
         }
         slots::for_each_value_variant!(verify_each);
+    }
+
+    /// An opaque colour's input is set, and seeded, with a colour value
+    /// (report 2026-12-14-bcceffb9's log: Tint Shadows and Highlights placed).
+    #[test]
+    fn an_opaque_colour_holds_a_colour_value_and_starts_at_one() {
+        let opaque = DataType::Slot(SlotType::single(ValueType::Color));
+        let colour = Value::default_of_value_type(ValueType::Color).unwrap();
+        assert!(opaque.holds(&colour));
+        assert!(opaque.default_value().is_some());
+        let number = Value::default_of_value_type(ValueType::Number).unwrap();
+        assert!(!opaque.holds(&number));
+        assert!(!DataType::Slot(SlotType::single(ValueType::Number)).holds(&colour));
     }
 
     /// A Table's columns share one length; a Bundle of loose buffers makes

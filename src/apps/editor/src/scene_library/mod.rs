@@ -173,7 +173,7 @@ mod tests {
     use coollab_scenes::{
         Category, CopySource, EntryLocation, GroupBox, LibraryEntry, SceneCopySource, SpotPlace,
     };
-    use runtime::{NodeId, UiNodePath};
+    use runtime::{NodeId, UiNodePath, ValueStore};
     use slots::LibraryEntryId;
     use slots::prelude::Value;
     use slots::{
@@ -315,9 +315,9 @@ void main() { gl_FragColor = vec4(1.0); }
     }
 
     /// Every scene we ship must survive the whole path the editor puts it
-    /// through when it is placed on the canvas. Compilation ends at the
-    /// executable, so this needs no GPU. A shader that only breaks at
-    /// instantiation is not covered - the snapshot suite is what does that.
+    /// through when it is placed on the canvas. It ends at the executable and
+    /// the store its defaults seed, so this needs no GPU. A shader that only
+    /// breaks on the GPU is not covered - the snapshot suite is what does that.
     /// Not the built-in scenes only tests place, which do not ship
     /// (`Audience::Tests`): a stand-in among them does not compile. Nor the
     /// modules, which nothing places. A Brick playing simulation roles is
@@ -327,7 +327,7 @@ void main() { gl_FragColor = vec4(1.0); }
     /// shows (a vector field), is not compiled; a function of one number is,
     /// as its plot or its ramp.
     #[test]
-    fn every_shipped_node_compiles_when_placed_alone() {
+    fn every_shipped_node_compiles_and_is_seeded_when_placed_alone() {
         let scene_library = load_scene_library();
         let skipped: Vec<LibraryEntryId> = (scene_library.listed_entries())
             .filter(|entry| match entry.source() {
@@ -402,7 +402,13 @@ void main() { gl_FragColor = vec4(1.0); }
                         // holds a `TODO(Editor)`.
                         Err(error) if error.find::<NotShownAsAnImage>().is_some() => {}
                         Err(error) => failures.push(format!("{entry}: {error}")),
-                        Ok(_) => {}
+                        // Seeded with its defaults, as instantiating it is: a default its
+                        // input does not hold fails there, not at compile.
+                        Ok(compiled) => {
+                            if let Err(error) = ValueStore::seeded(&compiled.executable) {
+                                failures.push(format!("{entry}: {error}"));
+                            }
+                        }
                     }
                 }
                 Ok(failures)
@@ -411,7 +417,7 @@ void main() { gl_FragColor = vec4(1.0); }
 
         assert!(
             failures.is_empty(),
-            "{} node(s) failed to compile:\n{}",
+            "{} node(s) failed to compile or to seed their defaults:\n{}",
             failures.len(),
             failures.join("\n")
         );
