@@ -50,7 +50,7 @@ env:
   RESOURCES: src/apps/editor/app-resources
   RES: src/apps/editor/res
   # The libraries of the FFmpeg we ship, built by build-ffmpeg.yml.
-  FFMPEG_LIBRARIES: avutil avcodec avformat swscale
+  FFMPEG_LIBRARIES: avutil avcodec avformat swscale swresample
 
 jobs:
   gate:
