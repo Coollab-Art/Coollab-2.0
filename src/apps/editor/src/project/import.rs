@@ -7,7 +7,7 @@
 use crate::document::{Asset, AssetFile, AssetId, FileContent};
 use compiler::ModulePath;
 use coollab_scenes::{CopySource, Format};
-use scene_format::{EntryMetadata, FileFormat, FileOnDisk};
+use scene_format::{EntryMetadata, FileFormat, FileOnDisk, entry_of_sidecar};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use slots::LibraryEntryId;
@@ -110,58 +110,89 @@ pub struct LargeFile {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// The files of `paths` that can be imported - of a format we read, folders
-/// walked - and why each other one is left out: a format we don't read, or an
-/// audio file after the first, since a project hears one. What the OS or a
-/// sync client added to a folder is neither.
-pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<Error>)> {
-    let (mut candidates, mut left_out) = (Vec::new(), Vec::new());
+/// walked - and, as warnings, why each other one is not: a format we don't
+/// read, an audio file after the first since a project hears one, a file that
+/// can't be read. What the OS or a sync client added to a folder, and what a
+/// file of a format we read reads beside it (an ISF's `.vs`, a sidecar), are
+/// neither.
+pub fn find_candidates(paths: &[PathBuf]) -> (Vec<Candidate>, Vec<Error>) {
+    let (mut candidates, mut not_imported) = (Vec::new(), Vec::new());
+    let mut hears_one = false;
     for picked in paths {
+        // Named after the folders from the one picked down, that one included.
+        let base = picked.parent().unwrap_or(picked);
+        let shown = |path: &Path| {
+            path.strip_prefix(base)
+                .unwrap_or(path)
+                .display()
+                .to_string()
+        };
         let files: Vec<PathBuf> = if picked.is_dir() {
-            walkdir::WalkDir::new(picked)
-                .into_iter()
-                .filter_map(|entry| entry.ok())
-                .filter(|entry| {
-                    entry.file_type().is_file() && !utils::is_os_or_sync_metadata(entry.path())
-                })
-                .map(|entry| entry.into_path())
-                .collect()
+            let mut files = Vec::new();
+            for entry in walkdir::WalkDir::new(picked) {
+                match entry {
+                    Ok(entry) => {
+                        if entry.file_type().is_file()
+                            && !utils::is_os_or_sync_metadata(entry.path())
+                        {
+                            files.push(entry.into_path());
+                        }
+                    }
+                    Err(error) => {
+                        let path = error.path().map(shown).unwrap_or_default();
+                        not_imported.push(
+                            Error::from(error)
+                                .context(format!("'{path}' could not be read"))
+                                .fix("check you can open it"),
+                        );
+                    }
+                }
+            }
+            files
         } else {
             vec![picked.clone()]
         };
-        // Named after the folders from the one picked down, that one included.
-        let base = picked.parent().unwrap_or(picked);
         for path in files {
-            let hears_one = (candidates.iter())
-                .any(|candidate: &Candidate| matches!(candidate.becomes, Becomes::AudioSource));
             let becomes = match CopySource::<FileOnDisk>::format_of(&path) {
                 Some(format) => Becomes::Scene(format),
-                None if is_audio_file(&path) && !hears_one => Becomes::AudioSource,
-                None if is_audio_file(&path) => {
-                    left_out.push(
-                        user_error!(
-                            "'{}' was left out: a project plays one song",
-                            path.display()
-                        )
-                        .fix("import the song you want on its own"),
+                None if is_audio_file(&path) && hears_one => {
+                    not_imported.push(
+                        user_error!("'{}' is a second song: a project plays one", shown(&path))
+                            .fix("import the song you want on its own"),
                     );
                     continue;
                 }
+                None if is_audio_file(&path) => Becomes::AudioSource,
+                None if entry_of_sidecar(&path).is_some_and(|entry| entry.is_file())
+                    || coollab_scenes::is_read_by_the_file_beside(&path) =>
+                {
+                    continue;
+                }
                 None => {
-                    left_out.push(
-                        user_error!("'{}' is of a format Coollab does not read", path.display())
-                            .fix("convert it to an image, a video, a song or a CSV table"),
+                    not_imported.push(
+                        user_error!("'{}' is of a format Coollab does not read", shown(&path))
+                            .fix("convert it to an image, a video, a song, a CSV table, an ISF shader (.fs) or a Brick (.clbbrick)"),
                     );
                     continue;
                 }
             };
+            let size_in_bytes = match std::fs::metadata(&path) {
+                Ok(metadata) => metadata.len(),
+                Err(error) => {
+                    not_imported.push(
+                        Error::from(error)
+                            .context(format!("'{}' could not be read", shown(&path)))
+                            .fix("check you can open it"),
+                    );
+                    continue;
+                }
+            };
+            hears_one |= matches!(becomes, Becomes::AudioSource);
             let folder = path
                 .parent()
                 .and_then(|folder| folder.strip_prefix(base).ok())
                 .filter(|folder| !folder.as_os_str().is_empty())
                 .map(|folder| folder.to_string_lossy().replace('\\', "/"));
-            let size_in_bytes = std::fs::metadata(&path)
-                .with_context(|| format!("could not read '{}'", path.display()))?
-                .len();
             candidates.push(Candidate {
                 path,
                 folder,
@@ -170,24 +201,19 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<Error>)
             });
         }
     }
-    Ok((candidates, left_out))
+    (candidates, not_imported)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// The files an import did not bring in, why each, as one error: the first
-/// few listed, so a big folder doesn't make a wall of them.
-pub fn not_imported(mut problems: Vec<Error>) -> Option<Error> {
-    const LISTED: usize = 5;
-    let headline = match problems.len() {
+/// The files an import did not bring in, as one warning: those that failed
+/// first, then those left out, each saying why.
+pub fn not_imported_warning(failed: Vec<Error>, left_out: Vec<Error>) -> Option<Error> {
+    let not_imported: Vec<Error> = failed.into_iter().chain(left_out).collect();
+    let headline = match not_imported.len() {
         1 => "a file was not imported".to_owned(),
         count => format!("{count} files were not imported"),
     };
-    if problems.len() > LISTED {
-        let unlisted = problems.len() - LISTED;
-        problems.truncate(LISTED);
-        problems.push(user_error!("and {unlisted} more"));
-    }
-    Error::merged(headline, problems)
+    Error::merged(headline, not_imported)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

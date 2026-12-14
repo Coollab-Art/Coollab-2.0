@@ -25,11 +25,37 @@ pub fn kind_label(ui: &Ui, kind: ErrorKind) -> RichText {
 /// The kind, what failed and why (the whole chain, outermost first: a
 /// headline alone such as "Operation 'Load File' failed" hides the path and
 /// the reason), the fixes and, for a browser limit, the link to the desktop
-/// version. Returns the message's response, for a hover.
+/// version. Several failures merged into one (`Error::with_children`) are
+/// listed one per line, the first few only - the details have them all -, and
+/// what each says to try after them, once. Returns the message's response, for
+/// a hover.
 pub fn show_error_body(ui: &mut Ui, error: &Error) -> egui::Response {
+    const LISTED_CHILDREN: usize = 5;
     ui.label(kind_label(ui, error.kind()).strong());
-    let headline = ui.add(egui::Label::new(error.to_string()).wrap());
-    for fix in error.fixes() {
+    let mut message = String::new();
+    for context in error.context_chain() {
+        message.push_str(&format!("{context}: "));
+    }
+    message.push_str(error.message());
+    let headline = ui.add(egui::Label::new(message).wrap());
+    for child in error.children().iter().take(LISTED_CHILDREN) {
+        ui.add(egui::Label::new(format!("- {child}")).wrap());
+    }
+    let unlisted = error.children().len().saturating_sub(LISTED_CHILDREN);
+    if unlisted > 0 {
+        ui.label(format!("and {unlisted} more"));
+    }
+    let mut fixes: Vec<&String> = Vec::new();
+    for fix in error
+        .fixes()
+        .iter()
+        .chain(error.children().iter().flat_map(Error::fixes))
+    {
+        if !fixes.contains(&fix) {
+            fixes.push(fix);
+        }
+    }
+    for fix in fixes {
         ui.label(format!("Try: {fix}"));
     }
     if utils::is_unsupported_in_browser(error) {

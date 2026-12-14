@@ -95,22 +95,55 @@ fn a_folder_says_which_of_its_files_it_left_out() {
     ));
     let warning = editor.take_error().unwrap();
     assert_eq!(warning.children().len(), 2, "{warning}");
+    let said = warning.to_string();
+    assert!(
+        said.contains("notes.txt") && said.contains(".wav"),
+        "{said}"
+    );
+    assert!(!said.contains("desktop.ini"), "{said}");
     assert!(editor.take_error().is_none());
 }
 
-/// A folder of many files we don't read lists a few, then how many more.
+/// What a file of a format we read reads beside it - an ISF's vertex shader,
+/// a sidecar - comes in with it, and is not said to be left out.
 #[test]
-fn many_files_left_out_are_listed_up_to_a_few() {
+fn what_an_imported_file_reads_beside_it_is_not_left_out() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    std::fs::write(
+        picked.path().join("plain.fs"),
+        r#"/*{ "INPUTS": [] }*/
+void main() { gl_FragColor = vec4(1.0); }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        picked.path().join("plain.vs"),
+        "void main() { isf_vertShaderInit(); }",
+    )
+    .unwrap();
+    std::fs::write(picked.path().join("plain.fs.clbmeta"), "{}").unwrap();
+
+    import(&mut editor, vec![picked.path().to_owned()], None);
+    assert_eq!(editor.document().isfs().count(), 1);
+    assert!(editor.take_error().is_none());
+}
+
+/// A file that fails to come in while others do is a warning, not dropped.
+#[test]
+fn a_file_failing_beside_others_is_a_warning() {
     let mut editor = TestEditor::new();
     let picked = tempfile::tempdir().unwrap();
     red_png(&picked.path().join("sunset.png"));
-    for index in 0..8 {
-        std::fs::write(picked.path().join(format!("{index}.txt")), "").unwrap();
-    }
+    std::fs::write(
+        picked.path().join("module.wgsl"),
+        "fn one() -> f32 { return 1.0; }",
+    )
+    .unwrap();
 
     import(&mut editor, vec![picked.path().to_owned()], None);
+    assert_eq!(editor.document().images().count(), 1);
     let warning = editor.take_error().unwrap();
-    assert_eq!(warning.children().len(), 6, "five, then how many more");
+    assert!(warning.to_string().contains("module.wgsl"), "{warning}");
 }
 
 /// A file we don't read, imported alone, fails the import.

@@ -276,13 +276,10 @@ fn events_with_readers(
         for &(format, _, read_by) in reads.iter().filter(|(_, read, _)| *read == extension) {
             match read_by {
                 ReadBy::TheFileBeside => {
-                    for reader in format.extensions() {
-                        let reader = path.with_extension(reader);
-                        if reader.is_file() {
-                            library_events
-                                .entry(reader)
-                                .or_insert(foldwatch::Event::Changed);
-                        }
+                    for reader in readers_beside(&path, format) {
+                        library_events
+                            .entry(reader)
+                            .or_insert(foldwatch::Event::Changed);
                     }
                 }
                 ReadBy::AnyFileOfItsLibrary => read_in.extend(
@@ -302,6 +299,28 @@ fn events_with_readers(
         }
     }
     library_events
+}
+
+/// Whether a file of a format we read reads `path` from beside it
+/// (`ReadBy::TheFileBeside`): the `.fs` beside an ISF's `.vs`.
+pub fn is_read_by_the_file_beside(path: &Path) -> bool {
+    let Some(extension) = utils::extension_lowercase(path) else {
+        return false;
+    };
+    Format::iter().any(|format| {
+        format
+            .reads()
+            .into_iter()
+            .any(|(read, by)| read == extension && by == ReadBy::TheFileBeside)
+            && readers_beside(path, format).next().is_some()
+    })
+}
+
+/// The files of `format` beside `path`, of its name.
+fn readers_beside(path: &Path, format: Format) -> impl Iterator<Item = PathBuf> {
+    (format.extensions().into_iter())
+        .map(|reader| path.with_extension(reader))
+        .filter(|reader| reader.is_file())
 }
 
 /// The files of `format` in the library at `root`, at any depth. A folder

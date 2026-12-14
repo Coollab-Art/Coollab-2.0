@@ -79,7 +79,7 @@ impl StaticRisk for Import {
 mod task {
     use super::*;
     use crate::editor_state::EditorState;
-    use crate::project::{find_candidates, import, large, not_imported};
+    use crate::project::{find_candidates, import, large, not_imported_warning};
     use std::time::Duration;
     use tasks::{
         Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
@@ -153,13 +153,12 @@ mod task {
                 limit_in_bytes,
                 machine_id,
             } = self;
-            let found = task
+            let (candidates, left_out) = task
                 .blocking({
                     let paths = paths.clone();
                     move || find_candidates(&paths)
                 })
-                .await??;
-            let (candidates, mut not_brought_in) = found;
+                .await?;
             let large_files = match large_files {
                 Some(large_files) => large_files,
                 None => {
@@ -186,8 +185,7 @@ mod task {
                     )
                 })
                 .await?;
-            not_brought_in.extend(failed);
-            let warning = match not_imported(not_brought_in) {
+            let warning = match not_imported_warning(failed, left_out) {
                 Some(error) if scenes.is_empty() && audio.is_none() => return Err(error),
                 warning => warning,
             };
