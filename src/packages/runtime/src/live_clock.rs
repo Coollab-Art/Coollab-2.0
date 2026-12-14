@@ -1,6 +1,6 @@
 //! The clock a live driver plays a simulation on - the editor's preview, the Player: playing or
-//! paused, at the speed each frame gives, its time stepped or jumped to
-//! (`354-Preview Playback.md`).
+//! paused, at the speed each frame gives, its time stepped or jumped to, moved on by real time or
+//! following a played position - the audio heard, while a file plays (`354-Preview Playback.md`).
 
 use crate::Clock;
 use slots::prelude::DurationValue;
@@ -25,6 +25,9 @@ pub struct LiveClock {
     /// The time moved since `current` that no frame moved by yet: a step forward, or what the
     /// frame giving frame 0 or a jump could not move by.
     unstepped: Duration,
+    /// Whether the time was moved - stepped, jumped, restarted - since [`Self::take_moved`] last
+    /// said: what a playback the clock follows is moved to.
+    moved: bool,
 }
 
 impl LiveClock {
@@ -41,6 +44,7 @@ impl LiveClock {
             playing,
             played_at: None,
             unstepped: Duration::ZERO,
+            moved: true,
         }
     }
 
@@ -56,6 +60,33 @@ impl LiveClock {
             self.current = self.current.next(delta);
         }
         self.current
+    }
+
+    /// The clock of the frame starting at `now` while it follows a played position, the time
+    /// heard: [`Self::next`], but moved by how far the time heard got past the last frame's
+    /// rather than by real time - uncapped, so a hitch makes the picture jump ahead instead of
+    /// slowing it -, and never back, a time heard behind holding it. A step forward moved the
+    /// playback (`Self::take_moved`), so the time heard brings it. Only while playing: paused,
+    /// nothing plays.
+    pub fn next_following(&mut self, now: Instant, heard_in_nanoseconds: i64) -> Clock {
+        self.played_at = self.playing.then_some(now);
+        self.unstepped = Duration::ZERO;
+        if !std::mem::replace(&mut self.current_given, true) {
+            return self.current;
+        }
+        let ahead = heard_in_nanoseconds.saturating_sub(self.current.current_time_in_nanoseconds);
+        if let Ok(ahead) = DurationValue(ahead).try_to_duration()
+            && !ahead.is_zero()
+        {
+            self.current = self.current.next(ahead);
+        }
+        self.current
+    }
+
+    /// Where the time was moved - stepped, jumped, restarted - since the last call, if it was:
+    /// once each, from frame 0's creation on. What a playback the clock follows seeks to.
+    pub fn take_moved(&mut self) -> Option<i64> {
+        std::mem::take(&mut self.moved).then(|| self.time_in_nanoseconds())
     }
 
     /// The real time played since the last frame, scaled by `speed`.
@@ -95,6 +126,7 @@ impl LiveClock {
     // (`Timeline.md`), rather than a jump keeping the state.
     pub fn step_to(&mut self, time_in_nanoseconds: i64) {
         let shown = self.time_in_nanoseconds();
+        self.moved = true;
         if time_in_nanoseconds < shown {
             self.jump_to(time_in_nanoseconds);
         } else if let Ok(forward) =
@@ -110,6 +142,7 @@ impl LiveClock {
         self.current = self.current.jump_to(time_in_nanoseconds);
         self.current_given = false;
         self.unstepped = Duration::ZERO;
+        self.moved = true;
     }
 
     /// Back to frame 0 at time 0, playing or paused as it was.
@@ -267,6 +300,48 @@ mod tests {
         assert_eq!(clock.next(start + FRAME, REAL_TIME), frame_0);
         clock.set_playing(true);
         assert_eq!(clock.next(start + 2 * FRAME, REAL_TIME).frame_index, 1);
+    }
+
+    /// Following a played position, a frame moves by how far it got, a hitch's whole jump
+    /// included, and a position behind holds the time.
+    #[test]
+    fn following_moves_by_the_position_never_back() {
+        let start = Instant::now();
+        let mut clock = playing(start);
+        let at = time_of(&clock);
+        let followed = clock.next_following(start + FRAME, at + 2_000_000_000);
+        assert_eq!(followed.frame_delta, 2 * SECOND, "uncapped");
+        let held = clock.next_following(start + 2 * FRAME, at);
+        assert_eq!(held, followed, "the frame of a paused clock: no step");
+        assert_eq!(time_of(&clock), at + 2_000_000_000);
+    }
+
+    /// The frame a jump lands on is given as it is while following too.
+    #[test]
+    fn following_gives_a_jump_first() {
+        let start = Instant::now();
+        let mut clock = playing(start);
+        clock.jump_to(5_000_000_000);
+        let jumped = clock.next_following(start + FRAME, 0);
+        assert!(jumped.time_jump);
+        assert_eq!(jumped.current_time_in_nanoseconds, 5_000_000_000);
+    }
+
+    /// Each move is told once, where it went; playing moves nothing to tell.
+    #[test]
+    fn a_move_is_told_once() {
+        let start = Instant::now();
+        let mut clock = LiveClock::starting_at(7, true, 60.0);
+        assert_eq!(clock.take_moved(), Some(7), "where it starts");
+        assert_eq!(clock.take_moved(), None);
+        clock.next(start, REAL_TIME);
+        clock.next(start + FRAME, REAL_TIME);
+        assert_eq!(clock.take_moved(), None);
+        clock.step_to(time_of(&clock) + 1_000_000_000);
+        assert_eq!(clock.take_moved(), Some(clock.time_in_nanoseconds()));
+        clock.jump_to(3);
+        clock.restart();
+        assert_eq!(clock.take_moved(), Some(0));
     }
 
     #[test]
