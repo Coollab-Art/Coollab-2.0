@@ -17,25 +17,18 @@
 //!
 //! See `261-Built-In Scenes.md`.
 
-#[cfg_attr(
-    not(any(test, feature = "test-support")),
-    expect(
-        dead_code,
-        reason = "Spectrum and Waveform are Unreleased until the audio plan's step 5b"
-    )
-)]
 mod audio;
 mod events;
 
 #[cfg(test)]
 pub(crate) use audio::AUDIO_WINDOW;
 pub(crate) use audio::{
-    ATTACK_INPUT, FLOOR_INPUT, RELEASE_INPUT, downmixed_audio, heard_audio, smoothing_inputs,
-    spectrum_of,
+    ATTACK_INPUT, FLOOR_INPUT, RELEASE_INPUT, downmixed_audio_and_rate, heard_audio,
+    smoothing_inputs, spectrum_of,
 };
 pub use audio::{
-    SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ, SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ,
-    spectrum_frequency_in_hertz, spectrum_position,
+    SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ, SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ, SPECTRUM_OUTPUT,
+    spectrum_built_in, spectrum_frequency_in_hertz, spectrum_position,
 };
 
 use compiler::BoundSlots;
@@ -83,14 +76,7 @@ impl DrawnBy {
 
     /// Its built-in scene, as the scene `id`.
     pub fn scene(self, id: SceneId) -> Scene {
-        let built_in = self.built_in();
-        // Its compile depends on nothing but this build.
-        Scene::from_source(
-            id,
-            built_in.label,
-            SceneHashes::of_whole_source(0),
-            built_in.source(),
-        )
+        self.built_in().scene(id)
     }
 }
 
@@ -102,10 +88,6 @@ pub enum Audience {
     /// Only a build with tests (`test-support`) lists it: a scene tests
     /// place, never shipped, which may not even compile (a stand-in).
     Tests,
-    /// Only a build with tests (`test-support`) lists it: a scene not
-    /// finished yet, kept out of a release so it saves no shape to keep
-    /// reading.
-    Unreleased,
 }
 
 /// A scene this build defines in Rust: what the library lists it as, its
@@ -290,6 +272,8 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     events::EVERY,
     events::FLIP_FLOP,
     events::ON_FIRST_FRAME,
+    audio::SPECTRUM,
+    audio::WAVEFORM,
 ];
 
 #[cfg(any(test, feature = "test-support"))]
@@ -331,6 +315,17 @@ pub fn scene_for_quick_fix(fix: QuickFix) -> Option<&'static BuiltInScene> {
 impl BuiltInScene {
     pub fn interface(&self) -> Result<Interface> {
         (self.interface)()
+    }
+
+    /// It as the scene `id`, for a graph placing it that no project holds.
+    pub fn scene(&self, id: SceneId) -> Scene {
+        // Its compile depends on nothing but this build.
+        Scene::from_source(
+            id,
+            self.label,
+            SceneHashes::of_whole_source(0),
+            self.source(),
+        )
     }
 
     /// Its HirNode, for what a placement binds (`hir_node`).
@@ -917,7 +912,7 @@ mod tests {
     fn each_input_of_a_built_in_scene_is_a_pin_of_its_hir_node_at_its_default() {
         let shipped = built_in_scenes()
             .iter()
-            .filter(|scene| scene.audience != Audience::Tests);
+            .filter(|scene| scene.audience == Audience::Users);
         for scene in shipped {
             let interface = scene.interface().unwrap();
             if interface.inputs_called_on_rows().next().is_some() {
@@ -979,7 +974,7 @@ mod tests {
     fn every_built_in_scene_has_an_archetype() {
         let shipped = BUILT_IN_SCENES
             .iter()
-            .filter(|scene| scene.audience != Audience::Tests);
+            .filter(|scene| scene.audience == Audience::Users);
         for scene in shipped {
             let interface = scene.interface().unwrap();
             assert!(interface.archetype().is_some(), "{} has none", scene.id);

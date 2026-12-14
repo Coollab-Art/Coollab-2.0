@@ -6,8 +6,8 @@
 //! changes the pins.
 
 use crate::built_in::{
-    ATTACK_INPUT, FLOOR_INPUT, RELEASE_INPUT, downmixed_audio, heard_audio, smoothing_inputs,
-    spectrum_of,
+    ATTACK_INPUT, FLOOR_INPUT, RELEASE_INPUT, downmixed_audio_and_rate, heard_audio,
+    smoothing_inputs, spectrum_of,
 };
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
@@ -310,7 +310,7 @@ impl SceneFormat for AudioLevelsScene {
             shared(ATTACK_INPUT)?,
             shared(RELEASE_INPUT)?,
         );
-        let (samples, sample_rate) = downmixed_audio(&mut graph)?;
+        let (samples, sample_rate) = downmixed_audio_and_rate(&mut graph)?;
         let spectrum = spectrum_of(&mut graph, samples);
         for band in &self.bands {
             let amplitude = {

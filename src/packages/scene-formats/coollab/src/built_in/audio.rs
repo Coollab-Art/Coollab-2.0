@@ -37,8 +37,7 @@ pub(super) const SPECTRUM: BuiltInScene = BuiltInScene {
     ),
     interface: spectrum_interface,
     quick_fixes: &[],
-    // TODO(Audio) Users once Audio Levels' editor ships.
-    audience: Audience::Unreleased,
+    audience: Audience::Users,
     hir_node: |_| spectrum(),
 };
 
@@ -50,8 +49,7 @@ pub(super) const WAVEFORM: BuiltInScene = BuiltInScene {
     description: Some("From the oldest sample heard, at 0, to the newest, at 1."),
     interface: waveform_interface,
     quick_fixes: &[],
-    // TODO(Audio) Users once Audio Levels' editor ships.
-    audience: Audience::Unreleased,
+    audience: Audience::Users,
     hir_node: |_| waveform(),
 };
 
@@ -59,6 +57,14 @@ pub(super) const WAVEFORM: BuiltInScene = BuiltInScene {
 pub const SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ: f64 = 20.0;
 /// The frequency Spectrum's argument 1 reads: the highest a human hears.
 pub const SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ: f64 = 20_000.0;
+
+/// Spectrum's output, the level of a frequency.
+pub const SPECTRUM_OUTPUT: &str = "spectrum";
+
+/// The Spectrum built-in scene.
+pub fn spectrum_built_in() -> &'static BuiltInScene {
+    &SPECTRUM
+}
 
 /// The frequency Spectrum reads at the argument `position`, on a logarithmic axis: 0 is
 /// [`SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ`], 1 [`SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ`], and past
@@ -184,7 +190,7 @@ fn smoothing_parameters(
 
 /// The audio `graph` hears over [`AUDIO_WINDOW`], its channels averaged into one column, and its
 /// sample rate.
-pub(crate) fn downmixed_audio(
+pub(crate) fn downmixed_audio_and_rate(
     graph: &mut HirGraph,
 ) -> Result<(
     OutputPin<DtyBuffer<DtyNumber>>,
@@ -197,9 +203,23 @@ pub(crate) fn downmixed_audio(
         member.bundle.connect(window.clone())?;
         graph.add_node(member)
     };
+    Ok((downmixed(graph, window)?, sample_rate))
+}
+
+/// The audio `graph` hears over [`AUDIO_WINDOW`], its channels averaged into one column.
+fn downmixed_audio(graph: &mut HirGraph) -> Result<OutputPin<DtyBuffer<DtyNumber>>> {
+    let window = graph.add_node(HirAudioWindow::new(AUDIO_WINDOW).labeled("Audio window"));
+    downmixed(graph, window)
+}
+
+/// The columns of the audio Table `window` averaged into one.
+fn downmixed(
+    graph: &mut HirGraph,
+    window: OutputPin<TypedAtConstruction>,
+) -> Result<OutputPin<DtyBuffer<DtyNumber>>> {
     let mut downmix = HirDownmix::new().labeled("Downmix");
     downmix.table.connect(window)?;
-    Ok((graph.add_node(downmix), sample_rate))
+    Ok(graph.add_node(downmix))
 }
 
 /// The spectrum of `samples`, over at most their last [`SPECTRUM_MAX_SAMPLE_COUNT`].
@@ -289,7 +309,7 @@ fn spectrum_interface() -> Result<Interface> {
     inputs.push(InputSlot::of_inherited_role(heard_audio()));
     Ok(Interface {
         inputs,
-        outputs: vec![function_output("spectrum", "Level of a frequency")?],
+        outputs: vec![function_output(SPECTRUM_OUTPUT, "Level of a frequency")?],
     })
 }
 
@@ -300,7 +320,7 @@ fn spectrum_interface() -> Result<Interface> {
 fn spectrum() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
     let (floor, attack, release) = smoothing_parameters(&mut graph);
-    let (samples, sample_rate) = downmixed_audio(&mut graph)?;
+    let (samples, sample_rate) = downmixed_audio_and_rate(&mut graph)?;
     let amplitudes = spectrum_of(&mut graph, samples);
     // Seeded empty, which the smoothing starts at 0.
     let state = StateSpec::<DtyBuffer<DtyNumber>>::new(
@@ -331,7 +351,7 @@ fn spectrum() -> Result<Box<dyn ErasedHirNode>> {
         levels,
         Some(sample_rate),
     )?;
-    graph.add_output("spectrum", function);
+    graph.add_output(SPECTRUM_OUTPUT, function);
     Ok(Box::new(graph))
 }
 
@@ -379,7 +399,7 @@ fn waveform_interface() -> Result<Interface> {
 /// 0 out of them.
 fn waveform() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
-    let (samples, _) = downmixed_audio(&mut graph)?;
+    let samples = downmixed_audio(&mut graph)?;
     let function = function_reading(
         &mut graph,
         WAVEFORM_WGSL.to_owned(),
