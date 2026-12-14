@@ -1,6 +1,6 @@
 //! Bringing the user's files into a project: a file of a format we read
-//! becomes a scene of it, and a folder brings its files under folders named
-//! after its own. Reading and moving run off the UI thread; what they
+//! becomes a scene of it, an audio file what the project hears, and a folder
+//! brings its files under folders named after its own. Reading and moving run off the UI thread; what they
 //! produce is added by `project.add_imported`, in one undo step. See
 //! `208-Project Assets.md`.
 
@@ -31,7 +31,7 @@ pub enum ImportMode {
 /// A scene made from a file, filed under `folder`.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Imported {
+pub struct ImportedScene {
     pub name: String,
     pub folder: Option<String>,
     /// What the file and its sidecar say of it.
@@ -62,6 +62,15 @@ pub enum ImportedContent {
     },
 }
 
+/// An audio file made what the project hears (`AudioSource::File`).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportedAudio {
+    pub name: String,
+    /// Copied in afterwards, moved in or linked, as the import's mode says.
+    pub asset: (AssetId, Asset),
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 /// A file the user picked, or found in a folder they picked.
 pub struct Candidate {
@@ -69,15 +78,27 @@ pub struct Candidate {
     /// The folders it sits in, under the one picked: `"Clips/Day 1"`.
     folder: Option<String>,
     size_in_bytes: u64,
-    format: Format,
+    becomes: Becomes,
+}
+
+/// What a file brought in becomes.
+#[derive(Clone, Copy)]
+enum Becomes {
+    Scene(Format),
+    /// What the project hears.
+    AudioSource,
 }
 
 impl Candidate {
-    /// Whether what to do with it is asked: a scene kept as its one file
-    /// (`Format::is_kept_as_its_file`), bigger than `limit_in_bytes`. The
-    /// others are copied.
+    /// Whether what to do with it is asked: an audio file or a scene kept as
+    /// its one file (`Format::is_kept_as_its_file`), bigger than
+    /// `limit_in_bytes`. The others are copied.
     fn is_asked_about(&self, limit_in_bytes: u64) -> bool {
-        self.format.is_kept_as_its_file() && self.size_in_bytes > limit_in_bytes
+        let kept_as_its_file = match self.becomes {
+            Becomes::Scene(format) => format.is_kept_as_its_file(),
+            Becomes::AudioSource => true,
+        };
+        kept_as_its_file && self.size_in_bytes > limit_in_bytes
     }
 }
 
@@ -89,7 +110,8 @@ pub struct LargeFile {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// The files of `paths` that can be imported - of a format we read, folders
-/// walked - and those that can't.
+/// walked - and those that can't: an audio file after the first among them,
+/// since a project hears one.
 pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf>)> {
     let (mut candidates, mut skipped) = (Vec::new(), Vec::new());
     for picked in paths {
@@ -106,9 +128,15 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
         // Named after the folders from the one picked down, that one included.
         let base = picked.parent().unwrap_or(picked);
         for path in files {
-            let Some(format) = CopySource::<FileOnDisk>::format_of(&path) else {
-                skipped.push(path);
-                continue;
+            let hears_one = (candidates.iter())
+                .any(|candidate: &Candidate| matches!(candidate.becomes, Becomes::AudioSource));
+            let becomes = match CopySource::<FileOnDisk>::format_of(&path) {
+                Some(format) => Becomes::Scene(format),
+                None if is_audio_file(&path) && !hears_one => Becomes::AudioSource,
+                None => {
+                    skipped.push(path);
+                    continue;
+                }
             };
             let folder = path
                 .parent()
@@ -122,11 +150,17 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
                 path,
                 folder,
                 size_in_bytes,
-                format,
+                becomes,
             });
         }
     }
     Ok((candidates, skipped))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_audio_file(path: &Path) -> bool {
+    utils::extension_lowercase(path)
+        .is_some_and(|extension| control::AUDIO_FILE_EXTENSIONS.contains(&extension.as_str()))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -146,18 +180,18 @@ pub fn large(candidates: &[Candidate], limit_in_bytes: u64) -> Vec<LargeFile> {
 #[cfg(not(target_arch = "wasm32"))]
 /// Brings each candidate into the project in `folder`: read with the files it
 /// reads, then copied in like a library entry's files (`BringInAssetFiles`) -
-/// or, for a scene kept as its one file (`Format::is_kept_as_its_file`)
-/// bigger than `limit_in_bytes`, moved in now or linked, as `large_files`
-/// says. An error
-/// for each that could not be, once all were tried.
+/// or, for an audio file or a scene kept as its one file
+/// (`Format::is_kept_as_its_file`) bigger than `limit_in_bytes`, moved in now
+/// or linked, as `large_files` says. An error for each that could not be,
+/// once all were tried.
 pub fn import(
     candidates: Vec<Candidate>,
     folder: &Path,
     limit_in_bytes: u64,
     large_files: ImportMode,
     machine_id: &str,
-) -> Result<Vec<Imported>> {
-    let mut imported = Vec::new();
+) -> Result<(Vec<ImportedScene>, Option<ImportedAudio>)> {
+    let (mut scenes, mut audio) = (Vec::new(), None);
     let mut errors = Vec::new();
     for candidate in candidates {
         let mode = if candidate.is_asked_about(limit_in_bytes) {
@@ -165,43 +199,56 @@ pub fn import(
         } else {
             ImportMode::Copy
         };
-        let result = file_stem(&candidate.path).and_then(|name| {
-            let (metadata, content) = import_content(&candidate, folder, mode, machine_id)?;
-            Ok(Imported {
-                name,
-                folder: candidate.folder.clone(),
-                metadata,
-                content,
-            })
-        });
-        match result {
-            Ok(scene) => imported.push(scene),
-            Err(error) => errors
-                .push(error.context(format!("could not import '{}'", candidate.path.display()))),
+        let result = match candidate.becomes {
+            Becomes::Scene(format) => import_scene(&candidate, format, folder, mode, machine_id)
+                .map(|scene| scenes.push(scene)),
+            Becomes::AudioSource => import_audio(&candidate.path, folder, mode, machine_id)
+                .map(|imported| audio = Some(imported)),
+        };
+        if let Err(error) = result {
+            errors.push(error.context(format!("could not import '{}'", candidate.path.display())));
         }
     }
     match Error::merged("some files could not be imported", errors) {
-        Some(error) if imported.is_empty() => Err(error),
+        Some(error) if scenes.is_empty() && audio.is_none() => Err(error),
         // TODO(Assets) tell the user about the files that failed when others
         // made it in, rather than dropping the errors.
-        _ => Ok(imported),
+        _ => Ok((scenes, audio)),
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// What the candidate's scene holds, and what its file and its sidecar say of it.
-fn import_content(
+fn import_scene(
     candidate: &Candidate,
+    format: Format,
+    folder: &Path,
+    mode: ImportMode,
+    machine_id: &str,
+) -> Result<ImportedScene> {
+    let (metadata, content) = scene_content(&candidate.path, format, folder, mode, machine_id)?;
+    Ok(ImportedScene {
+        name: file_stem(&candidate.path)?,
+        folder: candidate.folder.clone(),
+        metadata,
+        content,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// What the scene of the file at `path` holds, and what its file and its
+/// sidecar say of it.
+fn scene_content(
+    path: &Path,
+    format: Format,
     folder: &Path,
     mode: ImportMode,
     machine_id: &str,
 ) -> Result<(EntryMetadata, ImportedContent)> {
-    let path = &candidate.path;
-    candidate.format.verify_importable()?;
+    format.verify_importable()?;
     // TODO(Assets) a linked file is hashed for nothing: its hash is dropped below.
     let source = CopySource::read(path)?;
     let (metadata, default_functions, imports) = FileContent::declarations(path, &source)?;
-    let file = match (mode, candidate.format.is_kept_as_its_file()) {
+    let file = match (mode, format.is_kept_as_its_file()) {
         (ImportMode::Link, true) => AssetFile::linked(path, folder, machine_id)?,
         (ImportMode::Move, true) => AssetFile::stored_like(path),
         // A format reading files beside its own is copied with them: never
@@ -209,7 +256,7 @@ fn import_content(
         // a caller forces a mode.
         (ImportMode::Copy, _) | (ImportMode::Link | ImportMode::Move, false) => {
             let content = ImportedContent::Copied {
-                path: path.clone(),
+                path: path.to_owned(),
                 source,
                 default_functions,
                 imports,
@@ -239,6 +286,46 @@ fn import_content(
             source,
         },
     ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// The audio file at `path` as an asset the project stores - copied in
+/// afterwards (`BringInAssetFiles`), or moved in now - or links.
+fn import_audio(
+    path: &Path,
+    folder: &Path,
+    mode: ImportMode,
+    machine_id: &str,
+) -> Result<ImportedAudio> {
+    let content_hash = || {
+        utils::hash_file(path)?.with_context(|| format!("there is no file '{}'", path.display()))
+    };
+    let id = AssetId::new()?;
+    let asset = match mode {
+        ImportMode::Copy => Asset::stored(path, Some(content_hash()?), 0, None),
+        ImportMode::Move => {
+            let asset = Asset {
+                file: AssetFile::stored_like(path),
+                copy_from: None,
+                content_hash: Some(content_hash()?),
+                revision: 0,
+                refreshed_by: None,
+            };
+            move_file(path, &asset.path_in(folder, id))?;
+            asset
+        }
+        ImportMode::Link => Asset {
+            file: AssetFile::linked(path, folder, machine_id)?,
+            copy_from: None,
+            content_hash: None,
+            revision: 0,
+            refreshed_by: None,
+        },
+    };
+    Ok(ImportedAudio {
+        name: utils::display_filename(path),
+        asset: (id, asset),
+    })
 }
 
 /// Moves the file at `from` to `to`: renamed on one volume, else copied and

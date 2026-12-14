@@ -3,9 +3,10 @@
 
 use super::audio::last_left_samples;
 use super::place;
-use crate::command::commands::{audio, history, preview};
-use crate::document::{AudioEnding, AudioSource};
+use crate::command::commands::{audio, history, preview, project, user_settings};
+use crate::document::{AssetFile, AudioEnding, AudioSource};
 use crate::errors::StatusKey;
+use crate::project::ImportMode;
 use crate::test_harness::TestEditor;
 use control::STAND_IN_OUTPUT_RATE_IN_HERTZ;
 use egui::Pos2;
@@ -19,15 +20,46 @@ const HISTORY: Duration = Duration::from_millis(100);
 
 /// Makes the test WAV what the project hears, until the stand-in output plays it.
 pub(super) fn hear_the_test_file(editor: &mut TestEditor) {
-    editor
-        .run_command(audio::ImportFile {
-            path: test_audio_file(),
-        })
-        .unwrap();
+    import_the_test_file(editor, None);
     editor.step_until("the file played on the test output", |editor| {
         let playback = editor.controller_devices().audio_playback();
         playback.file_duration().is_some() && playback.output_device_name().is_some()
     });
+}
+
+/// Imports the test WAV, as the Audio window's picker does.
+fn import_the_test_file(editor: &mut TestEditor, large_files: Option<ImportMode>) {
+    editor
+        .run_command(project::Import {
+            paths: vec![test_audio_file()],
+            large_files,
+            place_at: None,
+        })
+        .unwrap();
+    editor.settle();
+}
+
+/// A song bigger than the user's limit asks whether to copy, link or move it, as a big video
+/// does; linked, it is heard where it is.
+#[test]
+fn a_big_song_asks_how_to_bring_it_in() {
+    let mut editor = TestEditor::new();
+    editor
+        .run_command(user_settings::Set {
+            id: "import_ask_above_in_megabytes".to_owned(),
+            value: serde_json::json!(0),
+        })
+        .unwrap();
+    import_the_test_file(&mut editor, None);
+    assert!(editor.large_import().is_some());
+    assert_eq!(*editor.document().audio_source(), AudioSource::Live);
+
+    import_the_test_file(&mut editor, Some(ImportMode::Link));
+    let AudioSource::File { asset, .. } = editor.document().audio_source().clone() else {
+        panic!("the project hears the song");
+    };
+    let file = &editor.document().assets()[&asset].file;
+    assert!(matches!(file, AssetFile::Linked { .. }));
 }
 
 /// Plays `seconds` on the stand-in output.
@@ -184,11 +216,7 @@ fn past_its_end_the_file_loops_or_falls_silent() {
 fn a_missing_output_device_is_a_status() {
     let mut editor = TestEditor::new();
     (editor.controller_devices().audio_playback()).set_stand_in_output_plugged(false);
-    editor
-        .run_command(audio::ImportFile {
-            path: test_audio_file(),
-        })
-        .unwrap();
+    import_the_test_file(&mut editor, None);
     editor.step_until("the missing output shown", |editor| {
         editor.errors.status(&StatusKey::AudioDevice).is_some()
     });

@@ -1,4 +1,4 @@
-use crate::command::commands::project::require_window;
+use crate::command::commands::project::{self, require_open_project, require_window};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
@@ -7,7 +7,7 @@ use serde::Deserialize;
 use utils::Result;
 
 /// Pick an audio file with the OS file picker, and make it what the project hears: see
-/// `audio.import_file`.
+/// `project.import`.
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickFile;
@@ -22,7 +22,13 @@ impl Command for PickFile {
             ctx.dialog_parent,
             dialog,
             |dialog| Box::pin(dialog.pick_file()),
-            |path| Box::new(super::ImportFile { path }),
+            |path| {
+                Box::new(project::Import {
+                    paths: vec![path],
+                    large_files: None,
+                    place_at: None,
+                })
+            },
             "the audio file to hear",
         )?;
         Ok(CommandCompletion::Pending(handle))
@@ -34,7 +40,7 @@ impl Command for PickFile {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_window(ctx)
+        require_open_project(ctx).and_then(|| require_window(ctx))
     }
 
     fn display_name(&self) -> String {
@@ -46,7 +52,7 @@ impl Command for PickFile {
     }
 }
 
-/// Only opens the picker: the import is `audio.import_file`'s.
+/// Only opens the picker: the import is `project.import`'s.
 impl StaticRisk for PickFile {
     const RISK: Risk = Risk::NonDestructive;
 }

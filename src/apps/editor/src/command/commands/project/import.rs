@@ -12,9 +12,10 @@ use std::path::PathBuf;
 use utils::Result;
 
 /// Bring files into the project: each file of a format we read becomes a
-/// scene of it, and a folder brings the ones it holds, filed under folders
-/// named after its own. A file is copied into the project's `assets`, except
-/// an image, a video or a table bigger than the user's limit
+/// scene of it, the first audio file what the project hears, and a folder
+/// brings the ones it holds, filed under folders named after its own. A file
+/// is copied into the project's `assets`, except an image, a video, a table or
+/// an audio file bigger than the user's limit
 /// (`import_ask_above_in_megabytes`): that one follows `large_files`, and
 /// without it the user is asked. With `place_at`, a node is placed for each:
 /// the first as `place_at` says - wired, when it names a wire - the others
@@ -77,7 +78,7 @@ impl StaticRisk for Import {
 mod task {
     use super::*;
     use crate::editor_state::EditorState;
-    use crate::project::{Imported, find_candidates, import, large};
+    use crate::project::{find_candidates, import, large};
     use std::time::Duration;
     use tasks::{
         Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
@@ -173,7 +174,7 @@ mod task {
                     ImportMode::Copy
                 }
             };
-            let scenes: Vec<Imported> = task
+            let (scenes, audio) = task
                 .blocking(move || {
                     import(
                         candidates,
@@ -185,7 +186,11 @@ mod task {
                 })
                 .await??;
             task.main(move |editor: &mut EditorState| {
-                editor.push_command(AddImported { scenes, place_at });
+                editor.push_command(AddImported {
+                    scenes,
+                    audio,
+                    place_at,
+                });
             })
             .await?;
             Ok(CommandOutput::Nothing)

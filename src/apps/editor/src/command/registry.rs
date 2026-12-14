@@ -87,8 +87,6 @@ registry! {
     entry!(asset::relink::Relink),
     entry!(asset::relinked::Relinked),
     entry!(asset::locate_dialog::LocateDialog),
-    entry!(audio::add_hashed_file::AddHashedFile),
-    entry!(audio::import_file::ImportFile),
     entry!(audio::pick_file::PickFile),
     entry!(audio::set_source::SetSource),
     entry!(audio_levels::add_band::AddBand),

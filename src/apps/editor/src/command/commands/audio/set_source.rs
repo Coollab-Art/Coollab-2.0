@@ -8,7 +8,7 @@ use serde::Deserialize;
 use utils::Result;
 
 /// Set where the audio the project's scenes hear comes from: this machine's audio input, or a
-/// file of the project - imported with `audio.import_file` -, played on the speakers in sync with
+/// file of the project - imported with `project.import` -, played on the speakers in sync with
 /// the preview, looping or silent past its end. The project's, undone and shared with the people
 /// working on it; which input device "live" means is each machine's own.
 #[derive(Clone, Hash, Deserialize, JsonSchema)]
@@ -29,7 +29,7 @@ impl Command for SetSource {
         }
         match self.source.asset() {
             Some(asset) if ctx.document.asset(asset).is_none() => Availability::unavailable(
-                format!("the project holds no file {asset}: import one with audio.import_file"),
+                format!("the project holds no file {asset}: import one with project.import"),
             ),
             Some(_) | None => Availability::Available,
         }

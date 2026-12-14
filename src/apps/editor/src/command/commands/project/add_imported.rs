@@ -4,9 +4,9 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Dependencies, Edit, FileContent, PortableScene, SceneId};
+use crate::document::{AudioSource, Dependencies, Edit, FileContent, PortableScene, SceneId};
 use crate::placeable::PlaceAt;
-use crate::project::{Imported, ImportedContent};
+use crate::project::{ImportedAudio, ImportedContent, ImportedScene};
 use egui_noodle::Selection;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -16,14 +16,17 @@ use utils::{OptionExt, Result};
 const SPACING: f32 = 250.0;
 
 /// Add the scenes `project.import` made of the user's files, with the assets
-/// they need, under their folders - one undo step - and, with `place_at`, a node
-/// for each: the first as `place_at` says, the others beside it, unwired. A
+/// they need, under their folders, and make its audio file what the project
+/// hears, its ending kept - one undo step - and, with `place_at`, a node for
+/// each scene: the first as `place_at` says, the others beside it, unwired. A
 /// file the project already stores is shared. Answers with the new scenes'
 /// ids.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddImported {
-    pub scenes: Vec<Imported>,
+    pub scenes: Vec<ImportedScene>,
+    #[serde(default)]
+    pub audio: Option<ImportedAudio>,
     #[serde(default)]
     pub place_at: Option<PlaceAt>,
 }
@@ -33,6 +36,9 @@ impl Command for AddImported {
         let mut added = Vec::new();
         for imported in self.scenes {
             added.push(add(ctx, imported)?);
+        }
+        if let Some(audio) = self.audio {
+            hear(ctx, audio)?;
         }
         if let Some(place_at) = self.place_at
             && let Some((first, others)) = added.split_first()
@@ -63,7 +69,7 @@ impl Command for AddImported {
     }
 
     fn display_name(&self) -> String {
-        match self.scenes.len() {
+        match self.scenes.len() + usize::from(self.audio.is_some()) {
             1 => "Import a file".to_owned(),
             count => format!("Import {count} files"),
         }
@@ -78,9 +84,35 @@ impl StaticRisk for AddImported {
     const RISK: Risk = Risk::Undoable;
 }
 
+/// Makes the imported audio file what the project hears, its ending kept. A
+/// copy of bytes the project already stores shares that file.
+fn hear(ctx: &mut CommandContext, imported: ImportedAudio) -> Result<()> {
+    let ImportedAudio {
+        name,
+        asset: (id, asset),
+    } = imported;
+    let shared = (asset.copied_in_from()).and_then(|(_, hash)| ctx.document.asset_holding(hash));
+    let asset = match shared {
+        Some(shared) => shared,
+        None => {
+            ctx.apply(Edit::AddAsset { id, asset })?;
+            id
+        }
+    };
+    let ending = match ctx.document.audio_source() {
+        AudioSource::File { ending, .. } => *ending,
+        AudioSource::Live => Default::default(),
+    };
+    ctx.apply(Edit::SetAudioSource(AudioSource::File {
+        asset,
+        name,
+        ending,
+    }))
+}
+
 /// Adds one imported scene with its assets, and answers its id.
-fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
-    let Imported {
+fn add(ctx: &mut CommandContext, imported: ImportedScene) -> Result<SceneId> {
+    let ImportedScene {
         name,
         folder,
         metadata,

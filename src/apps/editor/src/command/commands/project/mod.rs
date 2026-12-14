@@ -41,7 +41,7 @@ fn switch_project(ctx: &CommandContext, switch: Switch) -> Result<CommandComplet
 
 /// Saving as, importing, cleaning up need a project - there is none until the
 /// first one has opened, at startup.
-fn require_open_project(ctx: &CommandContext) -> Availability {
+pub(in crate::command) fn require_open_project(ctx: &CommandContext) -> Availability {
     match ctx.projects.current {
         Some(_) => Availability::Available,
         None => Availability::unavailable("no project is open yet"),
