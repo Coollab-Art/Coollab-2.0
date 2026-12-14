@@ -312,7 +312,7 @@ impl EditorState {
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
         let audio = debug_options::or_pretend(
             &FAULT_AUDIO_DEVICE,
-            // TODO(Audio) the input device's problem, in the audio plan's step 3.
+            // TODO(Audio) the input device's problem, once `control` captures it.
             Ok(()),
             || {
                 user_error!("the audio input can't be opened (pretend, from the Debug menu)")

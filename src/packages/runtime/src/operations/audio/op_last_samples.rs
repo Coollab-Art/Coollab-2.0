@@ -48,7 +48,7 @@ fn sample_count(duration: Duration, sample_rate_in_hertz: f64) -> usize {
 }
 
 /// The last `count` of `samples`, zeros before the first.
-fn last_samples(samples: &[f32], count: usize) -> Vec<f32> {
+pub(super) fn last_samples(samples: &[f32], count: usize) -> Vec<f32> {
     let kept = samples.len().min(count);
     let mut window = vec![0.0; count - kept];
     window.extend_from_slice(samples.get(samples.len() - kept..).unwrap_or_default());

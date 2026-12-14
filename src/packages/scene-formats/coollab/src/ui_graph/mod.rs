@@ -489,12 +489,13 @@ fn verify_reads_only_declared_roles(graph: &HirGraph, interface: &Interface) -> 
         .filter_map(|input| input.contract.role.as_ref().and_then(Role::inherited))
         .collect();
     if let Some(role) = graph.role_parameters().into_iter().find(|role| {
-        !declared
-            .iter()
-            .any(|declared| declared.is_same_role_as(role))
+        // A declared audio role asks for the window its readers read at least.
+        !declared.iter().any(|declared| {
+            declared.is_same_role_as(role) && declared.merged_with(role) == **declared
+        })
     }) {
         return Err(internal_error!(
-            "the scene reads the inherited input '{}', which its interface does not declare",
+            "the scene reads the inherited input '{}', which its interface does not declare as it reads it",
             role.slot_id()
         ));
     }

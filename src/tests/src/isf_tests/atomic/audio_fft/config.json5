@@ -1,6 +1,7 @@
 [
   {
-    // Past the window the ISF hears, which at time 0 would be only the silence before the WAV.
+    // Past the window the ISF hears, which at time 0 would be only the silence before the WAV
+    // (all silence until the driver decodes the WAV: `TODO(Audio)` in `test_inputs.rs`).
     clock: { start_time: 1.5 },
   },
 ]

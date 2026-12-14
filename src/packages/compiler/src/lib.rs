@@ -43,8 +43,9 @@
 //!     into its ImageData (`bakes.rs`), ...
 //!   - `image`, an image-domain operation: `HirLoadImage`, `HirSquareRenderSize`,
 //!     `HirImagePixels`.
-//!   - `table`, composites over a Table's columns (`HirLoadCsv`, `HirForEachColumn`, and the
-//!     table operations `HirKeepFirstRows`, `HirSortRows`, `HirFilterRows`, `HirAddColumns`),
+//!   - `table`, composites over a Table's columns (`HirLoadCsv`, `HirForEachColumn`,
+//!     `HirAudioWindow`, and the table operations `HirKeepFirstRows`, `HirSortRows`,
+//!     `HirFilterRows`, `HirAddColumns`),
 //!     unrolled per column as they expand, each built against the Table it is given, whatever its
 //!     columns, and `HirCallOnEachRow`, a scene fed to an input calling it on each row. An
 //!     operation choosing rows chooses them once, as indices, then gathers each column at them

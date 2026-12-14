@@ -265,8 +265,8 @@ pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
 /// taken from the wall clock once per frame, and the frame of the preview's
 /// `clock` (`249-Role Parameters.md`), and the `view` a root plotting a
 /// function of one number shows. The root it builds has no inputs of its own.
-// TODO(Audio) the audio of the machine's input device, in the audio plan's step 3: silence until
-// then.
+// TODO(Audio) the audio of the machine's input device, once `control` captures it: silence
+// until then.
 pub(crate) fn role_values(
     render_size: ImageSize,
     output_storage: Stored,

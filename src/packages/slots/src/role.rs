@@ -279,9 +279,22 @@ impl Role {
         }
     }
 
+    /// It and `other` as one parameter playing both plays them: two values of one inherited
+    /// role merged ([`InheritedRole::merged_with`]), equal roles as they are, `None` when they
+    /// are two roles.
+    pub fn merged_with(&self, other: &Role) -> Option<Role> {
+        match (self, other) {
+            (Role::Inherited(role), Role::Inherited(other)) if role.is_same_role_as(other) => {
+                Some(Role::Inherited(role.merged_with(other)))
+            }
+            _ => (self == other).then(|| self.clone()),
+        }
+    }
+
     /// Whether a slot of `slot_type` may play this role. An archetype part
     /// takes any type: a transition between Numbers is a transition. So does
-    /// an element part: a Table column or an Entity's member alike.
+    /// an element part: a Table column or an Entity's member alike. A role
+    /// passing a Table, the audio, takes only its Table.
     pub fn accepts(&self, slot_type: &SlotType) -> bool {
         let single = |value_type: ValueType| slot_type.single_value_type() == Some(&value_type);
         let leaf_is =
@@ -351,33 +364,37 @@ impl InheritedRole {
 
     /// The type of the value its caller passes.
     pub fn slot_type(&self) -> SlotType {
-        match self.single_value() {
-            Some((value_type, _)) => SlotType::single(value_type),
-            None => audio_table().slot_type(),
+        match self.driver_value() {
+            DriverValue::Single(value_type, _) => SlotType::single(value_type),
+            DriverValue::AudioTable => audio_table().slot_type(),
         }
     }
 
     /// The contract of an input playing it, accepting what a driver gives: a value in the
     /// encoding a CPU value holds, or for a Table, each of its members so.
     pub fn input_contract(&self) -> InputSlotContract {
-        let contract = match self.single_value() {
-            Some((value_type, encoding)) => InputSlotContract::new(
+        let contract = match self.driver_value() {
+            DriverValue::Single(value_type, encoding) => InputSlotContract::new(
                 self.slot_id(),
                 LeafType::single(value_type),
                 AcceptedEncodings::only(encoding),
             ),
-            None => InputSlotContract::bundle(self.slot_id(), audio_table_input_contract()),
+            DriverValue::AudioTable => {
+                InputSlotContract::bundle(self.slot_id(), audio_table_input_contract())
+            }
         };
         contract.with_role(Role::Inherited(self.clone()))
     }
 
     /// The contract of an output named `id` giving what a driver gives for it.
     pub fn output_contract(&self, id: SlotId) -> OutputSlotContract {
-        match self.single_value() {
-            Some((value_type, encoding)) => {
+        match self.driver_value() {
+            DriverValue::Single(value_type, encoding) => {
                 OutputSlotContract::holding(id, LeafType::single(value_type), Held::Value(encoding))
             }
-            None => OutputSlotContract::bundle(id, audio_table_output_contract()),
+            DriverValue::AudioTable => {
+                OutputSlotContract::bundle(id, audio_table_output_contract())
+            }
         }
     }
 
@@ -403,26 +420,34 @@ impl InheritedRole {
         }
     }
 
-    /// The single value its caller passes, and the encoding a driver gives it in, as a CPU
-    /// value (`Format::of_cpu_value`): `None` for the one role passing a Table, `Audio`.
-    fn single_value(&self) -> Option<(ValueType, Encoding)> {
-        Some(match self {
-            InheritedRole::Clock(role) => (role.value_type(), role.driver_encoding()),
-            InheritedRole::CurrentDate => (ValueType::Date, Encoding::Date),
-            InheritedRole::RenderSize { .. } => (ValueType::ImageSize, Encoding::ImageSize),
-            InheritedRole::TickProgress => (ValueType::Percentage, Encoding::Percentage),
-            InheritedRole::OutputStorage => (ValueType::ImageStorage, Encoding::ImageStorage),
-            InheritedRole::Placement => (ValueType::Integer, Encoding::Integer),
+    /// What a driver gives for it.
+    fn driver_value(&self) -> DriverValue {
+        let single = DriverValue::Single;
+        match self {
+            InheritedRole::Clock(role) => single(role.value_type(), role.driver_encoding()),
+            InheritedRole::CurrentDate => single(ValueType::Date, Encoding::Date),
+            InheritedRole::RenderSize { .. } => single(ValueType::ImageSize, Encoding::ImageSize),
+            InheritedRole::TickProgress => single(ValueType::Percentage, Encoding::Percentage),
+            InheritedRole::OutputStorage => single(ValueType::ImageStorage, Encoding::ImageStorage),
+            InheritedRole::Placement => single(ValueType::Integer, Encoding::Integer),
             InheritedRole::ViewedArguments | InheritedRole::ViewedValues => {
-                (ValueType::Vector2, Encoding::Vector2)
+                single(ValueType::Vector2, Encoding::Vector2)
             }
-            InheritedRole::Audio { .. } => return None,
-        })
+            InheritedRole::Audio { .. } => DriverValue::AudioTable,
+        }
     }
 }
 
-/// Adds `role` to `roles`, merged with the value of it they hold already, if any
-/// ([`InheritedRole::merged_with`]): what one parameter per role plays.
+/// What a driver gives for an inherited role.
+enum DriverValue {
+    /// A single value, in the encoding a CPU value of it holds (`Format::of_cpu_value`).
+    Single(ValueType, Encoding),
+    /// The Table of [`audio_table`].
+    AudioTable,
+}
+
+/// Adds `role` to `roles`, or merges it into the value of that role `roles` holds already
+/// ([`InheritedRole::merged_with`]), so `roles` holds each role once.
 pub fn add_inherited_role(roles: &mut Vec<InheritedRole>, role: InheritedRole) {
     match roles.iter_mut().find(|known| known.is_same_role_as(&role)) {
         Some(known) => *known = known.merged_with(&role),
@@ -980,6 +1005,19 @@ mod tests {
                 .map(|(index, part)| input(index, *part))
                 .collect(),
             outputs: vec![OutputSlot::new(output_contract)],
+        }
+    }
+
+    /// A slot made to play a role takes the type its caller passes for it, a Table's included.
+    #[test]
+    fn a_role_s_contracts_take_the_role_s_type() {
+        let audio = InheritedRole::Audio {
+            history: Duration::from_millis(100),
+        };
+        for role in [InheritedRole::render_size(), audio] {
+            assert_eq!(role.input_contract().slot_type(), role.slot_type());
+            let id = SlotId::new("output").unwrap();
+            assert_eq!(role.output_contract(id).slot_type(), role.slot_type());
         }
     }
 

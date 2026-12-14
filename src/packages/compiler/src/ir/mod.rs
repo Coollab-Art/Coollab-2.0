@@ -550,8 +550,8 @@ impl IrGraph {
 
     /// The unit's parameter playing `role`, declared after every other one when it has none: what
     /// [`Self::render_size`] is for any role, and what a call passes a callee reading a role its
-    /// interface does not list (`pass_roles_callees_read`).
-    /// One played as another value of `role` before is merged with it
+    /// interface does not list (`pass_roles_callees_read`). A parameter already playing another
+    /// value of `role` (an `Audio` of another window) takes the merged value
     /// (`InheritedRole::merged_with`).
     pub(crate) fn role_parameter(&mut self, role: InheritedRole) -> OutputPin<TypedAtConstruction> {
         if let Some(parameter) = self.existing_role_parameter(&role) {

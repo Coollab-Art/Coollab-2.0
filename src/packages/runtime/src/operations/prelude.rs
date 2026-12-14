@@ -3,7 +3,7 @@
 pub use crate::buffer_data::{KeyBits, KeyWordOutput};
 pub use crate::image_data::{DtyOutside, ImageSpan, Outside, WriteMode};
 pub use crate::operations::audio::{
-    DownsampleMode, OpAudioVolume, OpColumnsToImage, OpDownsample, OpFft, OpLastSamples,
+    OpAudioVolume, OpColumnsToImage, OpDownsample, OpFft, OpLastSamples,
 };
 pub use crate::operations::executable::{DataFunctionId, Executable, ExecutableBuilder};
 pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};

@@ -288,17 +288,11 @@ impl HirGraph {
     /// value of it is merged with it (`InheritedRole::merged_with`).
     pub fn role_parameter(&mut self, role: &InheritedRole) -> OutputPin<TypedAtConstruction> {
         let input = role_input(role);
-        let position = match self
-            .role_parameters
-            .iter()
-            .position(|parameter| parameter.plays(role))
+        let position = match (self.role_parameters.iter_mut().enumerate())
+            .find(|(_, parameter)| parameter.plays(role))
         {
-            Some(position) => {
-                if let Some(Some(Role::Inherited(declared))) = self
-                    .role_parameters
-                    .get_mut(position)
-                    .map(|parameter| &mut parameter.role)
-                {
+            Some((position, parameter)) => {
+                if let Some(Role::Inherited(declared)) = &mut parameter.role {
                     *declared = declared.merged_with(role);
                 }
                 position

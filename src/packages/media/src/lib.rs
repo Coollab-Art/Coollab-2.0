@@ -12,26 +12,20 @@ mod video;
 
 pub use video::{DecodedFrame, VideoDecoder};
 
-use std::sync::Mutex;
-use utils::{Error, Result, lock};
-
-static FFMPEG_INIT: std::sync::Once = std::sync::Once::new();
-static FFMPEG_INIT_ERROR: Mutex<Option<Error>> = Mutex::new(None);
+use std::sync::OnceLock;
+use utils::{Error, Result};
 
 fn ensure_ffmpeg_initialized() -> Result<()> {
-    FFMPEG_INIT.call_once(|| {
-        if let Err(error) = ffmpeg::init() {
-            *lock(&FFMPEG_INIT_ERROR) = Some(
+    static FFMPEG_INIT: OnceLock<Result<()>> = OnceLock::new();
+    FFMPEG_INIT
+        .get_or_init(|| {
+            ffmpeg::init().map_err(|error| {
                 Error::from(error)
                     .context("Failed to initialize FFmpeg")
-                    .fix("reinstall the application: its FFmpeg libraries may be damaged"),
-            );
-        }
-    });
-    match lock(&FFMPEG_INIT_ERROR).as_ref() {
-        Some(error) => Err(error.clone()),
-        None => Ok(()),
-    }
+                    .fix("reinstall the application: its FFmpeg libraries may be damaged")
+            })
+        })
+        .clone()
 }
 
 /// The demuxers of the FFmpeg we build: it enables them one by one (`build-ffmpeg.sh`), so a
@@ -39,7 +33,11 @@ fn ensure_ffmpeg_initialized() -> Result<()> {
 pub fn demuxers() -> Vec<(String, Vec<String>)> {
     ffmpeg::format::format::list_demuxers()
         .map(|demuxer| {
-            let extensions = demuxer.extensions().into_iter().map(str::to_owned).collect();
+            let extensions = demuxer
+                .extensions()
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
             (demuxer.name().to_owned(), extensions)
         })
         .collect()

@@ -25,8 +25,8 @@ use std::time::SystemTime;
 use utils::ImageSize;
 use wgpu::util::StagingBelt;
 
-/// What every simulation shares: the GPU device and the caches on it, the
-/// audio input. Holds no function of its own - each caller owns its
+/// What every simulation shares: the GPU device and the caches on it.
+/// Holds no function of its own - each caller owns its
 /// [`Simulation`]s and runs them through here
 /// (`216-Shared Runtime and Simulation.md`). See the vault's `Runtime.md`.
 #[derive(Debug)]

@@ -90,8 +90,8 @@ impl BufferData {
         }
     }
 
-    /// `elements`, keyed by their bytes: for what a driver gives, which no op computed (a window
-    /// of audio), so the same elements are the same key whoever gave them.
+    /// `elements`, keyed by their bytes and stored type: equal elements give equal keys, whoever
+    /// built them.
     pub fn from_cpu_keyed_by_content<T: BufferElement>(elements: Vec<T>) -> Self {
         let key = Key::of(&(T::STORED, bytemuck::cast_slice::<T, u8>(&elements)));
         Self::from_cpu(key, elements)

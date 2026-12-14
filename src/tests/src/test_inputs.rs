@@ -162,8 +162,9 @@ impl TestArguments {
             }
             if let InheritedRole::Audio { .. } = role {
                 return Err(user_error!(
-                    "the input '{name}' is the audio, which a test hears from its WAV file"
-                ));
+                    "the input '{name}' is the audio, which a test cannot set"
+                )
+                .fix(format!("remove '{name}' from the variant's inputs")));
             }
             let mut value = DataType::Slot(role.slot_type())
                 .default_value()
@@ -204,8 +205,8 @@ impl TestArguments {
             EntryParameter::Role(role) => role,
         };
         if let InheritedRole::Audio { .. } = role {
-            // TODO(Audio) the test WAV's window ending at the clock's time, read through the
-            // decoder of the audio plan's step 1.
+            // TODO(Audio) the window of `test-audio/kicks_and_sweeps.wav` ending at the clock's
+            // time, once `media` decodes audio.
             return Ok(silent_audio_argument());
         }
         Ok(vec![Data::Value(self.role_value(role, clock)?)])

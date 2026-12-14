@@ -13,11 +13,11 @@ use compiler::hir_graph::HirGraph;
 use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
-use compiler::table::HirForEachColumn;
+use compiler::table::{HirAudioWindow, HirForEachColumn};
 use compiler::{
     BuiltinUniform, CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding,
 };
-use runtime::operations::prelude::{DataType, DownsampleMode, SamplerFilter};
+use runtime::operations::prelude::{DataType, SamplerFilter};
 use scene_format::FileOnDisk;
 use shader_utils::{GL_SHADER_COLOR, gl_target_color, gl_texture_accepts};
 use shader_utils::{logical_override, value_read_stub_glsl};
@@ -383,11 +383,8 @@ fn add_audio_image(
         )?,
         AudioNodeKind::Waveform { samples } => HirForEachColumn::new(
             window,
-            HirDownsample::new(
-                samples.unwrap_or(DEFAULT_SAMPLE_COUNT),
-                DownsampleMode::Average,
-            )
-            .labeled(format!("Waveform for '{name}'")),
+            HirDownsample::new(samples.unwrap_or(DEFAULT_SAMPLE_COUNT))
+                .labeled(format!("Waveform for '{name}'")),
         )?,
     };
     let audio = graph.add_node(per_channel);

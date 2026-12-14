@@ -3,23 +3,20 @@ use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 
-/// Its column of samples brought down to `count`, each standing for a run of them as `mode`
-/// says (`OpDownsample`): a Table's columns each get their own (`HirForEachColumn`).
+/// `OpDownsample` as an IrNode.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(op = OpDownsample, no_default)]
 pub struct HirDownsample {
     pub label: Option<String>,
-    pub count: u32,
-    pub mode: DownsampleMode,
+    pub sample_count: u32,
     pub samples: InputPin<DtyBuffer<DtyNumber>>,
 }
 
 impl HirDownsample {
-    pub fn new(count: u32, mode: DownsampleMode) -> Self {
+    pub fn new(sample_count: u32) -> Self {
         hir_downsample_with_pins!({
             label: None,
-            count,
-            mode,
+            sample_count,
         })
     }
 

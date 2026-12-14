@@ -213,9 +213,9 @@ pub enum JobLane {
 /// Runs the jobs a runtime's ops hand off. The runtime never depends on a
 /// scheduler: its app implements this with its own (`192-Task System.md`).
 pub trait Spawn: Send + Sync + std::fmt::Debug {
-    /// Starts `job`, the work of an op of `kind`, ranked by `priority`, and returns what its result
-    /// arrives through. Dropping every clone of the handle says nobody wants
-    /// the job any more.
+    /// Starts `job`, the work of an op of `kind`, ranked by `priority`, and returns what its
+    /// result arrives through. Dropping every clone of the handle says nobody wants the job any
+    /// more.
     fn spawn(&self, kind: OperationKind, priority: JobPriority, job: Job) -> JobHandle;
 
     /// Whether `spawn` runs the job on the spot and returns its handle done:

@@ -10,13 +10,14 @@ use utils::{OptionExt, Result};
 
 /// The last `duration` of what its caller hears: the audio role's Table, each column the
 /// samples of that window, silence before what the driver gave (`HirLastSamples`). Reading the
-/// role asks the driver for `duration` of it, the longest window of its readers
-/// (`InheritedRole::merged_with`). See `56-ISF Audio.md`.
+/// role asks the driver for `duration` at least; where several readers meet, the parameter asks
+/// for the longest (`InheritedRole::merged_with`). See `56-ISF Audio.md`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirAudioWindow {
     pub label: Option<String>,
-    pub duration: Duration,
+    /// Private: the role its `audio` pin plays asks for it too.
+    duration: Duration,
     /// Plays the audio role, which its graph forwards (`HirGraph::add_node`).
     pub audio: InputPin<TypedAtConstruction>,
 }
@@ -52,8 +53,9 @@ impl TypedHirNode for HirAudioWindow {
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let table_type = audio_table();
         let table = self.audio.require_producer()?;
+        let sample_rate_id = audio_sample_rate_id();
         let sample_rate_member = (table_type.members().iter())
-            .find(|member| member.id == audio_sample_rate_id())
+            .find(|member| member.id == sample_rate_id)
             .internal_context("the audio Table has a sample rate")?;
         let sample_rate = member_of(graph, &table_type, &table, sample_rate_member)?;
         let mut window = HirBundle::new(Bundle::from(table_type.clone()));
@@ -61,10 +63,9 @@ impl TypedHirNode for HirAudioWindow {
         for column in table_type.columns() {
             let samples = member_of(graph, &table_type, &table, column)?;
             let mut last = HirLastSamples::new(self.duration);
-            last.label = self
-                .label
-                .as_ref()
-                .map(|label| format!("{label} ({})", column.id));
+            if let Some(label) = &self.label {
+                last = last.labeled(format!("{label} ({})", column.id));
+            }
             last.samples.connect(samples)?;
             last.sample_rate.connect(sample_rate.clone())?;
             window

@@ -1,6 +1,5 @@
 //! The jobs the runtime hands off - an op's file read or decode - run as tasks: one per job, on
-//! the lane its kind waits on
-//! (`228-Async Ops as Jobs.md`, `guidelines/tasks.md`).
+//! the lane its kind waits on (`228-Async Ops as Jobs.md`, `guidelines/tasks.md`).
 
 use runtime::{Job, JobCompleter, JobHandle, JobLane, JobPriority, OperationKind, Spawn};
 use std::time::Duration;
@@ -116,7 +115,7 @@ impl Task for RunJob {
 
     fn user_cancel(&self) -> UserCancel {
         UserCancel::Refused {
-            why: "It reads or decodes a file the graph shows, or opens the audio input it reads: cancelled, it would start again at the next frame.".to_owned(),
+            why: "It reads or decodes a file the graph shows: cancelled, it would start again at the next frame.".to_owned(),
         }
     }
 

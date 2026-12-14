@@ -325,21 +325,6 @@ impl OutputParts {
     }
 }
 
-/// The role one parameter read as playing `declared` and as playing `read` plays: either, when
-/// they are the same, or two values of one inherited role merged
-/// (`InheritedRole::merged_with`). `None` when they disagree.
-fn merged_roles(declared: Option<&Role>, read: Option<&Role>) -> Option<Option<Role>> {
-    match (declared, read) {
-        (Some(Role::Inherited(declared)), Some(Role::Inherited(read)))
-            if declared.is_same_role_as(read) =>
-        {
-            Some(Some(Role::Inherited(declared.merged_with(read))))
-        }
-        (declared, read) if declared == read => Some(declared.cloned()),
-        _ => None,
-    }
-}
-
 /// The data types of `data_type`'s leaf parts (`SlotType::leaves`): itself
 /// unless it is a Bundle.
 pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
@@ -377,9 +362,10 @@ impl Codegen<'_> {
     /// (`SlotType::leaves`), which the caller passes: a leaf one playing
     /// `role`, a Bundle's parts each playing its own member's role
     /// (`SlotType::leaf_roles`), so a driver answers a role played by a
-    /// member - but a Bundle playing an inherited role itself, the audio's
-    /// Table, whose parts each play it, numbered: the driver answers them
-    /// together. Errors when two IrNodes read one as two.
+    /// member. A Bundle playing an inherited role itself (the audio Table)
+    /// instead gives each part that role, with its index in `role_part`: the
+    /// driver answers all its parts in one call. Errors when two IrNodes read
+    /// one as two.
     pub(crate) fn lower_parameter(
         &mut self,
         position: usize,
@@ -398,14 +384,15 @@ impl Codegen<'_> {
             ));
         }
         let inherited = role.filter(|role| role.is_inherited());
+        let part_types = leaf_data_types(data_type);
         let roles = match (data_type, inherited) {
             (DataType::Slot(slot_type), None) => slot_type.leaf_roles(role),
             (DataType::Slot(_), Some(_))
             | (DataType::Plumbing { .. } | DataType::AnyImage { .. }, _) => {
-                vec![role.cloned(); leaf_data_types(data_type).len()]
+                vec![role.cloned(); part_types.len()]
             }
         };
-        let parts = leaf_data_types(data_type)
+        let parts = part_types
             .iter()
             .zip(&roles)
             .enumerate()
@@ -438,28 +425,27 @@ impl Codegen<'_> {
             role_part,
             name: name.map(str::to_owned),
         };
-        match self.out.code.parameters.get_mut(&index) {
-            Some(declared)
-                if declared.data_type != read.data_type
-                    || declared.role_part != read.role_part
-                    || merged_roles(declared.role.as_ref(), read.role.as_ref()).is_none() =>
-            {
-                Err(internal_error!(
-                    "the parameter {index} is read as {declared:?} and as {read:?}"
-                ))
-            }
-            Some(declared) => {
-                declared.role = merged_roles(declared.role.as_ref(), read.role.as_ref()).flatten();
-                if declared.name.is_none() {
-                    declared.name = read.name;
-                }
-                Ok(Operand::Parameter(index))
-            }
-            None => {
-                self.out.code.parameters.insert(index, read);
-                Ok(Operand::Parameter(index))
-            }
+        let Some(declared) = self.out.code.parameters.get_mut(&index) else {
+            self.out.code.parameters.insert(index, read);
+            return Ok(Operand::Parameter(index));
+        };
+        let role = match (&declared.role, &read.role) {
+            (None, None) => Some(None),
+            (Some(declared), Some(read)) => declared.merged_with(read).map(Some),
+            (Some(_), None) | (None, Some(_)) => None,
+        };
+        let Some(role) = role.filter(|_| {
+            declared.data_type == read.data_type && declared.role_part == read.role_part
+        }) else {
+            return Err(internal_error!(
+                "the parameter {index} is read as {declared:?} and as {read:?}"
+            ));
+        };
+        declared.role = role;
+        if declared.name.is_none() {
+            declared.name = read.name;
         }
+        Ok(Operand::Parameter(index))
     }
 
     /// The generated pin reading what `pin` is plugged into.

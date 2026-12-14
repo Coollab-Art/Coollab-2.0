@@ -9,7 +9,7 @@ use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
 use slots::EditingSpec;
 use slots::prelude::{ColorValue, NumberValue, Value};
-use slots::{AcceptedEncodings, AlphaEncoding, ClockRole, ColorAccepts, InheritedRole};
+use slots::{AcceptedEncodings, AlphaEncoding, ClockRole, ColorAccepts, InheritedRole, Role};
 use utils::{OptionExt, Result};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
@@ -100,12 +100,21 @@ impl HirSwitcher {
         let mut previous = std::mem::take(&mut self.role_inputs);
         self.role_inputs = wanted
             .into_iter()
-            .map(
-                |input| match previous.iter().position(|known| known.role == input.role) {
-                    Some(position) => previous.swap_remove(position),
+            .map(|input| {
+                match (previous.iter()).position(|known| {
+                    (input.role.as_ref().and_then(Role::inherited))
+                        .is_some_and(|role| known.plays(role))
+                }) {
+                    // Kept with what is plugged into it, playing the role as now wanted: the
+                    // audio's merged window may have grown.
+                    Some(position) => {
+                        let mut known = previous.swap_remove(position);
+                        known.role = input.role;
+                        known
+                    }
                     None => input,
-                },
-            )
+                }
+            })
             .collect();
     }
 

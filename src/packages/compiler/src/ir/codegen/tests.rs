@@ -5,6 +5,7 @@ use crate::hir_graph::HirGraph;
 use crate::image::{flat_color_image, flat_color_initial};
 use crate::ir::UpdateRate;
 use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
+use crate::table::HirAudioWindow;
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking, radiance_f16};
 use runtime::operations::CallRate;
 use runtime::operations::wgpu;
@@ -2469,26 +2470,6 @@ fn a_bundle_parameters_parts_play_their_members_roles() {
     );
 }
 
-/// The history and the part index of each entry parameter playing the audio role, in the
-/// order of the parameters.
-fn audio_parts(executable: &Executable) -> Vec<(Duration, usize)> {
-    (executable.entry_function().code.parameters.values())
-        .filter_map(|parameter| match parameter.role {
-            Some(Role::Inherited(InheritedRole::Audio { history })) => {
-                Some((history, parameter.role_part))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// The parts of the one audio role parameter, each asking for `history`.
-fn one_audio_role_of(history: Duration) -> Vec<(Duration, usize)> {
-    (0..audio_table().members().len())
-        .map(|part| (history, part))
-        .collect()
-}
-
 /// Two readers of the audio role share one role parameter, which asks the driver for the
 /// longer of their windows.
 #[test]
@@ -2501,7 +2482,7 @@ fn two_audio_readers_ask_for_the_longer_window_once() {
     let executable = compile_blocking(Box::new(graph)).unwrap();
     assert_eq!(
         audio_parts(&executable),
-        one_audio_role_of(Duration::from_secs(2))
+        audio_parts_asking(Duration::from_secs(2))
     );
 }
 
@@ -2550,8 +2531,28 @@ fn a_nested_scene_s_longer_window_is_forwarded_to_its_caller() {
         let executable = compile_blocking(Box::new(graph)).unwrap();
         assert_eq!(
             audio_parts(&executable),
-            one_audio_role_of(long),
+            audio_parts_asking(long),
             "listed in the interface: {listed}"
         );
     }
+}
+
+/// The history and the part index of each entry parameter playing the audio role, in the
+/// order of the parameters.
+fn audio_parts(executable: &Executable) -> Vec<(Duration, usize)> {
+    (executable.entry_function().code.parameters.values())
+        .filter_map(|parameter| match parameter.role {
+            Some(Role::Inherited(InheritedRole::Audio { history })) => {
+                Some((history, parameter.role_part))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The parts of the one audio role parameter, each asking for `history`.
+fn audio_parts_asking(history: Duration) -> Vec<(Duration, usize)> {
+    (0..audio_table().members().len())
+        .map(|part| (history, part))
+        .collect()
 }
