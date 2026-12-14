@@ -36,6 +36,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ✨ A scene that crashes the GPU pauses the preview, the project reopened included, instead of crashing it again and again and freezing the computer: make the scene lighter, then click "Resume the preview".
 - 🐛 A preview of a few frames per second no longer reports the UI waiting behind it as a freeze to send us: the slow preview status already says what costs.
 - 🐛 Tint Shadows and Highlights, Monochrome, Chroma Key and Shape Debug work: placing one showed an internal error, and their colour could not be set.
+- 🐛 A project kept on Google Drive or another cloud drive opens again, and a project can be saved into a folder that holds only what the drive or the system added to it (`desktop.ini`, `.DS_Store`).
 
 ## 2.0.0-alpha.4 Live
 
