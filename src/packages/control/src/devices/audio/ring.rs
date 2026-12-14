@@ -1,3 +1,4 @@
+use slots::audio_sample_count;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use utils::lock;
@@ -12,7 +13,7 @@ pub(crate) struct Ring {
 
 #[derive(Debug)]
 struct RingBuffer {
-    /// Per-channel ring of raw samples (typically in [-1, 1] range).
+    /// Per-channel ring of raw samples (typically in [-1, 1] range), at least one.
     channels: Vec<Vec<f32>>,
     write_position: usize,
     /// How many samples of each channel are valid, at most `capacity`.
@@ -21,7 +22,8 @@ struct RingBuffer {
 }
 
 impl Ring {
-    /// A ring of `channel_count` channels at `sample_rate_in_hertz`, holding `history` at first.
+    /// A ring of `channel_count` channels (one at least) at `sample_rate_in_hertz`, holding
+    /// `history` at first.
     pub(crate) fn new(channel_count: usize, sample_rate_in_hertz: u32, history: Duration) -> Self {
         Self {
             buffer: Arc::new(Mutex::new(RingBuffer::new(
@@ -42,28 +44,39 @@ impl Ring {
         lock(&self.buffer).write_interleaved(samples);
     }
 
-    /// Grows to hold `history` at least, keeping the samples it holds.
+    /// Grows to hold `history` at least, keeping the samples it holds: a no-op when it already
+    /// holds that much. Allocates before taking the lock, so the audio thread waits only for the
+    /// copy.
     pub(crate) fn grow_to(&self, history: Duration) {
-        lock(&self.buffer).grow_if_necessary(sample_count(history, self.sample_rate_in_hertz));
+        let capacity = sample_count(history, self.sample_rate_in_hertz);
+        let channel_count = {
+            let buffer = lock(&self.buffer);
+            if capacity <= buffer.capacity {
+                return;
+            }
+            buffer.channels.len()
+        };
+        let grown = RingBuffer::new(channel_count, capacity);
+        lock(&self.buffer).grow_into(grown);
     }
 
-    /// The last `history` of each channel, oldest first, zeros before what it holds: a copy, so
-    /// the audio thread waits on the lock only that long. Grows to hold `history` from then on.
-    pub(crate) fn latest(&self, history: Duration) -> Vec<Vec<f32>> {
+    /// The last `history` of its first `channel_count` channels, oldest first, zeros before what
+    /// it holds: a copy, so the audio thread waits on the lock only that long.
+    pub(crate) fn latest(&self, history: Duration, channel_count: usize) -> Vec<Vec<f32>> {
         let count = sample_count(history, self.sample_rate_in_hertz);
-        let mut buffer = lock(&self.buffer);
-        let latest = buffer.latest_samples(count);
-        buffer.grow_if_necessary(count);
-        latest
+        lock(&self.buffer).latest_samples(count, channel_count)
     }
 }
 
 impl RingBuffer {
     fn new(channel_count: usize, capacity: usize) -> Self {
-        // The ring's positions wrap modulo its capacity, so never zero.
+        // The ring's positions wrap modulo its capacity and its samples are dealt modulo its
+        // channel count, so neither is ever zero.
         let capacity = capacity.max(1);
         Self {
-            channels: (0..channel_count).map(|_| vec![0.0; capacity]).collect(),
+            channels: (0..channel_count.max(1))
+                .map(|_| vec![0.0; capacity])
+                .collect(),
             write_position: 0,
             written: 0,
             capacity,
@@ -88,40 +101,59 @@ impl RingBuffer {
         }
     }
 
-    /// Grows to `new_capacity`, keeping the samples it holds.
-    fn grow_if_necessary(&mut self, new_capacity: usize) {
-        if new_capacity <= self.capacity {
+    /// Moves what it holds into `grown`, a ring of its channels at least as long, and becomes it.
+    fn grow_into(&mut self, mut grown: RingBuffer) {
+        if grown.capacity <= self.capacity {
             return;
         }
-        let start = (self.write_position + self.capacity - self.written) % self.capacity;
-        for channel in &mut self.channels {
-            *channel = (channel.iter().cycle().skip(start).take(self.written).copied())
-                .chain(std::iter::repeat(0.0))
-                .take(new_capacity)
-                .collect();
+        for (into, channel) in grown.channels.iter_mut().zip(&self.channels) {
+            let (older, newer) = self.last_of(channel, self.written);
+            let Some(into) = into.get_mut(..self.written) else {
+                continue;
+            };
+            let (into_older, into_newer) = into.split_at_mut(older.len());
+            into_older.copy_from_slice(older);
+            into_newer.copy_from_slice(newer);
         }
-        self.write_position = self.written;
-        self.capacity = new_capacity;
+        grown.write_position = self.written;
+        grown.written = self.written;
+        *self = grown;
     }
 
-    /// The latest `count` samples per channel, oldest first, zeros before what it holds.
-    fn latest_samples(&self, count: usize) -> Vec<Vec<f32>> {
+    /// The latest `count` samples of its first `channel_count` channels, oldest first, zeros
+    /// before what it holds.
+    fn latest_samples(&self, count: usize, channel_count: usize) -> Vec<Vec<f32>> {
         let to_read = count.min(self.written);
-        let start = (self.write_position + self.capacity - to_read) % self.capacity;
-        self.channels
-            .iter()
+        (self.channels.iter().take(channel_count))
             .map(|channel| {
-                std::iter::repeat_n(0.0, count - to_read)
-                    .chain(channel.iter().cycle().skip(start).take(to_read).copied())
-                    .collect()
+                let mut latest = Vec::with_capacity(count);
+                latest.resize(count - to_read, 0.0);
+                let (older, newer) = self.last_of(channel, to_read);
+                latest.extend_from_slice(older);
+                latest.extend_from_slice(newer);
+                latest
             })
             .collect()
     }
+
+    /// The last `count` samples of `channel` (at most what it holds), as the two slices the ring
+    /// splits them into: the older, then the newer.
+    fn last_of<'a>(&self, channel: &'a [f32], count: usize) -> (&'a [f32], &'a [f32]) {
+        let start = (self.write_position + self.capacity - count) % self.capacity;
+        if start + count <= self.capacity {
+            (channel.get(start..start + count).unwrap_or_default(), &[])
+        } else {
+            let wrapped = start + count - self.capacity;
+            (
+                channel.get(start..).unwrap_or_default(),
+                channel.get(..wrapped).unwrap_or_default(),
+            )
+        }
+    }
 }
 
-/// How many samples a channel takes to cover `duration`.
 fn sample_count(duration: Duration, sample_rate_in_hertz: u32) -> usize {
-    (duration.as_secs_f64() * f64::from(sample_rate_in_hertz)) as usize
+    audio_sample_count(duration, f64::from(sample_rate_in_hertz))
 }
 
 #[cfg(test)]
@@ -134,10 +166,28 @@ mod tests {
     fn a_wrapped_ring_reads_back_in_order() {
         let mut buffer = RingBuffer::new(1, 4);
         buffer.write_interleaved(&[1., 2., 3., 4., 5., 6.]);
-        assert_eq!(buffer.latest_samples(3), [vec![4., 5., 6.]]);
-        assert_eq!(buffer.latest_samples(6), [vec![0., 0., 3., 4., 5., 6.]]);
-        buffer.grow_if_necessary(8);
-        assert_eq!(buffer.latest_samples(4), [vec![3., 4., 5., 6.]]);
+        assert_eq!(buffer.latest_samples(3, 1), [vec![4., 5., 6.]]);
+        assert_eq!(buffer.latest_samples(6, 1), [vec![0., 0., 3., 4., 5., 6.]]);
+        buffer.grow_into(RingBuffer::new(1, 8));
+        assert_eq!(buffer.latest_samples(4, 1), [vec![3., 4., 5., 6.]]);
+        buffer.write_interleaved(&[7.]);
+        assert_eq!(buffer.latest_samples(6, 1), [vec![0., 3., 4., 5., 6., 7.]]);
+    }
+
+    /// Only the channels asked for are copied.
+    #[test]
+    fn the_latest_samples_of_the_first_channels() {
+        let mut buffer = RingBuffer::new(3, 2);
+        buffer.write_interleaved(&[1., 2., 3., 4., 5., 6.]);
+        assert_eq!(buffer.latest_samples(2, 2), [vec![1., 4.], vec![2., 5.]]);
+    }
+
+    /// A device reporting no channel writes into one, never dividing by zero.
+    #[test]
+    fn a_ring_of_no_channel_has_one() {
+        let mut buffer = RingBuffer::new(0, 2);
+        buffer.write_interleaved(&[1., 2.]);
+        assert_eq!(buffer.latest_samples(2, 2), [vec![1., 2.]]);
     }
 
     /// A real-time thread must never allocate: the allocator can take a lock

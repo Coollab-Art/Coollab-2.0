@@ -172,31 +172,25 @@ impl EditorState {
         );
     }
 
+    /// The audio role's argument the preview's last step heard.
+    pub fn preview_audio_argument(&self) -> Vec<runtime::Data> {
+        self.gpu_lane.preview_audio.last_argument()
+    }
+
     /// What the preview's simulation outputs, advanced to the frame's clock and rendered as the
     /// preview renders it: one `Data` per part of its output, a Table's columns each. `None`
     /// while nothing is compiled or the Preview tab is not laid out.
     pub fn render_preview_outputs(&mut self) -> Option<utils::Result<Vec<runtime::Data>>> {
         let render_size = self.preview_size?;
+        let clock = self.gpu_lane.clock.current();
+        let preview_roles = self.preview_roles(render_size, clock);
         let super::GpuLane {
             runtime: executor,
             preview,
-            clock,
+            ..
         } = &mut self.gpu_lane;
-        let date = runtime::wall_clock_date();
-        let devices = self.controllers.devices();
-        let audio = (self.preview_audio)
-            .argument_on(clock.current(), |history| devices.audio_snapshot(history));
-        let roles = |clock| {
-            super::role_values(
-                render_size,
-                crate::preview_png::PNG_STORAGE,
-                date.clone(),
-                clock,
-                super::PlotView::default(),
-                audio.clone(),
-            )
-        };
-        let rendered = preview.advance_and_render(executor, clock.current(), roles, None)?;
+        let roles = |clock| preview_roles.on(clock);
+        let rendered = preview.advance_and_render(executor, clock, roles, None)?;
         Some(rendered.map(runtime::LiveEvaluation::into_value))
     }
 

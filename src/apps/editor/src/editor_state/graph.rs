@@ -8,13 +8,13 @@
 
 use super::EditorState;
 use super::GpuLane;
-use super::driven_simulation::{PlotView, bind_texture, role_values};
+use super::driven_simulation::bind_texture;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
 use crate::document::{NodeId, SceneId, TableAt, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
-use crate::preview_png::{GraphPng, PNG_STORAGE};
+use crate::preview_png::GraphPng;
 use compiler::{BakeDecisions, CompileDebugOptions};
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
@@ -489,7 +489,6 @@ impl EditorState {
     /// Installs the preview's new simulation (`DrivenSimulation::install`), reporting a state it
     /// could not take.
     fn install_simulation(&mut self, simulation: Simulation) {
-        self.preview_audio.hear_for(simulation.executable());
         if let Err(error) = self.gpu_lane.preview.install(simulation) {
             self.errors.report(
                 error.context("keeping the preview's state across the recompile"),
@@ -557,40 +556,27 @@ impl EditorState {
         self.gpu_lane
             .runtime
             .set_memory_budget_override(CACHE_TINY_BUDGET.is_on().then_some(TINY_BUDGET_IN_BYTES));
-        let GpuLane {
-            runtime,
-            preview,
-            clock,
-        } = &mut self.gpu_lane;
-        if preview.simulation().is_none() {
+        if self.gpu_lane.preview.simulation().is_none() {
             self.preview_captures.no_frame();
             return Ok(()); // Nothing compiled yet.
         }
-        let clock = clock.current();
+        let clock = self.gpu_lane.clock.current();
+        // Once per frame: the render must find what the step made. In the
+        // export's encoding, so that the preview shows what an export saves.
+        // TODO(Editor) the preview's plot view panned and zoomed by the user.
+        // TODO(Time) A pause freezes the audio but no other live input: the date read here, and
+        // a future webcam, would freeze too if sampled at the step (`Time.md`).
+        let preview_roles = self.preview_roles(render_size, clock);
+        let GpuLane {
+            runtime, preview, ..
+        } = &mut self.gpu_lane;
         // A frame every frame: what is loading shows what stands in for it.
         // TODO(Profiling) Capture the next export too, a Gpu-lane task of its own
         // (`236-GPU Captures.md`).
         let frame_capture = self.preview_captures.before_frame(runtime);
         // TODO(Profiling) Off in Perform mode, once it exists: nothing may hitch there.
         let profiler = self.preview_profile.profiler_mut();
-        // Once per frame: the render must find what the step made. In the
-        // export's encoding, so that the preview shows what an export saves.
-        // TODO(Editor) the preview's plot view panned and zoomed by the user.
-        // TODO(Time) a pause freezes no live input but the audio: the date read here and a
-        // future webcam each sampled at the step would be (`Time.md`).
-        let date = runtime::wall_clock_date();
-        let devices = self.controllers.devices();
-        let audio = (self.preview_audio).argument_on(clock, |history| devices.audio_snapshot(history));
-        let roles = |clock| {
-            role_values(
-                render_size,
-                PNG_STORAGE,
-                date.clone(),
-                clock,
-                PlotView::default(),
-                audio.clone(),
-            )
-        };
+        let roles = |clock| preview_roles.on(clock);
         let Some(rendered) =
             preview.advance_and_render_image(runtime, clock, roles, Some(profiler))
         else {

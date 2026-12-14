@@ -9,7 +9,7 @@ use crate::editor_state::PlotView;
 use crate::editor_state::{GpuLane, first_image, role_values};
 use crate::files;
 use crate::preview::encode_png;
-use runtime::{Await, AwaitedEvaluation, PendingImageReadback, silent_audio_argument};
+use runtime::{Await, AwaitedEvaluation, PendingImageReadback};
 use slots::Stored;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -39,12 +39,17 @@ pub(crate) const PNG_STORAGE: Stored = Stored::SRGB_U8_STRAIGHT;
 // TODO(Time) A timeline export replays from frame 0 (`Timeline.md`).
 async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u8>> {
     task.progress().set_status("rendering");
-    let (mut simulation, clock) = task
+    // What the preview heard at its last step, so the export shows the frame shown.
+    let (mut simulation, clock, audio_argument) = task
         .gpu(|lane: &mut GpuLane| -> Result<_> {
             let simulation = lane.preview.simulation().ok_or_else(|| {
                 user_error!("nothing is compiled yet").fix("wait for the preview to compile")
             })?;
-            Ok((simulation.fork(), lane.clock.current()))
+            Ok((
+                simulation.fork(),
+                lane.clock.current(),
+                lane.preview_audio.last_argument(),
+            ))
         })
         .await??;
     // Once: a render again after a load must find what the last one asked.
@@ -53,6 +58,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
     let mut held_jobs = None;
     let readback = loop {
         let date = date.clone();
+        let audio_argument = audio_argument.clone();
         let (returned, rendered) = task
             .gpu(move |lane: &mut GpuLane| {
                 let rendered = lane
@@ -65,7 +71,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                             date,
                             clock,
                             PlotView::default(),
-                            silent_audio_argument(),
+                            audio_argument,
                         ),
                         None,
                     )

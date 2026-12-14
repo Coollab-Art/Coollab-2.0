@@ -4,6 +4,7 @@
 use super::EditorState;
 use super::dispatch::{answer_server_requests, execute_and_publish};
 use super::graph::{Compiling, RuntimePreview, node_of};
+use crate::audio_window::show_audio_window;
 use crate::cleanup_prompt::show_cleanup_prompt;
 use crate::command::server::Server;
 use crate::command::{
@@ -13,7 +14,6 @@ use crate::command_button::command_button;
 use crate::conflicts_window::show_conflicts_window;
 use crate::controller_widgets::MappingContext;
 use crate::controllers::commands_from_controls;
-use crate::audio_window::show_audio_window;
 use crate::controllers_window::{show_controllers_window, show_view_menu, show_virtual_controller};
 use crate::debug_options::{
     self, FAULT_AUDIO_DEVICE, FAULT_GPU_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
@@ -311,14 +311,11 @@ impl EditorState {
             },
         );
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
-        let audio = debug_options::or_pretend(
-            &FAULT_AUDIO_DEVICE,
-            self.listen_to_audio(),
-            || {
-                user_error!("the audio input can't be opened (pretend, from the Debug menu)")
-                    .fix("turn off Fault: Audio device in the Debug menu")
-            },
-        );
+        let audio = self.keep_audio_input_open();
+        let audio = debug_options::or_pretend(&FAULT_AUDIO_DEVICE, audio, || {
+            user_error!("the audio input can't be opened (pretend, from the Debug menu)")
+                .fix("turn off Fault: Audio device in the Debug menu")
+        });
         self.errors.set_status_from(StatusKey::AudioDevice, audio);
         in_task_slices
     }
@@ -529,7 +526,12 @@ impl EditorState {
         }
         show_controllers_window(ui.ctx(), mapping, commands);
         show_virtual_controller(ui.ctx(), document, controllers, commands);
-        show_audio_window(ui.ctx(), controllers, &settings.machine.audio_input, commands);
+        show_audio_window(
+            ui.ctx(),
+            controllers,
+            &settings.machine.audio_input,
+            commands,
+        );
         show_cleanup_prompt(
             ui.ctx(),
             cleanup,

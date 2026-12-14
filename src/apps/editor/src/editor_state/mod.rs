@@ -47,6 +47,7 @@ use coollab_formats::GraphTemplate;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
+use stepped_audio::SteppedAudio;
 use winit::window::Window;
 
 use coollab_scenes::SceneLibrary;
@@ -148,8 +149,8 @@ pub struct EditorEnvironment {
     /// Where the task system's "now" comes from: a test drives it by hand.
     /// `None` is the system's clock.
     pub clock: Option<tasks::Clock>,
-    /// Whether the controllers heard include the computer's MIDI ports: not
-    /// in a test, which must not hear a controller plugged into the machine.
+    /// Whether the devices heard are the computer's - its MIDI ports, its audio input: not in a
+    /// test, which hears the virtual controller and a stand-in audio input only.
     pub open_devices: OpenDevices,
 }
 
@@ -262,8 +263,6 @@ pub struct EditorState {
     nodes_menu_request: Option<NodesMenuRequest>,
     /// The controllers heard, and what the session remembers of them.
     controllers: Controllers,
-    /// The audio the preview hears, taken once per step.
-    preview_audio: stepped_audio::SteppedAudio,
     /// `window.screenshot`s waiting for this frame to be painted, which
     /// submits their readbacks.
     window_captures: Vec<WindowCaptureSender>,
@@ -523,6 +522,7 @@ impl EditorState {
             gpu_lane: GpuLane {
                 runtime,
                 preview: DrivenSimulation::default(),
+                preview_audio: SteppedAudio::default(),
                 clock: ProjectView::default()
                     .preview
                     .clock(PREVIEW_FRAME_RATE_IN_HERTZ),
@@ -541,7 +541,6 @@ impl EditorState {
             },
             nodes_menu_request: None,
             controllers,
-            preview_audio: stepped_audio::SteppedAudio::default(),
             window_captures: Vec::new(),
             ui_answers: Vec::new(),
             ui_automation: UiAutomation::installed_on(egui_ctx),
@@ -643,6 +642,8 @@ pub struct GpuLane {
     pub runtime: Runtime,
     /// The preview's simulation, and what of the document it holds.
     pub preview: DrivenSimulation,
+    /// The audio the preview hears, taken once per step.
+    pub preview_audio: SteppedAudio,
     /// The clock every simulation it drives steps on, moved on once a frame: a recompile keeps
     /// it; a reset starts it over.
     pub clock: LiveClock,

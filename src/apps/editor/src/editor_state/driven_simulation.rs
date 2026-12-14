@@ -259,19 +259,16 @@ pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
     })
 }
 
-/// What the editor gives a scene for each role it reads: the size it is
-/// shown or exported at and how it stores what it shows or saves, `date`,
-/// taken from the wall clock once per frame, and the frame of the preview's
-/// `clock` (`249-Role Parameters.md`), and the `view` a root plotting a
-/// function of one number shows, and `audio`, the audio role's parts
-/// (`runtime::audio_argument`). The root it builds has no inputs of its own.
+/// What the editor gives a scene for each role it reads (`249-Role Parameters.md`). `date` is
+/// taken from the wall clock once per frame, `view` is what a root plotting a function of one
+/// number shows. The root it builds has no inputs of its own.
 pub(crate) fn role_values(
     render_size: ImageSize,
     output_storage: Stored,
     date: DateValue,
     clock: Clock,
     view: PlotView,
-    audio: Vec<Data>,
+    audio_argument: Vec<Data>,
 ) -> impl Fn(EntryParameter<'_>) -> Result<Vec<Data>> {
     roles_only(move |role: &InheritedRole| {
         let value = match role {
@@ -283,7 +280,7 @@ pub(crate) fn role_values(
             InheritedRole::Placement => Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT)),
             InheritedRole::ViewedArguments => Value::Vector2(Vector2Value(view.arguments)),
             InheritedRole::ViewedValues => Value::Vector2(Vector2Value(view.values)),
-            InheritedRole::Audio { .. } => return Ok(audio.clone()),
+            InheritedRole::Audio { .. } => return Ok(audio_argument.clone()),
         };
         Ok(vec![Data::Value(value)])
     })

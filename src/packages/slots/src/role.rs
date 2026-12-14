@@ -459,6 +459,22 @@ pub fn add_inherited_role(roles: &mut Vec<InheritedRole>, role: InheritedRole) {
 /// another layout is laid onto them by its driver.
 pub const AUDIO_CHANNELS: [ChannelRole; 2] = [ChannelRole::Left, ChannelRole::Right];
 
+/// The sample rate audio claims where nothing set one - silence, a stand-in device: the rate
+/// audio devices commonly run at.
+pub const SILENT_SAMPLE_RATE_IN_HERTZ: u32 = 48_000;
+
+/// How many samples `duration` spans at `sample_rate_in_hertz`, rounded to the nearest: none at
+/// a rate that is not a positive number. What a reader of the audio role reads, and what its
+/// driver keeps to give it, so the two never differ by a sample.
+pub fn audio_sample_count(duration: Duration, sample_rate_in_hertz: f64) -> usize {
+    let count = (duration.as_secs_f64() * sample_rate_in_hertz).round();
+    if count.is_finite() && count > 0.0 {
+        count as usize
+    } else {
+        0
+    }
+}
+
 /// The id of the audio Table's sample rate, which applies to its whole Table.
 pub fn audio_sample_rate_id() -> SlotId {
     SlotId::normalized_from("sample_rate")

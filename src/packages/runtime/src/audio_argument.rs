@@ -1,13 +1,11 @@
 use crate::prelude::*;
-use slots::AUDIO_CHANNELS;
 use slots::prelude::{FrequencyValue, Value};
+use slots::{AUDIO_CHANNELS, SILENT_SAMPLE_RATE_IN_HERTZ};
 
 /// The audio role's argument of a driver that hears nothing: no sample at all, which every
 /// reader pads with silence to its window.
 pub fn silent_audio_argument() -> Vec<Data> {
-    /// The rate a silence claims: the rate audio devices commonly run at.
-    const SAMPLE_RATE_IN_HERTZ: f64 = 48_000.0;
-    audio_argument([Vec::new(), Vec::new()], SAMPLE_RATE_IN_HERTZ)
+    audio_argument(Default::default(), f64::from(SILENT_SAMPLE_RATE_IN_HERTZ))
 }
 
 /// What a driver gives for the audio role (`InheritedRole::Audio`): the samples of each of its

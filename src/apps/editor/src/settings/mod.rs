@@ -18,6 +18,7 @@ use crate::directories::Directories;
 use crate::random::random_id;
 use crate::theme::Theme;
 use crate::window_placement::WindowPlacement;
+use control::AudioInputChoice;
 use persistence::Migration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -84,7 +85,7 @@ pub struct MachineSettings {
     pub name: Option<String>,
     /// Which input device the live audio is: a device of this machine, so never in the shared
     /// project.
-    pub audio_input: control::AudioInputChoice,
+    pub audio_input: AudioInputChoice,
 }
 
 impl SettingsFile for MachineSettings {

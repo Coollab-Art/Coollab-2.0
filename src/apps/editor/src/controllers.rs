@@ -38,15 +38,16 @@ pub struct Controllers {
     pub learn_mode: bool,
     /// Whether the Controllers window is open.
     pub window_open: bool,
-    /// Whether the Audio window is open: the audio input is a device, as the controllers are.
+    /// Whether the Audio window is open.
     pub audio_window_open: bool,
     /// Whether the virtual controller's window is open.
     pub virtual_controller_open: bool,
 }
 
 impl Controllers {
-    /// Hears the MIDI ports when `open_devices` says so, watched by a task of `tasks`, calling
-    /// `wake` on each control moved, from the thread it arrives on.
+    /// Hears the computer's devices - MIDI ports, audio input - when `open_devices` says so, else
+    /// the virtual controller and a stand-in audio input (`Devices::new`), calling `wake` on each
+    /// control moved and each change of the audio input, from the thread it arrives on.
     pub fn new(
         tasks: &Tasks,
         open_devices: OpenDevices,

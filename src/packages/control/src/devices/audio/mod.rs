@@ -1,5 +1,6 @@
-//! The audio input: the device a periodic task opens, reopens once lost and retries once failed,
-//! and the snapshot of its last samples a driver gives the audio role. See `56-ISF Audio.md`.
+//! The audio input: the device a periodic task opens, opens again once it stops - unplugged,
+//! taken by another app - or while it fails to open, and the snapshot of its last samples a driver
+//! gives the audio role. See `56-ISF Audio.md`.
 
 mod capture;
 mod ring;
@@ -8,14 +9,15 @@ use capture::AudioCapture;
 use derivative::Derivative;
 pub(crate) use ring::Ring;
 use serde::{Deserialize, Serialize};
-use slots::AUDIO_CHANNELS;
+use slots::{AUDIO_CHANNELS, SILENT_SAMPLE_RATE_IN_HERTZ};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey, Tasks,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{Error, Result, lock};
+use utils::{Error, Result, lock, user_error};
 
 /// Which input device "live" audio means on this machine.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -36,21 +38,21 @@ pub struct AudioSnapshot {
 }
 
 impl AudioSnapshot {
-    /// What no device hears: no sample at all, at the rate devices commonly run at.
+    /// What no device hears: no sample at all.
     pub fn silence() -> Self {
         Self {
             channels: Default::default(),
-            sample_rate_in_hertz: 48_000.0,
+            sample_rate_in_hertz: f64::from(SILENT_SAMPLE_RATE_IN_HERTZ),
         }
     }
 
     /// `channels` of a device at `sample_rate_in_hertz`, laid on the role's channels.
     fn laid_out(mut channels: Vec<Vec<f32>>, sample_rate_in_hertz: u32) -> Self {
         channels.truncate(AUDIO_CHANNELS.len());
-        let channels = match <[Vec<f32>; 2]>::try_from(channels) {
+        let channels = match <[Vec<f32>; AUDIO_CHANNELS.len()]>::try_from(channels) {
             Ok(channels) => channels,
-            Err(mut fewer) => {
-                let mono = fewer.pop().unwrap_or_default();
+            Err(mut mono_or_none) => {
+                let mono = mono_or_none.pop().unwrap_or_default();
                 [mono.clone(), mono]
             }
         };
@@ -65,173 +67,213 @@ impl AudioSnapshot {
 trait Capture: Send + 'static {
     fn ring(&self) -> Ring;
     fn device_name(&self) -> &str;
-    /// Why it captures nothing right now, while it doesn't.
-    fn failure(&self) -> Option<Error>;
-    /// Whether its device was unplugged: it captures nothing until opened again.
-    fn is_device_lost(&self) -> bool;
+    /// What stops it capturing now, if anything: its device unplugged, another app taking it.
+    fn problem(&self) -> Option<Error>;
     /// Logs what its stream went through that needs no action.
     fn log_events(&mut self);
 }
 
 /// Where the input devices come from: the system's, or a stand-in.
 trait Inputs: Send + Sync + 'static {
-    type Capture: Capture;
-
     /// The names of the input devices plugged in.
     fn listed(&self) -> Result<Vec<String>>;
 
     /// The device `choice` names, opened with its ring holding `history`.
-    fn open(&self, choice: &AudioInputChoice, history: Duration) -> Result<Self::Capture>;
+    fn open(&self, choice: &AudioInputChoice, history: Duration) -> Result<Box<dyn Capture>>;
+
+    /// Feeds interleaved stereo `samples` to a stand-in device: nothing on a real one.
+    fn push_samples(&self, samples: &[f32]);
 }
 
-/// What the task watching the input tells the others, as of its last round.
+/// Called when what the input tells changes, so an app idle between frames runs one to show it.
+type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// What the task watching the input publishes, as of its last round.
 #[derive(Default)]
-struct Watched {
+struct InputStatus {
     /// The ring of the device open, if any.
-    ring: Mutex<Option<Ring>>,
-    device_name: Mutex<Option<String>>,
-    devices: Mutex<Vec<String>>,
-    problem: Mutex<Option<Error>>,
+    ring: Option<Ring>,
+    device_name: Option<String>,
+    /// The input devices plugged in, listed while [`Watch::listing`].
+    devices: Vec<String>,
+    problem: Option<Error>,
+}
+
+impl InputStatus {
+    /// What a user sees of it: whether it changed is whether to wake the app.
+    fn seen(&self) -> (Option<String>, Vec<String>, Option<String>) {
+        (
+            self.device_name.clone(),
+            self.devices.clone(),
+            self.problem.as_ref().map(Error::to_string),
+        )
+    }
+}
+
+/// What one watching task shares with the input: a fresh one for each task, so a task cancelled
+/// in the middle of a round writes into one nobody reads anymore.
+struct Watch {
+    status: Mutex<InputStatus>,
     /// How much of the input its readers read: what a device is opened to hold.
     history: Mutex<Duration>,
+    /// Whether the devices plugged in are listed each round: only while someone looks at them.
+    listing: AtomicBool,
+    wake: Wake,
 }
 
-/// How often the devices are listed again, and a lost or failed device opened again.
+impl Watch {
+    fn new(history: Duration, listing: bool, wake: Wake) -> Self {
+        Self {
+            status: Mutex::default(),
+            history: Mutex::new(history),
+            listing: AtomicBool::new(listing),
+            wake,
+        }
+    }
+}
+
+/// How often the devices are listed again, and a stopped or failed device opened again.
 const DEVICE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 
-/// The machine's audio input: opened only while something reads it ([`Self::require`]), by a
+/// The machine's audio input: opened only while something reads it ([`Self::keep_open`]), by a
 /// task replaced when the device wanted changes.
 pub(super) struct AudioInput {
-    watched: Arc<Watched>,
+    inputs: Arc<dyn Inputs>,
     wanted: AudioInputChoice,
-    /// Watches the device while something reads it.
+    history: Duration,
+    listing: bool,
+    wake: Wake,
+    /// Shared with the task watching the device, while something reads it.
+    watch: Arc<Watch>,
     task: Option<TaskHandle<()>>,
-    spawn: Box<dyn Fn(&Tasks, Arc<Watched>, AudioInputChoice) -> Result<TaskHandle<()>> + Send>,
-    /// What a test feeds the stand-in device of [`Self::stand_in`], if it is one.
-    pushed: Option<Ring>,
 }
 
 impl AudioInput {
-    /// The system's input devices, through cpal.
-    pub(super) fn system() -> Self {
-        Self::of_inputs(Arc::new(SystemInputs), None)
+    /// The system's input devices, through cpal, calling `wake` when what it tells changes.
+    pub(super) fn system(wake: Wake) -> Self {
+        Self::of_inputs(Arc::new(SystemInputs), wake)
     }
 
-    /// One device, "Test input", stereo at 48 kHz, hearing what [`Self::push_samples`] gives it:
-    /// what tests hear instead of the machine's microphone.
-    pub(super) fn stand_in() -> Self {
-        let ring = Ring::new(2, 48_000, Duration::ZERO);
-        Self::of_inputs(Arc::new(PushedInputs { ring: ring.clone() }), Some(ring))
+    /// One device, "Test input", stereo at `SILENT_SAMPLE_RATE_IN_HERTZ`, hearing what
+    /// [`Self::push_samples`] gives it: what tests hear instead of the machine's microphone.
+    pub(super) fn stand_in(wake: Wake) -> Self {
+        let ring = Ring::new(2, SILENT_SAMPLE_RATE_IN_HERTZ, Duration::ZERO);
+        Self::of_inputs(Arc::new(StandInInputs { ring }), wake)
     }
 
-    fn of_inputs<I: Inputs>(inputs: Arc<I>, pushed: Option<Ring>) -> Self {
+    fn of_inputs(inputs: Arc<dyn Inputs>, wake: Wake) -> Self {
         Self {
-            watched: Arc::default(),
+            inputs,
             wanted: AudioInputChoice::Default,
+            history: Duration::ZERO,
+            listing: false,
+            watch: Arc::new(Watch::new(Duration::ZERO, false, wake.clone())),
+            wake,
             task: None,
-            spawn: Box::new(move |tasks, watched, wanted| {
-                tasks.spawn(WatchAudioInput {
-                    inputs: inputs.clone(),
-                    watched,
-                    wanted,
-                })
-            }),
-            pushed,
         }
     }
 
-    /// Opens `wanted` instead of the device open now, if it differs.
+    /// Makes `wanted` the device to open: reopened at once while kept open.
     pub(super) fn set_wanted(&mut self, tasks: &Tasks, wanted: &AudioInputChoice) {
         if *wanted == self.wanted {
             return;
         }
         self.wanted = wanted.clone();
         if self.task.is_some() {
-            self.restart(tasks);
+            self.start_watching(tasks);
         }
     }
 
     /// Keeps the device open holding `history` of it, or closes it on `None`: nothing reads the
     /// audio, so no microphone is held and no permission is asked.
-    pub(super) fn require(&mut self, tasks: &Tasks, history: Option<Duration>) {
+    pub(super) fn keep_open(&mut self, tasks: &Tasks, history: Option<Duration>) {
         let Some(history) = history else {
             self.task = None;
-            self.clear_watched();
+            self.watch = Arc::new(Watch::new(self.history, self.listing, self.wake.clone()));
             return;
         };
-        *lock(&self.watched.history) = history;
-        if let Some(ring) = &*lock(&self.watched.ring) {
+        self.history = history;
+        *lock(&self.watch.history) = history;
+        let ring = lock(&self.watch.status).ring.clone();
+        if let Some(ring) = ring {
             ring.grow_to(history);
         }
         if self.task.is_none() {
-            self.restart(tasks);
+            self.start_watching(tasks);
         }
     }
 
-    fn restart(&mut self, tasks: &Tasks) {
+    /// Lists the devices plugged in while `listing`, for [`Self::devices`].
+    pub(super) fn set_device_listing(&mut self, listing: bool) {
+        self.listing = listing;
+        self.watch.listing.store(listing, Ordering::Relaxed);
+    }
+
+    fn start_watching(&mut self, tasks: &Tasks) {
         // The old task's capture is dropped with it, closing its device.
         self.task = None;
-        self.clear_watched();
-        match (self.spawn)(tasks, self.watched.clone(), self.wanted.clone()) {
+        self.watch = Arc::new(Watch::new(self.history, self.listing, self.wake.clone()));
+        let spawned = tasks.spawn(WatchAudioInput {
+            inputs: self.inputs.clone(),
+            watch: self.watch.clone(),
+            wanted: self.wanted.clone(),
+        });
+        match spawned {
             Ok(task) => self.task = Some(task),
             Err(error) => {
-                *lock(&self.watched.problem) =
+                lock(&self.watch.status).problem =
                     Some(error.context("could not start watching the audio input"));
             }
         }
     }
 
-    fn clear_watched(&self) {
-        *lock(&self.watched.ring) = None;
-        *lock(&self.watched.device_name) = None;
-        *lock(&self.watched.problem) = None;
-    }
-
     /// The last `history` of the device open, laid on the audio role's channels: silence while
     /// none is.
     pub(super) fn snapshot(&self, history: Duration) -> AudioSnapshot {
-        match &*lock(&self.watched.ring) {
-            Some(ring) => AudioSnapshot::laid_out(ring.latest(history), ring.sample_rate_in_hertz()),
+        let ring = lock(&self.watch.status).ring.clone();
+        match ring {
+            Some(ring) => AudioSnapshot::laid_out(
+                ring.latest(history, AUDIO_CHANNELS.len()),
+                ring.sample_rate_in_hertz(),
+            ),
             None => AudioSnapshot::silence(),
         }
     }
 
     pub(super) fn device_name(&self) -> Option<String> {
-        lock(&self.watched.device_name).clone()
+        lock(&self.watch.status).device_name.clone()
     }
 
-    /// The input devices plugged in, as of the last listing: listed only while the input is
-    /// required.
+    /// The input devices plugged in, as of the last listing: listed only while the input is kept
+    /// open and [`Self::set_device_listing`] asks for them.
     pub(super) fn devices(&self) -> Vec<String> {
-        lock(&self.watched.devices).clone()
+        lock(&self.watch.status).devices.clone()
     }
 
     pub(super) fn problem(&self) -> Option<Error> {
-        lock(&self.watched.problem).clone()
+        lock(&self.watch.status).problem.clone()
     }
 
     /// Feeds the stand-in device interleaved stereo `samples`: nothing on the system's devices.
     pub(super) fn push_samples(&self, samples: &[f32]) {
-        if let Some(ring) = &self.pushed {
-            ring.write_interleaved(samples);
-        }
+        self.inputs.push_samples(samples);
     }
 }
 
 /// Opens the device wanted, then each [`DEVICE_CHECK_INTERVAL`] lists the devices, and opens it
-/// again once lost or while it fails to open. Its future owns the capture: cancelled, it closes
-/// the device.
+/// again once it stops or while it fails to open. Its future owns the capture: cancelled, it
+/// closes the device.
 #[derive(Derivative)]
-#[derivative(Debug(bound = ""))]
-struct WatchAudioInput<I> {
+#[derivative(Debug)]
+struct WatchAudioInput {
     #[derivative(Debug = "ignore")]
-    inputs: Arc<I>,
+    inputs: Arc<dyn Inputs>,
     #[derivative(Debug = "ignore")]
-    watched: Arc<Watched>,
+    watch: Arc<Watch>,
     wanted: AudioInputChoice,
 }
 
-impl<I: Inputs> Task for WatchAudioInput<I> {
+impl Task for WatchAudioInput {
     type Output = ();
 
     fn name(&self) -> String {
@@ -260,7 +302,7 @@ impl<I: Inputs> Task for WatchAudioInput<I> {
         Visibility::Invisible
     }
 
-    /// What a show reacts to.
+    /// Keeps running during a performance: a scene may hear the input.
     fn in_perform(&self) -> InPerform {
         InPerform::Continue
     }
@@ -271,7 +313,9 @@ impl<I: Inputs> Task for WatchAudioInput<I> {
 
     fn user_cancel(&self) -> UserCancel {
         UserCancel::Refused {
-            why: "It opens the audio input the graph hears: cancelled, the graph would hear silence".into(),
+            why:
+                "It opens the audio input the graph hears: cancelled, the graph would hear silence"
+                    .into(),
         }
     }
 
@@ -280,48 +324,87 @@ impl<I: Inputs> Task for WatchAudioInput<I> {
     }
 
     async fn run(self, task: TaskContext) -> Result<()> {
-        let mut capture: Option<I::Capture> = None;
+        let mut capture: Option<Box<dyn Capture>> = None;
         loop {
-            if capture.as_ref().is_some_and(Capture::is_device_lost) {
-                capture = None;
-                *lock(&self.watched.ring) = None;
-                *lock(&self.watched.device_name) = None;
-            }
-            let (listed, opened) = task
-                .blocking({
-                    let inputs = self.inputs.clone();
-                    let wanted = self.wanted.clone();
-                    let history = *lock(&self.watched.history);
-                    let opens = capture.is_none();
-                    move || {
-                        let listed = inputs.listed();
-                        let opened = opens.then(|| inputs.open(&wanted, history));
-                        (listed, opened)
-                    }
-                })
-                .await?;
-            let mut problem = match listed {
-                Ok(devices) => {
-                    *lock(&self.watched.devices) = devices;
-                    None
-                }
-                Err(error) => Some(error),
-            };
-            match opened {
-                Some(Ok(opened)) => {
-                    *lock(&self.watched.ring) = Some(opened.ring());
-                    *lock(&self.watched.device_name) = Some(opened.device_name().to_owned());
-                    capture = Some(opened);
-                }
-                Some(Err(error)) => problem = Some(error),
-                None => {}
-            }
-            if let Some(capture) = &mut capture {
-                capture.log_events();
-                problem = capture.failure().or(problem);
-            }
-            *lock(&self.watched.problem) = problem;
+            let stopped = self.forget_stopped(&mut capture);
+            let (listed, opened) = self.list_and_open(&task, capture.is_none()).await?;
+            self.publish(listed, opened, &mut capture, stopped);
             task.sleep(DEVICE_CHECK_INTERVAL).await;
+        }
+    }
+}
+
+impl WatchAudioInput {
+    /// Drops `capture` once it stopped capturing, so this round opens the device again: what
+    /// stopped it.
+    fn forget_stopped(&self, capture: &mut Option<Box<dyn Capture>>) -> Option<Error> {
+        let problem = capture.as_ref()?.problem()?;
+        *capture = None;
+        let mut status = lock(&self.watch.status);
+        *status = InputStatus {
+            devices: std::mem::take(&mut status.devices),
+            ..InputStatus::default()
+        };
+        Some(problem)
+    }
+
+    /// Off the task's thread, since both block: the devices listed, if they are wanted, and the
+    /// device wanted opened, if `opens`.
+    async fn list_and_open(
+        &self,
+        task: &TaskContext,
+        opens: bool,
+    ) -> Result<(
+        Option<Result<Vec<String>>>,
+        Option<Result<Box<dyn Capture>>>,
+    )> {
+        let inputs = self.inputs.clone();
+        let wanted = self.wanted.clone();
+        let history = *lock(&self.watch.history);
+        let lists = self.watch.listing.load(Ordering::Relaxed);
+        task.blocking(move || {
+            let listed = lists.then(|| inputs.listed());
+            let opened = opens.then(|| inputs.open(&wanted, history));
+            (listed, opened)
+        })
+        .await
+    }
+
+    /// Tells what this round found: the devices listed, the device opened - kept in `capture` -,
+    /// and the problem if any, `stopped` the one of a capture this round dropped. Wakes the app
+    /// when what a user sees of it changed.
+    fn publish(
+        &self,
+        listed: Option<Result<Vec<String>>>,
+        opened: Option<Result<Box<dyn Capture>>>,
+        capture: &mut Option<Box<dyn Capture>>,
+        stopped: Option<Error>,
+    ) {
+        let mut status = lock(&self.watch.status);
+        let seen = status.seen();
+        let mut problem = None;
+        match listed {
+            Some(Ok(devices)) => status.devices = devices,
+            Some(Err(error)) => problem = Some(error),
+            None => {}
+        }
+        match opened {
+            Some(Ok(opened)) => {
+                status.ring = Some(opened.ring());
+                status.device_name = Some(opened.device_name().to_owned());
+                *capture = Some(opened);
+            }
+            Some(Err(error)) => problem = Some(error),
+            None => {}
+        }
+        if let Some(capture) = capture {
+            capture.log_events();
+            problem = capture.problem().or(problem);
+        }
+        // Until a round sees the device reopened capture.
+        status.problem = problem.or(stopped);
+        if status.seen() != seen {
+            (self.watch.wake)();
         }
     }
 }
@@ -330,53 +413,55 @@ impl<I: Inputs> Task for WatchAudioInput<I> {
 struct SystemInputs;
 
 impl Inputs for SystemInputs {
-    type Capture = AudioCapture;
-
     fn listed(&self) -> Result<Vec<String>> {
         capture::input_device_names()
     }
 
-    fn open(&self, choice: &AudioInputChoice, history: Duration) -> Result<AudioCapture> {
-        AudioCapture::open(choice, history)
+    fn open(&self, choice: &AudioInputChoice, history: Duration) -> Result<Box<dyn Capture>> {
+        Ok(Box::new(AudioCapture::open(choice, history)?))
     }
+
+    fn push_samples(&self, _samples: &[f32]) {}
 }
 
 /// The name of [`AudioInput::stand_in`]'s one device.
 const STAND_IN_DEVICE: &str = "Test input";
 
 /// One device, which hears what a test pushes into its ring.
-struct PushedInputs {
+struct StandInInputs {
     ring: Ring,
 }
 
-struct PushedCapture {
+struct StandInCapture {
     ring: Ring,
 }
 
-impl Inputs for PushedInputs {
-    type Capture = PushedCapture;
-
+impl Inputs for StandInInputs {
     fn listed(&self) -> Result<Vec<String>> {
         Ok(vec![STAND_IN_DEVICE.to_owned()])
     }
 
-    fn open(&self, choice: &AudioInputChoice, history: Duration) -> Result<PushedCapture> {
+    fn open(&self, choice: &AudioInputChoice, history: Duration) -> Result<Box<dyn Capture>> {
         match choice {
-            AudioInputChoice::Named(name) if name != STAND_IN_DEVICE => Err(utils::user_error!(
-                "the audio input '{name}' is not connected"
-            )
-            .fix("connect it, or pick another audio input")),
+            AudioInputChoice::Named(name) if name != STAND_IN_DEVICE => {
+                Err(user_error!("the audio input '{name}' is not connected")
+                    .fix("connect it, or pick another audio input"))
+            }
             AudioInputChoice::Default | AudioInputChoice::Named(_) => {
                 self.ring.grow_to(history);
-                Ok(PushedCapture {
+                Ok(Box::new(StandInCapture {
                     ring: self.ring.clone(),
-                })
+                }))
             }
         }
     }
+
+    fn push_samples(&self, samples: &[f32]) {
+        self.ring.write_interleaved(samples);
+    }
 }
 
-impl Capture for PushedCapture {
+impl Capture for StandInCapture {
     fn ring(&self) -> Ring {
         self.ring.clone()
     }
@@ -385,12 +470,8 @@ impl Capture for PushedCapture {
         STAND_IN_DEVICE
     }
 
-    fn failure(&self) -> Option<Error> {
+    fn problem(&self) -> Option<Error> {
         None
-    }
-
-    fn is_device_lost(&self) -> bool {
-        false
     }
 
     fn log_events(&mut self) {}

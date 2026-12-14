@@ -1,8 +1,7 @@
 use super::*;
 use crate::devices::EventQueue;
+use crate::devices::test_support::{run_due, tasks};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use tasks::{Budget, Config};
-use web_time::Instant;
 
 /// Ports a test plugs and unplugs, counting its listings, the connections opened and those still
 /// open.
@@ -72,38 +71,6 @@ impl FakePorts {
     fn open_count(&self) -> usize {
         self.open_count.load(Ordering::SeqCst)
     }
-}
-
-/// A scheduler with no workers and a clock the test moves, and the clock.
-fn tasks() -> (Tasks, Arc<Mutex<Instant>>) {
-    let now = Arc::new(Mutex::new(Instant::now()));
-    let tasks = Tasks::with_clock(
-        Config {
-            cpu_workers: 0,
-            blocking_workers: 0,
-            worker_stack_size: None,
-        },
-        Arc::new({
-            let now = now.clone();
-            move || *lock(&now)
-        }),
-    )
-    .unwrap();
-    (tasks, now)
-}
-
-/// Runs whatever is due on the lanes the task uses, until they run dry.
-fn run_due(tasks: &Tasks) {
-    for _ in 0..10 {
-        let ran = [Lane::Cpu, Lane::Blocking]
-            .into_iter()
-            .map(|lane| tasks.poll(lane, &mut (), Budget::All).ran.len())
-            .sum::<usize>();
-        if ran == 0 {
-            return;
-        }
-    }
-    panic!("the lanes never run dry");
 }
 
 fn events() -> Events {

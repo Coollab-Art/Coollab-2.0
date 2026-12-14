@@ -203,8 +203,8 @@ impl EditorState {
         }
         let runtime = &mut self.gpu_lane.runtime;
         let date = runtime::wall_clock_date();
-        let roles =
-            |clock| {
+        // TODO(Audio) Silence: the Audio Levels widget will hear the preview's snapshot.
+        let roles = |clock| {
             role_values(
                 request.size,
                 PNG_STORAGE,

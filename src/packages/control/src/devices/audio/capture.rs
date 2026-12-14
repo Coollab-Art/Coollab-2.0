@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use utils::{
     Error, OptionExt, Result, ResultExt, debug_assert_off_ui_thread, lock, unsupported_error,
+    user_error,
 };
 use web_time::Instant;
 
@@ -21,15 +22,14 @@ pub(super) struct AudioCapture {
 }
 
 /// What the stream's error callback, on the audio thread, leaves for the
-/// watching task to read. Atomics, and a lock taken only on a real failure:
+/// watching task to read. Atomics, and a lock taken only on a real problem:
 /// nothing there may wait, or format a log line, or it causes the very
 /// dropouts it would report.
 #[derive(Default)]
 struct StreamEvents {
-    device_lost: AtomicBool,
-    /// Why the capture is not working right now: what the stream reported
-    /// last. `None` while it works.
-    failure: Mutex<Option<Error>>,
+    /// What stopped the capture - its device unplugged, another app taking it: the watching task
+    /// then drops it and opens the device again. `None` while it works.
+    problem: Mutex<Option<Error>>,
     /// Samples lost since the task last read it: the machine was too busy
     /// to collect them in time.
     dropouts: AtomicU64,
@@ -45,7 +45,8 @@ pub(super) fn input_device_names() -> Result<Vec<String>> {
     let devices = cpal::default_host()
         .input_devices()
         .context("could not list the audio input devices")?;
-    Ok(devices.map(|device| device_name(&device)).collect())
+    // A device whose name can't be read has no identity to choose it by.
+    Ok(devices.filter_map(|device| name_of(&device)).collect())
 }
 
 impl AudioCapture {
@@ -58,23 +59,23 @@ impl AudioCapture {
             AudioInputChoice::Default => host
                 .default_input_device()
                 .context("no default audio input device")
-                .map_err(|error| error.fix("connect a microphone or another audio input"))?,
+                .fix("connect a microphone or another audio input")?,
             AudioInputChoice::Named(name) => host
                 .input_devices()
                 .context("could not list the audio input devices")?
-                .find(|device| device_name(device) == *name)
+                .find(|device| name_of(device).as_deref() == Some(name))
                 .with_context(|| format!("the audio input '{name}' is not connected"))
-                .map_err(|error| error.fix("connect it, or pick another audio input"))?,
+                .fix("connect it, or pick another audio input")?,
         };
-        let config = device.default_input_config()?;
-        let ring = Ring::new(config.channels().into(), config.sample_rate(), history);
-        let events = Arc::new(StreamEvents::default());
-        let stream = build_stream(&device, &config, ring.clone(), events.clone())?;
+        let device_name = name_of(&device).unwrap_or_else(|| "the default audio input".to_owned());
+        let (stream, ring, events) = open_stream(&device, history)
+            .with_context(|| format!("could not open the audio input '{device_name}'"))
+            .fix("pick another audio input")?;
         Ok(Self {
             _stream: stream,
             ring,
             events,
-            device_name: device_name(&device),
+            device_name,
             dropouts: DropoutTally::default(),
         })
     }
@@ -89,12 +90,8 @@ impl Capture for AudioCapture {
         &self.device_name
     }
 
-    fn failure(&self) -> Option<Error> {
-        lock(&self.events.failure).clone()
-    }
-
-    fn is_device_lost(&self) -> bool {
-        self.events.device_lost.load(Ordering::Relaxed)
+    fn problem(&self) -> Option<Error> {
+        lock(&self.events.problem).clone()
     }
 
     /// Diagnostics, at `info`: worth having in every log, since a report of
@@ -111,14 +108,29 @@ impl Capture for AudioCapture {
                 "audio input: the system refused the audio thread real-time priority, so dropouts are likelier under load"
             );
         }
-        let new = self.events.dropouts.swap(0, Ordering::Relaxed);
-        if let Some((count, over)) = self.dropouts.record(new, Instant::now()) {
+        let new_dropouts = self.events.dropouts.swap(0, Ordering::Relaxed);
+        if let Some((count, over)) = self.dropouts.record(new_dropouts, Instant::now()) {
             tracing::info!(
                 "audio input: {count} dropouts in the last {:.0} s - samples lost while the machine was too busy to collect them",
                 over.as_secs_f64()
             );
         }
     }
+}
+
+/// The capture of `device`, its ring holding `history` at first.
+fn open_stream(
+    device: &cpal::Device,
+    history: Duration,
+) -> Result<(cpal::Stream, Ring, Arc<StreamEvents>)> {
+    let config = device.default_input_config()?;
+    if config.channels() == 0 {
+        return Err(user_error!("the audio input has no channel"));
+    }
+    let ring = Ring::new(config.channels().into(), config.sample_rate(), history);
+    let events = Arc::new(StreamEvents::default());
+    let stream = build_stream(device, &config, ring.clone(), events.clone())?;
+    Ok((stream, ring, events))
 }
 
 fn build_stream(
@@ -147,7 +159,7 @@ fn build_stream(
 
 impl StreamEvents {
     /// On the audio thread: what needs no action is counted or flagged, for
-    /// the task to log; a real failure is kept for the app to show.
+    /// the task to log; a real problem is kept for the app to show.
     fn record(&self, error: cpal::Error) {
         match error.kind() {
             cpal::ErrorKind::Xrun => {
@@ -157,12 +169,7 @@ impl StreamEvents {
             // removed and re-added across 0.18.x.
             cpal::ErrorKind::DeviceChanged => self.rerouted.store(true, Ordering::Relaxed),
             cpal::ErrorKind::RealtimeDenied => self.realtime_denied.store(true, Ordering::Relaxed),
-            kind => {
-                if kind == cpal::ErrorKind::DeviceNotAvailable {
-                    self.device_lost.store(true, Ordering::Relaxed);
-                }
-                *lock(&self.failure) = Some(stream_failure(error));
-            }
+            _ => *lock(&self.problem) = Some(stream_problem(error)),
         }
     }
 }
@@ -179,11 +186,11 @@ struct DropoutTally {
 }
 
 impl DropoutTally {
-    /// Adds `new` dropouts. Once [`DROPOUT_WINDOW`] has passed since the
+    /// Adds `new_dropouts`. Once [`DROPOUT_WINDOW`] has passed since the
     /// first one not logged yet, returns how many came, and over how long.
-    fn record(&mut self, new: u64, now: Instant) -> Option<(u64, Duration)> {
-        if new > 0 {
-            self.count += new;
+    fn record(&mut self, new_dropouts: u64, now: Instant) -> Option<(u64, Duration)> {
+        if new_dropouts > 0 {
+            self.count += new_dropouts;
             self.since.get_or_insert(now);
         }
         let over = now.saturating_duration_since(self.since?);
@@ -197,13 +204,13 @@ impl DropoutTally {
 
 /// A stream error that stops the capture, as the user sees it, with what
 /// to do about it.
-fn stream_failure(error: cpal::Error) -> Error {
+fn stream_problem(error: cpal::Error) -> Error {
     let fix = match error.kind() {
         cpal::ErrorKind::PermissionDenied => {
             "allow this app to use the microphone in your system's privacy settings"
         }
         cpal::ErrorKind::DeviceBusy => "close the other app using it, or pick another device",
-        cpal::ErrorKind::DeviceNotAvailable => "connect it again: it reconnects on its own",
+        cpal::ErrorKind::DeviceNotAvailable => "connect it again: it reopens on its own",
         _ => "pick another audio input device",
     };
     Error::from(error)
@@ -211,11 +218,12 @@ fn stream_failure(error: cpal::Error) -> Error {
         .fix(fix)
 }
 
-fn device_name(device: &cpal::Device) -> String {
-    match device.description() {
-        Ok(description) => description.to_string(),
-        Err(_) => "Unknown device".to_owned(),
-    }
+/// `device`'s name, `None` when it can't be read.
+fn name_of(device: &cpal::Device) -> Option<String> {
+    device
+        .description()
+        .ok()
+        .map(|description| description.to_string())
 }
 
 #[cfg(test)]
@@ -223,9 +231,9 @@ mod tests {
     use super::*;
 
     /// What the user can't act on is counted or flagged, never shown; what
-    /// they can is a failure that says what to do.
+    /// they can is a problem that says what to do.
     #[test]
-    fn only_a_stream_error_the_user_can_act_on_is_a_failure() {
+    fn only_a_stream_error_the_user_can_act_on_is_a_problem() {
         let events = StreamEvents::default();
         for ignored in [
             cpal::ErrorKind::DeviceChanged,
@@ -235,12 +243,12 @@ mod tests {
         ] {
             events.record(cpal::Error::new(ignored));
         }
-        assert!(lock(&events.failure).is_none());
+        assert!(lock(&events.problem).is_none());
         assert_eq!(events.dropouts.load(Ordering::Relaxed), 2);
         assert!(events.rerouted.load(Ordering::Relaxed));
 
         events.record(cpal::Error::new(cpal::ErrorKind::PermissionDenied));
-        let denied = lock(&events.failure).clone().unwrap();
+        let denied = lock(&events.problem).clone().unwrap();
         assert_eq!(denied.kind(), utils::ErrorKind::User);
         assert!(!denied.fixes().is_empty());
     }

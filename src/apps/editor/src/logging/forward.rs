@@ -80,7 +80,7 @@ mod tests {
             tracing::error!(target: "winit", code = 3, "an error");
             tracing::info!(target: "wgpu_core", "information, not a problem");
             tracing::warn!(target: "coollab::error", "the sink's own line");
-            tracing::warn!(target: "runtime::audio", "one of our crates");
+            tracing::warn!(target: "control::devices::audio", "one of our crates");
         });
         let events = events.take();
         let messages: Vec<&str> = events.iter().map(|event| event.message.as_str()).collect();

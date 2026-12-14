@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use slots::audio_sample_count;
 use std::time::Duration;
 
 /// The last `duration` of a column of samples taken at `sample_rate`, as many samples as it
@@ -15,7 +16,7 @@ impl Execute for OpLastSamples {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let buffer = ctx.resolve(&self.samples)?;
         let sample_rate_in_hertz = ctx.resolve(&self.sample_rate)?.0;
-        let count = sample_count(self.duration, sample_rate_in_hertz);
+        let count = audio_sample_count(self.duration, sample_rate_in_hertz);
         let samples = last_samples(buffer.elements::<f32>()?, count);
         Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
             BufferData::from_cpu(ctx.output_key(0), samples),
@@ -34,17 +35,6 @@ impl OpTraits for OpLastSamples {
         keying: Keying::Kind(|_| KeyKind::Pure),
         unsupported: || None,
     };
-}
-
-/// How many samples `duration` spans at `sample_rate_in_hertz`, rounded to the nearest: none at
-/// a rate that is not a positive number.
-fn sample_count(duration: Duration, sample_rate_in_hertz: f64) -> usize {
-    let count = (duration.as_secs_f64() * sample_rate_in_hertz).round();
-    if count.is_finite() && count > 0.0 {
-        count as usize
-    } else {
-        0
-    }
 }
 
 /// The last `count` of `samples`, zeros before the first.
@@ -72,8 +62,11 @@ mod tests {
 
     #[test]
     fn the_window_spans_its_duration_at_the_rate() {
-        assert_eq!(sample_count(Duration::from_millis(100), 48_000.0), 4800);
-        assert_eq!(sample_count(Duration::from_millis(100), 0.0), 0);
-        assert_eq!(sample_count(Duration::from_millis(100), f64::NAN), 0);
+        assert_eq!(
+            audio_sample_count(Duration::from_millis(100), 48_000.0),
+            4800
+        );
+        assert_eq!(audio_sample_count(Duration::from_millis(100), 0.0), 0);
+        assert_eq!(audio_sample_count(Duration::from_millis(100), f64::NAN), 0);
     }
 }
