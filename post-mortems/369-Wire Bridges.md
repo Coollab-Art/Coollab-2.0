@@ -1,0 +1,17 @@
+# Wire Bridges
+
+*2026 December 14*
+
+A curve, or a function of a number such as the Spectrum, could not be wired into a shape or an image: the wire was refused, and the user had to place Function to Curve and Curve to Shape by hand between them. The user wanted the wire to convert through those scenes on its own, their settings (thickness, samples) still editable. Planned and approved with the user on 2026-12-14.
+
+## Alternatives considered
+
+**A declared table of chains in `slots` (`Bridge`), vs a search over conversions, vs entries declaring their own bridges.** Three bridges are written out, chain by chain: Function to Curve, Curve to Shape, and the two together; an image is reached through the shape by the existing `Drawn` step. A path search over conversions stays rejected (`351-One Conversion Plan.md`): it hides its choice behind a cost, while a declared chain hides none. A `bridges: true` in a Brick's header, so a user's library could add bridges, would need a precedence rule between two entries bridging the same forms, and nothing asks for user-defined bridges. A test keeps at most one bridge per pair of types.
+
+**The scenes as library entries copied into the project, vs built-in scenes written as Bricks.** A built-in has no module resolver, and Curve to Shape imports `coollab::shapes`: its helper would be inlined, or built-ins would reach into the library. A built-in also stores only its id, so a project's conversion would change silently with each release, while a library entry is copied into the project as a default function's is. The fear a built-in answered, a conversion gone missing, does not hold: the shipped library ships with the binary, and a user's entry never shadows a shipped one.
+
+**Hidden UiNodes owned by the wire (`Owner::Wire`), vs visible UiNodes inserted on the wire, vs a conversion compiled inside the wire.** Inserted UiNodes would clutter the canvas with what the user did not place, and a wire compiled as a conversion would leave the scenes' settings nowhere to edit. Owned UiNodes reuse what default functions already have: an id derived from the owner, so two peers wiring the same thing make one UiNode; the convergence after every command, undo, merge and open (`plan_owned_nodes`); the Inspector showing their inputs, and "Expand into nodes". A wire is keyed by its target input, so the owner names the target and the step's rank (`hop`).
+
+**The wire routed through its scenes at compile (`routed_through_bridges`, in `coollab-formats`), vs in the editor's translation to a `UiGraph`.** The plan routed it in `document/translation.rs`. Done at compile instead, the tests app, which builds `UiGraph`s without the editor, compiles a bridged wire the same way, and the user's wire stays one wire in every `UiGraph`.
+
+**A bridge preferred over a lift, vs only where the wire would be refused.** The plan tried a bridge only where `plug` refused, so no wire that connected changed meaning. But a function of a number into a shape input was not refused: it was lifted, making what reads the shape a function of that number too, which no image can show. A bridge is now also tried where the plug lifts a source that is not a function of a position. It never replaces a lift into a Number, as a function of a number into a Mix's amount stays lifted: the bridge's last step must plug as it is, as a subtype, or drawn into a colour or an opacity. Judged on the ValueType alone, a single colour or opacity input (Vignetting's strength) bridges too, where it lifted.

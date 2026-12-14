@@ -14,6 +14,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 ### Highlights
 
 - **Audio is back**: Audio Levels makes anything move to the music - a disk pulsing on the kick, a colour following the highs - and the Spectrum and the Waveform draw what you hear, as bars or a line.
+- **A curve draws itself**: wire a curve, or a function of a number such as the Spectrum, straight into a shape or an image, and it is drawn as a line.
 
 ### All changes
 
@@ -36,6 +37,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ✨ A scene that crashes the GPU pauses the preview, the project reopened included, instead of crashing it again and again and freezing the computer: make the scene lighter, then click "Resume the preview".
 - 🐛 A preview of a few frames per second no longer reports the UI waiting behind it as a freeze to send us: the slow preview status already says what costs.
 - 🐛 Tint Shadows and Highlights, Monochrome, Chroma Key and Shape Debug work: placing one showed an internal error, and their colour could not be set.
+- ✨ A curve, or a function of a number such as the Spectrum or the Waveform, wires straight into a curve, a shape or an image: the wire goes through Function to Curve and Curve to Shape on its own, their thickness and samples set in the wire's Inspector, where a button turns them into nodes of their own. A function of a number already wired into a shape, a colour or an opacity is now drawn through them: a project doing so looks different.
 - 🐛 A project kept on Google Drive or another cloud drive opens again, and a project can be saved into a folder that holds only what the drive or the system added to it (`desktop.ini`, `.DS_Store`).
 
 ## 2.0.0-alpha.4 Live
