@@ -751,6 +751,7 @@ mod tests {
     use crate::document::{AssetFile, NodeIdMinter, ValueAddress, input_id};
     use crate::mappable_value::ValueSources;
     use crate::project::PreviewView;
+    use coollab_formats::{AudioBands, BandId};
     use slots::prelude::NumberValue;
     use slots::{SlotId, SlotPath};
     use std::collections::{BTreeMap, BTreeSet};
@@ -1358,6 +1359,116 @@ mod tests {
         let cells = table(&first, scene).cells().unwrap();
         assert_eq!(cells.columns[&X].texts, ["5"]);
         assert_eq!(cells.columns[&y.id].texts, ["7"]);
+    }
+
+    /// Four people editing the bands of one Audio Levels at once - renaming the Bass, moving the
+    /// Mids first, adding a band and renaming the Mids, removing the Highs - all keep theirs, the
+    /// same on every side. The Mids renamed by one while another moves them proves a move is a
+    /// move, not a delete and an insert, which would lose the rename.
+    #[test]
+    fn peers_renaming_moving_adding_and_removing_bands_at_once_all_keep_theirs() {
+        let mut minter = NodeIdMinter::new().unwrap();
+        let mut first = Document::new();
+        let scene = scene(&mut first);
+        let levels = minter.mint();
+        Edit::AddNode {
+            id: levels,
+            scene,
+            kind: UiNodeKind::AudioLevels(AudioBands::default()),
+            pos: Pos2::ZERO,
+        }
+        .apply(&mut first)
+        .unwrap();
+        let mut peers: Vec<Document> = (0..3)
+            .map(|_| {
+                let mut peer = Document::new();
+                peer.import(&[first.export()]).unwrap();
+                peer
+            })
+            .collect();
+        peers.insert(0, first);
+
+        let [bass, mids, highs, kick] = [1, 2, 3, 99].map(BandId::from_raw);
+        let edits: [&dyn Fn(&AudioBands) -> Result<AudioBands>; 4] = [
+            &|bands| bands.with_band_renamed(bass, "Low end"),
+            &|bands| bands.with_band_moved(mids, 0),
+            &|bands| {
+                (bands.with_band_added(kick, Some("Kick")))
+                    .and_then(|bands| bands.with_band_renamed(mids, "Middle"))
+            },
+            &|bands| bands.with_band_removed(highs),
+        ];
+        for (peer, edit) in peers.iter_mut().zip(edits) {
+            let bands = edit(&bands_of(peer, levels)).unwrap();
+            Edit::SetKind {
+                id: levels,
+                kind: UiNodeKind::AudioLevels(bands),
+            }
+            .apply(peer)
+            .unwrap();
+        }
+        let updates: Vec<Vec<u8>> = peers.iter().map(Document::export).collect();
+        for peer in &mut peers {
+            peer.import(&updates).unwrap();
+        }
+
+        for peer in &peers {
+            let names: Vec<String> = (bands_of(peer, levels).bands().iter())
+                .map(|band| band.name.clone())
+                .collect();
+            assert_eq!(names, ["Middle", "Volume", "Low end", "Kick"]);
+        }
+    }
+
+    /// Each edit of an Audio Levels' bands is undone and redone exactly.
+    #[test]
+    fn every_edit_of_the_bands_is_undone_and_redone_exactly() {
+        let mut minter = NodeIdMinter::new().unwrap();
+        let mut document = Document::new();
+        let scene = scene(&mut document);
+        let levels = minter.mint();
+        Edit::AddNode {
+            id: levels,
+            scene,
+            kind: UiNodeKind::AudioLevels(AudioBands::default()),
+            pos: Pos2::ZERO,
+        }
+        .apply(&mut document)
+        .unwrap();
+        let mut history = History::new(&document);
+        let [volume, bass, kick] = [0, 1, 99].map(BandId::from_raw);
+        let edits: [&dyn Fn(&AudioBands) -> Result<AudioBands>; 4] = [
+            &|bands| bands.with_band_added(kick, None),
+            &|bands| bands.with_band_moved(volume, 4),
+            &|bands| bands.with_band_renamed(bass, "Low end"),
+            &|bands| bands.with_band_removed(bass),
+        ];
+        for edit in edits {
+            let before = bands_of(&document, levels);
+            history.begin_entry(&mut document, None, 0.0).unwrap();
+            Edit::SetKind {
+                id: levels,
+                kind: UiNodeKind::AudioLevels(edit(&before).unwrap()),
+            }
+            .apply(&mut document)
+            .unwrap();
+            history.commit_entry(&mut document).unwrap();
+            let after = bands_of(&document, levels);
+            assert_ne!(before, after);
+            for _ in 0..2 {
+                history.undo(&mut document).unwrap();
+                assert_eq!(bands_of(&document, levels), before);
+                history.redo(&mut document).unwrap();
+                assert_eq!(bands_of(&document, levels), after);
+            }
+        }
+    }
+
+    fn bands_of(document: &Document, node: NodeId) -> AudioBands {
+        let UiNodeKind::AudioLevels(bands) = document.node(node).unwrap().payload.kind() else {
+            panic!("node {node} is no Audio Levels node");
+        };
+        bands.clone()
     }
 
     /// A removed column's cells stay in the rows, ignored, and come back
