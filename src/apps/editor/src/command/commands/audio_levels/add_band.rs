@@ -5,7 +5,7 @@ use crate::command::{
 };
 use crate::document::NodeId;
 use crate::random::random_u64;
-use coollab_formats::BandId;
+use coollab_formats::{BandId, NewBand};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -23,8 +23,8 @@ pub struct AddBand {
     pub name: Option<String>,
     #[serde(default)]
     pub center_in_hertz: Option<f64>,
-    /// The new band's id, drawn by a caller that goes on to name the band (the band editor
-    /// selecting the band it added, `new_band_id`); a fresh one when left out.
+    /// The new band's id, drawn ([`new_band_id`]) by a caller that goes on to name the band; a
+    /// fresh one when left out.
     #[serde(skip)]
     pub band: Option<BandId>,
 }
@@ -42,9 +42,15 @@ impl Command for AddBand {
             Some(band) => band,
             None => new_band_id()?,
         };
+        let mut new_band = NewBand {
+            name: self.name.map(|name| name.trim().to_owned()),
+            ..NewBand::default()
+        };
+        if let Some(center_in_hertz) = self.center_in_hertz {
+            new_band.center_in_hertz = center_in_hertz;
+        }
         edit_bands(ctx, self.node, "adding a band", |bands| {
-            let name = self.name.as_deref().map(str::trim);
-            bands.with_band_added(band, name, self.center_in_hertz)
+            bands.with_band_added(band, new_band)
         })?;
         Ok(CommandOutput::Json(json!({ "band": band })).into())
     }

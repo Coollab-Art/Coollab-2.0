@@ -25,7 +25,7 @@ use egui_noodle::InputId;
 use egui_phosphor::regular;
 use slots::SlotId;
 use slots::prelude::glam::DVec2;
-use slots::prelude::{FrequencyValue, NumberValue, Value};
+use slots::prelude::{FrequencyValue, NumberValue, Value, band_span_in_hertz};
 use std::collections::BTreeSet;
 use utils::Result;
 
@@ -115,8 +115,7 @@ struct ShownBand {
 impl ShownBand {
     /// The lowest and the highest frequency it reads.
     fn span_in_hertz(&self) -> (f64, f64) {
-        let half = 2f64.powf(self.width_in_octaves / 2.0);
-        (self.center_in_hertz / half, self.center_in_hertz * half)
+        band_span_in_hertz(self.center_in_hertz, self.width_in_octaves)
     }
 
     /// [`Self::span_in_hertz`] as positions on Spectrum's axis.

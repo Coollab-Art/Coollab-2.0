@@ -1004,6 +1004,23 @@ pub struct IntrinsicUiNodeEntry {
     pub metadata: EntryMetadata,
 }
 
+impl IntrinsicUiNodeEntry {
+    /// Listed, with no metadata.
+    fn new(id: impl Into<String>, name: impl Into<String>, kind: UiNodeKind) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            kind,
+            listed: true,
+            metadata: EntryMetadata::default(),
+        }
+    }
+
+    fn with_metadata(self, metadata: EntryMetadata) -> Self {
+        Self { metadata, ..self }
+    }
+}
+
 /// The UiNodes intrinsic to a scene the user places: a Value per value type,
 /// named by it ("Number"); an Input per value type and Image ("Number
 /// Input"), then the inherited inputs ("Time Input"); an Output per value
@@ -1020,16 +1037,16 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     let values = value_types();
     let mut entries: Vec<IntrinsicUiNodeEntry> = values
         .iter()
-        .map(|(value_type, slot_type)| IntrinsicUiNodeEntry {
-            id: format!("value.{}", value_type.id()),
-            name: value_type.label().to_owned(),
-            kind: UiNodeKind::Value(ValueDeclaration {
-                label: value_type.label().to_owned(),
-                slot_type: slot_type.clone(),
-                editing_spec: EditingSpec::default(),
-            }),
-            listed: true,
-            metadata: EntryMetadata::default(),
+        .map(|(value_type, slot_type)| {
+            IntrinsicUiNodeEntry::new(
+                format!("value.{}", value_type.id()),
+                value_type.label(),
+                UiNodeKind::Value(ValueDeclaration {
+                    label: value_type.label().to_owned(),
+                    slot_type: slot_type.clone(),
+                    editing_spec: EditingSpec::default(),
+                }),
+            )
         })
         .collect();
     let value_inputs = values
@@ -1040,32 +1057,28 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
     for (value_type, slot_type) in value_inputs {
         let (id, label) = type_id_and_label(value_type);
-        entries.push(IntrinsicUiNodeEntry {
-            id: format!("input.{id}"),
-            name: format!("{label} Input"),
-            kind: UiNodeKind::Input(InputDeclaration {
+        entries.push(IntrinsicUiNodeEntry::new(
+            format!("input.{id}"),
+            format!("{label} Input"),
+            UiNodeKind::Input(InputDeclaration {
                 id: SlotId::normalized_from(label),
                 label: label.to_owned(),
                 slot_type,
                 editing_spec: EditingSpec::default(),
                 archetype_part: None,
             }),
-            listed: true,
-            metadata: EntryMetadata::default(),
-        });
+        ));
     }
     for role in [
         InheritedRole::Clock(ClockRole::CurrentTime),
         InheritedRole::CurrentDate,
         InheritedRole::render_size(),
     ] {
-        entries.push(IntrinsicUiNodeEntry {
-            id: format!("input.{}", role.slot_id()),
-            name: inherited_input_name(&role),
-            kind: UiNodeKind::InheritedInput(InheritedInputDeclaration { role }),
-            listed: true,
-            metadata: EntryMetadata::default(),
-        });
+        entries.push(IntrinsicUiNodeEntry::new(
+            format!("input.{}", role.slot_id()),
+            inherited_input_name(&role),
+            UiNodeKind::InheritedInput(InheritedInputDeclaration { role }),
+        ));
     }
     let outputs = values
         .iter()
@@ -1073,32 +1086,29 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
     for (value_type, slot_type) in outputs {
         let (id, label) = type_id_and_label(value_type);
-        entries.push(IntrinsicUiNodeEntry {
-            id: format!("output.{id}"),
-            name: format!("{label} Output"),
-            kind: UiNodeKind::Output(OutputDeclaration {
+        entries.push(IntrinsicUiNodeEntry::new(
+            format!("output.{id}"),
+            format!("{label} Output"),
+            UiNodeKind::Output(OutputDeclaration {
                 id: SlotId::normalized_from(label),
                 label: label.to_owned(),
                 slot_type,
                 archetype_part: None,
             }),
-            listed: true,
-            metadata: EntryMetadata::default(),
-        });
+        ));
     }
-    entries.push(IntrinsicUiNodeEntry {
-        id: "math.expression".to_owned(),
-        name: "Math Expression".to_owned(),
-        kind: UiNodeKind::Expression(ExpressionDeclaration::new("a + b", ValueType::Number)),
-        listed: true,
-        metadata: EntryMetadata::default(),
-    });
-    entries.push(IntrinsicUiNodeEntry {
-        id: "audio.levels".to_owned(),
-        name: "Audio Levels".to_owned(),
-        kind: UiNodeKind::AudioLevels(AudioBands::default()),
-        listed: true,
-        metadata: EntryMetadata {
+    entries.push(IntrinsicUiNodeEntry::new(
+        "math.expression",
+        "Math Expression",
+        UiNodeKind::Expression(ExpressionDeclaration::new("a + b", ValueType::Number)),
+    ));
+    entries.push(
+        IntrinsicUiNodeEntry::new(
+            "audio.levels",
+            "Audio Levels",
+            UiNodeKind::AudioLevels(AudioBands::default()),
+        )
+        .with_metadata(EntryMetadata {
             keywords: ["bass", "kick", "beat", "volume", "loudness", "band", "frequency", "fft"]
                 .map(str::to_owned)
                 .into(),
@@ -1106,24 +1116,21 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
                 "Each band from 0, at the floor, to 1, at full scale. Tip: drag its bands over the spectrum in the Inspector.".to_owned(),
             ),
             ..EntryMetadata::default()
-        },
-    });
+        }),
+    );
     for table_use in TableUse::iter() {
         let id = match table_use {
             TableUse::Population => "particles.from_table",
             TableUse::Spawner => "particles.spawn_from_table",
         };
         entries.push(IntrinsicUiNodeEntry {
-            id: id.to_owned(),
-            name: table_use.name().to_owned(),
-            kind: table_use.kind(),
             // Spawn from Table is unlisted: spawning every row at every frame, it grows a pool
             // without bound under a Table of an image's pixels. Spawn from Image is the spawner
             // to place (`353-On First Frame.md`).
             // TODO(Particles) a listed Table spawner again, spawning its rows once each or on an
             // event (`Particle.md`), for a deaths Table's fireworks.
             listed: table_use != TableUse::Spawner,
-            metadata: EntryMetadata::default(),
+            ..IntrinsicUiNodeEntry::new(id, table_use.name(), table_use.kind())
         });
     }
     entries

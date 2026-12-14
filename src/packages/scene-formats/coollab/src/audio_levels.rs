@@ -6,8 +6,9 @@
 //! changes the pins. See `365-Audio Levels.md`.
 
 use crate::built_in::{
-    ATTACK_INPUT, FLOOR_INPUT, RELEASE_INPUT, downmixed_audio_and_rate, heard_audio,
-    smoothing_inputs, spectrum_of,
+    ATTACK_INPUT, FLOOR_INPUT, RELEASE_INPUT, SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ,
+    SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ, downmixed_audio_and_rate, heard_audio, smoothing_inputs,
+    spectrum_of,
 };
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
@@ -17,7 +18,7 @@ use derivative::Derivative;
 use runtime::operations::prelude::*;
 use scene_format::{Scene, SceneFormat, SceneHashes, SceneId};
 use serde::{Deserialize, Serialize};
-use slots::prelude::{FrequencyValue, NumberValue, Value};
+use slots::prelude::{FrequencyValue, NumberValue, Value, band_center_and_width};
 use slots::{
     AcceptedEncodings, EditingSpec, Encoding, InputSlot, InputSlotContract, Interface, LeafType,
     OutputSlot, OutputSlotContract, ProducedEncoding, Scale, SlotId, ValueType,
@@ -61,13 +62,27 @@ utils::hex_id!(
     "band"
 );
 
-/// Where a band added without one starts: 1 kHz, an octave wide.
-const ADDED_CENTER_IN_HERTZ: f64 = 1000.0;
-const ADDED_WIDTH_IN_OCTAVES: f64 = 1.0;
+/// A band to add to an Audio Levels UiNode ([`AudioBands::with_band_added`]), an octave wide.
+#[derive(Clone, Debug)]
+pub struct NewBand {
+    /// Without one, "Band <n>", `n` its place among the bands, or the first after it no band is
+    /// named.
+    pub name: Option<String>,
+    pub center_in_hertz: f64,
+}
 
-/// The range of frequencies people hear, in hertz.
-const LOWEST_HEARD_IN_HERTZ: f64 = 20.0;
-const HIGHEST_HEARD_IN_HERTZ: f64 = 20_000.0;
+impl Default for NewBand {
+    /// Unnamed, at 1 kHz.
+    fn default() -> Self {
+        Self {
+            name: None,
+            center_in_hertz: 1000.0,
+        }
+    }
+}
+
+/// The width of a band added.
+const ADDED_WIDTH_IN_OCTAVES: f64 = 1.0;
 
 impl Default for AudioBands {
     /// Volume, over all that is heard, then the bass, the mids and the highs. Their ids are fixed,
@@ -75,10 +90,14 @@ impl Default for AudioBands {
     /// in every UiNode, so two of them share their compile until one is edited.
     fn default() -> Self {
         let bands = [
-            ("Volume", LOWEST_HEARD_IN_HERTZ, HIGHEST_HEARD_IN_HERTZ),
-            ("Bass", LOWEST_HEARD_IN_HERTZ, 250.0),
+            (
+                "Volume",
+                SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ,
+                SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ,
+            ),
+            ("Bass", SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ, 250.0),
             ("Mids", 250.0, 4000.0),
-            ("Highs", 4000.0, HIGHEST_HEARD_IN_HERTZ),
+            ("Highs", 4000.0, SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ),
         ];
         let bands: Vec<AudioBand> = (bands.into_iter().zip(0..))
             .map(|((name, lowest, highest), id)| {
@@ -106,23 +125,16 @@ impl AudioBands {
         self.bands.iter().find(|band| band.id == id)
     }
 
-    /// The same bands and a band `id` named `name` after them, centered on `center_in_hertz` (1 kHz
-    /// without one), an octave wide: `id` drawn at random by the caller ([`BandId`]). Without a
-    /// name, "Band <n>", `n` its place among them, or the first after it no band is named. An
-    /// error for an `id` a band already has.
-    pub fn with_band_added(
-        &self,
-        id: BandId,
-        name: Option<&str>,
-        center_in_hertz: Option<f64>,
-    ) -> Result<Self> {
+    /// The same bands and `band` after them, as `id`, drawn at random by the caller ([`BandId`]).
+    /// An error for an `id` a band already has.
+    pub fn with_band_added(&self, id: BandId, band: NewBand) -> Result<Self> {
         if self.band(id).is_some() {
             return Err(internal_error!(
                 "adding the band {id} to an Audio Levels that already has one"
             ));
         }
-        let name = match name {
-            Some(name) => name.to_owned(),
+        let name = match band.name {
+            Some(name) => name,
             None => (self.bands.len() + 1..)
                 .map(|number| format!("Band {number}"))
                 .find(|name| self.bands.iter().all(|band| band.name != *name))
@@ -132,7 +144,7 @@ impl AudioBands {
         bands.push(AudioBand {
             id,
             name,
-            center_in_hertz: FloatBits(center_in_hertz.unwrap_or(ADDED_CENTER_IN_HERTZ)),
+            center_in_hertz: FloatBits(band.center_in_hertz),
             width_in_octaves: FloatBits(ADDED_WIDTH_IN_OCTAVES),
         });
         Ok(Self::new(bands))
@@ -208,11 +220,12 @@ impl AudioBand {
     /// The band `name` from `lowest` to `highest` hertz: centered between them on a logarithmic
     /// axis, as wide as the octaves between them.
     fn between(id: BandId, name: &str, lowest: f64, highest: f64) -> Self {
+        let (center_in_hertz, width_in_octaves) = band_center_and_width(lowest, highest);
         Self {
             id,
             name: name.to_owned(),
-            center_in_hertz: FloatBits((lowest * highest).sqrt()),
-            width_in_octaves: FloatBits((highest / lowest).log2()),
+            center_in_hertz: FloatBits(center_in_hertz),
+            width_in_octaves: FloatBits(width_in_octaves),
         }
     }
 
@@ -246,7 +259,10 @@ impl AudioBand {
                 scale: Scale::Logarithmic {
                     drag_log_speed: None,
                 },
-                ..EditingSpec::of_soft_range(LOWEST_HEARD_IN_HERTZ, HIGHEST_HEARD_IN_HERTZ)
+                ..EditingSpec::of_soft_range(
+                    SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ,
+                    SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ,
+                )
             },
         );
         let width = InputSlot::new(InputSlotContract::new(
@@ -259,7 +275,7 @@ impl AudioBand {
             Value::Number(NumberValue(self.width_in_octaves.0)),
             EditingSpec::of_soft_range(
                 0.0,
-                (HIGHEST_HEARD_IN_HERTZ / LOWEST_HEARD_IN_HERTZ).log2(),
+                (SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ / SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ).log2(),
             ),
         );
         Ok([center, width])
@@ -399,7 +415,11 @@ mod tests {
     fn a_band_added_gets_pins_of_its_id_and_no_id_a_band_has() {
         let bands = AudioBands::default();
         let kick = BandId::from_raw(u64::MAX);
-        let bands = bands.with_band_added(kick, Some("Kick"), None).unwrap();
+        let kick_band = NewBand {
+            name: Some("Kick".to_owned()),
+            ..NewBand::default()
+        };
+        let bands = bands.with_band_added(kick, kick_band).unwrap();
         let output = bands.band(kick).unwrap().output_id().unwrap();
         let interface = bands.interface().unwrap();
         assert_eq!(interface.outputs.len(), 5);
@@ -407,10 +427,10 @@ mod tests {
             interface.outputs.last().map(|last| &last.contract.id),
             Some(&output)
         );
-        assert!(bands.with_band_added(kick, None, None).is_err());
+        assert!(bands.with_band_added(kick, NewBand::default()).is_err());
         assert!(
             bands
-                .with_band_added(BandId::from_raw(1), None, None)
+                .with_band_added(BandId::from_raw(1), NewBand::default())
                 .is_err()
         );
     }
@@ -421,20 +441,11 @@ mod tests {
         let band = |id, name: &str| AudioBand::between(BandId::from_raw(id), name, 100.0, 200.0);
         let bands = AudioBands::new(vec![band(0, "Band 2"), band(1, "Band 3")]);
         let added = BandId::from_raw(2);
-        let bands = bands.with_band_added(added, None, None).unwrap();
+        let bands = bands.with_band_added(added, NewBand::default()).unwrap();
         assert_eq!(
             bands.band(added).map(|band| band.name.as_str()),
             Some("Band 4")
         );
-    }
-
-    /// Its center and its width sit between its ends on a logarithmic axis: a band of 20 Hz-20 kHz
-    /// centered near 632 Hz, about 10 octaves wide.
-    #[test]
-    fn a_band_between_two_frequencies_is_centered_between_them_on_a_log_axis() {
-        let band = AudioBand::between(BandId::from_raw(0), "Volume", 20.0, 20_000.0);
-        assert!((band.center_in_hertz.0 - 632.46).abs() < 0.01);
-        assert!((band.width_in_octaves.0 - 9.966).abs() < 0.001);
     }
 
     #[test]

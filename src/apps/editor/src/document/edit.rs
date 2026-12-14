@@ -762,7 +762,7 @@ mod tests {
     use crate::document::{AssetFile, NodeIdMinter, ValueAddress, input_id};
     use crate::mappable_value::ValueSources;
     use crate::project::PreviewView;
-    use coollab_formats::{AudioBands, BandId};
+    use coollab_formats::{AudioBands, BandId, NewBand};
     use slots::prelude::NumberValue;
     use slots::{SlotId, SlotPath};
     use std::collections::{BTreeMap, BTreeSet};
@@ -1400,11 +1400,15 @@ mod tests {
         peers.insert(0, first);
 
         let [bass, mids, highs, kick] = [1, 2, 3, 99].map(BandId::from_raw);
-        let edits: [&dyn Fn(&AudioBands) -> Result<AudioBands>; 4] = [
+        let edits: [&BandsEdit<'_>; 4] = [
             &|bands| bands.with_band_renamed(bass, "Low end"),
             &|bands| bands.with_band_moved(mids, 0),
             &|bands| {
-                (bands.with_band_added(kick, Some("Kick"), None))
+                let kick_band = NewBand {
+                    name: Some("Kick".to_owned()),
+                    ..NewBand::default()
+                };
+                (bands.with_band_added(kick, kick_band))
                     .and_then(|bands| bands.with_band_renamed(mids, "Middle"))
             },
             &|bands| bands.with_band_removed(highs),
@@ -1448,8 +1452,8 @@ mod tests {
         .unwrap();
         let mut history = History::new(&document);
         let [volume, bass, kick] = [0, 1, 99].map(BandId::from_raw);
-        let edits: [&dyn Fn(&AudioBands) -> Result<AudioBands>; 4] = [
-            &|bands| bands.with_band_added(kick, None, None),
+        let edits: [&BandsEdit<'_>; 4] = [
+            &|bands| bands.with_band_added(kick, NewBand::default()),
             &|bands| bands.with_band_moved(volume, 4),
             &|bands| bands.with_band_renamed(bass, "Low end"),
             &|bands| bands.with_band_removed(bass),
@@ -1474,6 +1478,9 @@ mod tests {
             }
         }
     }
+
+    /// An edit of an Audio Levels' bands, as a command makes it.
+    type BandsEdit<'a> = dyn Fn(&AudioBands) -> Result<AudioBands> + 'a;
 
     fn bands_of(document: &Document, node: NodeId) -> AudioBands {
         let UiNodeKind::AudioLevels(bands) = document.node(node).unwrap().payload.kind() else {

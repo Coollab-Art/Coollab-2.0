@@ -1,6 +1,6 @@
 use super::op_spectrum::energy_spread_in_bins;
 use crate::prelude::*;
-use slots::prelude::{NumberValue, Value};
+use slots::prelude::{NumberValue, Value, band_span_in_hertz};
 use utils::Clamped;
 
 /// How loud a band of frequencies of a spectrum is ([`OpSpectrum`]): the amplitude of a sine of
@@ -67,8 +67,7 @@ fn band_amplitude(spectrum: &[f32], sample_rate_in_hertz: f64, band: Band) -> f3
     let sample_count = last_bin * 2;
     let hertz_per_bin = sample_rate_in_hertz / sample_count as f64;
     let nyquist = sample_rate_in_hertz / 2.0;
-    let half_width = 2.0_f64.powf(band.width_in_octaves.abs() / 2.0);
-    let (lowest, highest) = (center / half_width, center * half_width);
+    let (lowest, highest) = band_span_in_hertz(center, band.width_in_octaves);
     if highest <= 0.0 || lowest > nyquist {
         return 0.0;
     }

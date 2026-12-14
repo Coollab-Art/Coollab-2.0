@@ -1,15 +1,15 @@
-use super::{available_bands, require_band};
+use super::available_band;
 use crate::command::commands::graph::SetSlotValue;
 use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
 use crate::document::NodeId;
-use coollab_formats::BandId;
+use coollab_formats::{AudioBand, BandId};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::prelude::{FrequencyValue, NumberValue, Value};
-use utils::{OptionExt, Result, user_error};
+use slots::prelude::{FrequencyValue, NumberValue, Value, band_center_and_width};
+use utils::{OptionExt, Result, internal_error};
 
 /// Set the lowest and the highest frequency a band of an Audio Levels node reads: its center and
 /// its width at once, recompiling nothing - what dragging one of its edges does, the other staying
@@ -29,45 +29,55 @@ impl SetBandSpan {
     pub fn coalesce_key(node: NodeId, band: BandId) -> CoalesceKey {
         CoalesceKey::BandSpan { node, band }
     }
+
+    /// The values it sets on `band`: its center and its width.
+    fn slot_values(&self, band: &AudioBand) -> Result<[SetSlotValue; 2]> {
+        let (center, width) = band_center_and_width(self.low_in_hertz, self.high_in_hertz);
+        let set = |slot, value| SetSlotValue {
+            node: self.node,
+            slot,
+            value: Some(value),
+        };
+        Ok([
+            set(band.center_id()?, Value::Frequency(FrequencyValue(center))),
+            set(band.width_id()?, Value::Number(NumberValue(width))),
+        ])
+    }
 }
 
 impl Command for SetBandSpan {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let band = (available_bands(ctx, self.node).ok())
-            .and_then(|bands| bands.band(self.band))
-            .internal_context("setting the span of a band availability found")?;
-        let (center_slot, width_slot) = (band.center_id()?, band.width_id()?);
-        let center = (self.low_in_hertz * self.high_in_hertz).sqrt();
-        let width = (self.high_in_hertz / self.low_in_hertz).log2();
-        let values = [
-            (center_slot, Value::Frequency(FrequencyValue(center))),
-            (width_slot, Value::Number(NumberValue(width))),
-        ];
-        for (slot, value) in values {
-            let set = SetSlotValue {
-                node: self.node,
-                slot,
-                value: Some(value),
-            };
+        let band = (available_band(ctx, self.node, self.band).ok())
+            .internal_context("the band whose span is set is gone, which availability checked")?;
+        for set in self.slot_values(band)? {
             if let CommandCompletion::Unavailable { reason, .. } =
                 ctx.execute_in_current_history_entry(Box::new(set))?
             {
-                return Err(user_error!("could not set the span of a band: {reason}"));
+                return Err(internal_error!(
+                    "setting the span of a band, whose inputs availability found settable: {reason}"
+                ));
             }
         }
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_band(ctx, self.node, self.band).and_then(|| {
-            if 0.0 < self.low_in_hertz && self.low_in_hertz < self.high_in_hertz {
-                Availability::Available
-            } else {
-                Availability::unavailable(
-                    "a band's lowest frequency must be above 0 Hz and below its highest",
-                )
-            }
-        })
+        if !(0.0 < self.low_in_hertz && self.low_in_hertz < self.high_in_hertz) {
+            return Availability::unavailable(
+                "a band's lowest frequency must be above 0 Hz and below its highest",
+            );
+        }
+        let band = match available_band(ctx, self.node, self.band) {
+            Ok(band) => band,
+            Err(unavailable) => return unavailable,
+        };
+        match self.slot_values(band) {
+            Ok(sets) => (sets.iter())
+                .map(|set| set.availability(ctx))
+                .find(|availability| *availability != Availability::Available)
+                .unwrap_or(Availability::Available),
+            Err(error) => Availability::from(&error),
+        }
     }
 
     fn display_name(&self) -> String {

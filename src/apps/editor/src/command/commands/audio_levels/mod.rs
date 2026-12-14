@@ -17,7 +17,7 @@ pub use set_band_span::SetBandSpan;
 use super::graph::{available_node, edit_kind};
 use crate::command::{Availability, CommandContext};
 use crate::document::{NodeId, UiNodeKind};
-use coollab_formats::{AudioBands, BandId};
+use coollab_formats::{AudioBand, AudioBands, BandId};
 use utils::{Result, internal_error};
 
 /// The bands of the Audio Levels UiNode `node`; unavailable for a UiNode gone or of another kind.
@@ -41,13 +41,21 @@ fn require_audio_levels(ctx: &CommandContext, node: NodeId) -> Availability {
         .unwrap_or(Availability::Available)
 }
 
+/// The band `band` of the Audio Levels UiNode `node`; unavailable for a band it does not hold.
+fn available_band<'a>(
+    ctx: &'a CommandContext,
+    node: NodeId,
+    band: BandId,
+) -> std::result::Result<&'a AudioBand, Availability> {
+    (available_bands(ctx, node)?.band(band))
+        .ok_or_else(|| Availability::unavailable(format!("node {node} has no band {band}")))
+}
+
 /// Available while `node` is an Audio Levels UiNode holding the band `band`.
 fn require_band(ctx: &CommandContext, node: NodeId, band: BandId) -> Availability {
-    match available_bands(ctx, node) {
-        Ok(bands) if bands.band(band).is_some() => Availability::Available,
-        Ok(_) => Availability::unavailable(format!("node {node} has no band {band}")),
-        Err(unavailable) => unavailable,
-    }
+    available_band(ctx, node, band)
+        .err()
+        .unwrap_or(Availability::Available)
 }
 
 /// Sets the bands of the Audio Levels UiNode `node` to what `edit` makes of them.

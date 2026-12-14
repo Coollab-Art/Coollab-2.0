@@ -33,7 +33,7 @@ mod particle_scene;
 pub mod ui_graph;
 mod ui_node_kind;
 
-pub use audio_levels::{AudioBand, AudioBands, BandId};
+pub use audio_levels::{AudioBand, AudioBands, BandId, NewBand};
 pub use brick::{
     Brick, BrickOutput, BrickSource, BrickText, ParsedBrick, RuleId, read_brick, read_rule_source,
 };

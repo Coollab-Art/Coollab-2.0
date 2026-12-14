@@ -15,12 +15,12 @@ use crate::document::{
 use crate::inspector::{ADD_BAND_LABEL, REMOVE_BAND_LABEL, SPECTRUM_LABEL};
 use crate::test_harness::TestEditor;
 use control::{ControlKind, Takeover, VirtualController};
-use coollab_formats::{BandId, spectrum_frequency_in_hertz, spectrum_position};
+use coollab_formats::{AudioBands, BandId, spectrum_frequency_in_hertz, spectrum_position};
 use egui::{Modifiers, PointerButton, Pos2, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_noodle::{OutPin, Wire, testing};
 use slots::SlotId;
-use slots::prelude::{FrequencyValue, NumberValue, Value};
+use slots::prelude::{FrequencyValue, NumberValue, Value, band_span_in_hertz};
 use std::collections::BTreeSet;
 
 const BASS: BandId = BandId::from_raw(1);
@@ -254,7 +254,7 @@ fn a_mapping_stays_on_its_band_through_a_move_and_a_rename() {
             .unwrap();
         editor.settle();
     }
-    assert_ne!(number_set(&editor, levels, &center), DEFAULT_BASS_CENTER);
+    assert_ne!(number_set(&editor, levels, &center), default_bass_center());
     let target = &editor
         .document()
         .controller_mapping(mapping)
@@ -290,9 +290,9 @@ fn a_band_dragged_moves_and_its_edge_resizes_it() {
     let levels = selected_levels(&mut editor);
     let compiles = editor.compiles_ended();
     let shift = 0.2;
-    let body = on_band(&editor, 1, spectrum_position(DEFAULT_BASS_CENTER));
+    let body = on_band(&editor, 1, spectrum_position(default_bass_center()));
     drag(&mut editor, body, shift);
-    let moved = spectrum_frequency_in_hertz(spectrum_position(DEFAULT_BASS_CENTER) + shift);
+    let moved = spectrum_frequency_in_hertz(spectrum_position(default_bass_center()) + shift);
     let center = number_set(&editor, levels, &center_slot(BASS));
     assert!(
         (spectrum_position(center) - spectrum_position(moved)).abs() < 0.01,
@@ -302,7 +302,7 @@ fn a_band_dragged_moves_and_its_edge_resizes_it() {
     undo(&mut editor);
     assert_eq!(
         number_set(&editor, levels, &center_slot(BASS)),
-        DEFAULT_BASS_CENTER
+        default_bass_center()
     );
 
     // Bass spans 20 Hz to 250 Hz: its high edge dragged to 500 Hz, it spans 20 Hz to 500 Hz, its
@@ -315,8 +315,7 @@ fn a_band_dragged_moves_and_its_edge_resizes_it() {
     );
     let width = number_set(&editor, levels, &width_slot(BASS));
     let center = number_set(&editor, levels, &center_slot(BASS));
-    let low = center / 2f64.powf(width / 2.0);
-    let high = center * 2f64.powf(width / 2.0);
+    let (low, high) = band_span_in_hertz(center, width);
     assert!((low - 20.0).abs() < 0.5, "its low edge moved to {low} Hz");
     assert!((high - 500.0).abs() < 25.0, "its high edge is at {high} Hz");
     assert_eq!(editor.compiles_ended(), compiles);
@@ -325,7 +324,7 @@ fn a_band_dragged_moves_and_its_edge_resizes_it() {
     undo(&mut editor);
     assert_eq!(
         number_set(&editor, levels, &center_slot(BASS)),
-        DEFAULT_BASS_CENTER
+        default_bass_center()
     );
     assert!(editor.take_error().is_none());
 }
@@ -348,10 +347,7 @@ fn a_double_click_adds_a_band_there_which_is_selected() {
 
     editor.ui().get_by_label(REMOVE_BAND_LABEL).click();
     editor.settle();
-    assert_eq!(
-        bands_of(&editor, levels),
-        DEFAULT_BANDS.map(BandId::from_raw)
-    );
+    assert_eq!(bands_of(&editor, levels), default_bands());
     assert!(editor.take_error().is_none());
 }
 
@@ -442,10 +438,17 @@ fn output_pins(editor: &TestEditor, node: NodeId) -> Vec<String> {
     .collect()
 }
 
-/// The center the Bass band starts at: the geometric middle of 20 and 250 Hz.
-const DEFAULT_BASS_CENTER: f64 = 70.710_678_118_654_76;
+/// The center the Bass band starts at.
+fn default_bass_center() -> f64 {
+    AudioBands::default().band(BASS).unwrap().center_in_hertz.0
+}
+
 /// The ids of the bands an Audio Levels starts with: Volume, Bass, Mids, Highs.
-const DEFAULT_BANDS: [u64; 4] = [0, 1, 2, 3];
+fn default_bands() -> Vec<BandId> {
+    (AudioBands::default().bands().iter())
+        .map(|band| band.id)
+        .collect()
+}
 
 /// An Audio Levels UiNode, placed and selected: its band editor shown in the Inspector.
 fn selected_levels(editor: &mut TestEditor) -> NodeId {
@@ -464,7 +467,7 @@ fn selected_levels(editor: &mut TestEditor) -> NodeId {
 /// A point in the lane of the band at `index`, at `position` along the spectrum's axis.
 fn on_band(editor: &TestEditor, index: usize, position: f64) -> Pos2 {
     let rect: Rect = editor.ui().get_by_label(SPECTRUM_LABEL).rect();
-    let lane_height = rect.height() / DEFAULT_BANDS.len() as f32;
+    let lane_height = rect.height() / default_bands().len() as f32;
     Pos2::new(
         rect.left() + position as f32 * rect.width(),
         rect.top() + lane_height * (index as f32 + 0.5),
