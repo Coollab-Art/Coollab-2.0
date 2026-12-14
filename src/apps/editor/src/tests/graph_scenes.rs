@@ -421,9 +421,9 @@ fn a_percentage_is_remapped_onto_the_range_the_input_showed_when_connected() {
         input: input_id("number"),
     };
     let onto_two_to_ten = Some(Conversion {
-        read_out: Some(ReadOut::OfRange(PercentageToNumber::Remap(ValueRange::new(
-            2.0, 10.0,
-        )))),
+        read_out: Some(ReadOut::OfRange(PercentageToNumber::Remap(
+            ValueRange::new(2.0, 10.0),
+        ))),
         ..Conversion::default()
     });
     assert_eq!(
