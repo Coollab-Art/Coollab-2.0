@@ -14,12 +14,12 @@ const PROBING_DEMUXERS: &[(&str, &str)] = &[
 /// as a video with no demuxer reading it is a file recognised as a video that never plays.
 #[test]
 fn every_video_file_extension_has_a_demuxer() {
-    let demuxers: Vec<_> = ::ffmpeg::format::format::list_demuxers().collect();
-    let names: HashSet<&str> = demuxers.iter().map(|demuxer| demuxer.name()).collect();
+    let demuxers = media::demuxers();
+    let names: HashSet<&str> = demuxers.iter().map(|(name, _)| name.as_str()).collect();
     let claimed: HashSet<String> = demuxers
         .iter()
-        .flat_map(|demuxer| demuxer.extensions())
-        .map(str::to_lowercase)
+        .flat_map(|(_, extensions)| extensions)
+        .map(|extension| extension.to_lowercase())
         .collect();
     let unread: Vec<_> = VIDEO_FILE_EXTENSIONS
         .iter()

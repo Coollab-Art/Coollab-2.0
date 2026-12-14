@@ -1,0 +1,22 @@
+[package]
+edition = "2024"
+name = "media"
+license = "BSL-1.0"
+publish = false
+
+# Native only: FFmpeg doesn't build for a browser. Its users depend on it under
+# `[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`.
+[dependencies]
+ffmpeg = {workspace = true, features = ["codec", "format", "software-scaling"]}
+ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt"}
+image = {workspace = true}
+libc = {workspace = true}
+utils = {path = "../utils"}
+
+# `ffmpeg-prebuilt`'s build.rs puts FFmpeg's libraries beside what links them: depended
+# on for that build-time side effect, its one function being for build scripts.
+[package.metadata.cargo-machete]
+ignored = ["ffmpeg-prebuilt"]
+
+[lints]
+workspace = true

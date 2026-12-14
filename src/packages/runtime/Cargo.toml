@@ -38,11 +38,9 @@ wgpu = {workspace = true, features = ["counters"]}
 # behind `#[cfg(not(target_arch = "wasm32"))]`, returning an
 # `unsupported_in_browser!` error there instead.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# What the video player decodes with, and the FFmpeg it links (`ffmpeg-prebuilt`).
-ffmpeg = {workspace = true, features = ["codec", "format", "software-scaling"]}
-ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt"}
-libc = {workspace = true}
 libloading = {workspace = true}
+# What the video player decodes with.
+media = {path = "../media"}
 sysinfo = {workspace = true}
 walkdir = {workspace = true}
 
@@ -70,11 +68,6 @@ static-dxc = ["wgpu/static-dxc"]
 # An `Operation` is `Send + Sync`, which wgpu's WebGPU types only are with this.
 # Sound as long as the wasm build has no threads (no `atomics` target feature).
 wgpu = {workspace = true, features = ["counters", "fragile-send-sync-non-atomic-wasm"]}
-
-# `ffmpeg-prebuilt`'s build.rs puts FFmpeg's libraries beside what links them: depended
-# on for that build-time side effect, its one function being for build scripts.
-[package.metadata.cargo-machete]
-ignored = ["ffmpeg-prebuilt"]
 
 [dev-dependencies]
 benchmark = {path = "../benchmark"}

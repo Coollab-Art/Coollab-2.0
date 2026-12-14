@@ -15,9 +15,6 @@
 // Lets the `EnumDataType` derive's emitted `::runtime::...` paths resolve when
 // the deriving enum is defined inside this crate.
 extern crate self as runtime;
-// Depended on for its build script, which puts FFmpeg's libraries beside what links them.
-#[cfg(not(target_arch = "wasm32"))]
-use ffmpeg_prebuilt as _;
 
 mod audio;
 mod buffer_data;

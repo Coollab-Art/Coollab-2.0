@@ -14,6 +14,7 @@ members = [
   "packages/egui-noodle",
   "packages/shader-utils",
   "packages/machine-info",
+  "packages/media",
   "packages/persistence",
   "packages/profiler",
   "packages/ir_derive",

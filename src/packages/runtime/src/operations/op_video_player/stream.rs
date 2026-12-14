@@ -3,7 +3,6 @@
 //! last one, and decodes a few frames ahead of the one shown in a job of its
 //! own. See `66-Video Playback Node.md`.
 
-use super::ffmpeg::{DecodedFrame, VideoDecoder};
 use super::frames::{BufferedFrame, DecodePlan, FrameBuffer};
 use super::timeline::{VideoTime, video_time};
 use super::{OpVideoPlayer, VideoEnding};
@@ -11,6 +10,7 @@ use crate::counters::{Counter, RuntimeCounters};
 use crate::files::{FileIdentity, FileToRead};
 use crate::jobs::{Job, JobHandle, JobLane, JobWork};
 use crate::prelude::*;
+use media::{DecodedFrame, VideoDecoder};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, Weak};

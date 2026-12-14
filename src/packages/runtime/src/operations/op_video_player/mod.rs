@@ -5,8 +5,6 @@
 // TODO(Video) a browser backend (`HTMLVideoElement` or WebCodecs) - see
 // `Video Playback.md`.
 #[cfg(not(target_arch = "wasm32"))]
-mod ffmpeg;
-#[cfg(not(target_arch = "wasm32"))]
 mod frames;
 #[cfg(not(target_arch = "wasm32"))]
 mod stream;

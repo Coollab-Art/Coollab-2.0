@@ -1,13 +1,12 @@
-//! The FFmpeg decoder of a video file, which `stream.rs` keeps open between
+//! The FFmpeg decoder of a video file, which the runtime's video player keeps open between
 //! frames. See `66-Video Playback Node.md`.
 
-use crate::prelude::*;
+use crate::ensure_ffmpeg_initialized;
 use std::path::Path;
-use std::sync::Mutex;
-use utils::lock;
+use utils::{Error, ImageSize, OptionExt, Result, ResultExt, user_error};
 
 /// A frame FFmpeg decoded, in its own pixel format.
-pub(super) type DecodedFrame = ffmpeg::frame::Video;
+pub type DecodedFrame = ffmpeg::frame::Video;
 
 /// How many threads FFmpeg decodes a video with, besides the job's: the
 /// pool's workers are the parallelism, which FFmpeg's own threads would
@@ -16,7 +15,8 @@ pub(super) type DecodedFrame = ffmpeg::frame::Video;
 // by `count - 1`, which a seek pays for.
 const DECODER_THREADS: usize = 2;
 
-pub(super) struct VideoDecoder {
+/// An open video file, decoding its frames in order from its last seek.
+pub struct VideoDecoder {
     input: ffmpeg::format::context::Input,
     decoder: ffmpeg::codec::decoder::Video,
     stream_index: usize,
@@ -44,27 +44,8 @@ struct ScalerInput {
     range: ffmpeg::color::Range,
 }
 
-static FFMPEG_INIT: std::sync::Once = std::sync::Once::new();
-static FFMPEG_INIT_ERROR: Mutex<Option<Error>> = Mutex::new(None);
-
-fn ensure_ffmpeg_initialized() -> Result<()> {
-    FFMPEG_INIT.call_once(|| {
-        if let Err(error) = ffmpeg::init() {
-            *lock(&FFMPEG_INIT_ERROR) = Some(
-                Error::from(error)
-                    .context("Failed to initialize FFmpeg")
-                    .fix("reinstall the application: its FFmpeg libraries may be damaged"),
-            );
-        }
-    });
-    match lock(&FFMPEG_INIT_ERROR).as_ref() {
-        Some(error) => Err(error.clone()),
-        None => Ok(()),
-    }
-}
-
 impl VideoDecoder {
-    pub(super) fn open(path: &Path) -> Result<Self> {
+    pub fn open(path: &Path) -> Result<Self> {
         utils::debug_assert_off_ui_thread("opening a video");
         ensure_ffmpeg_initialized()?;
 
@@ -126,17 +107,17 @@ impl VideoDecoder {
     }
 
     /// The pts showing `seconds` after its start, rounded down.
-    pub(super) fn pts_at(&self, seconds: f64) -> i64 {
+    pub fn pts_at(&self, seconds: f64) -> i64 {
         // A hair past, so a time a frame starts at is not rounded below it.
         self.start_pts + (seconds / f64::from(self.time_base) + 1e-6).floor() as i64
     }
 
-    pub(super) fn one_second_in_pts(&self) -> i64 {
+    pub fn one_second_in_pts(&self) -> i64 {
         (1. / f64::from(self.time_base)).round() as i64
     }
 
     /// Puts the decoder at the keyframe at or before `target_pts`.
-    pub(super) fn seek(&mut self, target_pts: i64) -> Result<()> {
+    pub fn seek(&mut self, target_pts: i64) -> Result<()> {
         use ffmpeg::Rescale;
         let timestamp = target_pts.rescale(self.time_base, ffmpeg::rescale::TIME_BASE);
         self.input
@@ -149,7 +130,7 @@ impl VideoDecoder {
 
     /// The next frame, with its pts and its duration when known: `None` at
     /// the end of the stream.
-    pub(super) fn next_frame(&mut self) -> Result<Option<(i64, Option<i64>, DecodedFrame)>> {
+    pub fn next_frame(&mut self) -> Result<Option<(i64, Option<i64>, DecodedFrame)>> {
         let mut frame = ffmpeg::frame::Video::empty();
         loop {
             match self.decoder.receive_frame(&mut frame) {
@@ -194,7 +175,7 @@ impl VideoDecoder {
     // TODO(Video) convert on the GPU from the YUV planes: a planar ImageData
     // would upload half the bytes of 4:2:0, and cost no CPU.
     // TODO(Video) HDR (PQ, HLG) and VP9's alpha.
-    pub(super) fn rgba(&mut self, frame: &DecodedFrame) -> Result<image::RgbaImage> {
+    pub fn rgba(&mut self, frame: &DecodedFrame) -> Result<image::RgbaImage> {
         let wanted = ScalerInput {
             format: frame.format(),
             width: frame.width(),
