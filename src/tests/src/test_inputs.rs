@@ -12,7 +12,6 @@ use runtime::{Clock, Data, EntryParameter, audio_argument};
 use slots::prelude::*;
 use slots::{AngleUnit, EditingSpec, InheritedRole, Role, SlotType, Stored};
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::OnceLock;
 use utils::{ImageSize, OptionExt, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -265,11 +264,7 @@ impl TestArguments {
 fn test_audio() -> utils::Result<&'static DecodedAudio> {
     static TEST_AUDIO: OnceLock<utils::Result<DecodedAudio>> = OnceLock::new();
     TEST_AUDIO
-        .get_or_init(|| {
-            DecodedAudio::decode(
-                &Path::new(env!("CARGO_MANIFEST_DIR")).join("test-audio/kicks_and_sweeps.wav"),
-            )
-        })
+        .get_or_init(|| DecodedAudio::decode(&media::test_audio_file()))
         .as_ref()
         .map_err(Clone::clone)
 }

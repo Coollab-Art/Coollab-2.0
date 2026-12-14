@@ -221,7 +221,7 @@ impl EditorState {
         let previewed = self.previewed();
         let compile_key = self.compile_key(previewed);
         self.bringing_in_assets
-            .retain(|bring_in| !bring_in.is_finished());
+            .retain(|(_, bring_in)| !bring_in.is_finished());
         if self.last_compiled != Some(compile_key)
             && self.bringing_in_assets.is_empty()
             && !self.compile_waits(previewed)
@@ -312,6 +312,7 @@ impl EditorState {
             },
         );
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
+        self.keep_audio_input_open();
         let (audio, audio_file) = self.audio_problems();
         let audio = debug_options::or_pretend(&FAULT_AUDIO_DEVICE, audio, || {
             user_error!("the audio device can't be opened (pretend, from the Debug menu)")

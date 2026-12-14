@@ -1,3 +1,4 @@
+use crate::command::commands::project::require_window;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
@@ -33,7 +34,7 @@ impl Command for PickFile {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        crate::command::commands::project::require_window(ctx)
+        require_window(ctx)
     }
 
     fn display_name(&self) -> String {

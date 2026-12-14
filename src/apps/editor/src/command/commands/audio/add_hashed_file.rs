@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Asset, AssetFile, AssetId, AudioSource, Edit};
+use crate::document::{Asset, AssetId, AudioSource, Edit};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -13,7 +13,7 @@ use utils::Result;
 /// ending kept: one undo step.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct AddFile {
+pub struct AddHashedFile {
     pub path: PathBuf,
     /// The hash of its bytes (`utils::hash_file`).
     #[serde(with = "utils::hash_as_string")]
@@ -21,20 +21,19 @@ pub struct AddFile {
     pub content_hash: u64,
 }
 
-impl Command for AddFile {
+impl Command for AddHashedFile {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let name = utils::display_filename(&self.path);
         let asset = match ctx.document.asset_holding(self.content_hash) {
             Some(asset) => asset,
             None => {
                 let id = AssetId::new()?;
-                let asset = Asset {
-                    file: AssetFile::stored_like(&self.path),
-                    copy_from: Some(self.path),
-                    content_hash: Some(self.content_hash),
-                    revision: 0,
-                    refreshed_by: None,
-                };
+                let asset = Asset::stored(
+                    &self.path,
+                    Some(self.content_hash),
+                    0,
+                    ctx.document.own_name(),
+                );
                 ctx.apply(Edit::AddAsset { id, asset })?;
                 id
             }
@@ -56,7 +55,7 @@ impl Command for AddFile {
     }
 
     fn display_name(&self) -> String {
-        "Hear an audio file".to_owned()
+        "Hear a new audio file".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
@@ -64,6 +63,6 @@ impl Command for AddFile {
     }
 }
 
-impl StaticRisk for AddFile {
+impl StaticRisk for AddHashedFile {
     const RISK: Risk = Risk::Undoable;
 }

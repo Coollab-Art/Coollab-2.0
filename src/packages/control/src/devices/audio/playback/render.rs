@@ -1,4 +1,5 @@
 use super::shared::{FRAMES_PER_SECOND, PlaybackShared};
+use cpal::FromSample;
 use std::sync::Arc;
 use std::time::Duration;
 use utils::lock;
@@ -31,14 +32,14 @@ impl Renderer {
     /// what it played: the timeline read at the preview's speed, resampled to the device's rate
     /// (varispeed: the pitch follows the speed, as on a turntable). Paused, silence, the position
     /// held. `at` is when the callback ran, `None` for a stand-in; `latency` how long the device
-    /// takes to play what it is given. `convert` turns a sample into the device's format.
-    pub(super) fn render<T: Copy>(
+    /// takes to play what it is given.
+    pub(super) fn render<T: Copy + FromSample<f32>>(
         &mut self,
         output: &mut [T],
         at: Option<Instant>,
         latency: Duration,
-        convert: impl Fn(f32) -> T,
     ) {
+        let convert = T::from_sample_;
         let frame_count = output.len() / self.channel_count;
         if !self.shared.is_playing() {
             output.fill(convert(0.0));
@@ -76,14 +77,15 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
+    use super::super::timeline_ring::TimelineRing;
     use super::*;
 
     fn playing_shared(samples: &[f32]) -> Arc<PlaybackShared> {
         let shared = Arc::new(PlaybackShared::new());
         {
-            let mut ring = lock(&shared.ring);
-            ring.grow_into(super::super::timeline_ring::TimelineRing::new(1024));
-            ring.write(0, &[samples.to_vec(), samples.to_vec()]);
+            let mut ring = TimelineRing::new(1024);
+            ring.write(0, 0, &[samples.to_vec(), samples.to_vec()]);
+            *lock(&shared.ring) = ring;
         }
         shared.set_playing(true);
         shared
@@ -96,12 +98,12 @@ mod tests {
         let shared = playing_shared(&samples);
         let mut renderer = Renderer::new(shared.clone(), 48_000, 2);
         let mut output = [0.0_f32; 8];
-        renderer.render(&mut output, None, Duration::ZERO, |sample| sample);
+        renderer.render(&mut output, None, Duration::ZERO);
         assert_eq!(output, [0., 0., 1., 1., 2., 2., 3., 3.]);
         assert_eq!(shared.position(), 4.0);
 
         shared.set_speed(2.0);
-        renderer.render(&mut output, None, Duration::ZERO, |sample| sample);
+        renderer.render(&mut output, None, Duration::ZERO);
         assert_eq!(output, [4., 4., 6., 6., 8., 8., 10., 10.]);
         assert_eq!(shared.position(), 12.0);
     }
@@ -112,7 +114,7 @@ mod tests {
         let shared = playing_shared(&[0.0; 64]);
         let mut renderer = Renderer::new(shared.clone(), 24_000, 1);
         let mut output = [0.0_f32; 10];
-        renderer.render(&mut output, None, Duration::ZERO, |sample| sample);
+        renderer.render(&mut output, None, Duration::ZERO);
         assert_eq!(shared.position(), 20.0);
     }
 
@@ -123,7 +125,7 @@ mod tests {
         shared.set_playing(false);
         let mut renderer = Renderer::new(shared.clone(), 48_000, 2);
         let mut output = [1.0_f32; 8];
-        renderer.render(&mut output, None, Duration::ZERO, |sample| sample);
+        renderer.render(&mut output, None, Duration::ZERO);
         assert_eq!(output, [0.0; 8]);
         assert_eq!(shared.position(), 0.0);
     }
@@ -154,20 +156,10 @@ mod tests {
             "the counting allocator is installed, so a pass is not for nothing"
         );
         // A first call may set up what lasts, once.
-        renderer.render(
-            &mut output,
-            Some(Instant::now()),
-            Duration::ZERO,
-            |sample| sample,
-        );
+        renderer.render(&mut output, Some(Instant::now()), Duration::ZERO);
         let before = allocations_on_this_thread();
         for _ in 0..10 {
-            renderer.render(
-                &mut output,
-                Some(Instant::now()),
-                Duration::ZERO,
-                |sample| sample,
-            );
+            renderer.render(&mut output, Some(Instant::now()), Duration::ZERO);
         }
         assert_eq!(allocations_on_this_thread(), before);
     }

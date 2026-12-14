@@ -42,7 +42,7 @@ pub(crate) mod test_support;
 mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
-pub use audio::AudioSource;
+pub use audio::{AudioEnding, AudioSource};
 pub(crate) use authored_scenes::Placements;
 pub use compilable::{
     DerivedEntries, Landed, RuleToReflect, SceneToDerive, ToLand, derive_entries, table_id,

@@ -4,12 +4,12 @@
 use super::audio::last_left_samples;
 use super::place;
 use crate::command::commands::{audio, history, preview};
-use crate::document::AudioSource;
+use crate::document::{AudioEnding, AudioSource};
 use crate::errors::StatusKey;
 use crate::test_harness::TestEditor;
-use control::{AudioEnding, STAND_IN_OUTPUT_RATE_IN_HERTZ};
+use control::STAND_IN_OUTPUT_RATE_IN_HERTZ;
 use egui::Pos2;
-use std::path::{Path, PathBuf};
+use media::test_audio_file;
 use std::time::Duration;
 
 const SECOND: i64 = 1_000_000_000;
@@ -17,16 +17,11 @@ const SECOND: i64 = 1_000_000_000;
 /// What `audio.fs` hears of the audio.
 const HISTORY: Duration = Duration::from_millis(100);
 
-/// 4 s of stereo (`src/tests/test-audio/README.md`).
-fn kicks_and_sweeps() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/test-audio/kicks_and_sweeps.wav")
-}
-
 /// Makes the test WAV what the project hears, until the stand-in output plays it.
 pub(super) fn hear_the_test_file(editor: &mut TestEditor) {
     editor
         .run_command(audio::ImportFile {
-            path: kicks_and_sweeps(),
+            path: test_audio_file(),
         })
         .unwrap();
     editor.step_until("the file played on the test output", |editor| {
@@ -144,7 +139,8 @@ fn heard_at(editor: &mut TestEditor, time_in_nanoseconds: i64) -> Vec<f32> {
         })
         .unwrap();
     editor.step_until("the file decoded there", |editor| {
-        (editor.controller_devices().audio_playback()).holds(time_in_nanoseconds, HISTORY)
+        let playback = editor.controller_devices().audio_playback();
+        playback.snapshot(time_in_nanoseconds, HISTORY).1
     });
     editor.step();
     last_left_samples(editor)
@@ -178,11 +174,6 @@ fn past_its_end_the_file_loops_or_falls_silent() {
             },
         })
         .unwrap();
-    editor.step_until("the file opened again", |editor| {
-        (editor.controller_devices().audio_playback())
-            .file_duration()
-            .is_some()
-    });
     let past = heard_at(&mut editor, 4 * SECOND + after_the_start);
     assert!(past.iter().all(|sample| *sample == 0.0));
 }
@@ -195,7 +186,7 @@ fn a_missing_output_device_is_a_status() {
     (editor.controller_devices().audio_playback()).set_stand_in_output_plugged(false);
     editor
         .run_command(audio::ImportFile {
-            path: kicks_and_sweeps(),
+            path: test_audio_file(),
         })
         .unwrap();
     editor.step_until("the missing output shown", |editor| {

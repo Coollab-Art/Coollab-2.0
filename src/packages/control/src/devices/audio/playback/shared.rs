@@ -1,7 +1,7 @@
 use super::AudioEnding;
 use super::timeline_ring::TimelineRing;
 use crate::AudioSnapshot;
-use media::DECODED_SAMPLE_RATE_IN_HERTZ;
+use media::{DECODED_SAMPLE_RATE_IN_HERTZ, decoded_sample_at};
 use slots::audio_sample_count;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -26,13 +26,15 @@ pub(super) struct PlaybackShared {
     speed: AtomicU64,
     /// How much of the audio behind the position its readers read.
     history_in_nanoseconds: AtomicU64,
+    /// Whether the file loops past its end: else silence plays there.
+    loops: AtomicBool,
     /// Whether an output stream plays it: else nothing moves the position but a seek.
     stream_open: AtomicBool,
     /// When the output's last callback ran, in nanoseconds since `epoch`, plus one: 0 before the
     /// first, and for a stand-in, whose position moves only when a test says.
     last_callback: AtomicU64,
-    /// How far the last callback moved the position, as an `f64`'s bits: the most the time since
-    /// it moves the heard position by.
+    /// How far the last callback moved the position, as an `f64`'s bits: what it gave the device,
+    /// heard as the time since it passes.
     last_advance: AtomicU64,
     /// How long what a callback gives the device takes to be heard, as the stream reports it.
     latency_in_nanoseconds: AtomicU64,
@@ -47,6 +49,7 @@ impl PlaybackShared {
             playing: AtomicBool::new(false),
             speed: AtomicU64::new(1.0_f64.to_bits()),
             history_in_nanoseconds: AtomicU64::new(0),
+            loops: AtomicBool::new(true),
             stream_open: AtomicBool::new(false),
             last_callback: AtomicU64::new(0),
             last_advance: AtomicU64::new(0.0_f64.to_bits()),
@@ -59,7 +62,9 @@ impl PlaybackShared {
         f64::from_bits(self.position.load(Ordering::Acquire))
     }
 
-    /// Moves the position to `time_in_nanoseconds`.
+    /// Moves the position to `time_in_nanoseconds`: between two frames, as the time falls, not
+    /// rounded to one as a window's end is (`media::decoded_sample_at`), which would move the
+    /// clock following the position by a fraction of a frame.
     pub(super) fn seek(&self, time_in_nanoseconds: i64) {
         let frame = time_in_nanoseconds as f64 * FRAMES_PER_SECOND / 1e9;
         self.position.store(frame.to_bits(), Ordering::Release);
@@ -102,6 +107,22 @@ impl PlaybackShared {
             .store(nanoseconds, Ordering::Relaxed);
     }
 
+    pub(super) fn ending(&self) -> AudioEnding {
+        if self.loops.load(Ordering::Relaxed) {
+            AudioEnding::Loop
+        } else {
+            AudioEnding::Silence
+        }
+    }
+
+    pub(super) fn set_ending(&self, ending: AudioEnding) {
+        let loops = match ending {
+            AudioEnding::Loop => true,
+            AudioEnding::Silence => false,
+        };
+        self.loops.store(loops, Ordering::Relaxed);
+    }
+
     pub(super) fn set_stream_open(&self, open: bool) {
         self.stream_open.store(open, Ordering::Release);
         if !open {
@@ -125,15 +146,17 @@ impl PlaybackShared {
             .store(latency, Ordering::Relaxed);
     }
 
-    /// The time heard at `now`, while an output stream plays: its position, moved on since its
-    /// last callback by the time passed - never past what that callback gave the device -, then
-    /// back by the stream's latency. `None` while nothing plays it: paused, or no output stream.
+    /// The time heard at `now`, while an output stream plays: the start of what its last callback
+    /// gave the device, moved on by the time passed since - never past what that callback gave -,
+    /// then back by the stream's latency. `None` while nothing plays it: paused, or no output
+    /// stream.
     pub(super) fn heard_time_in_nanoseconds(&self, now: Instant) -> Option<i64> {
         if !self.is_playing() || !self.stream_open.load(Ordering::Acquire) {
             return None;
         }
         let since_callback = match self.last_callback.load(Ordering::Relaxed) {
-            0 => Duration::ZERO,
+            // A stand-in's device has played all it was given.
+            0 => Duration::MAX,
             at => now.saturating_duration_since(self.epoch + Duration::from_nanos(at - 1)),
         };
         let latency = Duration::from_nanos(self.latency_in_nanoseconds.load(Ordering::Relaxed));
@@ -148,38 +171,34 @@ impl PlaybackShared {
     }
 
     /// The `history` of audio ending at `end_in_nanoseconds` on the timeline, as the role hears
-    /// it: silence where nothing is decoded there.
-    pub(super) fn snapshot(&self, end_in_nanoseconds: i64, history: Duration) -> AudioSnapshot {
+    /// it, and whether it is all decoded: else it is silence where the read-ahead did not get yet.
+    pub(super) fn snapshot(
+        &self,
+        end_in_nanoseconds: i64,
+        history: Duration,
+    ) -> (AudioSnapshot, bool) {
         let count = audio_sample_count(history, FRAMES_PER_SECOND);
-        let end = frame_at(end_in_nanoseconds);
-        let channels = lock(&self.ring).window(end - count as i64, count);
-        AudioSnapshot {
+        let end = decoded_sample_at(end_in_nanoseconds);
+        let first = end - count as i64;
+        // Allocated outside the lock, which the output's callback waits on.
+        let mut channels = std::array::from_fn(|_| vec![0.0; count]);
+        let decoded = {
+            let ring = lock(&self.ring);
+            ring.read_window(first, &mut channels);
+            let (start, held_end) = ring.held();
+            start <= first && end <= held_end
+        };
+        let snapshot = AudioSnapshot {
             channels,
             sample_rate_in_hertz: FRAMES_PER_SECOND,
-        }
+        };
+        (snapshot, decoded)
     }
 }
 
-impl PlaybackShared {
-    /// Whether the ring holds all of the `history` ending at `end_in_nanoseconds`: else what
-    /// [`Self::snapshot`] gives is silence where the read-ahead did not get yet.
-    pub(super) fn holds(&self, end_in_nanoseconds: i64, history: Duration) -> bool {
-        let count = audio_sample_count(history, FRAMES_PER_SECOND) as i64;
-        let end = frame_at(end_in_nanoseconds);
-        let (start, held_end) = lock(&self.ring).held();
-        start <= end - count && end <= held_end
-    }
-}
-
-/// The frame of the timeline `time_in_nanoseconds` falls on, rounded as `media::DecodedAudio`
-/// rounds a window's end, so the editor and the tests hear the same window of a file.
-pub(super) fn frame_at(time_in_nanoseconds: i64) -> i64 {
-    ((i128::from(time_in_nanoseconds) * i128::from(DECODED_SAMPLE_RATE_IN_HERTZ) + 500_000_000)
-        .div_euclid(1_000_000_000)) as i64
-}
-
-/// The time heard, in nanoseconds: `position` - the next frame the device is given - moved on by
-/// `since_callback` of real time at `speed`, at most by `last_advance`, then back by `latency`.
+/// The time heard, in nanoseconds: `position` - the frame after the last given to the device -
+/// back by `last_advance`, what that last callback gave, to where it started; moved on by
+/// `since_callback` of real time at `speed`, at most by `last_advance`; then back by `latency`.
 fn heard_frame_to_nanoseconds(
     position: f64,
     since_callback: Duration,
@@ -189,7 +208,7 @@ fn heard_frame_to_nanoseconds(
 ) -> i64 {
     let frames_per_real_second = speed * FRAMES_PER_SECOND;
     let moved_on = (since_callback.as_secs_f64() * frames_per_real_second).min(last_advance);
-    let heard = position + moved_on - latency.as_secs_f64() * frames_per_real_second;
+    let heard = position - last_advance + moved_on - latency.as_secs_f64() * frames_per_real_second;
     (heard * 1e9 / FRAMES_PER_SECOND).round() as i64
 }
 
@@ -198,7 +217,11 @@ fn heard_frame_to_nanoseconds(
 /// and again, each loop starting at a multiple of its length; with [`AudioEnding::Silence`], or
 /// while the length is unknown, the file once from frame 0. Returns where its loop starts on the
 /// timeline, and the file's frame.
-pub(super) fn file_frame(frame: i64, ending: AudioEnding, length: Option<i64>) -> (i64, i64) {
+pub(super) fn loop_start_and_file_frame(
+    frame: i64,
+    ending: AudioEnding,
+    length: Option<i64>,
+) -> (i64, i64) {
     match (ending, length.filter(|length| *length > 0)) {
         (AudioEnding::Loop, Some(length)) => {
             (frame.div_euclid(length) * length, frame.rem_euclid(length))
@@ -213,19 +236,21 @@ mod tests {
 
     const SECOND: Duration = Duration::from_secs(1);
 
-    /// What the device heard lags what it was given by its latency; between two callbacks, the
-    /// time passed moves it on, never past what the last one gave.
+    /// What the device heard starts where the last callback's buffer started, lagging it by its
+    /// latency; between two callbacks, the time passed moves it on, never past what the last one
+    /// gave.
     #[test]
     fn the_heard_time_follows_the_callbacks_and_the_latency() {
         let position = FRAMES_PER_SECOND * 10.0;
+        // A callback of 10 ms.
         let at = |since, latency| {
             heard_frame_to_nanoseconds(position, since, 480.0, latency, 1.0) as f64 / 1e9
         };
-        assert_eq!(at(Duration::ZERO, Duration::ZERO), 10.0);
-        assert!((at(Duration::ZERO, SECOND / 100) - 9.99).abs() < 1e-9);
-        assert!((at(Duration::from_millis(5), Duration::ZERO) - 10.005).abs() < 1e-9);
+        assert!((at(Duration::ZERO, Duration::ZERO) - 9.99).abs() < 1e-9);
+        assert!((at(Duration::ZERO, SECOND / 100) - 9.98).abs() < 1e-9);
+        assert!((at(Duration::from_millis(5), Duration::ZERO) - 9.995).abs() < 1e-9);
         assert!(
-            (at(SECOND, Duration::ZERO) - 10.01).abs() < 1e-9,
+            (at(SECOND, Duration::ZERO) - 10.0).abs() < 1e-9,
             "a stalled stream is not heard past what it was given"
         );
     }
@@ -242,18 +267,11 @@ mod tests {
     #[test]
     fn a_timeline_frame_maps_onto_the_file() {
         let length = Some(100);
-        assert_eq!(file_frame(250, AudioEnding::Loop, length), (200, 50));
-        assert_eq!(file_frame(-10, AudioEnding::Loop, length), (-100, 90));
-        assert_eq!(file_frame(250, AudioEnding::Silence, length), (0, 250));
-        assert_eq!(file_frame(250, AudioEnding::Loop, None), (0, 250));
-        assert_eq!(file_frame(250, AudioEnding::Loop, Some(0)), (0, 250));
-    }
-
-    /// A window ends where the tests' decoder ends one, at the same time.
-    #[test]
-    fn a_time_falls_on_the_frame_the_tests_read() {
-        assert_eq!(frame_at(1_000_000_000), 48_000);
-        assert_eq!(frame_at(10_417), 1, "rounded");
-        assert_eq!(frame_at(-1_000_000_000), -48_000);
+        let map = loop_start_and_file_frame;
+        assert_eq!(map(250, AudioEnding::Loop, length), (200, 50));
+        assert_eq!(map(-10, AudioEnding::Loop, length), (-100, 90));
+        assert_eq!(map(250, AudioEnding::Silence, length), (0, 250));
+        assert_eq!(map(250, AudioEnding::Loop, None), (0, 250));
+        assert_eq!(map(250, AudioEnding::Loop, Some(0)), (0, 250));
     }
 }

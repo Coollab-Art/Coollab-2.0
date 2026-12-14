@@ -38,7 +38,7 @@ impl Command for SetSource {
     fn display_name(&self) -> String {
         match self.source {
             AudioSource::Live => "Hear the audio input".to_owned(),
-            AudioSource::File { .. } => "Hear an audio file".to_owned(),
+            AudioSource::File { .. } => "Hear the project's audio file".to_owned(),
         }
     }
 

@@ -32,7 +32,7 @@ impl Command for ImportFile {
     }
 
     fn display_name(&self) -> String {
-        "Hear an audio file".to_owned()
+        "Import an audio file to hear".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
@@ -40,8 +40,8 @@ impl Command for ImportFile {
     }
 }
 
-/// It leads to `audio.add_file`, which undo takes back; the file it copies in is the project's
-/// to collect once unused.
+/// It leads to `audio.add_hashed_file`, which undo takes back; the file it copies in is the
+/// project's to collect once unused.
 impl StaticRisk for ImportFile {
     const RISK: Risk = Risk::NonDestructive;
 }
@@ -50,7 +50,7 @@ impl StaticRisk for ImportFile {
 mod task {
     use super::*;
     use crate::command::CommandOutput;
-    use crate::command::commands::audio::AddFile;
+    use crate::command::commands::audio::AddHashedFile;
     use crate::editor_state::EditorState;
     use std::time::Duration;
     use tasks::{
@@ -60,7 +60,7 @@ mod task {
     use utils::{OptionExt, ResultExt};
 
     /// Hashes the file off the UI thread - what tells the project's copy of it, and a file it
-    /// already stores -, then adds it through `audio.add_file`.
+    /// already stores -, then adds it through `audio.add_hashed_file`.
     #[derive(Debug)]
     pub struct HashAudioFile {
         pub path: PathBuf,
@@ -120,7 +120,7 @@ mod task {
                 .with_context(|| format!("there is no file '{}'", path.display()))
                 .fix("check the path")?;
             task.main(move |editor: &mut EditorState| {
-                editor.push_command(AddFile { path, content_hash });
+                editor.push_command(AddHashedFile { path, content_hash });
             })
             .await?;
             Ok(CommandOutput::Nothing)

@@ -141,6 +141,8 @@ winresource = {workspace = true}
 [dev-dependencies]
 # Its tests and its bench run on `TestEditor`.
 editor = {path = ".", features = ["test-support"]}
+# The audio file the tests hear.
+media = {path = "../../packages/media", features = ["test-support"]}
 # Drives the MCP server in-process, as a client would.
 rmcp = {workspace = true, features = ["client"]}
 tower = {workspace = true, features = ["util"]}

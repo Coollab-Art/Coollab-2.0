@@ -1,8 +1,8 @@
 //! The capture of an audio input device through cpal: its stream runs on cpal's real-time thread,
 //! which only writes into a [`Ring`]. See `56-ISF Audio.md`.
 
-use super::stream::{Direction, DropoutTally, StreamEvents};
-use super::{AudioDevice, AudioInputChoice, Capture, Ring};
+use super::stream::{Direction, OpenStream, StreamEvents};
+use super::{AudioInputChoice, AudioInputDevice, Capture, DeviceStream, Ring};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,31 +12,28 @@ use utils::{
 
 /// An input device captured for as long as it lives.
 pub(super) struct AudioCapture {
-    _stream: cpal::Stream,
+    stream: OpenStream,
     ring: Ring,
-    events: Arc<StreamEvents>,
-    device_name: String,
-    dropouts: DropoutTally,
 }
 
 /// The system's input devices.
-pub(super) fn input_devices() -> Result<Vec<AudioDevice>> {
+pub(super) fn input_devices() -> Result<Vec<AudioInputDevice>> {
     debug_assert_off_ui_thread("listing the audio input devices");
-    Ok(listed_input_devices(&cpal::default_host())?
+    Ok(input_devices_with_handles(&cpal::default_host())?
         .map(|(device, _)| device)
         .collect())
 }
 
 /// `host`'s input devices, each with what a user picks it by.
-fn listed_input_devices(
+fn input_devices_with_handles(
     host: &cpal::Host,
-) -> Result<impl Iterator<Item = (AudioDevice, cpal::Device)>> {
+) -> Result<impl Iterator<Item = (AudioInputDevice, cpal::Device)>> {
     let devices = host
         .input_devices()
         .context("could not list the audio input devices")?;
     // A device whose name can't be read has nothing to show it by.
     Ok(devices.filter_map(|device| {
-        let described = AudioDevice {
+        let described = AudioInputDevice {
             id: device.id().ok().map(|id| id.to_string()),
             name: name_of(&device)?,
         };
@@ -55,18 +52,17 @@ impl AudioCapture {
                 .default_input_device()
                 .context("no default audio input device")
                 .fix("connect a microphone or another audio input")?,
-            AudioInputChoice::Device(wanted) => wanted.find_among(listed_input_devices(&host)?)?,
+            AudioInputChoice::Device(wanted) => {
+                wanted.find_among(input_devices_with_handles(&host)?)?
+            }
         };
         let device_name = name_of(&device).unwrap_or_else(|| "the default audio input".to_owned());
         let (stream, ring, events) = open_stream(&device, history)
             .with_context(|| format!("could not open the audio input '{device_name}'"))
             .fix("pick another audio input")?;
         Ok(Self {
-            _stream: stream,
+            stream: OpenStream::new(stream, events, device_name),
             ring,
-            events,
-            device_name,
-            dropouts: DropoutTally::default(),
         })
     }
 }
@@ -75,17 +71,19 @@ impl Capture for AudioCapture {
     fn ring(&self) -> Ring {
         self.ring.clone()
     }
+}
 
+impl DeviceStream for AudioCapture {
     fn device_name(&self) -> &str {
-        &self.device_name
+        self.stream.device_name()
     }
 
     fn problem(&self) -> Option<Error> {
-        self.events.problem()
+        self.stream.problem()
     }
 
     fn log_events(&mut self) {
-        self.events.log(&mut self.dropouts);
+        self.stream.log_events();
     }
 }
 

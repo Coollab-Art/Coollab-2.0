@@ -1,15 +1,18 @@
 //! The playback through cpal: an output stream on the system's default output device, whose
 //! real-time callback only reads the ring the read-ahead fills.
 
+use super::Outputs;
 use super::render::Renderer;
 use super::shared::PlaybackShared;
-use super::{OutputStream, Outputs};
+use crate::devices::audio::DeviceStream;
 use crate::devices::audio::capture::name_of;
-use crate::devices::audio::stream::{Direction, DropoutTally, StreamEvents};
+use crate::devices::audio::stream::{Direction, OpenStream, StreamEvents};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, SizedSample};
 use std::sync::Arc;
+use std::time::Duration;
 use utils::{
-    Error, OptionExt, Result, ResultExt, debug_assert_off_ui_thread, unsupported_error, user_error,
+    OptionExt, Result, ResultExt, debug_assert_off_ui_thread, unsupported_error, user_error,
 };
 use web_time::Instant;
 
@@ -17,26 +20,8 @@ use web_time::Instant;
 pub(super) struct SystemOutputs;
 
 impl Outputs for SystemOutputs {
-    fn open(&self, shared: Arc<PlaybackShared>) -> Result<Box<dyn OutputStream>> {
-        Ok(Box::new(AudioOutput::open(shared)?))
-    }
-
-    fn advance(&self, _device_frames: usize) {}
-
-    fn set_plugged(&self, _plugged: bool) {}
-}
-
-/// The default output device, playing for as long as it lives.
-struct AudioOutput {
-    _stream: cpal::Stream,
-    events: Arc<StreamEvents>,
-    device_name: String,
-    dropouts: DropoutTally,
-}
-
-impl AudioOutput {
     /// Slow - it opens a device (50-500 ms): never on the UI thread.
-    fn open(shared: Arc<PlaybackShared>) -> Result<Self> {
+    fn open(&self, shared: Arc<PlaybackShared>) -> Result<Box<dyn DeviceStream>> {
         debug_assert_off_ui_thread("opening an audio output device");
         let device = cpal::default_host()
             .default_output_device()
@@ -47,27 +32,12 @@ impl AudioOutput {
         let stream = build_stream(&device, shared, events.clone())
             .with_context(|| format!("could not open the audio output '{device_name}'"))
             .fix("make another device the system's default audio output")?;
-        Ok(Self {
-            _stream: stream,
-            events,
-            device_name,
-            dropouts: DropoutTally::default(),
-        })
-    }
-}
-
-impl OutputStream for AudioOutput {
-    fn device_name(&self) -> &str {
-        &self.device_name
+        Ok(Box::new(OpenStream::new(stream, events, device_name)))
     }
 
-    fn problem(&self) -> Option<Error> {
-        self.events.problem()
-    }
+    fn advance(&self, _device_frames: usize) {}
 
-    fn log_events(&mut self) {
-        self.events.log(&mut self.dropouts);
-    }
+    fn set_plugged(&self, _plugged: bool) {}
 }
 
 fn build_stream(
@@ -79,27 +49,10 @@ fn build_stream(
     if config.channels() == 0 {
         return Err(user_error!("the audio output has no channel"));
     }
-    let mut renderer = Renderer::new(shared, config.sample_rate(), config.channels().into());
-    let on_error = move |error: cpal::Error| events.record(error);
+    let renderer = Renderer::new(shared, config.sample_rate(), config.channels().into());
     let stream = match config.sample_format() {
-        cpal::SampleFormat::F32 => device.build_output_stream(
-            config.config(),
-            move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                renderer.render(data, Some(Instant::now()), latency(info), |sample| sample);
-            },
-            on_error,
-            None,
-        )?,
-        cpal::SampleFormat::I16 => device.build_output_stream(
-            config.config(),
-            move |data: &mut [i16], info: &cpal::OutputCallbackInfo| {
-                renderer.render(data, Some(Instant::now()), latency(info), |sample| {
-                    (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16
-                });
-            },
-            on_error,
-            None,
-        )?,
+        cpal::SampleFormat::F32 => build::<f32>(device, &config, renderer, events)?,
+        cpal::SampleFormat::I16 => build::<i16>(device, &config, renderer, events)?,
         format => {
             return Err(unsupported_error!(
                 "the audio output's sample format {format:?} (only 32-bit float and 16-bit integer are supported)"
@@ -110,8 +63,25 @@ fn build_stream(
     Ok(stream)
 }
 
+/// The output stream of samples `T`, `renderer` filling them.
+fn build<T: SizedSample + FromSample<f32>>(
+    device: &cpal::Device,
+    config: &cpal::SupportedStreamConfig,
+    mut renderer: Renderer,
+    events: Arc<StreamEvents>,
+) -> Result<cpal::Stream> {
+    Ok(device.build_output_stream(
+        config.config(),
+        move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            renderer.render(data, Some(Instant::now()), latency(info));
+        },
+        move |error: cpal::Error| events.record(error),
+        None,
+    )?)
+}
+
 /// How long what a callback gives the device takes to be heard, as the stream reports it.
-fn latency(info: &cpal::OutputCallbackInfo) -> std::time::Duration {
+fn latency(info: &cpal::OutputCallbackInfo) -> Duration {
     let timestamp = info.timestamp();
     (timestamp.playback)
         .checked_duration_since(timestamp.callback)

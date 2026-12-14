@@ -10,9 +10,7 @@ mod stream;
 
 use capture::AudioCapture;
 use derivative::Derivative;
-pub use playback::{
-    AUDIO_FILE_EXTENSIONS, AudioEnding, AudioFile, AudioPlayback, STAND_IN_OUTPUT_RATE_IN_HERTZ,
-};
+pub use playback::{AudioEnding, AudioFile, AudioPlayback, STAND_IN_OUTPUT_RATE_IN_HERTZ};
 pub(crate) use ring::Ring;
 use serde::{Deserialize, Serialize};
 use slots::{AUDIO_CHANNELS, SILENT_SAMPLE_RATE_IN_HERTZ, laid_on_audio_channels};
@@ -32,12 +30,12 @@ pub enum AudioInputChoice {
     #[default]
     Default,
     /// That device, found by its id, else by its name.
-    Device(AudioDevice),
+    Device(AudioInputDevice),
 }
 
 /// An input device, as a user picks it and as the choice is saved.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct AudioDevice {
+pub struct AudioInputDevice {
     /// cpal's `DeviceId` in its string form (`<host>:<device>`), which tells apart two devices of
     /// one name. `None` when the system gives none, or for a choice saved before ids were.
     pub id: Option<String>,
@@ -45,9 +43,9 @@ pub struct AudioDevice {
     pub name: String,
 }
 
-impl AudioDevice {
+impl AudioInputDevice {
     /// What `devices` pairs with this one: the device of its id, else the first of its name.
-    fn find_among<T>(&self, devices: impl IntoIterator<Item = (AudioDevice, T)>) -> Result<T> {
+    fn find_among<T>(&self, devices: impl IntoIterator<Item = (AudioInputDevice, T)>) -> Result<T> {
         let mut of_its_name = None;
         for (device, found) in devices {
             if self.id.is_some() && device.id == self.id {
@@ -90,20 +88,24 @@ impl AudioSnapshot {
     }
 }
 
-/// An open input device, captured until dropped.
-trait Capture: Send + 'static {
-    fn ring(&self) -> Ring;
+/// An open device, capturing or playing until dropped.
+trait DeviceStream: Send + 'static {
     fn device_name(&self) -> &str;
-    /// What stops it capturing now, if anything: its device unplugged, another app taking it.
+    /// What stops it now, if anything: its device unplugged, another app taking it.
     fn problem(&self) -> Option<Error>;
     /// Logs what its stream went through that needs no action.
     fn log_events(&mut self);
 }
 
+/// An open input device, captured until dropped.
+trait Capture: DeviceStream {
+    fn ring(&self) -> Ring;
+}
+
 /// Where the input devices come from: the system's, or a stand-in.
 trait Inputs: Send + Sync + 'static {
     /// The input devices plugged in.
-    fn listed(&self) -> Result<Vec<AudioDevice>>;
+    fn listed(&self) -> Result<Vec<AudioInputDevice>>;
 
     /// The device `choice` names, opened with its ring holding `history`.
     fn open(&self, choice: &AudioInputChoice, history: Duration) -> Result<Box<dyn Capture>>;
@@ -112,8 +114,23 @@ trait Inputs: Send + Sync + 'static {
     fn push_samples(&self, samples: &[f32]);
 }
 
-/// Called when what the input tells changes, so an app idle between frames runs one to show it.
+/// Called when what a device tells changes, so an app idle between frames runs one to show it.
 type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// Changes `status` with `change`, waking the app when what a user `seen`s of it changed.
+fn publish_seen<S, T: PartialEq>(
+    status: &Mutex<S>,
+    seen: impl Fn(&S) -> T,
+    wake: &Wake,
+    change: impl FnOnce(&mut S),
+) {
+    let mut status = lock(status);
+    let before = seen(&status);
+    change(&mut status);
+    if seen(&status) != before {
+        wake();
+    }
+}
 
 /// What the task watching the input publishes, as of its last round.
 #[derive(Default)]
@@ -122,13 +139,13 @@ struct InputStatus {
     ring: Option<Ring>,
     device_name: Option<String>,
     /// The input devices plugged in, listed while [`Watch::listing`].
-    devices: Vec<AudioDevice>,
+    devices: Vec<AudioInputDevice>,
     problem: Option<Error>,
 }
 
 impl InputStatus {
     /// What a user sees of it: whether it changed is whether to wake the app.
-    fn seen(&self) -> (Option<String>, Vec<AudioDevice>, Option<String>) {
+    fn seen(&self) -> (Option<String>, Vec<AudioInputDevice>, Option<String>) {
         (
             self.device_name.clone(),
             self.devices.clone(),
@@ -159,7 +176,8 @@ impl Watch {
     }
 }
 
-/// How often the devices are listed again, and a stopped or failed device opened again.
+/// How often the input devices are listed again, and a stopped or failed device - an input or an
+/// output - opened again.
 const DEVICE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The machine's audio input: opened only while something reads it ([`Self::keep_open`]), by a
@@ -273,7 +291,7 @@ impl AudioInput {
 
     /// The input devices plugged in, as of the last listing: listed only while the input is kept
     /// open and [`Self::set_device_listing`] asks for them.
-    pub(super) fn devices(&self) -> Vec<AudioDevice> {
+    pub(super) fn devices(&self) -> Vec<AudioInputDevice> {
         lock(&self.watch.status).devices.clone()
     }
 
@@ -382,7 +400,7 @@ impl WatchAudioInput {
         task: &TaskContext,
         opens: bool,
     ) -> Result<(
-        Option<Result<Vec<AudioDevice>>>,
+        Option<Result<Vec<AudioInputDevice>>>,
         Option<Result<Box<dyn Capture>>>,
     )> {
         let inputs = self.inputs.clone();
@@ -402,37 +420,39 @@ impl WatchAudioInput {
     /// when what a user sees of it changed.
     fn publish(
         &self,
-        listed: Option<Result<Vec<AudioDevice>>>,
+        listed: Option<Result<Vec<AudioInputDevice>>>,
         opened: Option<Result<Box<dyn Capture>>>,
         capture: &mut Option<Box<dyn Capture>>,
         stopped: Option<Error>,
     ) {
-        let mut status = lock(&self.watch.status);
-        let seen = status.seen();
-        let mut problem = None;
-        match listed {
-            Some(Ok(devices)) => status.devices = devices,
-            Some(Err(error)) => problem = Some(error),
-            None => {}
-        }
-        match opened {
-            Some(Ok(opened)) => {
-                status.ring = Some(opened.ring());
-                status.device_name = Some(opened.device_name().to_owned());
-                *capture = Some(opened);
-            }
-            Some(Err(error)) => problem = Some(error),
-            None => {}
-        }
-        if let Some(capture) = capture {
-            capture.log_events();
-            problem = capture.problem().or(problem);
-        }
-        // Until a round sees the device reopened capture.
-        status.problem = problem.or(stopped);
-        if status.seen() != seen {
-            (self.watch.wake)();
-        }
+        publish_seen(
+            &self.watch.status,
+            InputStatus::seen,
+            &self.watch.wake,
+            |status| {
+                let mut problem = None;
+                match listed {
+                    Some(Ok(devices)) => status.devices = devices,
+                    Some(Err(error)) => problem = Some(error),
+                    None => {}
+                }
+                match opened {
+                    Some(Ok(opened)) => {
+                        status.ring = Some(opened.ring());
+                        status.device_name = Some(opened.device_name().to_owned());
+                        *capture = Some(opened);
+                    }
+                    Some(Err(error)) => problem = Some(error),
+                    None => {}
+                }
+                if let Some(capture) = capture {
+                    capture.log_events();
+                    problem = capture.problem().or(problem);
+                }
+                // Until a round sees the device reopened capture.
+                status.problem = problem.or(stopped);
+            },
+        );
     }
 }
 
@@ -440,7 +460,7 @@ impl WatchAudioInput {
 struct SystemInputs;
 
 impl Inputs for SystemInputs {
-    fn listed(&self) -> Result<Vec<AudioDevice>> {
+    fn listed(&self) -> Result<Vec<AudioInputDevice>> {
         capture::input_devices()
     }
 
@@ -455,8 +475,8 @@ impl Inputs for SystemInputs {
 const STAND_IN_DEVICE: &str = "Test input";
 
 /// [`AudioInput::stand_in`]'s one device.
-fn stand_in_device() -> AudioDevice {
-    AudioDevice {
+fn stand_in_device() -> AudioInputDevice {
+    AudioInputDevice {
         id: Some("stand-in:test-input".to_owned()),
         name: STAND_IN_DEVICE.to_owned(),
     }
@@ -472,7 +492,7 @@ struct StandInCapture {
 }
 
 impl Inputs for StandInInputs {
-    fn listed(&self) -> Result<Vec<AudioDevice>> {
+    fn listed(&self) -> Result<Vec<AudioInputDevice>> {
         Ok(vec![stand_in_device()])
     }
 
@@ -495,7 +515,9 @@ impl Capture for StandInCapture {
     fn ring(&self) -> Ring {
         self.ring.clone()
     }
+}
 
+impl DeviceStream for StandInCapture {
     fn device_name(&self) -> &str {
         STAND_IN_DEVICE
     }

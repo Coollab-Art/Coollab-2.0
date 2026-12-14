@@ -4,7 +4,7 @@
 //! from where it was copied from. Edits never touch files, so this is what
 //! does, off the UI thread (`208-Project Assets.md`).
 
-use crate::document::{AssetFile, AssetId, Document};
+use crate::document::{AssetId, Document};
 use crate::editor_state::EditorState;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -26,9 +26,7 @@ pub fn files_to_bring_in(
 ) -> Vec<AssetFileWrite> {
     let mut files = Vec::new();
     for (id, asset) in document.assets() {
-        let (AssetFile::Stored { .. }, Some(copy_from), Some(content_hash)) =
-            (&asset.file, &asset.copy_from, asset.content_hash)
-        else {
+        let Some((copy_from, content_hash)) = asset.copied_in_from() else {
             continue;
         };
         if brought_in.insert(*id, asset.revision) == Some(asset.revision) {
@@ -37,7 +35,7 @@ pub fn files_to_bring_in(
         files.push(AssetFileWrite {
             asset: *id,
             absolute_path: asset.path_in(folder, *id),
-            copy_from: copy_from.clone(),
+            copy_from: copy_from.to_owned(),
             content_hash,
         });
     }
@@ -52,6 +50,12 @@ pub struct AssetFileWrite {
     copy_from: PathBuf,
     /// What the file holds when it is up to date.
     content_hash: u64,
+}
+
+impl AssetFileWrite {
+    pub fn asset(&self) -> AssetId {
+        self.asset
+    }
 }
 
 #[derive(Debug)]

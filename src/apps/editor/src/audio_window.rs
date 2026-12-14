@@ -6,12 +6,14 @@ use crate::command::CommandQueue;
 use crate::command::commands::{audio, audio_window, machine_settings};
 use crate::command_button::{command_button, command_button_with};
 use crate::controllers::Controllers;
-use crate::document::{AudioSource, Document};
+use crate::document::{AssetId, AudioEnding, AudioSource, Document};
 use crate::errors::show_error_body;
-use control::{AudioDevice, AudioEnding, AudioInputChoice, AudioSnapshot, Devices};
+use control::{AudioInputChoice, AudioInputDevice, AudioSnapshot, Devices};
 use egui::{Button, ComboBox, ProgressBar, RichText, Ui, Window};
+use std::collections::BTreeMap;
 use std::time::Duration;
 use utils::{Clamped, MillisecondsShown, format_duration};
+use web_time::Instant;
 
 /// How much of the audio the level meter reads.
 const METER_HISTORY: Duration = Duration::from_millis(100);
@@ -48,23 +50,33 @@ pub fn show_audio_window(
         let source = document.audio_source();
         source_picker(ui, source, commands);
         ui.separator();
-        let snapshot = match source {
+        let moving = match source {
             AudioSource::Live => {
                 live_input(ui, chosen, devices, commands);
-                devices.audio_snapshot(METER_HISTORY)
+                devices.audio_input_name().is_some()
             }
             AudioSource::File {
                 asset,
                 name,
                 ending,
             } => {
-                audio_file(ui, *asset, name, *ending, devices, commands);
-                (devices.audio_playback()).snapshot(heard_at_in_nanoseconds, METER_HISTORY)
+                file_section(ui, *asset, name, *ending, devices, commands);
+                (devices.audio_playback())
+                    .heard_time_in_nanoseconds(Instant::now())
+                    .is_some()
             }
         };
+        let (snapshot, _) = devices.heard_audio(
+            source.heard_device(),
+            heard_at_in_nanoseconds,
+            METER_HISTORY,
+        );
         level_meter(ui, &snapshot);
-        // The level moves with no input event to run a frame.
-        ui.ctx().request_repaint_after(METER_REFRESH);
+        // The level moves with no input event to run a frame, while the input is open or the
+        // file plays.
+        if moving {
+            ui.ctx().request_repaint_after(METER_REFRESH);
+        }
     });
     if !open {
         commands.push(audio_window::Close);
@@ -95,19 +107,19 @@ fn live_input(
     commands: &mut CommandQueue,
 ) {
     device_combo(ui, chosen, devices, commands);
-    match devices.audio_device_name() {
+    match devices.audio_input_name() {
         Some(name) => ui.label(format!("Hearing {name}")),
         None => ui.weak("No device open"),
     };
-    if let Some(problem) = devices.audio_problem() {
+    if let Some(problem) = devices.audio_input_problem() {
         show_error_body(ui, &problem);
     }
 }
 
 /// The project's file: its name, its duration, what plays past its end, the device playing it.
-fn audio_file(
+fn file_section(
     ui: &mut Ui,
-    asset: crate::document::AssetId,
+    asset: AssetId,
     name: &str,
     ending: AudioEnding,
     devices: &Devices,
@@ -165,17 +177,17 @@ fn device_combo(
     devices: &Devices,
     commands: &mut CommandQueue,
 ) {
-    let labelled = labelled_devices(devices.audio_devices());
+    let labeled = labeled_devices(devices.audio_input_devices());
     let mut picked = chosen.clone();
     ComboBox::from_label("Input")
-        .selected_text(choice_label(chosen, &labelled))
+        .selected_text(choice_label(chosen, &labeled))
         .show_ui(ui, |ui| {
             ui.selectable_value(
                 &mut picked,
                 AudioInputChoice::Default,
-                choice_label(&AudioInputChoice::Default, &labelled),
+                choice_label(&AudioInputChoice::Default, &labeled),
             );
-            for (device, label) in &labelled {
+            for (device, label) in &labeled {
                 ui.selectable_value(&mut picked, AudioInputChoice::Device(device.clone()), label);
             }
         });
@@ -189,8 +201,8 @@ fn device_combo(
 
 /// Each device with the label it is listed by: its name, numbered from its second on among the
 /// devices of that name - "USB Mic", "USB Mic (2)" - so two identical devices can be told apart.
-fn labelled_devices(devices: Vec<AudioDevice>) -> Vec<(AudioDevice, String)> {
-    let mut seen = std::collections::BTreeMap::<String, usize>::new();
+fn labeled_devices(devices: Vec<AudioInputDevice>) -> Vec<(AudioInputDevice, String)> {
+    let mut seen = BTreeMap::<String, usize>::new();
     devices
         .into_iter()
         .map(|device| {
@@ -205,11 +217,11 @@ fn labelled_devices(devices: Vec<AudioDevice>) -> Vec<(AudioDevice, String)> {
         .collect()
 }
 
-/// What `choice` is shown as: a device listed as `labelled` labels it, one missing its name.
-fn choice_label(choice: &AudioInputChoice, labelled: &[(AudioDevice, String)]) -> String {
+/// What `choice` is shown as: a device listed as `labeled` labels it, one missing its name.
+fn choice_label(choice: &AudioInputChoice, labeled: &[(AudioInputDevice, String)]) -> String {
     match choice {
         AudioInputChoice::Default => "The system's default".to_owned(),
-        AudioInputChoice::Device(device) => (labelled.iter())
+        AudioInputChoice::Device(device) => (labeled.iter())
             .find(|(listed, _)| listed == device)
             .map_or_else(|| device.name.clone(), |(_, label)| label.clone()),
     }
@@ -241,8 +253,8 @@ fn meter_fill(samples: &[f32]) -> f32 {
 mod tests {
     use super::*;
 
-    fn device(id: &str, name: &str) -> AudioDevice {
-        AudioDevice {
+    fn device(id: &str, name: &str) -> AudioInputDevice {
+        AudioInputDevice {
             id: Some(id.to_owned()),
             name: name.to_owned(),
         }
@@ -251,15 +263,15 @@ mod tests {
     /// Two devices of one name are listed apart, in list order, the first as it is named.
     #[test]
     fn devices_of_one_name_are_numbered() {
-        let labelled = labelled_devices(vec![
+        let labeled = labeled_devices(vec![
             device("1", "USB Mic"),
             device("2", "Mixer"),
             device("3", "USB Mic"),
         ]);
-        let labels: Vec<&str> = labelled.iter().map(|(_, label)| label.as_str()).collect();
+        let labels: Vec<&str> = labeled.iter().map(|(_, label)| label.as_str()).collect();
         assert_eq!(labels[0], "USB Mic", "the first as it is named");
         assert!(labels[2].contains("USB Mic") && labels[2] != labels[0]);
         let second = AudioInputChoice::Device(device("3", "USB Mic"));
-        assert_eq!(choice_label(&second, &labelled), labels[2]);
+        assert_eq!(choice_label(&second, &labeled), labels[2]);
     }
 }

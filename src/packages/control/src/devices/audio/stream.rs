@@ -1,8 +1,9 @@
 //! What a cpal stream's error callback, on the audio thread, leaves for the task watching it - the
 //! capture's and the playback's alike.
 
-use std::sync::Mutex;
+use super::DeviceStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use utils::{Error, lock};
 use web_time::Instant;
@@ -71,7 +72,7 @@ impl StreamEvents {
     /// Diagnostics, at `info`: worth having in every log, since a report of jittery
     /// audio-reactive visuals or of a crackling song is explained by them, and rare - a burst of
     /// dropouts is one line.
-    pub(super) fn log(&self, dropouts: &mut DropoutTally) {
+    fn log(&self, dropouts: &mut DropoutTally) {
         let what = self.direction.name();
         if self.rerouted.swap(false, Ordering::Relaxed) {
             tracing::info!("{what}: the system switched the device, and the stream followed it");
@@ -91,12 +92,50 @@ impl StreamEvents {
     }
 }
 
+/// A cpal stream, running until dropped: the capture's or the playback's.
+pub(super) struct OpenStream {
+    _stream: cpal::Stream,
+    events: Arc<StreamEvents>,
+    device_name: String,
+    dropouts: DropoutTally,
+}
+
+impl OpenStream {
+    /// `stream` of the device `device_name`, whose error callback records into `events`.
+    pub(super) fn new(
+        stream: cpal::Stream,
+        events: Arc<StreamEvents>,
+        device_name: String,
+    ) -> Self {
+        Self {
+            _stream: stream,
+            events,
+            device_name,
+            dropouts: DropoutTally::default(),
+        }
+    }
+}
+
+impl DeviceStream for OpenStream {
+    fn device_name(&self) -> &str {
+        &self.device_name
+    }
+
+    fn problem(&self) -> Option<Error> {
+        self.events.problem()
+    }
+
+    fn log_events(&mut self) {
+        self.events.log(&mut self.dropouts);
+    }
+}
+
 /// How long dropouts are counted before they are logged as one line.
 const DROPOUT_WINDOW: Duration = Duration::from_secs(5);
 
 /// Dropouts counted over a few seconds, so a burst of them is one log line.
 #[derive(Default)]
-pub(super) struct DropoutTally {
+struct DropoutTally {
     count: u64,
     /// When the first dropout not logged yet came.
     since: Option<Instant>,

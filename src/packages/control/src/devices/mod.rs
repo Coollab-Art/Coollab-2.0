@@ -7,9 +7,10 @@ mod virtual_controller;
 use crate::{ControlEvent, DeviceName};
 use audio::AudioInput;
 pub use audio::{
-    AUDIO_FILE_EXTENSIONS, AudioDevice, AudioEnding, AudioFile, AudioInputChoice, AudioPlayback,
-    AudioSnapshot, STAND_IN_OUTPUT_RATE_IN_HERTZ,
+    AudioEnding, AudioFile, AudioInputChoice, AudioInputDevice, AudioPlayback, AudioSnapshot,
+    STAND_IN_OUTPUT_RATE_IN_HERTZ,
 };
+pub use media::AUDIO_FILE_EXTENSIONS;
 use midi::MidiPorts;
 pub use midi::UnopenedPort;
 use std::collections::VecDeque;
@@ -26,10 +27,19 @@ pub use virtual_controller::*;
 /// audio file, heard on the output device while a file is set.
 pub struct Devices {
     midi: Option<MidiPorts>,
-    audio: AudioInput,
+    audio_input: AudioInput,
     audio_playback: AudioPlayback,
     virtual_controller: VirtualController,
     events: Events,
+}
+
+/// Which device the audio role hears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeardAudio {
+    /// The audio input.
+    Live,
+    /// The file the playback plays ([`AudioPlayback::set_file`]).
+    File,
 }
 
 /// Whether [`Devices`] opens the computer's devices.
@@ -37,7 +47,7 @@ pub struct Devices {
 pub enum OpenDevices {
     Yes,
     /// Only the virtual controller, a stand-in audio input fed by
-    /// [`Devices::push_audio_samples`], and a stand-in audio output playing what
+    /// [`Devices::push_audio_input_samples`], and a stand-in audio output playing what
     /// [`AudioPlayback::advance_stand_in_output`] asks: for tests, which must not hear a
     /// controller or a microphone of the machine running them, nor play on its speakers.
     No,
@@ -60,11 +70,13 @@ impl EventQueue {
 }
 
 impl Devices {
-    /// Watches the MIDI ports with a task of `tasks`, opening each one plugged in, when
-    /// `open_devices` says so, until dropped; else hears the virtual controller and a stand-in
-    /// audio input only. Calls `wake` on each event a device sends, from the thread it arrives on,
-    /// and when what the audio input tells changes: an app idle between frames runs one to read
-    /// it. The audio input opens once kept open ([`Self::keep_audio_open`]).
+    /// Watches the MIDI ports with a task of `tasks`, opening each one plugged in, and plays on
+    /// the system's output device, when `open_devices` says so, until dropped; else hears the
+    /// virtual controller and a stand-in audio input only, and plays on a stand-in output. Calls
+    /// `wake` on each event a device sends, from the thread it arrives on, and when what the audio
+    /// input or the playback tells changes: an app idle between frames runs one to read it. The
+    /// audio input opens once kept open ([`Self::keep_audio_input_open`]), the output once a file
+    /// plays ([`AudioPlayback::set_file`]).
     pub fn new(
         tasks: &Tasks,
         open_devices: OpenDevices,
@@ -83,7 +95,7 @@ impl Devices {
                 OpenDevices::Yes => Some(MidiPorts::watch(tasks, events.clone())),
                 OpenDevices::No => None,
             },
-            audio: match open_devices {
+            audio_input: match open_devices {
                 OpenDevices::Yes => AudioInput::system(wake.clone()),
                 OpenDevices::No => AudioInput::stand_in(wake.clone()),
             },
@@ -132,46 +144,57 @@ impl Devices {
 
     /// Makes `wanted` the audio input to open: reopened at once while kept open.
     pub fn set_audio_input(&mut self, tasks: &Tasks, wanted: &AudioInputChoice) {
-        self.audio.set_wanted(tasks, wanted);
+        self.audio_input.set_wanted(tasks, wanted);
     }
 
     /// Keeps the audio input open, its ring holding `history` at least, or closes it on `None`:
     /// what nothing reads holds no microphone, and asks for no permission.
-    pub fn keep_audio_open(&mut self, tasks: &Tasks, history: Option<Duration>) {
-        self.audio.keep_open(tasks, history);
+    pub fn keep_audio_input_open(&mut self, tasks: &Tasks, history: Option<Duration>) {
+        self.audio_input.keep_open(tasks, history);
     }
 
-    /// Lists the audio input devices plugged in while `listing`, for [`Self::audio_devices`]:
-    /// only while someone looks at them, listing being slow on some systems.
-    pub fn set_audio_device_listing(&mut self, listing: bool) {
-        self.audio.set_device_listing(listing);
+    /// Lists the audio input devices plugged in while `listing`, for
+    /// [`Self::audio_input_devices`]: only while someone looks at them, listing being slow on some
+    /// systems.
+    pub fn set_audio_input_listing(&mut self, listing: bool) {
+        self.audio_input.set_device_listing(listing);
     }
 
-    /// The last `history` of the audio input: silence while none is open.
-    pub fn audio_snapshot(&self, history: Duration) -> AudioSnapshot {
-        self.audio.snapshot(history)
+    /// The `history` of the audio `heard` ending at `end_in_nanoseconds` on the clock's timeline:
+    /// the input's latest, or the window of the file playing there; and whether it is all decoded,
+    /// a file's window being silence where it is not decoded yet.
+    pub fn heard_audio(
+        &self,
+        heard: HeardAudio,
+        end_in_nanoseconds: i64,
+        history: Duration,
+    ) -> (AudioSnapshot, bool) {
+        match heard {
+            HeardAudio::Live => (self.audio_input.snapshot(history), true),
+            HeardAudio::File => self.audio_playback.snapshot(end_in_nanoseconds, history),
+        }
     }
 
     /// The name of the audio input open, if one is.
-    pub fn audio_device_name(&self) -> Option<String> {
-        self.audio.device_name()
+    pub fn audio_input_name(&self) -> Option<String> {
+        self.audio_input.device_name()
     }
 
     /// The audio input devices plugged in, listed while the input is kept open and
-    /// [`Self::set_audio_device_listing`] asks for them.
-    pub fn audio_devices(&self) -> Vec<AudioDevice> {
-        self.audio.devices()
+    /// [`Self::set_audio_input_listing`] asks for them.
+    pub fn audio_input_devices(&self) -> Vec<AudioInputDevice> {
+        self.audio_input.devices()
     }
 
     /// What keeps the audio input from being heard now, if anything.
-    pub fn audio_problem(&self) -> Option<Error> {
-        self.audio.problem()
+    pub fn audio_input_problem(&self) -> Option<Error> {
+        self.audio_input.problem()
     }
 
     /// Feeds the stand-in audio input of [`OpenDevices::No`] interleaved stereo `samples`, at
     /// `slots::SILENT_SAMPLE_RATE_IN_HERTZ`: nothing on the machine's own.
-    pub fn push_audio_samples(&self, samples: &[f32]) {
-        self.audio.push_samples(samples);
+    pub fn push_audio_input_samples(&self, samples: &[f32]) {
+        self.audio_input.push_samples(samples);
     }
 
     /// The playback of the project's audio file.

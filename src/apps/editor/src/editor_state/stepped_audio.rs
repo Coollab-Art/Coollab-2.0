@@ -6,7 +6,6 @@
 use super::EditorState;
 use super::audio_source::heard_snapshot;
 use super::driven_simulation::{PlotView, role_values};
-use crate::audio_window;
 use crate::document::AudioSource;
 use crate::preview_png::PNG_STORAGE;
 use control::AudioSnapshot;
@@ -18,22 +17,6 @@ use std::time::Duration;
 use utils::{ImageSize, Result};
 
 impl EditorState {
-    /// Keeps the audio input open while something hears it - the preview's simulation, a widget
-    /// render's, or the Audio window's level meter - holding the longest window any reads, from
-    /// the device this machine's settings name; closed while the project hears a file. `Err`
-    /// while the input can't be heard (`Devices::audio_problem`).
-    pub(super) fn keep_audio_input_open(&mut self) -> Result<()> {
-        let window_open = self.controllers.audio_window_open;
-        let history = (self.stepped_audio_history())
-            .max(audio_window::history_read(window_open))
-            .filter(|_| self.hears_live_input());
-        let devices = self.controllers.devices_mut();
-        devices.set_audio_input(&self.tasks, &self.settings.machine.audio_input);
-        devices.set_audio_device_listing(window_open);
-        devices.keep_audio_open(&self.tasks, history);
-        devices.audio_problem().map_or(Ok(()), Err)
-    }
-
     /// How much of the audio the simulations stepped with the preview read - the preview's and
     /// the widget renders' -, if they read any: the longest window any reads.
     pub(super) fn stepped_audio_history(&self) -> Option<Duration> {

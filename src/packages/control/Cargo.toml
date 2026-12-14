@@ -21,6 +21,7 @@ wmidi = {workspace = true}
 
 [dev-dependencies]
 benchmark = {path = "../benchmark"}
+media = {path = "../media", features = ["test-support"]}
 
 [lints]
 workspace = true

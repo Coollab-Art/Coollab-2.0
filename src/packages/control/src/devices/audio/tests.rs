@@ -32,7 +32,7 @@ impl Drop for FakeCapture {
 }
 
 impl Inputs for FakeInputs {
-    fn listed(&self) -> Result<Vec<AudioDevice>> {
+    fn listed(&self) -> Result<Vec<AudioInputDevice>> {
         Ok(lock(&self.names)
             .iter()
             .map(|name| fake_device(name))
@@ -68,7 +68,9 @@ impl Capture for FakeCapture {
     fn ring(&self) -> Ring {
         self.ring.clone()
     }
+}
 
+impl DeviceStream for FakeCapture {
     fn device_name(&self) -> &str {
         &self.name
     }
@@ -97,8 +99,8 @@ impl FakeInputs {
 }
 
 /// The device a [`FakeInputs`] lists for `name`.
-fn fake_device(name: &str) -> AudioDevice {
-    AudioDevice {
+fn fake_device(name: &str) -> AudioInputDevice {
+    AudioInputDevice {
         id: Some(format!("fake:{name}")),
         name: name.to_owned(),
     }
@@ -216,8 +218,8 @@ fn another_device_wanted_replaces_the_open_one() {
     assert_eq!(input.device_name().as_deref(), Some("Mixer"));
 }
 
-fn device(id: Option<&str>, name: &str) -> AudioDevice {
-    AudioDevice {
+fn device(id: Option<&str>, name: &str) -> AudioInputDevice {
+    AudioInputDevice {
         id: id.map(str::to_owned),
         name: name.to_owned(),
     }
@@ -241,14 +243,14 @@ fn a_device_is_found_by_its_id_else_by_its_name() {
     assert_eq!(id_gone.find_among(plugged).unwrap(), 1);
 }
 
-/// Plugged in under neither its id nor its name: an error naming it.
+/// Plugged in under neither its id nor its name: an error the user can act on.
 #[test]
 fn a_device_plugged_in_under_neither_its_id_nor_its_name_is_missing() {
     let plugged = [(device(Some("usb:1"), "Microphone"), ())];
     let error = device(Some("usb:2"), "Mixer")
         .find_among(plugged)
         .unwrap_err();
-    assert!(error.to_string().contains("Mixer"));
+    assert_eq!(error.kind(), utils::ErrorKind::User);
 }
 
 /// The snapshot is the last history of the device open, its samples in order.

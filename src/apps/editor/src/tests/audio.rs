@@ -6,7 +6,7 @@ use crate::command::commands::{audio_window, machine_settings, preview};
 use crate::errors::StatusKey;
 use crate::settings::{MachineSettings, SettingsFile};
 use crate::test_harness::TestEditor;
-use control::{AudioDevice, AudioInputChoice};
+use control::{AudioInputChoice, AudioInputDevice};
 use egui::Pos2;
 use runtime::Data;
 use serde_json::json;
@@ -24,7 +24,7 @@ fn choose_input(editor: &mut TestEditor, choice: &AudioInputChoice) {
 fn hear_the_test_input(editor: &mut TestEditor) {
     editor.run_command(audio_window::Open).unwrap();
     editor.step_until("the test input heard", |editor| {
-        editor.controller_devices().audio_device_name().as_deref() == Some("Test input")
+        editor.controller_devices().audio_input_name().as_deref() == Some("Test input")
     });
     assert!(editor.errors.status(&StatusKey::AudioDevice).is_none());
 }
@@ -36,11 +36,11 @@ fn the_audio_input_chosen_is_still_heard_after_a_restart() {
     let mut editor = TestEditor::new();
     hear_the_test_input(&mut editor);
     editor.step_until("the devices listed", |editor| {
-        !editor.controller_devices().audio_devices().is_empty()
+        !editor.controller_devices().audio_input_devices().is_empty()
     });
-    let listed = editor.controller_devices().audio_devices().remove(0);
+    let listed = editor.controller_devices().audio_input_devices().remove(0);
     assert!(listed.id.is_some());
-    let renamed = AudioInputChoice::Device(AudioDevice {
+    let renamed = AudioInputChoice::Device(AudioInputDevice {
         name: "Test input, renamed".to_owned(),
         ..listed
     });
@@ -64,7 +64,7 @@ fn an_audio_input_saved_by_its_name_is_still_heard() {
     });
     assert_eq!(
         editor.settings().machine.audio_input,
-        AudioInputChoice::Device(AudioDevice {
+        AudioInputChoice::Device(AudioInputDevice {
             id: None,
             name: "Test input".to_owned(),
         })
@@ -72,13 +72,13 @@ fn an_audio_input_saved_by_its_name_is_still_heard() {
     hear_the_test_input(&mut editor);
 }
 
-/// A device chosen but plugged in under neither its id nor its name says so, naming it, while
+/// A device chosen but plugged in under neither its id nor its name says so, while
 /// something hears the input, here the Audio window's level meter, and no longer once a device
 /// plugged in is chosen.
 #[test]
 fn a_missing_audio_input_is_a_status_while_heard() {
     let mut editor = TestEditor::new();
-    let mixer = AudioDevice {
+    let mixer = AudioInputDevice {
         id: Some("usb:mixer".to_owned()),
         name: "Mixer".to_owned(),
     };
@@ -91,7 +91,7 @@ fn a_missing_audio_input_is_a_status_while_heard() {
         editor.errors.status(&StatusKey::AudioDevice).is_some()
     });
     let missing = editor.take_error().unwrap();
-    assert!(missing.to_string().contains("Mixer"));
+    assert_eq!(missing.kind(), utils::ErrorKind::User);
 
     choose_input(&mut editor, &AudioInputChoice::Default);
     editor.step_until("the default device opened", |editor| {
@@ -121,7 +121,7 @@ fn the_preview_hears_the_input_frozen_while_paused() {
     place(&mut editor, "audio.fs", Pos2::ZERO);
     editor
         .controller_devices()
-        .push_audio_samples(&[0.25, -0.25]);
+        .push_audio_input_samples(&[0.25, -0.25]);
     editor.step_until("the preview hears the pushed samples", |editor| {
         last_left_sample(editor) == Some(0.25)
     });
@@ -130,7 +130,7 @@ fn the_preview_hears_the_input_frozen_while_paused() {
     editor.settle();
     editor
         .controller_devices()
-        .push_audio_samples(&[0.75, -0.75]);
+        .push_audio_input_samples(&[0.75, -0.75]);
     editor.settle();
     assert_eq!(last_left_sample(&editor), Some(0.25), "frozen while paused");
 

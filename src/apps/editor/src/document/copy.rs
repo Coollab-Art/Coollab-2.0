@@ -71,7 +71,7 @@ impl AssetPlan {
                 let id = AssetId::new()?;
                 self.edits.push(Edit::AddAsset {
                     id,
-                    asset: stored_asset(document, file, 0),
+                    asset: Asset::stored(&file.path, file.content_hash, 0, document.own_name()),
                 });
                 id
             }
@@ -105,21 +105,15 @@ impl AssetPlan {
         }
         self.edits.push(Edit::UpdateAsset {
             id,
-            asset: stored_asset(document, file, asset.revision + 1),
+            asset: Asset::stored(
+                &file.path,
+                file.content_hash,
+                asset.revision + 1,
+                document.own_name(),
+            ),
         });
         self.overwritten.insert(id);
         Some(id)
-    }
-}
-
-/// An asset stored in the project, copied in from `file`.
-fn stored_asset(document: &Document, file: &FileOnDisk, revision: u64) -> Asset {
-    Asset {
-        file: AssetFile::stored_like(&file.path),
-        copy_from: Some(file.path.clone()),
-        content_hash: file.content_hash,
-        revision,
-        refreshed_by: document.own_name(),
     }
 }
 

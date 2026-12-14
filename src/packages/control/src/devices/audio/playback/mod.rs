@@ -13,12 +13,12 @@ mod shared;
 mod tests;
 mod timeline_ring;
 
+use super::{DEVICE_CHECK_INTERVAL, DeviceStream, Wake, publish_seen};
 use crate::AudioSnapshot;
 use derivative::Derivative;
 use output::SystemOutputs;
 use read_ahead::ReadAudioAhead;
 use render::Renderer;
-use serde::{Deserialize, Serialize};
 use shared::PlaybackShared;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,11 +31,8 @@ use tasks::{
 use utils::{Error, Result, lock, user_error};
 use web_time::Instant;
 
-/// What plays past the end of the project's audio file.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
+/// What plays past the end of the audio file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum AudioEnding {
     /// The file again, from its start: the time read modulo its duration.
     #[default]
@@ -50,21 +47,11 @@ pub struct AudioFile {
     pub path: PathBuf,
     /// Bumped when the file at `path` changes: what opens it again.
     pub revision: u64,
-    pub ending: AudioEnding,
 }
-
-/// The extensions of the audio files the playback reads: those whose demuxer our FFmpeg build
-/// enables (`.github/scripts/build-ffmpeg.sh`).
-pub const AUDIO_FILE_EXTENSIONS: &[&str] = &[
-    "wav", "mp3", "flac", "aac", "aif", "aiff", "ogg", "oga", "opus", "m4a",
-];
 
 /// The rate of [`AudioPlayback::stand_in`]'s device: another than the file's, so the tests see
 /// the playback resample.
 pub const STAND_IN_OUTPUT_RATE_IN_HERTZ: u32 = 44_100;
-
-/// Called when what the playback tells changes, so an app idle between frames runs one to show it.
-type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// What the read-ahead tells of the file: its duration once opened, or why it can't be played.
 struct FileStatus {
@@ -88,34 +75,22 @@ impl FileStatus {
                 Err(error) => Err(error.to_string()),
             })
         };
-        let mut current = lock(&self.status);
-        let before = shown(&current);
-        *current = Some(status);
-        if shown(&current) != before {
-            (self.wake)();
-        }
+        publish_seen(&self.status, shown, &self.wake, |current| {
+            *current = Some(status);
+        });
     }
 }
 
 /// Where the output devices come from: the system's, or a stand-in.
 trait Outputs: Send + Sync + 'static {
     /// The default output device, opened to play `shared`.
-    fn open(&self, shared: Arc<PlaybackShared>) -> Result<Box<dyn OutputStream>>;
+    fn open(&self, shared: Arc<PlaybackShared>) -> Result<Box<dyn DeviceStream>>;
 
     /// Plays `device_frames` on a stand-in device: nothing on a real one, which plays on its own.
     fn advance(&self, device_frames: usize);
 
     /// Plugs a stand-in device in or out: nothing on a real one.
     fn set_plugged(&self, plugged: bool);
-}
-
-/// An open output device, playing until dropped.
-trait OutputStream: Send + 'static {
-    fn device_name(&self) -> &str;
-    /// What stops it playing now, if anything: its device unplugged, another app taking it.
-    fn problem(&self) -> Option<Error>;
-    /// Logs what its stream went through that needs no action.
-    fn log_events(&mut self);
 }
 
 /// What the task watching the output publishes, as of its last round.
@@ -134,9 +109,6 @@ impl OutputStatus {
         )
     }
 }
-
-/// How often a lost or failed output device is opened again.
-const DEVICE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The project's audio file, played: decoded ahead by one task, heard through the default output
 /// device another task opens - both only while a file is set.
@@ -179,15 +151,16 @@ impl AudioPlayback {
     }
 
     /// Plays `file`, or nothing on `None`, closing the output device: what plays nothing holds
-    /// no device. Another file - or another revision or ending of it - is read from scratch.
+    /// no device. Another file - or another revision of it - is read from scratch.
     pub fn set_file(&mut self, tasks: &Tasks, file: Option<&AudioFile>) {
         if self.file.as_ref() == file {
             return;
         }
         self.file = file.cloned();
-        // Dropped first, so the old file's task writes no more into the ring.
+        // Its task stops at its next await, but a decoding slice running meanwhile finishes: its
+        // writes are refused from now on.
         self.read_ahead = None;
-        lock(&self.shared.ring).clear();
+        let writer = lock(&self.shared.ring).start_over();
         self.file_status = Arc::new(FileStatus::new(self.wake.clone()));
         let Some(file) = file else {
             self.output = None;
@@ -196,6 +169,7 @@ impl AudioPlayback {
         };
         let read_ahead = tasks.spawn(ReadAudioAhead {
             file: file.clone(),
+            writer,
             shared: self.shared.clone(),
             status: self.file_status.clone(),
         });
@@ -222,6 +196,20 @@ impl AudioPlayback {
         }
     }
 
+    /// The file it plays, if any.
+    pub fn file(&self) -> Option<&AudioFile> {
+        self.file.as_ref()
+    }
+
+    /// Makes `ending` what plays past the file's end: the file is not opened again, only laid
+    /// anew on the timeline - not decoded until the read-ahead's next round.
+    pub fn set_ending(&self, ending: AudioEnding) {
+        if self.shared.ending() != ending {
+            self.shared.set_ending(ending);
+            lock(&self.shared.ring).forget();
+        }
+    }
+
     /// Plays or pauses, at `speed` - how many seconds of the file a second of real time plays,
     /// resampled, so the pitch follows -, keeping `history` behind the position for the analysis.
     pub fn drive(&self, playing: bool, speed: f64, history: Duration) {
@@ -235,6 +223,30 @@ impl AudioPlayback {
         self.shared.seek(time_in_nanoseconds);
     }
 
+    /// Moves the clock a driver steps, once per frame at `now`, the playback with it: first to
+    /// where the clock was moved since the last frame, `moved_to`; then `step` moves the clock -
+    /// by the time heard it is given while the output device plays the file, which the clock
+    /// follows, the audio being the master clock; by real time on `None` - and returns its time.
+    pub fn advance_clock(
+        &self,
+        now: Instant,
+        moved_to: Option<i64>,
+        step: impl FnOnce(Option<i64>) -> i64,
+    ) {
+        if let Some(moved_to) = moved_to {
+            self.seek(moved_to);
+        }
+        let heard = self.heard_time_in_nanoseconds(now);
+        let time = step(heard);
+        if heard.is_none() && self.file.is_some() {
+            // Paused, or no device playing it: the playback stays where the clock is, so the
+            // analysis reads the window at its time and the song resumes from there. An atomic
+            // stored each frame; the read-ahead decodes from a seek only once it moved away from
+            // what the ring holds.
+            self.seek(time);
+        }
+    }
+
     /// The time heard at `now`, on the clock's timeline, while the output device plays the file:
     /// what the preview's clock follows. `None` while paused, or with no output device.
     pub fn heard_time_in_nanoseconds(&self, now: Instant) -> Option<i64> {
@@ -243,16 +255,11 @@ impl AudioPlayback {
     }
 
     /// The `history` of the file ending at `end_in_nanoseconds` on the clock's timeline, laid on
-    /// the audio role's channels: silence where it is not decoded yet, before the file's start
-    /// and, with [`AudioEnding::Silence`], past its end.
-    pub fn snapshot(&self, end_in_nanoseconds: i64, history: Duration) -> AudioSnapshot {
+    /// the audio role's channels - silence before the file's start and, with
+    /// [`AudioEnding::Silence`], past its end -, and whether it is all decoded: else it is silence
+    /// where the file is not decoded yet, which a paused preview would keep hearing.
+    pub fn snapshot(&self, end_in_nanoseconds: i64, history: Duration) -> (AudioSnapshot, bool) {
         self.shared.snapshot(end_in_nanoseconds, history)
-    }
-
-    /// Whether [`Self::snapshot`] of the same window is the file's: else it is silence where the
-    /// file is not decoded yet, which a paused preview would keep hearing.
-    pub fn holds(&self, end_in_nanoseconds: i64, history: Duration) -> bool {
-        self.shared.holds(end_in_nanoseconds, history)
     }
 
     /// How long the file plays, once it is open and says.
@@ -309,12 +316,12 @@ struct WatchAudioOutput {
 }
 
 /// An output stream, which tells the playback while it is open.
-struct OpenStream {
-    stream: Box<dyn OutputStream>,
+struct PlayingStream {
+    stream: Box<dyn DeviceStream>,
     shared: Arc<PlaybackShared>,
 }
 
-impl Drop for OpenStream {
+impl Drop for PlayingStream {
     fn drop(&mut self) {
         self.shared.set_stream_open(false);
     }
@@ -370,7 +377,7 @@ impl Task for WatchAudioOutput {
     }
 
     async fn run(self, task: TaskContext) -> Result<()> {
-        let mut stream: Option<OpenStream> = None;
+        let mut stream: Option<PlayingStream> = None;
         loop {
             let stopped = stream.as_ref().and_then(|open| open.stream.problem());
             if stopped.is_some() {
@@ -396,15 +403,15 @@ impl WatchAudioOutput {
     /// of it changed.
     fn publish(
         &self,
-        opened: Option<Result<Box<dyn OutputStream>>>,
-        stream: &mut Option<OpenStream>,
+        opened: Option<Result<Box<dyn DeviceStream>>>,
+        stream: &mut Option<PlayingStream>,
         stopped: Option<Error>,
     ) {
         let mut problem = None;
         match opened {
             Some(Ok(opened)) => {
                 self.shared.set_stream_open(true);
-                *stream = Some(OpenStream {
+                *stream = Some(PlayingStream {
                     stream: opened,
                     shared: self.shared.clone(),
                 });
@@ -416,14 +423,11 @@ impl WatchAudioOutput {
             open.stream.log_events();
             problem = open.stream.problem().or(problem);
         }
-        let mut status = lock(&self.status);
-        let seen = status.seen();
-        status.device_name = (stream.as_ref()).map(|open| open.stream.device_name().to_owned());
-        // Until a round sees the device reopened.
-        status.problem = problem.or(stopped);
-        if status.seen() != seen {
-            (self.wake)();
-        }
+        publish_seen(&self.status, OutputStatus::seen, &self.wake, |status| {
+            status.device_name = (stream.as_ref()).map(|open| open.stream.device_name().to_owned());
+            // Until a round sees the device reopened.
+            status.problem = problem.or(stopped);
+        });
     }
 }
 
@@ -444,7 +448,7 @@ struct StandInStream {
 }
 
 impl Outputs for StandInOutputs {
-    fn open(&self, shared: Arc<PlaybackShared>) -> Result<Box<dyn OutputStream>> {
+    fn open(&self, shared: Arc<PlaybackShared>) -> Result<Box<dyn DeviceStream>> {
         if self.unplugged.load(Ordering::SeqCst) {
             return Err(user_error!("no audio output device")
                 .fix("connect speakers or headphones: the song plays once one is"));
@@ -459,7 +463,7 @@ impl Outputs for StandInOutputs {
     fn advance(&self, device_frames: usize) {
         if let Some(renderer) = &mut *lock(&self.renderer) {
             let mut output = vec![0.0_f32; 2 * device_frames];
-            renderer.render(&mut output, None, Duration::ZERO, |sample| sample);
+            renderer.render(&mut output, None, Duration::ZERO);
         }
     }
 
@@ -468,7 +472,7 @@ impl Outputs for StandInOutputs {
     }
 }
 
-impl OutputStream for StandInStream {
+impl DeviceStream for StandInStream {
     fn device_name(&self) -> &str {
         STAND_IN_DEVICE
     }

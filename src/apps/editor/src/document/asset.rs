@@ -52,6 +52,35 @@ pub enum AssetFile {
 }
 
 impl Asset {
+    /// A file stored in the project, copied in from `copy_from`, whose bytes
+    /// hash to `content_hash`, at `revision`, written by `refreshed_by`.
+    pub fn stored(
+        copy_from: &Path,
+        content_hash: Option<u64>,
+        revision: u64,
+        refreshed_by: Option<String>,
+    ) -> Self {
+        Asset {
+            file: AssetFile::stored_like(copy_from),
+            copy_from: Some(copy_from.to_owned()),
+            content_hash,
+            revision,
+            refreshed_by,
+        }
+    }
+
+    /// Where its file is copied in from, and the hash of the bytes it is to
+    /// hold, while it is a stored file the project copies in
+    /// (`project::BringInAssetFiles`).
+    pub fn copied_in_from(&self) -> Option<(&Path, u64)> {
+        match (&self.file, &self.copy_from, self.content_hash) {
+            (AssetFile::Stored { .. }, Some(copy_from), Some(content_hash)) => {
+                Some((copy_from, content_hash))
+            }
+            _ => None,
+        }
+    }
+
     /// Where its file is, relative to the project's folder: what the runtime
     /// reads.
     pub fn path(&self, id: AssetId) -> PathBuf {

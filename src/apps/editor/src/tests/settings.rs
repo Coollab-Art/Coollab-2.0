@@ -10,7 +10,7 @@ use crate::settings::{
 use crate::test_harness::TestEditor;
 use crate::theme::Theme;
 use crate::window_placement::WindowPlacement;
-use control::{AudioDevice, AudioInputChoice};
+use control::{AudioInputChoice, AudioInputDevice};
 use persistence::Migration;
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -92,7 +92,7 @@ fn every_versions_files_still_load() {
         read_fixture("machine_settings.v1.json5", MachineSettings::MIGRATIONS);
     assert_eq!(machine.name.as_deref(), Some("laptop"));
     let mixer = |id: Option<&str>| {
-        AudioInputChoice::Device(AudioDevice {
+        AudioInputChoice::Device(AudioInputDevice {
             id: id.map(str::to_owned),
             name: "Mixer".to_owned(),
         })

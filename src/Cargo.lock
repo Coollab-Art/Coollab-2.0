@@ -1938,6 +1938,7 @@ dependencies = [
  "libc",
  "loro",
  "machine-info",
+ "media",
  "meval",
  "okhsl",
  "opener",

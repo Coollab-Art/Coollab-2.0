@@ -9,7 +9,7 @@ use super::WatchLookedForAt;
 use crate::document::{AssetFile, AssetId, AssetUser, Origin, ParticleChanges, SceneId};
 use crate::errors::{Location, StatusKey};
 use crate::project::{
-    BringInAssetFiles, Check, CheckProjectFiles, Found, StartWatchingProjectFiles,
+    AssetFileWrite, BringInAssetFiles, Check, CheckProjectFiles, Found, StartWatchingProjectFiles,
     files_to_bring_in, files_to_watch, gather,
 };
 use crate::watching::keep_watching;
@@ -41,8 +41,9 @@ impl EditorState {
         if files.is_empty() {
             return;
         }
+        let assets = files.iter().map(AssetFileWrite::asset).collect();
         match self.tasks.spawn(BringInAssetFiles { files }) {
-            Ok(bring_in) => self.bringing_in_assets.push(bring_in),
+            Ok(bring_in) => self.bringing_in_assets.push((assets, bring_in)),
             Err(error) => self.errors.report(error, None),
         }
     }

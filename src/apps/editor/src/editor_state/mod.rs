@@ -205,12 +205,13 @@ pub struct EditorState {
     brought_in_assets: BTreeMap<AssetId, u64>,
     /// The document's revision the assets to bring in were last looked for at.
     bring_ins_looked_for_at: Option<u64>,
-    /// The assets' files being brought in: the preview compiles once they
-    /// landed, rather than report as missing a file still on its way.
+    /// The assets' files being brought in, each task with the assets it
+    /// brings: the preview compiles once they landed, rather than report as
+    /// missing a file still on its way.
     // TODO(Assets) show a UiNode whose file is on its way as loading, and
     // compile meanwhile: a big file copied in holds every edit's preview
     // until it lands.
-    bringing_in_assets: Vec<tasks::TaskHandle<()>>,
+    bringing_in_assets: Vec<(Vec<AssetId>, tasks::TaskHandle<()>)>,
     /// Which scenes' origins hold a newer version, and which files the
     /// project misses.
     origins: Origins,
