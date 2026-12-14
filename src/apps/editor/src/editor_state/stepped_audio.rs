@@ -7,6 +7,7 @@ use super::EditorState;
 use super::audio_source::heard_snapshot;
 use super::driven_simulation::{PlotView, role_values};
 use crate::audio_window;
+use crate::document::AudioSource;
 use crate::preview_png::PNG_STORAGE;
 use control::AudioSnapshot;
 use runtime::operations::Executable;
@@ -47,7 +48,11 @@ impl EditorState {
         let history = self.stepped_audio_history();
         let devices = self.controllers.devices();
         let source = self.document.audio_source();
-        (self.gpu_lane.preview_audio).argument_on(clock, history, |history| {
+        let retaken = match source {
+            AudioSource::Live => Retaken::LaterSamples,
+            AudioSource::File { .. } => Retaken::TheSameSamples,
+        };
+        (self.gpu_lane.preview_audio).argument_on(clock, history, retaken, |history| {
             heard_snapshot(devices, source, clock, history)
         })
     }
@@ -95,9 +100,18 @@ fn audio_history(executable: &Executable) -> Option<Duration> {
     })
 }
 
+/// What a source gives when its snapshot is taken again on the same clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Retaken {
+    /// A file: the window ending at the clock's time.
+    TheSameSamples,
+    /// The live input: its latest samples.
+    LaterSamples,
+}
+
 /// The audio argument of the preview's last step.
 pub struct SteppedAudio {
-    /// The clock and the history it was taken on.
+    /// The clock it was taken on, and the history it holds: `None` until it is taken whole.
     taken_on: Option<(Clock, Option<Duration>)>,
     argument: Vec<Data>,
 }
@@ -113,17 +127,27 @@ impl Default for SteppedAudio {
 
 impl SteppedAudio {
     /// The audio argument on `clock` for a simulation reading `history`: the one taken before
-    /// when the preview steps on the same clock again, a paused frame; else `take`'s snapshot of
-    /// `history`, made an argument once; silence while it reads none. `take` also says whether
-    /// its snapshot is complete: one that is not - a file not decoded there yet - is taken again
-    /// on the next call, so a paused preview does not keep hearing the silence it holds.
+    /// when the preview steps on the same clock again, a paused frame, so the frame stays as it
+    /// was; else `take`'s snapshot of `history`, made an argument once; silence while it reads
+    /// none. A longer history on the same clock - a reader compiled or shown while paused - takes
+    /// it again only where that gives the same samples, a source `Retaken::TheSameSamples`, or
+    /// none was taken: the live input's is kept, the time before its first sample read as
+    /// silence. `take` also says whether its snapshot is complete: one that is not - a file not
+    /// decoded there yet - is taken again on the next call, so a paused preview does not keep
+    /// hearing the silence it holds.
     pub(super) fn argument_on(
         &mut self,
         clock: Clock,
         history: Option<Duration>,
+        retaken: Retaken,
         take: impl FnOnce(Duration) -> (AudioSnapshot, bool),
     ) -> Vec<Data> {
-        if self.taken_on != Some((clock, history)) {
+        let is_held = |(taken_clock, taken_history): (Clock, Option<Duration>)| {
+            taken_clock == clock
+                && (history <= taken_history
+                    || (taken_history.is_some() && retaken == Retaken::LaterSamples))
+        };
+        if !self.taken_on.is_some_and(is_held) {
             let mut complete = true;
             self.argument = match history {
                 Some(history) => {
@@ -157,6 +181,8 @@ mod tests {
     }
 
     const HISTORY: Option<Duration> = Some(Duration::from_millis(100));
+    const LIVE: Retaken = Retaken::LaterSamples;
+    const FILE: Retaken = Retaken::TheSameSamples;
 
     /// A paused preview steps on the same clock: it hears the snapshot it took, not the input's
     /// latest samples.
@@ -164,24 +190,44 @@ mod tests {
     fn a_paused_preview_hears_the_snapshot_of_its_last_step() {
         let mut audio = SteppedAudio::default();
         let clock = Clock::starting_at(0, 60.0);
-        let first = audio.argument_on(clock, HISTORY, |_| snapshot_of(0.25));
-        let paused = audio.argument_on(clock, HISTORY, |_| snapshot_of(0.75));
+        let first = audio.argument_on(clock, HISTORY, LIVE, |_| snapshot_of(0.25));
+        let paused = audio.argument_on(clock, HISTORY, LIVE, |_| snapshot_of(0.75));
         assert_eq!(keys(&paused), keys(&first));
-        let next = audio.argument_on(clock.next(Duration::from_millis(16)), HISTORY, |_| {
+        let next = audio.argument_on(clock.next(Duration::from_millis(16)), HISTORY, LIVE, |_| {
             snapshot_of(0.75)
         });
         assert_ne!(keys(&next), keys(&first));
     }
 
-    /// A simulation compiled while paused, reading a longer window, takes a snapshot of it at
-    /// once.
+    /// A reader of a longer window compiled while paused takes a file's snapshot again, the same
+    /// samples and more; the live input's stays as it was, as it does for a shorter window.
     #[test]
-    fn a_new_history_takes_a_new_snapshot() {
+    fn a_longer_history_on_a_held_clock_retakes_only_the_same_samples() {
+        let clock = Clock::starting_at(0, 60.0);
+        let longer = Some(Duration::from_secs(1));
+        let mut file = SteppedAudio::default();
+        let first = file.argument_on(clock, HISTORY, FILE, |_| snapshot_of(0.25));
+        let retaken = file.argument_on(clock, longer, FILE, |_| snapshot_of(0.75));
+        assert_ne!(keys(&retaken), keys(&first));
+
+        let mut live = SteppedAudio::default();
+        let first = live.argument_on(clock, HISTORY, LIVE, |_| snapshot_of(0.25));
+        let kept = live.argument_on(clock, longer, LIVE, |_| snapshot_of(0.75));
+        assert_eq!(keys(&kept), keys(&first));
+        let shorter = live.argument_on(clock, Some(Duration::from_millis(10)), LIVE, |_| {
+            snapshot_of(0.75)
+        });
+        assert_eq!(keys(&shorter), keys(&first));
+    }
+
+    /// The first reader compiled while paused hears the live input, nothing taken before.
+    #[test]
+    fn a_first_reader_on_a_held_clock_takes_a_snapshot() {
         let mut audio = SteppedAudio::default();
         let clock = Clock::starting_at(0, 60.0);
-        let first = audio.argument_on(clock, HISTORY, |_| snapshot_of(0.25));
-        let longer = audio.argument_on(clock, Some(Duration::from_secs(1)), |_| snapshot_of(0.75));
-        assert_ne!(keys(&longer), keys(&first));
+        let silent = audio.argument_on(clock, None, LIVE, |_| snapshot_of(0.25));
+        let heard = audio.argument_on(clock, HISTORY, LIVE, |_| snapshot_of(0.25));
+        assert_ne!(keys(&heard), keys(&silent));
     }
 
     /// A snapshot of a file not decoded there yet is taken again on the same clock, until whole.
@@ -189,10 +235,10 @@ mod tests {
     fn an_incomplete_snapshot_is_taken_again() {
         let mut audio = SteppedAudio::default();
         let clock = Clock::starting_at(0, 60.0);
-        let incomplete = audio.argument_on(clock, HISTORY, |_| (snapshot_of(0.0).0, false));
-        let whole = audio.argument_on(clock, HISTORY, |_| snapshot_of(0.25));
+        let incomplete = audio.argument_on(clock, HISTORY, FILE, |_| (snapshot_of(0.0).0, false));
+        let whole = audio.argument_on(clock, HISTORY, FILE, |_| snapshot_of(0.25));
         assert_ne!(keys(&whole), keys(&incomplete));
-        let paused = audio.argument_on(clock, HISTORY, |_| snapshot_of(0.75));
+        let paused = audio.argument_on(clock, HISTORY, FILE, |_| snapshot_of(0.75));
         assert_eq!(keys(&paused), keys(&whole));
     }
 
