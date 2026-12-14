@@ -1,7 +1,7 @@
 //! A graph scene wired into the Plot - its Number Input `x` into the shipped Sine, eased by the
 //! shipped Smoothstep, into its Number Output - passed as the function of its Input, whose
-//! identity the Sine and the Smoothstep lift: one period of the sine's upper half eased from 0 to
-//! 1 and back, flat at 0 over its lower half.
+//! identity the Sine and the Smoothstep lift: the Sine's rise from 0 to 1 over half its default
+//! period, eased further, flatter at both ends than the bare Sine.
 
 use super::{DRAWING, ROOT, SHOWN};
 use crate::Result;

@@ -1,5 +1,6 @@
 //! The shipped Sine wired into a Plot, nothing wired into its `x`: passed as the function of its
-//! `x`, drawn as a curve - one period of a sine from 0 to 1, between -1 and 1.
+//! `x`, drawn as a curve - over 0 to 1, half of the Sine's default period of 2: rising from its
+//! minimum 0 to its maximum 1, flat at both ends.
 
 use super::shipped_drawn;
 use crate::Result;

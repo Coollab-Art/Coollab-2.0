@@ -3,10 +3,10 @@
 //! reads code in a number as a function ISF does, the Sine called by its vertex stage, a single
 //! value of each frame. The picture: on transparent, a centred rectangle of the image's aspect, a
 //! gradient from dark blue at its bottom-left corner to pale yellow at its top-right one, red
-//! growing to the right (pink at the bottom-right) and green upward (green at the top-left); at
-//! frame 2 (1/30 s, an Inset of `sin(2 pi / 30)`, about 0.21)
-//! about four fifths of the image's width and height across, at frame 5 (1/12 s, an Inset of
-//! 0.5) half of them.
+//! growing to the right (pink at the bottom-right) and green upward (green at the top-left). The
+//! Sine at its defaults, a period of 2 s from 0 up to 1, gives an Inset of `(1 - cos(pi t)) / 2`:
+//! at frame 18 (0.3 s, about 0.21) the rectangle is about four fifths of the image's width and
+//! height across, at frame 30 (1/2 s, 0.5) half of them.
 
 use super::placing;
 use crate::Result;
