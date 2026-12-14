@@ -6,11 +6,14 @@
 
 use crate::test_definition::TestClock;
 use compiler::hir_graph::ErasedHirNode;
+use media::DecodedAudio;
 use runtime::operations::prelude::{DataType, Executable};
-use runtime::{Clock, Data, EntryParameter, silent_audio_argument};
+use runtime::{Clock, Data, EntryParameter, audio_argument};
 use slots::prelude::*;
 use slots::{AngleUnit, EditingSpec, InheritedRole, Role, SlotType, Stored};
 use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::OnceLock;
 use utils::{ImageSize, OptionExt, ResultExt, internal_error, unsupported_error, user_error};
 
 /// What a test's root takes: its own inputs, by name, and the inherited
@@ -204,10 +207,13 @@ impl TestArguments {
             }
             EntryParameter::Role(role) => role,
         };
-        if let InheritedRole::Audio { .. } = role {
-            // TODO(Audio) the window of `test-audio/kicks_and_sweeps.wav` ending at the clock's
-            // time, once `media` decodes audio.
-            return Ok(silent_audio_argument());
+        if let InheritedRole::Audio { history } = role {
+            let window =
+                test_audio()?.window_ending_at(clock.current_time_in_nanoseconds, *history);
+            return Ok(audio_argument(
+                window,
+                f64::from(media::DECODED_SAMPLE_RATE_IN_HERTZ),
+            ));
         }
         Ok(vec![Data::Value(self.role_value(role, clock)?)])
     }
@@ -252,6 +258,20 @@ impl TestArguments {
             )),
         }
     }
+}
+
+/// What the tests hear in place of a microphone, decoded once for them all
+/// (`test-audio/README.md`).
+fn test_audio() -> utils::Result<&'static DecodedAudio> {
+    static TEST_AUDIO: OnceLock<utils::Result<DecodedAudio>> = OnceLock::new();
+    TEST_AUDIO
+        .get_or_init(|| {
+            DecodedAudio::decode(
+                &Path::new(env!("CARGO_MANIFEST_DIR")).join("test-audio/kicks_and_sweeps.wav"),
+            )
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 /// `json_value` read as an image size, `[width, height]`: a variant's

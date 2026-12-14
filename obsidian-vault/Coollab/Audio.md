@@ -1,4 +1,3 @@
-- [ ] For [[Snapshot Tests]], use an audio file as input to get some actual audio data and ensure it works correctly. The tests hear silence until `media` decodes audio and the tests driver reads `src/tests/test-audio/kicks_and_sweeps.wav`
 - [ ] Have a default music? (similar to the default image and default video)
 
 ## Analysis

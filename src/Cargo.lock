@@ -7424,6 +7424,7 @@ dependencies = [
  "isf",
  "json5",
  "machine-info",
+ "media",
  "naga 30.0.1",
  "profiling",
  "runtime",
