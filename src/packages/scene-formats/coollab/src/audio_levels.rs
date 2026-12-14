@@ -22,42 +22,21 @@ use slots::{
     AcceptedEncodings, EditingSpec, Encoding, InputSlot, InputSlotContract, Interface, LeafType,
     OutputSlot, OutputSlotContract, ProducedEncoding, Scale, SlotId, ValueType,
 };
-use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, OnceLock};
 use tasks::TaskContext;
-use utils::{Error, FloatBits, OptionExt, Result, session_hash, user_error};
+use utils::{Error, FloatBits, OptionExt, Result, internal_error, session_hash, user_error};
 
 /// What an Audio Levels UiNode holds: its bands, in order.
 #[derive(Clone, Derivative, Serialize, Deserialize)]
 #[derivative(Debug, Hash, PartialEq)]
-#[serde(from = "StoredAudioBands")]
 pub struct AudioBands {
     bands: Vec<AudioBand>,
-    /// The id the next band added takes: past every id a band of it ever had, so a wire left on
-    /// a removed band's pin never lands on a new one.
-    next_id: BandId,
     /// The scene it makes, made once however many times its pins are asked for: shared by its
     /// clones, and made anew by an edit, which makes new bands.
     #[serde(skip)]
     #[derivative(Debug = "ignore", Hash = "ignore", PartialEq = "ignore")]
     scene: Arc<OnceLock<Result<Scene>>>,
-}
-
-/// [`AudioBands`] as a document stores them: a `next_id` it wrote is raised past its bands' ids, so
-/// a document edited by hand or merged never hands a new band an id one of them has.
-#[derive(Deserialize)]
-struct StoredAudioBands {
-    bands: Vec<AudioBand>,
-    next_id: BandId,
-}
-
-impl From<StoredAudioBands> for AudioBands {
-    fn from(stored: StoredAudioBands) -> Self {
-        let raised = Self::new(stored.bands);
-        let next_id = raised.next_id.max(stored.next_id);
-        Self { next_id, ..raised }
-    }
 }
 
 /// A band of an Audio Levels UiNode: what its pins are named by, its name, and where it starts.
@@ -73,29 +52,14 @@ pub struct AudioBand {
     pub width_in_octaves: FloatBits<f64>,
 }
 
-/// A band of an Audio Levels UiNode, which its pins' ids are made of: kept as it is renamed or
-/// moved, so its wires, its values and its MIDI mappings stay on it. Unique within its UiNode only.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    Serialize,
-    Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(transparent)]
-pub struct BandId(pub u32);
-
-impl fmt::Display for BandId {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(formatter)
-    }
-}
+utils::hex_id!(
+    /// A band of an Audio Levels UiNode, which its pins' ids are made of: kept as it is renamed
+    /// or moved, so its wires, its values and its MIDI mappings stay on it. Unique within its
+    /// UiNode only: drawn at random for a band added, so two people adding one at once never draw
+    /// the same, and a wire left on a removed band's pin never lands on a new one.
+    BandId,
+    "band"
+);
 
 /// Where a band added without one starts: 1 kHz, an octave wide.
 const ADDED_CENTER_IN_HERTZ: f64 = 1000.0;
@@ -106,7 +70,9 @@ const LOWEST_HEARD_IN_HERTZ: f64 = 20.0;
 const HIGHEST_HEARD_IN_HERTZ: f64 = 20_000.0;
 
 impl Default for AudioBands {
-    /// Volume, over all that is heard, then the bass, the mids and the highs.
+    /// Volume, over all that is heard, then the bass, the mids and the highs. Their ids are fixed,
+    /// 0 to 3, unlike an added band's: they are made with their UiNode, by one person, and the same
+    /// in every UiNode, so two of them share their compile until one is edited.
     fn default() -> Self {
         let bands = [
             ("Volume", LOWEST_HEARD_IN_HERTZ, HIGHEST_HEARD_IN_HERTZ),
@@ -116,7 +82,7 @@ impl Default for AudioBands {
         ];
         let bands: Vec<AudioBand> = (bands.into_iter().zip(0..))
             .map(|((name, lowest, highest), id)| {
-                AudioBand::between(BandId(id), name, lowest, highest)
+                AudioBand::between(BandId::from_raw(id), name, lowest, highest)
             })
             .collect();
         Self::new(bands)
@@ -124,12 +90,10 @@ impl Default for AudioBands {
 }
 
 impl AudioBands {
-    /// Of `bands`, in order, the next band added taking an id past theirs.
+    /// Of `bands`, in order.
     pub fn new(bands: Vec<AudioBand>) -> Self {
-        let next_id = (bands.iter().map(|band| band.id.0 + 1).max()).unwrap_or(0);
         Self {
             bands,
-            next_id: BandId(next_id),
             scene: Arc::default(),
         }
     }
@@ -142,10 +106,15 @@ impl AudioBands {
         self.bands.iter().find(|band| band.id == id)
     }
 
-    /// The same bands and a band `name` after them, at 1 kHz, an octave wide; and its id. Without
-    /// a name, "Band <n>", `n` its place among them, or the first after it no band is named.
-    pub fn with_band_added(&self, name: Option<&str>) -> (Self, BandId) {
-        let id = self.next_id;
+    /// The same bands and a band `id` named `name` after them, at 1 kHz, an octave wide: `id`
+    /// drawn at random by the caller ([`BandId`]). Without a name, "Band <n>", `n` its place among
+    /// them, or the first after it no band is named. An error for an `id` a band already has.
+    pub fn with_band_added(&self, id: BandId, name: Option<&str>) -> Result<Self> {
+        if self.band(id).is_some() {
+            return Err(internal_error!(
+                "adding the band {id} to an Audio Levels that already has one"
+            ));
+        }
         let name = match name {
             Some(name) => name.to_owned(),
             None => (self.bands.len() + 1..)
@@ -160,12 +129,7 @@ impl AudioBands {
             center_in_hertz: FloatBits(ADDED_CENTER_IN_HERTZ),
             width_in_octaves: FloatBits(ADDED_WIDTH_IN_OCTAVES),
         });
-        let added = Self {
-            bands,
-            next_id: BandId(id.0 + 1),
-            scene: Arc::default(),
-        };
-        (added, id)
+        Ok(Self::new(bands))
     }
 
     /// The same bands without `id`. An error for a band it does not hold, and for its last band:
@@ -179,7 +143,7 @@ impl AudioBands {
         }
         let mut bands = self.bands.clone();
         bands.remove(index);
-        Ok(self.with_bands(bands))
+        Ok(Self::new(bands))
     }
 
     /// The same bands, `id` named `name`. An error for a band it does not hold.
@@ -187,7 +151,7 @@ impl AudioBands {
         let mut bands = self.bands.clone();
         let band = (bands.iter_mut().find(|band| band.id == id)).ok_or_else(|| no_band(id))?;
         band.name = name.to_owned();
-        Ok(self.with_bands(bands))
+        Ok(Self::new(bands))
     }
 
     /// The same bands, `id` moved to `index` among them, the last place past their end. An error
@@ -197,15 +161,7 @@ impl AudioBands {
         let mut bands = self.bands.clone();
         let band = bands.remove(from);
         bands.insert(index.min(bands.len()), band);
-        Ok(self.with_bands(bands))
-    }
-
-    fn with_bands(&self, bands: Vec<AudioBand>) -> Self {
-        Self {
-            bands,
-            next_id: self.next_id,
-            scene: Arc::default(),
-        }
+        Ok(Self::new(bands))
     }
 
     fn index_of(&self, id: BandId) -> Result<usize> {
@@ -414,7 +370,7 @@ mod tests {
     #[test]
     fn a_band_keeps_its_pins_ids_renamed_or_moved() {
         let bands = AudioBands::default();
-        let bass = BandId(1);
+        let bass = BandId::from_raw(1);
         let pins_of = |bands: &AudioBands| {
             let band = bands.band(bass).unwrap();
             [band.output_id(), band.center_id(), band.width_id()].map(Result::unwrap)
@@ -430,45 +386,42 @@ mod tests {
         assert_eq!(ids.last(), Some(&before[0]));
     }
 
-    /// A band added never takes the id of one removed before, so a wire left on a removed band's
-    /// pin never lands on it.
+    /// A band added under an id as large as a drawn one gets pins of its own; under an id a band
+    /// already has, it is refused, which would give two bands the same pins.
     #[test]
-    fn a_band_added_takes_an_id_no_band_had() {
+    fn a_band_added_gets_pins_of_its_id_and_no_id_a_band_has() {
         let bands = AudioBands::default();
-        let (bands, added) = bands.with_band_added(Some("Kick"));
-        let bands = bands.with_band_removed(added).unwrap();
-        let (_, added_again) = bands.with_band_added(Some("Kick"));
-        assert_ne!(added_again, added);
+        let kick = BandId::from_raw(u64::MAX);
+        let bands = bands.with_band_added(kick, Some("Kick")).unwrap();
+        let output = bands.band(kick).unwrap().output_id().unwrap();
+        let interface = bands.interface().unwrap();
+        assert_eq!(interface.outputs.len(), 5);
+        assert_eq!(
+            interface.outputs.last().map(|last| &last.contract.id),
+            Some(&output)
+        );
+        assert!(bands.with_band_added(kick, None).is_err());
+        assert!(bands.with_band_added(BandId::from_raw(1), None).is_err());
     }
 
     /// A band added without a name is named after its place, never repeating a name it has.
     #[test]
     fn a_band_added_without_a_name_takes_one_no_band_has() {
-        let band = |id, name: &str| AudioBand::between(BandId(id), name, 100.0, 200.0);
+        let band = |id, name: &str| AudioBand::between(BandId::from_raw(id), name, 100.0, 200.0);
         let bands = AudioBands::new(vec![band(0, "Band 2"), band(1, "Band 3")]);
-        let (bands, added) = bands.with_band_added(None);
+        let added = BandId::from_raw(2);
+        let bands = bands.with_band_added(added, None).unwrap();
         assert_eq!(
             bands.band(added).map(|band| band.name.as_str()),
             Some("Band 4")
         );
     }
 
-    /// A document's `next_id` behind its bands' ids is raised past them.
-    #[test]
-    fn a_stored_next_id_is_raised_past_its_bands() {
-        let stored = serde_json::to_value(AudioBands::default()).unwrap();
-        let mut stored = stored.as_object().unwrap().clone();
-        stored.insert("next_id".to_owned(), serde_json::json!(0));
-        let bands: AudioBands = serde_json::from_value(stored.into()).unwrap();
-        let (_, added) = bands.with_band_added(None);
-        assert!(bands.bands().iter().all(|band| band.id != added));
-    }
-
     /// Its center and its width sit between its ends on a logarithmic axis: a band of 20 Hz-20 kHz
     /// centered near 632 Hz, about 10 octaves wide.
     #[test]
     fn a_band_between_two_frequencies_is_centered_between_them_on_a_log_axis() {
-        let band = AudioBand::between(BandId(0), "Volume", 20.0, 20_000.0);
+        let band = AudioBand::between(BandId::from_raw(0), "Volume", 20.0, 20_000.0);
         assert!((band.center_in_hertz.0 - 632.46).abs() < 0.01);
         assert!((band.width_in_octaves.0 - 9.966).abs() < 0.001);
     }
@@ -476,10 +429,10 @@ mod tests {
     #[test]
     fn editing_a_band_it_does_not_hold_or_removing_its_last_is_an_error() {
         let bands = AudioBands::default();
-        assert!(bands.with_band_removed(BandId(99)).is_err());
-        assert!(bands.with_band_renamed(BandId(99), "x").is_err());
-        assert!(bands.with_band_moved(BandId(99), 0).is_err());
+        assert!(bands.with_band_removed(BandId::from_raw(99)).is_err());
+        assert!(bands.with_band_renamed(BandId::from_raw(99), "x").is_err());
+        assert!(bands.with_band_moved(BandId::from_raw(99), 0).is_err());
         let one = AudioBands::new(bands.bands()[..1].to_vec());
-        assert!(one.with_band_removed(BandId(0)).is_err());
+        assert!(one.with_band_removed(BandId::from_raw(0)).is_err());
     }
 }

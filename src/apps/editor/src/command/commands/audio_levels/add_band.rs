@@ -4,15 +4,17 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::NodeId;
+use crate::random::random_u64;
+use coollab_formats::BandId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
-use utils::Result;
+use utils::{Result, ResultExt};
 
 /// Add a band to an Audio Levels node, after its others: a Number output of its level, and inputs
 /// of its center and its width, starting at 1 kHz, an octave wide. Named `name`, or "Band <n>"
 /// after its place, a name none of its bands has.
-/// Answers the id of the band, which the other `audio_levels` commands name it by.
+/// Answers the id of the band, drawn at random, which the other `audio_levels` commands name it by.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddBand {
@@ -23,13 +25,12 @@ pub struct AddBand {
 
 impl Command for AddBand {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let mut added = None;
+        let band =
+            BandId::from_raw(random_u64().context("could not draw a random id for the band")?);
         edit_bands(ctx, self.node, "adding a band", |bands| {
-            let (bands, id) = bands.with_band_added(self.name.as_deref().map(str::trim));
-            added = Some(id);
-            Ok(bands)
+            bands.with_band_added(band, self.name.as_deref().map(str::trim))
         })?;
-        Ok(CommandOutput::Json(json!({ "band": added })).into())
+        Ok(CommandOutput::Json(json!({ "band": band })).into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {

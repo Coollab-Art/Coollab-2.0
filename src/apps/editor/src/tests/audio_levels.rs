@@ -13,7 +13,7 @@ use egui_noodle::{OutPin, Wire};
 use slots::SlotId;
 use slots::prelude::{FrequencyValue, Value};
 
-const BASS: BandId = BandId(1);
+const BASS: BandId = BandId::from_raw(1);
 
 /// A band renamed and moved keeps its pins' ids, so the wire out of it stays on it; one added
 /// gets pins of its own; and each is undone.
@@ -44,17 +44,18 @@ fn a_band_renamed_and_moved_keeps_its_wire_and_each_edit_is_undone() {
         })
         .unwrap();
     editor.settle();
-    let CommandOutput::Json(added) = output else {
-        panic!("adding a band answers its id, not {output:?}");
-    };
-    assert_eq!(added["band"], 4);
+    let kick = added_band(output);
     assert_eq!(
         band_names(&editor, levels),
         ["Volume", "Mids", "Highs", "Low end", "Kick"]
     );
     assert_eq!(
         output_pins(&editor, levels),
-        ["band_0", "band_2", "band_3", "band_1", "band_4"]
+        [0, 2, 3, 1]
+            .map(|raw| output_pin(BandId::from_raw(raw)))
+            .into_iter()
+            .chain([output_pin(kick)])
+            .collect::<Vec<_>>()
     );
     assert!(wires(&editor).contains(&wire));
 
@@ -63,6 +64,26 @@ fn a_band_renamed_and_moved_keeps_its_wire_and_each_edit_is_undone() {
     }
     assert_eq!(band_names(&editor, levels), default);
     assert!(wires(&editor).contains(&wire));
+}
+
+/// Two bands added draw ids of their own.
+#[test]
+fn two_bands_added_draw_ids_of_their_own() {
+    let mut editor = TestEditor::new();
+    let scene = editor.shown_scene();
+    let levels = add_intrinsic(&mut editor, scene, "audio.levels", Pos2::ZERO);
+    let mut add = || {
+        added_band(
+            editor
+                .run_command(AddBand {
+                    node: levels,
+                    name: None,
+                })
+                .unwrap(),
+        )
+    };
+    let (first, second) = (add(), add());
+    assert_ne!(first, second);
 }
 
 /// A band removed takes its pins along; its last band stays.
@@ -75,18 +96,24 @@ fn a_band_removed_takes_its_pins_along_but_the_last_stays() {
         editor
             .run_command(RemoveBand {
                 node: levels,
-                band: BandId(band),
+                band: BandId::from_raw(band),
             })
             .unwrap();
     }
     editor.settle();
-    assert_eq!(output_pins(&editor, levels), ["band_3"]);
+    assert_eq!(
+        output_pins(&editor, levels),
+        [output_pin(BandId::from_raw(3))]
+    );
     let last = editor.try_run_command(RemoveBand {
         node: levels,
-        band: BandId(3),
+        band: BandId::from_raw(3),
     });
     assert!(matches!(last, Ok(CommandCompletion::Unavailable { .. })));
-    assert_eq!(output_pins(&editor, levels), ["band_3"]);
+    assert_eq!(
+        output_pins(&editor, levels),
+        [output_pin(BandId::from_raw(3))]
+    );
 }
 
 /// A band's center is a value of its input: setting it recompiles nothing.
@@ -101,14 +128,14 @@ fn setting_a_band_s_center_recompiles_nothing() {
     editor
         .run_command(SetSlotValue {
             node: levels,
-            slot: SlotId::new("band_1_center").unwrap(),
+            slot: SlotId::new(format!("{}_center", output_pin(BASS))).unwrap(),
             value: Some(Value::Frequency(FrequencyValue(80.0))),
         })
         .unwrap();
     editor.settle();
     assert_eq!(editor.compiles_ended(), compiles);
     assert_eq!(
-        editor.slot_value_read(levels, "band_1_center"),
+        editor.slot_value_read(levels, &format!("{}_center", output_pin(BASS))),
         Some(Value::Frequency(FrequencyValue(80.0)))
     );
 }
@@ -188,7 +215,7 @@ fn levels_wired_out(editor: &mut TestEditor) -> (NodeId, Wire<NodeId>) {
     let wire = Wire {
         from: OutPin {
             node: levels,
-            output: output_id("band_1"),
+            output: output_id(&output_pin(BASS)),
         },
         to: output_ui_node_pin(output),
     };
@@ -200,6 +227,19 @@ fn levels_wired_out(editor: &mut TestEditor) -> (NodeId, Wire<NodeId>) {
         })
         .unwrap();
     (levels, wire)
+}
+
+/// The id of the band that adding one answered.
+fn added_band(output: CommandOutput) -> BandId {
+    let CommandOutput::Json(added) = output else {
+        panic!("adding a band answers its id, not {output:?}");
+    };
+    added["band"].as_str().unwrap().parse().unwrap()
+}
+
+/// The id of the output pin of the band `band`.
+fn output_pin(band: BandId) -> String {
+    format!("band_{band}")
 }
 
 fn band_names(editor: &TestEditor, node: NodeId) -> Vec<String> {

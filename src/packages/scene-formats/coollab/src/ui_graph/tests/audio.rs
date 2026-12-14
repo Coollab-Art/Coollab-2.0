@@ -27,10 +27,11 @@ fn audio_levels_compiles_hearing_the_audio_inherited() {
 /// Its bands edited - one added and moved first, one renamed, one removed - it still compiles.
 #[test]
 fn audio_levels_compiles_once_its_bands_are_edited() {
-    let (bands, added) = AudioBands::default().with_band_added(Some("Kick"));
-    let bands = (bands.with_band_moved(added, 0))
-        .and_then(|bands| bands.with_band_renamed(BandId(1), "Low"))
-        .and_then(|bands| bands.with_band_removed(BandId(3)))
+    let added = BandId::from_raw(u64::MAX);
+    let bands = (AudioBands::default().with_band_added(added, Some("Kick")))
+        .and_then(|bands| bands.with_band_moved(added, 0))
+        .and_then(|bands| bands.with_band_renamed(BandId::from_raw(1), "Low"))
+        .and_then(|bands| bands.with_band_removed(BandId::from_raw(3)))
         .unwrap();
     let previewed = Previewed {
         graph: UiGraph::of_kinds(GRAPH_ID, vec![UiNodeKind::AudioLevels(bands)]),
