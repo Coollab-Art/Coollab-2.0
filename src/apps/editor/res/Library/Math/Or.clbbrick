@@ -1,0 +1,16 @@
+```json5
+{
+    inputs: [
+        {id: "a", type: "Bool", default: false, label: "A", role: "blend.over"},
+        {id: "b", type: "Bool", default: false, label: "B", role: "blend.under"},
+    ],
+    outputs: [{id: "main", type: "Bool", role: "blend.output"}],
+    keywords: ["either", "any", "||"],
+}
+```
+
+```wgsl
+fn main() -> u32 {
+    return u32(a() != 0u || b() != 0u);
+}
+```

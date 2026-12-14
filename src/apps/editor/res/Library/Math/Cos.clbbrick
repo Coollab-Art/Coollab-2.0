@@ -1,0 +1,13 @@
+```json5
+{
+    inputs: [{id: "angle", type: "Angle", unit: "Radians", role: "modifier.input"}],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+    keywords: ["cosine", "trigonometry"],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return cos(angle());
+}
+```

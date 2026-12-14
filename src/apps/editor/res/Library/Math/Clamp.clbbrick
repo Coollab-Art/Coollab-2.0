@@ -1,0 +1,18 @@
+```json5
+{
+    generics: {T: "Arithmetic"},
+    inputs: [
+        {id: "x", type: "T", role: "modifier.input"},
+        {id: "low", type: "T", default: 0},
+        {id: "high", type: "T", default: 1},
+    ],
+    outputs: [{id: "main", type: "T", role: "modifier.output"}],
+    keywords: ["limit", "restrict", "bound", "saturate"],
+}
+```
+
+```wgsl
+fn main() -> T {
+    return clamp(x(), low(), high());
+}
+```

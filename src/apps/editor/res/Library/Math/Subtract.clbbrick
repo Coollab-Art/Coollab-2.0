@@ -1,0 +1,17 @@
+```json5
+{
+    generics: {T: "Arithmetic"},
+    inputs: [
+        {id: "a", type: "T", label: "A", role: "blend.over"},
+        {id: "b", type: "T", label: "B", role: "blend.under"},
+    ],
+    outputs: [{id: "main", type: "T", role: "blend.output"}],
+    keywords: ["minus", "difference", "-"],
+}
+```
+
+```wgsl
+fn main() -> T {
+    return a() - b();
+}
+```

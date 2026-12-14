@@ -7,8 +7,8 @@ use compiler::particles::{Field, RuleDeclaration};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
 use slots::{
-    Archetype, ArchetypePart, ElementRole, Form, Genericity, InputSlotContract, Interface,
-    OutputSlotContract, SimulationRole, SlotType, ValueType,
+    Archetype, ArchetypePart, ElementRole, Form, GenericBound, Genericity, InputSlotContract,
+    Interface, OutputSlotContract, SimulationRole, SlotType, ValueType,
 };
 
 /// What an entry works on: the menu's tabs on the left.
@@ -447,9 +447,15 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
     // verified in, and list it only there.
     // TODO(Library): a generator following the dimension, placed from 3D Shapes, is placed in the
     // dimension of the graph, not in 3D.
-    let mut main_tabs: Vec<MainTab> = (main_pin.types_by_dimension().iter())
-        .flat_map(|main_type| main_tabs_of(main_type, archetype))
-        .collect();
+    // A math operation is listed with the math whatever it is wired to, though it lifts onto
+    // images as any effect on numbers does.
+    let mut main_tabs: Vec<MainTab> = if main_pin.is_arithmetic() {
+        vec![MainTab::Math]
+    } else {
+        (main_pin.types_by_dimension().iter())
+            .flat_map(|main_type| main_tabs_of(main_type, archetype))
+            .collect()
+    };
     main_tabs.sort();
     main_tabs.dedup();
     let secondary_tab = SecondaryTab::of(interface);
@@ -483,8 +489,8 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
 
 /// Where the menu lists a UiNode intrinsic to a scene, of `kind`: its
 /// Inputs, inherited inputs, Outputs and Values with the Inputs & Outputs, a
-/// particle scene's Tables of particles with the spawners; `None` for one
-/// placing a scene or a rule.
+/// particle scene's Tables of particles with the spawners, a Math Expression with the math;
+/// `None` for one placing a scene or a rule.
 pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
     let row = match kind {
         UiNodeKind::Input(_) => IntrinsicRow::Inputs,
@@ -496,6 +502,13 @@ pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
                 main_tab: MainTab::Particles,
                 secondary_tab: None,
                 place: SpotPlace::GroupBox(GroupBox::Particles(ParticleBox::Spawn)),
+            });
+        }
+        UiNodeKind::Expression(_) => {
+            return Some(EntrySpot {
+                main_tab: MainTab::Math,
+                secondary_tab: None,
+                place: SpotPlace::Flat,
             });
         }
         UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => return None,
@@ -614,6 +627,18 @@ impl<'a> MainPin<'a> {
                         .map(|input| MainPin::Input(&input.contract))
                 }),
         }
+    }
+
+    /// Whether it is generic over the numbers and vectors (`GenericBound::Arithmetic`).
+    fn is_arithmetic(&self) -> bool {
+        let generic = match self {
+            MainPin::Input(contract) => match &contract.generic {
+                Some(Genericity::Parameter(generic)) => Some(generic),
+                Some(_) | None => None,
+            },
+            MainPin::Output(contract) => contract.generic.as_ref(),
+        };
+        generic.is_some_and(|generic| matches!(generic.bound, GenericBound::Arithmetic))
     }
 
     /// Its type in each dimension it follows, else its one type.
@@ -916,6 +941,18 @@ fn init() -> Born { return Born(vec4(1.0), Vector(0.1), 0.0); }
                 SecondaryTab::Generators
             )]
         );
+    }
+
+    /// A math operation, generic over the numbers and vectors, is listed with the math, never with
+    /// the images its numbers lift onto.
+    #[test]
+    fn a_math_operation_is_listed_with_the_math() {
+        let add = brick_spots(
+            r#"{generics: {T: "Arithmetic"}, inputs: [{id: "a", type: "T", role: "blend.over"}, {id: "b", type: "T", role: "blend.under"}], outputs: [{id: "main", type: "T", role: "blend.output"}]}"#,
+            "fn main() -> T { return a() + b(); }",
+        );
+        let tabs: Vec<MainTab> = add.iter().map(|spot| spot.main_tab).collect();
+        assert_eq!(tabs, [MainTab::Math]);
     }
 
     /// A curve, a function of a `Percentage` to a `Position2D`, and what works on one are listed in

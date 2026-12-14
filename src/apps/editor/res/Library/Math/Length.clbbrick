@@ -1,0 +1,14 @@
+```json5
+{
+    generics: {T: "Arithmetic"},
+    inputs: [{id: "vector", type: "T", role: "modifier.input"}],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+    keywords: ["magnitude", "norm", "distance", "size"],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return length(vector());
+}
+```

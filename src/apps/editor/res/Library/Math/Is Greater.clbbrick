@@ -1,0 +1,16 @@
+```json5
+{
+    inputs: [
+        {id: "a", type: "Number", default: 0, label: "A", role: "blend.over"},
+        {id: "b", type: "Number", default: 0, label: "B", role: "blend.under"},
+    ],
+    outputs: [{id: "main", type: "Bool", role: "blend.output"}],
+    keywords: ["compare", "larger", "bigger", "more", "above", ">"],
+}
+```
+
+```wgsl
+fn main() -> u32 {
+    return u32(a() > b());
+}
+```

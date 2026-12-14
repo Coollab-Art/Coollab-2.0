@@ -1,0 +1,13 @@
+```json5
+{
+    inputs: [{id: "x", type: "Bool", default: false, role: "modifier.input"}],
+    outputs: [{id: "main", type: "Bool", role: "modifier.output"}],
+    keywords: ["invert", "negate", "opposite", "!"],
+}
+```
+
+```wgsl
+fn main() -> u32 {
+    return u32(x() == 0u);
+}
+```

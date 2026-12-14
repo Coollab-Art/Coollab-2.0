@@ -1,0 +1,13 @@
+```json5
+{
+    inputs: [{id: "vector", type: "Vector2", role: "modifier.input"}],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+    keywords: ["component", "split", "horizontal"],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return vector().x;
+}
+```

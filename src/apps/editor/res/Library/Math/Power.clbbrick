@@ -1,0 +1,17 @@
+```json5
+{
+    generics: {T: "Arithmetic"},
+    inputs: [
+        {id: "base", type: "T", label: "Base", role: "blend.over"},
+        {id: "exponent", type: "T", default: 2, label: "Exponent", role: "blend.under"},
+    ],
+    outputs: [{id: "main", type: "T", role: "blend.output"}],
+    keywords: ["raise", "square", "^"],
+}
+```
+
+```wgsl
+fn main() -> T {
+    return pow(base(), exponent());
+}
+```

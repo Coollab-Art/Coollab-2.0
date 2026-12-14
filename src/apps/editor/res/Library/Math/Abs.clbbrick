@@ -1,0 +1,14 @@
+```json5
+{
+    generics: {T: "Arithmetic"},
+    inputs: [{id: "x", type: "T", role: "modifier.input"}],
+    outputs: [{id: "main", type: "T", role: "modifier.output"}],
+    keywords: ["absolute", "magnitude", "positive"],
+}
+```
+
+```wgsl
+fn main() -> T {
+    return abs(x());
+}
+```

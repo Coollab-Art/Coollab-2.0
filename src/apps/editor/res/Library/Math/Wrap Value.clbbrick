@@ -1,0 +1,22 @@
+```md
+Into [0, period): a modulo that stays positive for a negative value.
+```
+
+```json5
+{
+    name: "Wrap",
+    generics: {T: "Arithmetic"},
+    inputs: [
+        {id: "x", type: "T", role: "modifier.input"},
+        {id: "period", type: "T", default: 1},
+    ],
+    outputs: [{id: "main", type: "T", role: "modifier.output"}],
+    keywords: ["modulo", "mod", "remainder", "repeat", "fract", "cycle"],
+}
+```
+
+```wgsl
+fn main() -> T {
+    return x() - period() * floor(x() / period());
+}
+```

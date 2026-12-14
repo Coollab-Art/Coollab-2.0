@@ -1,0 +1,20 @@
+```json5
+{
+    generics: {T: "Arithmetic"},
+    inputs: [
+        {id: "x", type: "T", role: "modifier.input"},
+        {id: "from_low", type: "T", default: 0},
+        {id: "from_high", type: "T", default: 1},
+        {id: "to_low", type: "T", default: 0},
+        {id: "to_high", type: "T", default: 1},
+    ],
+    outputs: [{id: "main", type: "T", role: "modifier.output"}],
+    keywords: ["remap", "rescale", "fit", "linear", "normalize"],
+}
+```
+
+```wgsl
+fn main() -> T {
+    return to_low() + (x() - from_low()) / (from_high() - from_low()) * (to_high() - to_low());
+}
+```

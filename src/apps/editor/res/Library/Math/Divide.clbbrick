@@ -1,0 +1,17 @@
+```json5
+{
+    generics: {T: "Arithmetic"},
+    inputs: [
+        {id: "dividend", type: "T", label: "Dividend", role: "blend.over"},
+        {id: "divisor", type: "T", default: 1, label: "Divisor", role: "blend.under"},
+    ],
+    outputs: [{id: "main", type: "T", role: "blend.output"}],
+    keywords: ["quotient", "ratio", "/"],
+}
+```
+
+```wgsl
+fn main() -> T {
+    return dividend() / divisor();
+}
+```
