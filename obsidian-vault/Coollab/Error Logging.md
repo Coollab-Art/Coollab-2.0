@@ -2,3 +2,4 @@
 
 - A codegen error names the shader, not the node, so the `Compile` status gets a generic fix instead of a location: mapping it back needs provenance through expand (a `TODO(Compiler)` in `editor_state/graph.rs`). See [[Compiler]].
 - The debug-build log path reads `apps/editor/../../../user-data/machine/logs/...`; normalize it once a path helper exists in `utils`.
+- Every Undo of a deletion writes bursts of `WARN [loro_internal] Missing in parent's children` into the user's log (seen in reports 2026-12-11 and 2026-12-14): Loro building events for the child containers it revives, harmless by its own comment, but a third party's warning beside ours in a bug report. Filter `loro_internal` below `error` in the editor's log filter, or report it upstream?

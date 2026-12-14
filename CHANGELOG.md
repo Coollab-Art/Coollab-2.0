@@ -33,6 +33,9 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🤏 Many more wires plug, each type converted through its plain numbers: a time into an angle, a length or a distance into a number, a vector into a position or a direction (made of length 1), a colour into its three or four channels and back, in a colour space picked on the wire (sRGB by default).
 - 🤏 A single distance value plugged into a number reads as its distance; a shape still reads as what it draws.
 - 🤏 The wire's Inspector shows a picker for each side of a conversion, such as the unit a time is read in and the one an angle is read in.
+- ✨ A scene that crashes the GPU pauses the preview, the project reopened included, instead of crashing it again and again and freezing the computer: make the scene lighter, then click "Resume the preview".
+- 🐛 A preview of a few frames per second no longer reports the UI waiting behind it as a freeze to send us: the slow preview status already says what costs.
+- 🐛 Tint Shadows and Highlights, Monochrome, Chroma Key and Shape Debug work: placing one showed an internal error, and their colour could not be set.
 
 ## 2.0.0-alpha.4 Live
 
