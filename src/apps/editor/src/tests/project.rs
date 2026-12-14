@@ -70,8 +70,6 @@ fn every_change_is_there_after_a_restart() {
     );
 }
 
-/// What a project is read from is folded into one snapshot when it opens,
-/// so a project does not grow a file per session.
 /// A crash in the middle of writing the last change loses that change only,
 /// and says so.
 #[test]
@@ -90,8 +88,6 @@ fn a_change_cut_short_by_a_crash_is_lost_with_a_warning() {
     assert!(editor.take_error().is_none());
 }
 
-/// Damage in the middle of the history is not a write cut short: the
-/// project is not opened from what is left, and the user is told which file.
 /// A project saved in a newer format than this Coollab reads is refused,
 /// never misread: a newer one is started instead.
 #[test]
@@ -136,6 +132,8 @@ fn a_project_of_an_older_format_opens_and_takes_this_one() {
     assert!(text.contains(&current), "{text}");
 }
 
+/// Damage in the middle of the history is not a write cut short: the
+/// project is not opened from what is left, and the user is told which file.
 #[test]
 fn a_damaged_project_is_not_opened() {
     let mut editor = TestEditor::new();
@@ -284,4 +282,30 @@ fn saving_an_untitled_project_as_brings_its_files() {
         .unwrap();
     let read = std::fs::read(saved.join(ASSETS_FOLDER).join("0.png")).unwrap();
     assert_eq!(read, b"image");
+}
+
+/// A cloud drive adds files of its own to the folders it syncs (Google
+/// Drive's `desktop.ini`): the project opens as if they were not there
+/// (report 2026-12-14-629f4d26).
+#[test]
+fn files_a_cloud_drive_adds_do_not_stop_a_project_opening() {
+    let mut editor = TestEditor::new();
+    let kept = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let project = folder(&editor);
+    let coollab = project.join(".coollab");
+    for added_to in [
+        project.clone(),
+        coollab.join("sync"),
+        segment(&editor).parent().unwrap().to_owned(),
+        coollab.join("snapshots"),
+    ] {
+        utils::create_folder(&added_to).unwrap();
+        std::fs::write(added_to.join("desktop.ini"), "[.ShellClassInfo]").unwrap();
+    }
+
+    let mut editor = editor.restart();
+    assert!(editor.take_error().is_none());
+    assert_eq!(folder(&editor), project);
+    assert!(editor.shown_graph().contains(kept));
 }

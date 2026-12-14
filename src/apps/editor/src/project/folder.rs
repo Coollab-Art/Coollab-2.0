@@ -331,6 +331,9 @@ impl Listing {
             .chain(
                 utils::dir_entries(&sync_folder(folder))?
                     .iter()
+                    // A cloud drive puts files of its own beside the sessions'
+                    // folders (Google Drive's `desktop.ini`).
+                    .filter(|session| session.is_dir())
                     .map(|session| utils::dir_entries(session))
                     .collect::<Result<Vec<_>>>()?
                     .into_iter()
