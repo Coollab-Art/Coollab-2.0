@@ -210,9 +210,13 @@ impl Snapshot {
 }
 
 /// Makes `folder` a project holding `snapshot`, if any. Refuses a folder
-/// that already holds anything: a project is never written over.
+/// that already holds anything but what the OS or a sync client adds: a
+/// project is never written over.
 pub fn create(folder: &Path, manifest: &Manifest, snapshot: Option<&Snapshot>) -> Result<()> {
-    if folder.exists() && utils::dir_has_entries(folder)? {
+    let holds_something = utils::dir_entries(folder)?
+        .iter()
+        .any(|entry| !utils::is_os_or_sync_metadata(entry));
+    if holds_something {
         return Err(user_error!("'{}' is not empty", folder.display())
             .fix("choose a new folder, or an empty one"));
     }
@@ -257,6 +261,10 @@ pub fn bring_assets(from: &Path, to: &Path, moving: bool) -> Result<()> {
     }
     utils::create_folder(&target)?;
     for file in utils::dir_entries(&source)? {
+        // Only the files the project stores, never what a sync client added.
+        if !file.is_file() || utils::is_os_or_sync_metadata(&file) {
+            continue;
+        }
         let name = file
             .file_name()
             .with_internal_context(|| format!("'{}' has no name", file.display()))?;

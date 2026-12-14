@@ -264,6 +264,23 @@ fn saving_as_into_a_folder_that_holds_something_is_refused() {
     assert_eq!(folder(&editor), before);
 }
 
+/// What the OS or a cloud drive adds to a folder is no reason to refuse it.
+#[test]
+fn saving_as_into_a_folder_holding_only_what_a_cloud_drive_adds_is_accepted() {
+    let mut editor = TestEditor::new();
+    let target = tempfile::tempdir().unwrap();
+    for added in ["desktop.ini", ".DS_Store"] {
+        std::fs::write(target.path().join(added), "").unwrap();
+    }
+
+    editor
+        .run_command(project::SaveAs {
+            path: target.path().to_owned(),
+        })
+        .unwrap();
+    assert_eq!(folder(&editor), target.path());
+}
+
 /// The files an untitled project stores go with it.
 #[test]
 fn saving_an_untitled_project_as_brings_its_files() {

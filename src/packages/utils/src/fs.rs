@@ -198,6 +198,18 @@ pub fn dir_entries(folder: &Path) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+/// Whether `path` is a file the OS or a sync client adds to the folders it
+/// shows or syncs (Google Drive's `desktop.ini`, Finder's `.DS_Store`), which
+/// nobody chose to put there.
+pub fn is_os_or_sync_metadata(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+        return false;
+    };
+    ["desktop.ini", "thumbs.db", ".ds_store", "icon\r"].contains(&name.to_lowercase().as_str())
+        // The resource forks macOS writes beside each file on a foreign disk.
+        || name.starts_with("._")
+}
+
 /// The wall clock, in whole seconds since 1970: what this machine and others
 /// compare times written in files with. `0` on a clock set before 1970.
 pub fn now_unix_seconds() -> u64 {
