@@ -1,7 +1,7 @@
 //! The capture of an audio input device through cpal: its stream runs on cpal's real-time thread,
 //! which only writes into a [`Ring`]. See `56-ISF Audio.md`.
 
-use super::{AudioInputChoice, Capture, Ring};
+use super::{AudioDevice, AudioInputChoice, Capture, Ring};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -39,14 +39,29 @@ struct StreamEvents {
     realtime_denied: AtomicBool,
 }
 
-/// The names of the system's input devices.
-pub(super) fn input_device_names() -> Result<Vec<String>> {
+/// The system's input devices.
+pub(super) fn input_devices() -> Result<Vec<AudioDevice>> {
     debug_assert_off_ui_thread("listing the audio input devices");
-    let devices = cpal::default_host()
+    Ok(listed_input_devices(&cpal::default_host())?
+        .map(|(device, _)| device)
+        .collect())
+}
+
+/// `host`'s input devices, each with what a user picks it by.
+fn listed_input_devices(
+    host: &cpal::Host,
+) -> Result<impl Iterator<Item = (AudioDevice, cpal::Device)>> {
+    let devices = host
         .input_devices()
         .context("could not list the audio input devices")?;
-    // A device whose name can't be read has no identity to choose it by.
-    Ok(devices.filter_map(|device| name_of(&device)).collect())
+    // A device whose name can't be read has nothing to show it by.
+    Ok(devices.filter_map(|device| {
+        let described = AudioDevice {
+            id: device.id().ok().map(|id| id.to_string()),
+            name: name_of(&device)?,
+        };
+        Some((described, device))
+    }))
 }
 
 impl AudioCapture {
@@ -60,12 +75,7 @@ impl AudioCapture {
                 .default_input_device()
                 .context("no default audio input device")
                 .fix("connect a microphone or another audio input")?,
-            AudioInputChoice::Named(name) => host
-                .input_devices()
-                .context("could not list the audio input devices")?
-                .find(|device| name_of(device).as_deref() == Some(name))
-                .with_context(|| format!("the audio input '{name}' is not connected"))
-                .fix("connect it, or pick another audio input")?,
+            AudioInputChoice::Device(wanted) => wanted.find_among(listed_input_devices(&host)?)?,
         };
         let device_name = name_of(&device).unwrap_or_else(|| "the default audio input".to_owned());
         let (stream, ring, events) = open_stream(&device, history)

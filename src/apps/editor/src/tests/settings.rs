@@ -1,5 +1,5 @@
 //! The user's and the machine's settings: what a command sets is there after a
-//! restart, and the files of the first version still load.
+//! restart, and the files of every version still load.
 
 use crate::command::CommandCompletion;
 use crate::command::commands::{machine_settings, user_settings};
@@ -10,6 +10,7 @@ use crate::settings::{
 use crate::test_harness::TestEditor;
 use crate::theme::Theme;
 use crate::window_placement::WindowPlacement;
+use control::{AudioDevice, AudioInputChoice};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -79,10 +80,10 @@ fn the_machine_keeps_the_id_it_drew_the_first_time() {
     assert_eq!(editor.settings().machine_id, id);
 }
 
-/// The format of the first version, which every later one must read - and
+/// A file of each version, which every later one must read - and
 /// `deny_unknown_fields` makes a field renamed without its migration fail here.
 #[test]
-fn the_first_versions_files_still_load() {
+fn every_versions_files_still_load() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     let user: UserSettings = persistence::read_versioned(
         &fixtures.join("user_settings.v1.json5"),
@@ -98,6 +99,29 @@ fn the_first_versions_files_still_load() {
     .unwrap()
     .unwrap();
     assert_eq!(machine.name.as_deref(), Some("laptop"));
+    let mixer = |id: Option<&str>| {
+        AudioInputChoice::Device(AudioDevice {
+            id: id.map(str::to_owned),
+            name: "Mixer".to_owned(),
+        })
+    };
+    assert_eq!(
+        machine.audio_input,
+        mixer(None),
+        "a device saved by its name"
+    );
+    let machine: MachineSettings = persistence::read_versioned(
+        &fixtures.join("machine_settings.v2.json5"),
+        MachineSettings::MIGRATIONS,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        machine.audio_input,
+        mixer(Some(
+            "wasapi:{0.0.1.00000000}.{6f3d5b2e-0000-0000-0000-000000000000}"
+        ))
+    );
     let id: String =
         persistence::read_versioned(&fixtures.join("machine_id.v1.json5"), MACHINE_ID_MIGRATIONS)
             .unwrap()

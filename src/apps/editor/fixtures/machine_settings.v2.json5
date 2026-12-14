@@ -1,0 +1,12 @@
+{
+  version: 2,
+  data: {
+    name: "laptop",
+    audio_input: {
+      Device: {
+        id: "wasapi:{0.0.1.00000000}.{6f3d5b2e-0000-0000-0000-000000000000}",
+        name: "Mixer",
+      },
+    },
+  },
+}

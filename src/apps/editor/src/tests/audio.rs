@@ -4,8 +4,9 @@
 use super::place;
 use crate::command::commands::{audio_window, machine_settings, preview};
 use crate::errors::StatusKey;
+use crate::settings::{MachineSettings, SettingsFile};
 use crate::test_harness::TestEditor;
-use control::AudioInputChoice;
+use control::{AudioDevice, AudioInputChoice};
 use egui::Pos2;
 use runtime::Data;
 use serde_json::json;
@@ -19,23 +20,69 @@ fn choose_input(editor: &mut TestEditor, choice: &AudioInputChoice) {
         .unwrap();
 }
 
-/// The device is the machine's, so it stays chosen after a restart, set as the Audio window sets
-/// it.
-#[test]
-fn the_audio_input_chosen_is_still_chosen_after_a_restart() {
-    let mut editor = TestEditor::new();
-    let mixer = AudioInputChoice::Named("Mixer".to_owned());
-    choose_input(&mut editor, &mixer);
-    let editor = editor.restart();
-    assert_eq!(editor.settings().machine.audio_input, mixer);
+/// Opens the Audio window, which hears the input, until it hears the stand-in device.
+fn hear_the_test_input(editor: &mut TestEditor) {
+    editor.run_command(audio_window::Open).unwrap();
+    editor.step_until("the test input heard", |editor| {
+        editor.controller_devices().audio_device_name().as_deref() == Some("Test input")
+    });
+    assert!(editor.errors.status(&StatusKey::AudioDevice).is_none());
 }
 
-/// A device chosen but not plugged in says so while something hears the input, here the Audio
-/// window's level meter, and no longer once a device plugged in is chosen.
+/// The device is the machine's, so it stays chosen after a restart, set as the Audio window sets
+/// it: the device it lists, with its id.
+#[test]
+fn the_audio_input_chosen_is_still_heard_after_a_restart() {
+    let mut editor = TestEditor::new();
+    hear_the_test_input(&mut editor);
+    editor.step_until("the devices listed", |editor| {
+        !editor.controller_devices().audio_devices().is_empty()
+    });
+    let listed = editor.controller_devices().audio_devices().remove(0);
+    assert!(listed.id.is_some());
+    let renamed = AudioInputChoice::Device(AudioDevice {
+        name: "Test input, renamed".to_owned(),
+        ..listed
+    });
+    choose_input(&mut editor, &renamed);
+
+    let mut editor = editor.restart();
+    assert_eq!(editor.settings().machine.audio_input, renamed);
+    hear_the_test_input(&mut editor);
+}
+
+/// A device saved by its name alone, as before ids were, is still found by it.
+#[test]
+fn an_audio_input_saved_by_its_name_is_still_heard() {
+    let mut editor = TestEditor::starting_with(|directories| {
+        std::fs::create_dir_all(&directories.machine).unwrap();
+        std::fs::write(
+            directories.machine.join(MachineSettings::FILE),
+            r#"{ version: 1, data: { audio_input: { Named: "Test input" } } }"#,
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        editor.settings().machine.audio_input,
+        AudioInputChoice::Device(AudioDevice {
+            id: None,
+            name: "Test input".to_owned(),
+        })
+    );
+    hear_the_test_input(&mut editor);
+}
+
+/// A device chosen but plugged in under neither its id nor its name says so, naming it, while
+/// something hears the input, here the Audio window's level meter, and no longer once a device
+/// plugged in is chosen.
 #[test]
 fn a_missing_audio_input_is_a_status_while_heard() {
     let mut editor = TestEditor::new();
-    choose_input(&mut editor, &AudioInputChoice::Named("Mixer".to_owned()));
+    let mixer = AudioDevice {
+        id: Some("usb:mixer".to_owned()),
+        name: "Mixer".to_owned(),
+    };
+    choose_input(&mut editor, &AudioInputChoice::Device(mixer));
     editor.settle();
     assert!(editor.errors.status(&StatusKey::AudioDevice).is_none());
 
@@ -43,7 +90,8 @@ fn a_missing_audio_input_is_a_status_while_heard() {
     editor.step_until("the missing device shown", |editor| {
         editor.errors.status(&StatusKey::AudioDevice).is_some()
     });
-    assert!(editor.take_error().is_some());
+    let missing = editor.take_error().unwrap();
+    assert!(missing.to_string().contains("Mixer"));
 
     choose_input(&mut editor, &AudioInputChoice::Default);
     editor.step_until("the default device opened", |editor| {

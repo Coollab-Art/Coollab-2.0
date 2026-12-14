@@ -79,7 +79,7 @@ This keeps the runtime generic and ISF-free.
 ~~cpal has no device change notification API (open issue since 2020).~~ Since cpal 0.18 (bumped 2026-10-09) it has `ErrorKind::DeviceChanged`, WASAPI and CoreAudio default streams reroute on their own when the system default changes, and ALSA/PipeWire report a disconnect - but WASAPI's `DeviceChanged` reporting was added, removed and re-added across 0.18.x, so we don't rely on it yet. Our approach:
 
 - cpal's error callback sets an `AtomicBool` flag on ~~`StreamError::DeviceNotAvailable`~~ `ErrorKind::DeviceNotAvailable` (cpal 0.18)
-- ~~`maybe_reconnect()` only acts when `device_lost` is set; it tries to reconnect to the **same device** (by ID), not the default. This respects the user's device selection.~~ A periodic task in `control` (`WatchAudioInput`) drops a capture whose stream stopped, for any reason, and opens the device chosen again each second; devices are chosen by name (`AudioInputChoice`).
+- ~~`maybe_reconnect()` only acts when `device_lost` is set; it tries to reconnect to the **same device** (by ID), not the default. This respects the user's device selection.~~ A periodic task in `control` (`WatchAudioInput`) drops a capture whose stream stopped, for any reason, and opens the device chosen again each second; ~~devices are chosen by name~~ a device is chosen by its cpal `DeviceId`, else by its name, the only key a choice 2.0.0-alpha.4 saved has (`AudioInputChoice`, the machine settings' migration to version 2).
 
 ## Audio Device Selection
 

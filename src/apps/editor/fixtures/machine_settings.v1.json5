@@ -2,5 +2,8 @@
   version: 1,
   data: {
     name: "laptop",
+    audio_input: {
+      Named: "Mixer",
+    },
   },
 }

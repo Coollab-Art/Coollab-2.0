@@ -6,7 +6,7 @@ mod virtual_controller;
 
 use crate::{ControlEvent, DeviceName};
 use audio::AudioInput;
-pub use audio::{AudioInputChoice, AudioSnapshot};
+pub use audio::{AudioDevice, AudioInputChoice, AudioSnapshot};
 use midi::MidiPorts;
 pub use midi::UnopenedPort;
 use std::collections::VecDeque;
@@ -149,7 +149,7 @@ impl Devices {
 
     /// The audio input devices plugged in, listed while the input is kept open and
     /// [`Self::set_audio_device_listing`] asks for them.
-    pub fn audio_devices(&self) -> Vec<String> {
+    pub fn audio_devices(&self) -> Vec<AudioDevice> {
         self.audio.devices()
     }
 

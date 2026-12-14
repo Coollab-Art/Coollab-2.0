@@ -25,8 +25,37 @@ pub enum AudioInputChoice {
     /// The system's default input, whichever it is now.
     #[default]
     Default,
-    /// The input of that name.
-    Named(String),
+    /// That device, found by its id, else by its name.
+    Device(AudioDevice),
+}
+
+/// An input device, as a user picks it and as the choice is saved.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct AudioDevice {
+    /// cpal's `DeviceId` in its string form (`<host>:<device>`), which tells apart two devices of
+    /// one name. `None` when the system gives none, or for a choice saved before ids were.
+    pub id: Option<String>,
+    /// What the user sees, and what finds the device when none has its id.
+    pub name: String,
+}
+
+impl AudioDevice {
+    /// What `devices` pairs with this one: the device of its id, else the first of its name.
+    fn find_among<T>(&self, devices: impl IntoIterator<Item = (AudioDevice, T)>) -> Result<T> {
+        let mut of_its_name = None;
+        for (device, found) in devices {
+            if self.id.is_some() && device.id == self.id {
+                return Ok(found);
+            }
+            if of_its_name.is_none() && device.name == self.name {
+                of_its_name = Some(found);
+            }
+        }
+        of_its_name.ok_or_else(|| {
+            user_error!("the audio input '{}' is not connected", self.name)
+                .fix("connect it, or pick another audio input")
+        })
+    }
 }
 
 /// The last samples of the audio input, laid on the audio role's channels
@@ -67,8 +96,8 @@ trait Capture: Send + 'static {
 
 /// Where the input devices come from: the system's, or a stand-in.
 trait Inputs: Send + Sync + 'static {
-    /// The names of the input devices plugged in.
-    fn listed(&self) -> Result<Vec<String>>;
+    /// The input devices plugged in.
+    fn listed(&self) -> Result<Vec<AudioDevice>>;
 
     /// The device `choice` names, opened with its ring holding `history`.
     fn open(&self, choice: &AudioInputChoice, history: Duration) -> Result<Box<dyn Capture>>;
@@ -87,13 +116,13 @@ struct InputStatus {
     ring: Option<Ring>,
     device_name: Option<String>,
     /// The input devices plugged in, listed while [`Watch::listing`].
-    devices: Vec<String>,
+    devices: Vec<AudioDevice>,
     problem: Option<Error>,
 }
 
 impl InputStatus {
     /// What a user sees of it: whether it changed is whether to wake the app.
-    fn seen(&self) -> (Option<String>, Vec<String>, Option<String>) {
+    fn seen(&self) -> (Option<String>, Vec<AudioDevice>, Option<String>) {
         (
             self.device_name.clone(),
             self.devices.clone(),
@@ -238,7 +267,7 @@ impl AudioInput {
 
     /// The input devices plugged in, as of the last listing: listed only while the input is kept
     /// open and [`Self::set_device_listing`] asks for them.
-    pub(super) fn devices(&self) -> Vec<String> {
+    pub(super) fn devices(&self) -> Vec<AudioDevice> {
         lock(&self.watch.status).devices.clone()
     }
 
@@ -347,7 +376,7 @@ impl WatchAudioInput {
         task: &TaskContext,
         opens: bool,
     ) -> Result<(
-        Option<Result<Vec<String>>>,
+        Option<Result<Vec<AudioDevice>>>,
         Option<Result<Box<dyn Capture>>>,
     )> {
         let inputs = self.inputs.clone();
@@ -367,7 +396,7 @@ impl WatchAudioInput {
     /// when what a user sees of it changed.
     fn publish(
         &self,
-        listed: Option<Result<Vec<String>>>,
+        listed: Option<Result<Vec<AudioDevice>>>,
         opened: Option<Result<Box<dyn Capture>>>,
         capture: &mut Option<Box<dyn Capture>>,
         stopped: Option<Error>,
@@ -405,8 +434,8 @@ impl WatchAudioInput {
 struct SystemInputs;
 
 impl Inputs for SystemInputs {
-    fn listed(&self) -> Result<Vec<String>> {
-        capture::input_device_names()
+    fn listed(&self) -> Result<Vec<AudioDevice>> {
+        capture::input_devices()
     }
 
     fn open(&self, choice: &AudioInputChoice, history: Duration) -> Result<Box<dyn Capture>> {
@@ -419,6 +448,14 @@ impl Inputs for SystemInputs {
 /// The name of [`AudioInput::stand_in`]'s one device.
 const STAND_IN_DEVICE: &str = "Test input";
 
+/// [`AudioInput::stand_in`]'s one device.
+fn stand_in_device() -> AudioDevice {
+    AudioDevice {
+        id: Some("stand-in:test-input".to_owned()),
+        name: STAND_IN_DEVICE.to_owned(),
+    }
+}
+
 /// One device, which hears what a test pushes into its ring.
 struct StandInInputs {
     ring: Ring,
@@ -429,23 +466,18 @@ struct StandInCapture {
 }
 
 impl Inputs for StandInInputs {
-    fn listed(&self) -> Result<Vec<String>> {
-        Ok(vec![STAND_IN_DEVICE.to_owned()])
+    fn listed(&self) -> Result<Vec<AudioDevice>> {
+        Ok(vec![stand_in_device()])
     }
 
     fn open(&self, choice: &AudioInputChoice, history: Duration) -> Result<Box<dyn Capture>> {
-        match choice {
-            AudioInputChoice::Named(name) if name != STAND_IN_DEVICE => {
-                Err(user_error!("the audio input '{name}' is not connected")
-                    .fix("connect it, or pick another audio input"))
-            }
-            AudioInputChoice::Default | AudioInputChoice::Named(_) => {
-                self.ring.grow_to(history);
-                Ok(Box::new(StandInCapture {
-                    ring: self.ring.clone(),
-                }))
-            }
+        if let AudioInputChoice::Device(wanted) = choice {
+            wanted.find_among([(stand_in_device(), ())])?;
         }
+        self.ring.grow_to(history);
+        Ok(Box::new(StandInCapture {
+            ring: self.ring.clone(),
+        }))
     }
 
     fn push_samples(&self, samples: &[f32]) {

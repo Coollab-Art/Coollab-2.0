@@ -32,17 +32,21 @@ impl Drop for FakeCapture {
 }
 
 impl Inputs for FakeInputs {
-    fn listed(&self) -> Result<Vec<String>> {
-        Ok(lock(&self.names).clone())
+    fn listed(&self) -> Result<Vec<AudioDevice>> {
+        Ok(lock(&self.names)
+            .iter()
+            .map(|name| fake_device(name))
+            .collect())
     }
 
     fn open(&self, choice: &AudioInputChoice, history: Duration) -> Result<Box<dyn Capture>> {
         let names = lock(&self.names);
         let name = match choice {
-            AudioInputChoice::Default => names.first(),
-            AudioInputChoice::Named(name) => names.iter().find(|listed| *listed == name),
-        }
-        .ok_or_else(|| user_error!("no such device"))?;
+            AudioInputChoice::Default => names.first().ok_or_else(|| user_error!("no device"))?,
+            AudioInputChoice::Device(wanted) => {
+                wanted.find_among(names.iter().map(|name| (fake_device(name), name)))?
+            }
+        };
         if lock(&self.held).contains(name) {
             return Err(user_error!("'{name}' is held by another app"));
         }
@@ -92,6 +96,14 @@ impl FakeInputs {
     }
 }
 
+/// The device a [`FakeInputs`] lists for `name`.
+fn fake_device(name: &str) -> AudioDevice {
+    AudioDevice {
+        id: Some(format!("fake:{name}")),
+        name: name.to_owned(),
+    }
+}
+
 /// An input of `inputs`, counting how often it wakes the app.
 fn input_of(inputs: Arc<FakeInputs>) -> (AudioInput, Arc<AtomicUsize>) {
     let wakes = Arc::new(AtomicUsize::new(0));
@@ -119,7 +131,7 @@ fn the_device_is_open_only_while_kept_open() {
     run_due(&tasks);
     assert_eq!(inputs.open_now(), 1);
     assert_eq!(input.device_name().as_deref(), Some("Microphone"));
-    assert_eq!(input.devices(), ["Microphone"]);
+    assert_eq!(input.devices(), [fake_device("Microphone")]);
     assert!(
         wakes.load(Ordering::SeqCst) > 0,
         "the app shows the device opened"
@@ -145,7 +157,7 @@ fn the_devices_are_listed_only_while_asked_for() {
     input.set_device_listing(true);
     *lock(&now) += DEVICE_CHECK_INTERVAL;
     run_due(&tasks);
-    assert_eq!(input.devices(), ["Microphone"]);
+    assert_eq!(input.devices(), [fake_device("Microphone")]);
 }
 
 /// A device another app holds is opened again each interval, until it is freed.
@@ -198,10 +210,45 @@ fn another_device_wanted_replaces_the_open_one() {
     let (mut input, _wakes) = input_of(inputs.clone());
     input.keep_open(&tasks, Some(HISTORY));
     run_due(&tasks);
-    input.set_wanted(&tasks, &AudioInputChoice::Named("Mixer".into()));
+    input.set_wanted(&tasks, &AudioInputChoice::Device(fake_device("Mixer")));
     run_due(&tasks);
     assert_eq!(inputs.open_now(), 1);
     assert_eq!(input.device_name().as_deref(), Some("Mixer"));
+}
+
+fn device(id: Option<&str>, name: &str) -> AudioDevice {
+    AudioDevice {
+        id: id.map(str::to_owned),
+        name: name.to_owned(),
+    }
+}
+
+/// Two identical microphones: each found by its id, whatever its name, and by its name only when
+/// no device has its id - a choice saved before ids were, or its device's id changed.
+#[test]
+fn a_device_is_found_by_its_id_else_by_its_name() {
+    let plugged = [
+        (device(Some("usb:1"), "Microphone"), 1),
+        (device(Some("usb:2"), "Microphone"), 2),
+    ];
+    let second = device(Some("usb:2"), "Microphone");
+    assert_eq!(second.find_among(plugged.clone()).unwrap(), 2);
+    let renamed = device(Some("usb:2"), "USB Microphone");
+    assert_eq!(renamed.find_among(plugged.clone()).unwrap(), 2);
+    let saved_by_name = device(None, "Microphone");
+    assert_eq!(saved_by_name.find_among(plugged.clone()).unwrap(), 1);
+    let id_gone = device(Some("usb:3"), "Microphone");
+    assert_eq!(id_gone.find_among(plugged).unwrap(), 1);
+}
+
+/// Plugged in under neither its id nor its name: an error naming it.
+#[test]
+fn a_device_plugged_in_under_neither_its_id_nor_its_name_is_missing() {
+    let plugged = [(device(Some("usb:1"), "Microphone"), ())];
+    let error = device(Some("usb:2"), "Mixer")
+        .find_among(plugged)
+        .unwrap_err();
+    assert!(error.to_string().contains("Mixer"));
 }
 
 /// The snapshot is the last history of the device open, its samples in order.

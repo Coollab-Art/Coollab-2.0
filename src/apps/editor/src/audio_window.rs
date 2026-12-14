@@ -58,7 +58,7 @@ pub fn show_audio_window(
 }
 
 /// The input devices to pick from, the system's default first; a device chosen but missing stays
-/// shown as chosen.
+/// shown as chosen. Two devices of one name are two entries of that name, each its own device.
 fn device_combo(
     ui: &mut Ui,
     chosen: &AudioInputChoice,
@@ -73,7 +73,7 @@ fn device_combo(
                 devices
                     .audio_devices()
                     .into_iter()
-                    .map(AudioInputChoice::Named),
+                    .map(AudioInputChoice::Device),
             );
             for choice in choices {
                 let label = choice_label(&choice);
@@ -91,7 +91,7 @@ fn device_combo(
 fn choice_label(choice: &AudioInputChoice) -> String {
     match choice {
         AudioInputChoice::Default => "The system's default".to_owned(),
-        AudioInputChoice::Named(name) => name.clone(),
+        AudioInputChoice::Device(device) => device.name.clone(),
     }
 }
 

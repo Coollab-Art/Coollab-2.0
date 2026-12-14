@@ -88,6 +88,15 @@ impl TestEditor {
         Self::with_user_data(tempfile::tempdir().unwrap())
     }
 
+    /// An editor starting on the folders `prepare` filled: files an older version left there.
+    pub fn starting_with(prepare: impl FnOnce(&crate::directories::Directories)) -> Self {
+        let user_data = tempfile::tempdir().unwrap();
+        prepare(&crate::directories::Directories::in_folder(
+            user_data.path(),
+        ));
+        Self::with_user_data(user_data)
+    }
+
     fn with_user_data(user_data: TempDir) -> Self {
         // A test that failed while holding it leaves nothing behind that the
         // next one depends on: every editor resets the debug options.

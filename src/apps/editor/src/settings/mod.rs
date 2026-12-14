@@ -91,7 +91,7 @@ pub struct MachineSettings {
 impl SettingsFile for MachineSettings {
     const WHAT: &'static str = "machine settings";
     const FILE: &'static str = "machine_settings.json5";
-    const MIGRATIONS: &'static [Migration] = &[];
+    const MIGRATIONS: &'static [Migration] = &[audio_input_by_device];
 
     fn folder(directories: &Directories) -> &Path {
         &directories.machine
@@ -104,6 +104,17 @@ impl SettingsFile for MachineSettings {
     fn of_mut(settings: &mut Settings) -> (&mut Self, &Trigger<SaveEditorFile>) {
         (&mut settings.machine, &settings.machine_saver)
     }
+}
+
+/// Version 2 saves the audio input as a device, its id beside its name: version 1's
+/// `{ Named: name }` becomes that device of an unknown id, found by its name.
+fn audio_input_by_device(mut data: serde_json::Value) -> Result<serde_json::Value> {
+    if let Some(choice) = data.get_mut("audio_input")
+        && let Some(name) = choice.get("Named").cloned()
+    {
+        *choice = serde_json::json!({ "Device": { "id": null, "name": name } });
+    }
+    Ok(data)
 }
 
 /// The machine's id: drawn at random the first time Coollab runs here, then

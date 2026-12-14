@@ -19,6 +19,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🟦 Drop and Liquid Warp have a Speed, which stills them at 0.
 - 🐛 Polar Coordinates' vertical scale works: a project that had changed it looks different.
 - 🤏 Difference and Engrave label their two shapes, the one cut and the one cutting; Glow and Chromatic Aberration take as many samples as you type.
+- 🤏 The Audio window remembers the audio input device itself, not just its name: two microphones of the same model are told apart, and a device the system renames is still found.
 
 ## 2.0.0-alpha.4 Live
 
