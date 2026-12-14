@@ -145,6 +145,11 @@ pub enum IrNode {
     Downsample(HirDownsample),
     Fft(HirFft),
     AudioVolume(HirAudioVolume),
+    Downmix(HirDownmix),
+    Spectrum(HirSpectrum),
+    BandAmplitude(HirBandAmplitude),
+    SmoothedLevel(HirSmoothedLevel),
+    SmoothedLevels(HirSmoothedLevels),
     // Boxed: a call's pins are a scene's, any number of them.
     Call(Box<HirCall>),
     // Boxed: it holds its two bodies.
@@ -249,6 +254,11 @@ macro_rules! with_node {
             IrNode::Downsample($node) => $body,
             IrNode::Fft($node) => $body,
             IrNode::AudioVolume($node) => $body,
+            IrNode::Downmix($node) => $body,
+            IrNode::Spectrum($node) => $body,
+            IrNode::BandAmplitude($node) => $body,
+            IrNode::SmoothedLevel($node) => $body,
+            IrNode::SmoothedLevels($node) => $body,
             IrNode::Call($node) => $body,
             IrNode::MatchOption($node) => $body,
             IrNode::Bundle($node) => $body,

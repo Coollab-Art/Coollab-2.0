@@ -28,11 +28,7 @@ impl Execute for OpFft {
             )]));
         }
 
-        let length = samples.len();
-        let plan = ctx.shared.store.memo(Key::of(&length), || {
-            Ok(FftPlan(RealFftPlanner::new().plan_fft_forward(length)))
-        })?;
-        let magnitudes = compute_fft_magnitude(samples, &plan.0)?;
+        let magnitudes = fft_magnitudes(ctx, samples)?;
         let result = max_downsample(&magnitudes, self.output_bin_count as usize);
 
         Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
@@ -54,8 +50,18 @@ impl OpTraits for OpFft {
     };
 }
 
+/// The magnitudes of the FFT of `samples` under a Hann window, from DC to Nyquist: `len / 2 + 1`
+/// of them, unnormalized. Not empty: an FFT of no sample has no plan.
+pub(super) fn fft_magnitudes(ctx: &mut GpuContext, samples: &[f32]) -> Result<Vec<f32>> {
+    let length = samples.len();
+    let plan = ctx.shared.store.memo(Key::of(&length), || {
+        Ok(FftPlan(RealFftPlanner::new().plan_fft_forward(length)))
+    })?;
+    compute_fft_magnitude(samples, &plan.0)
+}
+
 /// Applies a Hann window before the FFT to reduce spectral leakage.
-fn compute_fft_magnitude(samples: &[f32], fft: &Arc<dyn RealToComplex<f32>>) -> Result<Vec<f32>> {
+pub(super) fn compute_fft_magnitude(samples: &[f32], fft: &Arc<dyn RealToComplex<f32>>) -> Result<Vec<f32>> {
     let mut windowed: Vec<f32> = samples
         .iter()
         .zip(hann_window(samples.len()))
@@ -75,7 +81,7 @@ fn compute_fft_magnitude(samples: &[f32], fft: &Arc<dyn RealToComplex<f32>>) -> 
 
 /// The Hann window's weights over `sample_count` samples. One sample has
 /// nothing to taper: its weight is 1, where the formula would divide 0 by 0.
-fn hann_window(sample_count: usize) -> impl Iterator<Item = f32> {
+pub(super) fn hann_window(sample_count: usize) -> impl Iterator<Item = f32> {
     (0..sample_count).map(move |index| {
         if sample_count == 1 {
             return 1.0;

@@ -203,6 +203,18 @@ impl Lower for HirFlatImage {
     }
 }
 
+impl Lower for HirDownmix {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpDownmix {
+            columns: codegen.lower_pins(&self.columns)?,
+        };
+        Ok(codegen.add_operation(Operation::Downmix(operation), self.label.clone()))
+    }
+}
+
 impl Lower for HirMathExpression {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation

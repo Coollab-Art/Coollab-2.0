@@ -114,6 +114,11 @@ pub enum Operation {
     #[strum(serialize = "FFT")]
     Fft(OpFft),
     AudioVolume(OpAudioVolume),
+    Downmix(OpDownmix),
+    Spectrum(OpSpectrum),
+    BandAmplitude(OpBandAmplitude),
+    SmoothedLevel(OpSmoothedLevel),
+    SmoothedLevels(OpSmoothedLevels),
     Call(OpCall),
     MatchOption(OpMatchOption),
     VideoPlayer(OpVideoPlayer),
@@ -201,6 +206,11 @@ macro_rules! for_each_operation {
             Operation::Downsample($op) => $body,
             Operation::Fft($op) => $body,
             Operation::AudioVolume($op) => $body,
+            Operation::Downmix($op) => $body,
+            Operation::Spectrum($op) => $body,
+            Operation::BandAmplitude($op) => $body,
+            Operation::SmoothedLevel($op) => $body,
+            Operation::SmoothedLevels($op) => $body,
             Operation::Call($op) => $body,
             Operation::MatchOption($op) => $body,
             Operation::VideoPlayer($op) => $body,
@@ -292,6 +302,11 @@ impl Operation {
             Operation::Downsample(op) => RunsAs::Inline(op),
             Operation::Fft(op) => RunsAs::Inline(op),
             Operation::AudioVolume(op) => RunsAs::Inline(op),
+            Operation::Downmix(op) => RunsAs::Inline(op),
+            Operation::Spectrum(op) => RunsAs::Inline(op),
+            Operation::BandAmplitude(op) => RunsAs::Inline(op),
+            Operation::SmoothedLevel(op) => RunsAs::Inline(op),
+            Operation::SmoothedLevels(op) => RunsAs::Inline(op),
             Operation::Call(op) => RunsAs::Inline(op),
             Operation::MatchOption(op) => RunsAs::Inline(op),
             Operation::DefaultFont(op) => RunsAs::Inline(op),
@@ -411,6 +426,11 @@ impl Operation {
             | Operation::Downsample(_)
             | Operation::Fft(_)
             | Operation::AudioVolume(_)
+            | Operation::Downmix(_)
+            | Operation::Spectrum(_)
+            | Operation::BandAmplitude(_)
+            | Operation::SmoothedLevel(_)
+            | Operation::SmoothedLevels(_)
             | Operation::Call(_)
             | Operation::MatchOption(_) => false,
         }
