@@ -488,11 +488,11 @@ fn verify_reads_only_declared_roles(graph: &HirGraph, interface: &Interface) -> 
         .iter()
         .filter_map(|input| input.contract.role.as_ref().and_then(Role::inherited))
         .collect();
-    if let Some(role) = graph
-        .role_parameters()
-        .into_iter()
-        .find(|role| !declared.contains(role))
-    {
+    if let Some(role) = graph.role_parameters().into_iter().find(|role| {
+        !declared
+            .iter()
+            .any(|declared| declared.is_same_role_as(role))
+    }) {
         return Err(internal_error!(
             "the scene reads the inherited input '{}', which its interface does not declare",
             role.slot_id()

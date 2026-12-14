@@ -81,6 +81,7 @@ fn clock_parameters() -> BTreeMap<usize, Parameter> {
         let parameter = Parameter {
             data_type: DataType::Slot(SlotType::single(role.value_type())),
             role: Some(Role::Inherited(InheritedRole::Clock(role))),
+            role_part: 0,
             name: None,
         };
         (index, parameter)
@@ -98,7 +99,7 @@ fn step_and_render_frame(
     let clock = Clock::of_fixed_step(0, frame, frame_delta, 20.0);
     let at_size = roles_at(size());
     let roles = roles_only(|role: &InheritedRole| match role {
-        InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
+        InheritedRole::Clock(role) => Ok(vec![Data::Value(clock.value_of(*role))]),
         role => at_size(EntryParameter::Role(role)),
     });
     runtime
@@ -368,7 +369,7 @@ fn live_step_warnings(
     let clock = Clock::of_fixed_step(0, frame, Duration::from_millis(50), 20.0);
     let at_size = roles_at(size());
     let roles = roles_only(|role: &InheritedRole| match role {
-        InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
+        InheritedRole::Clock(role) => Ok(vec![Data::Value(clock.value_of(*role))]),
         role => at_size(EntryParameter::Role(role)),
     });
     runtime

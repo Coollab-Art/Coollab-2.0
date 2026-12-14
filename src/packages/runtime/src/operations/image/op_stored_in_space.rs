@@ -37,7 +37,6 @@ impl OpTraits for OpStoredInSpace {
         // Keyed by what it gives, as `OpJoinImageStorage`: what reads it runs again only when the
         // space changes.
         keying: Keying::Kind(|_| KeyKind::Output),
-        audio_input_duration: |_| None,
         unsupported: || None,
     };
 }

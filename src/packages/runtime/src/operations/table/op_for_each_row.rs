@@ -191,7 +191,6 @@ impl OpTraits for OpForEachRow {
             state_change: |_| PlanStateChange::Nothing,
             plan: |op, ctx| op.plan(ctx),
         }),
-        audio_input_duration: |_| None,
         unsupported: || None,
     };
 }

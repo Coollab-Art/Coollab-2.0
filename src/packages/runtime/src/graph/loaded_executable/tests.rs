@@ -12,10 +12,10 @@ use crate::operations::{EncodedField, OpUniformBuffer, Uniform};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{
     Clock, EntryDeclaration, EntryParameter, NodeId, OpProfiler, OpSample, Runtime, SceneId,
-    SetOutcome, Simulation, StoredRead, ValueKey, WriteOrigin, roles_only,
+    SetOutcome, Simulation, StoredRead, ValueKey, WriteOrigin, audio_argument, roles_only,
 };
 use slots::prelude::*;
-use slots::{InheritedRole, Role};
+use slots::{InheritedRole, Role, audio_table};
 use slots::{ResolvedConversion, Rounding, ValueTypeStep, WireReading};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -61,15 +61,18 @@ fn render_size_parameter() -> Parameter {
     Parameter {
         data_type: DataType::IMAGE_SIZE,
         role: Some(Role::Inherited(InheritedRole::render_size())),
+        role_part: 0,
         name: None,
     }
 }
 
 /// What a driver rendering at `size` gives: the render size, and no other
 /// role.
-fn roles_at(size: ImageSize) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
+fn roles_at(size: ImageSize) -> impl Fn(EntryParameter<'_>) -> Result<Vec<Data>> {
     roles_only(move |role: &InheritedRole| match role {
-        InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(size))),
+        InheritedRole::RenderSize { .. } => {
+            Ok(vec![Data::Value(Value::ImageSize(ImageSizeValue(size)))])
+        }
         role => Err(internal_error!("no {role}")),
     })
 }
@@ -1260,7 +1263,6 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             values,
             frame: &mut frame,
             store: &store,
-            audio_capture: None,
             files: &crate::files::Files::default(),
             tables: &crate::tables::AuthoredTables::default(),
             jobs: &jobs,
@@ -1309,7 +1311,6 @@ fn a_call_with_another_argument_recomputes() {
         values: &no_values,
         frame: &mut frame,
         store: &store,
-        audio_capture: None,
         files: &crate::files::Files::default(),
         tables: &crate::tables::AuthoredTables::default(),
         jobs: &jobs,
@@ -2107,6 +2108,7 @@ fn argument_at_render_size() -> DataFunctionCode {
     let color = Parameter {
         data_type: DataType::COLOR,
         role: None,
+        role_part: 0,
         name: None,
     };
     DataFunctionCode {
@@ -2336,7 +2338,7 @@ fn the_driver_gives_the_root_s_own_inputs_by_name() {
     let mut simulation = runtime.instantiate(executable_of(entry)).unwrap();
     let at_size = roles_at(size());
     let arguments = |parameter: EntryParameter<'_>| match parameter {
-        EntryParameter::Input("color") => Ok(green()),
+        EntryParameter::Input("color") => Ok(vec![Data::Value(green())]),
         parameter => at_size(parameter),
     };
     runtime
@@ -2352,6 +2354,61 @@ fn the_driver_gives_the_root_s_own_inputs_by_name() {
             .unwrap(),
     );
     assert_eq!(first_pixel(&mut runtime, &image), [0, 255, 0, 255]);
+}
+
+/// A role of several parts, the audio, is asked of its driver once, and each part it gives
+/// reaches the parameter of its index, keyed by its content.
+#[test]
+fn a_bundle_role_s_parts_reach_its_parameters_in_order() {
+    let audio = InheritedRole::Audio {
+        history: std::time::Duration::from_millis(100),
+    };
+    let parts = audio_table().slot_type().leaf_types();
+    let entry = DataFunctionCode {
+        parameters: (parts.iter().enumerate())
+            .map(|(part, leaf)| {
+                let parameter = Parameter {
+                    data_type: DataType::Slot(leaf.clone().into()),
+                    role: Some(Role::Inherited(audio.clone())),
+                    role_part: part,
+                    name: None,
+                };
+                (part, parameter)
+            })
+            .collect(),
+        outputs: (0..parts.len())
+            .map(|part| DataFunctionOutput::untyped(Operand::Parameter(part)))
+            .collect(),
+        ..DataFunctionCode::default()
+    };
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(executable_of(entry)).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let arguments = |parameter: EntryParameter<'_>| {
+        assert!(matches!(parameter, EntryParameter::Role(role) if *role == audio));
+        asked.set(asked.get() + 1);
+        Ok(audio_argument([vec![1.0, 2.0], vec![3.0, 4.0]], 44_100.0))
+    };
+    runtime
+        .step::<Await>(&mut simulation, &arguments, None)
+        .unwrap()
+        .into_done()
+        .unwrap();
+    let outputs = runtime
+        .render::<Await>(&simulation, &arguments, None)
+        .unwrap()
+        .into_done()
+        .unwrap();
+    assert_eq!(asked.get(), 2, "asked once per pull, not once per part");
+    let [Data::Buffer(left), Data::Buffer(right), Data::Value(rate)] =
+        <[Data; 3]>::try_from(outputs).unwrap()
+    else {
+        panic!("the parts come back in the order of the parameters");
+    };
+    let key_of = |samples: Vec<f32>| BufferData::from_cpu_keyed_by_content(samples).key();
+    assert_eq!(left.key(), key_of(vec![1.0, 2.0]));
+    assert_eq!(right.key(), key_of(vec![3.0, 4.0]));
+    assert_eq!(rate, Value::Frequency(FrequencyValue(44_100.0)));
 }
 
 /// The loss stays until a recovery succeeds: a pull after it renders again,

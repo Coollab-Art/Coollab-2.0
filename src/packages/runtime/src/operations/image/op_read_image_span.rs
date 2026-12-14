@@ -40,7 +40,6 @@ impl OpTraits for OpReadImageSpan {
         reads_files: false,
         placeholder_while_pending: |_| None,
         keying: Keying::Kind(|_| KeyKind::Output),
-        audio_input_duration: |_| None,
         unsupported: || None,
     };
 }
@@ -71,7 +70,6 @@ impl OpTraits for OpRegionCorners {
         reads_files: false,
         placeholder_while_pending: |_| None,
         keying: Keying::Kind(|_| KeyKind::Pure),
-        audio_input_duration: |_| None,
         unsupported: || None,
     };
 }

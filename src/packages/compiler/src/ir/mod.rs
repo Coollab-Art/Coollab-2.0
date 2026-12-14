@@ -141,8 +141,8 @@ pub enum IrNode {
     Switcher(Box<HirSwitcher>),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
     OrbitCamera(Box<HirOrbitCamera>),
-    // Boxed: it holds the Table it outputs, any number of columns.
-    AudioInput(Box<HirAudioInput>),
+    LastSamples(HirLastSamples),
+    Downsample(HirDownsample),
     Fft(HirFft),
     AudioVolume(HirAudioVolume),
     // Boxed: a call's pins are a scene's, any number of them.
@@ -245,7 +245,8 @@ macro_rules! with_node {
             IrNode::CountFromInteger($node) => $body,
             IrNode::Switcher($node) => $body,
             IrNode::OrbitCamera($node) => $body,
-            IrNode::AudioInput($node) => $body,
+            IrNode::LastSamples($node) => $body,
+            IrNode::Downsample($node) => $body,
             IrNode::Fft($node) => $body,
             IrNode::AudioVolume($node) => $body,
             IrNode::Call($node) => $body,
@@ -550,8 +551,15 @@ impl IrGraph {
     /// The unit's parameter playing `role`, declared after every other one when it has none: what
     /// [`Self::render_size`] is for any role, and what a call passes a callee reading a role its
     /// interface does not list (`pass_roles_callees_read`).
+    /// One played as another value of `role` before is merged with it
+    /// (`InheritedRole::merged_with`).
     pub(crate) fn role_parameter(&mut self, role: InheritedRole) -> OutputPin<TypedAtConstruction> {
         if let Some(parameter) = self.existing_role_parameter(&role) {
+            if let Some(IrNode::Parameter(node)) = self.nodes.get_mut(parameter.address.node.0)
+                && let Some(Role::Inherited(played)) = &mut node.role
+            {
+                *played = played.merged_with(&role);
+            }
             return parameter;
         }
         let next_index = (self.nodes.iter())
@@ -566,7 +574,8 @@ impl IrGraph {
         self.add_node(parameter)
     }
 
-    /// The unit's parameter playing `role`, where it has one already.
+    /// The unit's parameter playing `role`, of any value of it (`InheritedRole::is_same_role_as`),
+    /// where it has one already.
     pub(crate) fn existing_role_parameter(
         &self,
         role: &InheritedRole,
@@ -575,7 +584,9 @@ impl IrGraph {
             let IrNode::Parameter(parameter) = node else {
                 continue;
             };
-            if parameter.role.as_ref().and_then(Role::inherited) == Some(role) {
+            if (parameter.role.as_ref().and_then(Role::inherited))
+                .is_some_and(|played| played.is_same_role_as(role))
+            {
                 return Some(OutputPin::new_typed(
                     OutputPinAddress {
                         node: NodeIndex(index),

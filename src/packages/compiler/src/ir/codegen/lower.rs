@@ -317,22 +317,6 @@ impl Lower for HirSwitcher {
     }
 }
 
-/// One output per column of its Table, then the sample rate: the Table's
-/// parts (`SlotType::leaves`).
-impl Lower for HirAudioInput {
-    fn lowers_to(&self) -> LowersTo {
-        LowersTo::Operation
-    }
-    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        let operation = OpAudioInput {
-            channels: self.channels(),
-            input_duration: self.input_duration,
-            output_sample_count: self.output_sample_count,
-        };
-        Ok(codegen.add_operation(Operation::AudioInput(operation), self.label.clone()))
-    }
-}
-
 /// Outputs the Table, a Bundle of one column per schema entry (lowered to
 /// one operand per column).
 impl Lower for HirParseCsv {
@@ -663,14 +647,16 @@ impl HirCall {
 
     /// The roles its callee, compiled, reads past the arguments it passes, in the order it reads
     /// them: its interface lists the roles known before its callee compiles, not those its compile
-    /// adds - the render size of a bake decided where a function crossing it is composed. A
-    /// parameter past them playing no role is our bug.
+    /// adds - the render size of a bake decided where a function crossing it is composed. A role
+    /// whose value is a Bundle is its first part's parameter alone: passing it passes them all.
+    /// A parameter past them playing no role is our bug.
     pub(super) fn unpassed_roles_read(&self) -> Result<Vec<InheritedRole>> {
         let entry = self.callee().compiled()?.executable.entry_function();
         let passed = (self.arguments().iter())
             .map(|pin| Ok(leaf_data_types(&pin.pin_type().into_data_type()?).len()))
             .sum::<Result<usize>>()?;
         (entry.code.parameters.range(passed..))
+            .filter(|(_, parameter)| parameter.role_part == 0)
             .map(|(index, parameter)| {
                 parameter.inherited_role().cloned().with_internal_context(|| {
                     format!(

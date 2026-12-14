@@ -25,9 +25,8 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 
 /// Declares an audio input *before* the image one, so a translation that
 /// used positions in `meta.INPUTS` would wire the image to the wrong pin:
-/// the compiler declares no pin for an audio input. Only for tests that never
-/// run it: running it opens the machine's microphone, and a machine without
-/// one (a CI runner) reports that as an error.
+/// the compiler declares no pin for an audio input, which reads the audio
+/// role instead.
 pub const POST_PROCESS_WITH_AUDIO: &str = r#"/*
 {
   "DESCRIPTION": "post process",

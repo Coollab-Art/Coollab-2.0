@@ -7,7 +7,7 @@
 use crate::test_definition::TestClock;
 use compiler::hir_graph::ErasedHirNode;
 use runtime::operations::prelude::{DataType, Executable};
-use runtime::{Clock, EntryParameter};
+use runtime::{Clock, Data, EntryParameter, silent_audio_argument};
 use slots::prelude::*;
 use slots::{AngleUnit, EditingSpec, InheritedRole, Role, SlotType, Stored};
 use std::collections::BTreeMap;
@@ -160,6 +160,11 @@ impl TestArguments {
             if role.slot_id() == render_size_id {
                 continue;
             }
+            if let InheritedRole::Audio { .. } = role {
+                return Err(user_error!(
+                    "the input '{name}' is the audio, which a test hears from its WAV file"
+                ));
+            }
             let mut value = DataType::Slot(role.slot_type())
                 .default_value()
                 .with_internal_context(|| format!("the {role} has no default"))?;
@@ -180,19 +185,34 @@ impl TestArguments {
     }
 
     /// What the driver gives `parameter` of the root, on the frame of
-    /// `clock`: what the variant names, else an input's default, else the
-    /// driver's own value of a role.
-    pub fn argument(&self, parameter: EntryParameter<'_>, clock: &Clock) -> utils::Result<Value> {
+    /// `clock`, part by part: what the variant names, else an input's
+    /// default, else the driver's own value of a role.
+    pub fn argument(
+        &self,
+        parameter: EntryParameter<'_>,
+        clock: &Clock,
+    ) -> utils::Result<Vec<Data>> {
         let role = match parameter {
             EntryParameter::Input(name) => {
-                return self
+                let value = self
                     .own_inputs
                     .get(name)
                     .cloned()
-                    .with_internal_context(|| format!("the test's root has no input '{name}'"));
+                    .with_internal_context(|| format!("the test's root has no input '{name}'"))?;
+                return Ok(vec![Data::Value(value)]);
             }
             EntryParameter::Role(role) => role,
         };
+        if let InheritedRole::Audio { .. } = role {
+            // TODO(Audio) the test WAV's window ending at the clock's time, read through the
+            // decoder of the audio plan's step 1.
+            return Ok(silent_audio_argument());
+        }
+        Ok(vec![Data::Value(self.role_value(role, clock)?)])
+    }
+
+    /// What the driver gives `role`, of a single value, on the frame of `clock`.
+    fn role_value(&self, role: &InheritedRole, clock: &Clock) -> utils::Result<Value> {
         if let Some((_, value)) = self.roles.iter().find(|(given, _)| given == role) {
             return Ok(value.clone());
         }
@@ -226,6 +246,9 @@ impl TestArguments {
             InheritedRole::OutputStorage => Ok(Value::ImageStorage(ImageStorageValue(
                 Stored::SRGB_U8_STRAIGHT,
             ))),
+            InheritedRole::Audio { .. } => Err(internal_error!(
+                "the audio is a Table, not a single value"
+            )),
         }
     }
 }
@@ -630,9 +653,15 @@ mod tests {
     }
 
     fn argument(inputs: &TestArguments, parameter: EntryParameter<'_>) -> Value {
-        inputs
+        let [Data::Value(value)]: [Data; 1] = inputs
             .argument(parameter, &Clock::starting_at(0, 60.0))
             .unwrap()
+            .try_into()
+            .unwrap()
+        else {
+            panic!("a single value");
+        };
+        value
     }
 
     #[test]

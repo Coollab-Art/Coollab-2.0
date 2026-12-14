@@ -4,7 +4,6 @@
 mod resolve;
 
 use crate::Counter;
-use crate::audio::AudioCapture;
 use crate::files::Files;
 use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::texture_blitter::TextureBlitter;
@@ -152,7 +151,6 @@ pub struct SharedContext<'a> {
     /// an encoder or calls `queue.write_*` itself.
     pub frame: &'a mut FrameEncoder,
     pub store: &'a CacheStore,
-    pub audio_capture: Option<&'a AudioCapture>,
     /// The files graphs read by path: what a relative one resolves against,
     /// and the version each is at.
     pub(crate) files: &'a Files,
@@ -174,7 +172,6 @@ impl SharedContext<'_> {
             values: self.values,
             frame: self.frame,
             store: self.store,
-            audio_capture: self.audio_capture,
             files: self.files,
             tables: self.tables,
             jobs: self.jobs,

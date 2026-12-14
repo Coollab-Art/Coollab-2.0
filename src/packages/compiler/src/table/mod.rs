@@ -68,7 +68,7 @@ fn table_of(
 }
 
 /// The member `member` of `table`, a Bundle (a Table) of `table_type`.
-fn member_of(
+pub(crate) fn member_of(
     graph: &mut IrGraph,
     table_type: &Bundle,
     table: &OutputPin<TypedAtConstruction>,

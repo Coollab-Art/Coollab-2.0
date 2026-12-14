@@ -72,6 +72,10 @@ pub struct OpOrigin {
 pub struct Parameter {
     pub data_type: DataType,
     pub role: Option<Role>,
+    /// Which part of its inherited role's value it is, where that value is a Bundle
+    /// (`InheritedRole::Audio`), whose parts are parameters in a row: the driver gives them in
+    /// order. 0 for any other parameter.
+    pub role_part: usize,
     pub name: Option<String>,
 }
 
@@ -80,6 +84,7 @@ impl Parameter {
         Self {
             data_type,
             role: None,
+            role_part: 0,
             name: None,
         }
     }

@@ -120,21 +120,21 @@ impl TypedHirNode for HirForEachColumn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{HirAudioInput, HirFft, HirParameterDyn};
+    use crate::ir::{HirFft, HirParameterDyn};
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::Operation;
-    use slots::{ChannelRole, Role, SlotId, ValueType};
-    use std::time::Duration;
+    use slots::{ChannelRole, Role, SlotId, ValueType, audio_table};
 
     /// A 2-channel Table into a per-column FFT: one FFT per column, gathered
     /// into a Bundle of two spectra, each playing its column's role; the
     /// sample rate is left behind.
     #[test]
     fn a_body_runs_once_per_column_into_a_bundle_of_the_same_columns() {
-        let channels = [ChannelRole::Left, ChannelRole::Right];
         let mut graph = IrGraph::new();
-        let capture = graph
-            .add_node(HirAudioInput::new(&channels, Duration::from_millis(100), None).unwrap());
+        let capture = graph.add_node(HirParameterDyn::new(
+            0,
+            DataType::Slot(audio_table().slot_type()),
+        ));
         let spectra = HirForEachColumn::new(capture, HirFft::new(16)).unwrap();
         let spectra = graph.add_node(spectra).unwrap();
         let Some(SlotType::Bundle { bundle, .. }) = spectra.pin_type().as_data_slot().cloned()

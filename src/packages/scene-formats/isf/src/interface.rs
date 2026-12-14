@@ -4,7 +4,7 @@
 
 use super::compile::{ParsedStages, PassTarget, determine_passes, output_target};
 use super::hir_isf_render_size_expression::inputs_read_by;
-use super::inputs::{ISF_BUILTINS, value_input_of_type};
+use super::inputs::{ISF_AUDIO_WINDOW, ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
 use compiler::ir::ValueFunctionType;
@@ -30,7 +30,7 @@ pub(crate) fn interface_of(
     let inputs = &isf.header.INPUTS;
     let archetype = archetype_of(inputs);
     let output_id = SlotId::new("image")?;
-    let role_inputs = roles_read(&stages.variables_read)
+    let role_inputs = roles_read(&stages.variables_read, inputs)
         .into_iter()
         .map(InputSlot::of_inherited_role)
         .collect::<Vec<_>>();
@@ -106,10 +106,19 @@ fn inputs_read_by_render_sizes(isf: &isf::ParsedIsf) -> HashSet<String> {
 }
 
 /// The inherited roles the code reads: its passes always render at the
-/// render size, and its builtins read theirs (the date through `DATE`).
-fn roles_read(variables_read: &HashSet<String>) -> Vec<InheritedRole> {
+/// render size, and its builtins read theirs (the date through `DATE`), and its audio inputs
+/// all hear one audio, over [`ISF_AUDIO_WINDOW`].
+fn roles_read(
+    variables_read: &HashSet<String>,
+    inputs: &[isf::VariableBlueprint],
+) -> Vec<InheritedRole> {
     let mut roles = vec![InheritedRole::render_size()];
     roles.extend(builtin_roles_read(variables_read, ISF_BUILTINS));
+    if inputs.iter().any(|input| input.input_type.is_audio()) {
+        roles.push(InheritedRole::Audio {
+            history: ISF_AUDIO_WINDOW,
+        });
+    }
     roles
 }
 
@@ -185,7 +194,7 @@ impl InputRead {
 
 /// The slot an ISF input declares, carrying its label, its default and how
 /// it is edited (its range, its options). Audio inputs
-/// declare none: they become `HirAudioInput`s. An image input read by code takes a function of a
+/// declare none: they read the audio role (`roles_read`). An image input read by code takes a function of a
 /// position. A value input read by code is read as a Brick's is: its uniform where data is wired,
 /// else the code wired into it, called where the ISF runs.
 fn input_slot(
@@ -359,7 +368,10 @@ void main() { gl_FragColor = vec4(amount); }"#,
             .iter()
             .map(|input| input.contract.id.as_str())
             .collect();
-        assert_eq!(ids, ["my_input", "my_input_2", "image_2", "render_size"]);
+        assert_eq!(
+            ids,
+            ["my_input", "my_input_2", "image_2", "render_size", "audio"]
+        );
         assert_eq!(names, ["myInput", "my_input", "image"]);
     }
 

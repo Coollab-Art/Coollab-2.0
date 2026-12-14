@@ -286,7 +286,6 @@ impl OpTraits for OpSwitcher {
             state_change: |_| PlanStateChange::Selection,
             plan: |op, ctx| op.plan(ctx),
         }),
-        audio_input_duration: |_| None,
         unsupported: || None,
     };
 }

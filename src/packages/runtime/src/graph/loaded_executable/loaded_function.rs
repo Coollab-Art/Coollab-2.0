@@ -990,12 +990,9 @@ fn keys_moving_every_step(function: &DataFunction) -> Vec<bool> {
     for (index, operation) in operations.iter().enumerate() {
         moves[index] = match operation.key_kind() {
             Some(KeyKind::Fresh) => true,
-            Some(
-                KeyKind::Pure
-                | KeyKind::AudioCapture
-                | KeyKind::FileVersion { .. }
-                | KeyKind::TableVersion { .. },
-            ) => (operation.input_operations().iter()).any(|operand| moves[operand.0]),
+            Some(KeyKind::Pure | KeyKind::FileVersion { .. } | KeyKind::TableVersion { .. }) => {
+                (operation.input_operations().iter()).any(|operand| moves[operand.0])
+            }
             Some(KeyKind::Output) | None => false,
         };
     }

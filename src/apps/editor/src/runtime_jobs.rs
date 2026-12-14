@@ -1,5 +1,5 @@
-//! The jobs the runtime hands off - an op's file read or decode, opening
-//! the audio input - run as tasks: one per job, on the lane its kind waits on
+//! The jobs the runtime hands off - an op's file read or decode - run as tasks: one per job, on
+//! the lane its kind waits on
 //! (`228-Async Ops as Jobs.md`, `guidelines/tasks.md`).
 
 use runtime::{Job, JobCompleter, JobHandle, JobLane, JobPriority, OperationKind, Spawn};

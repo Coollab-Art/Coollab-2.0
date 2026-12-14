@@ -1,5 +1,4 @@
 use crate::Clock;
-use crate::audio::AudioLease;
 use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{LoadedExecutable, SimulationState};
 use crate::jobs::HeldJobs;
@@ -36,8 +35,6 @@ pub struct Simulation {
     /// The values its executable reads (`Operand::Stored`), which its owner
     /// writes, and its steps apply.
     pub(crate) values: ValueStore,
-    /// Held for as long as the executable reads audio.
-    _audio: Option<AudioLease>,
     /// The last step was pending (`AwaitedEvaluation::Pending`): the next one finishes it, with
     /// the simulation's step not begun again.
     pub(crate) unfinished_step: bool,
@@ -54,7 +51,6 @@ impl Simulation {
         state: SimulationState,
         values: ValueStore,
         generation: DeviceGeneration,
-        audio: Option<AudioLease>,
     ) -> Self {
         Self {
             loaded: Arc::new(loaded),
@@ -63,7 +59,6 @@ impl Simulation {
             generation,
             tables: AuthoredTables::new(),
             values,
-            _audio: audio,
             unfinished_step: false,
             stepped_on: None,
         }
@@ -125,7 +120,6 @@ impl Simulation {
             generation: self.generation,
             tables: self.tables.clone(),
             values: self.values.clone(),
-            _audio: None,
             unfinished_step: self.unfinished_step,
             stepped_on: self.stepped_on,
         }

@@ -20,6 +20,7 @@ pub(super) fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Ex
     let clock_parameter = |role: ClockRole| Parameter {
         data_type: DataType::Slot(SlotType::single(role.value_type())),
         role: Some(Role::Inherited(InheritedRole::Clock(role))),
+        role_part: 0,
         name: None,
     };
     let mut pool = Pool::default();
@@ -66,7 +67,7 @@ fn step_and_render_frame(
     let clock = Clock::of_fixed_step(0, frame, frame_delta, 1.0 / frame_delta.as_secs_f64());
     let at_size = roles_at(size());
     let roles = roles_only(|role: &InheritedRole| match role {
-        InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
+        InheritedRole::Clock(role) => Ok(vec![Data::Value(clock.value_of(*role))]),
         role => at_size(EntryParameter::Role(role)),
     });
     runtime

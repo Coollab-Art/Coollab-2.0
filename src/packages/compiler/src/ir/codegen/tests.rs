@@ -17,10 +17,12 @@ use slots::prelude::{
 use slots::{
     AcceptedEncodings, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, InheritedRole,
     InputSlot, InputSlotContract, Interface, LeafType, Member, OutputSlot, OutputSlotContract,
-    ProducedEncoding, RadianceToColor, SlotId, SlotType, Stored, ValueType,
+    ProducedEncoding, RadianceToColor, SlotId, SlotType, Stored, ValueType, audio_sample_rate_id,
+    audio_table,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// A minimal render pass writing into `attachment_images` (one color
 /// attachment per producer, in order), returning its `OutputPins`. Shader
@@ -2465,4 +2467,91 @@ fn a_bundle_parameters_parts_play_their_members_roles() {
         parameters[&2].role,
         Some(Role::Inherited(InheritedRole::render_size()))
     );
+}
+
+/// The history and the part index of each entry parameter playing the audio role, in the
+/// order of the parameters.
+fn audio_parts(executable: &Executable) -> Vec<(Duration, usize)> {
+    (executable.entry_function().code.parameters.values())
+        .filter_map(|parameter| match parameter.role {
+            Some(Role::Inherited(InheritedRole::Audio { history })) => {
+                Some((history, parameter.role_part))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The parts of the one audio role parameter, each asking for `history`.
+fn one_audio_role_of(history: Duration) -> Vec<(Duration, usize)> {
+    (0..audio_table().members().len())
+        .map(|part| (history, part))
+        .collect()
+}
+
+/// Two readers of the audio role share one role parameter, which asks the driver for the
+/// longer of their windows.
+#[test]
+fn two_audio_readers_ask_for_the_longer_window_once() {
+    let mut graph = HirGraph::new();
+    let short = graph.add_node(HirAudioWindow::new(Duration::from_millis(100)));
+    let long = graph.add_node(HirAudioWindow::new(Duration::from_secs(2)));
+    graph.add_output("short", short);
+    graph.add_output("long", long);
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    assert_eq!(
+        audio_parts(&executable),
+        one_audio_role_of(Duration::from_secs(2))
+    );
+}
+
+/// A scene hearing a longer window than its caller makes the caller's audio role parameter
+/// ask for that window: the role is forwarded at the longest of its readers, whether the scene's
+/// interface lists it or only its compile finds it read (`HirCall::unpassed_roles_read`).
+#[test]
+fn a_nested_scene_s_longer_window_is_forwarded_to_its_caller() {
+    let long = Duration::from_secs(2);
+    for listed in [true, false] {
+        let callee = {
+            let mut scene = HirGraph::new();
+            let window = scene.add_node(HirAudioWindow::new(long));
+            let mut rate =
+                HirBundleMember::new(Bundle::from(audio_table()), &audio_sample_rate_id()).unwrap();
+            rate.bundle.connect(window).unwrap();
+            let rate = scene.add_node(rate);
+            scene.set_output(rate);
+            Callee::compiling("hears two seconds", scene)
+        };
+        let interface = Interface {
+            inputs: (listed
+                .then(|| InputSlot::of_inherited_role(InheritedRole::Audio { history: long })))
+            .into_iter()
+            .collect(),
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("rate").unwrap(),
+                LeafType::single(ValueType::Frequency),
+                ProducedEncoding::AtRuntime,
+            ))],
+        };
+        let mut graph = HirGraph::new();
+        let call = graph.add_node(
+            HirCall::new(
+                "hears",
+                &interface,
+                &BoundTypes::default(),
+                callee,
+                UpdateRate::EveryFrame,
+            )
+            .unwrap(),
+        );
+        let short = graph.add_node(HirAudioWindow::new(Duration::from_millis(100)));
+        graph.add_output("rate", call.output_pin().unwrap());
+        graph.add_output("short", short);
+        let executable = compile_blocking(Box::new(graph)).unwrap();
+        assert_eq!(
+            audio_parts(&executable),
+            one_audio_role_of(long),
+            "listed in the interface: {listed}"
+        );
+    }
 }

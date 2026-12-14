@@ -63,15 +63,6 @@ impl Executable {
         self.functions.iter().map(|(id, function)| (*id, function))
     }
 
-    /// The longest audio buffer any function reads.
-    pub fn max_audio_input_duration(&self) -> Option<std::time::Duration> {
-        self.functions
-            .values()
-            .flat_map(|function| function.code.operations.iter())
-            .filter_map(Operation::audio_input_duration)
-            .max()
-    }
-
     /// The tables of its simulation's store its functions read (`TableCellsSource::Stored`): those
     /// its driver fills in.
     pub fn tables_read(&self) -> BTreeSet<TableId> {

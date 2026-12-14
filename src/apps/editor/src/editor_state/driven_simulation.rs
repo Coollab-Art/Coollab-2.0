@@ -8,6 +8,7 @@ use crate::preview::BoundTexture;
 use runtime::{
     Clock, Data, DeviceLost, EntryParameter, ImageData, Key, Live, LiveEvaluation, OpProfiler,
     OutOfGpuMemory, Runtime, SetOutcome, Simulation, TableId, ValueKey, WriteOrigin, roles_only,
+    silent_audio_argument,
 };
 use slots::prelude::{
     DateValue, ImageSizeValue, ImageStorageValue, IntegerValue, Value, Vector2Value, glam::DVec2,
@@ -140,7 +141,7 @@ impl DrivenSimulation {
     }
 
     /// [`Self::advance_and_render`], its first image.
-    pub(super) fn advance_and_render_image<R: Fn(EntryParameter<'_>) -> Result<Value>>(
+    pub(super) fn advance_and_render_image<R: Fn(EntryParameter<'_>) -> Result<Vec<Data>>>(
         &mut self,
         runtime: &mut Runtime,
         clock: Clock,
@@ -156,7 +157,7 @@ impl DrivenSimulation {
     /// renders on; `None` when nothing is compiled. On a lost device the simulation is dropped,
     /// built for the device gone: its owner compiles again. Out of GPU memory, it halts
     /// ([`Self::halted_by`]).
-    pub(super) fn advance_and_render<R: Fn(EntryParameter<'_>) -> Result<Value>>(
+    pub(super) fn advance_and_render<R: Fn(EntryParameter<'_>) -> Result<Vec<Data>>>(
         &mut self,
         runtime: &mut Runtime,
         clock: Clock,
@@ -264,22 +265,28 @@ pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
 /// taken from the wall clock once per frame, and the frame of the preview's
 /// `clock` (`249-Role Parameters.md`), and the `view` a root plotting a
 /// function of one number shows. The root it builds has no inputs of its own.
+// TODO(Audio) the audio of the machine's input device, in the audio plan's step 3: silence until
+// then.
 pub(crate) fn role_values(
     render_size: ImageSize,
     output_storage: Stored,
     date: DateValue,
     clock: Clock,
     view: PlotView,
-) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
-    roles_only(move |role: &InheritedRole| match role {
-        InheritedRole::OutputStorage => Ok(Value::ImageStorage(ImageStorageValue(output_storage))),
-        InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
-        InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
-        InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
-        InheritedRole::TickProgress => Ok(Value::Percentage(Clock::FULLY_ADVANCED_TICK_PROGRESS)),
-        InheritedRole::Placement => Ok(Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT))),
-        InheritedRole::ViewedArguments => Ok(Value::Vector2(Vector2Value(view.arguments))),
-        InheritedRole::ViewedValues => Ok(Value::Vector2(Vector2Value(view.values))),
+) -> impl Fn(EntryParameter<'_>) -> Result<Vec<Data>> {
+    roles_only(move |role: &InheritedRole| {
+        let value = match role {
+            InheritedRole::OutputStorage => Value::ImageStorage(ImageStorageValue(output_storage)),
+            InheritedRole::Clock(role) => clock.value_of(*role),
+            InheritedRole::RenderSize { .. } => Value::ImageSize(ImageSizeValue(render_size)),
+            InheritedRole::CurrentDate => Value::Date(date.clone()),
+            InheritedRole::TickProgress => Value::Percentage(Clock::FULLY_ADVANCED_TICK_PROGRESS),
+            InheritedRole::Placement => Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT)),
+            InheritedRole::ViewedArguments => Value::Vector2(Vector2Value(view.arguments)),
+            InheritedRole::ViewedValues => Value::Vector2(Vector2Value(view.values)),
+            InheritedRole::Audio { .. } => return Ok(silent_audio_argument()),
+        };
+        Ok(vec![Data::Value(value)])
     })
 }
 

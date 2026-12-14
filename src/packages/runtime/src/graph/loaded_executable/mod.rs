@@ -153,7 +153,6 @@ impl LoadedExecutable {
             values: &no_values,
             frame: &mut frame,
             store: runtime.store(),
-            audio_capture: None,
             files: runtime.files(),
             tables: &no_tables,
             jobs: &jobs,
@@ -220,54 +219,95 @@ impl LoadedExecutable {
 
     /// The entry function's arguments: for each parameter it reads, what
     /// `arguments` gives for it - by its role for one playing an inherited
-    /// role, by its index for another - keyed by its value.
+    /// role, asked once for all the parts of a role's Bundle, by its name for
+    /// another - each part keyed by its content.
     fn entry_arguments(&self, arguments: ArgumentProvider<'_>) -> Result<Vec<CallArgument>> {
-        let function = &self.function(self.executable.entry())?.function;
-        let count = function
+        let parameters = &self
+            .function(self.executable.entry())?
+            .function
             .code
-            .parameters
-            .keys()
-            .next_back()
-            .map_or(0, |last| last + 1);
-        (0..count)
-            .map(|index| {
-                let Some(parameter) = function.code.parameters.get(&index) else {
-                    // Read by nothing: no key or data is ever asked of it.
-                    return Ok(CallArgument {
-                        key: Key::of(&("an unread parameter", index)),
-                        data: None,
-                        lineage: Lineage::default(),
-                    });
+            .parameters;
+        let count = parameters.keys().next_back().map_or(0, |last| last + 1);
+        let mut given: Vec<CallArgument> = Vec::with_capacity(count);
+        while given.len() < count {
+            let index = given.len();
+            let Some(parameter) = parameters.get(&index) else {
+                // Read by nothing: no key or data is ever asked of it.
+                given.push(CallArgument {
+                    key: Key::of(&("an unread parameter", index)),
+                    data: None,
+                    lineage: Lineage::default(),
+                });
+                continue;
+            };
+            let asked = match (parameter.inherited_role(), &parameter.name) {
+                (Some(role), _) => EntryParameter::Role(role),
+                (None, Some(name)) => EntryParameter::Input(name),
+                (None, None) => {
+                    return Err(internal_error!(
+                        "the entry function's parameter {index} plays no inherited role and reads no named input, so no driver can give it"
+                    ));
+                }
+            };
+            let what = || match asked {
+                EntryParameter::Role(role) => format!("the {role}"),
+                EntryParameter::Input(name) => format!("the root's input '{name}'"),
+            };
+            if parameter.role_part != 0 {
+                return Err(internal_error!(
+                    "the entry function's parameter {index} is part {} of {}, whose first part it reads at no parameter before it",
+                    parameter.role_part,
+                    what()
+                ));
+            }
+            let parts = arguments(asked).with_context(|| format!("giving {}", what()))?;
+            let part_count = parts.len();
+            for (part_index, data) in parts.into_iter().enumerate() {
+                let read = parameters
+                    .get(&(index + part_index))
+                    .filter(|read| read.role_part == part_index && read.role == parameter.role);
+                let Some(read) = read else {
+                    return Err(internal_error!(
+                        "{} given is {part_count} parts, but the entry function reads no part {part_index} of it",
+                        what()
+                    ));
                 };
-                let asked = match (parameter.inherited_role(), &parameter.name) {
-                    (Some(role), _) => EntryParameter::Role(role),
-                    (None, Some(name)) => EntryParameter::Input(name),
-                    (None, None) => {
+                let key = match &data {
+                    Data::Value(value) => {
+                        let given_type = DataType::of_value(value);
+                        if !given_type.connects_as_is(&read.data_type) {
+                            return Err(internal_error!(
+                                "{} given is a {given_type} at its part {part_index}, but the entry function reads a {}",
+                                what(),
+                                read.data_type
+                            ));
+                        }
+                        Key::of(value)
+                    }
+                    // Keyed by its content by its driver (`BufferData::from_cpu_keyed_by_content`).
+                    Data::Buffer(buffer) => buffer.key(),
+                    data => {
                         return Err(internal_error!(
-                            "the entry function's parameter {index} plays no inherited role and reads no named input, so no driver can give it"
+                            "{} given holds a {data:?} at its part {part_index}, which no driver gives",
+                            what()
                         ));
                     }
                 };
-                let what = || match asked {
-                    EntryParameter::Role(role) => format!("the {role}"),
-                    EntryParameter::Input(name) => format!("the root's input '{name}'"),
-                };
-                let value = arguments(asked).with_context(|| format!("giving {}", what()))?;
-                let given = DataType::of_value(&value);
-                if !given.connects_as_is(&parameter.data_type) {
-                    return Err(internal_error!(
-                        "{} given is a {given}, but the entry function reads a {}",
-                        what(),
-                        parameter.data_type
-                    ));
-                }
-                Ok(CallArgument {
-                    key: Key::of(&value),
-                    data: Some(Data::Value(value)),
+                given.push(CallArgument {
+                    key,
+                    data: Some(data),
                     lineage: Lineage::default(),
-                })
-            })
-            .collect()
+                });
+            }
+            let next = parameters.get(&given.len());
+            if part_count == 0 || next.is_some_and(|next| next.role_part != 0) {
+                return Err(internal_error!(
+                    "{} given is {part_count} parts, fewer than the entry function reads",
+                    what()
+                ));
+            }
+        }
+        Ok(given)
     }
 
     /// One pull of the entry function, called with `arguments`: decides

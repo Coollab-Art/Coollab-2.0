@@ -3,7 +3,6 @@
 //! configuration chained with its inputs' keys. A few kinds fold in more,
 //! and an op making calls is keyed by its plan (`graph/plan.rs`).
 
-use crate::audio::AudioCapture;
 use crate::files::Files;
 use crate::prelude::*;
 use crate::tables::{AuthoredTables, TableId};
@@ -19,7 +18,6 @@ pub(crate) struct KeyContext<'a> {
     pub input_pins: &'a [Vec<Operand>],
     /// How many steps the call ran (`SimulationState::steps_of`).
     pub steps_of_call: u64,
-    pub audio_capture: Option<&'a AudioCapture>,
     pub files: &'a Files,
     pub tables: &'a AuthoredTables,
 }
@@ -32,9 +30,6 @@ pub(crate) struct KeyContext<'a> {
 pub(crate) enum KeyKind {
     /// Its configuration chained with its inputs' keys.
     Pure,
-    /// The audio capture's version: whether new samples arrived.
-    // TODO(Audio) Audio becomes a value a step advances, read by a render.
-    AudioCapture,
     /// A file read with no content hash: `Pure`, plus its file's version and
     /// where it resolves to, the `path` pin giving it
     /// (`246-File Versions.md`). A hashed file is `Pure`: the hash is in its
@@ -65,7 +60,6 @@ impl KeyKind {
         match self {
             KeyKind::Pure | KeyKind::Output => None,
             KeyKind::Fresh => Some(ExternalLeaf::State),
-            KeyKind::AudioCapture => Some(ExternalLeaf::AudioCapture),
             KeyKind::FileVersion { .. } => Some(ExternalLeaf::FileVersions),
             KeyKind::TableVersion { .. } => Some(ExternalLeaf::AuthoredTables),
         }
@@ -89,7 +83,6 @@ pub(crate) enum ExternalLeaf {
     Stored(ValueKey),
     /// The call's state, which each of its steps moves.
     State,
-    AudioCapture,
     /// The files read with no content hash, which the app says changed: a
     /// call reading one is decided again after any change, its own read
     /// keyed by its file's version.
@@ -102,13 +95,10 @@ pub(crate) enum ExternalLeaf {
 
 impl ExternalLeaf {
     /// Whether only a frame provides it: an executable's warm-up, which has no
-    /// stored values, state, audio or tables, cannot.
+    /// stored values, state or tables, cannot.
     pub(crate) fn is_provided_by_a_frame(&self) -> bool {
         match self {
-            ExternalLeaf::Stored(_)
-            | ExternalLeaf::State
-            | ExternalLeaf::AudioCapture
-            | ExternalLeaf::AuthoredTables => true,
+            ExternalLeaf::Stored(_) | ExternalLeaf::State | ExternalLeaf::AuthoredTables => true,
             ExternalLeaf::FileVersions => false,
         }
     }
@@ -122,9 +112,6 @@ impl KeyContext<'_> {
         match leaf {
             ExternalLeaf::Stored(key) => Ok(self.inputs.values.read(key)?.1),
             ExternalLeaf::State => Ok(Key::of(&self.steps_of_call)),
-            ExternalLeaf::AudioCapture => {
-                Ok(Key::of(&self.audio_capture.map(AudioCapture::version)))
-            }
             ExternalLeaf::FileVersions => {
                 Ok(Key::of(&(self.files.generation(), self.files.root())))
             }
@@ -146,7 +133,6 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
         // `output_key` once it ran.
         KeyKind::Pure | KeyKind::Output => pure()?,
         KeyKind::Fresh => Key::of(&(configuration, op.0, ctx.leaf_key(&ExternalLeaf::State)?)),
-        KeyKind::AudioCapture => Key::of(&(pure()?, ctx.leaf_key(&ExternalLeaf::AudioCapture)?)),
         // Its own file's version: a change to another file moves nothing.
         KeyKind::FileVersion { path } => {
             let path = ctx.inputs.resolve(&InputPin::<DtyPath>::new(path))?;

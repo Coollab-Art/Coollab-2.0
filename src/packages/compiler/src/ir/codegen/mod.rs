@@ -325,6 +325,21 @@ impl OutputParts {
     }
 }
 
+/// The role one parameter read as playing `declared` and as playing `read` plays: either, when
+/// they are the same, or two values of one inherited role merged
+/// (`InheritedRole::merged_with`). `None` when they disagree.
+fn merged_roles(declared: Option<&Role>, read: Option<&Role>) -> Option<Option<Role>> {
+    match (declared, read) {
+        (Some(Role::Inherited(declared)), Some(Role::Inherited(read)))
+            if declared.is_same_role_as(read) =>
+        {
+            Some(Some(Role::Inherited(declared.merged_with(read))))
+        }
+        (declared, read) if declared == read => Some(declared.cloned()),
+        _ => None,
+    }
+}
+
 /// The data types of `data_type`'s leaf parts (`SlotType::leaves`): itself
 /// unless it is a Bundle.
 pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
@@ -362,9 +377,9 @@ impl Codegen<'_> {
     /// (`SlotType::leaves`), which the caller passes: a leaf one playing
     /// `role`, a Bundle's parts each playing its own member's role
     /// (`SlotType::leaf_roles`), so a driver answers a role played by a
-    /// member. A Bundle playing an inherited role itself is refused: no driver
-    /// answers a whole Bundle; its parts are named after none of its input.
-    /// Errors when two IrNodes read one as two.
+    /// member - but a Bundle playing an inherited role itself, the audio's
+    /// Table, whose parts each play it, numbered: the driver answers them
+    /// together. Errors when two IrNodes read one as two.
     pub(crate) fn lower_parameter(
         &mut self,
         position: usize,
@@ -379,31 +394,34 @@ impl Codegen<'_> {
             .start;
         if !matches!(data_type, DataType::Slot(SlotType::Bundle { .. })) {
             return Ok(GeneratedNode::Operand(
-                self.parameter(first, data_type, role, name)?,
+                self.parameter(first, data_type, role, 0, name)?,
             ));
         }
-        if let Some(role) = role.filter(|role| role.is_inherited()) {
-            return Err(internal_error!(
-                "the Bundle parameter {first} plays the {role} role, which a driver answers per part: its members play it"
-            ));
-        }
-        let roles = match data_type {
-            DataType::Slot(slot_type) => slot_type.leaf_roles(role),
-            DataType::Plumbing { .. } | DataType::AnyImage { .. } => vec![role.cloned()],
+        let inherited = role.filter(|role| role.is_inherited());
+        let roles = match (data_type, inherited) {
+            (DataType::Slot(slot_type), None) => slot_type.leaf_roles(role),
+            (DataType::Slot(_), Some(_))
+            | (DataType::Plumbing { .. } | DataType::AnyImage { .. }, _) => {
+                vec![role.cloned(); leaf_data_types(data_type).len()]
+            }
         };
         let parts = leaf_data_types(data_type)
             .iter()
             .zip(&roles)
             .enumerate()
-            .map(|(offset, (part, role))| self.parameter(first + offset, part, role.as_ref(), None))
+            .map(|(offset, (part, role))| {
+                let role_part = if inherited.is_some() { offset } else { 0 };
+                self.parameter(first + offset, part, role.as_ref(), role_part, None)
+            })
             .collect::<Result<Vec<_>>>()?;
         Ok(GeneratedNode::Parts(parts.into()))
     }
 
     /// The function's parameter `index`, which the caller passes as a
-    /// `data_type`, playing `role`, reading the input `name`. Errors when two
-    /// IrNodes read it as two types or roles. Two names are no conflict: the
-    /// first stays.
+    /// `data_type`, playing `role` as its part `role_part`, reading the input
+    /// `name`. Errors when two IrNodes read it as two types or roles - but for
+    /// one inherited role read by two readers asking two values of it, merged
+    /// (`InheritedRole::merged_with`). Two names are no conflict: the first stays.
     // TODO(Compiler) a nested graph's unplugged positional parameter reads
     // the unit's of its index under its own name (`expand_children`).
     fn parameter(
@@ -411,22 +429,27 @@ impl Codegen<'_> {
         index: usize,
         data_type: &DataType,
         role: Option<&Role>,
+        role_part: usize,
         name: Option<&str>,
     ) -> Result<Operand> {
         let read = Parameter {
             data_type: data_type.clone(),
             role: role.cloned(),
+            role_part,
             name: name.map(str::to_owned),
         };
         match self.out.code.parameters.get_mut(&index) {
             Some(declared)
-                if declared.data_type != read.data_type || declared.role != read.role =>
+                if declared.data_type != read.data_type
+                    || declared.role_part != read.role_part
+                    || merged_roles(declared.role.as_ref(), read.role.as_ref()).is_none() =>
             {
                 Err(internal_error!(
                     "the parameter {index} is read as {declared:?} and as {read:?}"
                 ))
             }
             Some(declared) => {
+                declared.role = merged_roles(declared.role.as_ref(), read.role.as_ref()).flatten();
                 if declared.name.is_none() {
                     declared.name = read.name;
                 }

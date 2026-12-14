@@ -1,5 +1,4 @@
 use crate::Clock;
-use crate::audio::{AudioDeviceInfo, AudioService};
 use crate::counters::CounterSnapshot;
 use crate::files::Files;
 use crate::gpu::cache_store::MemoryBytes;
@@ -20,7 +19,6 @@ use crate::tables::AuthoredTables;
 use crate::value_store::ValueStore;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use slots::InheritedRole;
-use slots::prelude::*;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::time::SystemTime;
@@ -37,7 +35,6 @@ pub struct Runtime {
     window_output: Option<WindowOutput>,
     store: CacheStore,
     memory_budget: MemoryBudget,
-    audio: AudioService,
     /// The staging memory uploads go through, lent to each frame's encoder:
     /// `None` while a frame holds it.
     staging_belt: Option<StagingBelt>,
@@ -59,8 +56,10 @@ pub struct Runtime {
 /// once per parameter, so a scene reading no render size is never given
 /// one. Each driver answers every inherited role, giving an error for one it
 /// has no value of (`249-Role Parameters.md`), and the root's own inputs, if
-/// it built a root with some (a test gives some; the editor gives none).
-pub type ArgumentProvider<'a> = &'a dyn Fn(EntryParameter<'_>) -> Result<Value>;
+/// it built a root with some (a test gives some; the editor gives none). It
+/// gives each part of the value, in order: one `Data::Value` for a single
+/// value, a Table's members for the audio.
+pub type ArgumentProvider<'a> = &'a dyn Fn(EntryParameter<'_>) -> Result<Vec<Data>>;
 
 /// A parameter of the entry function, as its driver is asked for it.
 #[derive(Debug, Clone, Copy)]
@@ -76,8 +75,8 @@ pub enum EntryParameter<'a> {
 /// The arguments of a driver giving `roles` alone, whose root has no inputs
 /// of its own: the editor's preview, an export.
 pub fn roles_only(
-    roles: impl Fn(&InheritedRole) -> Result<Value>,
-) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
+    roles: impl Fn(&InheritedRole) -> Result<Vec<Data>>,
+) -> impl Fn(EntryParameter<'_>) -> Result<Vec<Data>> {
     move |parameter| match parameter {
         EntryParameter::Role(role) => roles(role),
         EntryParameter::Input(name) => Err(internal_error!(
@@ -136,7 +135,6 @@ impl Runtime {
             window_output,
             store: CacheStore::default(),
             memory_budget: MemoryBudget::default(),
-            audio: AudioService::new(),
             pull_count: 0,
             files: Files::default(),
             spawner: Arc::new(InlineSpawn),
@@ -190,7 +188,6 @@ impl Runtime {
     pub fn handle(&self) -> RuntimeHandle {
         RuntimeHandle::new(
             self.wgpu.gpu.clone(),
-            self.audio.leases(),
             self.store.clone(),
             self.files.clone(),
         )
@@ -220,30 +217,6 @@ impl Runtime {
 
     fn renew_staging_belt(&mut self) {
         self.staging_belt = Some(new_staging_belt(&self.wgpu.gpu));
-    }
-
-    /// Slow - it enumerates the devices: never on the UI thread.
-    pub fn list_audio_devices() -> Result<Vec<AudioDeviceInfo>> {
-        AudioService::list_devices()
-    }
-
-    /// `None` with no audio input open, or while it is disconnected.
-    pub fn audio_device_name(&self) -> Option<&str> {
-        self.audio.device_name()
-    }
-
-    /// Starts opening `device`, through the spawner, in place of the one
-    /// open. Only has effect while some simulation needs audio; why it
-    /// fails is [`Self::audio_failure`].
-    pub fn set_audio_device(&mut self, device: &AudioDeviceInfo) {
-        self.audio.set_device(device, &*self.spawner);
-    }
-
-    /// Why the audio input a simulation needs is not working, while it
-    /// isn't: it could not be opened, or it stopped. An ongoing condition,
-    /// for the app to show until it clears.
-    pub fn audio_failure(&self) -> Option<Error> {
-        self.audio.failure()
     }
 
     // TODO(Runtime) we should not expose wgpu
@@ -613,10 +586,6 @@ impl Runtime {
             .as_deref_mut()
             .and_then(|profiler| profiler.start_gpu_timing(&self.wgpu.gpu, &self.store));
         let mut finished_timer = None;
-        // Opens or closes the audio input as the leases say, in a job; what
-        // an open one went through, logged; reopened if lost.
-        self.audio.poll(&*self.spawner);
-
         self.pull_count += 1;
         self.store.begin_pull(PullId(self.pull_count));
         let mut held = HashMap::new();
@@ -634,7 +603,6 @@ impl Runtime {
                 values,
                 frame,
                 store: &runtime.store,
-                audio_capture: runtime.audio.capture(),
                 files: &runtime.files,
                 tables,
                 jobs: &jobs,

@@ -1,11 +1,13 @@
 use crate::{
-    AlphaEncoding, Dimension, Encoding, Form, LeafType, SimulationRole, SlotId, SlotType,
-    TimeEncodingUnit, ValueType, ValueTypeFamily, parse_one_of,
+    AcceptedEncodings, AlphaEncoding, BundleContract, Dimension, Encoding, Form, Held,
+    InputSlotContract, LeafType, Member, OutputSlotContract, SimulationRole, SlotId, SlotType,
+    Stored, Table, TimeEncodingUnit, ValueType, ValueTypeFamily, parse_one_of,
 };
 use derivative::Derivative;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fmt;
+use std::time::Duration;
 use strum::IntoEnumIterator;
 use utils::{Error, Result, user_error};
 
@@ -117,6 +119,13 @@ pub enum InheritedRole {
     /// The values its caller shows a root plotting a function of one number over, from the bottom
     /// edge of its image to the top, as `(bottom, top)`.
     ViewedValues,
+    /// What its caller hears, the last `history` of it at least: a channel Table, a
+    /// `Buffer<Number>` column per speaker (left and right, a mono source feeding both), then
+    /// the sample rate ([`audio_table`]). The one role whose readers ask for different values:
+    /// where two meet, one parameter plays it, holding the longer history ([`Self::merged_with`]).
+    Audio {
+        history: Duration,
+    },
 }
 
 /// The parts of a clock, which every driver answers alike from the clock it
@@ -274,33 +283,29 @@ impl Role {
     /// takes any type: a transition between Numbers is a transition. So does
     /// an element part: a Table column or an Entity's member alike.
     pub fn accepts(&self, slot_type: &SlotType) -> bool {
-        if let Role::Archetype(_) | Role::Element(_) | Role::Simulation(_) = self {
-            return true;
-        }
-        let Some(leaf) = slot_type.as_leaf() else {
-            return false;
-        };
         let single = |value_type: ValueType| slot_type.single_value_type() == Some(&value_type);
+        let leaf_is =
+            |predicate: &dyn Fn(&LeafType) -> bool| slot_type.as_leaf().is_some_and(predicate);
         match self {
-            Role::Inherited(role) => role
-                .slot_type()
-                .as_leaf()
-                .is_some_and(|expected| single(*expected.value_type())),
+            Role::Inherited(role) => match role.slot_type() {
+                SlotType::Leaf(expected) => single(*expected.value_type()),
+                expected => *slot_type == expected,
+            },
             Role::Seed => single(ValueType::Integer),
             Role::RequestExit | Role::Finished => single(ValueType::Event),
             Role::Intensity => single(ValueType::Percentage),
-            Role::Mask => {
+            Role::Mask => leaf_is(&|leaf| {
                 leaf.is_function_of_a_position_2d()
                     && *leaf.value_type() == ValueType::Percentage
                     && leaf.wrappers().optional
-            }
-            Role::SurfaceNormal => *leaf.value_type() == ValueType::Direction3D,
-            Role::MotionVectors => *leaf.value_type() == ValueType::Displacement2D,
+            }),
+            Role::SurfaceNormal => leaf_is(&|leaf| *leaf.value_type() == ValueType::Direction3D),
+            Role::MotionVectors => leaf_is(&|leaf| *leaf.value_type() == ValueType::Displacement2D),
             Role::ParticleShape => single(ValueType::Enum),
-            Role::Channel(_) => {
+            Role::Channel(_) => leaf_is(&|leaf| {
                 matches!(leaf.form(), Form::List | Form::Value)
                     && *leaf.value_type() == ValueType::Number
-            }
+            }),
             Role::Archetype(_) | Role::Element(_) | Role::Simulation(_) => true,
         }
     }
@@ -325,6 +330,7 @@ impl InheritedRole {
             InheritedRole::Placement => SlotId::normalized_from("placement"),
             InheritedRole::ViewedArguments => SlotId::normalized_from("viewed_arguments"),
             InheritedRole::ViewedValues => SlotId::normalized_from("viewed_values"),
+            InheritedRole::Audio { .. } => SlotId::normalized_from("audio"),
         }
     }
 
@@ -339,38 +345,169 @@ impl InheritedRole {
             InheritedRole::Placement => "Placement",
             InheritedRole::ViewedArguments => "Viewed Arguments",
             InheritedRole::ViewedValues => "Viewed Values",
+            InheritedRole::Audio { .. } => "Audio",
         }
     }
 
     /// The type of the value its caller passes.
     pub fn slot_type(&self) -> SlotType {
-        SlotType::Leaf(self.leaf_type())
-    }
-
-    pub fn leaf_type(&self) -> LeafType {
-        LeafType::single(match self {
-            InheritedRole::Clock(role) => role.value_type(),
-            InheritedRole::CurrentDate => ValueType::Date,
-            InheritedRole::RenderSize { .. } => ValueType::ImageSize,
-            InheritedRole::TickProgress => ValueType::Percentage,
-            InheritedRole::OutputStorage => ValueType::ImageStorage,
-            InheritedRole::Placement => ValueType::Integer,
-            InheritedRole::ViewedArguments | InheritedRole::ViewedValues => ValueType::Vector2,
-        })
-    }
-
-    /// The encoding a driver gives its value in, as a CPU value (`Format::of_cpu_value`).
-    pub fn driver_encoding(&self) -> Encoding {
-        match self {
-            InheritedRole::Clock(role) => role.driver_encoding(),
-            InheritedRole::CurrentDate => Encoding::Date,
-            InheritedRole::RenderSize { .. } => Encoding::ImageSize,
-            InheritedRole::TickProgress => Encoding::Percentage,
-            InheritedRole::OutputStorage => Encoding::ImageStorage,
-            InheritedRole::Placement => Encoding::Integer,
-            InheritedRole::ViewedArguments | InheritedRole::ViewedValues => Encoding::Vector2,
+        match self.single_value() {
+            Some((value_type, _)) => SlotType::single(value_type),
+            None => audio_table().slot_type(),
         }
     }
+
+    /// The contract of an input playing it, accepting what a driver gives: a value in the
+    /// encoding a CPU value holds, or for a Table, each of its members so.
+    pub fn input_contract(&self) -> InputSlotContract {
+        let contract = match self.single_value() {
+            Some((value_type, encoding)) => InputSlotContract::new(
+                self.slot_id(),
+                LeafType::single(value_type),
+                AcceptedEncodings::only(encoding),
+            ),
+            None => InputSlotContract::bundle(self.slot_id(), audio_table_input_contract()),
+        };
+        contract.with_role(Role::Inherited(self.clone()))
+    }
+
+    /// The contract of an output named `id` giving what a driver gives for it.
+    pub fn output_contract(&self, id: SlotId) -> OutputSlotContract {
+        match self.single_value() {
+            Some((value_type, encoding)) => {
+                OutputSlotContract::holding(id, LeafType::single(value_type), Held::Value(encoding))
+            }
+            None => OutputSlotContract::bundle(id, audio_table_output_contract()),
+        }
+    }
+
+    /// Whether it and `other` are one role, which one parameter plays: equal, but for the
+    /// history two `Audio` readers ask, which [`Self::merged_with`] reconciles.
+    pub fn is_same_role_as(&self, other: &InheritedRole) -> bool {
+        match (self, other) {
+            (InheritedRole::Audio { .. }, InheritedRole::Audio { .. }) => true,
+            _ => self == other,
+        }
+    }
+
+    /// It and `other`, one role ([`Self::is_same_role_as`]), as the one parameter playing both
+    /// gives it: the longer history of two `Audio`s, else itself.
+    pub fn merged_with(&self, other: &InheritedRole) -> InheritedRole {
+        match (self, other) {
+            (InheritedRole::Audio { history }, InheritedRole::Audio { history: other }) => {
+                InheritedRole::Audio {
+                    history: (*history).max(*other),
+                }
+            }
+            _ => self.clone(),
+        }
+    }
+
+    /// The single value its caller passes, and the encoding a driver gives it in, as a CPU
+    /// value (`Format::of_cpu_value`): `None` for the one role passing a Table, `Audio`.
+    fn single_value(&self) -> Option<(ValueType, Encoding)> {
+        Some(match self {
+            InheritedRole::Clock(role) => (role.value_type(), role.driver_encoding()),
+            InheritedRole::CurrentDate => (ValueType::Date, Encoding::Date),
+            InheritedRole::RenderSize { .. } => (ValueType::ImageSize, Encoding::ImageSize),
+            InheritedRole::TickProgress => (ValueType::Percentage, Encoding::Percentage),
+            InheritedRole::OutputStorage => (ValueType::ImageStorage, Encoding::ImageStorage),
+            InheritedRole::Placement => (ValueType::Integer, Encoding::Integer),
+            InheritedRole::ViewedArguments | InheritedRole::ViewedValues => {
+                (ValueType::Vector2, Encoding::Vector2)
+            }
+            InheritedRole::Audio { .. } => return None,
+        })
+    }
+}
+
+/// Adds `role` to `roles`, merged with the value of it they hold already, if any
+/// ([`InheritedRole::merged_with`]): what one parameter per role plays.
+pub fn add_inherited_role(roles: &mut Vec<InheritedRole>, role: InheritedRole) {
+    match roles.iter_mut().find(|known| known.is_same_role_as(&role)) {
+        Some(known) => *known = known.merged_with(&role),
+        None => roles.push(role),
+    }
+}
+
+/// The channels of the audio its caller passes (`InheritedRole::Audio`), in order: a source of
+/// another layout is laid onto them by its driver.
+pub const AUDIO_CHANNELS: [ChannelRole; 2] = [ChannelRole::Left, ChannelRole::Right];
+
+/// The id of the audio Table's sample rate, which applies to its whole Table.
+pub fn audio_sample_rate_id() -> SlotId {
+    SlotId::normalized_from("sample_rate")
+}
+
+/// The Table of audio `InheritedRole::Audio` passes: a `Buffer<Number>` column per channel of
+/// [`AUDIO_CHANNELS`], playing its role, then the sample rate, a `Frequency` for the whole Table.
+pub fn audio_table() -> Table {
+    let columns = AUDIO_CHANNELS
+        .iter()
+        .map(|channel| Member {
+            id: channel.slot_id(),
+            slot_type: SlotType::column_of(ValueType::Number),
+            role: Some(Role::Channel(*channel)),
+        })
+        .collect();
+    let sample_rate = Member {
+        id: audio_sample_rate_id(),
+        slot_type: SlotType::single(ValueType::Frequency),
+        role: None,
+    };
+    #[expect(
+        clippy::expect_used,
+        reason = "distinct buffer columns and a single value always make a Table"
+    )]
+    Table::new(columns, vec![sample_rate]).expect("the audio Table is a Table")
+}
+
+/// [`audio_table`] as an input accepting what a driver gives: its numbers and its sample rate
+/// each in the encoding a CPU value holds.
+fn audio_table_input_contract() -> BundleContract<InputSlotContract> {
+    let columns = AUDIO_CHANNELS.iter().map(|channel| {
+        InputSlotContract::new(
+            channel.slot_id(),
+            LeafType::list(ValueType::Number),
+            AcceptedEncodings::only(Encoding::Number),
+        )
+        .with_role(Role::Channel(*channel))
+    });
+    let sample_rate = InputSlotContract::new(
+        audio_sample_rate_id(),
+        LeafType::single(ValueType::Frequency),
+        AcceptedEncodings::only(Encoding::Frequency),
+    );
+    #[expect(
+        clippy::expect_used,
+        reason = "the audio Table's members always make a Bundle"
+    )]
+    BundleContract::new(columns.chain([sample_rate]).collect(), true)
+        .expect("the audio Table's members make a Bundle")
+}
+
+/// [`audio_table`] as an output giving what a driver gives: its numbers in `F32`.
+fn audio_table_output_contract() -> BundleContract<OutputSlotContract> {
+    let columns = AUDIO_CHANNELS.iter().map(|channel| {
+        OutputSlotContract::column(
+            channel.slot_id(),
+            LeafType::list(ValueType::Number),
+            Stored::NUMBER_F32,
+            None,
+        )
+        .with_role(Role::Channel(*channel))
+    });
+    let sample_rate = OutputSlotContract::holding(
+        audio_sample_rate_id(),
+        LeafType::single(ValueType::Frequency),
+        Held::Value(Encoding::Frequency),
+    );
+    #[expect(
+        clippy::expect_used,
+        reason = "the audio Table's members always make a Bundle"
+    )]
+    BundleContract::new(columns.chain([sample_rate]).collect(), true)
+        .expect("the audio Table's members make a Bundle")
 }
 
 impl ChannelRole {

@@ -1,6 +1,6 @@
 //! Runs compiled executables, for any app (editor, MapGyver, future tools). A
 //! `Runtime` holds what every executable shares: the GPU device and the
-//! caches on it, the audio input. A `Simulation` is an `Executable`
+//! caches on it. A `Simulation` is an `Executable`
 //! instantiated - the executable loaded, its state and clock - which its owner
 //! (the preview, an export, a test) steps and renders through the
 //! `Runtime`. See `216-Shared Runtime and Simulation.md`.
@@ -17,6 +17,7 @@
 extern crate self as runtime;
 
 mod audio;
+mod audio_argument;
 mod buffer_data;
 mod clock;
 mod count_data;
@@ -48,7 +49,7 @@ mod value_store;
 mod vertex_buffer_data;
 mod wall_clock;
 
-pub use audio::AudioDeviceInfo;
+pub use audio_argument::{audio_argument, silent_audio_argument};
 pub use buffer_data::{
     BoolByte, BufferData, BufferElement, OpaqueSrgbF64, PendingBufferReadback, StraightSrgbF64,
     TextColumn, TextColumnBuilder, buffer_element_size_in_bytes,
@@ -73,8 +74,9 @@ pub use image_data::{
     format_of_texture, texture_format_of,
 };
 pub use jobs::{
-    Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane, JobPriority,
-    JobSuccession, JobWork, Live, LiveEvaluation, PendingJobs, Placeholder, ReadbackJob, Spawn,
+    Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane,
+    JobPriority, JobSuccession, JobWork, Live, LiveEvaluation, PendingJobs, Placeholder,
+    ReadbackJob, Spawn,
 };
 pub use live_clock::{LiveClock, PlaybackSpeed};
 pub use node_id::{NodeId, UiNodePath, attached_to_ui_node};

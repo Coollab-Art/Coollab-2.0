@@ -16,7 +16,7 @@ use scene_format::{SceneFormat, Scenes};
 use slots::{
     ArgumentUse, Arriving, Carrier, CodeEncoding, Dimension, Form, Genericity, InheritedRole,
     InputSlot, InputSlotContract, Interface, LeafType, NotAnArgument, OutputSlot,
-    OutputSlotContract, SlotId, SlotPath, SlotType, ValueType,
+    OutputSlotContract, SlotId, SlotPath, SlotType, ValueType, add_inherited_role,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -574,11 +574,7 @@ pub(crate) fn inherited_roles(
     outputs_returning_code: &HashSet<UiNodeIndex>,
 ) -> Result<Vec<InheritedRole>> {
     let mut roles: Vec<InheritedRole> = Vec::new();
-    let mut add = |role: InheritedRole| {
-        if !roles.contains(&role) {
-            roles.push(role);
-        }
-    };
+    let mut add = |role: InheritedRole| add_inherited_role(&mut roles, role);
     let wired_inputs: HashSet<(UiNodeIndex, &SlotPath)> = ui_graph
         .connections
         .iter()

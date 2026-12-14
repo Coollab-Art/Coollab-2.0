@@ -109,7 +109,8 @@ pub enum Operation {
     CountFromInteger(OpCountFromInteger),
     Switcher(OpSwitcher),
     OrbitCamera(OpOrbitCamera),
-    AudioInput(OpAudioInput),
+    LastSamples(OpLastSamples),
+    Downsample(OpDownsample),
     #[strum(serialize = "FFT")]
     Fft(OpFft),
     AudioVolume(OpAudioVolume),
@@ -196,7 +197,8 @@ macro_rules! for_each_operation {
             Operation::CountFromInteger($op) => $body,
             Operation::Switcher($op) => $body,
             Operation::OrbitCamera($op) => $body,
-            Operation::AudioInput($op) => $body,
+            Operation::LastSamples($op) => $body,
+            Operation::Downsample($op) => $body,
             Operation::Fft($op) => $body,
             Operation::AudioVolume($op) => $body,
             Operation::Call($op) => $body,
@@ -286,7 +288,8 @@ impl Operation {
             Operation::CountFromInteger(op) => RunsAs::Inline(op),
             Operation::Switcher(op) => RunsAs::Inline(op),
             Operation::OrbitCamera(op) => RunsAs::Inline(op),
-            Operation::AudioInput(op) => RunsAs::Inline(op),
+            Operation::LastSamples(op) => RunsAs::Inline(op),
+            Operation::Downsample(op) => RunsAs::Inline(op),
             Operation::Fft(op) => RunsAs::Inline(op),
             Operation::AudioVolume(op) => RunsAs::Inline(op),
             Operation::Call(op) => RunsAs::Inline(op),
@@ -404,7 +407,8 @@ impl Operation {
             | Operation::CountFromInteger(_)
             | Operation::Switcher(_)
             | Operation::OrbitCamera(_)
-            | Operation::AudioInput(_)
+            | Operation::LastSamples(_)
+            | Operation::Downsample(_)
             | Operation::Fft(_)
             | Operation::AudioVolume(_)
             | Operation::Call(_)
@@ -571,11 +575,6 @@ impl Operation {
     /// See `Traits::reads_files`.
     pub(crate) fn reads_files(&self) -> bool {
         for_each_operation!(self, op => op.traits().reads_files)
-    }
-
-    /// See `Traits::audio_input_duration`.
-    pub(crate) fn audio_input_duration(&self) -> Option<std::time::Duration> {
-        for_each_operation!(self, op => (op.traits().audio_input_duration)(op))
     }
 }
 

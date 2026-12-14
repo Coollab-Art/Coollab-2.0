@@ -702,12 +702,8 @@ fn table_pin() -> Result<InputSlot> {
 
 impl InheritedInputDeclaration {
     fn ui_node_pin(&self) -> OutputSlot {
-        OutputSlot::new(OutputSlotContract::new(
-            graph_ui_node_pin_id(),
-            self.role.leaf_type(),
-            ProducedEncoding::Fixed(Held::Value(self.role.driver_encoding())),
-        ))
-        .with_label(Some(self.role.label().to_owned()), None)
+        OutputSlot::new(self.role.output_contract(graph_ui_node_pin_id()))
+            .with_label(Some(self.role.label().to_owned()), None)
     }
 }
 

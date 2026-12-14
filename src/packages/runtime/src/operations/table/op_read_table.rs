@@ -89,7 +89,6 @@ impl OpTraits for OpReadTable {
             TableCellsSource::Stored { table, .. } => KeyKind::TableVersion { table: *table },
             TableCellsSource::Constant(_) => KeyKind::Pure,
         }),
-        audio_input_duration: |_| None,
         unsupported: || None,
     };
 }

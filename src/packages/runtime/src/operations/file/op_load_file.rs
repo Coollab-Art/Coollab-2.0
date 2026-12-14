@@ -60,7 +60,6 @@ impl OpTraits for OpLoadFile {
             Some(_) => KeyKind::Pure,
             None => KeyKind::FileVersion { path: op.path.from },
         }),
-        audio_input_duration: |_| None,
         unsupported: || None,
     };
 }

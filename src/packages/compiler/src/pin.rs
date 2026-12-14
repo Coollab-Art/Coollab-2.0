@@ -784,12 +784,13 @@ impl<K: PinKind> InputPin<K> {
         self
     }
 
-    /// Whether the pin plays the inherited `role`.
+    /// Whether the pin plays the inherited `role`, of any value of it
+    /// (`InheritedRole::is_same_role_as`).
     pub fn plays(&self, role: &InheritedRole) -> bool {
         // TODO(Slots) once a scene has several outputs, a render-size role
         // scoped to some of them (`for_outputs`) should match only a pin
         // scoped to the same outputs; equality matches nothing else.
-        self.role.as_ref().and_then(Role::inherited) == Some(role)
+        (self.role.as_ref().and_then(Role::inherited)).is_some_and(|own| own.is_same_role_as(role))
     }
 
     /// The same pin with its type a value, every other field kept.

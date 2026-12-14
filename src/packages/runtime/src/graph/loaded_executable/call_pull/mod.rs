@@ -1439,7 +1439,6 @@ impl<'a> CallPull<'a> {
             kind_and_configuration_keys: &self.function.kind_and_configuration_keys,
             input_pins: &self.function.analysis.input_pins,
             steps_of_call: self.steps_of_call,
-            audio_capture: shared.audio_capture,
             files: shared.files,
             tables: shared.tables,
         }

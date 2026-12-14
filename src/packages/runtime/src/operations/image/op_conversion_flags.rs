@@ -93,7 +93,6 @@ impl OpTraits for OpConversionFlags {
         // Keyed by what it gives, as `OpReadImageSpan`: what reads it keeps its key while the
         // image changes every frame in one encoding.
         keying: Keying::Kind(|_| KeyKind::Output),
-        audio_input_duration: |_| None,
         unsupported: || None,
     };
 }

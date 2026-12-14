@@ -96,7 +96,6 @@ impl OpTraits for OpVideoPlayer {
             Some(_) => KeyKind::Pure,
             None => KeyKind::FileVersion { path: op.path.from },
         }),
-        audio_input_duration: |_| None,
         unsupported: video_player_unsupported,
     };
 }

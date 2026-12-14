@@ -18,7 +18,7 @@ use slots::prelude::{FrequencyValue, Value};
 use slots::{
     AcceptedEncodings, ArchetypePart, Bound, Domain, EditingSpec, ElementRole, Encoding, Form,
     InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, ProducedEncoding,
-    Role, SlotId, SlotType, Table, ValueType,
+    Role, SlotId, SlotType, Table, ValueType, add_inherited_role,
 };
 use std::collections::HashSet;
 use strum::IntoEnumIterator;
@@ -228,9 +228,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
         .filter_map(|pin| pin.role()?.inherited().cloned())
         .collect();
     for role in system_roles.into_iter().chain(renderer_roles) {
-        if !roles.contains(&role) {
-            roles.push(role);
-        }
+        add_inherited_role(&mut roles, role);
     }
     roles.sort_by_key(|role| role.slot_id());
     inputs.extend(roles.into_iter().map(InputSlot::of_inherited_role));

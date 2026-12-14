@@ -7,7 +7,7 @@ use crate::pin::{
     InputPin, InputPinGroup, IntoOutputPin, OutputPin, PinType, StaticPinKind, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, WithDataType};
-use slots::{AcceptedEncodings, InheritedRole, Role};
+use slots::{AcceptedEncodings, InheritedRole, Role, add_inherited_role};
 use utils::{OptionExt, Result};
 
 /// A pin playing `role`, named and typed after it.
@@ -25,18 +25,17 @@ pub fn role_input(role: &InheritedRole) -> InputPin<TypedAtConstruction> {
         .with_role(Role::Inherited(role.clone()))
 }
 
-/// One pin per inherited role `callees`' bodies read, playing it: a
-/// container's own pins, which its graph forwards (`HirGraph::add_node`).
+/// One pin per inherited role `callees`' bodies read, playing it, as the
+/// readers of each merge it (`InheritedRole::merged_with`): a container's own
+/// pins, which its graph forwards (`HirGraph::add_node`).
 pub(crate) fn forwarded_role_inputs<'a>(
     callees: impl IntoIterator<Item = &'a Callee>,
 ) -> Vec<InputPin<TypedAtConstruction>> {
-    let mut roles: Vec<&InheritedRole> = Vec::new();
+    let mut roles: Vec<InheritedRole> = Vec::new();
     for role in callees.into_iter().flat_map(Callee::body_roles) {
-        if !roles.contains(&role) {
-            roles.push(role);
-        }
+        add_inherited_role(&mut roles, role.clone());
     }
-    roles.into_iter().map(role_input).collect()
+    roles.iter().map(role_input).collect()
 }
 
 /// Connects each of `node`'s unplugged pins playing an inherited role to
@@ -80,11 +79,12 @@ impl RoleProducers {
         self
     }
 
-    /// What plays `role`, for `connect_role_inputs`.
+    /// What plays `role`, for `connect_role_inputs`: one parameter plays every value of a role
+    /// (`InheritedRole::is_same_role_as`).
     pub fn producer_of(&self, role: &InheritedRole) -> Option<OutputPin<TypedAtConstruction>> {
         self.0
             .iter()
-            .find(|(played, _)| played == role)
+            .find(|(played, _)| played.is_same_role_as(role))
             .map(|(_, producer)| producer.clone())
     }
 

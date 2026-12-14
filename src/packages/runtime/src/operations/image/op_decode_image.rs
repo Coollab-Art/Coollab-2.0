@@ -187,7 +187,6 @@ impl OpTraits for OpDecodeImage {
         reads_files: false,
         placeholder_while_pending: |op| Some(op.pixels.placeholder()),
         keying: Keying::Kind(|_| KeyKind::Pure),
-        audio_input_duration: |_| None,
         unsupported: || None,
     };
 }

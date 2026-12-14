@@ -1,4 +1,3 @@
-use crate::audio::AudioLeases;
 use crate::files::Files;
 use crate::gpu::wgpu_context::GpuDevice;
 use crate::graph::{LoadedExecutable, SimulationState};
@@ -20,41 +19,25 @@ use utils::debug_assert_off_ui_thread;
 #[derive(Debug, Clone)]
 pub struct RuntimeHandle {
     gpu: GpuDevice,
-    audio: AudioLeases,
     store: CacheStore,
     files: Files,
 }
 
 impl RuntimeHandle {
-    pub(crate) fn new(gpu: GpuDevice, audio: AudioLeases, store: CacheStore, files: Files) -> Self {
-        Self {
-            gpu,
-            audio,
-            store,
-            files,
-        }
+    pub(crate) fn new(gpu: GpuDevice, store: CacheStore, files: Files) -> Self {
+        Self { gpu, store, files }
     }
 
     /// Instantiates `executable` into a simulation of its own, for its owner
     /// to step and render: plans every function, and builds every shader
     /// module and pipeline the executable's constants determine, so the first
-    /// render finds them ready. Leases the audio input if the executable
-    /// reads it.
+    /// render finds them ready.
     #[instrument(skip_all)]
     pub fn instantiate(&self, executable: Arc<Executable>) -> Result<Simulation> {
-        let audio = executable
-            .max_audio_input_duration()
-            .map(|duration| self.audio.lease(duration));
         let values = ValueStore::seeded(&executable)?;
         let mut state = SimulationState::new();
         let loaded = LoadedExecutable::load(self, executable, &mut state)?;
-        Ok(Simulation::new(
-            loaded,
-            state,
-            values,
-            self.gpu.generation,
-            audio,
-        ))
+        Ok(Simulation::new(loaded, state, values, self.gpu.generation))
     }
 
     /// The colour formats an image is stored in that a blit can write on

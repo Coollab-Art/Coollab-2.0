@@ -56,7 +56,6 @@ impl OpTraits for OpColorAttachment {
         reads_files: false,
         placeholder_while_pending: |_| None,
         keying: Keying::Kind(|_| KeyKind::Pure),
-        audio_input_duration: |_| None,
         unsupported: || None,
     };
 }

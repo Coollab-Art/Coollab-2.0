@@ -284,7 +284,8 @@ impl HirGraph {
 
     /// The producer of the graph's parameter playing `role`, declared the
     /// first time: what its caller passes for it, or for the entry function,
-    /// the driver (`249-Role Parameters.md`).
+    /// the driver (`249-Role Parameters.md`). A role read before as another
+    /// value of it is merged with it (`InheritedRole::merged_with`).
     pub fn role_parameter(&mut self, role: &InheritedRole) -> OutputPin<TypedAtConstruction> {
         let input = role_input(role);
         let position = match self
@@ -292,7 +293,16 @@ impl HirGraph {
             .iter()
             .position(|parameter| parameter.plays(role))
         {
-            Some(position) => position,
+            Some(position) => {
+                if let Some(Some(Role::Inherited(declared))) = self
+                    .role_parameters
+                    .get_mut(position)
+                    .map(|parameter| &mut parameter.role)
+                {
+                    *declared = declared.merged_with(role);
+                }
+                position
+            }
             None => {
                 self.role_parameters.push(input.clone());
                 self.role_parameters.len() - 1

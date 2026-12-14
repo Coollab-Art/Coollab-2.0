@@ -2,7 +2,6 @@ use super::keying::KeyKind;
 use super::plan::Planner;
 use crate::jobs::{Job, JobSuccession, Placeholder};
 use crate::prelude::*;
-use std::time::Duration;
 
 /// The contract every concrete `Op*` implements, but the job ops
 /// (`ExecuteJob`). The runtime computes every op's key centrally
@@ -81,10 +80,6 @@ pub(crate) struct Traits<Op> {
     pub placeholder_while_pending: fn(&Op) -> Option<Placeholder>,
     /// How its key is made, and whether it makes calls.
     pub keying: Keying<Op>,
-    /// How much audio it reads itself, if it reads the audio input. The
-    /// functions it calls answer for themselves
-    /// (`Executable::max_audio_input_duration`).
-    pub audio_input_duration: fn(&Op) -> Option<Duration>,
     /// Why this build cannot run it, if it cannot (a feature left out, a
     /// browser): checked when an executable loads, so it fails at instantiation
     /// rather than mid-show.

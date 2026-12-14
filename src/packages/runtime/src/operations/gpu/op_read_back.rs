@@ -72,7 +72,6 @@ impl OpTraits for OpReadBack {
             })
         },
         keying: Keying::Kind(|_| KeyKind::Pure),
-        audio_input_duration: |_| None,
         unsupported: || None,
     };
 }

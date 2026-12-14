@@ -17,14 +17,13 @@ use compiler::table::HirForEachColumn;
 use compiler::{
     BuiltinUniform, CodeEnvironment, GlslUniformBlock, convert_implicitly, glsl_type_of_encoding,
 };
-use runtime::operations::prelude::{DataType, SamplerFilter};
+use runtime::operations::prelude::{DataType, DownsampleMode, SamplerFilter};
 use scene_format::FileOnDisk;
 use shader_utils::{GL_SHADER_COLOR, gl_target_color, gl_texture_accepts};
 use shader_utils::{logical_override, value_read_stub_glsl};
 use slots::prelude::*;
 use slots::{
-    ChannelRole, EditingSpec, Encoding, Form, Format, InputKind, LeafType, SlotId, SlotType,
-    SoftRange,
+    EditingSpec, Encoding, Form, Format, InputKind, LeafType, SlotId, SlotType, SoftRange,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -40,6 +39,9 @@ pub(super) const ISF_BUILTINS: &[(BuiltinUniform, &str)] = &[
     (BuiltinUniform::FrameIndex, "FRAMEINDEX"),
     (BuiltinUniform::Date, "DATE"),
 ];
+
+/// How long an audio input hears: the window VVISF reads its audio, FFT and volume over.
+pub(super) const ISF_AUDIO_WINDOW: Duration = Duration::from_millis(100);
 
 pub(super) fn add_isf_variable_inputs(
     isf: &isf::ParsedIsf,
@@ -220,7 +222,7 @@ pub(super) fn add_isf_audio_inputs(
     Ok(())
 }
 
-/// Each audio input of `isf`, by name, as its shader reads it: its own `HirAudioInput`, then an
+/// Each audio input of `isf`, by name, as its shader reads it: its own window of the audio role, then an
 /// FFT per channel for an audioFFT input, or a volume per channel for an audio input whose MAX
 /// is 1, its numbers brought into 0..1 replicated to RGB, opaque, as its host's shader reads them,
 /// stored at the size of its samples, which the shader's size reads ask for. See
@@ -356,65 +358,45 @@ impl AudioNodeKind {
     }
 }
 
-/// The ImageData of the samples `kind` says of the audio input `name`, one row per channel.
+/// The ImageData of the samples `kind` says of the audio input `name`, one row per channel of
+/// the audio role, read through its window of [`ISF_AUDIO_WINDOW`]: a mono source feeds both
+/// rows alike, as the ISF reference gives its one row.
 fn add_audio_image(
     graph: &mut HirGraph,
     name: &str,
     kind: AudioNodeKind,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let default_input_duration = Duration::from_millis(100);
     const DEFAULT_SAMPLE_COUNT: u32 = 256;
-    // TODO(Audio) the device's own layout, which a device change would
-    // recompile with: the device opens once a simulation leases it, after
-    // compiling. A mono device feeds both columns (`OpAudioInput`), which
-    // samples as the one row the ISF reference gives it.
-    let channels = [ChannelRole::Left, ChannelRole::Right];
-
-    let audio = match kind {
-        // The FFT reads the full input window (no downsampling), and runs on
-        // each channel.
-        AudioNodeKind::Fft { bins } => {
-            let capture = add_audio_input(graph, name, &channels, default_input_duration, None)?;
-            graph.add_node(HirForEachColumn::new(
-                capture,
-                HirFft::new(bins.unwrap_or(DEFAULT_SAMPLE_COUNT))
-                    .labeled(format!("FFT for '{name}'")),
-            )?)
-        }
-        // The RMS of each channel: a 1-pixel-wide texture, one row per
-        // channel.
-        AudioNodeKind::Volume => {
-            let capture = add_audio_input(graph, name, &channels, default_input_duration, None)?;
-            graph.add_node(HirForEachColumn::new(
-                capture,
-                HirAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
-            )?)
-        }
-        AudioNodeKind::Waveform { samples } => add_audio_input(
-            graph,
-            name,
-            &channels,
-            default_input_duration,
-            Some(samples.unwrap_or(DEFAULT_SAMPLE_COUNT)),
+    let window = graph.add_node(
+        HirAudioWindow::new(ISF_AUDIO_WINDOW).labeled(format!("Audio window for '{name}'")),
+    );
+    let per_channel = match kind {
+        // The FFT reads the full window, with no downsampling.
+        AudioNodeKind::Fft { bins } => HirForEachColumn::new(
+            window,
+            HirFft::new(bins.unwrap_or(DEFAULT_SAMPLE_COUNT)).labeled(format!("FFT for '{name}'")),
+        )?,
+        // The RMS of each channel: a 1-pixel-wide texture, one row per channel.
+        AudioNodeKind::Volume => HirForEachColumn::new(
+            window,
+            HirAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
+        )?,
+        AudioNodeKind::Waveform { samples } => HirForEachColumn::new(
+            window,
+            HirDownsample::new(
+                samples.unwrap_or(DEFAULT_SAMPLE_COUNT),
+                DownsampleMode::Average,
+            )
+            .labeled(format!("Waveform for '{name}'")),
         )?,
     };
+    let audio = graph.add_node(per_channel);
 
     // Audio nodes produce channel columns; a `HirColumnsToImage` makes them a
     // real Image (type-honest - see `111-Audio as Image Node.md`).
     let mut to_image = HirColumnsToImage::of_channels(audio)?;
     to_image.label = Some(format!("Audio texture for '{name}'"));
     Ok(graph.add_node(to_image).into_output_pin())
-}
-fn add_audio_input(
-    graph: &mut HirGraph,
-    name: &str,
-    channels: &[ChannelRole],
-    input_duration: Duration,
-    output_sample_count: Option<u32>,
-) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut capture = HirAudioInput::new(channels, input_duration, output_sample_count)?;
-    capture.label = Some(format!("Audio input for '{name}'"));
-    Ok(graph.add_node(capture))
 }
 
 /// Declares the shader-side UBO field for one non-image ISF input, holding what
