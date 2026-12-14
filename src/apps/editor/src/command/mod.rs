@@ -470,7 +470,10 @@ pub enum CoalesceKey {
     },
     /// The frequencies a band of an Audio Levels UiNode reads: a drag of one of its edges sets
     /// its center and its width at once, one undo entry.
-    BandSpan { node: NodeId, band: BandId },
+    BandSpan {
+        node: NodeId,
+        band: BandId,
+    },
 }
 
 impl CoalesceKey {

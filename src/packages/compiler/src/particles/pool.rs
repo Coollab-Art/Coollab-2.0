@@ -283,8 +283,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<HirGraph> {
             read_back.label = Some("particle counters".to_owned());
             graph.add_node(read_back)
         };
-        let mut snapshot =
-            HirPoolSnapshot::new(parts.initial_capacity, slot_size_in_bytes);
+        let mut snapshot = HirPoolSnapshot::new(parts.initial_capacity, slot_size_in_bytes);
         snapshot
             .counters
             .connect(read_back.try_typed::<DtyOption<DtyBuffer<DtyInteger>>>()?);

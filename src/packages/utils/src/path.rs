@@ -15,10 +15,7 @@ pub fn lexically_normal(path: &Path) -> PathBuf {
         match component {
             Component::CurDir => {}
             Component::ParentDir => {
-                let can_pop = matches!(
-                    normal.components().next_back(),
-                    Some(Component::Normal(_))
-                );
+                let can_pop = matches!(normal.components().next_back(), Some(Component::Normal(_)));
                 if can_pop {
                     normal.pop();
                 } else if !normal.has_root() {

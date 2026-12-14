@@ -501,7 +501,9 @@ fn audio_heard_shows_in_the_preview_the_frame_after_it_is_heard() {
         editor.controller_devices().audio_input_name().is_some()
     });
     editor.settle();
-    editor.controller_devices().push_audio_input_samples(&[0.5, -0.5]);
+    editor
+        .controller_devices()
+        .push_audio_input_samples(&[0.5, -0.5]);
     editor.step();
     assert_eq!(last_left_sample(&editor), Some(0.5));
     assert!(preview_ran_ops(&editor), "the frame renders with them");
