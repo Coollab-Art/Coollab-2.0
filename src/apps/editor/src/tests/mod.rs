@@ -69,7 +69,7 @@ use scene_format::{EntryDeclaration, EntryMetadata};
 use scene_format::{FileFormat, FileOnDisk};
 use slots::LibraryEntryId;
 use slots::Package;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use utils::Error;
 
 /// Places a UiNode of the test library, top-left corner at `pos` in graph
@@ -235,6 +235,21 @@ fn load_shipped_entries(
             warnings,
         });
     }
+    // The shipped entries replace the test library's stand-ins of their ids (its Disk, its
+    // Square): two entries sharing an id, neither would be listed.
+    let stand_ins: Vec<LibraryFileChange> = {
+        let shipped_ids: HashSet<&LibraryEntryId> = (changes.iter())
+            .filter_map(|change| match change {
+                LibraryFileChange::Upsert { entry, .. } => Some(entry.id()),
+                _ => None,
+            })
+            .collect();
+        (editor.scene_library().listed_entries())
+            .filter(|entry| shipped_ids.contains(entry.id()))
+            .map(|entry| LibraryFileChange::Remove(entry.location().clone()))
+            .collect()
+    };
+    changes.splice(0..0, stand_ins);
     editor.apply_library_reload(changes, None);
     ids
 }
