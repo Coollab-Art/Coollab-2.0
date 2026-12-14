@@ -9,7 +9,9 @@ mod stream;
 
 use capture::AudioCapture;
 use derivative::Derivative;
-pub use playback::{AudioEnding, AudioFile, AudioPlayback, STAND_IN_OUTPUT_RATE_IN_HERTZ};
+pub use playback::{
+    AUDIO_FILE_EXTENSIONS, AudioEnding, AudioFile, AudioPlayback, STAND_IN_OUTPUT_RATE_IN_HERTZ,
+};
 pub(crate) use ring::Ring;
 use serde::{Deserialize, Serialize};
 use slots::{AUDIO_CHANNELS, SILENT_SAMPLE_RATE_IN_HERTZ, laid_on_audio_channels};

@@ -160,6 +160,17 @@ impl PlaybackShared {
     }
 }
 
+impl PlaybackShared {
+    /// Whether the ring holds all of the `history` ending at `end_in_nanoseconds`: else what
+    /// [`Self::snapshot`] gives is silence where the read-ahead did not get yet.
+    pub(super) fn holds(&self, end_in_nanoseconds: i64, history: Duration) -> bool {
+        let count = audio_sample_count(history, FRAMES_PER_SECOND) as i64;
+        let end = frame_at(end_in_nanoseconds);
+        let (start, held_end) = lock(&self.ring).held();
+        start <= end - count && end <= held_end
+    }
+}
+
 /// The frame of the timeline `time_in_nanoseconds` falls on, rounded as `media::DecodedAudio`
 /// rounds a window's end, so the editor and the tests hear the same window of a file.
 pub(super) fn frame_at(time_in_nanoseconds: i64) -> i64 {

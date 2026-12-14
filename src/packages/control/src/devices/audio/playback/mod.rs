@@ -53,6 +53,12 @@ pub struct AudioFile {
     pub ending: AudioEnding,
 }
 
+/// The extensions of the audio files the playback reads: those whose demuxer our FFmpeg build
+/// enables (`.github/scripts/build-ffmpeg.sh`).
+pub const AUDIO_FILE_EXTENSIONS: &[&str] = &[
+    "wav", "mp3", "flac", "aac", "aif", "aiff", "ogg", "oga", "opus", "m4a",
+];
+
 /// The rate of [`AudioPlayback::stand_in`]'s device: another than the file's, so the tests see
 /// the playback resample.
 pub const STAND_IN_OUTPUT_RATE_IN_HERTZ: u32 = 44_100;
@@ -241,6 +247,12 @@ impl AudioPlayback {
     /// and, with [`AudioEnding::Silence`], past its end.
     pub fn snapshot(&self, end_in_nanoseconds: i64, history: Duration) -> AudioSnapshot {
         self.shared.snapshot(end_in_nanoseconds, history)
+    }
+
+    /// Whether [`Self::snapshot`] of the same window is the file's: else it is silence where the
+    /// file is not decoded yet, which a paused preview would keep hearing.
+    pub fn holds(&self, end_in_nanoseconds: i64, history: Duration) -> bool {
+        self.shared.holds(end_in_nanoseconds, history)
     }
 
     /// How long the file plays, once it is open and says.

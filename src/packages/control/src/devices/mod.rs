@@ -7,8 +7,8 @@ mod virtual_controller;
 use crate::{ControlEvent, DeviceName};
 use audio::AudioInput;
 pub use audio::{
-    AudioDevice, AudioEnding, AudioFile, AudioInputChoice, AudioPlayback, AudioSnapshot,
-    STAND_IN_OUTPUT_RATE_IN_HERTZ,
+    AUDIO_FILE_EXTENSIONS, AudioDevice, AudioEnding, AudioFile, AudioInputChoice, AudioPlayback,
+    AudioSnapshot, STAND_IN_OUTPUT_RATE_IN_HERTZ,
 };
 use midi::MidiPorts;
 pub use midi::UnopenedPort;
