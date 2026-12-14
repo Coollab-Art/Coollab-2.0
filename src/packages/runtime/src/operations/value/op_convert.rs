@@ -528,8 +528,8 @@ fn shader_storage(from: ValueType, to: ValueType) -> Option<StorageConversion> {
             Value::Enum(value) => Some(Value::Number(NumberValue(enum_as_int(value) as f64))),
             _ => None,
         },
-        // TODO(Convert) graduates to a dedicated op carrying a colorspace
-        // config when one is needed. See `120-Convert Redesign.md`.
+        // The shader's own storage of a colour, in its encoding: a wire reading a colour's channels
+        // in a space it picks is a route (`ReadOut::Channels`, `367-Conversion Routes.md`).
         (ValueType::Color, ValueType::Vector4) => |value| match value {
             Value::Color(value) => Some(Value::Vector4(Vector4Value(glam::DVec4::new(
                 value.r as f64,

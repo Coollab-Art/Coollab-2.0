@@ -30,6 +30,9 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 💥 Function to Curve reads the function wired into it from 0, at x = -1, to 1, at x = 1, as the oscillators, the Spectrum and the Waveform are read, instead of from -1 to 1: a project using it looks different.
 - ✨ A music file as what the project hears: pick it in the Audio window, or drop it onto the graph - a big one asks whether to copy, link or move it, as a big video does - and it plays on your speakers, the preview following the song - paused, moved and sped up with it, its pitch too - and, past its end, looping or falling silent.
 - 🤏 The Audio window numbers two input devices of the same name, to tell them apart.
+- 🤏 Many more wires plug, each type converted through its plain numbers: a time into an angle, a length or a distance into a number, a vector into a position or a direction (made of length 1), a colour into its three or four channels and back, in a colour space picked on the wire (sRGB by default).
+- 🤏 A single distance value plugged into a number reads as its distance; a shape still reads as what it draws.
+- 🤏 The wire's Inspector shows a picker for each side of a conversion, such as the unit a time is read in and the one an angle is read in.
 
 ## 2.0.0-alpha.4 Live
 
