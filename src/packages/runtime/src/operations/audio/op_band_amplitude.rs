@@ -54,7 +54,7 @@ struct Band {
 fn band_amplitude(spectrum: &[f32], sample_rate_in_hertz: f64, band: Band) -> f32 {
     // DC is no frequency a band covers.
     let last_bin = spectrum.len().saturating_sub(1);
-    if last_bin == 0 || !(sample_rate_in_hertz > 0.0) {
+    if last_bin == 0 || sample_rate_in_hertz.is_nan() || sample_rate_in_hertz <= 0.0 {
         return 0.0;
     }
     let sample_count = last_bin * 2;
@@ -62,11 +62,16 @@ fn band_amplitude(spectrum: &[f32], sample_rate_in_hertz: f64, band: Band) -> f3
     let half_width = 2.0_f64.powf(band.width_in_octaves.abs() / 2.0);
     let bin_at = |frequency_in_hertz: f64| frequency_in_hertz / hertz_per_bin;
     let first = bin_at(band.center_in_hertz / half_width).ceil().max(1.0);
-    let last = bin_at(band.center_in_hertz * half_width).floor().min(last_bin as f64);
+    let last = bin_at(band.center_in_hertz * half_width)
+        .floor()
+        .min(last_bin as f64);
     let bins = if first <= last {
         first as usize..=last as usize
     } else {
-        let nearest = bin_at(band.center_in_hertz).round().max(1.0).min(last_bin as f64) as usize;
+        let nearest = bin_at(band.center_in_hertz)
+            .round()
+            .max(1.0)
+            .min(last_bin as f64) as usize;
         nearest..=nearest
     };
     let energy: f32 = (spectrum.get(bins).unwrap_or_default().iter())
@@ -113,7 +118,10 @@ mod tests {
 
     #[test]
     fn silence_reads_0() {
-        assert_eq!(band_amplitude(&spectrum_of(&[0.0; 4096]), RATE, VOLUME), 0.0);
+        assert_eq!(
+            band_amplitude(&spectrum_of(&[0.0; 4096]), RATE, VOLUME),
+            0.0
+        );
         assert_eq!(band_amplitude(&[], RATE, VOLUME), 0.0);
     }
 
@@ -140,6 +148,9 @@ mod tests {
             / samples.len() as f32)
             .sqrt();
         let amplitude = band_amplitude(&spectrum_of(&samples), RATE, VOLUME);
-        assert!(close(amplitude, rms * 2.0_f32.sqrt()), "{amplitude} vs {rms}");
+        assert!(
+            close(amplitude, rms * 2.0_f32.sqrt()),
+            "{amplitude} vs {rms}"
+        );
     }
 }
