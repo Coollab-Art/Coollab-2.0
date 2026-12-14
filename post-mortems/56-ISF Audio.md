@@ -79,15 +79,15 @@ This keeps the runtime generic and ISF-free.
 ~~cpal has no device change notification API (open issue since 2020).~~ Since cpal 0.18 (bumped 2026-10-09) it has `ErrorKind::DeviceChanged`, WASAPI and CoreAudio default streams reroute on their own when the system default changes, and ALSA/PipeWire report a disconnect - but WASAPI's `DeviceChanged` reporting was added, removed and re-added across 0.18.x, so we don't rely on it yet. Our approach:
 
 - cpal's error callback sets an `AtomicBool` flag on ~~`StreamError::DeviceNotAvailable`~~ `ErrorKind::DeviceNotAvailable` (cpal 0.18)
-- `maybe_reconnect()` only acts when `device_lost` is set; it tries to reconnect to the **same device** (by ID), not the default. This respects the user's device selection.
+- ~~`maybe_reconnect()` only acts when `device_lost` is set; it tries to reconnect to the **same device** (by ID), not the default. This respects the user's device selection.~~ A periodic task in `control` (`WatchAudioInput`) drops a capture whose stream stopped, for any reason, and opens the device chosen again each second; devices are chosen by name (`AudioInputChoice`).
 
 ## Audio Device Selection
 
-The user can select an audio device via the editor UI. The Runtime provides `set_audio_device()` which only has effect if the current graph needs audio (a capture is active). The user's device preference is stored by the editor, not the Runtime - the Runtime is a simple executor.
+~~The user can select an audio device via the editor UI. The Runtime provides `set_audio_device()` which only has effect if the current graph needs audio (a capture is active).~~ The user selects the device in the editor's Audio window, stored per machine (`MachineSettings.audio_input`), and `control::Devices` opens it - the Runtime reads no device.
 
 ## Lazy activation
 
-`AudioCapture` is only created when `set_runtime_graph()` receives a graph containing `AudioInput` nodes (search recursive through Switcher subgraphs). When the graph doesn't need audio, the capture is dropped - no idle microphone access.
+~~`AudioCapture` is only created when `set_runtime_graph()` receives a graph containing `AudioInput` nodes (search recursive through Switcher subgraphs).~~ The editor keeps the input open (`Devices::keep_audio_open`) while the preview's simulation reads the audio role, or the Audio window's level meter is shown. When nothing reads it, the capture is dropped - no idle microphone access.
 
 ## Device Name Display
 

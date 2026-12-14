@@ -24,8 +24,6 @@ Reach for the project's helper instead of the raw/std one.
 - **A scene builder never injects a resize HirNode to match the render size** - a driver compiles its root through `compiler::compile_root`, which brings the root's image to the `render_size` it gives, so every producer inside may output its own size, and `Runtime::render` returns the output as it is. See `253-Root Fitted to the Render Size.md` and `356-Root Read Over the Frame.md`
   - The root reads a colour image over the frame as any reader does: an image with no region of its own spans the frame's height at its own aspect, so a producer whose output is *resolution-independent* and meant to FILL the frame must already be render-size - otherwise it spans only part of it (a 1x1 uniform becomes a centered square). Give such a producer a `size` pin fed by the render size (`HirGraph::render_size`). See `103-FlatColor Output Size Pin.md`.
 
-- **A detached thread with no caller hands what goes wrong to its owner rather than logging it** (`guidelines/GENERAL.md`, "When to log"): the audio capture keeps why its stream stopped for its owner to read as a status (`AudioCapture::failure`), and the frame logs what the callback only counted.
-
 ## Gotchas
 
 - **`create_buffer_init` panics on an invalid buffer, after device loss** - it maps the buffer at creation, and `get_mapped_range_mut()` panics synchronously instead of reporting a validation error. One more reason buffers come from `FrameContext::upload_buffer()`. See `32-Device Loss Check in render().md`
