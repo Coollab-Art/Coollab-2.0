@@ -28,7 +28,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🟦 Spectrum and Waveform: what you hear as a function of a number from 0 to 1 - the level of each frequency, from 20 Hz to 20 kHz on a logarithmic axis, or the last tenth of a second of sound, from its oldest sample to its newest - to plot or to feed anything taking a curve.
 - 🟦 Bars: a function of a number drawn as a shape, a bar per value, such as the Spectrum as an equalizer. Function to Curve then Curve to Shape draws one as a line, such as the Waveform as an oscilloscope.
 - 💥 Function to Curve reads the function wired into it from 0, at x = -1, to 1, at x = 1, as the oscillators, the Spectrum and the Waveform are read, instead of from -1 to 1: a project using it looks different.
-- ✨ A music file as what the project hears: pick it in the Audio window and it plays on your speakers, the preview following the song - paused, moved and sped up with it, its pitch too - and, past its end, looping or falling silent.
+- ✨ A music file as what the project hears: pick it in the Audio window, or drop it onto the graph - a big one asks whether to copy, link or move it, as a big video does - and it plays on your speakers, the preview following the song - paused, moved and sped up with it, its pitch too - and, past its end, looping or falling silent.
 - 🤏 The Audio window numbers two input devices of the same name, to tell them apart.
 
 ## 2.0.0-alpha.4 Live
