@@ -17,10 +17,14 @@ pub enum ListEdit<T> {
 }
 
 /// The steps turning `current` into `wanted`, both of distinct items: the items `wanted` lacks
-/// removed, then the others moved or inserted, the longest run of items in the same order in both
-/// staying where it is. Moving the fewest items is what lets a list a CRDT merges keep a peer's
-/// move of another item: moving one item never moves the others along.
+/// removed, then the others moved or inserted, the longest subsequence of items in the same order
+/// in both staying where it is. Moving the fewest items is what lets a list a CRDT merges keep a
+/// peer's move of another item: moving one item never moves the others along.
 pub fn list_edits<T: Eq + Clone>(current: &[T], wanted: &[T]) -> Vec<ListEdit<T>> {
+    debug_assert!(
+        are_distinct(current) && are_distinct(wanted),
+        "list_edits takes lists of distinct items"
+    );
     let mut edits = Vec::new();
     let mut list = current.to_vec();
     for at in (0..list.len()).rev() {
@@ -32,7 +36,7 @@ pub fn list_edits<T: Eq + Clone>(current: &[T], wanted: &[T]) -> Vec<ListEdit<T>
     let positions: Vec<Option<usize>> = (wanted.iter())
         .map(|item| list.iter().position(|kept| kept == item))
         .collect();
-    let staying = longest_increasing_run(&positions);
+    let staying = longest_increasing_subsequence(&positions);
     for (index, item) in wanted.iter().enumerate() {
         if staying[index] {
             continue;
@@ -57,8 +61,13 @@ pub fn list_edits<T: Eq + Clone>(current: &[T], wanted: &[T]) -> Vec<ListEdit<T>
     edits
 }
 
-/// Which of `positions` make the longest run of increasing ones, `None` taking part in none.
-fn longest_increasing_run(positions: &[Option<usize>]) -> Vec<bool> {
+fn are_distinct<T: Eq>(items: &[T]) -> bool {
+    (items.iter().enumerate()).all(|(index, item)| !items[..index].contains(item))
+}
+
+/// Which of `positions` make their longest increasing subsequence - not necessarily contiguous -
+/// `None` taking part in none: the items already in the order they are wanted in, which stay.
+fn longest_increasing_subsequence(positions: &[Option<usize>]) -> Vec<bool> {
     let mut length = vec![0_usize; positions.len()];
     let mut previous: Vec<Option<usize>> = vec![None; positions.len()];
     for (index, position) in positions.iter().enumerate() {
@@ -124,7 +133,11 @@ mod tests {
         ] {
             let (current, wanted) = (chars(current), chars(wanted));
             let edits = list_edits(&current, &wanted);
-            assert_eq!(applied(&current, &edits), wanted, "{current:?} -> {wanted:?}");
+            assert_eq!(
+                applied(&current, &edits),
+                wanted,
+                "{current:?} -> {wanted:?}"
+            );
         }
     }
 

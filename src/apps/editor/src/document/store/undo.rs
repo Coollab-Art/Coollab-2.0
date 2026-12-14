@@ -1,13 +1,11 @@
 use super::tables::COLUMN_FIELDS;
 use super::{
-    ASSETS, BAKE_SETTING, BAND_ID, BANDS, CATEGORIES, COLUMNS, CONTENT_HASH, CONVERSION, COPY_FROM,
-    ENABLED, FILE, FOLDER, KEYWORDS, METADATA, NAME, NODE_KIND, NODES, ORDER, ORIGIN, POS,
-    RESOLUTION_SCALE, REVISION, ROWS, SCENES, SHAPE, SLOT_VALUES, SOURCE, SPLIT_PINS, WIRE_NODE,
-    WIRE_OUTPUT, WIRES, child_list, child_map,
+    ASSETS, BAKE_SETTING, BANDS, CATEGORIES, COLUMNS, CONTENT_HASH, CONVERSION, COPY_FROM, ENABLED,
+    FILE, FOLDER, KEYWORDS, METADATA, NAME, NODE_KIND, NODES, ORDER, ORIGIN, POS, RESOLUTION_SCALE,
+    REVISION, ROWS, SCENES, SHAPE, SLOT_VALUES, SOURCE, SPLIT_PINS, WIRE_NODE, WIRE_OUTPUT, WIRES,
+    child_map,
 };
-use loro::{
-    Container, Frontiers, LoroDoc, LoroMap, LoroMovableList, LoroValue, PeerID, ValueOrContainer,
-};
+use loro::{Frontiers, LoroDoc, LoroMap, PeerID, ValueOrContainer};
 use std::collections::BTreeSet;
 use utils::{Result, ResultExt};
 
@@ -42,9 +40,9 @@ pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers
                     // teammate's move or insert the undo reverts is not put back, as a
                     // table's is not.
                     if let (Some(old_bands), Some(bands)) =
-                        (child_list(&old_kind, BANDS), child_list(&kind, BANDS))
+                        (child_map(&old_kind, BANDS), child_map(&kind, BANDS))
                     {
-                        for (old_band, band) in common_items(&old_bands, &bands, BAND_ID) {
+                        for (old_band, band) in common_children(&old_bands, &bands) {
                             keep_other_changes_in(&old_band, &band, me)?;
                         }
                     }
@@ -123,33 +121,6 @@ pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers
 fn common_children(old: &LoroMap, map: &LoroMap) -> Vec<(LoroMap, LoroMap)> {
     old.keys()
         .filter_map(|key| Some((child_map(old, &key)?, child_map(map, &key)?)))
-        .collect()
-}
-
-/// The maps `old` and `list` both hold, side by side, told apart by their value under `key`.
-fn common_items(
-    old: &LoroMovableList,
-    list: &LoroMovableList,
-    key: &str,
-) -> Vec<(LoroMap, LoroMap)> {
-    let maps = |list: &LoroMovableList| -> Vec<(LoroValue, LoroMap)> {
-        (0..list.len())
-            .filter_map(|index| match list.get(index) {
-                Some(ValueOrContainer::Container(Container::Map(map))) => match map.get(key) {
-                    Some(ValueOrContainer::Value(id)) => Some((id, map)),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect()
-    };
-    let now = maps(list);
-    maps(old)
-        .into_iter()
-        .filter_map(|(id, old_map)| {
-            let (_, map) = now.iter().find(|(held, _)| *held == id)?;
-            Some((old_map, map.clone()))
-        })
         .collect()
 }
 

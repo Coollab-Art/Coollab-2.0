@@ -1,23 +1,23 @@
+use super::bands::{read_bands, write_bands};
 use super::{
-    BAKE_SETTING, BAND_ID, BANDS, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, POS,
-    RESOLUTION_SCALE, SLOT_VALUES, SPLIT_PINS, TABLES, TableFields, VALUES_SET_BY_OWNER, child_list,
-    child_map, from_loro, scene_child, to_loro, write_fields,
+    BAKE_SETTING, BAND_ORDER, BANDS, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, POS,
+    RESOLUTION_SCALE, SLOT_VALUES, SPLIT_PINS, TABLES, TableFields, VALUES_SET_BY_OWNER, child_map,
+    from_loro, scene_child, to_loro,
 };
 use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, UiNodeKind};
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use coollab_formats::ui_graph::Owner;
-use coollab_formats::{AudioBand, BandId};
 use egui::Pos2;
 use egui_noodle::InputId;
-use loro::{Container, LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
+use loro::{Container, LoroDoc, LoroMap, LoroValue, ValueOrContainer};
 use serde::{Deserialize, Deserializer};
 use slots::SlotPath;
 use slots::prelude::Value;
 use slots::{ResolutionScale, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
-use utils::{ListEdit, OptionExt, Result, ResultExt, internal_error, list_edits};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// A UiNode as the document holds it.
 #[derive(Deserialize)]
@@ -212,7 +212,7 @@ pub(super) fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap>
 
 /// `kind` as a map of its variant, under [`KIND_VARIANT`], and of each of its
 /// fields, writing only the fields that changed: two peers editing two fields
-/// of one UiNode both keep theirs.
+/// of one UiNode both keep theirs. An Audio Levels' bands are written apart ([`write_bands`]).
 fn write_kind(node: &LoroMap, kind: &UiNodeKind) -> Result<()> {
     let (variant, mut fields) = kind_fields(kind)?;
     let map = match child_map(node, NODE_KIND) {
@@ -221,7 +221,6 @@ fn write_kind(node: &LoroMap, kind: &UiNodeKind) -> Result<()> {
             .insert_container(NODE_KIND, LoroMap::new())
             .internal_context("could not write a node")?,
     };
-    // Written as a list of its own, below.
     let bands = if let UiNodeKind::AudioLevels(bands) = kind {
         fields.remove(BANDS);
         Some(bands.bands())
@@ -244,7 +243,7 @@ fn write_kind(node: &LoroMap, kind: &UiNodeKind) -> Result<()> {
         .keys()
         .map(|key| key.to_string())
         .filter(|key| !written.iter().any(|(written, _)| written == key))
-        .filter(|key| bands.is_none() || key != BANDS)
+        .filter(|key| bands.is_none() || (key != BANDS && key != BAND_ORDER))
         .collect();
     for key in gone {
         map.delete(&key)
@@ -253,55 +252,6 @@ fn write_kind(node: &LoroMap, kind: &UiNodeKind) -> Result<()> {
     match bands {
         Some(bands) => write_bands(&map, bands),
         None => Ok(()),
-    }
-}
-
-/// `bands` as a movable list under [`BANDS`], a map per band, turned into them by the fewest
-/// steps: a band added inserted, one removed deleted, one moved moved - never the others along -,
-/// and in each band only the fields that changed written. So two peers renaming a band and moving
-/// another both keep theirs.
-fn write_bands(kind: &LoroMap, bands: &[AudioBand]) -> Result<()> {
-    let context = "could not write the bands of an Audio Levels node";
-    let list = match child_list(kind, BANDS) {
-        Some(list) => list,
-        None => kind
-            .insert_container(BANDS, LoroMovableList::new())
-            .internal_context(context)?,
-    };
-    let stored: Vec<BandId> = (0..list.len())
-        .map(|index| stored_band_id(&band_map(&list, index)?))
-        .collect::<Result<_>>()?;
-    let wanted: Vec<BandId> = bands.iter().map(|band| band.id).collect();
-    for edit in list_edits(&stored, &wanted) {
-        match edit {
-            ListEdit::Remove { at } => list.delete(at, 1),
-            ListEdit::Move { from, to } => list.mov(from, to),
-            ListEdit::Insert { at, .. } => list.insert_container(at, LoroMap::new()).map(drop),
-        }
-        .internal_context(context)?;
-    }
-    for (index, band) in bands.iter().enumerate() {
-        write_fields(&band_map(&list, index)?, band)?;
-    }
-    Ok(())
-}
-
-/// The map of the band at `index` in a list of [`BANDS`].
-fn band_map(list: &LoroMovableList, index: usize) -> Result<LoroMap> {
-    match list.get(index) {
-        Some(ValueOrContainer::Container(Container::Map(map))) => Ok(map),
-        _ => Err(internal_error!(
-            "the band at {index} of an Audio Levels node in the document is not a map"
-        )),
-    }
-}
-
-fn stored_band_id(band: &LoroMap) -> Result<BandId> {
-    match band.get(BAND_ID) {
-        Some(ValueOrContainer::Value(LoroValue::String(id))) => id.parse(),
-        _ => Err(internal_error!(
-            "a band of an Audio Levels node in the document has no id"
-        )),
     }
 }
 
@@ -332,6 +282,11 @@ fn kind_from_stored(stored: serde_json::Value) -> serde_json::Result<UiNodeKind>
             "a node's kind names its variant by no text",
         ));
     };
+    if let Some(order) = fields.remove(BAND_ORDER) {
+        let maps = fields.remove(BANDS).unwrap_or_default();
+        let bands = read_bands(maps, order).map_err(serde::de::Error::custom)?;
+        fields.insert(BANDS.to_owned(), serde_json::to_value(bands)?);
+    }
     serde_json::from_value(serde_json::Value::Object(
         [(variant, serde_json::Value::Object(fields))]
             .into_iter()

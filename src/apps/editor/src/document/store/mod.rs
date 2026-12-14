@@ -11,9 +11,7 @@
 //! (`UiNodeKind`) is a map of its variant's name, under `kind`, and of each
 //! of the variant's fields, which an edit writes only when they change, so
 //! two peers editing two fields of one UiNode both keep theirs. An Audio
-//! Levels UiNode's bands are a movable list of maps, one per band, each of
-//! its fields under its own key, changed by the fewest inserts, deletes and
-//! moves, so two peers renaming a band and moving another both keep theirs. A format
+//! Levels UiNode's bands are held as a table's rows are, below. A format
 //! scene holds its source, with its files located at assets, as one value,
 //! which an update replaces whole. An authored table holds a map of its
 //! columns keyed by id - each a map of its name, ValueType, alpha, role and rank -
@@ -36,6 +34,7 @@
 
 mod assets;
 mod audio;
+mod bands;
 mod control_readings;
 mod controller_mappings;
 mod nodes;
@@ -108,11 +107,11 @@ pub(in crate::document) const WIRES: &str = "wires";
 const NODE_KIND: &str = "kind";
 /// The key of the name of a `NODE_KIND` map's variant (`Scene`, `Input`).
 const KIND_VARIANT: &str = "kind";
-/// An Audio Levels UiNode's bands, in its `NODE_KIND` map: `AudioBands`'s field of that name,
-/// which serde reads by it.
+/// An Audio Levels UiNode's bands, in its `NODE_KIND` map, keyed by id: `AudioBands`'s field of
+/// that name, which serde reads by it.
 const BANDS: &str = "bands";
-/// What a band of [`BANDS`] is told apart by: `AudioBand`'s field of that name.
-const BAND_ID: &str = "id";
+/// The order of [`BANDS`]: a movable list of their ids.
+const BAND_ORDER: &str = "band_order";
 const POS: &str = "pos";
 /// Named before slots were told from the pins drawing them: a project keeps it.
 const SLOT_VALUES: &str = "pin_values";
