@@ -1090,7 +1090,9 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         id: "audio.levels".to_owned(),
         name: "Audio Levels".to_owned(),
         kind: UiNodeKind::AudioLevels(AudioBands::default()),
-        listed: true,
+        // TODO(Audio) listed once its bands' storage is settled and its editor ships: a release
+        // keeps reading what it saved.
+        listed: false,
     });
     for table_use in TableUse::iter() {
         let id = match table_use {

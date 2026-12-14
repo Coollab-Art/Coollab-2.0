@@ -4,7 +4,7 @@
         {id: "shape", 
         type: {parameters: ["Position3D"],
         returns: "SignedDistance"},
-        role: "renderer.input"
+        role: "modifier.input"
         },
         {id: "color", type: {parameters: ["Number"], returns: {type: "Color", space: "srgb"}}},
         {id: "softness", type: "Number", default: 3., domain: {min:{Exclusive: 0}, max: "Unbounded"}},
@@ -18,7 +18,7 @@
     outputs: [{id: "main",
                 type: {parameters: ["Position2D"],
                 returns: {type: "Color",space: "srgb"}},
-                role: "renderer.output"
+                role: "modifier.output"
             }],
 
     keywords: ["raymarching","sdf","3d"],

@@ -1,11 +1,11 @@
 ```json5
 {
     inputs: [
-        {id: "shape", type: "SignedDistance", role: "renderer.input"},
+        {id: "shape", type: "SignedDistance", role: "modifier.input"},
         {id: "color", type: "Color",space: "srgb",alpha: "Straight", default: {r:1.0, g:0., b:0.3, a:1.}},
         {id: "hardness", type: "Number", default: 0.02},
     ],
-    outputs: [{id: "main", type: "Color",space: "srgb", role: "renderer.output"}],
+    outputs: [{id: "main", type: "Color",space: "srgb", role: "modifier.output"}],
     keywords: ["Neon"],
 }
 ```

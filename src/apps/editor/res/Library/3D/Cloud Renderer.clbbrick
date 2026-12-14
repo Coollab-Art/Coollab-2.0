@@ -3,7 +3,7 @@
     inputs: [
         {id: "shape",
          type: {parameters: ["Position3D"], returns: "SignedDistance"},
-         role: "renderer.input"},
+         role: "modifier.input"},
         {id: "diffusion", type: "Color", space: "srgb", alpha: "Straight", default: {r: 1.0, g: 1.0, b: 1.0, a: 1.0}},
         {id: "absorption", type: "Color", space: "srgb", alpha: "Straight", default: {r: 1.0, g: 1.0, b: 1.0, a: 1.0}},
         {id: "diffusion_power", type: "Number", default: 1},
@@ -16,7 +16,7 @@
 
     outputs: [{id: "main",
                type: {parameters: ["Position2D"], returns: {type: "Color", space: "srgb"}},
-               role: "renderer.output"}],
+               role: "modifier.output"}],
 
     keywords: ["raymarching","volumetrics", "sdf", "3d"],
 }

@@ -32,7 +32,8 @@ pub(super) const SPECTRUM: BuiltInScene = BuiltInScene {
     keywords: &["fft", "frequencies", "equalizer", "analyzer"],
     interface: spectrum_interface,
     quick_fixes: &[],
-    audience: Audience::Users,
+    // TODO(Audio) Users once their argument's unit is settled and Audio Levels' editor ships.
+    audience: Audience::Unreleased,
     hir_node: |_| spectrum(),
 };
 
@@ -43,7 +44,8 @@ pub(super) const WAVEFORM: BuiltInScene = BuiltInScene {
     keywords: &["oscilloscope", "samples", "signal"],
     interface: waveform_interface,
     quick_fixes: &[],
-    audience: Audience::Users,
+    // TODO(Audio) Users once their argument's unit is settled and Audio Levels' editor ships.
+    audience: Audience::Unreleased,
     hir_node: |_| waveform(),
 };
 
