@@ -1,12 +1,12 @@
 //! What a UiNode of the graph format is: the call of a scene, one of its
 //! graph's own inputs or outputs, which make the graph's interface
-//! (`graph_scene`), a value local to its graph, a Math Expression - and in a particle scene
-//! (`particle_scene`), a particle rule, or a Table of its particles: their
+//! (`graph_scene`), a value local to its graph, a Math Expression, Audio Levels - and in a
+//! particle scene (`particle_scene`), a particle rule, or a Table of its particles: their
 //! population, or a spawner of a particle per row.
 //! What the document stores of it, and what the lowering matches on.
 
-use crate::ExpressionDeclaration;
 use crate::default_function::slot_stand_in_function;
+use crate::{AudioBands, ExpressionDeclaration};
 use crate::{HeldRule, RuleId};
 use compiler::ir::ValueFunctionType;
 use compiler::particles::Dimension;
@@ -73,6 +73,9 @@ pub enum UiNodeKind {
     /// interface is that scene's, and it places a scene ([`Self::places_a_scene`]) though it
     /// names none of the project ([`Self::scene`]).
     Expression(ExpressionDeclaration),
+    /// Audio Levels: how loud each of its bands of frequencies is, a Number output per band
+    /// ([`AudioBands`]). Placed, as a Math Expression is, as the scene it makes.
+    AudioLevels(AudioBands),
 }
 
 /// What the pins of a UiNode come from ([`UiNodeKind::pins_from`]).
@@ -342,7 +345,8 @@ impl UiNodeKind {
             | UiNodeKind::Output(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_) => self.scene().into_iter().collect(),
+            | UiNodeKind::Expression(_)
+            | UiNodeKind::AudioLevels(_) => self.scene().into_iter().collect(),
         }
     }
 
@@ -364,7 +368,8 @@ impl UiNodeKind {
             UiNodeKind::Input(_)
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::Expression(_) => true,
+            | UiNodeKind::Expression(_)
+            | UiNodeKind::AudioLevels(_) => true,
         }
     }
 
@@ -378,7 +383,7 @@ impl UiNodeKind {
 
     /// The id of the input or output of its graph it declares; `None` for
     /// a UiNode placing a scene or a rule, reading an inherited input,
-    /// holding a value, a Table of particles, or a Math Expression.
+    /// holding a value, a Table of particles, a Math Expression, or Audio Levels.
     pub fn slot_id(&self) -> Option<&SlotId> {
         match self {
             UiNodeKind::Scene(_)
@@ -386,7 +391,8 @@ impl UiNodeKind {
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
             | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_) => None,
+            | UiNodeKind::Expression(_)
+            | UiNodeKind::AudioLevels(_) => None,
             UiNodeKind::Input(input) => Some(&input.id),
             UiNodeKind::Output(output) => Some(&output.id),
         }
@@ -401,7 +407,8 @@ impl UiNodeKind {
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
             | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_) => {
+            | UiNodeKind::Expression(_)
+            | UiNodeKind::AudioLevels(_) => {
                 return self;
             }
             UiNodeKind::Input(input) => (&mut input.id, &input.label),
@@ -425,7 +432,8 @@ impl UiNodeKind {
             | UiNodeKind::Output(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_) => None,
+            | UiNodeKind::Expression(_)
+            | UiNodeKind::AudioLevels(_) => None,
         }
     }
 
@@ -434,9 +442,13 @@ impl UiNodeKind {
         self.as_placed_scene().map(|call| call.scene)
     }
 
-    /// Whether a scene is placed for it: a project's, or the one a Math Expression makes.
+    /// Whether a scene is placed for it: a project's, or the one a Math Expression or Audio Levels
+    /// makes.
     pub fn places_a_scene(&self) -> bool {
-        matches!(self, UiNodeKind::Scene(_) | UiNodeKind::Expression(_))
+        matches!(
+            self,
+            UiNodeKind::Scene(_) | UiNodeKind::Expression(_) | UiNodeKind::AudioLevels(_)
+        )
     }
 
     /// The call it is; `None` for a UiNode intrinsic to the scene.
@@ -466,7 +478,8 @@ impl UiNodeKind {
             | UiNodeKind::Output(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_) => {}
+            | UiNodeKind::Expression(_)
+            | UiNodeKind::AudioLevels(_) => {}
         }
         self
     }
@@ -477,8 +490,8 @@ impl UiNodeKind {
     /// Value and of an Input of a value ([`VALUE_INPUT`]), the input of an Input of an image the
     /// UiNode it owns feeds ([`DEFAULT_FUNCTION_INPUT`]), and the one input
     /// pin of a Table of particles, and a Math Expression's, those of the Brick it makes: a
-    /// Number input per name it reads. `None` for a UiNode placing a scene or a rule of the
-    /// project, whose slots are that scene's or that rule's.
+    /// Number input per name it reads - and Audio Levels', its bands'. `None` for a UiNode placing
+    /// a scene or a rule of the project, whose slots are that scene's or that rule's.
     pub fn own_interface(&self) -> Option<Result<Interface>> {
         match self.pins_from() {
             PinsFrom::Own(interface) => Some(interface),
@@ -514,6 +527,7 @@ impl UiNodeKind {
                 outputs: Vec::new(),
             }),
             UiNodeKind::Expression(expression) => expression.interface(),
+            UiNodeKind::AudioLevels(bands) => bands.interface(),
         })
     }
 
@@ -530,7 +544,8 @@ impl UiNodeKind {
             | UiNodeKind::Output(_)
             | UiNodeKind::Rule(_)
             | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_) => None,
+            | UiNodeKind::Expression(_)
+            | UiNodeKind::AudioLevels(_) => None,
         }
     }
 
@@ -586,7 +601,8 @@ impl UiNodeKind {
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
             | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_) => None,
+            | UiNodeKind::Expression(_)
+            | UiNodeKind::AudioLevels(_) => None,
         }
     }
 
@@ -601,7 +617,8 @@ impl UiNodeKind {
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
             | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_) => {}
+            | UiNodeKind::Expression(_)
+            | UiNodeKind::AudioLevels(_) => {}
         }
     }
 }
@@ -642,6 +659,8 @@ impl UiNodeKind {
             UiNodeKind::TableOfParticles(table) => table.hash(compiled),
             UiNodeKind::InheritedInput(input) => input.hash(compiled),
             UiNodeKind::Expression(expression) => expression.hash(compiled),
+            // Its bands' centers and widths are values its UiNode sets, in neither.
+            UiNodeKind::AudioLevels(bands) => bands.hash(compiled),
             // The part it plays is only its slot's role in the interface.
             UiNodeKind::Output(OutputDeclaration {
                 id,
@@ -985,7 +1004,7 @@ pub struct IntrinsicUiNodeEntry {
 /// The UiNodes intrinsic to a scene the user places: a Value per value type,
 /// named by it ("Number"); an Input per value type and Image ("Number
 /// Input"), then the inherited inputs ("Time Input"); an Output per value
-/// type and Image ("Number Output"); the Math Expression; a particle scene's Table of
+/// type and Image ("Number Output"); the Math Expression; Audio Levels; a particle scene's Table of
 /// particles, one per use ("Particles from Table"). Each Input, Output and Value labelled by its
 /// type, its default the type's. Built once.
 pub fn intrinsic_ui_node_entries() -> &'static [IntrinsicUiNodeEntry] {
@@ -1064,6 +1083,12 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         id: "math.expression".to_owned(),
         name: "Math Expression".to_owned(),
         kind: UiNodeKind::Expression(ExpressionDeclaration::new("a + b", ValueType::Number)),
+        listed: true,
+    });
+    entries.push(IntrinsicUiNodeEntry {
+        id: "audio.levels".to_owned(),
+        name: "Audio Levels".to_owned(),
+        kind: UiNodeKind::AudioLevels(AudioBands::default()),
         listed: true,
     });
     for table_use in TableUse::iter() {

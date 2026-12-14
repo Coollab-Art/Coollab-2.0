@@ -803,7 +803,8 @@ fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: NodeId, node: &
         | UiNodeKind::Output(_)
         | UiNodeKind::Rule(_)
         | UiNodeKind::TableOfParticles(_)
-        | UiNodeKind::Expression(_) => {}
+        | UiNodeKind::Expression(_)
+        | UiNodeKind::AudioLevels(_) => {}
     }
 }
 

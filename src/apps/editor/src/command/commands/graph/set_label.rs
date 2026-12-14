@@ -29,7 +29,8 @@ impl Command for SetLabel {
                 | UiNodeKind::InheritedInput(_)
                 | UiNodeKind::Rule(_)
                 | UiNodeKind::TableOfParticles(_)
-                | UiNodeKind::Expression(_) => {
+                | UiNodeKind::Expression(_)
+                | UiNodeKind::AudioLevels(_) => {
                     return Err(internal_error!(
                         "renaming node {}, which has no label",
                         self.node
@@ -58,7 +59,8 @@ impl Command for SetLabel {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Rule(_)
             | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_) => Availability::unavailable(format!(
+            | UiNodeKind::Expression(_)
+            | UiNodeKind::AudioLevels(_) => Availability::unavailable(format!(
                 "node {id} has no label of its own: only Input, Output and Value nodes do"
             )),
         }

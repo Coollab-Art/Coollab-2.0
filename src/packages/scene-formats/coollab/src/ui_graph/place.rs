@@ -209,12 +209,13 @@ impl<'a> SceneLowering<'a> {
         node_at(self.ui_graph, index)
     }
 
-    /// The scene `ui_node` places: its project's, or the one a Math Expression makes. An error
-    /// for a UiNode placing none.
+    /// The scene `ui_node` places: its project's, or the one a Math Expression or Audio Levels
+    /// makes. An error for a UiNode placing none.
     pub(super) fn scene_placed_by(&self, ui_node: &UiNode) -> Result<Cow<'a, Scene>> {
         match &ui_node.kind {
             UiNodeKind::Scene(placed) => Ok(Cow::Borrowed(self.scenes.get(placed.scene)?)),
             UiNodeKind::Expression(expression) => Ok(Cow::Owned(expression.scene()?)),
+            UiNodeKind::AudioLevels(bands) => Ok(Cow::Owned(bands.scene()?)),
             _ => Err(internal_error!(
                 "'{}' places no scene",
                 ui_node.instance_label
@@ -246,7 +247,7 @@ impl<'a> SceneLowering<'a> {
         }
         let ui_node = self.ui_node(index)?;
         let (placed, warnings) = match &ui_node.kind {
-            UiNodeKind::Scene(_) | UiNodeKind::Expression(_) => {
+            UiNodeKind::Scene(_) | UiNodeKind::Expression(_) | UiNodeKind::AudioLevels(_) => {
                 self.place_scene(graph, index, None, inherited)?
             }
             UiNodeKind::Input(input) => {

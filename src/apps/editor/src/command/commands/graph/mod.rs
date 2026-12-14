@@ -382,7 +382,7 @@ pub(in crate::command) fn available_editing_spec<'a>(
 /// Sets the kind of the UiNode `node` to what `edit` makes of it: what a
 /// command editing a field of a UiNode's kind does. `what` says what the
 /// command was doing, for the error of a UiNode gone.
-fn edit_kind(
+pub(in crate::command) fn edit_kind(
     ctx: &mut CommandContext,
     node: NodeId,
     what: &str,

@@ -247,7 +247,8 @@ impl NodeContent for GraphContent<'_> {
             UiNodeKind::Scene(_)
             | UiNodeKind::Rule(_)
             | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_) => NodeShape::HeaderBox,
+            | UiNodeKind::Expression(_)
+            | UiNodeKind::AudioLevels(_) => NodeShape::HeaderBox,
         }
     }
 

@@ -120,6 +120,8 @@ pub(super) fn show_node(
             );
         }
         UiNodeKind::Expression(expression) => expression_editor(ui, id, expression, commands),
+        // TODO(Audio) its bands drawn over the live spectrum, dragged and edited there: step 5b.
+        UiNodeKind::AudioLevels(_) => {}
         UiNodeKind::InheritedInput(_) => {
             return hint(
                 ui,

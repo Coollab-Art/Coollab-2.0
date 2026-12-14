@@ -1,0 +1,68 @@
+//! The bands of an Audio Levels UiNode: added, removed, renamed and moved, each changing its pins
+//! and recompiling. A band's center and width are values of its inputs, set as any input's
+//! (`graph.set_slot_value`), recompiling nothing.
+
+pub(in crate::command) mod add_band;
+pub(in crate::command) mod move_band;
+pub(in crate::command) mod remove_band;
+pub(in crate::command) mod rename_band;
+
+pub use add_band::AddBand;
+pub use move_band::MoveBand;
+pub use remove_band::RemoveBand;
+pub use rename_band::RenameBand;
+
+use super::graph::{available_node, edit_kind};
+use crate::command::{Availability, CommandContext};
+use crate::document::{NodeId, UiNodeKind};
+use coollab_formats::{AudioBands, BandId};
+use utils::{Result, internal_error};
+
+/// The bands of the Audio Levels UiNode `node`; unavailable for a UiNode gone or of another kind.
+fn available_bands<'a>(
+    ctx: &'a CommandContext,
+    node: NodeId,
+) -> std::result::Result<&'a AudioBands, Availability> {
+    let (id, kind) = available_node(ctx, Some(node))?;
+    let UiNodeKind::AudioLevels(bands) = kind else {
+        return Err(Availability::unavailable(format!(
+            "node {id} is no Audio Levels node"
+        )));
+    };
+    Ok(bands)
+}
+
+/// Available while `node` is an Audio Levels UiNode holding the band `band`.
+fn require_band(ctx: &CommandContext, node: NodeId, band: BandId) -> Availability {
+    match available_bands(ctx, node) {
+        Ok(bands) if bands.band(band).is_some() => Availability::Available,
+        Ok(_) => Availability::unavailable(format!("node {node} has no band {band}")),
+        Err(unavailable) => unavailable,
+    }
+}
+
+/// Sets the bands of the Audio Levels UiNode `node` to what `edit` makes of them.
+fn edit_bands(
+    ctx: &mut CommandContext,
+    node: NodeId,
+    what: &str,
+    edit: impl FnOnce(&AudioBands) -> Result<AudioBands>,
+) -> Result<()> {
+    edit_kind(ctx, node, what, |kind| {
+        let UiNodeKind::AudioLevels(bands) = kind else {
+            return Err(internal_error!(
+                "{what} of node {node}, which is no Audio Levels node"
+            ));
+        };
+        *bands = edit(bands)?;
+        Ok(())
+    })
+}
+
+/// Available for a band name that is not empty.
+fn require_name(name: &str) -> Availability {
+    if name.trim().is_empty() {
+        return Availability::unavailable("a band's name cannot be empty");
+    }
+    Availability::Available
+}

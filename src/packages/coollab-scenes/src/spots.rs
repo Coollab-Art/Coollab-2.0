@@ -504,7 +504,7 @@ pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
                 place: SpotPlace::GroupBox(GroupBox::Particles(ParticleBox::Spawn)),
             });
         }
-        UiNodeKind::Expression(_) => {
+        UiNodeKind::Expression(_) | UiNodeKind::AudioLevels(_) => {
             return Some(EntrySpot {
                 main_tab: MainTab::Math,
                 secondary_tab: None,

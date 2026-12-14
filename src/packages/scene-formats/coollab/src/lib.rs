@@ -9,7 +9,8 @@
 //! playing simulation roles a particle scene places as a rule, read into
 //! what `compiler::particles` reflects), the modules Bricks import
 //! (`module`), the Math Expression (`expression`: a line of WGSL a UiNode holds, placed as the
-//! Brick it makes), the particle scene (`particle_scene`: a UiGraph whose Rule UiNodes and
+//! Brick it makes), Audio Levels (`audio_levels`: the bands a UiNode holds, placed as the scene
+//! of their levels it makes), the particle scene (`particle_scene`: a UiGraph whose Rule UiNodes and
 //! population make one particle system, its renderers drawing it), one day
 //! the layer stack, the timeline, the mixer. The two scenes authored as a
 //! graph of UiNodes (`AuthoredSceneKind`) decide which UiNodes each holds
@@ -19,6 +20,7 @@
 //! here is Coollab-specific by definition; what any app would want belongs
 //! in `compiler` or `scene-format`. See `214-Scene Formats.md`.
 
+mod audio_levels;
 mod brick;
 mod built_in;
 mod declared_code;
@@ -31,6 +33,7 @@ mod particle_scene;
 pub mod ui_graph;
 mod ui_node_kind;
 
+pub use audio_levels::{AudioBand, AudioBands, BandId};
 pub use brick::{
     Brick, BrickOutput, BrickSource, BrickText, ParsedBrick, RuleId, read_brick, read_rule_source,
 };

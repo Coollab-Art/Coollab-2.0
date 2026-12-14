@@ -5,6 +5,7 @@
 //! `184-Command Ids and Groups.md`.
 
 pub mod asset;
+pub mod audio_levels;
 pub mod audio_window;
 pub mod canvas;
 pub mod commands_registry;

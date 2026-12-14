@@ -103,6 +103,7 @@ fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
             "code": expression.code(),
             "returns": expression.returns(),
         }),
+        UiNodeKind::AudioLevels(bands) => json!({ "bands": bands.bands() }),
     };
     // By slot name; a value whose input is gone shows its input id.
     let slot_values: serde_json::Map<String, serde_json::Value> = node

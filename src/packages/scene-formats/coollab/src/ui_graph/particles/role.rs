@@ -151,7 +151,7 @@ pub fn particle_role<'a>(
             TableUse::Population => ParticleRole::Population,
             TableUse::Spawner => ParticleRole::TableSpawner,
         },
-        UiNodeKind::Expression(_) => ParticleRole::Ordinary,
+        UiNodeKind::Expression(_) | UiNodeKind::AudioLevels(_) => ParticleRole::Ordinary,
         // A pack as the user placed it, never because of its host
         // (`301-Particle Scene Placements.md`).
         UiNodeKind::Scene(call) => {

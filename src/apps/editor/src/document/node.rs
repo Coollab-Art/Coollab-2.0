@@ -389,7 +389,7 @@ impl UiNode {
 
     /// What the UiNode is called: its scene's or its rule's name, its group's first for a Blend or
     /// a Transition ("Blend (Multiply)"), the label of an Input, an Output or a Value, what an
-    /// inherited input reads, or a Math Expression's code.
+    /// inherited input reads, a Math Expression's code, or "Audio Levels".
     pub fn name(&self, entries: &DerivedEntries) -> String {
         let name_of = |entry| entries.name(entry).unwrap_or("(missing)").to_owned();
         match &self.kind {
@@ -407,6 +407,7 @@ impl UiNode {
             UiNodeKind::Output(output) => output.label.clone(),
             UiNodeKind::Value(value) => value.label.clone(),
             UiNodeKind::Expression(expression) => expression.code().trim().to_owned(),
+            UiNodeKind::AudioLevels(_) => "Audio Levels".to_owned(),
         }
     }
 

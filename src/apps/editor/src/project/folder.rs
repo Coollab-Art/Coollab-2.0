@@ -47,7 +47,8 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 /// - 6: a function type's parameters written as their ValueTypes alone (`["Position2D"]`), where
 ///   an older build requires each named (`{id, type}`): an image Input or Output UiNode's type.
 /// - 7: `UiNodeKind::Expression`, a Math Expression UiNode: a variant an older build refuses.
-pub const DOCUMENT_FORMAT: u32 = 7;
+/// - 8: `UiNodeKind::AudioLevels`, an Audio Levels UiNode: a variant an older build refuses.
+pub const DOCUMENT_FORMAT: u32 = 8;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
