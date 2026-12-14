@@ -16,7 +16,7 @@ use crate::{
 };
 use slots::prelude::*;
 use slots::{InheritedRole, Role, audio_table};
-use slots::{ResolvedConversion, Rounding, ValueTypeStep, WireReading};
+use slots::{ResolvedConversion, ValueType, ValueTypeStep};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -301,9 +301,9 @@ fn int_from_an_op(pool: &mut Pool, id: &str) -> Operation {
             from: stored(pool, id, DataType::NUMBER),
         },
         to: DataType::INTEGER,
-        conversion: ResolvedConversion::of_value_type_step(ValueTypeStep::Reading(
-            WireReading::NumberToInteger(Rounding::Round),
-        )),
+        conversion: ResolvedConversion::of_value_type_step(
+            ValueTypeStep::between(&ValueType::Number, &ValueType::Integer).unwrap(),
+        ),
     })
 }
 

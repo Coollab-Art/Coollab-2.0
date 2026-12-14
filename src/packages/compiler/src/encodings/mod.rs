@@ -361,7 +361,7 @@ mod tests {
         ClampReason, ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorSpaceId, Encoding,
         Format, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
         Part, ProducedEncoding, RadianceToColor, ResolvedConversion, SlotId, SlotType,
-        StorageFormats, StorageRequirement, Stored, ValueType, WireReading,
+        StorageFormats, StorageRequirement, Stored, ValueType,
     };
 
     /// What an input reads: the encodings it accepts, and the storage it requires.
@@ -727,9 +727,7 @@ mod tests {
                     graph,
                     image,
                     &PinType::Data(DataType::COLOR_IMAGE),
-                    ResolvedConversion::of_reading(WireReading::RadianceToColor(
-                        RadianceToColor::Clamp,
-                    )),
+                    ResolvedConversion::radiance_shown_as_color(RadianceToColor::Clamp),
                     |_| Ok(Stored::SRGB_U8_STRAIGHT),
                 )
                 .unwrap()

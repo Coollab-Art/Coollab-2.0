@@ -1,6 +1,6 @@
 use super::{
-    Conversion, FitTarget, PercentageToNumber, RadianceToColor, ResolvedFit, ValueRange,
-    ValueTypeStep, WireReading,
+    Conversion, Family, FitTarget, PercentageToNumber, RadianceToColor, ReadIn, ReadOut,
+    ResolvedFit, Rounding, Route, ValueRange, ValueTypeStep,
 };
 use crate::{AlphaRemoval, Application, Form, ResolutionSource, SlotId, SlotType, ValueType};
 use std::iter::once;
@@ -27,8 +27,8 @@ pub struct ResolvedValueConversion {
 /// default: `plug`'s answer for an allowed plug.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Offer {
-    /// At its default: a subtype's, a number read as a percentage, or a reading the wire may
-    /// choose another of.
+    /// At its default: a subtype's, a shape drawn, or a route whose halves the wire may choose
+    /// another of.
     value_type_step: Option<ValueTypeStep>,
     /// How the input removes alpha, where a colour with alpha goes into one without.
     alpha_removal: Option<AlphaRemoval>,
@@ -153,41 +153,48 @@ impl Offer {
         self.application
     }
 
-    /// Each part at its default.
+    /// Each part at its default: a route's halves `None`, a fit the one its target takes by default.
     pub fn default_choice(&self) -> Conversion {
         Conversion {
-            wire_reading: match self.value_type_step {
-                Some(ValueTypeStep::Reading(reading)) => Some(reading),
-                Some(
-                    ValueTypeStep::Subtype
-                    | ValueTypeStep::ShaderStorage
-                    | ValueTypeStep::Relabel
-                    | ValueTypeStep::Remap(_)
-                    | ValueTypeStep::NumberAsLength
-                    | ValueTypeStep::EnumPosition(_)
-                    | ValueTypeStep::Drawn,
-                )
-                | None => None,
-            },
+            read_out: None,
+            read_in: None,
             fit: self.fit_into.as_ref().map(FitTarget::default_fit),
             resolution: None,
         }
     }
 
     /// What a wire stores when plugged into an input whose control shows `shown_range`: a
-    /// percentage read as a number remapped onto that range, copied there so that editing the
-    /// input's range later leaves the wire as it was (`318-Percentages of a Range.md`). `None`
+    /// percentage read as the same numbers remapped onto that range, copied there so that editing
+    /// the input's range later leaves the wire as it was (`318-Percentages of a Range.md`). `None`
     /// where it stores its default.
     pub fn choice_on_plugging(&self, shown_range: ValueRange) -> Option<Conversion> {
-        let default = self.default_choice();
-        let Some(WireReading::PercentageToNumber(_)) = default.wire_reading else {
+        let route = self.route()?;
+        let into_a_percentage = (self.target_value_type())
+            .is_some_and(|to| to.percentage_range().is_some());
+        if !matches!(route.out, ReadOut::OfRange(_))
+            || route.into != ReadIn::AsIs
+            || into_a_percentage
+        {
             return None;
-        };
+        }
         Some(Conversion {
-            wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(
-                shown_range,
-            ))),
-            ..default
+            read_out: Some(ReadOut::OfRange(PercentageToNumber::Remap(shown_range))),
+            ..self.default_choice()
+        })
+    }
+
+    /// The route it converts by, at its defaults, if it does.
+    pub fn route(&self) -> Option<Route> {
+        self.value_type_step.as_ref().and_then(ValueTypeStep::route)
+    }
+
+    /// The route `choice` takes, each half its own or else the default: `None` where it offers no
+    /// route.
+    pub fn chosen_route(&self, choice: &Conversion) -> Option<Route> {
+        self.route().map(|route| Route {
+            out: choice.read_out.unwrap_or(route.out),
+            into: choice.read_in.unwrap_or(route.into),
+            ..route
         })
     }
 
@@ -224,22 +231,22 @@ impl Offer {
 
     /// Whether there is anything to choose.
     pub fn has_choice(&self) -> bool {
-        matches!(self.value_type_step, Some(ValueTypeStep::Reading(reading)) if reading.has_choice())
+        self.route()
+            .is_some_and(|route| route.out.has_choice() || route.into.has_choice())
             || self.fit_into.is_some()
             || self.resolution.is_some()
     }
 
-    /// Whether `choice` chooses among what it offers: each part offered,
-    /// its ValueType reading of the same pair of ValueTypes, its fit one its target takes
-    /// ([`Fit::fits_into`](super::Fit::fits_into)), its resolution one of its
-    /// [`ResolutionOffer::choices`].
+    /// Whether `choice` chooses among what it offers: each half of its route the same reading as
+    /// the default's, its fit one its target takes ([`Fit::fits_into`](super::Fit::fits_into)),
+    /// its resolution one of its [`ResolutionOffer::choices`].
     pub fn admits(&self, choice: &Conversion) -> bool {
-        let wire_reading_offered = match (self.default_choice().wire_reading, choice.wire_reading) {
-            (Some(default), Some(chosen)) => {
-                ValueTypeStep::Reading(default).is_same_step_as(&ValueTypeStep::Reading(chosen))
+        let route_offered = match self.route() {
+            Some(route) => {
+                (choice.read_out).is_none_or(|out| out.is_same_reading_as(&route.out))
+                    && (choice.read_in).is_none_or(|into| into.is_same_reading_as(&route.into))
             }
-            (None, None) => true,
-            (Some(_), None) | (None, Some(_)) => false,
+            None => choice.read_out.is_none() && choice.read_in.is_none(),
         };
         let fit_offered = match (&self.fit_into, choice.fit) {
             (Some(target), Some(fit)) => fit.fits_into(target),
@@ -251,7 +258,7 @@ impl Offer {
             (Some(offer), Some(_)) => offer.choices().contains(&choice.resolution),
             (None, Some(_)) => false,
         };
-        wire_reading_offered && fit_offered && resolution_offered
+        route_offered && fit_offered && resolution_offered
     }
 
     /// The conversion a wire storing `stored` applies.
@@ -263,26 +270,26 @@ impl Offer {
         }
     }
 
-    /// `choice`, which it admits, as an op applies it, its reading resolved
-    /// ([`WireReading::resolved_step`]); its resolution is its bake's, never an op's. Errs on a domain holding no value of the target's
-    /// ValueType, and as an internal error on a part chosen that it does not offer, or one it
-    /// offers left out.
+    /// `choice`, which it admits, as an op applies it, each half of its route its own or else the
+    /// default; its resolution is its bake's, never an op's. Errs on a domain holding no value of
+    /// the target's ValueType, and as an internal error on a part chosen that it does not offer,
+    /// or one it offers left out.
     pub fn resolved(&self, choice: &Conversion) -> Result<ResolvedConversion> {
         let value_types = || {
             self.value_types
                 .internal_context("resolving a conversion on a wire converting nothing")
         };
-        let value_type_step = match (self.value_type_step, choice.wire_reading) {
-            (Some(ValueTypeStep::Reading(_)), Some(reading)) => {
-                let WireValueTypes { from, to, .. } = value_types()?;
-                Some(reading.resolved_step(from, to)?)
-            }
-            (offered, None) if !matches!(offered, Some(ValueTypeStep::Reading(_))) => offered,
-            (offered, chosen) => {
-                return Err(internal_error!(
-                    "a wire reading {chosen:?} where {offered:?} is offered"
-                ));
-            }
+        if !self.admits(choice) {
+            return Err(internal_error!(
+                "a wire reading {:?} then {:?} where {:?} is offered",
+                choice.read_out,
+                choice.read_in,
+                self.value_type_step
+            ));
+        }
+        let value_type_step = match self.chosen_route(choice) {
+            Some(route) => Some(ValueTypeStep::Route(route)),
+            None => self.value_type_step,
         };
         let fit = match (choice.fit, &self.fit_into) {
             (Some(fit), Some(target)) => target.resolved(fit, value_types()?.to)?,
@@ -350,17 +357,33 @@ impl ResolvedConversion {
         *self == Self::default()
     }
 
-    /// Reading the ValueType as `reading` says, and nothing else.
-    pub fn of_reading(reading: WireReading) -> Self {
-        Self::of_value_type_step(ValueTypeStep::Reading(reading))
+    /// Reading the ValueType through `route`, and nothing else.
+    pub fn of_route(route: Route) -> Self {
+        Self::of_value_type_step(ValueTypeStep::Route(route))
+    }
+
+    /// A `Number` read as an `Integer`, rounded as `rounding` says, and nothing else.
+    pub fn number_rounded(rounding: Rounding) -> Self {
+        Self::of_route(Route {
+            family: Family::Number,
+            out: ReadOut::AsIs,
+            into: ReadIn::Rounded(rounding),
+        })
+    }
+
+    /// `Radiance` shown as a `Color` as `reading` says, and nothing else.
+    pub fn radiance_shown_as_color(reading: RadianceToColor) -> Self {
+        Self::of_route(Route {
+            family: Family::Vector4,
+            out: ReadOut::AsIs,
+            into: ReadIn::ShownAsColor(reading),
+        })
     }
 
     /// How it shows `Radiance` as a `Color`, if it does.
     pub fn radiance_to_color(&self) -> Option<RadianceToColor> {
-        match self.value.value_type_step {
-            Some(ValueTypeStep::Reading(WireReading::RadianceToColor(radiance_to_color))) => {
-                Some(radiance_to_color)
-            }
+        match self.value.value_type_step?.route()?.into {
+            ReadIn::ShownAsColor(radiance_to_color) => Some(radiance_to_color),
             _ => None,
         }
     }
@@ -377,9 +400,7 @@ mod tests {
 
     fn rounding_offer() -> Offer {
         Offer::new(
-            Some(ValueTypeStep::Reading(WireReading::NumberToInteger(
-                Rounding::Round,
-            ))),
+            ValueTypeStep::between(&ValueType::Number, &ValueType::Integer),
             None,
             None,
             value_types(ValueType::Number, ValueType::Integer),
@@ -404,7 +425,16 @@ mod tests {
         };
         assert!(!into_unit.admits(&as_is), "a domain is never left as is");
         assert!(into_unit.resolved(&as_is).is_err());
-        assert!(rounding_offer().resolved(&Conversion::default()).is_err());
+        let rounding = rounding_offer();
+        assert!(
+            rounding.resolved(&Conversion::default()).is_ok(),
+            "a half left out is its default"
+        );
+        let colour_channels = Conversion {
+            read_out: Some(ReadOut::Channels(crate::ColorSpaceId::Srgb)),
+            ..Conversion::default()
+        };
+        assert!(rounding.resolved(&colour_channels).is_err());
     }
 
     /// A choice stored on a wire survives while the wire still offers it,
@@ -413,12 +443,12 @@ mod tests {
     fn a_stored_choice_falls_back_once_no_longer_offered() {
         let offer = rounding_offer();
         let floor = Conversion {
-            wire_reading: Some(WireReading::NumberToInteger(Rounding::Floor)),
+            read_in: Some(ReadIn::Rounded(Rounding::Floor)),
             ..Conversion::default()
         };
         assert_eq!(offer.applied(Some(&floor)), Applied::Chosen(floor));
         let remap = Conversion {
-            wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::AsIs)),
+            read_out: Some(ReadOut::OfRange(PercentageToNumber::AsIs)),
             ..Conversion::default()
         };
         assert!(offer.applied(Some(&remap)).fell_back());
@@ -487,7 +517,7 @@ mod tests {
                 Some(RadianceToColor::Clamp)
             );
             let tonemap = Conversion {
-                wire_reading: Some(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
+                read_in: Some(ReadIn::ShownAsColor(RadianceToColor::Tonemap)),
                 ..default
             };
             assert_eq!(

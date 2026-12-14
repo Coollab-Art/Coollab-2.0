@@ -2,7 +2,7 @@ use crate::hir_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyInteger, DtyNumber};
-use slots::{ResolutionScale, ResolvedConversion, Rounding, WireReading};
+use slots::{ResolutionScale, ResolvedConversion, Rounding};
 use utils::Result;
 
 /// `size` times `scale`, each side rounded, at least one pixel: the render size a placement at a
@@ -44,7 +44,7 @@ impl TypedHirNode for HirScaledImageSize {
             let times: OutputPin<DtyNumber> = graph.add_node(times);
             let mut whole = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
             whole.conversion =
-                ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Round));
+                ResolvedConversion::number_rounded(Rounding::Round);
             whole.input.connect(times)?;
             Ok(graph.add_node(whole))
         };

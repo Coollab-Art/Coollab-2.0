@@ -13,9 +13,9 @@ use slots::prelude::{EnumValue, NumberValue};
 use slots::{
     Affine, AlphaEncoding, AlphaRemoval, AppliedInput, ArchetypePart, Bounds, CodeEncoding,
     ColorToNumber, Domain, Encoding, Fit, Form, InputKind, InputSlot, InputSlotContract, Interface,
-    LeafType, OutputSlot, OutputSlotContract, Parameters, ResolvedConversion, ResolvedFit,
-    ResolvedValueConversion, Role, Rounding, SlotId, SlotType, TruthThreshold, ValueType,
-    ValueTypeStep, WireReading, application_of_types,
+    LeafType, OutputSlot, OutputSlotContract, Parameters, PercentageToNumber, ReadIn, ReadOut,
+    ResolvedConversion, ResolvedFit, ResolvedValueConversion, Role, Rounding, Route, SlotId,
+    SlotType, ValueRange, ValueType, ValueTypeStep, application_of_types,
 };
 
 fn typed(value_type: ValueType, form: Form) -> ValueFunctionType {
@@ -426,41 +426,63 @@ fn a_function_converted_on_its_wire_compiles_into_its_reader() {
     let clamp = ResolvedFit::new(Fit::Clamp, &Domain::NON_NEGATIVE, ValueType::Length).unwrap();
     let wrap = ResolvedFit::new(Fit::Wrap, &Domain::UNIT, ValueType::Percentage).unwrap();
     let remap = ResolvedFit::Remap(Affine::new(-0.5, 1.));
+    let route = |from: ValueType, to: ValueType, out: Option<ReadOut>, into: Option<ReadIn>| {
+        let route = (ValueTypeStep::route_between(&from, &to))
+            .and_then(|step| step.route())
+            .unwrap();
+        ValueTypeStep::Route(Route {
+            out: out.unwrap_or(route.out),
+            into: into.unwrap_or(route.into),
+            ..route
+        })
+    };
     let conversions = [
         (
             ValueType::Number,
             ValueType::Length,
-            ValueTypeStep::NumberAsLength,
+            route(ValueType::Number, ValueType::Length, None, None),
             Some(clamp),
         ),
         (
             ValueType::Number,
             ValueType::Percentage,
-            ValueTypeStep::Relabel,
+            route(ValueType::Number, ValueType::Percentage, None, None),
             Some(wrap),
         ),
         (
             ValueType::Number,
             ValueType::Percentage,
-            ValueTypeStep::Relabel,
+            route(ValueType::Number, ValueType::Percentage, None, None),
             Some(remap),
         ),
         (
             ValueType::Number,
             ValueType::Integer,
-            ValueTypeStep::Reading(WireReading::NumberToInteger(Rounding::Floor)),
+            route(
+                ValueType::Number,
+                ValueType::Integer,
+                None,
+                Some(ReadIn::Rounded(Rounding::Floor)),
+            ),
             Some(clamp),
         ),
         (
             ValueType::Number,
             ValueType::Bool,
-            ValueTypeStep::Reading(WireReading::NumberToBool(TruthThreshold::DEFAULT)),
+            route(ValueType::Number, ValueType::Bool, None, None),
             None,
         ),
         (
             ValueType::Percentage,
             ValueType::Number,
-            ValueTypeStep::Remap(Affine::new(4., -2.)),
+            route(
+                ValueType::Percentage,
+                ValueType::Number,
+                Some(ReadOut::OfRange(PercentageToNumber::Remap(ValueRange::new(
+                    -2., 2.,
+                )))),
+                None,
+            ),
             None,
         ),
     ];
@@ -514,7 +536,9 @@ fn a_function_of_a_number_is_converted_into_a_function_of_a_percentage() {
         &[],
     ));
     let fade = typed(ValueType::Opacity, of(ValueType::Percentage));
-    let conversion = ResolvedConversion::of_value_type_step(ValueTypeStep::Relabel);
+    let conversion = ResolvedConversion::of_value_type_step(
+        ValueTypeStep::between(&ValueType::Number, &ValueType::Opacity).unwrap(),
+    );
     let converted = convert_function_with(&mut graph, curve, fade.clone(), &conversion).unwrap();
     let mut reader = function(
         "fn main(position: vec2f) -> f32 { return length(position) - fade(0.5); }",
@@ -587,7 +611,12 @@ fn a_function_computing_a_colour_is_read_as_a_number() {
         ));
         let conversion = ResolvedConversion {
             alpha,
-            ..ResolvedConversion::of_reading(WireReading::ColorToNumber(reading))
+            ..ResolvedConversion::of_route(Route {
+                out: ReadOut::ColorAsNumber(reading),
+                ..(ValueTypeStep::between(&ValueType::Color, &ValueType::Number))
+                    .and_then(|step| step.route())
+                    .unwrap()
+            })
         };
         let converted = convert_function_with(
             &mut graph,

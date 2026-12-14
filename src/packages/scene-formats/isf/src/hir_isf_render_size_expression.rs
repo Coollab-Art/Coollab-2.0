@@ -2,7 +2,7 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::*;
 use runtime::operations::prelude::*;
-use slots::{InheritedRole, ResolvedConversion, Rounding, WireReading};
+use slots::{InheritedRole, ResolvedConversion, Rounding};
 use utils::OptionExt;
 use utils::Result;
 
@@ -129,7 +129,7 @@ impl TypedHirNode for HirIsfRenderSizeExpression {
             let mut rounded = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
             // Round, to match the official implementation.
             rounded.conversion =
-                ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Round));
+                ResolvedConversion::number_rounded(Rounding::Round);
             rounded.input.connect(evaluated)?;
             Ok(graph.add_node(rounded))
         };

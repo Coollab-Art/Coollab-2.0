@@ -8,7 +8,7 @@ use runtime::operations::prelude::{OpReadTable, Operation};
 use runtime::{TableCellsSource, TableId};
 use slots::{
     ArchetypePart, ArgumentUse, Carrier, EditingSpec, Form, LeafType, LibraryEntryId, Member,
-    NotAnArgument, RadianceToColor, ValueType, ValueTypeStep, WireReading,
+    NotAnArgument, RadianceToColor, ReadOut, Route, ValueType,
 };
 use std::collections::BTreeMap;
 
@@ -1225,10 +1225,8 @@ fn radiances_into_mix_colors_are_tonemapped_then_mixed() {
         .filter(|operation| {
             matches!(
                 operation,
-                Operation::Convert(convert) if convert.conversion.value.value_type_step
-                    == Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
-                        RadianceToColor::Tonemap
-                    )))
+                Operation::Convert(convert)
+                    if convert.conversion.radiance_to_color() == Some(RadianceToColor::Tonemap)
             )
         })
         .count();
@@ -1310,8 +1308,8 @@ fn a_time_point_into_a_generic_add_is_read_as_a_number() {
         (executable.entry_function().code.operations.iter()).any(|operation| matches!(
             operation,
             Operation::Convert(convert) if matches!(
-                convert.conversion.value.value_type_step,
-                Some(ValueTypeStep::Reading(WireReading::TimePointToNumber(_)))
+                (convert.conversion.value.value_type_step).and_then(|step| step.route()),
+                Some(Route { out: ReadOut::InTimeUnit(_), .. })
             )
         ))
     );

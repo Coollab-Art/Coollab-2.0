@@ -6,9 +6,11 @@ use super::*;
 use crate::{GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, ValueDeclaration};
 use compiler::pin::PinType;
 use slots::{
-    AlphaEncoding, ColorToNumber, Conversion, EditingSpec, Fit, LeafType, Offer, PlugEnd, PlugInto,
-    RadianceToColor, ResolutionScale, Rounding, ValueRange, ValueType, WireReading,
+    AlphaEncoding, AngleUnit, ColorSpaceId, ColorToNumber, Conversion, EditingSpec, Fit,
+    FrequencyUnit, LeafType, Offer, PercentageToNumber, PlugEnd, PlugInto, RadianceToColor,
+    ReadIn, ReadOut, ResolutionScale, Rounding, TimeUnit, TruthThreshold, ValueRange, ValueType,
 };
+use strum::IntoEnumIterator;
 use std::fmt::Write;
 
 const WRAPPED_GENERATOR_ID: SceneId = SceneId::from_raw(90);
@@ -232,6 +234,54 @@ fn typed() -> Vec<Typed> {
             as_number: "{}.x",
             value_slot: single(ValueType::Vector2),
         },
+        Typed {
+            label: "Position2D",
+            value_type: ValueType::Position2D,
+            declared: r#"type: "Position2D""#,
+            wgsl: "vec2f",
+            value: "vec2f(0.5, 0.25)",
+            as_number: "{}.x",
+            value_slot: None,
+        },
+        Typed {
+            label: "Direction2D",
+            value_type: ValueType::Direction2D,
+            declared: r#"type: "Direction2D""#,
+            wgsl: "vec2f",
+            value: "vec2f(0.6, 0.8)",
+            as_number: "{}.x",
+            value_slot: None,
+        },
+        Typed {
+            label: "Vector3",
+            value_type: ValueType::Vector3,
+            declared: r#"type: "Vector3""#,
+            wgsl: "vec3f",
+            value: "vec3f(0.5, 0.25, 0.75)",
+            as_number: "{}.x",
+            value_slot: single(ValueType::Vector3),
+        },
+        Typed {
+            label: "Vector4",
+            value_type: ValueType::Vector4,
+            declared: r#"type: "Vector4""#,
+            wgsl: "vec4f",
+            value: "vec4f(0.5, 0.25, 0.75, 1.0)",
+            as_number: "{}.x",
+            value_slot: single(ValueType::Vector4),
+        },
+        float(
+            "TimePoint",
+            ValueType::TimePoint,
+            r#"type: "TimePoint""#,
+            None,
+        ),
+        float(
+            "Duration",
+            ValueType::Duration,
+            r#"type: "Duration""#,
+            None,
+        ),
         colour_typed(
             "sRGB colour without alpha",
             ValueType::Color,
@@ -521,6 +571,51 @@ fn reads(types: &[Typed]) -> Vec<Read> {
     reads
 }
 
+/// Each choice of the kind of `out`.
+fn read_outs_like(out: ReadOut) -> Vec<ReadOut> {
+    match out {
+        ReadOut::AsIs => vec![ReadOut::AsIs],
+        ReadOut::InTimeUnit(_) => time_units().map(ReadOut::InTimeUnit).collect(),
+        ReadOut::InFrequencyUnit(_) => FrequencyUnit::iter().map(ReadOut::InFrequencyUnit).collect(),
+        ReadOut::InAngleUnit(_) => AngleUnit::iter().map(ReadOut::InAngleUnit).collect(),
+        ReadOut::OfRange(_) => [
+            PercentageToNumber::AsIs,
+            PercentageToNumber::Remap(ValueRange::new(-1., 3.)),
+        ]
+        .map(ReadOut::OfRange)
+        .to_vec(),
+        ReadOut::ColorAsNumber(_) => ColorToNumber::iter().map(ReadOut::ColorAsNumber).collect(),
+        ReadOut::Channels(_) => ColorSpaceId::iter().map(ReadOut::Channels).collect(),
+    }
+}
+
+/// Each choice of the kind of `into`.
+fn read_ins_like(into: ReadIn) -> Vec<ReadIn> {
+    match into {
+        ReadIn::AsIs => vec![ReadIn::AsIs],
+        ReadIn::Normalized => vec![ReadIn::Normalized],
+        ReadIn::InTimeUnit(_) => time_units().map(ReadIn::InTimeUnit).collect(),
+        ReadIn::InFrequencyUnit(_) => FrequencyUnit::iter().map(ReadIn::InFrequencyUnit).collect(),
+        ReadIn::InAngleUnit(_) => AngleUnit::iter().map(ReadIn::InAngleUnit).collect(),
+        ReadIn::Rounded(_) => Rounding::iter().map(ReadIn::Rounded).collect(),
+        ReadIn::AboveThreshold(_) => [TruthThreshold::DEFAULT, TruthThreshold::SIGNED]
+            .map(ReadIn::AboveThreshold)
+            .to_vec(),
+        ReadIn::Channels(_) => ColorSpaceId::iter().map(ReadIn::Channels).collect(),
+        ReadIn::ShownAsColor(_) => RadianceToColor::iter().map(ReadIn::ShownAsColor).collect(),
+    }
+}
+
+fn time_units() -> impl Iterator<Item = TimeUnit> {
+    [
+        TimeUnit::Seconds,
+        TimeUnit::Milliseconds,
+        TimeUnit::Minutes,
+        TimeUnit::Beats(slots::Tempo::DEFAULT),
+    ]
+    .into_iter()
+}
+
 /// Each conversion a wire offering `offer` is tested with: its default, then each part's every
 /// other choice, the others at their default - a reading's, the fit.
 fn choices(offer: &Offer) -> Vec<Option<Conversion>> {
@@ -529,24 +624,22 @@ fn choices(offer: &Offer) -> Vec<Option<Conversion>> {
         return choices;
     }
     let default = offer.default_choice();
-    let readings = match default.wire_reading {
-        Some(WireReading::RadianceToColor(_)) => [RadianceToColor::Tonemap, RadianceToColor::Clamp]
-            .map(WireReading::RadianceToColor)
-            .to_vec(),
-        Some(WireReading::ColorToNumber(_)) => [ColorToNumber::Lightness, ColorToNumber::Average]
-            .map(WireReading::ColorToNumber)
-            .to_vec(),
-        Some(WireReading::NumberToInteger(_)) => [Rounding::Round, Rounding::Floor, Rounding::Ceil]
-            .map(WireReading::NumberToInteger)
-            .to_vec(),
-        Some(_) | None => Vec::new(),
-    };
-    for reading in readings {
-        if default.wire_reading != Some(reading) {
-            choices.push(Some(Conversion {
-                wire_reading: Some(reading),
-                ..default.clone()
-            }));
+    if let Some(route) = offer.route() {
+        for out in read_outs_like(route.out) {
+            if out != route.out {
+                choices.push(Some(Conversion {
+                    read_out: Some(out),
+                    ..default.clone()
+                }));
+            }
+        }
+        for into in read_ins_like(route.into) {
+            if into != route.into {
+                choices.push(Some(Conversion {
+                    read_in: Some(into),
+                    ..default.clone()
+                }));
+            }
         }
     }
     if let Some(target) = offer.fit_into() {
@@ -587,18 +680,26 @@ fn offer_of(scenes: &Scenes, wired: &Wired, read: &Read) -> Option<Option<Offer>
     })
 }
 
-/// Whether the matrix's wires from `wired` do not build yet: ImageData of a ValueType no code reads
-/// as a function sampling it, an integer, or none stores yet, a `Vector2`.
+/// Whether the matrix's wire from `wired` through `offer` does not build yet: ImageData of a
+/// ValueType no code reads as a function sampling it, an integer, or none stores yet, two 32-bit
+/// floats; and converted, ImageData of a ValueType no shader holds as a function (an `Angle`, a
+/// time), which only goes as it is into what reads its type.
 // TODO(Compiler) an Integer ImageData read with `textureLoad` (no sampler filters integers), and
-// a format storing a `Vector2` image (none holds two 32-bit floats yet).
-fn is_not_built_yet(wired: &Wired) -> bool {
-    matches!(
-        wired.made,
+// a format storing an image of two 32-bit floats.
+// TODO(Convert) ImageData of an Angle, a TimePoint or a Duration read as a function
+// (`convert::image_read_as_function`), in the unit it is stored in.
+fn is_not_built_yet(wired: &Wired, offer: &Offer) -> bool {
+    match wired.made {
         Some((
             Producer::DataFunction,
-            ValueType::Integer | ValueType::Vector2
-        ))
-    )
+            ValueType::Integer | ValueType::Vector2 | ValueType::Position2D | ValueType::Direction2D,
+        )) => true,
+        Some((
+            Producer::DataFunction,
+            ValueType::Angle | ValueType::TimePoint | ValueType::Duration,
+        )) => offer.value_type_step().is_some(),
+        _ => false,
+    }
 }
 
 /// Every wire `slots::plug` allows, between the ValueTypes and encodings of [`typed`] - a value
@@ -648,7 +749,7 @@ fn every_wire_plug_allows_compiles() {
                         })
                         .map(|_| ())
                 });
-                let expected_to_fail = is_not_built_yet(&wired);
+                let expected_to_fail = is_not_built_yet(&wired, &offer);
                 match built {
                     Ok(()) if expected_to_fail => unexpectedly_built.push(case),
                     Ok(()) => {}

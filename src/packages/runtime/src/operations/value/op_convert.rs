@@ -2,9 +2,9 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    AngleUnit, ColorToNumber, FrequencyUnit, RadianceToColor, ResolvedConversion, ResolvedFit,
-    Rounding, SlotType, SubtypeReading, TimeUnit, ValueType, ValueTypeStep, WireReading,
-    bool_as_number, linear_srgb_from_oklab, number_as_bool, oklab_from_linear_srgb, size_in_pixels,
+    AngleUnit, ColorToNumber, RadianceToColor, ReadIn, ReadOut, ResolvedConversion, Rounding,
+    Route, SlotType, SubtypeReading, ValueType, ValueTypeStep, bool_as_number,
+    linear_srgb_from_oklab, number_as_bool, oklab_from_linear_srgb, size_in_pixels,
 };
 use utils::Clamped;
 use utils::ImageSize;
@@ -119,8 +119,13 @@ pub fn verify_value_type_step(
         Some(ValueTypeStep::EnumPosition(_)) => {
             from_value_type == ValueType::Enum && to_value_type == ValueType::Integer
         }
-        Some(step) => ValueTypeStep::between(&from_value_type, &to_value_type)
-            .is_some_and(|between| between.is_same_step_as(step) || between.resolves_into(step)),
+        Some(step) => [
+            ValueTypeStep::between(&from_value_type, &to_value_type),
+            ValueTypeStep::route_between(&from_value_type, &to_value_type),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|between| between.is_same_step_as(step)),
     };
     if converts {
         Ok(())
@@ -166,16 +171,14 @@ fn converted_by_step(
         ValueTypeStep::ShaderStorage => {
             shader_storage(value.value_type(), to_value_type).and_then(|convert| convert(value))
         }
-        ValueTypeStep::Relabel => relabelled(value, to_value_type),
-        ValueTypeStep::Remap(affine) => relabelled(value, to_value_type)
-            .and_then(|relabelled| relabelled.fitted(ResolvedFit::Remap(*affine))),
-        ValueTypeStep::NumberAsLength => number_of(&widened_to(value, ValueType::Number)?)
-            .and_then(|number| value_of_type(to_value_type, number)),
         ValueTypeStep::EnumPosition(labels) => match value {
             Value::Enum(value) => Some(Value::Integer(IntegerValue(enum_position(value, labels)?))),
             _ => None,
         },
-        ValueTypeStep::Reading(reading) => read_as(value, reading, to_value_type)?,
+        ValueTypeStep::Route(route) => match read_out(value, route)? {
+            Some(plain) => read_in(&plain, route.into, to_value_type)?,
+            None => None,
+        },
         ValueTypeStep::Drawn => {
             return Err(internal_error!(
                 "a single signed distance drawn, which no pixel spreads (`slots::plug` refuses it)"
@@ -190,102 +193,203 @@ fn converted_by_step(
     })
 }
 
-/// `value` read as `reading` says, into a value of `to_kind`: `None` for a
-/// value of another ValueType than the reading's.
-fn read_as(
-    value: &Value,
-    reading: &WireReading,
-    to_value_type: ValueType,
-) -> Result<Option<Value>> {
-    Ok(match reading {
-        WireReading::NumberToInteger(rounding) => {
-            number_of(&widened_to(value, ValueType::Number)?).map(|number| {
-                // A float cast saturates at the integer bounds, and NaN becomes 0.
-                Value::Integer(IntegerValue(rounded(number, *rounding) as i64))
+/// `value` read as the plain type of `route`'s family, as its `out` half says: `None` for a value
+/// of another ValueType than the reading's.
+fn read_out(value: &Value, route: &Route) -> Result<Option<Value>> {
+    let plain = route.family.plain();
+    let number = |number: f64| Some(Value::Number(NumberValue(number)));
+    Ok(match route.out {
+        ReadOut::AsIs if value.value_type().is_subtype_of(&plain) => widened(value.clone(), plain),
+        ReadOut::AsIs => components_of(value).and_then(|components| with_components(plain, &components)),
+        ReadOut::InTimeUnit(unit) => match value {
+            Value::Duration(duration) => number(duration.in_seconds_f64() / unit.seconds_per_unit()),
+            Value::TimePoint(time) => number(time.in_seconds_f64() / unit.seconds_per_unit()),
+            _ => None,
+        },
+        ReadOut::InFrequencyUnit(unit) => match value {
+            Value::Frequency(FrequencyValue(hertz)) => number(hertz / unit.hertz_per_unit()),
+            _ => None,
+        },
+        ReadOut::InAngleUnit(unit) => match value {
+            Value::Angle(AngleValue(radians)) => number(AngleUnit::Radians.converted(*radians, unit)),
+            _ => None,
+        },
+        ReadOut::OfRange(_) => {
+            let remap = route.out.remap_of(value.value_type())?;
+            value.scalar().and_then(|fraction| {
+                number(remap.map_or(fraction, |remap| remap.applied(fraction)))
             })
         }
-        WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_) => {
-            return Err(internal_error!(
-                "a percentage's reading left unresolved (`WireReading::resolved_step`)"
-            ));
-        }
-        WireReading::RadianceToColor(reading) => {
-            let Value::Radiance(light) = widened_to(value, ValueType::Radiance)? else {
-                return Err(internal_error!(
-                    "a value widened into something other than light"
-                ));
-            };
-            let linear = [light.r, light.g, light.b];
-            let shown = match reading {
-                RadianceToColor::Tonemap => aces_fitted(linear),
-                RadianceToColor::Clamp => linear.map(|channel| channel.clamped(0., 1.)),
-            };
-            let [r, g, b] = shown.map(srgb_channel_from_linear);
-            Some(Value::Color(ColorValue::new(r, g, b, light.a)))
-        }
-        WireReading::ColorToNumber(reading) => {
-            let [r, g, b] = match widened_to(value, ValueType::Radiance)? {
-                Value::Radiance(light) => [light.r, light.g, light.b],
-                _ => return Err(internal_error!("only a colour is read as a number")),
-            };
-            let number = match reading {
+        ReadOut::ColorAsNumber(reading) => {
+            let [r, g, b, _] = linear_channels(value)?;
+            number(f64::from(match reading {
                 ColorToNumber::Lightness => oklab_from_linear_srgb([r, g, b])[0],
                 ColorToNumber::Average => (r + g + b) / 3.,
-            };
-            value_of_type(to_value_type, f64::from(number))
+            }))
         }
-        WireReading::DurationToNumber(unit) => match value {
-            Value::Duration(duration) => {
-                value_of_type(to_value_type, in_unit(duration.in_seconds_f64(), *unit))
-            }
-            _ => None,
-        },
-        WireReading::NumberToDuration(unit) => number_of(&widened_to(value, ValueType::Number)?)
-            .map(|number| {
-                Value::Duration(DurationValue::from_seconds_f64(seconds_of(number, *unit)))
-            }),
-        WireReading::NumberToAngle(unit) => number_of(&widened_to(value, ValueType::Number)?)
-            .map(|number| Value::Angle(AngleValue(unit.converted(number, AngleUnit::Radians)))),
-        WireReading::TimePointToNumber(unit) => match value {
-            Value::TimePoint(time) => {
-                value_of_type(to_value_type, in_unit(time.in_seconds_f64(), *unit))
-            }
-            _ => None,
-        },
-        WireReading::FrequencyToNumber(unit) => match value {
-            Value::Frequency(FrequencyValue(hertz)) => value_of_type(
-                to_value_type,
-                match unit {
-                    FrequencyUnit::Hertz => *hertz,
-                    FrequencyUnit::Bpm => hertz * 60.,
-                },
-            ),
-            _ => None,
-        },
-        WireReading::Size2DToImageSize(rounding) => match value {
-            Value::Size2D(Size2DValue(size)) => {
-                // At least 1: every consumer of an image size allocates.
-                let axis = |length: f64| -> Result<u32> {
-                    if length.is_nan() {
-                        return Err(user_error!("an image size of NaN is no size")
-                            .fix("give the size a number"));
-                    }
-                    Ok(rounded(length, *rounding).clamped(1., f64::from(u32::MAX)) as u32)
-                };
-                Some(Value::ImageSize(ImageSizeValue(ImageSize::new(
-                    axis(size.x)?,
-                    axis(size.y)?,
-                )?)))
-            }
-            _ => None,
-        },
-        WireReading::BoolToNumber => match value {
-            Value::Bool(BoolValue(value)) => value_of_type(to_value_type, bool_as_number(*value)),
-            _ => None,
-        },
-        WireReading::NumberToBool(threshold) => number_of(value)
-            .map(|number| Value::Bool(BoolValue(number_as_bool(number, *threshold)))),
+        ReadOut::Channels(space) => {
+            // A colour in the space it is held in, as it is: through linear light, it would
+            // come back rounded.
+            let [x, y, z, a] = match (value, space) {
+                (Value::Color(color), ColorSpaceId::Srgb) => color.channels(),
+                (Value::Radiance(light), ColorSpaceId::LinearSrgb) => light.channels(),
+                _ => {
+                    let [r, g, b, a] = linear_channels(value)?;
+                    let [x, y, z] = space.from_linear_srgb([r, g, b]);
+                    [x, y, z, a]
+                }
+            };
+            with_components(plain, &[x, y, z, a].map(f64::from))
+        }
     })
+}
+
+/// `plain`, a value of a family's plain type, read as a `to` as `into` says: `None` for a value
+/// the reading makes nothing of.
+fn read_in(plain: &Value, into: ReadIn, to: ValueType) -> Result<Option<Value>> {
+    let Some(components) = plain.float_components() else {
+        return Err(internal_error!(
+            "a route through a {:?} value, which is no plain type",
+            DataType::of_value(plain)
+        ));
+    };
+    let number = plain.scalar();
+    Ok(match into {
+        ReadIn::AsIs if plain.value_type().is_subtype_of(&to) => widened(plain.clone(), to),
+        ReadIn::AsIs => with_components(to, components),
+        ReadIn::InTimeUnit(unit) => number.and_then(|number| {
+            let seconds = number * unit.seconds_per_unit();
+            match to {
+                ValueType::Duration => Some(Value::Duration(DurationValue::from_seconds_f64(seconds))),
+                ValueType::TimePoint => {
+                    Some(Value::TimePoint(TimePointValue::from_seconds_f64(seconds)))
+                }
+                _ => None,
+            }
+        }),
+        ReadIn::InFrequencyUnit(unit) => {
+            number.map(|number| Value::Frequency(FrequencyValue(number * unit.hertz_per_unit())))
+        }
+        ReadIn::InAngleUnit(unit) => {
+            number.map(|number| Value::Angle(AngleValue(unit.converted(number, AngleUnit::Radians))))
+        }
+        ReadIn::Rounded(rounding) => rounded_into(components, rounding, to)?,
+        ReadIn::AboveThreshold(threshold) => {
+            number.map(|number| Value::Bool(BoolValue(number_as_bool(number, threshold))))
+        }
+        ReadIn::Normalized => {
+            let length = components.iter().map(|component| component * component).sum::<f64>().sqrt();
+            // A vector of no length points nowhere: it stays 0, as `normalize_or_zero` does.
+            let normalized = components.iter().map(|component| {
+                if length > 0. {
+                    component / length
+                } else {
+                    0.
+                }
+            });
+            with_components(to, &normalized.collect::<Vec<_>>())
+        }
+        ReadIn::Channels(space) => {
+            let channel = |index: usize| components.get(index).map(|component| *component as f32);
+            let (Some(x), Some(y), Some(z)) = (channel(0), channel(1), channel(2)) else {
+                return Ok(None);
+            };
+            let alpha = channel(3).unwrap_or(1.);
+            let [r, g, b] = space.to_linear_srgb([x, y, z]);
+            match to {
+                ValueType::Radiance => Some(Value::Radiance(RadianceValue::new(r, g, b, alpha))),
+                ValueType::Color => {
+                    let [r, g, b] = [r, g, b].map(srgb_channel_from_linear);
+                    Some(Value::Color(ColorValue::new(r, g, b, alpha)))
+                }
+                _ => None,
+            }
+        }
+        ReadIn::ShownAsColor(reading) => match components {
+            [r, g, b, a] => {
+                let linear = [*r, *g, *b].map(|channel| channel as f32);
+                let shown = match reading {
+                    RadianceToColor::Tonemap => aces_fitted(linear),
+                    RadianceToColor::Clamp => linear.map(|channel| channel.clamped(0., 1.)),
+                };
+                let [r, g, b] = shown.map(srgb_channel_from_linear);
+                Some(Value::Color(ColorValue::new(r, g, b, *a as f32)))
+            }
+            _ => None,
+        },
+    })
+}
+
+/// The numbers `value` is made of, read as floats: a vector's components, an integer's, a bool's
+/// 0 or 1, a colour's linear channels and alpha. `None` for a value made of no numbers.
+fn components_of(value: &Value) -> Option<Vec<f64>> {
+    if let Some(components) = value.float_components() {
+        return Some(components.to_vec());
+    }
+    if let Some(integers) = value.integer_components() {
+        return Some(integers.iter().map(|integer| *integer as f64).collect());
+    }
+    match value {
+        Value::Bool(BoolValue(value)) => Some(vec![bool_as_number(*value)]),
+        Value::ImageSize(ImageSizeValue(size)) => Some(size_in_pixels(*size).to_array().to_vec()),
+        Value::Color(_) | Value::Radiance(_) => {
+            linear_channels(value).ok().map(|channels| channels.map(f64::from).to_vec())
+        }
+        _ => None,
+    }
+}
+
+/// The linear red, green, blue and alpha of a colour, a `Color` widened to `Radiance`.
+fn linear_channels(value: &Value) -> Result<[f32; 4]> {
+    match widened_to(value, ValueType::Radiance)? {
+        Value::Radiance(light) => Ok([light.r, light.g, light.b, light.a]),
+        _ => Err(internal_error!("only a colour has channels")),
+    }
+}
+
+/// A value of `value_type`, made of floats alone, holding `components`, the first of them as many
+/// as it holds: `None` for a ValueType made of other than floats, or of more than given.
+fn with_components(value_type: ValueType, components: &[f64]) -> Option<Value> {
+    let mut value = Value::default_of_value_type(value_type)?;
+    let own = value.float_components_mut()?;
+    own.copy_from_slice(components.get(..own.len())?);
+    Some(value)
+}
+
+/// `components` rounded into a `to` of integers: an `Integer`, an integer vector, or an
+/// `ImageSize`, each axis then at least 1, as every consumer of an image size allocates.
+fn rounded_into(components: &[f64], rounding: Rounding, to: ValueType) -> Result<Option<Value>> {
+    if to == ValueType::ImageSize {
+        let [width, height] = components else {
+            return Ok(None);
+        };
+        let axis = |length: f64| -> Result<u32> {
+            if length.is_nan() {
+                return Err(
+                    user_error!("an image size of NaN is no size").fix("give the size a number")
+                );
+            }
+            Ok(rounded(length, rounding).clamped(1., f64::from(u32::MAX)) as u32)
+        };
+        return Ok(Some(Value::ImageSize(ImageSizeValue(ImageSize::new(
+            axis(*width)?,
+            axis(*height)?,
+        )?))));
+    }
+    let Some(mut value) = Value::default_of_value_type(to) else {
+        return Ok(None);
+    };
+    let Some(own) = value.integer_components_mut() else {
+        return Ok(None);
+    };
+    let Some(components) = components.get(..own.len()) else {
+        return Ok(None);
+    };
+    for (integer, component) in own.iter_mut().zip(components) {
+        // A float cast saturates at the integer bounds, and NaN becomes 0.
+        *integer = rounded(*component, rounding) as i64;
+    }
+    Ok(Some(value))
 }
 
 fn widened_to(value: &Value, value_type: ValueType) -> Result<Value> {
@@ -446,53 +550,11 @@ fn shader_storage(from: ValueType, to: ValueType) -> Option<StorageConversion> {
     Some(conversion)
 }
 
-/// A value of `value_type` holding `number`, an integer's rounded: `None` for a
-/// ValueType that is no number.
-fn value_of_type(value_type: ValueType, number: f64) -> Option<Value> {
-    if value_type == ValueType::Integer {
-        return Some(Value::Integer(IntegerValue(number.round() as i64)));
-    }
-    let mut value = Value::default_of_value_type(value_type)?;
-    *value.scalar_mut()? = number;
-    Some(value)
-}
-
-/// The same number as a value of `value_type`.
-fn relabelled(value: &Value, value_type: ValueType) -> Option<Value> {
-    number_of(value).and_then(|number| value_of_type(value_type, number))
-}
-
-fn number_of(value: &Value) -> Option<f64> {
-    match value {
-        Value::Integer(IntegerValue(integer)) => Some(*integer as f64),
-        value => value.scalar(),
-    }
-}
-
 fn rounded(value: f64, rounding: Rounding) -> f64 {
     match rounding {
         Rounding::Round => value.round(),
         Rounding::Floor => value.floor(),
         Rounding::Ceil => value.ceil(),
-    }
-}
-
-fn in_unit(seconds: f64, unit: TimeUnit) -> f64 {
-    match unit {
-        TimeUnit::Seconds => seconds,
-        TimeUnit::Milliseconds => seconds * 1000.,
-        TimeUnit::Minutes => seconds / 60.,
-        TimeUnit::Beats(tempo) => seconds * tempo.in_bpm() / 60.,
-    }
-}
-
-/// The seconds `number` of `unit` last: [`in_unit`]'s inverse.
-fn seconds_of(number: f64, unit: TimeUnit) -> f64 {
-    match unit {
-        TimeUnit::Seconds => number,
-        TimeUnit::Milliseconds => number / 1000.,
-        TimeUnit::Minutes => number * 60.,
-        TimeUnit::Beats(tempo) => number * 60. / tempo.in_bpm(),
     }
 }
 
@@ -551,7 +613,10 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{Affine, Domain, Fit, ResolvedFit, ResolvedValueConversion, Tempo, TruthThreshold};
+    use slots::{
+        ColorSpaceId, Domain, Fit, FrequencyUnit, PercentageToNumber, ResolvedFit,
+        ResolvedValueConversion, Tempo, TimeUnit, TruthThreshold, ValueRange,
+    };
     use strum::IntoEnumIterator;
 
     fn op(to: DataType, value_type_step: Option<ValueTypeStep>) -> OpConvert {
@@ -570,9 +635,32 @@ mod tests {
         }
     }
 
-    fn reading_op(to: DataType, reading: WireReading) -> OpConvert {
-        op(to, Some(ValueTypeStep::Reading(reading)))
+    /// The route from `from` to `to`, each half as given or else its default.
+    fn route_op(
+        from: ValueType,
+        to: DataType,
+        out: Option<ReadOut>,
+        into: Option<ReadIn>,
+    ) -> OpConvert {
+        let to_value_type = *to.as_slot().and_then(SlotType::single_value_type).unwrap();
+        let route = ValueTypeStep::route_between(&from, &to_value_type)
+            .and_then(|step| step.route())
+            .unwrap();
+        let route = Route {
+            out: out.unwrap_or(route.out),
+            into: into.unwrap_or(route.into),
+            ..route
+        };
+        op(to, Some(ValueTypeStep::Route(route)))
     }
+
+    fn number_of(value: &Value) -> Option<f64> {
+        match value {
+            Value::Integer(IntegerValue(integer)) => Some(*integer as f64),
+            value => value.scalar(),
+        }
+    }
+
 
     fn implicit(value: Value, to: DataType) -> Result<Value> {
         let from = DataType::of_value(&value);
@@ -606,16 +694,18 @@ mod tests {
     /// Each kind of number reads as a bool, and a bool as each.
     fn a_bool_reads_as_one_or_zero_and_a_number_as_true_above_the_threshold() {
         let to_integer = |value| {
-            reading_op(DataType::INTEGER, WireReading::BoolToNumber)
+            route_op(ValueType::Bool, DataType::INTEGER, None, None)
                 .converted(&Value::Bool(BoolValue(value)))
                 .unwrap()
         };
         assert_eq!(to_integer(true), Value::Integer(IntegerValue(1)));
         assert_eq!(to_integer(false), Value::Integer(IntegerValue(0)));
         let to_bool = |value: Value| {
-            reading_op(
+            route_op(
+                value.value_type(),
                 DataType::BOOL,
-                WireReading::NumberToBool(TruthThreshold::DEFAULT),
+                None,
+                Some(ReadIn::AboveThreshold(TruthThreshold::DEFAULT)),
             )
             .converted(&value)
             .unwrap()
@@ -743,7 +833,7 @@ mod tests {
     /// it is, or fitted into [0, 1] as its wire chooses.
     #[test]
     fn a_number_read_as_a_percentage_is_one() {
-        let mut as_percentage = op(DataType::PERCENTAGE, Some(ValueTypeStep::Relabel));
+        let mut as_percentage = route_op(ValueType::Number, DataType::PERCENTAGE, None, None);
         assert_eq!(
             as_percentage
                 .converted(&Value::Number(NumberValue(1.2)))
@@ -768,20 +858,112 @@ mod tests {
     }
 
     /// What reaches a number is read as a length of the same value; a bool through its number.
+    /// A length reads back as its number, a vector as a position of the same components.
     #[test]
-    fn a_number_is_read_as_a_length_of_its_value() {
+    fn the_same_numbers_read_as_another_value_type() {
         for (value, length) in [
             (Value::Number(NumberValue(0.5)), 0.5),
             (Value::Integer(IntegerValue(3)), 3.),
             (Value::Bool(BoolValue(true)), 1.),
         ] {
             assert_eq!(
-                op(DataType::LENGTH, Some(ValueTypeStep::NumberAsLength))
+                route_op(value.value_type(), DataType::LENGTH, None, None)
                     .converted(&value)
                     .unwrap(),
                 Value::Length(LengthValue(length))
             );
         }
+        assert_eq!(
+            route_op(ValueType::Length, DataType::NUMBER, None, None)
+                .converted(&Value::Length(LengthValue(-2.)))
+                .unwrap(),
+            Value::Number(NumberValue(-2.))
+        );
+        let vector = glam::DVec2::new(3., -4.);
+        assert_eq!(
+            route_op(ValueType::Vector2, DataType::Slot(SlotType::single(ValueType::Position2D)), None, None)
+                .converted(&Value::Vector2(Vector2Value(vector)))
+                .unwrap(),
+            Value::Position2D(Position2DValue(vector))
+        );
+        assert_eq!(
+            route_op(ValueType::Displacement2D, DataType::Slot(SlotType::single(ValueType::Direction2D)), None, None)
+                .converted(&Value::Displacement2D(Displacement2DValue(vector)))
+                .unwrap(),
+            Value::Direction2D(Direction2DValue(glam::DVec2::new(0.6, -0.8))),
+            "normalized"
+        );
+        assert_eq!(
+            route_op(ValueType::Vector2, DataType::IMAGE_SIZE, None, None)
+                .converted(&Value::Vector2(Vector2Value(glam::DVec2::new(2.4, -1.))))
+                .unwrap(),
+            Value::ImageSize(ImageSizeValue(ImageSize::new(2, 1).unwrap())),
+            "rounded, at least 1"
+        );
+    }
+
+    /// A colour's channels read in the space the wire picks, its alpha the fourth, and read back
+    /// into it.
+    #[test]
+    fn a_colour_reads_as_its_channels_and_back() {
+        let colour = Value::Color(ColorValue::new(0.5, 1., 0., 0.25));
+        let in_srgb = route_op(ValueType::Color, DataType::VECTOR4, None, None)
+            .converted(&colour)
+            .unwrap();
+        assert_eq!(
+            in_srgb,
+            Value::Vector4(Vector4Value(glam::DVec4::new(0.5, 1., 0., 0.25)))
+        );
+        let Value::Vector3(Vector3Value(linear)) = route_op(
+            ValueType::Color,
+            DataType::VECTOR3,
+            Some(ReadOut::Channels(ColorSpaceId::LinearSrgb)),
+            None,
+        )
+        .converted(&colour)
+        .unwrap() else {
+            panic!("a Vector3")
+        };
+        assert!((linear.x - 0.214).abs() < 1e-3, "{linear:?}");
+        let Value::Color(back) = route_op(ValueType::Vector4, DataType::COLOR, None, None)
+            .converted(&in_srgb)
+            .unwrap()
+        else {
+            panic!("a Color")
+        };
+        assert!((back.r - 0.5).abs() < 1e-5 && (back.g - 1.).abs() < 1e-5, "{back:?}");
+        assert_eq!(back.a, 0.25);
+    }
+
+    /// A time point reads into an angle in seconds, then in turns: a turn a second.
+    #[test]
+    fn a_route_reads_both_halves() {
+        let Value::Angle(AngleValue(radians)) =
+            route_op(ValueType::TimePoint, DataType::ANGLE, None, None)
+                .converted(&Value::TimePoint(TimePointValue::from_seconds_f64(0.25)))
+                .unwrap()
+        else {
+            panic!("an Angle")
+        };
+        assert!((radians - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        let in_bpm = route_op(
+            ValueType::Frequency,
+            DataType::NUMBER,
+            Some(ReadOut::InFrequencyUnit(FrequencyUnit::Bpm)),
+            None,
+        )
+        .converted(&Value::Frequency(FrequencyValue(2.)))
+        .unwrap();
+        assert_eq!(in_bpm, Value::Number(NumberValue(120.)));
+        let degrees = route_op(
+            ValueType::Angle,
+            DataType::NUMBER,
+            Some(ReadOut::InAngleUnit(AngleUnit::Degrees)),
+            None,
+        )
+        .converted(&Value::Angle(AngleValue(std::f64::consts::PI)))
+        .unwrap();
+        assert!((number(&degrees) - 180.).abs() < 1e-9);
     }
 
     /// A step giving a value of another ValueType than the target's is a bug of
@@ -805,14 +987,15 @@ mod tests {
             verify(
                 DataType::NUMBER,
                 DataType::PERCENTAGE,
-                Some(ValueTypeStep::Relabel)
+                ValueTypeStep::between(&ValueType::Number, &ValueType::Percentage)
             )
             .is_ok()
         );
         assert!(verify(DataType::NUMBER, DataType::PERCENTAGE, None).is_err());
-        let rounding = Some(ValueTypeStep::Reading(WireReading::NumberToInteger(
-            Rounding::Floor,
-        )));
+        let rounding = route_op(ValueType::Number, DataType::INTEGER, None, None)
+            .conversion
+            .value
+            .value_type_step;
         assert!(verify(DataType::NUMBER, DataType::INTEGER, rounding).is_ok());
         assert!(verify(DataType::TEXT, DataType::INTEGER, rounding).is_err());
         assert!(
@@ -828,8 +1011,13 @@ mod tests {
     #[test]
     fn rounds_each_way_keeping_the_sign() {
         let to_int = |value: f64, rounding| {
-            reading_op(DataType::INTEGER, WireReading::NumberToInteger(rounding))
-                .converted(&Value::Number(NumberValue(value)))
+            route_op(
+                ValueType::Number,
+                DataType::INTEGER,
+                None,
+                Some(ReadIn::Rounded(rounding)),
+            )
+            .converted(&Value::Number(NumberValue(value)))
                 .unwrap()
         };
         assert_eq!(
@@ -855,9 +1043,13 @@ mod tests {
     /// target's ValueType.
     #[test]
     fn a_percentage_is_remapped_into_the_target_s_value_type() {
-        let onto_two_to_five = op(
+        let onto_two_to_five = route_op(
+            ValueType::Percentage,
             DataType::NUMBER,
-            Some(ValueTypeStep::Remap(Affine::new(3., 2.))),
+            Some(ReadOut::OfRange(PercentageToNumber::Remap(ValueRange::new(
+                2., 5.,
+            )))),
+            None,
         );
         for (percentage, number) in [(0., 2.), (1., 5.)] {
             assert_eq!(
@@ -867,10 +1059,7 @@ mod tests {
                 Value::Number(NumberValue(number))
             );
         }
-        let into_percentage = op(
-            DataType::PERCENTAGE,
-            Some(ValueTypeStep::Remap(Affine::new(0.5, 0.5))),
-        );
+        let into_percentage = route_op(ValueType::SignedPercentage, DataType::PERCENTAGE, None, None);
         assert_eq!(
             into_percentage
                 .converted(&Value::SignedPercentage(SignedPercentageValue(0.)))
@@ -888,10 +1077,7 @@ mod tests {
         assert_eq!(aces_fitted([0., 0., 0.]), [0., 0., 0.]);
         let [bright, ..] = aces_fitted([100., 100., 100.]);
         assert!(bright > 0.99 && bright <= 1.);
-        let tonemap = reading_op(
-            DataType::COLOR,
-            WireReading::RadianceToColor(RadianceToColor::Tonemap),
-        );
+        let tonemap = route_op(ValueType::Radiance, DataType::COLOR, None, None);
         let Value::Color(color) = tonemap
             .converted(&Value::Radiance(RadianceValue::new(4., 0., 0., 0.5)))
             .unwrap()
@@ -923,9 +1109,11 @@ mod tests {
     /// clips the others, unlike the tonemap.
     #[test]
     fn light_clamped_into_a_display_colour_clips() {
-        let clamp = reading_op(
+        let clamp = route_op(
+            ValueType::Radiance,
             DataType::COLOR,
-            WireReading::RadianceToColor(RadianceToColor::Clamp),
+            None,
+            Some(ReadIn::ShownAsColor(RadianceToColor::Clamp)),
         );
         let Value::Color(color) = clamp
             .converted(&Value::Radiance(RadianceValue::new(4., 0.5, 0., 1.)))
@@ -942,8 +1130,13 @@ mod tests {
     fn a_duration_reads_in_minutes_and_beats() {
         let in_unit = |unit| {
             number(
-                &reading_op(DataType::NUMBER, WireReading::DurationToNumber(unit))
-                    .converted(&Value::Duration(DurationValue::from_seconds_f64(90.)))
+                &route_op(
+                    ValueType::Duration,
+                    DataType::NUMBER,
+                    Some(ReadOut::InTimeUnit(unit)),
+                    None,
+                )
+                .converted(&Value::Duration(DurationValue::from_seconds_f64(90.)))
                     .unwrap(),
             )
         };
@@ -955,8 +1148,13 @@ mod tests {
     #[test]
     fn a_number_reads_as_a_duration_of_its_unit() {
         let seconds = |unit, number| {
-            let converted = reading_op(DataType::DURATION, WireReading::NumberToDuration(unit))
-                .converted(&Value::Number(NumberValue(number)))
+            let converted = route_op(
+                ValueType::Number,
+                DataType::DURATION,
+                None,
+                Some(ReadIn::InTimeUnit(unit)),
+            )
+            .converted(&Value::Number(NumberValue(number)))
                 .unwrap();
             let Value::Duration(duration) = converted else {
                 panic!("a Duration")
@@ -972,8 +1170,13 @@ mod tests {
     #[test]
     fn a_number_reads_as_an_angle_of_its_unit() {
         let radians = |unit, number| {
-            let converted = reading_op(DataType::ANGLE, WireReading::NumberToAngle(unit))
-                .converted(&Value::Number(NumberValue(number)))
+            let converted = route_op(
+                ValueType::Number,
+                DataType::ANGLE,
+                None,
+                Some(ReadIn::InAngleUnit(unit)),
+            )
+            .converted(&Value::Number(NumberValue(number)))
                 .unwrap();
             let Value::Angle(AngleValue(radians)) = converted else {
                 panic!("an Angle")
@@ -990,9 +1193,11 @@ mod tests {
     #[test]
     fn a_size_rounds_into_an_image_size_never_zero() {
         let size = |width, height, rounding| {
-            reading_op(
+            route_op(
+                ValueType::Size2D,
                 DataType::IMAGE_SIZE,
-                WireReading::Size2DToImageSize(rounding),
+                None,
+                Some(ReadIn::Rounded(rounding)),
             )
             .converted(&Value::Size2D(Size2DValue(glam::DVec2::new(width, height))))
             .unwrap()
@@ -1013,10 +1218,7 @@ mod tests {
     #[test]
     fn a_grey_is_its_oklab_lightness_both_ways() {
         let grey = op(DataType::COLOR, Some(ValueTypeStep::Subtype));
-        let lightness = reading_op(
-            DataType::NUMBER,
-            WireReading::ColorToNumber(ColorToNumber::Lightness),
-        );
+        let lightness = route_op(ValueType::Color, DataType::NUMBER, None, None);
         for level in [0., 0.2, 0.5, 0.9, 1.] {
             let colour = grey.converted(&Value::Number(NumberValue(level))).unwrap();
             let Value::Color(encoded) = colour else {
@@ -1035,9 +1237,11 @@ mod tests {
     /// read, the domain fitted after.
     #[test]
     fn a_colour_with_alpha_is_composited_read_and_clamped() {
-        let mut lightness = reading_op(
+        let mut lightness = route_op(
+            ValueType::Color,
             DataType::PERCENTAGE,
-            WireReading::ColorToNumber(ColorToNumber::Lightness),
+            Some(ReadOut::ColorAsNumber(ColorToNumber::Lightness)),
+            None,
         );
         lightness.conversion.alpha = Some(AlphaRemoval::CompositeOverBlack);
         lightness.conversion.value.fit = Some(ResolvedFit::Clamp {

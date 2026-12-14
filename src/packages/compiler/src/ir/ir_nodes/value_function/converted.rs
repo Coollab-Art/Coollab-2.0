@@ -13,8 +13,9 @@ use crate::wgsl_composer::CodeEnvironment;
 use runtime::gpu::shader_type::ShaderType;
 use runtime::gpu::texel_conversion::TexelConversion;
 use slots::{
-    AlphaEncoding, AlphaRemoval, ColorLosses, ColorSpace, ColorToNumber, Encoding, InputKind,
-    ResolvedConversion, Rounding, SlotId, ValueTypeStep, WireReading,
+    AlphaEncoding, AlphaRemoval, ColorLosses, ColorSpace, ColorToNumber, Encoding, Family,
+    InputKind, ReadIn, ReadOut, ResolvedConversion, Rounding, Route, SlotId, TimeEncodingUnit,
+    ValueType, ValueTypeStep,
 };
 use utils::{Error, Result, internal_error, unsupported_error};
 
@@ -115,164 +116,267 @@ fn value_type_step_wgsl(
     value: &str,
 ) -> Result<String> {
     let (from_type, to_type) = (shader_type_of(from_encoding)?, shader_type_of(to_encoding)?);
-    let (from, to) = (from_type.wgsl(), to_type.wgsl());
-    let the_same_number = || {
-        if from_type == to_type {
-            Ok(value.to_owned())
-        } else if from_type.component_count() == 1 && to_type.component_count() == 1 {
-            Ok(format!("{to}({value})"))
-        } else {
-            Err(unsupported_error!(
-                "reading what a function computes, a `{from}`, as a `{to}`"
-            ))
-        }
+    let route = step.as_ref().and_then(ValueTypeStep::route);
+    let shown_as_colour = match route.map(|route| route.into) {
+        Some(ReadIn::ShownAsColor(radiance)) => Some(radiance),
+        _ => None,
     };
     let colours = from_encoding.value_type().is_color() && to_encoding.value_type().is_color();
     // A colour read as another, `Radiance` as a `Color` as its reading shows it: one conversion
     // of colours.
     let colour_read_as_colour = colours
-        && matches!(
-            step,
-            None | Some(
-                ValueTypeStep::Subtype | ValueTypeStep::Reading(WireReading::RadianceToColor(_))
-            )
-        );
-    if alpha.is_some()
-        && !(colour_read_as_colour
-            || matches!(
-                step,
-                Some(ValueTypeStep::Reading(WireReading::ColorToNumber(_)))
-            ))
-    {
+        && (matches!(step, None | Some(ValueTypeStep::Subtype)) || shown_as_colour.is_some());
+    let reads_a_colour = route.is_some_and(|route| {
+        matches!(
+            route.out,
+            ReadOut::ColorAsNumber(_) | ReadOut::Channels(_)
+        )
+    });
+    if alpha.is_some() && !(colour_read_as_colour || reads_a_colour) {
         return Err(unsupported_error!(
             "removing the alpha of what a function computes on its wire, but to read it as a colour or a number"
         ));
     }
-    let reading = match step {
+    if colour_read_as_colour {
         // A colour of another encoding or colour ValueType, its alpha removed as the wire chose
         // where it has one no longer, `Radiance` shown as a `Color` as its reading says.
-        _ if colour_read_as_colour => {
-            let radiance = match step {
-                Some(ValueTypeStep::Reading(WireReading::RadianceToColor(radiance))) => {
-                    Some(radiance)
-                }
-                _ => None,
-            };
-            let losses = ColorLosses {
-                alpha: alpha.unwrap_or_default(),
-                radiance,
-            };
-            // Shown into [0, 1], which `to_encoding` holds number for number: a clamp of
-            // `Radiance` into a colour that may overshoot would clamp nothing.
-            let shown = target_showing(*to_encoding, radiance);
-            return Ok(
-                TexelConversion::between(from_encoding, &shown, losses)?.wgsl_applied_to(value)
-            );
+        let losses = ColorLosses {
+            alpha: alpha.unwrap_or_default(),
+            radiance: shown_as_colour,
+        };
+        // Shown into [0, 1], which `to_encoding` holds number for number: a clamp of
+        // `Radiance` into a colour that may overshoot would clamp nothing.
+        let shown = target_showing(*to_encoding, shown_as_colour);
+        return Ok(TexelConversion::between(from_encoding, &shown, losses)?.wgsl_applied_to(value));
+    }
+    match step {
+        None => same_numbers_wgsl(from_type, to_type, value),
+        Some(ValueTypeStep::Subtype) => subtype_wgsl(from_encoding, to_encoding, value),
+        Some(ValueTypeStep::Route(route)) => {
+            let plain = read_out_wgsl(route, alpha, from_encoding, value)?;
+            read_in_wgsl(route, &plain, to_encoding)
         }
-        None | Some(ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength) => {
-            return the_same_number();
-        }
-        Some(ValueTypeStep::Subtype) => {
-            let (from_value_type, to_value_type) =
-                (from_encoding.value_type(), to_encoding.value_type());
-            let Some(reading) = from_value_type.subtype_reading(to_value_type) else {
-                return Err(internal_error!(
-                    "a function of {from_value_type:?} converted as a subtype into one of {to_value_type:?}"
-                ));
-            };
-            // A colour, in the colour encoding it is read in.
-            return match subtype_read_as_colour(reading) {
-                Some((encoding, wgsl)) => {
-                    Ok(
-                        TexelConversion::between(&encoding, to_encoding, ColorLosses::default())?
-                            .wgsl_applied_to(&wgsl(value)),
-                    )
-                }
-                None => the_same_number(),
-            };
-        }
-        Some(ValueTypeStep::Remap(affine)) => {
-            return scalar_wgsl(to_type, "remapping", &the_same_number()?, |value| {
-                affine_wgsl(affine, value)
-            });
-        }
-        Some(ValueTypeStep::Reading(reading)) => reading,
-        Some(ValueTypeStep::Drawn) => {
-            return Err(internal_error!(
-                "a shape drawn on its wire, which the shader reading it draws"
-            ));
-        }
+        Some(ValueTypeStep::Drawn) => Err(internal_error!(
+            "a shape drawn on its wire, which the shader reading it draws"
+        )),
         Some(step @ (ValueTypeStep::ShaderStorage | ValueTypeStep::EnumPosition(_))) => {
-            return Err(internal_error!("{step:?} on a wire"));
+            Err(internal_error!("{step:?} on a wire"))
         }
+    }
+}
+
+/// `value`, of the shader type `from`, as the same numbers of the shader type `to`: cast where
+/// they differ in their components' type, an unsupported error where they differ in their count.
+fn same_numbers_wgsl(from: ShaderType, to: ShaderType, value: &str) -> Result<String> {
+    if from == to {
+        Ok(value.to_owned())
+    } else if from.component_count() == to.component_count() {
+        Ok(format!("{}({value})", to.wgsl()))
+    } else {
+        Err(unsupported_error!(
+            "reading what a function computes, a `{}`, as a `{}`",
+            from.wgsl(),
+            to.wgsl()
+        ))
+    }
+}
+
+/// `value`, of `from_encoding`, as the supertype `to_encoding` reads it: a number as a grey, an
+/// opacity as white at that alpha, anything else as the same numbers.
+fn subtype_wgsl(from_encoding: &Encoding, to_encoding: &Encoding, value: &str) -> Result<String> {
+    let (from_value_type, to_value_type) = (from_encoding.value_type(), to_encoding.value_type());
+    let Some(reading) = from_value_type.subtype_reading(to_value_type) else {
+        return Err(internal_error!(
+            "a function of {from_value_type:?} converted as a subtype into one of {to_value_type:?}"
+        ));
     };
-    match reading {
-        WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_) => {
-            Err(internal_error!(
-                "a percentage's reading left unresolved (`WireReading::resolved_step`)"
-            ))
+    // A colour, in the colour encoding it is read in.
+    match subtype_read_as_colour(reading) {
+        Some((encoding, wgsl)) => Ok(TexelConversion::between(
+            &encoding,
+            to_encoding,
+            ColorLosses::default(),
+        )?
+        .wgsl_applied_to(&wgsl(value))),
+        None => same_numbers_wgsl(shader_type_of(from_encoding)?, shader_type_of(to_encoding)?, value),
+    }
+}
+
+/// `value`, of `from_encoding`, read as the plain type of `route`'s family as its `out` half says:
+/// an expression of `f32`s, a colour's alpha removed as `alpha` says.
+fn read_out_wgsl(
+    route: Route,
+    alpha: Option<AlphaRemoval>,
+    from_encoding: &Encoding,
+    value: &str,
+) -> Result<String> {
+    let plain = plain_shader_type(route.family);
+    let from_value_type = from_encoding.value_type();
+    let number = || format!("f32({value})");
+    let scaled = |factor: f64| Ok::<_, Error>(format!("{} * {}", number(), wgsl_float_literal(factor)?));
+    // Straight, or made opaque as the wire chose where it removes the alpha.
+    let colour_in = |encoding: fn(AlphaEncoding) -> Encoding| {
+        let read_alpha = match alpha {
+            Some(_) => AlphaEncoding::Opaque,
+            None => AlphaEncoding::Straight,
+        };
+        let losses = ColorLosses {
+            alpha: alpha.unwrap_or_default(),
+            ..ColorLosses::default()
+        };
+        Ok::<_, Error>(
+            TexelConversion::between(from_encoding, &encoding(read_alpha), losses)?
+                .wgsl_applied_to(value),
+        )
+    };
+    match route.out {
+        ReadOut::AsIs if from_value_type.is_color() => {
+            channels_wgsl(&colour_in(Encoding::linear_color)?, plain)
         }
-        WireReading::NumberToInteger(rounding) => {
+        ReadOut::AsIs if from_value_type.is_subtype_of(&route.family.plain()) => {
+            subtype_wgsl(from_encoding, &plain_encoding(route.family), value)
+        }
+        ReadOut::AsIs => same_numbers_wgsl(shader_type_of(from_encoding)?, plain, value),
+        ReadOut::InTimeUnit(unit) => scaled(1. / unit.seconds_per_unit() / seconds_per_held(from_encoding)?),
+        ReadOut::InFrequencyUnit(unit) => scaled(1. / unit.hertz_per_unit()),
+        ReadOut::InAngleUnit(unit) => {
+            let Encoding::Angle { unit: held_in } = from_encoding else {
+                return Err(internal_error!("an angle read in a unit from a {from_encoding:?}"));
+            };
+            scaled(held_in.converted(1., unit))
+        }
+        ReadOut::OfRange(_) => match route.out.remap_of(from_value_type)? {
+            Some(affine) => affine_wgsl(affine, &number()),
+            None => Ok(number()),
+        },
+        ReadOut::ColorAsNumber(reading) => Ok(match reading {
+            // In Oklab for its lightness, in linear light for its average.
+            ColorToNumber::Lightness => format!(
+                "({}).x",
+                colour_in(|alpha| Encoding::color(ColorSpace::Oklab, alpha))?
+            ),
+            ColorToNumber::Average => format!(
+                "average_of(({}).rgb)",
+                colour_in(Encoding::linear_color)?
+            ),
+        }),
+        ReadOut::Channels(space) => {
+            let in_space = TexelConversion::between(
+                from_encoding,
+                &Encoding::color(space.overshooting(), match alpha {
+                    Some(_) => AlphaEncoding::Opaque,
+                    None => AlphaEncoding::Straight,
+                }),
+                ColorLosses {
+                    alpha: alpha.unwrap_or_default(),
+                    ..ColorLosses::default()
+                },
+            )?
+            .wgsl_applied_to(value);
+            channels_wgsl(&in_space, plain)
+        }
+    }
+}
+
+/// `plain`, an expression of `route`'s family's plain type, read as `to_encoding` as its `into`
+/// half says.
+fn read_in_wgsl(route: Route, plain: &str, to_encoding: &Encoding) -> Result<String> {
+    let to_type = shader_type_of(to_encoding)?;
+    let to = to_type.wgsl();
+    let plain_type = plain_shader_type(route.family);
+    let scaled = |factor: f64| Ok::<_, Error>(format!("{to}(({plain}) * {})", wgsl_float_literal(factor)?));
+    match route.into {
+        ReadIn::AsIs if route.family.plain().is_subtype_of(&to_encoding.value_type()) => {
+            subtype_wgsl(&plain_encoding(route.family), to_encoding, plain)
+        }
+        ReadIn::AsIs => same_numbers_wgsl(plain_type, to_type, plain),
+        ReadIn::InTimeUnit(unit) => scaled(unit.seconds_per_unit() * seconds_per_held(to_encoding)?),
+        ReadIn::InFrequencyUnit(unit) => scaled(unit.hertz_per_unit()),
+        ReadIn::InAngleUnit(unit) => {
+            let Encoding::Angle { unit: held_in } = to_encoding else {
+                return Err(internal_error!("a number read as an angle into a {to_encoding:?}"));
+            };
+            scaled(unit.converted(1., *held_in))
+        }
+        ReadIn::Rounded(rounding) => {
             let rounded = match rounding {
                 Rounding::Round => "round",
                 Rounding::Floor => "floor",
                 Rounding::Ceil => "ceil",
             };
-            Ok(format!("{to}({rounded}(f32({value})))"))
-        }
-        WireReading::BoolToNumber => Ok(format!("{to}({value})")),
-        WireReading::NumberToBool(threshold) => Ok(format!(
-            "{to}(f32({value}) > {})",
-            wgsl_float_literal(threshold.0.0)?
-        )),
-        WireReading::ColorToNumber(reading) => {
-            // Straight, or made opaque as the wire chose where it removes the alpha; in Oklab for
-            // its lightness, in linear light for its average.
-            let read_alpha = match alpha {
-                Some(_) => AlphaEncoding::Opaque,
-                None => AlphaEncoding::Straight,
-            };
-            let losses = ColorLosses {
-                alpha: alpha.unwrap_or_default(),
-                ..ColorLosses::default()
-            };
-            let read = |encoding: Encoding| {
-                Ok::<_, Error>(
-                    TexelConversion::between(from_encoding, &encoding, losses)?
-                        .wgsl_applied_to(value),
-                )
-            };
-            let number = match reading {
-                ColorToNumber::Lightness => format!(
-                    "({}).x",
-                    read(Encoding::color(ColorSpace::Oklab, read_alpha))?
-                ),
-                ColorToNumber::Average => format!(
-                    "average_of(({}).rgb)",
-                    read(Encoding::linear_color(read_alpha))?
-                ),
-            };
-            Ok(format!("{to}({number})"))
-        }
-        WireReading::NumberToAngle(unit) => {
-            let Encoding::Angle { unit: held_in } = to_encoding else {
-                return Err(internal_error!(
-                    "a number read as an angle into a {to_encoding:?}"
-                ));
-            };
-            let factor = wgsl_float_literal(unit.converted(1., *held_in))?;
-            scalar_wgsl(to_type, "reading as an angle", value, |number| {
-                Ok(format!("{number} * {factor}"))
+            Ok(if to_encoding.value_type() == ValueType::ImageSize {
+                // At least 1: every consumer of an image size allocates.
+                format!("{to}(max({rounded}({plain}), {}(1.)))", plain_type.wgsl())
+            } else {
+                format!("{to}({rounded}({plain}))")
             })
         }
-        WireReading::RadianceToColor(_)
-        | WireReading::DurationToNumber(_)
-        | WireReading::NumberToDuration(_)
-        | WireReading::TimePointToNumber(_)
-        | WireReading::FrequencyToNumber(_)
-        | WireReading::Size2DToImageSize(_) => Err(unsupported_error!(
-            "converting what a function computes by {reading:?}"
+        ReadIn::AboveThreshold(threshold) => Ok(format!(
+            "{to}(({plain}) > {})",
+            wgsl_float_literal(threshold.0.0)?
         )),
+        // A vector of no length points nowhere: it stays 0, as on the CPU.
+        ReadIn::Normalized => Ok(format!(
+            "{to}(select({zero}(0.), normalize({plain}), length({plain}) > 0.))",
+            zero = plain_type.wgsl()
+        )),
+        ReadIn::Channels(space) => {
+            let rgba = match route.family {
+                Family::Vector4 => plain.to_owned(),
+                _ => format!("vec4f({plain}, 1.)"),
+            };
+            Ok(TexelConversion::between(
+                &Encoding::color(space.overshooting(), AlphaEncoding::Straight),
+                to_encoding,
+                ColorLosses::default(),
+            )?
+            .wgsl_applied_to(&rgba))
+        }
+        ReadIn::ShownAsColor(_) => Err(internal_error!(
+            "`Radiance` shown as a `Color` through its channels, which one conversion of colours shows"
+        )),
+    }
+}
+
+/// The channels of `rgba`, an expression of a `vec4f`, `plain` takes: the first three into a
+/// `vec3f`, all four into a `vec4f`.
+fn channels_wgsl(rgba: &str, plain: ShaderType) -> Result<String> {
+    match plain.component_count() {
+        3 => Ok(format!("({rgba}).rgb")),
+        4 => Ok(rgba.to_owned()),
+        count => Err(internal_error!("a colour's channels read as {count} numbers")),
+    }
+}
+
+/// The seconds one of what `encoding`, of a time or a duration, holds lasts: an unsupported error
+/// on one counted in an integer, which no shader holds.
+fn seconds_per_held(encoding: &Encoding) -> Result<f64> {
+    match encoding {
+        Encoding::Duration { unit } | Encoding::TimePoint { unit } => match unit {
+            TimeEncodingUnit::Seconds => Ok(1.),
+            TimeEncodingUnit::Nanoseconds => Err(unsupported_error!(
+                "reading a time a function computes in nanoseconds"
+            )),
+        },
+        other => Err(internal_error!("reading a time in a unit of a {other:?}")),
+    }
+}
+
+fn plain_encoding(family: Family) -> Encoding {
+    match family {
+        Family::Number => Encoding::Number,
+        Family::Vector2 => Encoding::Vector2,
+        Family::Vector3 => Encoding::Vector3,
+        Family::Vector4 => Encoding::Vector4,
+    }
+}
+
+fn plain_shader_type(family: Family) -> ShaderType {
+    match family {
+        Family::Number => ShaderType::F32,
+        Family::Vector2 => ShaderType::Vec2F32,
+        Family::Vector3 => ShaderType::Vec3F32,
+        Family::Vector4 => ShaderType::Vec4F32,
     }
 }
 
@@ -301,11 +405,14 @@ mod tests {
     use runtime::operations::input_pin::UntypedInputPin;
     use runtime::operations::prelude::{DataType, OpConvert, Operand};
     use slots::prelude::{
-        AngleValue, ColorValue, IntegerValue, NumberValue, PercentageValue, RadianceValue, Value,
+        AngleValue, BoolValue, ColorValue, Direction2DValue, FrequencyValue,
+        IntVector2Value, IntegerValue, LengthValue, NumberValue, PercentageValue, RadianceValue,
+        TimePointValue, Value, Vector2Value, Vector3Value, Vector4Value,
     };
     use slots::{
-        AngleUnit, Bound, Domain, Fit, Form, RadianceToColor, ResolvedFit, ResolvedValueConversion,
-        ValueRange, ValueType, srgb_channel_from_linear, srgb_channel_to_linear,
+        AngleUnit, Bound, ColorSpaceId, Domain, Fit, Form, FrequencyUnit, PercentageToNumber,
+        RadianceToColor, ResolvedFit, ResolvedValueConversion, SlotType, TimeUnit, ValueRange,
+        srgb_channel_from_linear, srgb_channel_to_linear,
     };
 
     /// A value conversion gives on a pixel what it gives on a single value: the code converting
@@ -337,6 +444,8 @@ mod tests {
             );
             let as_vec4 = match to_type.component_count() {
                 1 => format!("vec4f(f32(converted_{index}()))"),
+                2 => format!("vec4f(vec2f(converted_{index}()), 0., 0.)"),
+                3 => format!("vec4f(vec3f(converted_{index}()), 0.)"),
                 _ => format!("vec4f(converted_{index}())"),
             };
             declarations += &format!(
@@ -430,7 +539,28 @@ mod tests {
                 fit,
             },
         };
-        let reading = |reading| of_value(Some(ValueTypeStep::Reading(reading)), None);
+        // The route from `from` to `to`, each half as given or else its default.
+        let route = |from: ValueType, to: ValueType, out: Option<ReadOut>, into: Option<ReadIn>| {
+            let route = (ValueTypeStep::route_between(&from, &to))
+                .and_then(|step| step.route())
+                .unwrap();
+            let route = Route {
+                out: out.unwrap_or(route.out),
+                into: into.unwrap_or(route.into),
+                ..route
+            };
+            of_value(Some(ValueTypeStep::Route(route)), None)
+        };
+        let shown = |reading| {
+            route(
+                ValueType::Radiance,
+                ValueType::Color,
+                None,
+                Some(ReadIn::ShownAsColor(reading)),
+            )
+        };
+        let single = |value_type| DataType::Slot(SlotType::single(value_type));
+        let seconds = slots::TimeEncodingUnit::Seconds;
         let subtype = of_value(Some(ValueTypeStep::Subtype), None);
         let fit = |fit, domain: Domain, value_type| {
             Some(ResolvedFit::new(fit, &domain, value_type).unwrap())
@@ -446,37 +576,37 @@ mod tests {
                 [4.; 3],
                 DataType::COLOR,
                 straight,
-                reading(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
+                shown(RadianceToColor::Tonemap),
             ),
             radiance(
                 [4.; 3],
                 DataType::COLOR,
                 straight,
-                reading(WireReading::RadianceToColor(RadianceToColor::Clamp)),
+                shown(RadianceToColor::Clamp),
             ),
             radiance(
                 [0.18; 3],
                 DataType::COLOR,
                 straight,
-                reading(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
+                shown(RadianceToColor::Tonemap),
             ),
             radiance(
                 [2., 0.5, 0.1],
                 DataType::COLOR,
                 straight,
-                reading(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
+                shown(RadianceToColor::Tonemap),
             ),
             radiance(
                 [1.5, 0.5, -0.2],
                 DataType::COLOR,
                 straight,
-                reading(WireReading::RadianceToColor(RadianceToColor::Clamp)),
+                shown(RadianceToColor::Clamp),
             ),
             radiance(
                 [0.6, 0.2, 0.05],
                 DataType::NUMBER,
                 Encoding::Number,
-                reading(WireReading::ColorToNumber(ColorToNumber::Lightness)),
+                route(ValueType::Radiance, ValueType::Number, None, None),
             ),
             number(
                 0.25,
@@ -484,7 +614,7 @@ mod tests {
                 Encoding::Angle {
                     unit: AngleUnit::Radians,
                 },
-                reading(WireReading::NumberToAngle(AngleUnit::Turns)),
+                route(ValueType::Number, ValueType::Angle, None, None),
             ),
             number(
                 0.9,
@@ -542,13 +672,23 @@ mod tests {
                 0.7,
                 DataType::INTEGER,
                 Encoding::Integer,
-                reading(WireReading::NumberToInteger(Rounding::Floor)),
+                route(
+                    ValueType::Number,
+                    ValueType::Integer,
+                    None,
+                    Some(ReadIn::Rounded(Rounding::Floor)),
+                ),
             ),
             number(
                 0.3,
                 DataType::INTEGER,
                 Encoding::Integer,
-                reading(WireReading::NumberToInteger(Rounding::Ceil)),
+                route(
+                    ValueType::Number,
+                    ValueType::Integer,
+                    None,
+                    Some(ReadIn::Rounded(Rounding::Ceil)),
+                ),
             ),
             Case {
                 value: Value::Percentage(PercentageValue(0.25)),
@@ -556,10 +696,12 @@ mod tests {
                 from_encoding: Encoding::Percentage,
                 to: DataType::NUMBER,
                 to_encoding: Encoding::Number,
-                conversion: of_value(
-                    Some(ValueTypeStep::Remap(
-                        ValueRange::new(0.0, 1.0).onto(ValueRange::new(0.2, 0.8)),
-                    )),
+                conversion: route(
+                    ValueType::Percentage,
+                    ValueType::Number,
+                    Some(ReadOut::OfRange(PercentageToNumber::Remap(ValueRange::new(
+                        0.2, 0.8,
+                    )))),
                     None,
                 ),
             },
@@ -568,14 +710,19 @@ mod tests {
                 1.,
                 DataType::NUMBER,
                 Encoding::Number,
-                reading(WireReading::ColorToNumber(ColorToNumber::Lightness)),
+                route(ValueType::Color, ValueType::Number, None, None),
             ),
             colour(
                 [0.2, 0.5, 0.9],
                 1.,
                 DataType::NUMBER,
                 Encoding::Number,
-                reading(WireReading::ColorToNumber(ColorToNumber::Average)),
+                route(
+                    ValueType::Color,
+                    ValueType::Number,
+                    Some(ReadOut::ColorAsNumber(ColorToNumber::Average)),
+                    None,
+                ),
             ),
             // A number and a percentage read as a grey, a colour as light.
             number(0.5, DataType::COLOR, straight, subtype),
@@ -613,9 +760,149 @@ mod tests {
                 Encoding::Number,
                 ResolvedConversion {
                     alpha: composited_over_black,
-                    ..reading(WireReading::ColorToNumber(ColorToNumber::Average))
+                    ..route(
+                        ValueType::Color,
+                        ValueType::Number,
+                        Some(ReadOut::ColorAsNumber(ColorToNumber::Average)),
+                        None,
+                    )
                 },
             ),
+            // Each half of a route, in its unit.
+            Case {
+                value: Value::TimePoint(TimePointValue::from_seconds_f64(90.)),
+                pixel: "90.0".to_owned(),
+                from_encoding: Encoding::TimePoint { unit: seconds },
+                to: DataType::NUMBER,
+                to_encoding: Encoding::Number,
+                conversion: route(
+                    ValueType::TimePoint,
+                    ValueType::Number,
+                    Some(ReadOut::InTimeUnit(TimeUnit::Minutes)),
+                    None,
+                ),
+            },
+            number(
+                250.,
+                single(ValueType::Duration),
+                Encoding::Duration { unit: seconds },
+                route(
+                    ValueType::Number,
+                    ValueType::Duration,
+                    None,
+                    Some(ReadIn::InTimeUnit(TimeUnit::Milliseconds)),
+                ),
+            ),
+            Case {
+                value: Value::TimePoint(TimePointValue::from_seconds_f64(0.25)),
+                pixel: "0.25".to_owned(),
+                from_encoding: Encoding::TimePoint { unit: seconds },
+                to: DataType::ANGLE,
+                to_encoding: Encoding::Angle {
+                    unit: AngleUnit::Radians,
+                },
+                conversion: route(ValueType::TimePoint, ValueType::Angle, None, None),
+            },
+            Case {
+                value: Value::Angle(AngleValue(std::f64::consts::PI)),
+                pixel: wgsl_float_literal(std::f64::consts::PI).unwrap(),
+                from_encoding: Encoding::Angle {
+                    unit: AngleUnit::Radians,
+                },
+                to: DataType::NUMBER,
+                to_encoding: Encoding::Number,
+                conversion: route(
+                    ValueType::Angle,
+                    ValueType::Number,
+                    Some(ReadOut::InAngleUnit(AngleUnit::Degrees)),
+                    None,
+                ),
+            },
+            Case {
+                value: Value::Frequency(FrequencyValue(2.)),
+                pixel: "2.0".to_owned(),
+                from_encoding: Encoding::Frequency,
+                to: DataType::NUMBER,
+                to_encoding: Encoding::Number,
+                conversion: route(
+                    ValueType::Frequency,
+                    ValueType::Number,
+                    Some(ReadOut::InFrequencyUnit(FrequencyUnit::Bpm)),
+                    None,
+                ),
+            },
+            Case {
+                value: Value::Length(LengthValue(-0.7)),
+                pixel: "-0.7".to_owned(),
+                from_encoding: Encoding::Length,
+                to: DataType::NUMBER,
+                to_encoding: Encoding::Number,
+                conversion: route(ValueType::Length, ValueType::Number, None, None),
+            },
+            number(
+                0.6,
+                single(ValueType::Bool),
+                Encoding::Bool,
+                route(ValueType::Number, ValueType::Bool, None, None),
+            ),
+            // A vector normalized into a direction, rounded into integers.
+            Case {
+                value: Value::Vector2(Vector2Value(glam::DVec2::new(3., -4.))),
+                pixel: "vec2f(3.0, -4.0)".to_owned(),
+                from_encoding: Encoding::Vector2,
+                to: single(ValueType::Direction2D),
+                to_encoding: Encoding::Direction2D,
+                conversion: route(ValueType::Vector2, ValueType::Direction2D, None, None),
+            },
+            Case {
+                value: Value::Vector2(Vector2Value(glam::DVec2::new(2.4, -1.))),
+                pixel: "vec2f(2.4, -1.0)".to_owned(),
+                from_encoding: Encoding::Vector2,
+                to: single(ValueType::IntVector2),
+                to_encoding: Encoding::IntVector2,
+                conversion: route(ValueType::Vector2, ValueType::IntVector2, None, None),
+            },
+            // A colour's channels in a space, and channels read into a colour.
+            colour(
+                [0.2, 0.5, 0.9],
+                1.,
+                single(ValueType::Vector3),
+                Encoding::Vector3,
+                route(
+                    ValueType::Color,
+                    ValueType::Vector3,
+                    Some(ReadOut::Channels(ColorSpaceId::Oklab)),
+                    None,
+                ),
+            ),
+            colour(
+                [0.2, 0.5, 0.9],
+                0.5,
+                single(ValueType::Vector4),
+                Encoding::Vector4,
+                route(ValueType::Color, ValueType::Vector4, None, None),
+            ),
+            Case {
+                value: Value::Vector4(Vector4Value(glam::DVec4::new(0.5, 0.25, 1., 0.5))),
+                pixel: "vec4f(0.5, 0.25, 1.0, 0.5)".to_owned(),
+                from_encoding: Encoding::Vector4,
+                to: DataType::COLOR,
+                to_encoding: straight,
+                conversion: route(ValueType::Vector4, ValueType::Color, None, None),
+            },
+            Case {
+                value: Value::Vector3(Vector3Value(glam::DVec3::new(0.6, 0.1, -0.1))),
+                pixel: "vec3f(0.6, 0.1, -0.1)".to_owned(),
+                from_encoding: Encoding::Vector3,
+                to: DataType::RADIANCE,
+                to_encoding: Encoding::relative_radiance(AlphaEncoding::Straight),
+                conversion: route(
+                    ValueType::Vector3,
+                    ValueType::Radiance,
+                    Some(ReadOut::AsIs),
+                    Some(ReadIn::Channels(ColorSpaceId::Oklab)),
+                ),
+            },
         ]
     }
 
@@ -627,6 +914,22 @@ mod tests {
                 vec![*number as f32]
             }
             Value::Integer(IntegerValue(integer)) => vec![*integer as f32],
+            Value::Bool(BoolValue(value)) => vec![if *value { 1. } else { 0. }],
+            Value::Length(LengthValue(number)) => vec![*number as f32],
+            Value::Duration(duration) => vec![duration.in_seconds_f64() as f32],
+            Value::Vector2(Vector2Value(vector))
+            | Value::Direction2D(Direction2DValue(vector)) => {
+                vector.to_array().map(|component| component as f32).to_vec()
+            }
+            Value::Vector3(Vector3Value(vector)) => {
+                vector.to_array().map(|component| component as f32).to_vec()
+            }
+            Value::Vector4(Vector4Value(vector)) => {
+                vector.to_array().map(|component| component as f32).to_vec()
+            }
+            Value::IntVector2(IntVector2Value(vector)) => {
+                vector.to_array().map(|component| component as f32).to_vec()
+            }
             Value::Angle(AngleValue(radians)) => vec![*radians as f32],
             Value::Color(color) => [color.r, color.g, color.b]
                 .map(srgb_channel_to_linear)

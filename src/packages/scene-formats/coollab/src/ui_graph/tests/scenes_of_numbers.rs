@@ -12,7 +12,7 @@ use slots::prelude::{IntegerValue, NumberValue, PathValue};
 use slots::{
     AcceptedEncodings, BundleContract, EditingSpec, Encoding, Fit, InputSlot, InputSlotContract,
     Interface, LeafType, OutputSlot, OutputSlotContract, PercentageToNumber, ProducedEncoding,
-    ResolvedFit, SlotId, ValueRange, ValueType, ValueTypeStep, WireReading,
+    ReadOut, ResolvedFit, SlotId, ValueRange, ValueType, ValueTypeStep,
 };
 use tasks::TaskContext;
 
@@ -543,15 +543,18 @@ fn number_into_level(conversion: Option<Conversion>) -> Previewed {
     }
 }
 
+/// Whether `step` reads the same numbers as another ValueType.
+fn keeps_the_numbers(step: Option<ValueTypeStep>) -> bool {
+    step.and_then(|step| step.route())
+        .is_some_and(|route| route.keeps_the_numbers())
+}
+
 /// A number into a Percentage can leave [0, 1]: read as one, kept as is by default - 1.2 is
 /// 120% of its range - wrapped when the wire says so.
 #[test]
 fn a_wire_s_choice_is_the_conversion_inserted() {
     let as_is = conversion_into(&number_into_level(None), "takes level");
-    assert_eq!(
-        as_is.conversion.value.value_type_step,
-        Some(ValueTypeStep::Relabel)
-    );
+    assert!(keeps_the_numbers(as_is.conversion.value.value_type_step));
     assert_eq!(as_is.conversion.value.fit, None);
     let wrap = Conversion {
         fit: Some(Fit::Wrap),
@@ -570,17 +573,14 @@ fn a_wire_s_choice_is_the_conversion_inserted() {
 #[test]
 fn a_stale_choice_falls_back_to_the_default_with_a_warning() {
     let remap = Conversion {
-        wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::AsIs)),
+        read_out: Some(ReadOut::OfRange(PercentageToNumber::AsIs)),
         ..Conversion::default()
     };
     let previewed = number_into_level(Some(remap));
     let (_, warnings) = compile_with_warnings(&previewed, &number_scenes()).unwrap();
     assert_eq!(warnings.len(), 1);
     let as_is = conversion_into(&previewed, "takes level");
-    assert_eq!(
-        as_is.conversion.value.value_type_step,
-        Some(ValueTypeStep::Relabel)
-    );
+    assert!(keeps_the_numbers(as_is.conversion.value.value_type_step));
 }
 
 /// A percentage of a range wired into a number is remapped onto the range stored on its wire,
@@ -606,23 +606,19 @@ fn a_percentage_into_a_number_is_remapped_onto_the_range_its_wire_stores() {
             .conversion
             .value
     };
-    let as_is = level_into_ranged_number(None);
-    assert_eq!(
-        as_is.value_type_step,
-        Some(ValueTypeStep::Relabel),
-        "the input's soft range is not followed"
-    );
+    let remap_of = |conversion| {
+        let step: Option<ValueTypeStep> = level_into_ranged_number(conversion).value_type_step;
+        let route = step.and_then(|step| step.route()).expect("a route");
+        route.out.remap_of(ValueType::Percentage).unwrap()
+    };
+    assert_eq!(remap_of(None), None, "the input's soft range is not followed");
     let onto_one_to_three = Conversion {
-        wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(
-            ValueRange::new(1.0, 3.0),
-        ))),
+        read_out: Some(ReadOut::OfRange(PercentageToNumber::Remap(ValueRange::new(
+            1.0, 3.0,
+        )))),
         ..Conversion::default()
     };
-    let Some(ValueTypeStep::Remap(remap)) =
-        level_into_ranged_number(Some(onto_one_to_three)).value_type_step
-    else {
-        panic!("a percentage remapped onto a range");
-    };
+    let remap = remap_of(Some(onto_one_to_three)).expect("a percentage remapped onto a range");
     assert_eq!(remap.applied(0.5), 2.0);
 }
 

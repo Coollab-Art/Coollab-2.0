@@ -25,7 +25,7 @@ use runtime::operations::prelude::{
     DataType, DtyColorImage, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
 use slots::prelude::*;
-use slots::{AcceptedEncodings, Encoding, ResolvedConversion, Rounding, Stored, WireReading};
+use slots::{AcceptedEncodings, Encoding, ResolvedConversion, Rounding, Stored};
 use slots::{ClockRole, InheritedRole};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -57,7 +57,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 /// which puts a switch inside a short test run.
 fn scene_index_over_time(graph: &mut HirGraph) -> Result<OutputPin<DtyInteger>> {
     // TODO(Switcher) read `current_time`, now that a time can feed a math
-    // expression (`WireReading::TimePointToNumber`): `frame_index / 30`
+    // expression, read in seconds (`slots::ReadOut::InTimeUnit`): `frame_index / 30`
     // is the same at the tests' 60 frames per second.
     let frame_index = {
         let frame_index = graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex));
@@ -71,8 +71,7 @@ fn scene_index_over_time(graph: &mut HirGraph) -> Result<OutputPin<DtyInteger>> 
         graph.add_node(expression)
     };
     let mut to_int = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
-    to_int.conversion =
-        ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Floor));
+    to_int.conversion = ResolvedConversion::number_rounded(Rounding::Floor);
     to_int.input.connect(index)?;
     Ok(graph.add_node(to_int))
 }

@@ -4,7 +4,7 @@ use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyImageSize, DtyInteger};
 use slots::prelude::IntegerValue;
-use slots::{InheritedRole, ResolvedConversion, Rounding, WireReading};
+use slots::{InheritedRole, ResolvedConversion, Rounding};
 use utils::Result;
 
 /// The size of the reference frame of the render's aspect: as wide as that aspect makes it,
@@ -46,7 +46,7 @@ impl TypedHirNode for HirReferenceFrameSize {
             let width = graph.add_node(width);
             let mut whole = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
             whole.conversion =
-                ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Round));
+                ResolvedConversion::number_rounded(Rounding::Round);
             whole.input.connect(width)?;
             graph.add_node(whole)
         };

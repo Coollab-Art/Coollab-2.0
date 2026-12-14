@@ -113,6 +113,17 @@ impl ColorSpace {
     }
 }
 
+impl schemars::JsonSchema for ColorSpaceId {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "ColorSpaceId".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let ids: Vec<&str> = ColorSpaceId::iter().map(ColorSpaceId::option_id).collect();
+        schemars::json_schema!({"type": "string", "enum": ids})
+    }
+}
+
 impl ColorSpaceId {
     /// The space it names, an RGB one holding past [0, 1]: what code reading a colour in it
     /// declares, as it may compute anything.

@@ -26,8 +26,7 @@ use runtime::Data;
 use slots::Dimension;
 use slots::prelude::{NumberValue, PercentageValue, TimePointValue, Value};
 use slots::{
-    Conversion, EditingSpec, PercentageToNumber, SlotId, SlotType, ValueRange, ValueType,
-    WireReading,
+    Conversion, EditingSpec, PercentageToNumber, ReadOut, SlotId, SlotType, ValueRange, ValueType,
 };
 
 /// Pastes a UiNode of `kind` into `scene`.
@@ -422,9 +421,9 @@ fn a_percentage_is_remapped_onto_the_range_the_input_showed_when_connected() {
         input: input_id("number"),
     };
     let onto_two_to_ten = Some(Conversion {
-        wire_reading: Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(
-            ValueRange::new(2.0, 10.0),
-        ))),
+        read_out: Some(ReadOut::OfRange(PercentageToNumber::Remap(ValueRange::new(
+            2.0, 10.0,
+        )))),
         ..Conversion::default()
     });
     assert_eq!(

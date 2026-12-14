@@ -1,11 +1,14 @@
 mod fit;
+mod legacy;
 mod offer;
 mod reading;
+mod route;
 mod value_type_step;
 
 pub use fit::*;
 pub use offer::*;
 pub use reading::*;
+pub use route::*;
 pub use value_type_step::*;
 
 use crate::ResolutionSource;
@@ -16,15 +19,17 @@ use serde::{Deserialize, Serialize};
 /// own choices, so an invalid pair can't be written. Applied in order: the ValueType conversion,
 /// the fit - and for a function read as stored data, the bake, at its resolution. A colour losing
 /// its alpha loses it as the input it goes into declares (`Offer::alpha_removal`): the choice
-/// earlier releases stored on a wire is read and ignored. See `264-Wire Conversions.md` and
-/// `357-Alpha Forwarding.md`.
-#[derive(
-    Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
-)]
+/// earlier releases stored on a wire is read and ignored. Each part `None` is its offer's default,
+/// or nothing where it offers none. Reads also the `wire_reading` earlier releases stored, never
+/// writing it (`legacy.rs`). See `264-Wire Conversions.md` and `357-Alpha Forwarding.md`.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, schemars::JsonSchema)]
 pub struct Conversion {
-    /// Present when its offer reads one ValueType as another.
+    /// How what arrives is read as its family's plain type ([`Route::out`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub wire_reading: Option<WireReading>,
+    pub read_out: Option<ReadOut>,
+    /// How the plain type is read as the input's ValueType ([`Route::into`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_in: Option<ReadIn>,
     /// Present when what arrives can leave what its offer fits it into ([`FitTarget`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<Fit>,
@@ -32,6 +37,12 @@ pub struct Conversion {
     /// own source falls back ([`ResolutionOffer`]): `None` for that source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<ResolutionSource>,
+}
+
+impl<'de> Deserialize<'de> for Conversion {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        legacy::StoredConversion::deserialize(deserializer).map(Conversion::from)
+    }
 }
 
 #[cfg(test)]
@@ -42,9 +53,8 @@ mod tests {
     #[test]
     fn a_conversion_reads_back_as_it_was_written() {
         let conversion = Conversion {
-            wire_reading: Some(WireReading::DurationToNumber(TimeUnit::Beats(
-                Tempo::DEFAULT,
-            ))),
+            read_out: Some(ReadOut::InTimeUnit(TimeUnit::Beats(Tempo::DEFAULT))),
+            read_in: Some(ReadIn::Channels(crate::ColorSpaceId::Oklab)),
             fit: Some(Fit::Remap(ValueRange::new(2., 5.))),
             resolution: Some(ResolutionSource::FromInput(
                 crate::SlotId::new("size").unwrap(),

@@ -185,13 +185,13 @@ mod tests {
                 }
             };
         let rounded_and_wrapped = Conversion {
-            wire_reading: Some(slots::WireReading::NumberToInteger(slots::Rounding::Ceil)),
+            read_in: Some(slots::ReadIn::Rounded(slots::Rounding::Ceil)),
             fit: Some(slots::Fit::Wrap),
             ..Conversion::default()
         };
         set_wire_conversion(&doc, scene, wire.to, Some(&rounded_and_wrapped)).unwrap();
         let wrapped = Conversion {
-            wire_reading: None,
+            read_in: None,
             ..rounded_and_wrapped
         };
         set_wire_conversion(&doc, scene, wire.to, Some(&wrapped)).unwrap();

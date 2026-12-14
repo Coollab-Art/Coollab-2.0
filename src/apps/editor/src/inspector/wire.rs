@@ -10,9 +10,9 @@ use crate::wire_conversion::{ChoiceLabel, range_label, resolution_choice_label};
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
-    AngleUnit, ColorToNumber, Domain, DragSpeed, Fit, FitTarget, FrequencyUnit, PercentageToNumber,
-    PercentageToPercentage, RadianceToColor, ResolutionOffer, ResolutionSource, Rounding, Tempo,
-    TimeUnit, TruthThreshold, ValueRange, WireReading,
+    AngleUnit, ColorSpaceId, ColorToNumber, Domain, DragSpeed, Fit, FitTarget, FrequencyUnit,
+    PercentageToNumber, RadianceToColor, ReadIn, ReadOut, ResolutionOffer, ResolutionSource,
+    Rounding, Tempo, TimeUnit, TruthThreshold, ValueRange,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
@@ -64,9 +64,19 @@ pub(super) fn show_wire(
     let mut edited = current.clone();
     let mut released = false;
     ui.push_id(("inspector_wire", wire), |ui| {
-        if let Some(reading) = &mut edited.wire_reading {
+        // Each half shows what it applies, its default where the wire stores none, and is stored
+        // once edited.
+        if let Some(route) = offer.chosen_route(&current) {
+            let (mut out, mut into) = (route.out, route.into);
             let shown_range = || document.input_shown_range(wire.to);
-            reading_editor(ui, reading, shown, shown_range, &mut released);
+            read_out_editor(ui, &mut out, shown, shown_range, &mut released);
+            read_in_editor(ui, &mut into, &mut released);
+            if out != route.out {
+                edited.read_out = Some(out);
+            }
+            if into != route.into {
+                edited.read_in = Some(into);
+            }
         }
         if let (Some(fit), Some(target)) = (&mut edited.fit, offer.fit_into()) {
             fit_editor(ui, fit, target, shown, &mut released);
@@ -93,115 +103,147 @@ pub(super) fn show_wire(
     );
 }
 
-/// `reading`, the reading of a wire into an input whose values are shown as `shown` says, and
-/// whose control shows `shown_range` when it has both ends (`Document::input_shown_range`).
-fn reading_editor(
+/// `out`, how a wire reads what it carries as plain numbers, into an input whose values are shown
+/// as `shown` says, and whose control shows `shown_range` when it has both ends
+/// (`Document::input_shown_range`). Nothing for the same numbers.
+fn read_out_editor(
     ui: &mut Ui,
-    reading: &mut WireReading,
+    out: &mut ReadOut,
     shown: Shown,
     shown_range: impl FnOnce() -> Option<ValueRange>,
     released: &mut bool,
 ) {
-    match reading {
-        WireReading::NumberToInteger(rounding) | WireReading::Size2DToImageSize(rounding) => {
-            variant_dropdown(
-                ui,
-                "Rounding",
-                rounding,
-                &Rounding::iter().collect::<Vec<_>>(),
-            );
-        }
-        WireReading::PercentageToNumber(reading) => {
-            let shown_range = shown_range();
-            let current_range = match reading {
-                PercentageToNumber::Remap(range) => *range,
-                PercentageToNumber::AsIs => shown_range.unwrap_or(ValueRange::new(0.0, 1.0)),
-            };
-            variant_dropdown(
-                ui,
-                "Percentage",
-                reading,
-                &[
-                    PercentageToNumber::AsIs,
-                    PercentageToNumber::Remap(current_range),
-                ],
-            );
-            if let PercentageToNumber::Remap(range) = reading {
-                range_editor(ui, "Onto", range, shown, released);
-                // Copied onto the wire when connected, the input's range is not followed after.
-                if let Some(shown_range) = shown_range
-                    && *range != shown_range
-                {
-                    let input_range = range_label(shown_range, shown);
-                    hint(ui, &format!("The input shows {input_range}."));
-                    if ui
-                        .button("Reset to the input's current range")
-                        .on_hover_text("Copy the range the input shows now onto the wire")
-                        .clicked()
-                    {
-                        *range = shown_range;
-                        *released = true;
-                    }
-                }
-            }
-        }
-        WireReading::PercentageToPercentage(reading) => variant_dropdown(
+    match out {
+        ReadOut::AsIs => {}
+        ReadOut::InTimeUnit(unit) => time_unit_editor(ui, "Read in", unit, released),
+        ReadOut::InFrequencyUnit(unit) => variant_dropdown(
             ui,
-            "Percentage",
-            reading,
-            &[PercentageToPercentage::Remap, PercentageToPercentage::AsIs],
+            "Read in",
+            unit,
+            &FrequencyUnit::iter().collect::<Vec<_>>(),
         ),
-        WireReading::RadianceToColor(reading) => variant_dropdown(
-            ui,
-            "Shown as",
-            reading,
-            &RadianceToColor::iter().collect::<Vec<_>>(),
-        ),
-        WireReading::ColorToNumber(reading) => variant_dropdown(
+        ReadOut::InAngleUnit(unit) => {
+            variant_dropdown(ui, "Read in", unit, &AngleUnit::iter().collect::<Vec<_>>())
+        }
+        ReadOut::OfRange(reading) => percentage_editor(ui, reading, shown, shown_range, released),
+        ReadOut::ColorAsNumber(reading) => variant_dropdown(
             ui,
             "Read as",
             reading,
             &ColorToNumber::iter().collect::<Vec<_>>(),
         ),
-        WireReading::DurationToNumber(unit)
-        | WireReading::NumberToDuration(unit)
-        | WireReading::TimePointToNumber(unit) => {
-            let tempo = match unit {
-                TimeUnit::Beats(tempo) => *tempo,
-                TimeUnit::Seconds | TimeUnit::Milliseconds | TimeUnit::Minutes => Tempo::DEFAULT,
-            };
-            variant_dropdown(
-                ui,
-                "In",
-                unit,
-                &[
-                    TimeUnit::Seconds,
-                    TimeUnit::Milliseconds,
-                    TimeUnit::Minutes,
-                    TimeUnit::Beats(tempo),
-                ],
-            );
-            if let TimeUnit::Beats(Tempo(bpm)) = unit {
-                let tempo = NumberWidget::new(&mut bpm.0)
-                    .speed(DragSpeed::Linear { per_cm: 10.0 })
-                    .domain(Some(Domain::POSITIVE))
-                    .suffix(" BPM");
-                labelled_number(ui, "Tempo", tempo, released);
-            }
+        ReadOut::Channels(space) => variant_dropdown(
+            ui,
+            "Channels in",
+            space,
+            &ColorSpaceId::iter().collect::<Vec<_>>(),
+        ),
+    }
+}
+
+/// `into`, how a wire reads plain numbers as what its input takes. Nothing where there is no
+/// choice: the same numbers, a vector normalized into a direction.
+fn read_in_editor(ui: &mut Ui, into: &mut ReadIn, released: &mut bool) {
+    match into {
+        ReadIn::AsIs | ReadIn::Normalized => {}
+        ReadIn::InTimeUnit(unit) => time_unit_editor(ui, "As", unit, released),
+        ReadIn::InFrequencyUnit(unit) => {
+            variant_dropdown(ui, "As", unit, &FrequencyUnit::iter().collect::<Vec<_>>())
         }
-        WireReading::NumberToAngle(unit) => {
-            variant_dropdown(ui, "In", unit, &AngleUnit::iter().collect::<Vec<_>>())
+        ReadIn::InAngleUnit(unit) => {
+            variant_dropdown(ui, "As", unit, &AngleUnit::iter().collect::<Vec<_>>())
         }
-        WireReading::FrequencyToNumber(unit) => {
-            variant_dropdown(ui, "In", unit, &FrequencyUnit::iter().collect::<Vec<_>>())
-        }
-        // Nothing to choose: true is 1, false 0.
-        WireReading::BoolToNumber => {}
-        WireReading::NumberToBool(TruthThreshold(threshold)) => {
+        ReadIn::Rounded(rounding) => variant_dropdown(
+            ui,
+            "Rounding",
+            rounding,
+            &Rounding::iter().collect::<Vec<_>>(),
+        ),
+        ReadIn::AboveThreshold(TruthThreshold(threshold)) => {
             let threshold =
                 NumberWidget::new(&mut threshold.0).speed(DragSpeed::Linear { per_cm: 0.2 });
             labelled_number(ui, "True above", threshold, released);
         }
+        ReadIn::Channels(space) => variant_dropdown(
+            ui,
+            "From channels in",
+            space,
+            &ColorSpaceId::iter().collect::<Vec<_>>(),
+        ),
+        ReadIn::ShownAsColor(reading) => variant_dropdown(
+            ui,
+            "Shown as",
+            reading,
+            &RadianceToColor::iter().collect::<Vec<_>>(),
+        ),
+    }
+}
+
+/// `reading`, a percentage read as is or remapped onto a range, shown as `shown` says.
+fn percentage_editor(
+    ui: &mut Ui,
+    reading: &mut PercentageToNumber,
+    shown: Shown,
+    shown_range: impl FnOnce() -> Option<ValueRange>,
+    released: &mut bool,
+) {
+    let shown_range = shown_range();
+    let current_range = match reading {
+        PercentageToNumber::Remap(range) => *range,
+        PercentageToNumber::AsIs => shown_range.unwrap_or(ValueRange::new(0.0, 1.0)),
+    };
+    variant_dropdown(
+        ui,
+        "Percentage",
+        reading,
+        &[
+            PercentageToNumber::AsIs,
+            PercentageToNumber::Remap(current_range),
+        ],
+    );
+    if let PercentageToNumber::Remap(range) = reading {
+        range_editor(ui, "Onto", range, shown, released);
+        // Copied onto the wire when connected, the input's range is not followed after.
+        if let Some(shown_range) = shown_range
+            && *range != shown_range
+        {
+            let input_range = range_label(shown_range, shown);
+            hint(ui, &format!("The input shows {input_range}."));
+            if ui
+                .button("Reset to the input's current range")
+                .on_hover_text("Copy the range the input shows now onto the wire")
+                .clicked()
+            {
+                *range = shown_range;
+                *released = true;
+            }
+        }
+    }
+}
+
+/// `unit`, a time's, after `label`, the tempo of beats editable.
+fn time_unit_editor(ui: &mut Ui, label: &str, unit: &mut TimeUnit, released: &mut bool) {
+    let tempo = match unit {
+        TimeUnit::Beats(tempo) => *tempo,
+        TimeUnit::Seconds | TimeUnit::Milliseconds | TimeUnit::Minutes => Tempo::DEFAULT,
+    };
+    variant_dropdown(
+        ui,
+        label,
+        unit,
+        &[
+            TimeUnit::Seconds,
+            TimeUnit::Milliseconds,
+            TimeUnit::Minutes,
+            TimeUnit::Beats(tempo),
+        ],
+    );
+    if let TimeUnit::Beats(Tempo(bpm)) = unit {
+        let tempo = NumberWidget::new(&mut bpm.0)
+            .speed(DragSpeed::Linear { per_cm: 10.0 })
+            .domain(Some(Domain::POSITIVE))
+            .suffix(" BPM");
+        labelled_number(ui, "Tempo", tempo, released);
     }
 }
 

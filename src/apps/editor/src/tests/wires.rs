@@ -20,8 +20,8 @@ use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{OutPin, Wire};
 use slots::{
-    Application, Conversion, QuickFix, RadianceToColor, Rounding, TruthThreshold, ValueTypeStep,
-    WireReading,
+    Application, Conversion, QuickFix, RadianceToColor, ReadIn, Rounding, TruthThreshold,
+    ValueTypeStep,
 };
 use utils::ErrorKind;
 use utils::FloatBits;
@@ -122,13 +122,13 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
         "a subtype, black or white once a colour"
     );
     assert_eq!(
-        offered_kind(&editor, into_bool),
-        Some(ValueTypeStep::Reading(WireReading::NumberToBool(
-            TruthThreshold::DEFAULT
-        )))
+        offered_kind(&editor, into_bool)
+            .and_then(|step| step.route())
+            .map(|route| route.into),
+        Some(ReadIn::AboveThreshold(TruthThreshold::DEFAULT))
     );
     let above_one = Conversion {
-        wire_reading: Some(WireReading::NumberToBool(TruthThreshold(FloatBits(1.0)))),
+        read_in: Some(ReadIn::AboveThreshold(TruthThreshold(FloatBits(1.0)))),
         ..Conversion::default()
     };
     editor
@@ -154,7 +154,7 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
 
 fn floor() -> Conversion {
     Conversion {
-        wire_reading: Some(WireReading::NumberToInteger(Rounding::Floor)),
+        read_in: Some(ReadIn::Rounded(Rounding::Floor)),
         ..Conversion::default()
     }
 }
@@ -167,10 +167,10 @@ fn a_conversion_chosen_on_a_wire_recompiles_and_shows_in_the_inspector() {
     let wire = number_into_integer(&mut editor);
     assert!(wires(&editor).contains(&wire));
     assert_eq!(
-        offered_kind(&editor, wire),
-        Some(ValueTypeStep::Reading(WireReading::NumberToInteger(
-            Rounding::Round
-        )))
+        offered_kind(&editor, wire)
+            .and_then(|step| step.route())
+            .map(|route| route.into),
+        Some(ReadIn::Rounded(Rounding::Round))
     );
 
     let key = |editor: &TestEditor| {
@@ -210,7 +210,7 @@ fn a_conversion_of_other_types_is_refused() {
     let mut editor = TestEditor::new();
     let wire = number_into_integer(&mut editor);
     let tonemap = Conversion {
-        wire_reading: Some(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
+        read_in: Some(ReadIn::ShownAsColor(RadianceToColor::Tonemap)),
         ..Conversion::default()
     };
     let answer = editor

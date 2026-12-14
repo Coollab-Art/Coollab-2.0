@@ -13,7 +13,7 @@ use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
-use slots::{Conversion, Fit, ResolutionSource, Rounding, WireReading};
+use slots::{Conversion, Fit, ReadIn, ResolutionSource, Rounding};
 use std::collections::BTreeSet;
 
 fn text_of(editor: &mut TestEditor, nodes: &[NodeId]) -> String {
@@ -306,7 +306,7 @@ fn a_wire_s_conversion_is_pasted_and_duplicated_with_it() {
         })
         .unwrap();
     let floor = Conversion {
-        wire_reading: Some(WireReading::NumberToInteger(Rounding::Floor)),
+        read_in: Some(ReadIn::Rounded(Rounding::Floor)),
         fit: Some(Fit::Clamp),
         ..Conversion::default()
     };

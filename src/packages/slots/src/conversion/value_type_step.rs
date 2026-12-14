@@ -1,8 +1,5 @@
-use super::{
-    Affine, ColorToNumber, FrequencyUnit, PercentageToNumber, PercentageToPercentage,
-    RadianceToColor, Rounding, TimeUnit, TruthThreshold, WireReading,
-};
-use crate::{AngleUnit, EnumValueBridge, SlotType, ValueType};
+use super::{ReadIn, ReadOut, Route};
+use crate::{EnumValueBridge, SlotType, ValueType};
 use std::mem::discriminant;
 
 /// What a conversion op does to a value's ValueType.
@@ -15,32 +12,19 @@ pub enum ValueTypeStep {
     /// in a `vec4`, an enum in an `int`): inserted by the compiler alone for
     /// a uniform field, never offered on a wire.
     ShaderStorage,
-    /// The same numbers, read as another ValueType: a number read as a percentage of a range
-    /// (`Percentage`, `SignedPercentage`) or as an `Opacity`, which a [`Fit`](super::Fit) may bring
-    /// into its range, a `Percentage` read as an `Opacity`, or a percentage read as is, which a
-    /// reading resolves into ([`WireReading::resolved_step`]).
-    Relabel,
-    /// A percentage of a range read as a number or as the other percentage, its range mapped onto
-    /// another: what a reading remapping it resolves into ([`WireReading::resolved_step`]), never
-    /// offered.
-    Remap(Affine),
-    /// A bare number read as a `Length`, the same value, in its dimension's one unit
-    /// (`slots`'s `frame.rs`): 1 is half the image's height in 2D, a meter in 3D. Only a
-    /// number into a length, never back, which would forget what it measures. See
-    /// `315-Lifting and the Domain Rule.md` and `Length Unit.md`.
-    NumberAsLength,
     /// An enum of a Rust type into the position of its label among the type's labels
     /// (`EnumValueBridge::labels`), its int ignored, so a value saved before the options were
     /// reordered still selects its option: inserted by the code that knows the type, never
     /// offered on a wire. Errs on a label that is no option. See `86-Enum Value Model.md`.
     EnumPosition(&'static [&'static str]),
-    /// As a wire reads it.
-    Reading(WireReading),
+    /// Through the plain type of a family both ValueTypes are in, each half as the wire chooses.
+    Route(Route),
     /// A `SignedDistance` drawn into its coverage, an opacity - 1 inside, 0 outside, antialiased
     /// over the footprint its consumer evaluates it at (`footprint()`: a pixel) - then read as an
     /// opacity is, into what `is_drawn_into` accepts. Never asked about, as a subtype; only from
-    /// a function of a position, which a footprint is the size of an area of. Its distance is read
-    /// by a UiNode saying so (`350-Shapes Read as Numbers.md`).
+    /// a function of a position, which a footprint is the size of an area of: a single distance
+    /// takes the route reading its distance ([`Self::route_between`]). A function's distance is
+    /// read by a UiNode saying so (`350-Shapes Read as Numbers.md`).
     Drawn,
 }
 
@@ -50,86 +34,33 @@ impl ValueTypeStep {
         ValueTypeStep::EnumPosition(T::labels())
     }
 
-    /// The step from a value of `from` to one of another ValueType, `to`, a
-    /// reading at its default; `None` when no step makes sense. A ValueType
-    /// reaching an entry through a subtype (`Integer` into `Percentage`,
-    /// through `Number`) takes that entry. Never `ShaderStorage`, which only
-    /// the runtime knows. `Drawn` whatever the forms, which only a function of a position
-    /// may take (`plug`).
+    /// The step from a value of `from` to one of another ValueType, `to`, a route at its
+    /// defaults; `None` when no step makes sense. In order: a subtype, a `SignedDistance` drawn,
+    /// `Radiance` shown as a `Color`, then the route through a family both are in. Never
+    /// `ShaderStorage`, which only the runtime knows. `Drawn` whatever the forms, which only a
+    /// function of a position takes (`plug`), and a `SignedDistance` into anything else `None`.
     pub fn between(from: &ValueType, to: &ValueType) -> Option<ValueTypeStep> {
         if from.is_subtype_of(to) {
             return Some(ValueTypeStep::Subtype);
         }
-        if *from == ValueType::SignedDistance && is_drawn_into(to) {
-            return Some(ValueTypeStep::Drawn);
+        if *from == ValueType::SignedDistance {
+            return is_drawn_into(to).then_some(ValueTypeStep::Drawn);
         }
-        let reaches = |value_type: ValueType| from.is_subtype_of(&value_type);
-        let reading = match to {
-            ValueType::Integer
-            | ValueType::Percentage
-            | ValueType::SignedPercentage
-            | ValueType::Opacity
-                if reaches(ValueType::Bool) =>
-            {
-                WireReading::BoolToNumber
-            }
-            ValueType::Bool if reaches(ValueType::SignedPercentage) => {
-                WireReading::NumberToBool(TruthThreshold::SIGNED)
-            }
-            ValueType::Bool if reaches(ValueType::Number) || reaches(ValueType::Percentage) => {
-                WireReading::NumberToBool(TruthThreshold::DEFAULT)
-            }
-            // A percentage of [0, 1] is already how present something is, 50% half there.
-            ValueType::Opacity if reaches(ValueType::Number) || *from == ValueType::Percentage => {
-                return Some(ValueTypeStep::Relabel);
-            }
-            ValueType::Number if from.percentage_range().is_some() => {
-                WireReading::PercentageToNumber(PercentageToNumber::default())
-            }
-            ValueType::Number | ValueType::Percentage | ValueType::Opacity
-                if reaches(ValueType::Radiance) && !reaches(ValueType::Number) =>
-            {
-                WireReading::ColorToNumber(ColorToNumber::default())
-            }
-            ValueType::Percentage | ValueType::SignedPercentage
-                if from.percentage_range().is_some() =>
-            {
-                WireReading::PercentageToPercentage(PercentageToPercentage::default())
-            }
-            ValueType::Percentage | ValueType::SignedPercentage if reaches(ValueType::Number) => {
-                return Some(ValueTypeStep::Relabel);
-            }
-            ValueType::Integer if reaches(ValueType::Number) => {
-                WireReading::NumberToInteger(Rounding::default())
-            }
-            ValueType::Length if reaches(ValueType::Number) => {
-                return Some(ValueTypeStep::NumberAsLength);
-            }
-            ValueType::Color if reaches(ValueType::Radiance) => {
-                WireReading::RadianceToColor(RadianceToColor::default())
-            }
-            ValueType::Number if reaches(ValueType::Duration) => {
-                WireReading::DurationToNumber(TimeUnit::default())
-            }
-            ValueType::Duration if reaches(ValueType::Number) => {
-                WireReading::NumberToDuration(TimeUnit::default())
-            }
-            ValueType::Number if reaches(ValueType::TimePoint) => {
-                WireReading::TimePointToNumber(TimeUnit::default())
-            }
-            // In turns: 0 to 1 is a whole turn, seconds turns per second.
-            ValueType::Angle if reaches(ValueType::Number) => {
-                WireReading::NumberToAngle(AngleUnit::Turns)
-            }
-            ValueType::Number if reaches(ValueType::Frequency) => {
-                WireReading::FrequencyToNumber(FrequencyUnit::default())
-            }
-            ValueType::ImageSize if reaches(ValueType::Size2D) => {
-                WireReading::Size2DToImageSize(Rounding::default())
-            }
-            _ => return None,
-        };
-        Some(ValueTypeStep::Reading(reading))
+        Self::route_between(from, to)
+    }
+
+    /// The route from `from` to `to` at its defaults, what is no subtype, drawing nothing - a
+    /// single `SignedDistance` read as its distance. `Radiance` into a `Color` is read as its
+    /// linear channels, then shown.
+    pub fn route_between(from: &ValueType, to: &ValueType) -> Option<ValueTypeStep> {
+        if (*from, *to) == (ValueType::Radiance, ValueType::Color) {
+            return Some(ValueTypeStep::Route(Route {
+                family: super::Family::Vector4,
+                out: ReadOut::AsIs,
+                into: ReadIn::ShownAsColor(super::RadianceToColor::default()),
+            }));
+        }
+        Route::between(*from, *to).map(ValueTypeStep::Route)
     }
 
     /// The step a single value of `from` takes into `to` that no one is asked about: a subtype's,
@@ -148,48 +79,47 @@ impl ValueTypeStep {
     /// Whether it is the same step as `other`, whatever each one chooses.
     pub fn is_same_step_as(&self, other: &ValueTypeStep) -> bool {
         match (self, other) {
-            (ValueTypeStep::Reading(reading), ValueTypeStep::Reading(other)) => {
-                discriminant(reading) == discriminant(other)
+            (ValueTypeStep::Route(route), ValueTypeStep::Route(other)) => {
+                route.is_same_route_as(other)
             }
             (step, other) => discriminant(step) == discriminant(other),
         }
     }
 
-    /// Whether `resolved` is what a choice of it resolves into ([`WireReading::resolved_step`]):
-    /// a percentage's reading as a relabel or a remap.
-    pub fn resolves_into(&self, resolved: &ValueTypeStep) -> bool {
-        matches!(
-            (self, resolved),
-            (
-                ValueTypeStep::Reading(
-                    WireReading::PercentageToNumber(_) | WireReading::PercentageToPercentage(_)
-                ),
-                ValueTypeStep::Relabel | ValueTypeStep::Remap(_)
-            )
-        )
+    /// The route it takes, if it is one.
+    pub fn route(&self) -> Option<Route> {
+        match self {
+            ValueTypeStep::Route(route) => Some(*route),
+            ValueTypeStep::Subtype
+            | ValueTypeStep::ShaderStorage
+            | ValueTypeStep::EnumPosition(_)
+            | ValueTypeStep::Drawn => None,
+        }
     }
 }
 
 /// Whether a shape is drawn into `to` ([`ValueTypeStep::Drawn`]): what an `Opacity` reaches by a
 /// subtype (a `Number`, white at that alpha a colour), or as the same number read as another
 /// ValueType (a `Percentage`, a `Length`: a coverage in [0, 1] needs no fit into its domain) - never
-/// rounded into an `Integer` nor thresholded into a `Bool`.
+/// rounded into an `Integer`, thresholded into a `Bool` nor read in a unit.
 fn is_drawn_into(to: &ValueType) -> bool {
     // Never drawn again: an `Opacity` is no `SignedDistance`.
-    matches!(
-        ValueTypeStep::between(&ValueType::Opacity, to),
-        Some(ValueTypeStep::Subtype | ValueTypeStep::Relabel | ValueTypeStep::NumberAsLength)
-    )
+    match ValueTypeStep::between(&ValueType::Opacity, to) {
+        Some(ValueTypeStep::Subtype) => true,
+        Some(ValueTypeStep::Route(route)) => route.keeps_the_numbers(),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Form;
+    use crate::{Family, Form, RadianceToColor};
 
     /// A signed distance is drawn into what an opacity reads as keeping its number - a number, a
     /// length (a Disk sizing a Checkerboard), a colour - never read as its distance; not into what
-    /// an opacity reaches rounded or thresholded.
+    /// an opacity reaches rounded, thresholded or in a unit, which a single distance reaches by
+    /// its route.
     #[test]
     fn a_signed_distance_is_drawn_into_what_an_opacity_reads_as() {
         for to in [
@@ -206,6 +136,11 @@ mod tests {
                 Some(ValueTypeStep::Drawn),
                 "into {to:?}"
             );
+            assert!(
+                (ValueTypeStep::route_between(&ValueType::SignedDistance, &to))
+                    .is_some_and(|step| step.route().is_some()),
+                "a single distance into {to:?}"
+            );
         }
         for to in [ValueType::Integer, ValueType::Bool, ValueType::Angle] {
             assert_eq!(
@@ -213,33 +148,30 @@ mod tests {
                 None,
                 "into {to:?}"
             );
+            assert!(
+                ValueTypeStep::route_between(&ValueType::SignedDistance, &to).is_some(),
+                "a single distance into {to:?}"
+            );
         }
     }
 
-    /// A bare number, or what reaches one by a subtype, is read as a length; a length is never
-    /// read back as a number, nor a number as a position.
+    /// A number and a length, a vector and a position, read as each other both ways, the same
+    /// numbers.
     #[test]
-    fn a_number_is_read_as_a_length_one_way() {
-        for from in [ValueType::Number, ValueType::Integer, ValueType::Index] {
-            assert_eq!(
-                ValueTypeStep::between(&from, &ValueType::Length),
-                Some(ValueTypeStep::NumberAsLength),
-                "from {from:?}"
+    fn the_same_numbers_read_both_ways() {
+        for (from, to) in [
+            (ValueType::Number, ValueType::Length),
+            (ValueType::Length, ValueType::Number),
+            (ValueType::Vector2, ValueType::Position2D),
+            (ValueType::Position2D, ValueType::Size2D),
+        ] {
+            assert!(
+                ValueTypeStep::between(&from, &to)
+                    .and_then(|step| step.route())
+                    .is_some_and(|route| route.keeps_the_numbers()),
+                "{from:?} into {to:?}"
             );
         }
-        assert_eq!(
-            ValueTypeStep::between(&ValueType::Length, &ValueType::Number),
-            None
-        );
-        assert_eq!(
-            ValueTypeStep::between(&ValueType::Percentage, &ValueType::Length),
-            None,
-            "a Percentage reaches a Number only through a reading"
-        );
-        assert_eq!(
-            ValueTypeStep::between(&ValueType::Vector2, &ValueType::Position2D),
-            None
-        );
     }
 
     /// Only a subtype of single values is implicit, never losing an optional's absence: a number
@@ -296,15 +228,17 @@ mod tests {
         );
         assert_eq!(
             ValueTypeStep::between(&ValueType::Radiance, &ValueType::Color),
-            Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
-                RadianceToColor::Tonemap
-            )))
+            Some(ValueTypeStep::Route(Route {
+                family: Family::Vector4,
+                out: ReadOut::AsIs,
+                into: ReadIn::ShownAsColor(RadianceToColor::Tonemap),
+            }))
         );
         assert_eq!(
-            ValueTypeStep::between(&ValueType::Radiance, &ValueType::Number),
-            Some(ValueTypeStep::Reading(WireReading::ColorToNumber(
-                ColorToNumber::Lightness
-            )))
+            ValueTypeStep::between(&ValueType::Radiance, &ValueType::Number)
+                .and_then(|step| step.route())
+                .map(|route| route.out),
+            Some(ReadOut::ColorAsNumber(crate::ColorToNumber::Lightness))
         );
     }
 }

@@ -38,7 +38,7 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 /// rather than misread; this build reads every older one's shapes as they
 /// are, never rewriting them (`guidelines/GENERAL.md`), but where a note below
 /// says an older value is read otherwise.
-/// - 2: `WireReading::NumberToDuration`.
+/// - 2: a wire's `wire_reading` `NumberToDuration`.
 /// - 3: a graph scene's image Input UiNode owns its stand-in, wired into its `default_function`
 ///   input, which an older Input lacks.
 /// - 4: `SceneCopySource::Video`, a video file as a scene.
@@ -49,11 +49,13 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 /// - 7: `UiNodeKind::Expression`, a Math Expression UiNode: a variant an older build refuses.
 /// - 8: `UiNodeKind::AudioLevels`, an Audio Levels UiNode: a variant an older build refuses.
 /// - 9: no build wrote it.
-/// - 10: `WireReading::NumberToAngle`.
+/// - 10: a wire's `wire_reading` `NumberToAngle`.
 /// - 11: the `audio` root map, the project's audio source. An older build - a format 10 one
 ///   included - reads past a root map it doesn't know, but takes the file it names for one
 ///   nothing uses, which its cleanup offers to remove, ticked by default.
-pub const DOCUMENT_FORMAT: u32 = 11;
+/// - 12: a wire's conversion in two halves (`read_out`, `read_in`), which an older build reads
+///   past, losing the choice. An older project's `wire_reading` is read into them.
+pub const DOCUMENT_FORMAT: u32 = 12;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

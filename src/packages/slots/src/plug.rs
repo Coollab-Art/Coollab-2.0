@@ -1,9 +1,9 @@
 use crate::conversion::WireValueTypes;
 use crate::{
-    AlphaRemoval, Application, Blocked, Carrier, ConvertedInto, Dimension, Domain, Feeding,
+    AlphaRemoval, Application, Blocked, Carrier, ConvertedInto, Dimension, Domain, Family, Feeding,
     FitTarget, Form, InputKind, InputSlotContract, LeafType, Offer, OptionId, OutputSlotContract,
     RadianceToColor, ReadPoint, ResolutionOffer, ResolutionSource, SlotId, SlotType,
-    StorageRequirement, ValueType, ValueTypeStep, WireReading, fits_the_domain_of, lifted_type,
+    ReadIn, Route, StorageRequirement, ValueType, ValueTypeStep, fits_the_domain_of, lifted_type,
     parameters_besides_the_point, refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
@@ -543,16 +543,27 @@ fn type_conversion(
     let kind = if from.value_type() == to.value_type() {
         None
     } else {
-        Some(
-            match ValueTypeStep::between(from.value_type(), to.value_type())? {
-                ValueTypeStep::Reading(WireReading::RadianceToColor(_)) => {
-                    ValueTypeStep::Reading(WireReading::RadianceToColor(reader.radiance_to_color))
-                }
-                // A pixel gives its antialiasing a width: a single distance has none.
-                ValueTypeStep::Drawn if !from.form().is_function_of_a_position_2d() => return None,
-                step => step,
-            },
-        )
+        // A pixel gives its antialiasing a width: a single distance has none, and reads as its
+        // distance.
+        let step = if *from.value_type() == ValueType::SignedDistance
+            && !from.form().is_function_of_a_position_2d()
+        {
+            ValueTypeStep::route_between(from.value_type(), to.value_type())?
+        } else {
+            ValueTypeStep::between(from.value_type(), to.value_type())?
+        };
+        Some(match step {
+            ValueTypeStep::Route(
+                route @ Route {
+                    into: ReadIn::ShownAsColor(_),
+                    ..
+                },
+            ) => ValueTypeStep::Route(Route {
+                into: ReadIn::ShownAsColor(reader.radiance_to_color),
+                ..route
+            }),
+            step => step,
+        })
     };
     Some((kind, alpha_step(from, to, reader.alpha_removal)))
 }
@@ -560,7 +571,11 @@ fn type_conversion(
 /// A colour with alpha into a slot without loses it as the reader declares, one of a ValueType
 /// compositing over black means nothing to (a direction read of a colour) always dropping it.
 fn alpha_step(from: &LeafType, to: &LeafType, alpha_removal: AlphaRemoval) -> Option<AlphaRemoval> {
-    if !from.wrappers().with_alpha || to.wrappers().with_alpha {
+    // Into four numbers, the alpha is the fourth.
+    if !from.wrappers().with_alpha
+        || to.wrappers().with_alpha
+        || to.value_type().families() == [Family::Vector4]
+    {
         return None;
     }
     let is_composited = matches!(
@@ -578,9 +593,9 @@ fn alpha_step(from: &LeafType, to: &LeafType, alpha_removal: AlphaRemoval) -> Op
 mod tests {
     use super::*;
     use crate::{
-        Affine, AngleUnit, ColorToNumber, Conversion, Fit, FrequencyUnit, PercentageToNumber,
-        PercentageToPercentage, RadianceToColor, Rounding, SubtypeReading, TimeUnit,
-        TruthThreshold, ValueRange, WireReading,
+        Affine, AngleUnit, ColorSpaceId, ColorToNumber, Conversion, Fit, FrequencyUnit,
+        PercentageToNumber, RadianceToColor, ReadOut, Rounding, SubtypeReading, TimeUnit,
+        TruthThreshold, ValueRange,
     };
 
     fn single(value_type: ValueType) -> SlotType {
@@ -648,8 +663,15 @@ mod tests {
         allowed(plug).value_type_step()
     }
 
-    fn reading(reading: WireReading) -> Option<ValueTypeStep> {
-        Some(ValueTypeStep::Reading(reading))
+    /// The route a plug offers, at its defaults.
+    fn route_of(plug: Plug) -> Route {
+        allowed(plug).route().expect("a route")
+    }
+
+    /// The two halves of the route between single values of `from` and `to`.
+    fn halves(from: ValueType, to: ValueType) -> (ReadOut, ReadIn) {
+        let route = route_of(plugged(from, to));
+        (route.out, route.into)
     }
 
     fn fit_of(plug: Plug) -> Option<FitTarget> {
@@ -727,25 +749,25 @@ mod tests {
     #[test]
     fn a_plug_with_several_readings_asks_with_a_default() {
         assert_eq!(
-            kind_of(plugged(ValueType::Percentage, ValueType::Number)),
-            reading(WireReading::PercentageToNumber(PercentageToNumber::AsIs)),
+            halves(ValueType::Percentage, ValueType::Number),
+            (ReadOut::OfRange(PercentageToNumber::AsIs), ReadIn::AsIs),
             "until connecting copies the input's range onto the wire"
         );
         let as_percentage = plugged(ValueType::Number, ValueType::Percentage);
-        assert_eq!(kind_of(as_percentage.clone()), Some(ValueTypeStep::Relabel));
+        assert!(route_of(as_percentage.clone()).keeps_the_numbers());
         assert_eq!(fit_of(as_percentage), into_percentage_range());
         assert_eq!(
-            kind_of(plugged(ValueType::Number, ValueType::Integer)),
-            reading(WireReading::NumberToInteger(Rounding::Round))
+            halves(ValueType::Number, ValueType::Integer),
+            (ReadOut::AsIs, ReadIn::Rounded(Rounding::Round))
         );
         assert_eq!(
-            kind_of(plugged(ValueType::Radiance, ValueType::Color)),
-            reading(WireReading::RadianceToColor(RadianceToColor::Tonemap))
+            halves(ValueType::Radiance, ValueType::Color),
+            (ReadOut::AsIs, ReadIn::ShownAsColor(RadianceToColor::Tonemap))
         );
         let lightness = plugged(ValueType::Color, ValueType::Percentage);
         assert_eq!(
-            kind_of(lightness.clone()),
-            reading(WireReading::ColorToNumber(ColorToNumber::Lightness))
+            route_of(lightness.clone()).out,
+            ReadOut::ColorAsNumber(ColorToNumber::Lightness)
         );
         assert_eq!(
             fit_of(lightness),
@@ -758,8 +780,17 @@ mod tests {
             "Radiance's lightness can exceed 1"
         );
         let integer = plugged(ValueType::Integer, ValueType::Percentage);
-        assert_eq!(kind_of(integer.clone()), Some(ValueTypeStep::Relabel));
+        assert!(route_of(integer.clone()).keeps_the_numbers());
         assert_eq!(fit_of(integer), into_percentage_range());
+        assert_eq!(
+            halves(ValueType::Color, ValueType::Vector3),
+            (ReadOut::Channels(ColorSpaceId::Srgb), ReadIn::AsIs),
+            "a colour's channels, in a space the wire picks"
+        );
+        assert_eq!(
+            halves(ValueType::Vector4, ValueType::Radiance),
+            (ReadOut::AsIs, ReadIn::Channels(ColorSpaceId::LinearSrgb))
+        );
     }
 
     /// An opacity is read as a colour - white at that alpha - and as a number without asking; a
@@ -785,18 +816,17 @@ mod tests {
             );
         }
         let from_number = plugged(ValueType::Number, ValueType::Opacity);
-        assert_eq!(kind_of(from_number.clone()), Some(ValueTypeStep::Relabel));
+        assert!(route_of(from_number.clone()).keeps_the_numbers());
         assert_eq!(
             fit_of(from_number),
             Some(FitTarget::FractionRange(ValueRange::new(0.0, 1.0)))
         );
         let from_percentage = allowed(plugged(ValueType::Percentage, ValueType::Opacity));
         assert_eq!(
-            from_percentage.value_type_step(),
-            Some(ValueTypeStep::Relabel)
+            from_percentage.route().map(|route| route.out),
+            Some(ReadOut::OfRange(PercentageToNumber::AsIs))
         );
         assert_eq!(from_percentage.fit_into(), None);
-        assert!(!from_percentage.has_choice());
     }
 
     /// A function's values are converted value by value, as a single value's are: a curve of a
@@ -816,7 +846,7 @@ mod tests {
         let curve = function_of(ValueType::Number, ValueType::Number);
         let fade = function_of(ValueType::Percentage, ValueType::Opacity);
         let offer = allowed(plug(PlugEnd::new(&curve), PlugTo::new(&fade)));
-        assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Relabel));
+        assert!(offer.route().is_some_and(|route| route.keeps_the_numbers()));
         assert!(
             !offer
                 .resolved(&offer.default_choice())
@@ -837,31 +867,39 @@ mod tests {
     #[test]
     fn times_frequencies_angles_and_sizes_are_read_in_a_unit() {
         assert_eq!(
-            kind_of(plugged(ValueType::Duration, ValueType::Number)),
-            reading(WireReading::DurationToNumber(TimeUnit::Seconds))
+            halves(ValueType::Duration, ValueType::Number),
+            (ReadOut::InTimeUnit(TimeUnit::Seconds), ReadIn::AsIs)
         );
         assert_eq!(
-            kind_of(plugged(ValueType::Number, ValueType::Duration)),
-            reading(WireReading::NumberToDuration(TimeUnit::Seconds))
+            halves(ValueType::Number, ValueType::Duration),
+            (ReadOut::AsIs, ReadIn::InTimeUnit(TimeUnit::Seconds))
         );
         assert_eq!(
-            kind_of(plugged(ValueType::TimePoint, ValueType::Number)),
-            reading(WireReading::TimePointToNumber(TimeUnit::Seconds))
+            halves(ValueType::TimePoint, ValueType::Number),
+            (ReadOut::InTimeUnit(TimeUnit::Seconds), ReadIn::AsIs)
         );
         assert_eq!(
-            kind_of(plugged(ValueType::Frequency, ValueType::Number)),
-            reading(WireReading::FrequencyToNumber(FrequencyUnit::Hertz))
+            halves(ValueType::Frequency, ValueType::Number),
+            (ReadOut::InFrequencyUnit(FrequencyUnit::Hertz), ReadIn::AsIs)
         );
         for number in [ValueType::Number, ValueType::Integer, ValueType::Opacity] {
             assert_eq!(
-                kind_of(plugged(number, ValueType::Angle)),
-                reading(WireReading::NumberToAngle(AngleUnit::Turns)),
+                halves(number, ValueType::Angle),
+                (ReadOut::AsIs, ReadIn::InAngleUnit(AngleUnit::Turns)),
                 "{number:?}"
             );
         }
         assert_eq!(
-            kind_of(plugged(ValueType::Size2D, ValueType::ImageSize)),
-            reading(WireReading::Size2DToImageSize(Rounding::Round))
+            halves(ValueType::TimePoint, ValueType::Angle),
+            (
+                ReadOut::InTimeUnit(TimeUnit::Seconds),
+                ReadIn::InAngleUnit(AngleUnit::Turns)
+            ),
+            "a turn a second"
+        );
+        assert_eq!(
+            halves(ValueType::Size2D, ValueType::ImageSize),
+            (ReadOut::AsIs, ReadIn::Rounded(Rounding::Round))
         );
         assert_eq!(
             kind_of(plugged(ValueType::ImageSize, ValueType::Size2D)),
@@ -878,42 +916,32 @@ mod tests {
                 "into {into:?}: black or white once a colour"
             );
         }
-        for into in [ValueType::Integer, ValueType::Percentage] {
-            assert_eq!(
-                kind_of(plugged(ValueType::Bool, into)),
-                reading(WireReading::BoolToNumber),
-                "into {into:?}"
-            );
-        }
+        assert!(route_of(plugged(ValueType::Bool, ValueType::Percentage)).keeps_the_numbers());
         for from in [ValueType::Number, ValueType::Integer, ValueType::Percentage] {
             assert_eq!(
-                kind_of(plugged(from, ValueType::Bool)),
-                reading(WireReading::NumberToBool(TruthThreshold::DEFAULT)),
+                route_of(plugged(from, ValueType::Bool)).into,
+                ReadIn::AboveThreshold(TruthThreshold::DEFAULT),
                 "from {from:?}"
             );
         }
         assert_eq!(
-            kind_of(plugged(ValueType::SignedPercentage, ValueType::Bool)),
-            reading(WireReading::NumberToBool(TruthThreshold::SIGNED)),
+            route_of(plugged(ValueType::SignedPercentage, ValueType::Bool)).into,
+            ReadIn::AboveThreshold(TruthThreshold::SIGNED),
             "true when positive"
         );
     }
 
-    /// A number plugs into a length, a negative one kept (a length may be negative), through a
-    /// step the wire inserts, with no choice to offer. A length into a number does not plug.
+    /// A number plugs into a length, a negative one kept (a length may be negative), the same
+    /// numbers, with no choice to offer, and a length back into a number; a vector into a
+    /// position, and a vector into a direction normalized.
     #[test]
-    fn a_number_plugs_into_a_length_unclamped() {
+    fn a_number_plugs_into_a_length_unclamped_and_back() {
         let offer = allowed(plugged(ValueType::Number, ValueType::Length));
-        assert_eq!(offer.value_type_step(), Some(ValueTypeStep::NumberAsLength));
+        assert!(offer.route().is_some_and(|route| route.keeps_the_numbers()));
         assert!(!offer.has_choice());
         let applied = offer.resolved(&offer.default_choice()).unwrap();
         assert!(applied.value.fit.is_none());
-        assert!(
-            !offer
-                .resolved(&offer.default_choice())
-                .unwrap()
-                .converts_nothing()
-        );
+        assert!(!applied.converts_nothing());
         let image =
             |value_type| SlotType::Leaf(LeafType::of(value_type, Form::FUNCTION_OF_A_POSITION_2D));
         let into_image = allowed(plug(
@@ -926,21 +954,20 @@ mod tests {
                 .unwrap()
                 .converts_nothing()
         );
+        assert!(route_of(plugged(ValueType::Length, ValueType::Number)).keeps_the_numbers());
+        assert!(route_of(plugged(ValueType::Vector2, ValueType::Position2D)).keeps_the_numbers());
         assert_eq!(
-            plugged(ValueType::Length, ValueType::Number),
-            Plug::Refused(Refusal::Types(vec![]))
+            halves(ValueType::Displacement3D, ValueType::Direction3D),
+            (ReadOut::AsIs, ReadIn::Normalized)
         );
     }
 
-    fn resolved_step(offer: &Offer, choice: &Conversion) -> Option<ValueTypeStep> {
-        offer.resolved(choice).unwrap().value.value_type_step
-    }
-
+    /// The remap `choice` reads its percentage by, from `from`'s range.
     fn resolved_remap(offer: &Offer, choice: &Conversion) -> Affine {
-        match resolved_step(offer, choice) {
-            Some(ValueTypeStep::Remap(affine)) => affine,
-            step => panic!("{step:?} is no remap"),
-        }
+        let step = offer.resolved(choice).unwrap().value.value_type_step;
+        let route = step.and_then(|step| step.route()).expect("a route");
+        let from = offer.source_value_type().unwrap();
+        route.out.remap_of(from).unwrap().expect("a remap")
     }
 
     /// A percentage of a range into a number is read as is until connecting the wire copies the
@@ -951,20 +978,14 @@ mod tests {
         let offer = allowed(plugged(ValueType::Percentage, ValueType::Number));
         let default = offer.default_choice();
         assert_eq!(
-            default.wire_reading,
-            Some(WireReading::PercentageToNumber(PercentageToNumber::AsIs))
-        );
-        assert_eq!(
-            resolved_step(&offer, &default),
-            Some(ValueTypeStep::Relabel)
+            offer.chosen_route(&default).map(|route| route.out),
+            Some(ReadOut::OfRange(PercentageToNumber::AsIs))
         );
         let two_to_ten = ValueRange::new(2., 10.);
         let plugged_choice = offer.choice_on_plugging(two_to_ten).unwrap();
         assert_eq!(
-            plugged_choice.wire_reading,
-            Some(WireReading::PercentageToNumber(PercentageToNumber::Remap(
-                two_to_ten
-            )))
+            plugged_choice.read_out,
+            Some(ReadOut::OfRange(PercentageToNumber::Remap(two_to_ten)))
         );
         assert!(offer.admits(&plugged_choice));
         assert_eq!(resolved_remap(&offer, &plugged_choice).applied(0.5), 6.);
@@ -994,7 +1015,7 @@ mod tests {
     fn a_number_into_a_percentage_is_kept_as_is_by_default() {
         for to in [ValueType::Percentage, ValueType::SignedPercentage] {
             let offer = allowed(plugged(ValueType::Number, to));
-            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Relabel));
+            assert!(offer.route().is_some_and(|route| route.keeps_the_numbers()));
             let default = offer.default_choice();
             assert_eq!(default.fit, Some(Fit::AsIs), "into {to:?}");
             assert_eq!(offer.resolved(&default).unwrap().value.fit, None);
@@ -1022,20 +1043,18 @@ mod tests {
         let remapped = |from, to| {
             let offer = allowed(plugged(from, to));
             let default = offer.default_choice();
-            assert_eq!(
-                default.wire_reading,
-                Some(WireReading::PercentageToPercentage(
-                    PercentageToPercentage::Remap
-                ))
-            );
             let as_is = Conversion {
-                wire_reading: Some(WireReading::PercentageToPercentage(
-                    PercentageToPercentage::AsIs,
-                )),
+                read_out: Some(ReadOut::OfRange(PercentageToNumber::AsIs)),
                 ..default.clone()
             };
             assert!(offer.admits(&as_is));
-            assert_eq!(resolved_step(&offer, &as_is), Some(ValueTypeStep::Relabel));
+            assert_eq!(
+                (offer.resolved(&as_is).unwrap().value.value_type_step)
+                    .and_then(|step| step.route())
+                    .map(|route| route.keeps_the_numbers()),
+                Some(false),
+                "a percentage read as is is still a reading of it"
+            );
             resolved_remap(&offer, &default)
         };
         let into_percentage = remapped(ValueType::SignedPercentage, ValueType::Percentage);
@@ -1087,7 +1106,7 @@ mod tests {
 
     /// A shape into an ImageFunction input, or a function of what an opacity reads as, is drawn
     /// into its coverage, offering no choice: a coverage needs no fit. A single distance, which no
-    /// pixel spreads, is not drawn.
+    /// pixel spreads, is not drawn: it reads as its distance.
     #[test]
     fn a_shape_plugs_drawn_into_what_an_opacity_reads_as() {
         let shape = SlotType::Leaf(LeafType::of(
@@ -1113,13 +1132,18 @@ mod tests {
             );
             assert!(!offer.has_choice(), "into {value_type:?}");
         }
-        for into in [image, single(ValueType::Color)] {
-            assert_eq!(
-                plug(
-                    PlugEnd::new(&single(ValueType::SignedDistance)),
-                    PlugTo::new(&into)
-                ),
-                Plug::Refused(Refusal::Types(vec![]))
+        assert_ne!(
+            allowed(plug(
+                PlugEnd::new(&single(ValueType::SignedDistance)),
+                PlugTo::new(&image)
+            ))
+            .value_type_step(),
+            Some(ValueTypeStep::Drawn)
+        );
+        for into in [ValueType::Color, ValueType::Number, ValueType::Integer] {
+            assert!(
+                route_of(plugged(ValueType::SignedDistance, into)).out == ReadOut::AsIs,
+                "a single distance into {into:?}"
             );
         }
     }

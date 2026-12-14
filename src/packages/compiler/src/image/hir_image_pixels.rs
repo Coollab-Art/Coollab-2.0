@@ -13,7 +13,7 @@ use slots::{
     AcceptedEncodings, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding,
     EnumValueBridge, Form, InheritedRole, LeafType, Member, OutputSlotContract, ResolutionSource,
     ResolvedConversion, Role, Rounding, SampleType, SlotId, SlotType, StorageFormats,
-    StorageRequirement, Stored, Table, WireReading,
+    StorageRequirement, Stored, Table,
 };
 use utils::{OptionExt, Result};
 
@@ -192,7 +192,7 @@ impl TypedHirNode for HirImagePixels {
             };
             let mut whole = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
             whole.conversion =
-                ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Ceil));
+                ResolvedConversion::number_rounded(Rounding::Ceil);
             whole.input.connect(number)?;
             Ok(graph.add_node(whole))
         };

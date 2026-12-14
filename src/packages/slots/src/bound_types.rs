@@ -1055,7 +1055,11 @@ mod tests {
             Some(ValueType::Number)
         );
         assert_eq!(binding(time, None).unwrap(), Some(ValueType::Number));
-        assert!(binding(time, Some(ValueType::Length)).is_err());
+        assert_eq!(
+            binding(time, Some(ValueType::Length)).unwrap(),
+            Some(ValueType::Length)
+        );
+        assert!(binding(time, Some(ValueType::Position2D)).is_err());
     }
 
     fn column(name: &str, value_type: ValueType, role: Option<Role>) -> InputSlotContract {
@@ -1301,16 +1305,14 @@ mod tests {
             ValueType::Color
         );
         assert_eq!(bound_value_type(None), ValueType::Color);
-        // A shape is drawn, as a colour; a single distance is no colour.
+        // A shape is drawn, as a colour; a single distance read as the grey of its distance.
         assert_eq!(
             bound_value_type(image(ValueType::SignedDistance)),
             ValueType::Color
         );
-        assert!(
-            (interface.bind(None, |_| Some(Arriving::encoding_unknown(
-                SlotType::single(ValueType::SignedDistance)
-            ))))
-            .is_err()
+        assert_eq!(
+            bound_value_type(Some(SlotType::single(ValueType::SignedDistance))),
+            ValueType::Color
         );
         assert!(
             interface

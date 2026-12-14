@@ -3,7 +3,7 @@ use crate::test_support::{code_input, id};
 use crate::{
     AlphaEncoding, ArchetypePart, Arriving, ByDimension, ColorAccepts, ColorToNumber, Conversion,
     Encoding, InputSlot, LeafInput, OutputSlot, OutputSlotContract, PlugInto, QuickFix, SlotPath,
-    UnplugSourceInput, ValueType, ValueTypeStep, WireReading, refusal_error,
+    ReadOut, UnplugSourceInput, ValueType, ValueTypeStep, refusal_error,
 };
 
 fn function_of(parameters: &[ValueType], value_type: ValueType) -> LeafType {
@@ -106,8 +106,14 @@ fn a_function_whose_values_fit_a_single_value_is_lifted() {
     let image = function_of(&[ValueType::Position2D], ValueType::Color);
     assert_eq!(
         application(&disk(), "radius", image),
+        Application::Lifted,
+        "a colour is read as its lightness"
+    );
+    let text = function_of(&[ValueType::Position2D], ValueType::Text);
+    assert_eq!(
+        application(&disk(), "radius", text),
         Application::Direct,
-        "a colour is no length: refused, its Sample fix offered"
+        "a text is no length: refused"
     );
 }
 
@@ -639,9 +645,7 @@ fn a_colour_modifier_forwards_the_alpha_of_its_subject() {
     for (subject, step) in [
         (
             ValueType::Number,
-            Some(ValueTypeStep::Reading(WireReading::ColorToNumber(
-                ColorToNumber::Lightness,
-            ))),
+            ValueTypeStep::between(&ValueType::Color, &ValueType::Number),
         ),
         (ValueType::Color, None),
     ] {
@@ -721,12 +725,12 @@ fn a_subject_taking_a_function_forwards_nothing() {
 /// not its lightness, the default.
 #[test]
 fn a_forwarding_subject_reads_what_its_wire_chose() {
-    let average = WireReading::ColorToNumber(ColorToNumber::Average);
+    let average = ReadOut::ColorAsNumber(ColorToNumber::Average);
     let placement = colour_modifier(ValueType::Number)
         .placement(None, |input| {
             (input.as_str() == "subject").then(|| Arriving {
                 conversion: Some(Conversion {
-                    wire_reading: Some(average),
+                    read_out: Some(average),
                     ..Conversion::default()
                 }),
                 ..Arriving::encoding_unknown(SlotType::Leaf(colour_image(true)))
@@ -735,8 +739,10 @@ fn a_forwarding_subject_reads_what_its_wire_chose() {
         .unwrap();
     let forwarding = placement.bound_types.alpha_forwarding().unwrap();
     assert_eq!(
-        forwarding.straight_read_conversion.value_type_step,
-        Some(ValueTypeStep::Reading(average))
+        (forwarding.straight_read_conversion.value_type_step)
+            .and_then(|step| step.route())
+            .map(|route| route.out),
+        Some(average)
     );
 }
 

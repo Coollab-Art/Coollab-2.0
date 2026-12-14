@@ -1311,7 +1311,7 @@ mod tests {
         second.import(&[first.export()]).unwrap();
 
         let floor = Conversion {
-            wire_reading: Some(slots::WireReading::NumberToInteger(slots::Rounding::Floor)),
+            read_in: Some(slots::ReadIn::Rounded(slots::Rounding::Floor)),
             ..Conversion::default()
         };
         let to = input(post, "input_image");
