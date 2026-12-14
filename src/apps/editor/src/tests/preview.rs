@@ -9,6 +9,7 @@ use crate::errors::StatusKey;
 use crate::project::{MANIFEST, Playback, PreviewView, read_view};
 use crate::test_harness::TestEditor;
 use egui::Pos2;
+use egui_kittest::kittest::Queryable;
 use image::GenericImageView;
 use runtime::PlaybackSpeed;
 use slots::SlotId;
@@ -462,9 +463,8 @@ fn a_gpu_crash_pauses_the_preview_until_resumed_even_once_reopened() {
     take_user_errors(&mut editor);
     assert!(is_paused(&mut editor));
 
-    editor
-        .run_command(commands::preview::ResumeAfterGpuCrash)
-        .unwrap();
+    // From the button in place of the image.
+    editor.ui().get_by_label("Resume the preview").click();
     editor.settle();
     assert!(editor.errors.status(&StatusKey::GpuCrash).is_none());
     assert!(!matches!(

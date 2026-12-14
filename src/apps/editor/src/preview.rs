@@ -1,9 +1,11 @@
 //! The last frame the graph produced, and the widget that draws it.
 
 use crate::command::commands::history::EndEntry;
-use crate::command::commands::preview::{Pause, Play, ResetTime, Seek, SeekBy, SetSpeed};
+use crate::command::commands::preview::{
+    Pause, Play, ResetTime, ResumeAfterGpuCrash, Seek, SeekBy, SetSpeed,
+};
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::command_button::command_icon_button;
+use crate::command_button::{command_button, command_icon_button};
 use crate::controller_widgets::{CellName, MappingContext, learn_mode_cell, show_mappings};
 use crate::document::output_ui_nodes;
 use crate::document::{
@@ -18,7 +20,7 @@ use egui_noodle::Graph;
 use egui_phosphor::regular as icons;
 use runtime::{ImageData, PlaybackSpeed};
 use slots::{Domain, EditingSpec, Scale, ValueType};
-use utils::{FloatBits, ImageSize, MillisecondsShown, Result};
+use utils::{Error, FloatBits, ImageSize, MillisecondsShown, Result};
 
 /// Why the preview shows a spinner: the last good frame stays up while the
 /// next one compiles, and a file still loading shows what stands in for it.
@@ -66,7 +68,7 @@ pub fn on_pixel_grid(ui: &egui::Ui, rect: egui::Rect) -> (egui::Rect, ImageSize)
     (on_pixels, size)
 }
 
-/// Draws the rendered graph, and records the size to render the *next* frame at
+/// Draws the rendered graph - or, paused by a GPU crash, a button resuming it - and records the size to render the *next* frame at
 /// (the graph is rendered before egui lays this out, so a resize takes one frame
 /// to follow).
 pub fn show_preview(
@@ -86,7 +88,9 @@ pub fn show_preview(
     );
     *preview_size = Some(size);
 
-    if let Some(preview_texture) = preview_texture {
+    if let Some(crash) = errors.status(&StatusKey::GpuCrash) {
+        show_paused_by_a_gpu_crash_hint(ui, &crash.error, commands);
+    } else if let Some(preview_texture) = preview_texture {
         paint_checkerboard(ui, ui.max_rect());
         ui.painter().image(
             preview_texture.texture_id,
@@ -135,7 +139,6 @@ pub fn show_preview(
         StatusKey::Compile,
         StatusKey::Render,
         StatusKey::GpuDevice,
-        StatusKey::GpuCrash,
         StatusKey::AudioDevice,
         StatusKey::AudioFile,
     ]
@@ -151,6 +154,32 @@ pub fn show_preview(
             show_location_link(ui, report, commands);
         }
     });
+}
+
+/// In place of the image of a preview paused by a GPU crash, centred: what happened, and a button
+/// resuming it. How to make the scene lighter, `crash`'s fix, shows on hover.
+fn show_paused_by_a_gpu_crash_hint(ui: &mut egui::Ui, crash: &Error, commands: &mut CommandQueue) {
+    let rect = egui::Rect::from_center_size(
+        ui.max_rect().center(),
+        egui::vec2(ui.max_rect().width(), 64.0),
+    );
+    // A child that takes no room in `ui`: the errors are laid out after.
+    let mut hint = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Center)),
+    );
+    hint.label(
+        egui::RichText::new(
+            "The GPU crashed while rendering this scene. Make it lighter, then resume.",
+        )
+        .weak(),
+    )
+    .on_hover_ui(|ui| {
+        show_error_body(ui, crash);
+    });
+    let resume = egui::Button::new(egui::RichText::new("Resume the preview").heading());
+    command_button::<ResumeAfterGpuCrash>(&mut hint, commands, resume);
 }
 
 /// Two greys in squares over `rect`, below the preview image, so a transparent image reads as
