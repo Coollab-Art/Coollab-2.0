@@ -1,0 +1,2 @@
+// Frame 3, at 1.55 s: the spectrum smoothed over the frames before, from silence on frame 0.
+[{ clock: { start_time: 1.5, frames: [3] } }]

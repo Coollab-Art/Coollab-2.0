@@ -2,6 +2,7 @@
 //! editor holds it (`268-Coollab-Format Snapshot Tests.md`).
 
 mod _extras_bake_cost;
+mod audio;
 mod bricks;
 mod built_in;
 mod graph;
@@ -32,6 +33,7 @@ use utils::{ResultExt, internal_error};
 pub fn tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
     all.extend(_extras_bake_cost::tests());
+    all.extend(audio::tests());
     all.extend(bricks::tests());
     all.extend(built_in::tests());
     all.extend(graph::tests());

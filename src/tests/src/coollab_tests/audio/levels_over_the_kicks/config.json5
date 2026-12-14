@@ -1,0 +1,2 @@
+// Frame 8 just after the kick at 1.5 s, frame 30 at 1.9 s, the kick faded and its level fallen.
+[{ clock: { start_time: 1.4, frames: [8, 30] } }]
