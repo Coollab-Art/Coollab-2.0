@@ -6,7 +6,10 @@ mod virtual_controller;
 
 use crate::{ControlEvent, DeviceName};
 use audio::AudioInput;
-pub use audio::{AudioDevice, AudioInputChoice, AudioSnapshot};
+pub use audio::{
+    AudioDevice, AudioEnding, AudioFile, AudioInputChoice, AudioPlayback, AudioSnapshot,
+    STAND_IN_OUTPUT_RATE_IN_HERTZ,
+};
 use midi::MidiPorts;
 pub use midi::UnopenedPort;
 use std::collections::VecDeque;
@@ -19,10 +22,12 @@ pub use virtual_controller::*;
 /// Every device of the process, shared by whatever reads it: the MIDI ports, opened once each
 /// is plugged in, whose messages arrive on threads of their own, which only queue them -
 /// [`Devices::drain_events`] takes them, once per frame -, and the audio input, open only while
-/// kept open, whose samples go into a ring a driver reads a snapshot of.
+/// kept open, whose samples go into a ring a driver reads a snapshot of, and the playback of an
+/// audio file, heard on the output device while a file is set.
 pub struct Devices {
     midi: Option<MidiPorts>,
     audio: AudioInput,
+    audio_playback: AudioPlayback,
     virtual_controller: VirtualController,
     events: Events,
 }
@@ -31,9 +36,10 @@ pub struct Devices {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenDevices {
     Yes,
-    /// Only the virtual controller, and a stand-in audio input fed by
-    /// [`Devices::push_audio_samples`]: for tests, which must not hear a
-    /// controller or a microphone of the machine running them.
+    /// Only the virtual controller, a stand-in audio input fed by
+    /// [`Devices::push_audio_samples`], and a stand-in audio output playing what
+    /// [`AudioPlayback::advance_stand_in_output`] asks: for tests, which must not hear a
+    /// controller or a microphone of the machine running them, nor play on its speakers.
     No,
 }
 
@@ -78,8 +84,12 @@ impl Devices {
                 OpenDevices::No => None,
             },
             audio: match open_devices {
-                OpenDevices::Yes => AudioInput::system(wake),
-                OpenDevices::No => AudioInput::stand_in(wake),
+                OpenDevices::Yes => AudioInput::system(wake.clone()),
+                OpenDevices::No => AudioInput::stand_in(wake.clone()),
+            },
+            audio_playback: match open_devices {
+                OpenDevices::Yes => AudioPlayback::system(wake),
+                OpenDevices::No => AudioPlayback::stand_in(wake),
             },
             virtual_controller: VirtualController::new(events.clone()),
             events,
@@ -162,6 +172,15 @@ impl Devices {
     /// `slots::SILENT_SAMPLE_RATE_IN_HERTZ`: nothing on the machine's own.
     pub fn push_audio_samples(&self, samples: &[f32]) {
         self.audio.push_samples(samples);
+    }
+
+    /// The playback of the project's audio file.
+    pub fn audio_playback(&self) -> &AudioPlayback {
+        &self.audio_playback
+    }
+
+    pub fn audio_playback_mut(&mut self) -> &mut AudioPlayback {
+        &mut self.audio_playback
     }
 
     pub fn virtual_controller(&self) -> &VirtualController {

@@ -1,12 +1,15 @@
-//! The audio input: the device a periodic task opens, opens again once it stops - unplugged,
+//! The audio devices: the input a periodic task opens, opens again once it stops - unplugged,
 //! taken by another app - or while it fails to open, and the snapshot of its last samples a driver
-//! gives the audio role. See `56-ISF Audio.md`.
+//! gives the audio role; and the playback of a file (`playback/`). See `56-ISF Audio.md`.
 
 mod capture;
+mod playback;
 mod ring;
+mod stream;
 
 use capture::AudioCapture;
 use derivative::Derivative;
+pub use playback::{AudioEnding, AudioFile, AudioPlayback, STAND_IN_OUTPUT_RATE_IN_HERTZ};
 pub(crate) use ring::Ring;
 use serde::{Deserialize, Serialize};
 use slots::{AUDIO_CHANNELS, SILENT_SAMPLE_RATE_IN_HERTZ, laid_on_audio_channels};

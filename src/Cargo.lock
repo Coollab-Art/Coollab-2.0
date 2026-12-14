@@ -1277,6 +1277,7 @@ dependencies = [
  "benchmark",
  "cpal",
  "derivative",
+ "media",
  "midir",
  "schemars",
  "serde",
