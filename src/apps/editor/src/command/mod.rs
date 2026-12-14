@@ -48,6 +48,7 @@ use crate::scope_recordings::ScopeRecordings;
 use crate::settings::Settings;
 use crate::toasts::Toasts;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
+use coollab_formats::BandId;
 use coollab_scenes::SceneLibrary;
 use egui::Ui;
 use egui_noodle::InPin;
@@ -467,6 +468,9 @@ pub enum CoalesceKey {
         table: TableAt,
         row: RowAt,
     },
+    /// The frequencies a band of an Audio Levels UiNode reads: a drag of one of its edges sets
+    /// its center and its width at once, one undo entry.
+    BandSpan { node: NodeId, band: BandId },
 }
 
 impl CoalesceKey {

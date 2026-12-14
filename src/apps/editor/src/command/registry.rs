@@ -91,6 +91,7 @@ registry! {
     entry!(audio_levels::remove_band::RemoveBand),
     entry!(audio_levels::rename_band::RenameBand),
     entry!(audio_levels::move_band::MoveBand),
+    entry!(audio_levels::set_band_span::SetBandSpan),
     entry!(graph::add_node::AddNode),
     entry!(graph::move_node_into_wire::MoveNodeIntoWire),
     entry!(graph::move_nodes::MoveNodes),

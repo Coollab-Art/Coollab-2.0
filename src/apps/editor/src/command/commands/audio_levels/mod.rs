@@ -1,16 +1,18 @@
 //! The bands of an Audio Levels UiNode: added, removed, renamed and moved, each changing its pins
 //! and recompiling. A band's center and width are values of its inputs, set as any input's
-//! (`graph.set_slot_value`), recompiling nothing.
+//! (`graph.set_slot_value`), or both at once (`audio_levels.set_band_span`), recompiling nothing.
 
 pub(in crate::command) mod add_band;
 pub(in crate::command) mod move_band;
 pub(in crate::command) mod remove_band;
 pub(in crate::command) mod rename_band;
+pub(in crate::command) mod set_band_span;
 
 pub use add_band::{AddBand, new_band_id};
 pub use move_band::MoveBand;
 pub use remove_band::RemoveBand;
 pub use rename_band::RenameBand;
+pub use set_band_span::SetBandSpan;
 
 use super::graph::{available_node, edit_kind};
 use crate::command::{Availability, CommandContext};

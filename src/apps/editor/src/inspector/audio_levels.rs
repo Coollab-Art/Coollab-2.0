@@ -4,8 +4,8 @@
 //! reads its argument by (`coollab_formats::spectrum_position`), so a band sits over the curve it
 //! reads. Each band has a lane of its own, in their order, so a band covering the others (Volume)
 //! is grabbed as easily as they are. Dragging a band's body moves its center, dragging an edge
-//! its width, the center kept: a `graph.set_slot_value` per frame, closed by one
-//! `history.end_entry` on release, one undo entry per drag recompiling nothing. A click selects a
+//! moves that edge, the other staying (`audio_levels.set_band_span`): a command per frame, closed
+//! by one `history.end_entry` on release, one undo entry per drag recompiling nothing. A click selects a
 //! band, a double click on a lane where its band is not adds a band there, "+" adds one at 1 kHz,
 //! "-" and a band's right-click menu remove it. Under it, the selected band's name, then its
 //! center and width and the shared floor, attack and release (`node.rs`). A band is always
@@ -13,7 +13,9 @@
 
 use super::keys::{AxisMapping, on_pixels, widget_size};
 use crate::command::CommandQueue;
-use crate::command::commands::audio_levels::{AddBand, RemoveBand, RenameBand, new_band_id};
+use crate::command::commands::audio_levels::{
+    AddBand, RemoveBand, RenameBand, SetBandSpan, new_band_id,
+};
 use crate::command::commands::{graph, history};
 use crate::document::{NodeId, UiNode, ValueAddress, input_id};
 use crate::editor_state::{PlotView, WidgetOf, WidgetRenders, WidgetRequest};
@@ -76,13 +78,23 @@ struct Drag {
     /// Where the press was, and the band's center then.
     press_x: f32,
     center_in_hertz: f64,
+    /// The band's edge that stays where it is while the other is dragged: its lowest and highest
+    /// frequencies then, the one of the edge not grabbed.
+    span_in_hertz: (f64, f64),
 }
 
 /// What of a band the pointer is on.
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     Body,
-    Edge,
+    Edge(End),
+}
+
+/// One end of a band.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    Low,
+    High,
 }
 
 /// A band as it is shown: its center and width as its inputs take them.
@@ -96,13 +108,16 @@ struct ShownBand {
 }
 
 impl ShownBand {
-    /// The lowest and the highest frequency it reads, as positions on Spectrum's axis.
-    fn span(&self) -> (f64, f64) {
+    /// The lowest and the highest frequency it reads.
+    fn span_in_hertz(&self) -> (f64, f64) {
         let half = 2f64.powf(self.width_in_octaves / 2.0);
-        (
-            spectrum_position(self.center_in_hertz / half),
-            spectrum_position(self.center_in_hertz * half),
-        )
+        (self.center_in_hertz / half, self.center_in_hertz * half)
+    }
+
+    /// [`Self::span_in_hertz`] as positions on Spectrum's axis.
+    fn span(&self) -> (f64, f64) {
+        let (low, high) = self.span_in_hertz();
+        (spectrum_position(low), spectrum_position(high))
     }
 }
 
@@ -311,8 +326,10 @@ impl Lanes {
     fn hit<'b>(&self, shown: &'b [ShownBand], pos: Pos2) -> Option<(&'b ShownBand, Option<Part>)> {
         let band = shown.get(self.index_at(pos)?)?;
         let (left, right) = self.ends(band);
-        let part = if (pos.x - left).abs() <= GRAB_RADIUS || (pos.x - right).abs() <= GRAB_RADIUS {
-            Some(Part::Edge)
+        let part = if (pos.x - left).abs() <= GRAB_RADIUS {
+            Some(Part::Edge(End::Low))
+        } else if (pos.x - right).abs() <= GRAB_RADIUS {
+            Some(Part::Edge(End::High))
         } else if left < pos.x && pos.x < right {
             Some(Part::Body)
         } else {
@@ -415,6 +432,15 @@ impl BandEdits<'_> {
         self.wired.contains(&input_id(slot.as_str()))
     }
 
+    fn set_span(&self, band: BandId, (low, high): (f64, f64)) -> SetBandSpan {
+        SetBandSpan {
+            node: self.node,
+            band,
+            low_in_hertz: low,
+            high_in_hertz: high,
+        }
+    }
+
     fn set(&self, slot: &SlotId, value: Value) -> graph::SetSlotValue {
         graph::SetSlotValue {
             node: self.node,
@@ -433,8 +459,9 @@ impl BandEdits<'_> {
     }
 }
 
-/// A band's body dragged moves its center, an edge its width, the center kept; each pressed band
-/// is selected. A value a wire feeds stays.
+/// A band's body dragged moves its center, an edge that edge, the other kept; each pressed band
+/// is selected. A value a wire feeds stays: an edge of a band whose center is wired resizes it
+/// about its center.
 fn drag(
     ui: &Ui,
     response: &Response,
@@ -454,6 +481,7 @@ fn drag(
             part,
             press_x: origin.x,
             center_in_hertz: band.center_in_hertz,
+            span_in_hertz: band.span_in_hertz(),
         });
     }
     let dragged = memory.drag.and_then(|drag| {
@@ -474,24 +502,43 @@ fn drag(
                     Value::Frequency(FrequencyValue(spectrum_frequency_in_hertz(position)));
                 commands.push(edits.set(&band.center_slot, center));
             }
-            Part::Edge if !edits.is_wired(&band.width_slot) => {
+            Part::Edge(end) if !edits.is_wired(&band.width_slot) => {
                 let frequency = spectrum_frequency_in_hertz(lanes.axis.to_data(pointer.x));
-                let width = (2.0 * (frequency / band.center_in_hertz).log2().abs())
-                    .max(MIN_WIDTH_IN_OCTAVES);
-                commands.push(edits.set(&band.width_slot, Value::Number(NumberValue(width))));
+                if edits.is_wired(&band.center_slot) {
+                    let width = (2.0 * (frequency / band.center_in_hertz).log2().abs())
+                        .max(MIN_WIDTH_IN_OCTAVES);
+                    commands.push(edits.set(&band.width_slot, Value::Number(NumberValue(width))));
+                } else {
+                    commands.push(edits.set_span(drag.band, dragged_span(drag, end, frequency)));
+                }
             }
-            Part::Body | Part::Edge => {}
+            Part::Body | Part::Edge(_) => {}
         }
     }
     if response.drag_stopped() {
-        let slot = match drag.part {
-            Part::Body => &band.center_slot,
-            Part::Edge => &band.width_slot,
+        let end_entry = match drag.part {
+            Part::Body => edits.end_entry(&band.center_slot),
+            Part::Edge(_) if edits.is_wired(&band.center_slot) => edits.end_entry(&band.width_slot),
+            Part::Edge(_) => Some(history::EndEntry {
+                key: SetBandSpan::coalesce_key(edits.node, drag.band),
+            }),
         };
-        if let Some(end_entry) = edits.end_entry(slot) {
+        if let Some(end_entry) = end_entry {
             commands.push(end_entry);
         }
         memory.drag = None;
+    }
+}
+
+/// The span of the band `drag` holds once the edge `end` is dragged to `frequency`, the other edge
+/// where it was, the band never narrower than [`MIN_WIDTH_IN_OCTAVES`]: an edge dragged past the
+/// other stops short of it.
+fn dragged_span(drag: Drag, end: End, frequency: f64) -> (f64, f64) {
+    let (low, high) = drag.span_in_hertz;
+    let least_ratio = 2f64.powf(MIN_WIDTH_IN_OCTAVES);
+    match end {
+        End::Low => (frequency.min(high / least_ratio), high),
+        End::High => (low, frequency.max(low * least_ratio)),
     }
 }
 

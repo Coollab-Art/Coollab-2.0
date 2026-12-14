@@ -283,7 +283,7 @@ fn the_spectrum_of_an_audio_levels_compiles_in_its_inspector() {
 }
 
 /// A band's body dragged moves its center along the spectrum's axis, recompiling nothing, the
-/// drag one undo entry; its edge dragged widens it about the same center.
+/// drag one undo entry; its edge dragged moves that edge only.
 #[test]
 fn a_band_dragged_moves_and_its_edge_resizes_it() {
     let mut editor = TestEditor::new();
@@ -305,7 +305,8 @@ fn a_band_dragged_moves_and_its_edge_resizes_it() {
         DEFAULT_BASS_CENTER
     );
 
-    // Bass ends at 250 Hz: dragged to 500 Hz, it is twice as wide on either side of its center.
+    // Bass spans 20 Hz to 250 Hz: its high edge dragged to 500 Hz, it spans 20 Hz to 500 Hz, its
+    // low edge where it was.
     let edge = on_band(&editor, 1, spectrum_position(250.0));
     drag(
         &mut editor,
@@ -313,16 +314,19 @@ fn a_band_dragged_moves_and_its_edge_resizes_it() {
         spectrum_position(500.0) - spectrum_position(250.0),
     );
     let width = number_set(&editor, levels, &width_slot(BASS));
-    let expected = 2.0 * (500.0 / DEFAULT_BASS_CENTER).log2();
-    assert!(
-        (width - expected).abs() < 0.1,
-        "{width} octaves, not about {expected}"
-    );
+    let center = number_set(&editor, levels, &center_slot(BASS));
+    let low = center / 2f64.powf(width / 2.0);
+    let high = center * 2f64.powf(width / 2.0);
+    assert!((low - 20.0).abs() < 0.5, "its low edge moved to {low} Hz");
+    assert!((high - 500.0).abs() < 25.0, "its high edge is at {high} Hz");
+    assert_eq!(editor.compiles_ended(), compiles);
+    assert!(editor.take_error().is_none());
+    // The drag set both its center and its width: one undo entry puts both back.
+    undo(&mut editor);
     assert_eq!(
         number_set(&editor, levels, &center_slot(BASS)),
         DEFAULT_BASS_CENTER
     );
-    assert_eq!(editor.compiles_ended(), compiles);
     assert!(editor.take_error().is_none());
 }
 
