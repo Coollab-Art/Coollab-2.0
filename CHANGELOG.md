@@ -39,7 +39,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 Tint Shadows and Highlights, Monochrome, Chroma Key and Shape Debug work: placing one showed an internal error, and their colour could not be set.
 - ✨ A curve, or a function of a number such as the Spectrum or the Waveform, wires straight into a curve, a shape or an image: the wire goes through Function to Curve and Curve to Shape on its own, their thickness and samples set in the wire's Inspector, where a button turns them into nodes of their own. A function of a number already wired into a shape, a colour or an opacity is now drawn through them: a project doing so looks different.
 - 🐛 A project kept on Google Drive or another cloud drive opens again, and a project can be saved into a folder that holds only what the drive or the system added to it (`desktop.ini`, `.DS_Store`).
-- 🤏 Importing files or a folder says which files did not come in and why - a format Coollab does not read, a second song, a file that could not be read - where before they were left out silently.
+- 🤏 Importing files or a folder says which files did not come in and why - a format Coollab does not read, a second song, a file that could not be imported - where before they were left out silently. A message listing several failures shows each on its own line.
 
 ## 2.0.0-alpha.4 Live
 
