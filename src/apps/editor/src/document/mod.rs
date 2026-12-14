@@ -151,6 +151,15 @@ pub struct Document {
 /// What runs right before a command's first commit.
 pub(crate) type BeforeFirstCommit = Box<dyn FnOnce() -> Result<()> + Send>;
 
+/// What uses a file of the project ([`Document::asset_users`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssetUser {
+    /// A copy or a table reading it.
+    Scene(SceneId),
+    /// The project's audio source, playing it.
+    AudioSource,
+}
+
 /// What the project holds and nothing uses (`Document::unused`): what a
 /// cleanup offers to remove.
 pub struct Unused {
@@ -282,24 +291,36 @@ impl Document {
             library: Vec::new(),
             assets: Vec::new(),
         };
-        // The file the project hears is used, though no scene names it.
-        let mut used_assets: BTreeSet<AssetId> = self.audio_source.asset().into_iter().collect();
         for (id, scene) in self.copies_and_tables() {
             if used_scenes.contains(&id) {
-                used_assets.extend(scene.assets());
-            } else if scene.is_listed_in_project() {
+                continue;
+            }
+            if scene.is_listed_in_project() {
                 unused.imported.push(id);
             } else {
                 unused.library.push(id);
             }
         }
-        unused.assets = self
-            .assets
-            .keys()
-            .filter(|id| !used_assets.contains(id))
+        unused.assets = (self.assets.keys())
+            .filter(|asset| {
+                !self.asset_users(**asset).any(|user| match user {
+                    AssetUser::Scene(scene) => used_scenes.contains(&scene),
+                    AssetUser::AudioSource => true,
+                })
+            })
             .copied()
             .collect();
         unused
+    }
+
+    /// What uses the file of `asset`.
+    pub fn asset_users(&self, asset: AssetId) -> impl Iterator<Item = AssetUser> + '_ {
+        let scenes = (self.copies_and_tables())
+            .filter(move |(_, scene)| scene.assets().contains(&asset))
+            .map(|(id, _)| AssetUser::Scene(id));
+        let audio_source =
+            (self.audio_source.asset() == Some(asset)).then_some(AssetUser::AudioSource);
+        scenes.chain(audio_source)
     }
 
     /// The files a UiNode running `scene` reads.

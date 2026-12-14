@@ -9,7 +9,7 @@
 
 use super::scene::default_functions_of;
 use super::{
-    Asset, AssetFile, AssetId, Dependencies, Document, Edit, NewVersion, NodeId, Origin,
+    Asset, AssetFile, AssetId, AssetUser, Dependencies, Document, Edit, NewVersion, NodeId, Origin,
     PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use compiler::ModulePath;
@@ -607,11 +607,10 @@ impl Document {
             .map(|(id, _)| *id)
     }
 
-    /// Whether a scene other than `scene` uses the asset.
+    /// Whether something other than `scene` uses the asset: another scene, or the audio source.
     fn asset_used_elsewhere(&self, asset: AssetId, scene: Option<SceneId>) -> bool {
-        self.scenes
-            .iter()
-            .any(|(id, held)| Some(*id) != scene && held.assets().contains(&asset))
+        self.asset_users(asset)
+            .any(|user| scene.is_none_or(|scene| user != AssetUser::Scene(scene)))
     }
 }
 

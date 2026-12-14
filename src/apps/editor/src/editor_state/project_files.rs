@@ -6,7 +6,7 @@
 
 use super::EditorState;
 use super::WatchLookedForAt;
-use crate::document::{AssetFile, AssetId, Origin, ParticleChanges, SceneId};
+use crate::document::{AssetFile, AssetId, AssetUser, Origin, ParticleChanges, SceneId};
 use crate::errors::{Location, StatusKey};
 use crate::project::{
     BringInAssetFiles, Check, CheckProjectFiles, Found, StartWatchingProjectFiles,
@@ -286,11 +286,11 @@ impl EditorState {
                 }
                 AssetFile::Linked { absolute, .. } => absolute.clone(),
             };
-            let users: Vec<SceneId> = self
-                .document
-                .copies_and_tables()
-                .filter(|(_, scene)| scene.assets().contains(asset))
-                .map(|(id, _)| id)
+            let users: Vec<SceneId> = (self.document.asset_users(*asset))
+                .filter_map(|user| match user {
+                    AssetUser::Scene(scene) => Some(scene),
+                    AssetUser::AudioSource => None,
+                })
                 .collect();
             let nodes = self.document.nodes_placing(&users);
             let error = user_error!("the file '{}' is missing", utils::display_filename(&path));
