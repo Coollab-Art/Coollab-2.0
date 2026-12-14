@@ -87,6 +87,30 @@ impl RowLayout {
         })
     }
 
+    /// The layout of `table`, read by code built with it rather than declared by a user (an audio
+    /// analysis's levels): each of its columns in its ValueType's own encoding, its rows in their
+    /// order. An error for a column of an encoding choice, which that encoding does not decide.
+    pub fn of_columns(table: Table) -> Result<Self> {
+        let members = (table.columns())
+            .map(|column| {
+                let leaf = (column.slot_type.column_type())
+                    .with_internal_context(|| format!("the column `{}` is no buffer", column.id))?;
+                let encoding = (DeclaredEncoding::default().code_encoding(leaf))
+                    .with_context(|| format!("its column `{}`", column.id))?;
+                Ok(RowMember {
+                    id: column.id.clone(),
+                    encoding,
+                    options: Vec::new(),
+                })
+            })
+            .collect::<Result<_>>()?;
+        Ok(Self {
+            table,
+            members,
+            sorted_by: None,
+        })
+    }
+
     pub fn table(&self) -> &Table {
         &self.table
     }

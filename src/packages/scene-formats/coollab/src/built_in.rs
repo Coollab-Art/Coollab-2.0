@@ -4,7 +4,8 @@
 //! drawing its rows; Image pixels makes a Table of an image's pixels; Every,
 //! Flip Flop and On First Frame, in `events`, fire events, keeping a state of
 //! their own; Filter calls the scene fed to its predicate on each row; Plot and
-//! Color Plot draw a function of a number, the way to see one): the *built-in*
+//! Color Plot draw a function of a number, the way to see one; Spectrum and
+//! Waveform, in `audio`, are the audio heard as such functions): the *built-in*
 //! format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
 //! lists. An id this build does not know - a project saved by a newer one -
@@ -16,7 +17,13 @@
 //!
 //! See `261-Built-In Scenes.md`.
 
+mod audio;
 mod events;
+
+pub(crate) use audio::{
+    ATTACK_INPUT, FLOOR_INPUT, RELEASE_INPUT, downmixed_audio, heard_audio, smoothing_inputs,
+    spectrum_of,
+};
 
 use compiler::BoundSlots;
 use compiler::gpu_helpers::{DRAWN_FUNCTION_INPUT, HirColorPlot, HirPlot, PREVIEW_ENCODING};
@@ -256,6 +263,8 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     events::EVERY,
     events::FLIP_FLOP,
     events::ON_FIRST_FRAME,
+    audio::SPECTRUM,
+    audio::WAVEFORM,
 ];
 
 #[cfg(any(test, feature = "test-support"))]
@@ -271,6 +280,8 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     events::EVERY,
     events::FLIP_FLOP,
     events::ON_FIRST_FRAME,
+    audio::SPECTRUM,
+    audio::WAVEFORM,
     test_scenes::ON_EACH_ROW,
     test_scenes::DOUBLE_X,
     test_scenes::DOUBLE_Z,
