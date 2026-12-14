@@ -87,7 +87,7 @@ Each crate's `lib.rs` (`main.rs` for an app without a library) says what it is f
 
 3. **Runtime** (`src/packages/runtime`) - the environment functions run in: it instantiates an `Executable` into a `Simulation` (the executable loaded, with its state and its clock), owned by the caller that steps it (the one call that changes it, besides `restart` and a fresh simulation taking its state from the one it replaces, `take_state_from`) and renders it (a pure read of it) each frame through the shared `Runtime` (the preview, an export, a test). As simple as possible, "close to the metal": a plain executor, so UI preferences (e.g. device selection) belong to the UI layer, not the Runtime, and what it runs reads no device: a live input, the audio, is an inherited role its driver fills. **All low-level real-time rendering features belong here** (NDI output, GPU readback, etc.).
 
-**`src/packages/control`** (beside them) - MIDI and the virtual controller, giving values its host routes.
+**`src/packages/control`** (beside them) - the devices: MIDI and the virtual controller, giving values its host routes, and the audio input, whose samples its driver gives the audio role.
 
 **`src/packages/media`** (native only) - decoding media files through FFmpeg: a video's frames, for the runtime's video player.
 

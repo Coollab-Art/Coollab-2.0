@@ -101,6 +101,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 Coollab no longer reports itself frozen when it was waiting for a slow preview, or coming back after its window was hidden.
 - 🤏 When the preview is slow, its warning offers to render the costliest node at half its resolution.
 - 🐛 Emoji show in colour in text fields too, and a compile error draws its box lines instead of empty squares.
+- ✨ An Audio window, in the View menu, picks the audio input an audio-reactive ISF hears among the devices plugged in, or the system's default, and shows its level. The choice stays on this computer, out of the shared project. A device unplugged is opened again once plugged back.
+- 🤏 The microphone is opened only while something hears it, so a project without audio asks for no microphone permission. A paused preview keeps hearing the moment it paused on.
 
 ## 2.0.0-alpha.3 Modulation
 

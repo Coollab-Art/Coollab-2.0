@@ -1,6 +1,4 @@
-- [ ] For [[Snapshot Tests]], use an audio file as input to get some actual audio data and ensure it works correctly. Currently we use the mic and so we get silence
-- [ ] In device selection, option to use the default device (which should be the selected option by default)
-- [ ] What about when sharing the Function? We shouldn't hardcode the id of the audio device of the user in there (but it's handy to have it saved when a user reopens their project they expect it to use the same devices). Maybe if we detect non-existing devices we open a UI where user can remap to new devices?
+- [ ] For [[Snapshot Tests]], use an audio file as input to get some actual audio data and ensure it works correctly. The tests hear silence until `media` decodes audio and the tests driver reads `src/tests/test-audio/kicks_and_sweeps.wav`
 - [ ] Have a default music? (similar to the default image and default video)
 
 ## Analysis

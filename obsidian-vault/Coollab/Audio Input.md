@@ -1,2 +1,2 @@
 [Discussion of Asio Driver on TiXL](https://discord.com/channels/823853172619083816/1450443397515972792)
-- No audio entry ships: the four third-party audio ISFs (`audio`, `audio_bars`, `audio_fft`, `audio_volume`) left the repo with the other third-party ISFs, their licences unclear (their test copies stay under `src/tests/src/isf_tests`). Once an audio input can be chosen in the editor, write Coollab's own audio entries, and announce audio in the changelog.
+- No audio entry ships: the four third-party audio ISFs (`audio`, `audio_bars`, `audio_fft`, `audio_volume`) left the repo with the other third-party ISFs, their licences unclear (their test copies stay under `src/tests/src/isf_tests`). Write Coollab's own audio entries, and announce audio in the changelog.
