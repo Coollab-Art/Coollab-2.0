@@ -74,6 +74,7 @@ pub enum Operation {
     KeepFirstElements(OpKeepFirstElements),
     PackRows(OpPackRows),
     ElementCount(OpElementCount),
+    EmptyBuffer(OpEmptyBuffer),
     PoolSnapshot(OpPoolSnapshot),
     PresizePool(OpPresizePool),
     GatherElements(OpGatherElements),
@@ -167,6 +168,7 @@ macro_rules! for_each_operation {
             Operation::KeepFirstElements($op) => $body,
             Operation::PackRows($op) => $body,
             Operation::ElementCount($op) => $body,
+            Operation::EmptyBuffer($op) => $body,
             Operation::PoolSnapshot($op) => $body,
             Operation::PresizePool($op) => $body,
             Operation::GatherElements($op) => $body,
@@ -287,6 +289,7 @@ impl Operation {
             Operation::KeepFirstElements(op) => RunsAs::Inline(op),
             Operation::PackRows(op) => RunsAs::Inline(op),
             Operation::ElementCount(op) => RunsAs::Inline(op),
+            Operation::EmptyBuffer(op) => RunsAs::Inline(op),
             Operation::PoolSnapshot(op) => RunsAs::Inline(op),
             Operation::PresizePool(op) => RunsAs::Inline(op),
             Operation::GatherElements(op) => RunsAs::Inline(op),
@@ -392,6 +395,7 @@ impl Operation {
             | Operation::KeepFirstElements(_)
             | Operation::PackRows(_)
             | Operation::ElementCount(_)
+            | Operation::EmptyBuffer(_)
             | Operation::PoolSnapshot(_)
             | Operation::PresizePool(_)
             // A buffer made on the GPU is gathered there, but only an op

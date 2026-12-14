@@ -4,7 +4,7 @@ use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 use std::time::Duration;
 
-/// `OpLastSamples` as an IrNode: one column of the audio role's window (`HirAudioWindow`).
+/// One column of the audio role's window (`HirAudioWindow`).
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(op = OpLastSamples, no_default)]
 pub struct HirLastSamples {

@@ -203,7 +203,7 @@ impl Lower for HirFlatImage {
     }
 }
 
-impl Lower for HirDownmix {
+impl Lower for HirDownmixColumns {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }

@@ -3,16 +3,16 @@ use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 
-/// `OpDownmix` as an IrNode: one pin per column, `column 0` first. What an analysis hears of
-/// the audio role, one signal instead of a speaker's each.
+/// The average of its columns (`OpDownmix`), one pin per column, `column 0` first: what the
+/// downmix of a Table (`compiler::table::HirDownmix`) expands into.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
-pub struct HirDownmix {
+pub struct HirDownmixColumns {
     pub label: Option<String>,
     pub columns: Vec<InputPin<DtyBuffer<DtyNumber>>>,
 }
 
-impl HirDownmix {
+impl HirDownmixColumns {
     pub fn new(column_count: usize) -> Self {
         Self {
             label: None,
@@ -21,11 +21,6 @@ impl HirDownmix {
                 .collect(),
         }
     }
-
-    pub fn labeled(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
 }
 
-impl_ir_node!(HirDownmix => DtyBuffer<DtyNumber>, Downmix);
+impl_ir_node!(HirDownmixColumns => DtyBuffer<DtyNumber>, DownmixColumns);

@@ -3,21 +3,21 @@ use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 use slots::{ClockRole, InheritedRole};
+use std::num::NonZeroU32;
 
-/// `OpSpectrum` as an IrNode.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(op = OpSpectrum, no_default)]
 pub struct HirSpectrum {
     pub label: Option<String>,
-    pub sample_count: u32,
+    pub max_sample_count: NonZeroU32,
     pub samples: InputPin<DtyBuffer<DtyNumber>>,
 }
 
 impl HirSpectrum {
-    pub fn new(sample_count: u32) -> Self {
+    pub fn new(max_sample_count: NonZeroU32) -> Self {
         hir_spectrum_with_pins!({
             label: None,
-            sample_count,
+            max_sample_count,
         })
     }
 
@@ -29,7 +29,6 @@ impl HirSpectrum {
 
 impl_ir_node!(HirSpectrum => DtyBuffer<DtyNumber>, Spectrum);
 
-/// `OpBandAmplitude` as an IrNode.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(op = OpBandAmplitude)]
 pub struct HirBandAmplitude {
@@ -53,7 +52,6 @@ impl HirBandAmplitude {
 
 impl_ir_node!(HirBandAmplitude => DtyNumber, BandAmplitude);
 
-/// `OpSmoothedLevel` as an IrNode.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(op = OpSmoothedLevel)]
 pub struct HirSmoothedLevel {
@@ -83,7 +81,6 @@ impl HirSmoothedLevel {
 
 impl_ir_node!(HirSmoothedLevel => DtyNumber, SmoothedLevel);
 
-/// `OpSmoothedLevels` as an IrNode.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(op = OpSmoothedLevels)]
 pub struct HirSmoothedLevels {

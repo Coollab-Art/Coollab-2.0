@@ -11,6 +11,7 @@
 mod hir_add_columns;
 mod hir_audio_window;
 mod hir_call_on_each_row;
+mod hir_downmix;
 mod hir_filter_rows;
 mod hir_for_each_column;
 mod hir_keep_first_rows;
@@ -24,6 +25,7 @@ mod test_helpers;
 pub use hir_add_columns::*;
 pub use hir_audio_window::*;
 pub use hir_call_on_each_row::*;
+pub use hir_downmix::*;
 pub use hir_filter_rows::*;
 pub use hir_for_each_column::*;
 pub use hir_keep_first_rows::*;

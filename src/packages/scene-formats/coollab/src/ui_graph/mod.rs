@@ -399,12 +399,8 @@ pub fn build_scene_graph(
     let declared: Vec<&InputSlot> = (interface.inputs.iter())
         .filter(|input| !bound.outputs.is_argument(&input.contract.id))
         .collect();
-    let (parameters, _) = graph.declare_parameters(declared.iter().copied(), &bound.types)?;
-    // Its positional inputs come first, each a parameter; its inherited roles, after, have none.
-    let mut parameters: BTreeMap<SlotId, OutputPin<TypedAtConstruction>> = (declared.iter())
-        .map(|input| input.contract.id.clone())
-        .zip(parameters)
-        .collect();
+    let (mut parameters, _) =
+        graph.declare_parameters_by_id(declared.iter().copied(), &bound.types)?;
     // Its Input UiNode gives an argument as the identity of it, a function of every argument -
     // the point its readers are evaluated at - which the UiNodes reading it lift, making what they
     // compute a function of the arguments, up to the Output returning it.

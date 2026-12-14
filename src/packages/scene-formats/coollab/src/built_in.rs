@@ -20,6 +20,8 @@
 mod audio;
 mod events;
 
+#[cfg(test)]
+pub(crate) use audio::AUDIO_WINDOW;
 pub(crate) use audio::{
     ATTACK_INPUT, FLOOR_INPUT, RELEASE_INPUT, downmixed_audio, heard_audio, smoothing_inputs,
     spectrum_of,
@@ -321,12 +323,9 @@ impl BuiltInScene {
         let mut graph = HirGraph::new();
         let mut node = self.hir_node(bound)?;
         node.set_label(label);
-        let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
-        let arguments =
-            (interface.positional_inputs()).filter(|input| !input.contract.is_called_on_rows());
-        for (input, parameter) in arguments.zip(parameters) {
-            node.input_pin(input.contract.id.as_str())?
-                .connect(parameter)?;
+        let (parameters, _) = graph.declare_parameters_by_id(&interface.inputs, &bound.types)?;
+        for (id, parameter) in parameters {
+            node.input_pin(id.as_str())?.connect(parameter)?;
         }
         let outputs = graph.add_erased_node(node);
         for (index, output) in interface.outputs.iter().enumerate() {

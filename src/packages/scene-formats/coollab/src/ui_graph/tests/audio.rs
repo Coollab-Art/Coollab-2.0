@@ -1,4 +1,5 @@
 use super::*;
+use crate::built_in::AUDIO_WINDOW;
 use crate::{AudioBands, BandId, DrawnBy};
 use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use slots::{InheritedRole, Role};
@@ -20,13 +21,13 @@ fn audio_levels_compiles_hearing_the_audio_inherited() {
         shown: UiNodeIndex(0),
     };
     let executable = compile_against(&previewed, &scenes()).unwrap();
-    assert_eq!(audio_history(&executable), Some(Duration::from_millis(100)));
+    assert_eq!(audio_history(&executable), Some(AUDIO_WINDOW));
 }
 
 /// Its bands edited - one added and moved first, one renamed, one removed - it still compiles.
 #[test]
 fn audio_levels_compiles_once_its_bands_are_edited() {
-    let (bands, added) = AudioBands::default().with_band_added("Kick");
+    let (bands, added) = AudioBands::default().with_band_added(Some("Kick"));
     let bands = (bands.with_band_moved(added, 0))
         .and_then(|bands| bands.with_band_renamed(BandId(1), "Low"))
         .and_then(|bands| bands.with_band_removed(BandId(3)))
@@ -51,11 +52,7 @@ fn the_spectrum_and_the_waveform_compile_plotted() {
             shown: UiNodeIndex(1),
         };
         let executable = compile_against(&previewed, &audio_scenes()).unwrap();
-        assert_eq!(
-            audio_history(&executable),
-            Some(Duration::from_millis(100)),
-            "{label}"
-        );
+        assert_eq!(audio_history(&executable), Some(AUDIO_WINDOW), "{label}");
     }
 }
 

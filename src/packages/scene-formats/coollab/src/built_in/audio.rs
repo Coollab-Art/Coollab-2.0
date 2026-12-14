@@ -8,20 +8,20 @@ use super::{Audience, BuiltInScene, function_of_a_number};
 use compiler::CodeEnvironment;
 use compiler::hir_graph::{ErasedHirNode, HirGraph};
 use compiler::ir::{
-    HirBundle, HirBundleMember, HirDownmix, HirSmoothedLevels, HirSpectrum, HirValueFunction,
+    HirBundle, HirBundleMember, HirEmptyBuffer, HirSmoothedLevels, HirSpectrum, HirValueFunction,
     RowLayout, StateSpec, ValueFunctionType,
 };
 use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
-use compiler::table::HirAudioWindow;
+use compiler::table::{HirAudioWindow, HirDownmix};
 use runtime::operations::prelude::*;
 use slots::prelude::{DurationValue, NumberValue, Value};
 use slots::{
-    ArchetypePart, Bundle, ByDimension, EditingSpec, Encoding, Form, InheritedRole, InputKind,
-    InputSlot, InputSlotContract, Interface, LeafOutput, LeafType, Member, OutputSlot,
-    OutputSlotContract, Role, Scale, SlotId, SlotType, Table, ValueType, audio_sample_rate_id,
-    audio_table,
+    AcceptedEncodings, ArchetypePart, Bundle, ByDimension, EditingSpec, Encoding, Form,
+    InheritedRole, InputKind, InputSlot, InputSlotContract, Interface, LeafOutput, LeafType,
+    Member, OutputSlot, OutputSlotContract, Role, Scale, SlotId, SlotType, Table, TimeEncodingUnit,
+    ValueType, audio_sample_rate_id, audio_table,
 };
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::time::Duration;
 use utils::Result;
 
@@ -47,24 +47,20 @@ pub(super) const WAVEFORM: BuiltInScene = BuiltInScene {
     hir_node: |_| waveform(),
 };
 
-/// How much of the audio an analysis hears: at least the [`SPECTRUM_SAMPLE_COUNT`] samples its
-/// spectrum reads from 41 kHz up, a slower device zero-padded.
+/// How much of the audio an analysis hears: the [`SPECTRUM_MAX_SAMPLE_COUNT`] samples its
+/// spectrum reads at most from 41 kHz up; a slower device's spectrum reads fewer.
 pub(crate) const AUDIO_WINDOW: Duration = Duration::from_millis(100);
 
-/// The samples a spectrum is computed over: about 85 ms at 48 kHz, bins about 12 Hz apart,
+/// The most samples a spectrum is computed over: about 85 ms at 48 kHz, bins about 12 Hz apart,
 /// narrow enough for a bass band.
-pub(crate) const SPECTRUM_SAMPLE_COUNT: u32 = 4096;
+const SPECTRUM_MAX_SAMPLE_COUNT: NonZeroU32 = NonZeroU32::MIN.saturating_add(4095);
 
-/// The input of the level an analysis reads as silence, in dB below full scale.
+/// The input of the level an analysis reads as silence, in dB relative to full scale.
 pub(crate) const FLOOR_INPUT: &str = "floor";
 /// The input of how fast a level rises.
 pub(crate) const ATTACK_INPUT: &str = "attack";
 /// The input of how fast a level falls.
 pub(crate) const RELEASE_INPUT: &str = "release";
-
-const DEFAULT_FLOOR_IN_DECIBELS: f64 = -60.0;
-const DEFAULT_ATTACK_IN_SECONDS: f64 = 0.01;
-const DEFAULT_RELEASE_IN_SECONDS: f64 = 0.3;
 
 /// The audio role an analysis hears, over [`AUDIO_WINDOW`].
 pub(crate) fn heard_audio() -> InheritedRole {
@@ -73,78 +69,86 @@ pub(crate) fn heard_audio() -> InheritedRole {
     }
 }
 
+/// An input smoothing an analysis's levels.
+struct SmoothingInput {
+    id: &'static str,
+    label: &'static str,
+    value_type: ValueType,
+    encoding: Encoding,
+    default: Value,
+    editing_spec: EditingSpec,
+}
+
+/// The floor, the attack and the release: the floor over the range of a quiet room to full scale,
+/// the times multiplied as they are dragged.
+fn smoothing_input_table() -> [SmoothingInput; 3] {
+    let time = |id, label, seconds| SmoothingInput {
+        id,
+        label,
+        value_type: ValueType::Duration,
+        encoding: Encoding::Duration {
+            unit: TimeEncodingUnit::Nanoseconds,
+        },
+        default: Value::Duration(DurationValue::from_seconds_f64(seconds)),
+        editing_spec: EditingSpec {
+            scale: Scale::Logarithmic {
+                drag_log_speed: None,
+            },
+            ..EditingSpec::default()
+        },
+    };
+    [
+        SmoothingInput {
+            id: FLOOR_INPUT,
+            label: "Floor (dB)",
+            value_type: ValueType::Number,
+            encoding: Encoding::Number,
+            default: Value::Number(NumberValue(-60.0)),
+            editing_spec: EditingSpec::of_soft_range(-100.0, 0.0),
+        },
+        time(ATTACK_INPUT, "Attack", 0.01),
+        time(RELEASE_INPUT, "Release", 0.3),
+    ]
+}
+
 /// The inputs smoothing an analysis's levels, the floor, the attack and the release, each with
 /// its default and how it is edited.
 pub(crate) fn smoothing_inputs() -> Result<Vec<InputSlot>> {
-    let (floor, attack, release) = smoothing_defaults();
-    let input = |id: &str, value_type: ValueType, encoding: Encoding, label: &str| -> Result<_> {
-        Ok(InputSlot::new(InputSlotContract::new(
-            SlotId::new(id)?,
-            LeafType::single(value_type),
-            slots::AcceptedEncodings::only(encoding),
-        ))
-        .with_label(Some(label.to_owned()), None))
-    };
-    let duration = Encoding::Duration {
-        unit: slots::TimeEncodingUnit::Nanoseconds,
-    };
-    Ok(vec![
-        input(
-            FLOOR_INPUT,
-            ValueType::Number,
-            Encoding::Number,
-            "Floor (dB)",
-        )?
-        .with_default(floor.0, floor.1),
-        input(ATTACK_INPUT, ValueType::Duration, duration, "Attack")?
-            .with_default(attack.0, attack.1),
-        input(RELEASE_INPUT, ValueType::Duration, duration, "Release")?
-            .with_default(release.0, release.1),
-    ])
-}
-
-/// The floor, the attack and the release an analysis starts at, and how each is edited: the floor
-/// over the range of a quiet room to full scale, the times multiplied as they are dragged.
-fn smoothing_defaults() -> (
-    (Value, EditingSpec),
-    (Value, EditingSpec),
-    (Value, EditingSpec),
-) {
-    let time = |seconds: f64| {
-        (
-            Value::Duration(DurationValue::from_seconds_f64(seconds)),
-            EditingSpec {
-                scale: Scale::Logarithmic {
-                    drag_log_speed: None,
-                },
-                ..EditingSpec::default()
-            },
-        )
-    };
-    (
-        (
-            Value::Number(NumberValue(DEFAULT_FLOOR_IN_DECIBELS)),
-            EditingSpec::of_soft_range(-100.0, 0.0),
-        ),
-        time(DEFAULT_ATTACK_IN_SECONDS),
-        time(DEFAULT_RELEASE_IN_SECONDS),
-    )
+    (smoothing_input_table().into_iter())
+        .map(|input| {
+            Ok(InputSlot::new(InputSlotContract::new(
+                SlotId::new(input.id)?,
+                LeafType::single(input.value_type),
+                AcceptedEncodings::only(input.encoding),
+            ))
+            .with_label(Some(input.label.to_owned()), None)
+            .with_default(input.default, input.editing_spec))
+        })
+        .collect()
 }
 
 /// The smoothing inputs as parameters of `graph`, at their defaults: the floor, the attack and the
 /// release.
-pub(crate) fn smoothing_parameters(
+fn smoothing_parameters(
     graph: &mut HirGraph,
 ) -> (
     OutputPin<DtyNumber>,
     OutputPin<DtyDuration>,
     OutputPin<DtyDuration>,
 ) {
-    let (floor, attack, release) = smoothing_defaults();
+    let [floor, attack, release] = smoothing_input_table();
     (
-        graph.add_parameter_with_default::<DtyNumber>(FLOOR_INPUT, floor.0, floor.1),
-        graph.add_parameter_with_default::<DtyDuration>(ATTACK_INPUT, attack.0, attack.1),
-        graph.add_parameter_with_default::<DtyDuration>(RELEASE_INPUT, release.0, release.1),
+        graph.add_parameter_with_default::<DtyNumber>(floor.id, floor.default, floor.editing_spec),
+        graph.add_parameter_with_default::<DtyDuration>(
+            attack.id,
+            attack.default,
+            attack.editing_spec,
+        ),
+        graph.add_parameter_with_default::<DtyDuration>(
+            release.id,
+            release.default,
+            release.editing_spec,
+        ),
     )
 }
 
@@ -156,30 +160,24 @@ pub(crate) fn downmixed_audio(
     OutputPin<DtyBuffer<DtyNumber>>,
     OutputPin<TypedAtConstruction>,
 )> {
-    let table = audio_table();
     let window = graph.add_node(HirAudioWindow::new(AUDIO_WINDOW).labeled("Audio window"));
-    let mut member = |id: &SlotId| -> Result<OutputPin<TypedAtConstruction>> {
-        let mut member = HirBundleMember::new(Bundle::from(table.clone()), id)?;
+    let sample_rate = {
+        let mut member =
+            HirBundleMember::new(Bundle::from(audio_table()), &audio_sample_rate_id())?;
         member.bundle.connect(window.clone())?;
-        Ok(graph.add_node(member))
+        graph.add_node(member)
     };
-    let sample_rate = member(&audio_sample_rate_id())?;
-    let columns = (table.columns().map(|column| column.id.clone()))
-        .map(|id| member(&id))
-        .collect::<Result<Vec<_>>>()?;
-    let mut downmix = HirDownmix::new(columns.len()).labeled("Downmix");
-    for (pin, column) in downmix.columns.iter_mut().zip(columns) {
-        pin.connect(column)?;
-    }
+    let mut downmix = HirDownmix::new().labeled("Downmix");
+    downmix.table.connect(window)?;
     Ok((graph.add_node(downmix), sample_rate))
 }
 
-/// The spectrum of `samples`, over their last [`SPECTRUM_SAMPLE_COUNT`].
+/// The spectrum of `samples`, over at most their last [`SPECTRUM_MAX_SAMPLE_COUNT`].
 pub(crate) fn spectrum_of(
     graph: &mut HirGraph,
     samples: OutputPin<DtyBuffer<DtyNumber>>,
 ) -> OutputPin<DtyBuffer<DtyNumber>> {
-    let mut spectrum = HirSpectrum::new(SPECTRUM_SAMPLE_COUNT).labeled("Spectrum");
+    let mut spectrum = HirSpectrum::new(SPECTRUM_MAX_SAMPLE_COUNT).labeled("Spectrum");
     spectrum.samples.connect(samples);
     graph.add_node(spectrum)
 }
@@ -204,7 +202,9 @@ const SAMPLE_RATE_INPUT: &str = "sample_rate";
 fn function_reading(
     graph: &mut HirGraph,
     wgsl: &'static str,
-    (input, column, values): (&str, &str, OutputPin<DtyBuffer<DtyNumber>>),
+    input: &str,
+    column: &str,
+    values: OutputPin<DtyBuffer<DtyNumber>>,
     sample_rate: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let table = one_column_table(column)?;
@@ -271,13 +271,13 @@ fn spectrum() -> Result<Box<dyn ErasedHirNode>> {
     let (floor, attack, release) = smoothing_parameters(&mut graph);
     let (samples, sample_rate) = downmixed_audio(&mut graph)?;
     let amplitudes = spectrum_of(&mut graph, samples);
-    // Seeded empty - a downmix of no channel - which the smoothing starts at 0.
+    // Seeded empty, which the smoothing starts at 0.
     let state = StateSpec::<DtyBuffer<DtyNumber>>::new(
         StateId::named("smoothed levels"),
         NonZeroUsize::MIN,
         {
             let mut seed = HirGraph::new();
-            let empty = seed.add_node(HirDownmix::new(0).labeled("No level yet"));
+            let empty = seed.add_node(HirEmptyBuffer::new().labeled("No level yet"));
             seed.set_output(empty);
             seed
         },
@@ -295,7 +295,9 @@ fn spectrum() -> Result<Box<dyn ErasedHirNode>> {
     let function = function_reading(
         &mut graph,
         SPECTRUM_WGSL,
-        ("levels", "level", levels),
+        "levels",
+        "level",
+        levels,
         sample_rate,
     )?;
     graph.add_output("spectrum", function);
@@ -342,7 +344,9 @@ fn waveform() -> Result<Box<dyn ErasedHirNode>> {
     let function = function_reading(
         &mut graph,
         WAVEFORM_WGSL,
-        ("window", "sample", samples),
+        "window",
+        "sample",
+        samples,
         sample_rate,
     )?;
     graph.add_output("waveform", function);

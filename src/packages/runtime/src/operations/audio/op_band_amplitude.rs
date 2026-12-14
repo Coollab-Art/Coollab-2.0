@@ -1,12 +1,15 @@
-use super::op_spectrum::equivalent_noise_bandwidth_in_bins;
+use super::op_spectrum::energy_spread_in_bins;
 use crate::prelude::*;
 use slots::prelude::{NumberValue, Value};
+use utils::Clamped;
 
 /// How loud a band of frequencies of a spectrum is ([`OpSpectrum`]): the amplitude of a sine of
 /// the same energy, so a full-scale sine inside the band reads 1, and the whole audible range
 /// reads `sqrt(2)` times the samples' RMS. The band spans `width_in_octaves` around `center`,
 /// geometrically: a width means the same musically at any center. A band narrower than a bin
-/// reads the bin nearest its center.
+/// reads the amplitude of the bin nearest its center, when its center lies in the spectrum; a
+/// band out of the spectrum (above Nyquist, at no positive frequency, or of no finite center)
+/// reads 0.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpBandAmplitude {
     pub spectrum: InputPin<DtyBuffer<DtyNumber>>,
@@ -52,32 +55,41 @@ struct Band {
 /// The amplitude of `band` in `spectrum`, a spectrum of `(len - 1) * 2` samples taken at
 /// `sample_rate_in_hertz`, as [`OpBandAmplitude`] says.
 fn band_amplitude(spectrum: &[f32], sample_rate_in_hertz: f64, band: Band) -> f32 {
-    // DC is no frequency a band covers.
     let last_bin = spectrum.len().saturating_sub(1);
-    if last_bin == 0 || sample_rate_in_hertz.is_nan() || sample_rate_in_hertz <= 0.0 {
+    let center = band.center_in_hertz;
+    if last_bin == 0
+        || sample_rate_in_hertz.is_nan()
+        || sample_rate_in_hertz <= 0.0
+        || !center.is_finite()
+    {
         return 0.0;
     }
     let sample_count = last_bin * 2;
     let hertz_per_bin = sample_rate_in_hertz / sample_count as f64;
+    let nyquist = sample_rate_in_hertz / 2.0;
     let half_width = 2.0_f64.powf(band.width_in_octaves.abs() / 2.0);
-    let bin_at = |frequency_in_hertz: f64| frequency_in_hertz / hertz_per_bin;
-    let first = bin_at(band.center_in_hertz / half_width).ceil().max(1.0);
-    let last = bin_at(band.center_in_hertz * half_width)
-        .floor()
-        .min(last_bin as f64);
-    let bins = if first <= last {
-        first as usize..=last as usize
-    } else {
-        let nearest = bin_at(band.center_in_hertz)
-            .round()
-            .max(1.0)
-            .min(last_bin as f64) as usize;
-        nearest..=nearest
-    };
-    let energy: f32 = (spectrum.get(bins).unwrap_or_default().iter())
-        .map(|amplitude| amplitude * amplitude)
-        .sum();
-    (energy / equivalent_noise_bandwidth_in_bins(sample_count)).sqrt()
+    let (lowest, highest) = (center / half_width, center * half_width);
+    if highest <= 0.0 || lowest > nyquist {
+        return 0.0;
+    }
+    // DC is no frequency a band covers.
+    let first = (lowest / hertz_per_bin).ceil().max(1.0);
+    let last = (highest / hertz_per_bin).floor().min(last_bin as f64);
+    if first <= last {
+        let energy: f32 = (spectrum.get(first as usize..=last as usize))
+            .unwrap_or_default()
+            .iter()
+            .map(|amplitude| amplitude * amplitude)
+            .sum();
+        return (energy / energy_spread_in_bins(sample_count)).sqrt();
+    }
+    if center <= 0.0 || center > nyquist {
+        return 0.0;
+    }
+    let nearest = (center / hertz_per_bin)
+        .round()
+        .clamped(1.0, last_bin as f64) as usize;
+    spectrum.get(nearest).copied().unwrap_or(0.0)
 }
 
 #[cfg(test)]
@@ -125,15 +137,38 @@ mod tests {
         assert_eq!(band_amplitude(&[], RATE, VOLUME), 0.0);
     }
 
-    /// A band narrower than a bin still reads the bin at its center.
+    /// A band between two bins, covering neither, reads the amplitude of the nearest: a sine on
+    /// it reads 1.
     #[test]
     fn a_band_narrower_than_a_bin_reads_its_nearest_bin() {
         let narrow = Band {
-            center_in_hertz: 1171.875,
+            center_in_hertz: 1175.0,
             width_in_octaves: 0.001,
         };
         let amplitude = band_amplitude(&spectrum_of(&sine(1171.875, 1.0)), RATE, narrow);
-        assert!(amplitude > 0.5, "{amplitude}");
+        assert!(close(amplitude, 1.0), "{amplitude}");
+    }
+
+    #[test]
+    fn a_band_above_nyquist_reads_0() {
+        let above = Band {
+            center_in_hertz: 30_000.0,
+            width_in_octaves: 0.5,
+        };
+        let amplitude = band_amplitude(&spectrum_of(&sine(23_000.0, 1.0)), RATE, above);
+        assert_eq!(amplitude, 0.0);
+    }
+
+    #[test]
+    fn a_band_of_no_finite_center_reads_0() {
+        let spectrum = spectrum_of(&sine(1000.0, 1.0));
+        for center_in_hertz in [f64::NAN, f64::INFINITY] {
+            let band = Band {
+                center_in_hertz,
+                ..VOLUME
+            };
+            assert_eq!(band_amplitude(&spectrum, RATE, band), 0.0);
+        }
     }
 
     /// The Volume band reads `sqrt(2)` times the RMS of what it hears, a mix of sines inside

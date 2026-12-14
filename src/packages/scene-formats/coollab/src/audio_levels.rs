@@ -1,8 +1,9 @@
 //! Audio Levels: how loud each band of frequencies of the audio heard is, one Number per band its
 //! UiNode holds. Placed, like a Math Expression, as a scene it makes, which no project holds: its
 //! bands belong to its UiNode, so two placements never share them. Each band is a stable id - its
-//! pins' - and a name; its center and its width are inputs, values its UiNode sets, so moving a band
-//! recompiles nothing, while adding, removing, renaming or reordering one changes the pins.
+//! pins' - and a name; its center and its width are inputs, values its UiNode sets, so changing a
+//! band's center or width recompiles nothing, while adding, removing, renaming or reordering one
+//! changes the pins.
 
 use crate::built_in::{
     ATTACK_INPUT, FLOOR_INPUT, RELEASE_INPUT, downmixed_audio, heard_audio, smoothing_inputs,
@@ -21,7 +22,6 @@ use slots::{
     AcceptedEncodings, EditingSpec, Encoding, InputSlot, InputSlotContract, Interface, LeafType,
     OutputSlot, OutputSlotContract, ProducedEncoding, Scale, SlotId, ValueType,
 };
-use std::collections::HashMap;
 use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, OnceLock};
@@ -31,6 +31,7 @@ use utils::{Error, FloatBits, OptionExt, Result, session_hash, user_error};
 /// What an Audio Levels UiNode holds: its bands, in order.
 #[derive(Clone, Derivative, Serialize, Deserialize)]
 #[derivative(Debug, Hash, PartialEq)]
+#[serde(from = "StoredAudioBands")]
 pub struct AudioBands {
     bands: Vec<AudioBand>,
     /// The id the next band added takes: past every id a band of it ever had, so a wire left on
@@ -41,6 +42,22 @@ pub struct AudioBands {
     #[serde(skip)]
     #[derivative(Debug = "ignore", Hash = "ignore", PartialEq = "ignore")]
     scene: Arc<OnceLock<Result<Scene>>>,
+}
+
+/// [`AudioBands`] as a document stores them: a `next_id` it wrote is raised past its bands' ids, so
+/// a document edited by hand or merged never hands a new band an id one of them has.
+#[derive(Deserialize)]
+struct StoredAudioBands {
+    bands: Vec<AudioBand>,
+    next_id: BandId,
+}
+
+impl From<StoredAudioBands> for AudioBands {
+    fn from(stored: StoredAudioBands) -> Self {
+        let raised = Self::new(stored.bands);
+        let next_id = raised.next_id.max(stored.next_id);
+        Self { next_id, ..raised }
+    }
 }
 
 /// A band of an Audio Levels UiNode: what its pins are named by, its name, and where it starts.
@@ -125,13 +142,21 @@ impl AudioBands {
         self.bands.iter().find(|band| band.id == id)
     }
 
-    /// The same bands and a band `name` after them, at 1 kHz, an octave wide; and its id.
-    pub fn with_band_added(&self, name: &str) -> (Self, BandId) {
+    /// The same bands and a band `name` after them, at 1 kHz, an octave wide; and its id. Without
+    /// a name, "Band <n>", `n` its place among them, or the first after it no band is named.
+    pub fn with_band_added(&self, name: Option<&str>) -> (Self, BandId) {
         let id = self.next_id;
+        let name = match name {
+            Some(name) => name.to_owned(),
+            None => (self.bands.len() + 1..)
+                .map(|number| format!("Band {number}"))
+                .find(|name| self.bands.iter().all(|band| band.name != *name))
+                .unwrap_or_default(),
+        };
         let mut bands = self.bands.clone();
         bands.push(AudioBand {
             id,
-            name: name.to_owned(),
+            name,
             center_in_hertz: FloatBits(ADDED_CENTER_IN_HERTZ),
             width_in_octaves: FloatBits(ADDED_WIDTH_IN_OCTAVES),
         });
@@ -146,26 +171,22 @@ impl AudioBands {
     /// The same bands without `id`. An error for a band it does not hold, and for its last band:
     /// with no output, it would give nothing to show.
     pub fn with_band_removed(&self, id: BandId) -> Result<Self> {
-        self.index_of(id)?;
+        let index = self.index_of(id)?;
         if self.bands.len() == 1 {
             return Err(
                 user_error!("Audio Levels keeps at least one band").fix("delete the node instead")
             );
         }
-        let bands = (self.bands.iter())
-            .filter(|band| band.id != id)
-            .cloned()
-            .collect();
+        let mut bands = self.bands.clone();
+        bands.remove(index);
         Ok(self.with_bands(bands))
     }
 
     /// The same bands, `id` named `name`. An error for a band it does not hold.
     pub fn with_band_renamed(&self, id: BandId, name: &str) -> Result<Self> {
-        let index = self.index_of(id)?;
         let mut bands = self.bands.clone();
-        if let Some(band) = bands.get_mut(index) {
-            band.name = name.to_owned();
-        }
+        let band = (bands.iter_mut().find(|band| band.id == id)).ok_or_else(|| no_band(id))?;
+        band.name = name.to_owned();
         Ok(self.with_bands(bands))
     }
 
@@ -188,9 +209,7 @@ impl AudioBands {
     }
 
     fn index_of(&self, id: BandId) -> Result<usize> {
-        (self.bands.iter().position(|band| band.id == id)).ok_or_else(|| {
-            user_error!("Audio Levels has no band {id}").fix("pick one of its bands")
-        })
+        (self.bands.iter().position(|band| band.id == id)).ok_or_else(|| no_band(id))
     }
 
     /// Its pins: per band, its center and its width in, then the floor, the attack and the release,
@@ -216,6 +235,11 @@ impl AudioBands {
         });
         made.clone()
     }
+}
+
+/// The error of an edit of the band `id`, which its Audio Levels does not hold.
+fn no_band(id: BandId) -> Error {
+    user_error!("Audio Levels has no band {id}").fix("pick one of its bands")
 }
 
 impl AudioBand {
@@ -319,12 +343,7 @@ impl SceneFormat for AudioLevelsScene {
     ) -> Result<(HirGraph, Vec<Error>)> {
         let (interface, _) = self.interface()?;
         let mut graph = HirGraph::new();
-        let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
-        let parameters: HashMap<&SlotId, OutputPin<TypedAtConstruction>> = (interface
-            .positional_inputs()
-            .map(|input| &input.contract.id))
-        .zip(parameters)
-        .collect();
+        let (parameters, _) = graph.declare_parameters_by_id(&interface.inputs, &bound.types)?;
         let parameter = |id: &SlotId| -> Result<OutputPin<TypedAtConstruction>> {
             (parameters.get(id).cloned())
                 .with_internal_context(|| format!("Audio Levels has no input `{id}`"))
@@ -416,10 +435,33 @@ mod tests {
     #[test]
     fn a_band_added_takes_an_id_no_band_had() {
         let bands = AudioBands::default();
-        let (bands, added) = bands.with_band_added("Kick");
+        let (bands, added) = bands.with_band_added(Some("Kick"));
         let bands = bands.with_band_removed(added).unwrap();
-        let (_, added_again) = bands.with_band_added("Kick");
+        let (_, added_again) = bands.with_band_added(Some("Kick"));
         assert_ne!(added_again, added);
+    }
+
+    /// A band added without a name is named after its place, never repeating a name it has.
+    #[test]
+    fn a_band_added_without_a_name_takes_one_no_band_has() {
+        let band = |id, name: &str| AudioBand::between(BandId(id), name, 100.0, 200.0);
+        let bands = AudioBands::new(vec![band(0, "Band 2"), band(1, "Band 3")]);
+        let (bands, added) = bands.with_band_added(None);
+        assert_eq!(
+            bands.band(added).map(|band| band.name.as_str()),
+            Some("Band 4")
+        );
+    }
+
+    /// A document's `next_id` behind its bands' ids is raised past them.
+    #[test]
+    fn a_stored_next_id_is_raised_past_its_bands() {
+        let stored = serde_json::to_value(AudioBands::default()).unwrap();
+        let mut stored = stored.as_object().unwrap().clone();
+        stored.insert("next_id".to_owned(), serde_json::json!(0));
+        let bands: AudioBands = serde_json::from_value(stored.into()).unwrap();
+        let (_, added) = bands.with_band_added(None);
+        assert!(bands.bands().iter().all(|band| band.id != added));
     }
 
     /// Its center and its width sit between its ends on a logarithmic axis: a band of 20 Hz-20 kHz

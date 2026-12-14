@@ -44,12 +44,7 @@ pub(crate) fn build_particle_scene_graph(
     bound: &BoundSlots,
 ) -> Result<(HirGraph, Vec<Error>)> {
     let mut graph = HirGraph::new();
-    let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
-    let mut parameters: BTreeMap<SlotId, OutputPin<TypedAtConstruction>> = interface
-        .positional_inputs()
-        .map(|input| input.contract.id.clone())
-        .zip(parameters)
-        .collect();
+    let (mut parameters, _) = graph.declare_parameters_by_id(&interface.inputs, &bound.types)?;
     let min_rate = parameters
         .remove(&SlotId::new(MIN_RATE_INPUT)?)
         .internal_context("a particle scene's parameters hold its minimum rate")?

@@ -28,15 +28,11 @@ impl Command for RenameBand {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let available = require_band(ctx, self.node, self.band);
-        if !matches!(available, Availability::Available) {
-            return available;
-        }
-        require_name(&self.name)
+        require_band(ctx, self.node, self.band).and_then(|| require_name(&self.name))
     }
 
     fn display_name(&self) -> String {
-        format!("Rename the band to {}", self.name)
+        format!("Rename the band {} to {}", self.band, self.name)
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

@@ -3,7 +3,6 @@ use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 
-/// `OpDownsample` as an IrNode.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(op = OpDownsample, no_default)]
 pub struct HirDownsample {

@@ -659,7 +659,8 @@ impl UiNodeKind {
             UiNodeKind::TableOfParticles(table) => table.hash(compiled),
             UiNodeKind::InheritedInput(input) => input.hash(compiled),
             UiNodeKind::Expression(expression) => expression.hash(compiled),
-            // Its bands' centers and widths are values its UiNode sets, in neither.
+            // Whole: a band's name and its default center and width recompile; the values its
+            // UiNode sets on their inputs are in neither.
             UiNodeKind::AudioLevels(bands) => bands.hash(compiled),
             // The part it plays is only its slot's role in the interface.
             UiNodeKind::Output(OutputDeclaration {

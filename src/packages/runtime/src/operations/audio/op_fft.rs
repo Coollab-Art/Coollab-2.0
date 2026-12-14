@@ -50,22 +50,34 @@ impl OpTraits for OpFft {
     };
 }
 
+/// The Hann window's weights over one length, computed once and shared like its [`FftPlan`].
+struct HannWindow(Vec<f32>);
+
 /// The magnitudes of the FFT of `samples` under a Hann window, from DC to Nyquist: `len / 2 + 1`
-/// of them, unnormalized. Not empty: an FFT of no sample has no plan.
+/// of them, unnormalized.
 pub(super) fn fft_magnitudes(ctx: &mut GpuContext, samples: &[f32]) -> Result<Vec<f32>> {
     let length = samples.len();
+    if length == 0 {
+        return Err(internal_error!("an FFT of no sample, which has no plan"));
+    }
     let plan = ctx.shared.store.memo(Key::of(&length), || {
         Ok(FftPlan(RealFftPlanner::new().plan_fft_forward(length)))
     })?;
-    compute_fft_magnitude(samples, &plan.0)
+    let window = (ctx.shared.store).memo(Key::of(&length), || {
+        Ok(HannWindow(hann_window(length).collect()))
+    })?;
+    compute_fft_magnitude(samples, &window.0, &plan.0)
 }
 
-/// Applies a Hann window before the FFT to reduce spectral leakage.
-pub(super) fn compute_fft_magnitude(samples: &[f32], fft: &Arc<dyn RealToComplex<f32>>) -> Result<Vec<f32>> {
-    let mut windowed: Vec<f32> = samples
-        .iter()
-        .zip(hann_window(samples.len()))
-        .map(|(sample, window)| sample * window)
+/// The magnitudes of the FFT of `samples` weighted by `window`, of the same length: a Hann
+/// window reduces spectral leakage.
+pub(super) fn compute_fft_magnitude(
+    samples: &[f32],
+    window: &[f32],
+    fft: &Arc<dyn RealToComplex<f32>>,
+) -> Result<Vec<f32>> {
+    let mut windowed: Vec<f32> = (samples.iter().zip(window))
+        .map(|(sample, weight)| sample * weight)
         .collect();
 
     let mut spectrum = fft.make_output_vec();
@@ -123,7 +135,7 @@ mod tests {
     #[test]
     fn one_sample_gives_a_finite_spectrum() {
         let fft = RealFftPlanner::new().plan_fft_forward(1);
-        let magnitudes = compute_fft_magnitude(&[0.5], &fft).unwrap();
+        let magnitudes = compute_fft_magnitude(&[0.5], &[1.0], &fft).unwrap();
         assert!(magnitudes.iter().all(|magnitude| magnitude.is_finite()));
     }
 }

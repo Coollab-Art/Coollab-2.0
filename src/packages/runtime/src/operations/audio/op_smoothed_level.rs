@@ -4,7 +4,8 @@ use utils::Clamped;
 
 /// How loud an amplitude is, from 0 at `floor_in_decibels` to 1 at full scale (0 dB), moved from
 /// `previous` towards it over the step: rising with the time constant `attack`, falling with
-/// `release`. A step of no duration (the first, or paused) keeps `previous`.
+/// `release`. A step of no duration (the first, or paused) keeps `previous`. What is no finite
+/// number reads as nothing: an amplitude as silence, a `previous` as 0, a floor as a level of 0.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSmoothedLevel {
     pub amplitude: InputPin<DtyNumber>,
@@ -17,12 +18,13 @@ pub struct OpSmoothedLevel {
 
 impl Execute for OpSmoothedLevel {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let smoothing = Smoothing {
-            floor_in_decibels: ctx.resolve(&self.floor_in_decibels)?.0,
-            attack_in_seconds: ctx.resolve(&self.attack)?.in_seconds_f64(),
-            release_in_seconds: ctx.resolve(&self.release)?.in_seconds_f64(),
-            frame_delta_in_seconds: ctx.resolve(&self.frame_delta)?.in_seconds_f64(),
-        };
+        let smoothing = Smoothing::resolve(
+            ctx,
+            &self.floor_in_decibels,
+            &self.attack,
+            &self.release,
+            &self.frame_delta,
+        )?;
         let amplitude = ctx.resolve(&self.amplitude)?.0;
         let previous = ctx.resolve(&self.previous)?.0;
         Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Number(
@@ -45,7 +47,8 @@ impl OpTraits for OpSmoothedLevel {
 }
 
 /// [`OpSmoothedLevel`] for each element of a buffer of amplitudes, in F32: a spectrum's bins. A
-/// `previous` of another length (the first step's, seeded empty) starts each level at 0.
+/// `previous` of another length (the first step's, seeded empty, or a spectrum's of another
+/// length, at another sample rate) starts each level at 0.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSmoothedLevels {
     pub amplitudes: InputPin<DtyBuffer<DtyNumber>>,
@@ -58,12 +61,13 @@ pub struct OpSmoothedLevels {
 
 impl Execute for OpSmoothedLevels {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let smoothing = Smoothing {
-            floor_in_decibels: ctx.resolve(&self.floor_in_decibels)?.0,
-            attack_in_seconds: ctx.resolve(&self.attack)?.in_seconds_f64(),
-            release_in_seconds: ctx.resolve(&self.release)?.in_seconds_f64(),
-            frame_delta_in_seconds: ctx.resolve(&self.frame_delta)?.in_seconds_f64(),
-        };
+        let smoothing = Smoothing::resolve(
+            ctx,
+            &self.floor_in_decibels,
+            &self.attack,
+            &self.release,
+            &self.frame_delta,
+        )?;
         let amplitudes = ctx.resolve(&self.amplitudes)?;
         let previous = ctx.resolve(&self.previous)?;
         let levels = smoothing.levels(amplitudes.elements::<f32>()?, previous.elements::<f32>()?);
@@ -95,6 +99,22 @@ struct Smoothing {
 }
 
 impl Smoothing {
+    /// The smoothing an op's pins say.
+    fn resolve(
+        ctx: &mut GpuContext,
+        floor_in_decibels: &InputPin<DtyNumber>,
+        attack: &InputPin<DtyDuration>,
+        release: &InputPin<DtyDuration>,
+        frame_delta: &InputPin<DtyDuration>,
+    ) -> Result<Self> {
+        Ok(Self {
+            floor_in_decibels: ctx.resolve(floor_in_decibels)?.0,
+            attack_in_seconds: ctx.resolve(attack)?.in_seconds_f64(),
+            release_in_seconds: ctx.resolve(release)?.in_seconds_f64(),
+            frame_delta_in_seconds: ctx.resolve(frame_delta)?.in_seconds_f64(),
+        })
+    }
+
     fn levels(self, amplitudes: &[f32], previous: &[f32]) -> Vec<f32> {
         let previous_of = |index: usize| {
             if previous.len() == amplitudes.len() {
@@ -111,6 +131,7 @@ impl Smoothing {
     }
 
     fn level(self, amplitude: f64, previous: f64) -> f64 {
+        let previous = if previous.is_finite() { previous } else { 0.0 };
         let target = level_of(amplitude, self.floor_in_decibels);
         let time_constant = if target > previous {
             self.attack_in_seconds
@@ -129,9 +150,16 @@ impl Smoothing {
 
 /// `amplitude` in decibels, mapped from `floor_in_decibels` to 0 dB onto 0 to 1.
 fn level_of(amplitude: f64, floor_in_decibels: f64) -> f64 {
+    if !amplitude.is_finite() || !floor_in_decibels.is_finite() {
+        return 0.0;
+    }
     let decibels = 20.0 * amplitude.abs().max(f64::MIN_POSITIVE).log10();
     if floor_in_decibels >= 0.0 {
-        return if decibels >= floor_in_decibels { 1.0 } else { 0.0 };
+        return if decibels >= floor_in_decibels {
+            1.0
+        } else {
+            0.0
+        };
     }
     ((decibels - floor_in_decibels) / -floor_in_decibels).clamped(0.0, 1.0)
 }
@@ -182,6 +210,23 @@ mod tests {
         }
         .level(0.0, 1.0);
         assert!((after_a_second - (-1.0_f64).exp()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn what_is_no_finite_number_reads_as_nothing() {
+        assert_eq!(INSTANT.level(f64::NAN, 0.5), 0.0);
+        assert_eq!(INSTANT.level(f64::INFINITY, 0.5), 0.0);
+        assert_eq!(INSTANT.level(1.0, f64::NAN), 1.0);
+        let paused = Smoothing {
+            frame_delta_in_seconds: 0.0,
+            ..INSTANT
+        };
+        assert_eq!(paused.level(1.0, f64::NAN), 0.0);
+        let no_floor = Smoothing {
+            floor_in_decibels: f64::NAN,
+            ..INSTANT
+        };
+        assert_eq!(no_floor.level(1.0, 0.5), 0.0);
     }
 
     #[test]

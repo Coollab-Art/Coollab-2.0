@@ -3,7 +3,8 @@
 pub use crate::buffer_data::{KeyBits, KeyWordOutput};
 pub use crate::image_data::{DtyOutside, ImageSpan, Outside, WriteMode};
 pub use crate::operations::audio::{
-    OpAudioVolume, OpBandAmplitude, OpColumnsToImage, OpDownmix, OpDownsample, OpFft, OpLastSamples, OpSmoothedLevel, OpSmoothedLevels, OpSpectrum,
+    OpAudioVolume, OpBandAmplitude, OpColumnsToImage, OpDownmix, OpDownsample, OpFft,
+    OpLastSamples, OpSmoothedLevel, OpSmoothedLevels, OpSpectrum,
 };
 pub use crate::operations::executable::{DataFunctionId, Executable, ExecutableBuilder};
 pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
@@ -40,9 +41,9 @@ pub use crate::operations::operation::*;
 pub use crate::operations::pin::*;
 pub use crate::operations::state::{OpStateRead, OpStateWrite, StateDeclaration, StateId};
 pub use crate::operations::table::{
-    CsvColumn, NamedColumn, OpElementCount, OpForEachRow, OpGatherElements, OpIndicesOfTrue,
-    OpKeepFirstElements, OpPackRows, OpPairRows, OpParseCsv, OpReadTable, OpSortOrder,
-    PackedColumn, RowArgument, RowTable, SortRuns, TableColumn,
+    CsvColumn, NamedColumn, OpElementCount, OpEmptyBuffer, OpForEachRow, OpGatherElements,
+    OpIndicesOfTrue, OpKeepFirstElements, OpPackRows, OpPairRows, OpParseCsv, OpReadTable,
+    OpSortOrder, PackedColumn, RowArgument, RowTable, SortRuns, TableColumn,
 };
 pub use crate::operations::text::{
     DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFall, OpAnimateTextRotate,

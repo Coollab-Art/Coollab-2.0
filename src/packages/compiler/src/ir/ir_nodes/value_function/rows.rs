@@ -87,9 +87,9 @@ impl RowLayout {
         })
     }
 
-    /// The layout of `table`, read by code built with it rather than declared by a user (an audio
-    /// analysis's levels): each of its columns in its ValueType's own encoding, its rows in their
-    /// order. An error for a column of an encoding choice, which that encoding does not decide.
+    /// The layout of `table`, read by code built with it rather than declared by a user: each of
+    /// its columns in its ValueType's own encoding, its rows in their order. An error for a column
+    /// of an encoding choice, which that encoding does not decide.
     pub fn of_columns(table: Table) -> Result<Self> {
         let members = (table.columns())
             .map(|column| {

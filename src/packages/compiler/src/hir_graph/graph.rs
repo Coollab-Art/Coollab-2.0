@@ -9,8 +9,8 @@ use runtime::operations::prelude::{DtyImageSize, WithDataType};
 use runtime::{EntryDeclaration, ValueKey};
 use slots::EditingSpec;
 use slots::prelude::Value;
-use slots::{BoundTypes, InheritedRole, InputSlot, Role};
-use std::collections::HashMap;
+use slots::{BoundTypes, InheritedRole, InputSlot, Role, SlotId};
+use std::collections::{BTreeMap, HashMap};
 use utils::{Error, OptionExt, Result, internal_error};
 
 /// A graph of **unexpanded** HirNodes - atomic and composite mixed - that expands
@@ -57,6 +57,9 @@ enum ParameterRef {
     Positional(usize),
     Role(usize),
 }
+
+/// The producer of a positional parameter, and the id of the input it is declared for.
+type IdentifiedParameter = (SlotId, OutputPin<TypedAtConstruction>);
 
 impl HirGraph {
     pub fn new() -> Self {
@@ -231,6 +234,29 @@ impl HirGraph {
         inputs: impl IntoIterator<Item = &'a InputSlot>,
         bound_types: &BoundTypes,
     ) -> Result<(Vec<OutputPin<TypedAtConstruction>>, RoleProducers)> {
+        let (positional, roles) = self.declare_identified_parameters(inputs, bound_types)?;
+        Ok((positional.into_iter().map(|(_, pin)| pin).collect(), roles))
+    }
+
+    /// [`Self::declare_parameters`], each producer of an input playing no inherited role by the
+    /// id of its input.
+    pub fn declare_parameters_by_id<'a>(
+        &mut self,
+        inputs: impl IntoIterator<Item = &'a InputSlot>,
+        bound_types: &BoundTypes,
+    ) -> Result<(
+        BTreeMap<SlotId, OutputPin<TypedAtConstruction>>,
+        RoleProducers,
+    )> {
+        let (positional, roles) = self.declare_identified_parameters(inputs, bound_types)?;
+        Ok((positional.into_iter().collect(), roles))
+    }
+
+    fn declare_identified_parameters<'a>(
+        &mut self,
+        inputs: impl IntoIterator<Item = &'a InputSlot>,
+        bound_types: &BoundTypes,
+    ) -> Result<(Vec<IdentifiedParameter>, RoleProducers)> {
         let mut positional = Vec::new();
         let mut roles = RoleProducers::new();
         let mut after_a_role = false;
@@ -243,7 +269,8 @@ impl HirGraph {
                     after_a_role = true;
                 }
                 None if !after_a_role => {
-                    positional.push(self.declare_parameter(argument_pin(slot, bound_types)?));
+                    let parameter = self.declare_parameter(argument_pin(slot, bound_types)?);
+                    positional.push((contract.id.clone(), parameter));
                 }
                 None => {
                     return Err(internal_error!(

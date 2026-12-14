@@ -32,6 +32,13 @@ fn available_bands<'a>(
     Ok(bands)
 }
 
+/// Available while `node` is an Audio Levels UiNode.
+fn require_audio_levels(ctx: &CommandContext, node: NodeId) -> Availability {
+    available_bands(ctx, node)
+        .err()
+        .unwrap_or(Availability::Available)
+}
+
 /// Available while `node` is an Audio Levels UiNode holding the band `band`.
 fn require_band(ctx: &CommandContext, node: NodeId, band: BandId) -> Availability {
     match available_bands(ctx, node) {

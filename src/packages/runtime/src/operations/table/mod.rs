@@ -1,5 +1,6 @@
 mod csv_reading;
 mod op_element_count;
+mod op_empty_buffer;
 mod op_for_each_row;
 mod op_gather_elements;
 mod op_indices_of_true;
@@ -14,6 +15,7 @@ mod row_pairing;
 
 pub use csv_reading::*;
 pub use op_element_count::*;
+pub use op_empty_buffer::*;
 pub use op_for_each_row::*;
 pub use op_gather_elements::*;
 pub use op_indices_of_true::*;

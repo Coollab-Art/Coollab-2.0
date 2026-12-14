@@ -1,4 +1,5 @@
 mod hir_element_count;
+mod hir_empty_buffer;
 mod hir_for_each_row;
 mod hir_gather_elements;
 mod hir_indices_of_true;
@@ -10,6 +11,7 @@ mod hir_read_table;
 mod hir_sort_order;
 
 pub use hir_element_count::*;
+pub use hir_empty_buffer::*;
 pub use hir_for_each_row::*;
 pub use hir_gather_elements::*;
 pub use hir_indices_of_true::*;
