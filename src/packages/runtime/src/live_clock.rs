@@ -9,9 +9,9 @@ use std::time::Duration;
 use utils::{Error, Result, user_error};
 use web_time::Instant;
 
-/// A [`Clock`] moved on by real time while it plays: each frame [`Self::next`] gives the clock its
-/// simulations step on, which only moves while playing or stepped to. The speed is the caller's,
-/// given each frame: the editor reads it from its document.
+/// A [`Clock`] moved on each frame, playing or stepped to: by real time ([`Self::next`], at the
+/// speed the caller gives each frame - the editor reads it from its document), or by a played
+/// position it follows ([`Self::next_following`]). Each gives the clock its simulations step on.
 #[derive(Debug, Clone)]
 pub struct LiveClock {
     /// The last frame's, or frame 0 before the first.
@@ -26,7 +26,7 @@ pub struct LiveClock {
     /// The time moved since `current` that no frame moved by yet: a step forward, or what the
     /// frame giving frame 0 or a jump could not move by.
     unstepped: Duration,
-    /// Whether the time was moved - stepped, jumped, restarted - since [`Self::take_moved`] last
+    /// Whether the time was moved - stepped, jumped, restarted - since [`Self::take_moved_to`] last
     /// said: what a playback the clock follows is moved to.
     moved: bool,
 }
@@ -55,39 +55,38 @@ impl LiveClock {
     /// lands on are given as they are, before moving on.
     pub fn next(&mut self, now: Instant, speed: PlaybackSpeed) -> Clock {
         let delta = std::mem::take(&mut self.unstepped).saturating_add(self.played(now, speed));
-        if !std::mem::replace(&mut self.current_given, true) {
-            self.unstepped = delta;
-        } else if self.playing || !delta.is_zero() {
-            self.current = self.current.next(delta);
-        }
-        self.current
+        self.advance_by((self.playing || !delta.is_zero()).then_some(delta))
     }
 
     /// The clock of the frame starting at `now` while it follows a played position, the time
     /// heard: [`Self::next`], but moved by how far the time heard got past the last frame's
     /// rather than by real time - uncapped, so a hitch makes the picture jump ahead instead of
-    /// slowing it -, and never back, a time heard behind holding it. A step forward moved the
-    /// playback (`Self::take_moved`), so the time heard brings it. Only while playing: paused,
-    /// nothing plays.
+    /// slowing it -, and never back, a time heard behind holding it, as a paused playback does.
+    /// A step forward moved the playback ([`Self::take_moved_to`]), so the time heard brings it.
     pub fn next_following(&mut self, now: Instant, heard_in_nanoseconds: i64) -> Clock {
         self.played_at = self.playing.then_some(now);
         self.unstepped = Duration::ZERO;
-        if !std::mem::replace(&mut self.current_given, true) {
-            return self.current;
-        }
         let ahead = heard_in_nanoseconds.saturating_sub(self.current.current_time_in_nanoseconds);
-        if let Ok(ahead) = DurationValue(ahead).try_to_duration()
-            && !ahead.is_zero()
-        {
-            self.current = self.current.next(ahead);
-        }
-        self.current
+        self.advance_by(
+            (DurationValue(ahead).try_to_duration().ok()).filter(|ahead| !ahead.is_zero()),
+        )
     }
 
     /// Where the time was moved - stepped, jumped, restarted - since the last call, if it was:
     /// once each, from frame 0's creation on. What a playback the clock follows seeks to.
-    pub fn take_moved(&mut self) -> Option<i64> {
+    pub fn take_moved_to(&mut self) -> Option<i64> {
         std::mem::take(&mut self.moved).then(|| self.time_in_nanoseconds())
+    }
+
+    /// This frame's clock: the last one moved by `delta`, or held at `None`. Frame 0 and the
+    /// frame a jump lands on are given as they are, `delta` left for the next frame to move by.
+    fn advance_by(&mut self, delta: Option<Duration>) -> Clock {
+        if !std::mem::replace(&mut self.current_given, true) {
+            self.unstepped = delta.unwrap_or_default();
+        } else if let Some(delta) = delta {
+            self.current = self.current.next(delta);
+        }
+        self.current
     }
 
     /// The real time played since the last frame, scaled by `speed`.
@@ -127,10 +126,12 @@ impl LiveClock {
     // (`Timeline.md`), rather than a jump keeping the state.
     pub fn step_to(&mut self, time_in_nanoseconds: i64) {
         let shown = self.time_in_nanoseconds();
-        self.moved = true;
         if time_in_nanoseconds < shown {
             self.jump_to(time_in_nanoseconds);
-        } else if let Ok(forward) =
+            return;
+        }
+        self.moved = true;
+        if let Ok(forward) =
             DurationValue(time_in_nanoseconds.saturating_sub(shown)).try_to_duration()
         {
             self.unstepped = self.unstepped.saturating_add(forward);
@@ -313,7 +314,10 @@ mod tests {
         let followed = clock.next_following(start + FRAME, at + 2_000_000_000);
         assert_eq!(followed.frame_delta, 2 * SECOND, "uncapped");
         let held = clock.next_following(start + 2 * FRAME, at);
-        assert_eq!(held, followed, "the frame of a paused clock: no step");
+        assert_eq!(
+            held, followed,
+            "a time heard behind holds the frame: no step"
+        );
         assert_eq!(time_of(&clock), at + 2_000_000_000);
     }
 
@@ -333,16 +337,16 @@ mod tests {
     fn a_move_is_told_once() {
         let start = Instant::now();
         let mut clock = LiveClock::starting_at(7, true, 60.0);
-        assert_eq!(clock.take_moved(), Some(7), "where it starts");
-        assert_eq!(clock.take_moved(), None);
+        assert_eq!(clock.take_moved_to(), Some(7), "where it starts");
+        assert_eq!(clock.take_moved_to(), None);
         clock.next(start, REAL_TIME);
         clock.next(start + FRAME, REAL_TIME);
-        assert_eq!(clock.take_moved(), None);
+        assert_eq!(clock.take_moved_to(), None);
         clock.step_to(time_of(&clock) + 1_000_000_000);
-        assert_eq!(clock.take_moved(), Some(clock.time_in_nanoseconds()));
+        assert_eq!(clock.take_moved_to(), Some(clock.time_in_nanoseconds()));
         clock.jump_to(3);
         clock.restart();
-        assert_eq!(clock.take_moved(), Some(0));
+        assert_eq!(clock.take_moved_to(), Some(0));
     }
 
     #[test]

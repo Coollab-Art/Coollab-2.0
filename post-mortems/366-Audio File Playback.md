@@ -16,7 +16,7 @@ Steps 1 and 4 of the audio overhaul. The project's audio source (`AudioSource`, 
 
 **A loop's length taken only from a decode from the file's start.** `AudioDecoder::seek` restarts the resampler at the packet it lands on, so a decode started mid-file can end a frame off one from the start, and every loop then landed one frame early: a flaky test caught it as an exact one-frame shift. The read-ahead keeps a length found after a seek only until a decode from the start gives one.
 
-**The playback moved to the clock once per frame, vs each preview command forwarding its seek.** The plan had the preview commands (seek, restart, play) forward their move to the playback. The clock is moved from more places than commands - the seek command, a restart of the preview, a project opening on its saved time - so the playback reads `LiveClock::take_moved` once per frame instead, and no path that moves the clock can forget to move the sound.
+**The playback moved to the clock once per frame, vs each preview command forwarding its seek.** The plan had the preview commands (seek, restart, play) forward their move to the playback. The clock is moved from more places than commands - the seek command, a restart of the preview, a project opening on its saved time - so the playback reads `LiveClock::take_moved_to` once per frame instead, and no path that moves the clock can forget to move the sound.
 
 **The `audio` root map bumps the document format, although an older build reads past it.** An older build ignores an unknown root map when it projects the document, but its unused-assets cleanup would then list the song's asset as unused, ticked by default, and the user could delete their song. The format note 9 says so (`project/folder.rs`).
 

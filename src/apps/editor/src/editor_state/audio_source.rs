@@ -28,7 +28,7 @@ impl EditorState {
         playback.set_file(&self.tasks, file.as_ref());
         let clock = &mut self.gpu_lane.clock;
         playback.drive(clock.is_playing(), speed.get(), history);
-        if let Some(moved_to) = clock.take_moved() {
+        if let Some(moved_to) = clock.take_moved_to() {
             playback.seek(moved_to);
         }
         let now = Instant::now();
