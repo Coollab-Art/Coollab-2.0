@@ -456,8 +456,21 @@ pub fn add_inherited_role(roles: &mut Vec<InheritedRole>, role: InheritedRole) {
 }
 
 /// The channels of the audio its caller passes (`InheritedRole::Audio`), in order: a source of
-/// another layout is laid onto them by its driver.
+/// another layout is laid onto them by its driver (`laid_on_audio_channels`).
 pub const AUDIO_CHANNELS: [ChannelRole; 2] = [ChannelRole::Left, ChannelRole::Right];
+
+/// The channels of a source of any layout - a device, a file - laid on [`AUDIO_CHANNELS`]: a mono
+/// source feeds both, a source of more channels its first ones, a source of none is silence.
+pub fn laid_on_audio_channels(mut channels: Vec<Vec<f32>>) -> [Vec<f32>; AUDIO_CHANNELS.len()] {
+    channels.truncate(AUDIO_CHANNELS.len());
+    match <[Vec<f32>; AUDIO_CHANNELS.len()]>::try_from(channels) {
+        Ok(channels) => channels,
+        Err(mut mono_or_none) => {
+            let mono = mono_or_none.pop().unwrap_or_default();
+            [mono.clone(), mono]
+        }
+    }
+}
 
 /// The sample rate audio claims where nothing set one - silence, a stand-in device: the rate
 /// audio devices commonly run at.
@@ -1165,5 +1178,14 @@ mod tests {
             "a mask must be optional: absent means everywhere"
         );
         assert!(Role::Mask.accepts(&mask.optional()));
+    }
+
+    /// A mono source feeds both channels; a source of more channels its first two.
+    #[test]
+    fn a_source_s_channels_are_laid_on_left_and_right() {
+        let mono = laid_on_audio_channels(vec![vec![1.0, 2.0]]);
+        assert_eq!(mono, [vec![1.0, 2.0], vec![1.0, 2.0]]);
+        let four = laid_on_audio_channels((1..=4).map(|channel| vec![channel as f32]).collect());
+        assert_eq!(four, [vec![1.0], vec![2.0]]);
     }
 }

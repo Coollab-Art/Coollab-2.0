@@ -9,7 +9,7 @@ use capture::AudioCapture;
 use derivative::Derivative;
 pub(crate) use ring::Ring;
 use serde::{Deserialize, Serialize};
-use slots::{AUDIO_CHANNELS, SILENT_SAMPLE_RATE_IN_HERTZ};
+use slots::{AUDIO_CHANNELS, SILENT_SAMPLE_RATE_IN_HERTZ, laid_on_audio_channels};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -47,17 +47,9 @@ impl AudioSnapshot {
     }
 
     /// `channels` of a device at `sample_rate_in_hertz`, laid on the role's channels.
-    fn laid_out(mut channels: Vec<Vec<f32>>, sample_rate_in_hertz: u32) -> Self {
-        channels.truncate(AUDIO_CHANNELS.len());
-        let channels = match <[Vec<f32>; AUDIO_CHANNELS.len()]>::try_from(channels) {
-            Ok(channels) => channels,
-            Err(mut mono_or_none) => {
-                let mono = mono_or_none.pop().unwrap_or_default();
-                [mono.clone(), mono]
-            }
-        };
+    fn laid_out(channels: Vec<Vec<f32>>, sample_rate_in_hertz: u32) -> Self {
         Self {
-            channels,
+            channels: laid_on_audio_channels(channels),
             sample_rate_in_hertz: f64::from(sample_rate_in_hertz),
         }
     }

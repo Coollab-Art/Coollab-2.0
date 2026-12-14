@@ -1,7 +1,7 @@
 //! The FFmpeg we build (`build-ffmpeg.yml`), fetched for the machine it builds on by `update.py`.
 //! `FFMPEG_DIR` (`src/.cargo/config.toml`) points `ffmpeg-sys-the-third` at its headers and
 //! libraries, and its `build.rs` puts the libraries beside what links them. Its one function is
-//! for the build script of a binary that runs video, to find them there. See `README.md` next to
+//! for the build script of a binary that decodes media, to find them there. See `README.md` next to
 //! this file.
 
 /// From a build script: gives the package's binaries the rpath they find FFmpeg's libraries by -
@@ -11,7 +11,7 @@
 /// its own, and only there.
 ///
 /// A `rustc-link-arg` reaches only its own package's binaries, so each package with a binary
-/// running video calls this.
+/// decoding media calls this.
 #[expect(
     clippy::print_stdout,
     reason = "cargo reads a build script's instructions from its stdout"

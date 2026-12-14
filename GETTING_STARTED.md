@@ -20,7 +20,7 @@ The `git config` line skips `private-notes`, a private repo of the maintainers' 
 
 **CMake 3.12 or newer**, on `PATH`. assimp is compiled from source, and Draco - the mesh compression we enable - is silently disabled by assimp below 3.12. A C++ compiler is needed too, which you already have on Linux/macOS and get with the "Desktop development with C++" workload of Visual Studio on Windows.
 
-**FFmpeg**, which plays videos, is fetched rather than installed - our own build, for your platform only:
+**FFmpeg**, which decodes videos and audio files, is fetched rather than installed - our own build, for your platform only:
 
 ```sh
 python src/packages/ffmpeg-prebuilt/update.py   # python3 on Linux and macOS

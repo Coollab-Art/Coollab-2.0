@@ -1,7 +1,7 @@
 //! The FFmpeg decoder of a video file, which the runtime's video player keeps open between
 //! frames. See `66-Video Playback Node.md`.
 
-use crate::ensure_ffmpeg_initialized;
+use crate::{EAGAIN_ERRNO, ensure_ffmpeg_initialized};
 use std::path::Path;
 use utils::{Error, ImageSize, OptionExt, Result, ResultExt, user_error};
 
@@ -255,11 +255,6 @@ fn set_colorspace(scaler: &mut ffmpeg::software::scaling::Context, input: Scaler
         );
     }
 }
-
-/// EAGAIN errno value - decoder needs more input data before it can produce a frame.
-/// Error::Other { errno } stores the *positive* POSIX code (AVUNERROR unwraps the sign),
-/// so we match against the raw EAGAIN, not AVERROR(EAGAIN).
-const EAGAIN_ERRNO: i32 = libc::EAGAIN;
 
 /// The pixels of `frame`, an RGBA one, without the padding of its rows.
 fn copy_frame_to_rgba_image(frame: &DecodedFrame) -> Result<image::RgbaImage> {

@@ -7,11 +7,15 @@ publish = false
 # Native only: FFmpeg doesn't build for a browser. Its users depend on it under
 # `[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`.
 [dependencies]
-ffmpeg = {workspace = true, features = ["codec", "format", "software-scaling"]}
+ffmpeg = {workspace = true, features = ["codec", "format", "software-resampling", "software-scaling"]}
 ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt"}
 image = {workspace = true}
 libc = {workspace = true}
+slots = {path = "../slots"}
 utils = {path = "../utils"}
+
+[dev-dependencies]
+tempfile = {workspace = true}
 
 # `ffmpeg-prebuilt`'s build.rs puts FFmpeg's libraries beside what links them: depended
 # on for that build-time side effect, its one function being for build scripts.

@@ -204,16 +204,6 @@ fn another_device_wanted_replaces_the_open_one() {
     assert_eq!(input.device_name().as_deref(), Some("Mixer"));
 }
 
-/// A mono device feeds both channels; a device of more channels its first two.
-#[test]
-fn a_device_s_channels_are_laid_on_left_and_right() {
-    let mono = AudioSnapshot::laid_out(vec![vec![1.0, 2.0]], 4);
-    assert_eq!(mono.channels, [vec![1.0, 2.0], vec![1.0, 2.0]]);
-    let four = AudioSnapshot::laid_out((1..=4).map(|channel| vec![channel as f32]).collect(), 4);
-    assert_eq!(four.channels, [vec![1.0], vec![2.0]]);
-    assert_eq!(four.sample_rate_in_hertz, 4.0);
-}
-
 /// The snapshot is the last history of the device open, its samples in order.
 #[test]
 fn the_snapshot_holds_the_last_samples() {

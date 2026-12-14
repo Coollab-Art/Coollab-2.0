@@ -89,7 +89,7 @@ Each crate's `lib.rs` (`main.rs` for an app without a library) says what it is f
 
 **`src/packages/control`** (beside them) - the devices: MIDI and the virtual controller, giving values its host routes, and the audio input, whose samples its driver gives the audio role.
 
-**`src/packages/media`** (native only) - decoding media files through FFmpeg: a video's frames, for the runtime's video player.
+**`src/packages/media`** (native only) - decoding media files through FFmpeg: a video's frames, for the runtime's video player, and an audio file's samples.
 
 ### Code is plain data
 
