@@ -19,7 +19,8 @@ use utils::Result;
 /// (`import_ask_above_in_megabytes`): that one follows `large_files`, and
 /// without it the user is asked. With `place_at`, a node is placed for each:
 /// the first as `place_at` says - wired, when it names a wire - the others
-/// beside it.
+/// beside it. The files left out, and why, are a warning; an error when none
+/// came in.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Import {
@@ -78,7 +79,7 @@ impl StaticRisk for Import {
 mod task {
     use super::*;
     use crate::editor_state::EditorState;
-    use crate::project::{find_candidates, import, large};
+    use crate::project::{find_candidates, import, large, not_imported};
     use std::time::Duration;
     use tasks::{
         Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
@@ -158,7 +159,7 @@ mod task {
                     move || find_candidates(&paths)
                 })
                 .await??;
-            let (candidates, _skipped) = found;
+            let (candidates, mut not_brought_in) = found;
             let large_files = match large_files {
                 Some(large_files) => large_files,
                 None => {
@@ -174,7 +175,7 @@ mod task {
                     ImportMode::Copy
                 }
             };
-            let (scenes, audio) = task
+            let (scenes, audio, failed) = task
                 .blocking(move || {
                     import(
                         candidates,
@@ -184,13 +185,21 @@ mod task {
                         &machine_id,
                     )
                 })
-                .await??;
+                .await?;
+            not_brought_in.extend(failed);
+            let warning = match not_imported(not_brought_in) {
+                Some(error) if scenes.is_empty() && audio.is_none() => return Err(error),
+                warning => warning,
+            };
             task.main(move |editor: &mut EditorState| {
                 editor.push_command(AddImported {
                     scenes,
                     audio,
                     place_at,
                 });
+                if let Some(warning) = warning {
+                    editor.errors.report(warning, None);
+                }
             })
             .await?;
             Ok(CommandOutput::Nothing)

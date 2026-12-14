@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use slots::LibraryEntryId;
 use std::path::{Path, PathBuf};
-use utils::{Error, OptionExt, Result, ResultExt};
+use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 /// What becomes of a file bigger than the user's limit
 /// (`import_ask_above_in_megabytes`): the user's choice, asked for when
@@ -110,16 +110,19 @@ pub struct LargeFile {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// The files of `paths` that can be imported - of a format we read, folders
-/// walked - and those that can't: an audio file after the first among them,
-/// since a project hears one.
-pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf>)> {
-    let (mut candidates, mut skipped) = (Vec::new(), Vec::new());
+/// walked - and why each other one is left out: a format we don't read, or an
+/// audio file after the first, since a project hears one. What the OS or a
+/// sync client added to a folder is neither.
+pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<Error>)> {
+    let (mut candidates, mut left_out) = (Vec::new(), Vec::new());
     for picked in paths {
         let files: Vec<PathBuf> = if picked.is_dir() {
             walkdir::WalkDir::new(picked)
                 .into_iter()
                 .filter_map(|entry| entry.ok())
-                .filter(|entry| entry.file_type().is_file())
+                .filter(|entry| {
+                    entry.file_type().is_file() && !utils::is_os_or_sync_metadata(entry.path())
+                })
                 .map(|entry| entry.into_path())
                 .collect()
         } else {
@@ -133,8 +136,21 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
             let becomes = match CopySource::<FileOnDisk>::format_of(&path) {
                 Some(format) => Becomes::Scene(format),
                 None if is_audio_file(&path) && !hears_one => Becomes::AudioSource,
+                None if is_audio_file(&path) => {
+                    left_out.push(
+                        user_error!(
+                            "'{}' was left out: a project plays one song",
+                            path.display()
+                        )
+                        .fix("import the song you want on its own"),
+                    );
+                    continue;
+                }
                 None => {
-                    skipped.push(path);
+                    left_out.push(
+                        user_error!("'{}' is of a format Coollab does not read", path.display())
+                            .fix("convert it to an image, a video, a song or a CSV table"),
+                    );
                     continue;
                 }
             };
@@ -154,7 +170,24 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
             });
         }
     }
-    Ok((candidates, skipped))
+    Ok((candidates, left_out))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// The files an import did not bring in, why each, as one error: the first
+/// few listed, so a big folder doesn't make a wall of them.
+pub fn not_imported(mut problems: Vec<Error>) -> Option<Error> {
+    const LISTED: usize = 5;
+    let headline = match problems.len() {
+        1 => "a file was not imported".to_owned(),
+        count => format!("{count} files were not imported"),
+    };
+    if problems.len() > LISTED {
+        let unlisted = problems.len() - LISTED;
+        problems.truncate(LISTED);
+        problems.push(user_error!("and {unlisted} more"));
+    }
+    Error::merged(headline, problems)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -190,7 +223,7 @@ pub fn import(
     limit_in_bytes: u64,
     large_files: ImportMode,
     machine_id: &str,
-) -> Result<(Vec<ImportedScene>, Option<ImportedAudio>)> {
+) -> (Vec<ImportedScene>, Option<ImportedAudio>, Vec<Error>) {
     let (mut scenes, mut audio) = (Vec::new(), None);
     let mut errors = Vec::new();
     for candidate in candidates {
@@ -209,12 +242,7 @@ pub fn import(
             errors.push(error.context(format!("could not import '{}'", candidate.path.display())));
         }
     }
-    match Error::merged("some files could not be imported", errors) {
-        Some(error) if scenes.is_empty() && audio.is_none() => Err(error),
-        // TODO(Assets) tell the user about the files that failed when others
-        // made it in, rather than dropping the errors.
-        _ => Ok((scenes, audio)),
-    }
+    (scenes, audio, errors)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

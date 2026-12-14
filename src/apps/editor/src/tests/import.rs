@@ -7,12 +7,13 @@ use super::library_copies::render;
 use super::undo;
 use crate::command::commands::{project, scene, user_settings};
 use crate::document::test_support::input;
-use crate::document::{ASSETS_FOLDER, AssetFile, NodeId, SceneId, UiNodeKind};
+use crate::document::{ASSETS_FOLDER, AssetFile, AudioSource, NodeId, SceneId, UiNodeKind};
 use crate::errors::StatusKey;
 use crate::placeable::{DanglingWire, PlaceAt};
 use crate::project::ImportMode;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
+use media::test_audio_file;
 use std::path::{Path, PathBuf};
 
 fn red_png(path: &Path) {
@@ -54,6 +55,7 @@ fn a_folder_comes_in_under_its_folder() {
     .unwrap();
 
     import(&mut editor, vec![picked.path().join("Clips")], None);
+    assert!(editor.take_error().is_some(), "the text file was left out");
     let images: Vec<_> = editor.document().images().map(|(id, _)| id).collect();
     assert_eq!(images.len(), 1);
     let folder = editor.document().scene(images[0]).unwrap().folder();
@@ -69,6 +71,62 @@ fn a_folder_comes_in_under_its_folder() {
         .unwrap()
         .count();
     assert_eq!(stored, 1);
+}
+
+/// A folder's files that do not come in are each said, with why: a format we
+/// don't read, a second song. What a cloud drive added is not one of them.
+#[test]
+fn a_folder_says_which_of_its_files_it_left_out() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    red_png(&picked.path().join("sunset.png"));
+    for song in ["first.wav", "second.wav"] {
+        std::fs::copy(test_audio_file(), picked.path().join(song)).unwrap();
+    }
+    for other in ["notes.txt", "desktop.ini"] {
+        std::fs::write(picked.path().join(other), "").unwrap();
+    }
+
+    import(&mut editor, vec![picked.path().to_owned()], None);
+    assert_eq!(editor.document().images().count(), 1);
+    assert!(matches!(
+        editor.document().audio_source(),
+        AudioSource::File { .. }
+    ));
+    let warning = editor.take_error().unwrap();
+    assert_eq!(warning.children().len(), 2, "{warning}");
+    assert!(editor.take_error().is_none());
+}
+
+/// A folder of many files we don't read lists a few, then how many more.
+#[test]
+fn many_files_left_out_are_listed_up_to_a_few() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    red_png(&picked.path().join("sunset.png"));
+    for index in 0..8 {
+        std::fs::write(picked.path().join(format!("{index}.txt")), "").unwrap();
+    }
+
+    import(&mut editor, vec![picked.path().to_owned()], None);
+    let warning = editor.take_error().unwrap();
+    assert_eq!(warning.children().len(), 6, "five, then how many more");
+}
+
+/// A file we don't read, imported alone, fails the import.
+#[test]
+fn importing_only_files_left_out_fails() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    let notes = picked.path().join("notes.txt");
+    std::fs::write(&notes, "").unwrap();
+
+    let result = editor.run_command(project::Import {
+        paths: vec![notes],
+        large_files: None,
+        place_at: None,
+    });
+    assert!(result.is_err());
 }
 
 /// The same bytes imported twice are one file of the project, under two
