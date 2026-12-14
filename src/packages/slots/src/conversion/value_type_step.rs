@@ -2,7 +2,7 @@ use super::{
     Affine, ColorToNumber, FrequencyUnit, PercentageToNumber, PercentageToPercentage,
     RadianceToColor, Rounding, TimeUnit, TruthThreshold, WireReading,
 };
-use crate::{EnumValueBridge, SlotType, ValueType};
+use crate::{AngleUnit, EnumValueBridge, SlotType, ValueType};
 use std::mem::discriminant;
 
 /// What a conversion op does to a value's ValueType.
@@ -116,6 +116,10 @@ impl ValueTypeStep {
             }
             ValueType::Number if reaches(ValueType::TimePoint) => {
                 WireReading::TimePointToNumber(TimeUnit::default())
+            }
+            // In turns: 0 to 1 is a whole turn, seconds turns per second.
+            ValueType::Angle if reaches(ValueType::Number) => {
+                WireReading::NumberToAngle(AngleUnit::Turns)
             }
             ValueType::Number if reaches(ValueType::Frequency) => {
                 WireReading::FrequencyToNumber(FrequencyUnit::default())

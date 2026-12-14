@@ -2,9 +2,9 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    ColorToNumber, FrequencyUnit, RadianceToColor, ResolvedConversion, ResolvedFit, Rounding,
-    SlotType, SubtypeReading, TimeUnit, ValueType, ValueTypeStep, WireReading, bool_as_number,
-    linear_srgb_from_oklab, number_as_bool, oklab_from_linear_srgb, size_in_pixels,
+    AngleUnit, ColorToNumber, FrequencyUnit, RadianceToColor, ResolvedConversion, ResolvedFit,
+    Rounding, SlotType, SubtypeReading, TimeUnit, ValueType, ValueTypeStep, WireReading,
+    bool_as_number, linear_srgb_from_oklab, number_as_bool, oklab_from_linear_srgb, size_in_pixels,
 };
 use utils::Clamped;
 use utils::ImageSize;
@@ -244,6 +244,8 @@ fn read_as(
             .map(|number| {
                 Value::Duration(DurationValue::from_seconds_f64(seconds_of(number, *unit)))
             }),
+        WireReading::NumberToAngle(unit) => number_of(&widened_to(value, ValueType::Number)?)
+            .map(|number| Value::Angle(AngleValue(unit.converted(number, AngleUnit::Radians)))),
         WireReading::TimePointToNumber(unit) => match value {
             Value::TimePoint(time) => {
                 value_of_type(to_value_type, in_unit(time.in_seconds_f64(), *unit))
@@ -965,6 +967,23 @@ mod tests {
         assert_eq!(seconds(TimeUnit::Minutes, 1.5), 90.);
         assert_eq!(seconds(TimeUnit::Beats(Tempo::DEFAULT), 180.), 90.);
         assert_eq!(seconds(TimeUnit::Milliseconds, 250.), 0.25);
+    }
+
+    #[test]
+    fn a_number_reads_as_an_angle_of_its_unit() {
+        let radians = |unit, number| {
+            let converted = reading_op(DataType::ANGLE, WireReading::NumberToAngle(unit))
+                .converted(&Value::Number(NumberValue(number)))
+                .unwrap();
+            let Value::Angle(AngleValue(radians)) = converted else {
+                panic!("an Angle")
+            };
+            radians
+        };
+        let half_turn = std::f64::consts::PI;
+        assert!((radians(AngleUnit::Turns, 0.5) - half_turn).abs() < 1e-12);
+        assert!((radians(AngleUnit::Degrees, 180.) - half_turn).abs() < 1e-12);
+        assert_eq!(radians(AngleUnit::Radians, 2.), 2.);
     }
 
     /// An image size is never 0, even rounded down from a collapsed layout.

@@ -578,7 +578,7 @@ fn alpha_step(from: &LeafType, to: &LeafType, alpha_removal: AlphaRemoval) -> Op
 mod tests {
     use super::*;
     use crate::{
-        Affine, ColorToNumber, Conversion, Fit, FrequencyUnit, PercentageToNumber,
+        Affine, AngleUnit, ColorToNumber, Conversion, Fit, FrequencyUnit, PercentageToNumber,
         PercentageToPercentage, RadianceToColor, Rounding, SubtypeReading, TimeUnit,
         TruthThreshold, ValueRange, WireReading,
     };
@@ -835,7 +835,7 @@ mod tests {
     }
 
     #[test]
-    fn times_frequencies_and_sizes_are_read_in_a_unit() {
+    fn times_frequencies_angles_and_sizes_are_read_in_a_unit() {
         assert_eq!(
             kind_of(plugged(ValueType::Duration, ValueType::Number)),
             reading(WireReading::DurationToNumber(TimeUnit::Seconds))
@@ -852,6 +852,13 @@ mod tests {
             kind_of(plugged(ValueType::Frequency, ValueType::Number)),
             reading(WireReading::FrequencyToNumber(FrequencyUnit::Hertz))
         );
+        for number in [ValueType::Number, ValueType::Integer, ValueType::Opacity] {
+            assert_eq!(
+                kind_of(plugged(number, ValueType::Angle)),
+                reading(WireReading::NumberToAngle(AngleUnit::Turns)),
+                "{number:?}"
+            );
+        }
         assert_eq!(
             kind_of(plugged(ValueType::Size2D, ValueType::ImageSize)),
             reading(WireReading::Size2DToImageSize(Rounding::Round))

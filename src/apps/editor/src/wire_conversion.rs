@@ -4,9 +4,9 @@
 
 use crate::number_widget::Shown;
 use slots::{
-    ColorToNumber, Conversion, Dimension, Fit, FitTarget, FrequencyUnit, Offer, PercentageToNumber,
-    PercentageToPercentage, RadianceToColor, ResolutionOffer, ResolutionSource, Rounding, TimeUnit,
-    TruthThreshold, ValueRange, ValueType, ValueTypeStep, WireReading,
+    AngleUnit, ColorToNumber, Conversion, Dimension, Fit, FitTarget, FrequencyUnit, Offer,
+    PercentageToNumber, PercentageToPercentage, RadianceToColor, ResolutionOffer, ResolutionSource,
+    Rounding, TimeUnit, TruthThreshold, ValueRange, ValueType, ValueTypeStep, WireReading,
 };
 
 /// A choice of a conversion's part, named for a user.
@@ -125,6 +125,7 @@ fn reading_label(reading: &WireReading, from: Option<ValueType>, to: Option<Valu
         WireReading::DurationToNumber(unit)
         | WireReading::NumberToDuration(unit)
         | WireReading::TimePointToNumber(unit) => unit.label().to_owned(),
+        WireReading::NumberToAngle(unit) => unit.label().to_owned(),
         WireReading::FrequencyToNumber(unit) => unit.label().to_owned(),
         WireReading::BoolToNumber => "0 or 1".to_owned(),
         WireReading::NumberToBool(TruthThreshold(threshold)) => format!("above {}", threshold.0),
@@ -211,6 +212,16 @@ impl ChoiceLabel for TimeUnit {
             TimeUnit::Milliseconds => "milliseconds",
             TimeUnit::Minutes => "minutes",
             TimeUnit::Beats(_) => "beats",
+        }
+    }
+}
+
+impl ChoiceLabel for AngleUnit {
+    fn label(&self) -> &'static str {
+        match self {
+            AngleUnit::Radians => "radians",
+            AngleUnit::Degrees => "degrees",
+            AngleUnit::Turns => "turns",
         }
     }
 }

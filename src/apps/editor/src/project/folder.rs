@@ -48,7 +48,8 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 ///   an older build requires each named (`{id, type}`): an image Input or Output UiNode's type.
 /// - 7: `UiNodeKind::Expression`, a Math Expression UiNode: a variant an older build refuses.
 /// - 8: `UiNodeKind::AudioLevels`, an Audio Levels UiNode: a variant an older build refuses.
-pub const DOCUMENT_FORMAT: u32 = 8;
+/// - 10: `WireReading::NumberToAngle`.
+pub const DOCUMENT_FORMAT: u32 = 10;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

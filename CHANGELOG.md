@@ -22,6 +22,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🤏 The Math nodes (Add, Multiply, Mix and the others) take a Time Point, an Integer, a Bool or a Direction too, read as a number or a vector.
 - 🤏 The Audio window remembers the audio input device itself, not just its name: two microphones of the same model are told apart, and a device the system renames is still found.
 - 🟦 Audio Levels, in the Math tab: how loud each band of frequencies is, from 0 to 1, rising and falling as smoothly as you set - Volume, Bass, Mids and Highs to start with, and as many bands as you add, each with its center and width.
+- 🤏 A number plugs into an angle (Rotate's, Cos's, a gradient's), read in turns by default - 0 to 1 a whole turn - or in degrees or radians, picked on the wire.
 - 🟦 Spectrum and Waveform: what you hear as a function of a number from 0 to 1 - the level of each frequency, from 20 Hz to 20 kHz on a logarithmic axis, or the last tenth of a second of sound, from its oldest sample to its newest - to plot or to feed anything taking a curve.
 
 ## 2.0.0-alpha.4 Live

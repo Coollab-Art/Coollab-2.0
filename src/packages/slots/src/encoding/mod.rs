@@ -101,7 +101,18 @@ pub enum TimeEncodingUnit {
     Nanoseconds,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    Serialize,
+    Deserialize,
+    strum::EnumIter,
+    schemars::JsonSchema,
+)]
 pub enum AngleUnit {
     Radians,
     Degrees,

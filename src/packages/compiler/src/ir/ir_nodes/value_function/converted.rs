@@ -254,6 +254,17 @@ fn value_type_step_wgsl(
             };
             Ok(format!("{to}({number})"))
         }
+        WireReading::NumberToAngle(unit) => {
+            let Encoding::Angle { unit: held_in } = to_encoding else {
+                return Err(internal_error!(
+                    "a number read as an angle into a {to_encoding:?}"
+                ));
+            };
+            let factor = wgsl_float_literal(unit.converted(1., *held_in))?;
+            scalar_wgsl(to_type, "reading as an angle", value, |number| {
+                Ok(format!("{number} * {factor}"))
+            })
+        }
         WireReading::RadianceToColor(_)
         | WireReading::DurationToNumber(_)
         | WireReading::NumberToDuration(_)
@@ -290,10 +301,10 @@ mod tests {
     use runtime::operations::input_pin::UntypedInputPin;
     use runtime::operations::prelude::{DataType, OpConvert, Operand};
     use slots::prelude::{
-        ColorValue, IntegerValue, NumberValue, PercentageValue, RadianceValue, Value,
+        AngleValue, ColorValue, IntegerValue, NumberValue, PercentageValue, RadianceValue, Value,
     };
     use slots::{
-        Bound, Domain, Fit, Form, RadianceToColor, ResolvedFit, ResolvedValueConversion,
+        AngleUnit, Bound, Domain, Fit, Form, RadianceToColor, ResolvedFit, ResolvedValueConversion,
         ValueRange, ValueType, srgb_channel_from_linear, srgb_channel_to_linear,
     };
 
@@ -468,6 +479,14 @@ mod tests {
                 reading(WireReading::ColorToNumber(ColorToNumber::Lightness)),
             ),
             number(
+                0.25,
+                DataType::ANGLE,
+                Encoding::Angle {
+                    unit: AngleUnit::Radians,
+                },
+                reading(WireReading::NumberToAngle(AngleUnit::Turns)),
+            ),
+            number(
                 0.9,
                 DataType::NUMBER,
                 Encoding::Number,
@@ -608,6 +627,7 @@ mod tests {
                 vec![*number as f32]
             }
             Value::Integer(IntegerValue(integer)) => vec![*integer as f32],
+            Value::Angle(AngleValue(radians)) => vec![*radians as f32],
             Value::Color(color) => [color.r, color.g, color.b]
                 .map(srgb_channel_to_linear)
                 .into_iter()

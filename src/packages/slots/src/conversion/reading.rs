@@ -1,5 +1,5 @@
 use super::{ValueRange, ValueTypeStep};
-use crate::ValueType;
+use crate::{AngleUnit, ValueType};
 use serde::{Deserialize, Serialize};
 use utils::{FloatBits, OptionExt, Result};
 
@@ -24,6 +24,8 @@ pub enum WireReading {
     /// A number read as a `Duration` of that many of the unit.
     NumberToDuration(TimeUnit),
     TimePointToNumber(TimeUnit),
+    /// A number read as an `Angle` of that many of the unit.
+    NumberToAngle(AngleUnit),
     FrequencyToNumber(FrequencyUnit),
     /// Each axis rounded, then at least 1.
     Size2DToImageSize(Rounding),
@@ -199,6 +201,7 @@ impl WireReading {
             | WireReading::DurationToNumber(_)
             | WireReading::NumberToDuration(_)
             | WireReading::TimePointToNumber(_)
+            | WireReading::NumberToAngle(_)
             | WireReading::FrequencyToNumber(_)
             | WireReading::Size2DToImageSize(_)
             | WireReading::NumberToBool(_) => true,

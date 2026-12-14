@@ -10,7 +10,7 @@ use crate::wire_conversion::{ChoiceLabel, range_label, resolution_choice_label};
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
-    ColorToNumber, Domain, DragSpeed, Fit, FitTarget, FrequencyUnit, PercentageToNumber,
+    AngleUnit, ColorToNumber, Domain, DragSpeed, Fit, FitTarget, FrequencyUnit, PercentageToNumber,
     PercentageToPercentage, RadianceToColor, ResolutionOffer, ResolutionSource, Rounding, Tempo,
     TimeUnit, TruthThreshold, ValueRange, WireReading,
 };
@@ -188,6 +188,9 @@ fn reading_editor(
                     .suffix(" BPM");
                 labelled_number(ui, "Tempo", tempo, released);
             }
+        }
+        WireReading::NumberToAngle(unit) => {
+            variant_dropdown(ui, "In", unit, &AngleUnit::iter().collect::<Vec<_>>())
         }
         WireReading::FrequencyToNumber(unit) => {
             variant_dropdown(ui, "In", unit, &FrequencyUnit::iter().collect::<Vec<_>>())
