@@ -4,8 +4,10 @@ use utils::Clamped;
 
 /// How loud an amplitude is, from 0 at `floor_in_decibels` to 1 at full scale (0 dB), moved from
 /// `previous` towards it over the step: rising with the time constant `attack`, falling with
-/// `release`. A step of no duration (the first, or paused) keeps `previous`. What is no finite
-/// number reads as nothing: an amplitude as silence, a `previous` as 0, a floor as a level of 0.
+/// `release`; a step of no duration keeps `previous`. A `previous` that is no level - out of 0 to
+/// 1, as the state's seed is - is none yet: the level is its target at once, so it reads from the
+/// first step. What else is no finite number reads as nothing: an amplitude as silence, a floor as
+/// a level of 0.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSmoothedLevel {
     pub amplitude: InputPin<DtyNumber>,
@@ -47,8 +49,8 @@ impl OpTraits for OpSmoothedLevel {
 }
 
 /// [`OpSmoothedLevel`] for each element of a buffer of amplitudes, in F32: a spectrum's bins. A
-/// `previous` of another length (the first step's, seeded empty, or a spectrum's of another
-/// length, at another sample rate) starts each level at 0.
+/// `previous` of another length (the state's seed, empty, or a spectrum's of another length, at
+/// another sample rate) holds no level yet.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSmoothedLevels {
     pub amplitudes: InputPin<DtyBuffer<DtyNumber>>,
@@ -117,22 +119,21 @@ impl Smoothing {
 
     fn levels(self, amplitudes: &[f32], previous: &[f32]) -> Vec<f32> {
         let previous_of = |index: usize| {
-            if previous.len() == amplitudes.len() {
-                previous.get(index).copied().unwrap_or(0.0)
-            } else {
-                0.0
-            }
+            let previous = previous
+                .get(index)
+                .filter(|_| previous.len() == amplitudes.len());
+            previous.map_or(f64::NAN, |previous| f64::from(*previous))
         };
         (amplitudes.iter().enumerate())
-            .map(|(index, amplitude)| {
-                self.level(f64::from(*amplitude), f64::from(previous_of(index))) as f32
-            })
+            .map(|(index, amplitude)| self.level(f64::from(*amplitude), previous_of(index)) as f32)
             .collect()
     }
 
     fn level(self, amplitude: f64, previous: f64) -> f64 {
-        let previous = if previous.is_finite() { previous } else { 0.0 };
         let target = level_of(amplitude, self.floor_in_decibels);
+        if !(0.0..=1.0).contains(&previous) {
+            return target;
+        }
         let time_constant = if target > previous {
             self.attack_in_seconds
         } else {
@@ -216,12 +217,6 @@ mod tests {
     fn what_is_no_finite_number_reads_as_nothing() {
         assert_eq!(INSTANT.level(f64::NAN, 0.5), 0.0);
         assert_eq!(INSTANT.level(f64::INFINITY, 0.5), 0.0);
-        assert_eq!(INSTANT.level(1.0, f64::NAN), 1.0);
-        let paused = Smoothing {
-            frame_delta_in_seconds: 0.0,
-            ..INSTANT
-        };
-        assert_eq!(paused.level(1.0, f64::NAN), 0.0);
         let no_floor = Smoothing {
             floor_in_decibels: f64::NAN,
             ..INSTANT
@@ -229,13 +224,19 @@ mod tests {
         assert_eq!(no_floor.level(1.0, 0.5), 0.0);
     }
 
+    /// The first step, of no duration, reads the level heard rather than 0, from the seed that
+    /// is no level: a number out of 0 to 1, or levels of another length.
     #[test]
-    fn levels_of_another_length_start_at_0() {
-        let paused = Smoothing {
+    fn no_level_yet_takes_the_target_at_once() {
+        let first = Smoothing {
             frame_delta_in_seconds: 0.0,
+            attack_in_seconds: 1.0,
             ..INSTANT
         };
-        assert_eq!(paused.levels(&[1.0, 1.0], &[]), [0.0, 0.0]);
-        assert_eq!(paused.levels(&[1.0, 1.0], &[0.5, 0.25]), [0.5, 0.25]);
+        for seed in [-1.0, f64::NAN, 2.0] {
+            assert_eq!(first.level(1.0, seed), 1.0, "{seed}");
+        }
+        assert_eq!(first.levels(&[1.0, 1.0], &[]), [1.0, 1.0]);
+        assert_eq!(first.levels(&[1.0, 1.0], &[0.5, 0.25]), [0.5, 0.25]);
     }
 }

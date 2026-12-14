@@ -322,7 +322,7 @@ fn spectrum() -> Result<Box<dyn ErasedHirNode>> {
     let (floor, attack, release) = smoothing_parameters(&mut graph);
     let (samples, sample_rate) = downmixed_audio_and_rate(&mut graph)?;
     let amplitudes = spectrum_of(&mut graph, samples);
-    // Seeded empty, which the smoothing starts at 0.
+    // Seeded empty, no level, which the smoothing takes the first levels heard for.
     let state = StateSpec::<DtyBuffer<DtyNumber>>::new(
         StateId::named("smoothed levels"),
         NonZeroUsize::MIN,

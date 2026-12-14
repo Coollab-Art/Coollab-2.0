@@ -330,10 +330,11 @@ impl SceneFormat for AudioLevelsScene {
                     .connect(parameter(&band.width_id()?)?)?;
                 graph.add_node(amplitude)
             };
+            // Seeded with no level, which the smoothing takes the first level heard for.
             let state = StateSpec::<DtyNumber>::new(
                 StateId::named(&format!("band {}", band.id)),
                 NonZeroUsize::MIN,
-                HirGraph::of_constant(Value::Number(NumberValue(0.0))),
+                HirGraph::of_constant(Value::Number(NumberValue(-1.0))),
             );
             let level = {
                 let mut level = HirSmoothedLevel::new().labeled(band.name.clone());
