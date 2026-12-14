@@ -50,7 +50,6 @@ Design each first-pass decision so these stay possible. Each links to where the 
 These exist in the [[Compiler]] but need review and tests before they reach the nodes menu. Treat as a distinct workstream, not as first-pass scope.
 
 - [[Video Playback]] and [[Webcam]].
-- Audio reactivity: audio input, FFT, volume, per-channel - see [[Audio]] and [[Audio Analysis]].
 - [[ShaderToy]] import.
 - The [[Layer]] stack: a Coollab scene format (`coollab-formats`, `214-Scene Formats.md`) that lowers to a `HirGraph`; the old linker (`link.rs`) is deleted. Blocked on the question in [[Layer]] being settled first. (The [[Image Switcher (Launchpad Node)]] half is no longer: `compile_switcher.rs` is gone, replaced by `NodeConfig::Switcher` in `ui_graph` - see [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md) - itself gone since the switcher left the editor until its [[Pin Semantic]] redesign.)
 - Date, [[Frame Index]] and [[Render Size]] as user-visible source nodes - which is entangled with the Pin semantic question above, so it may not stay a node at all.

@@ -75,8 +75,6 @@ Also auto-updates? At least for the launcher, maybe we can do it for the Editor 
 - should all of the effects we ship in the editor be snapshot-tested too ? I think so. Don't duplicate them in the tests folder, instead the test app should grab them somehow from the editor folder. Also make sure we don't duplicate too much, keep the complex tests in the test folder only if they were showcasing a bug we fixed, otherwise if it's already in the editor it shouldn't be in tests too. Eg some (all?) of our transitions will be in the editor already so we can remove them from the tests. 
 
 - setup tests for all the new features
-  - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if `HirForEachColumn` works properly
-  - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
 
 - Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs. And they mostly are gpu-bound anyways so it probably doesn't save much time?
 
@@ -105,9 +103,7 @@ during Play you must keep the screen on
 
 ### Audio-reactive
 
-- revive the existing features
 - bpm detection (or at least manual set / tap), timeline units expressed in bpm? and something that sends an event in sync with the beat, every each bpm
-- select frequencie range you react to
 - make sure we don't hit max texture/buffer size, how do we pass very big buffers? (maybe buffers can be bigger than textures? otherwise split into two buffers/textures, but what about sampling at the border? Maybe ISF using textures for audio is a bad idea, and except for ISF we use buffers for our audio data)
 
 ### Particles
