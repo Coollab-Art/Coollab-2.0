@@ -1,11 +1,14 @@
 use super::*;
-use crate::{BrickText, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration};
+use crate::{
+    BrickText, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, ValueDeclaration,
+};
 use compiler::SharedModuleResolver;
 use compiler::pin::PinType;
 use runtime::operations::prelude::{OpReadTable, Operation};
 use runtime::{TableCellsSource, TableId};
 use slots::{
-    ArchetypePart, ArgumentUse, LibraryEntryId, Member, RadianceToColor, ValueTypeStep, WireReading,
+    ArchetypePart, ArgumentUse, Carrier, EditingSpec, Form, LeafType, LibraryEntryId, Member,
+    NotAnArgument, RadianceToColor, ValueType, ValueTypeStep, WireReading,
 };
 use std::collections::BTreeMap;
 
@@ -167,7 +170,7 @@ fn a_shape_into_an_isf_gathering_texels_composes() {
     let scenes = brick_scenes();
     let interface = scenes.interface(POST_GATHERING_ID).unwrap();
     let output = interface.outputs[0].contract.leaf().unwrap();
-    assert_eq!(output.carrier(), slots::Carrier::Code);
+    assert_eq!(output.carrier(), Carrier::Code);
     compile_against(&previewed, &scenes).unwrap();
 }
 
@@ -189,7 +192,7 @@ fn a_shape_into_an_isf_pass_gathering_texels_compiles() {
     let scenes = brick_scenes();
     let interface = scenes.interface(POST_GATHERING_PASS_ID).unwrap();
     let output = interface.outputs[0].contract.leaf().unwrap();
-    assert_eq!(output.carrier(), slots::Carrier::Data);
+    assert_eq!(output.carrier(), Carrier::Data);
     compile_against(&previewed, &scenes).unwrap();
 }
 
@@ -241,7 +244,7 @@ fn a_shape_into_an_image_output_is_baked() {
     let output = OutputDeclaration {
         id: SlotId::new("image").unwrap(),
         label: "image".to_owned(),
-        slot_type: SlotType::function_of_a_position_2d(slots::ValueType::Color),
+        slot_type: SlotType::function_of_a_position_2d(ValueType::Color),
         archetype_part: None,
     };
     let previewed = Previewed {
@@ -420,7 +423,7 @@ fn a_graph_scene_returns_the_function_wired_into_its_output() {
     let output = OutputDeclaration {
         id: SlotId::new("shape").unwrap(),
         label: "shape".to_owned(),
-        slot_type: SlotType::single(slots::ValueType::SignedDistance),
+        slot_type: SlotType::single(ValueType::SignedDistance),
         archetype_part: None,
     };
     let child = UiGraph::new(
@@ -828,7 +831,7 @@ fn a_brick_whose_role_input_is_filled_previewed_is_its_value() {
         panic!("the Outline previewed is shown as no shape");
     };
     assert!(
-        shown.form.is_function_of(slots::ValueType::Position2D),
+        shown.form.is_function_of(ValueType::Position2D),
         "{shown:?}"
     );
     compile_against(&previewed, &scenes).unwrap();
@@ -843,7 +846,7 @@ fn a_brick_previewed_alone_shows_its_value() {
     let (graph, _) = build_preview(&previewed, &scenes).unwrap();
     let shown = &graph.output_pin_specs()[0].pin_type;
     let is_a_function =
-        matches!(shown, PinType::ValueFunction(function) if function.form != slots::Form::Value);
+        matches!(shown, PinType::ValueFunction(function) if function.form != Form::Value);
     assert!(!is_a_function, "the Sine previewed is shown as {shown:?}");
     compile_against(&previewed, &scenes).unwrap();
 }
@@ -1195,10 +1198,10 @@ const MIX_COLORS_ID: SceneId = SceneId::from_raw(46);
 /// Two Radiances wired into Mix Colors are each tonemapped on their wire, then mixed as colours.
 #[test]
 fn radiances_into_mix_colors_are_tonemapped_then_mixed() {
-    let radiance = crate::ValueDeclaration {
+    let radiance = ValueDeclaration {
         label: "radiance".to_owned(),
-        slot_type: SlotType::Leaf(slots::LeafType::single(slots::ValueType::Radiance).with_alpha()),
-        editing_spec: slots::EditingSpec::default(),
+        slot_type: SlotType::Leaf(LeafType::single(ValueType::Radiance).with_alpha()),
+        editing_spec: EditingSpec::default(),
     };
     let previewed = shown_last(
         vec![
@@ -1257,10 +1260,10 @@ fn main() -> T {
 /// Mix Colors takes.
 #[test]
 fn colours_into_a_generic_mix_are_refused() {
-    let colour = crate::ValueDeclaration {
+    let colour = ValueDeclaration {
         label: "colour".to_owned(),
-        slot_type: SlotType::Leaf(slots::LeafType::single(slots::ValueType::Color).with_alpha()),
-        editing_spec: slots::EditingSpec::default(),
+        slot_type: SlotType::Leaf(LeafType::single(ValueType::Color).with_alpha()),
+        editing_spec: EditingSpec::default(),
     };
     let previewed = shown_last(
         vec![
@@ -1280,14 +1283,14 @@ fn colours_into_a_generic_mix_are_refused() {
 
 const ADD_ID: SceneId = SceneId::from_raw(78);
 
-/// A Time Point wired into the shipped Add, which binds no time, is read as a number of seconds
-/// on its wire, binding Add to a Number.
+/// A Time Point wired into the shipped Add, whose bound admits no Time Point, is read as a number
+/// of seconds on its wire.
 #[test]
 fn a_time_point_into_a_generic_add_is_read_as_a_number() {
-    let time = crate::ValueDeclaration {
+    let time = ValueDeclaration {
         label: "time".to_owned(),
-        slot_type: SlotType::single(slots::ValueType::TimePoint),
-        editing_spec: slots::EditingSpec::default(),
+        slot_type: SlotType::single(ValueType::TimePoint),
+        editing_spec: EditingSpec::default(),
     };
     let previewed = shown_last(
         vec![
@@ -1338,8 +1341,8 @@ fn number_input(id: &str) -> UiNode {
     let input = crate::InputDeclaration {
         id: SlotId::new(id).unwrap(),
         label: id.to_owned(),
-        slot_type: SlotType::single(slots::ValueType::Number),
-        editing_spec: slots::EditingSpec::default(),
+        slot_type: SlotType::single(ValueType::Number),
+        editing_spec: EditingSpec::default(),
         archetype_part: None,
     };
     ui_node_of(UiNodeKind::Input(input), id)
@@ -1350,7 +1353,7 @@ fn number_output() -> UiNode {
     let output = OutputDeclaration {
         id: SlotId::new("y").unwrap(),
         label: "y".to_owned(),
-        slot_type: SlotType::single(slots::ValueType::Number),
+        slot_type: SlotType::single(ValueType::Number),
         archetype_part: None,
     };
     ui_node_of(UiNodeKind::Output(output), "y")
@@ -1497,7 +1500,7 @@ fn a_graph_scene_input_read_as_data_is_refused_at_the_wire_naming_its_reader() {
         ],
     );
     let by = Some("double".to_owned());
-    let read_as_data = ArgumentUse::Refused(slots::NotAnArgument::ReadAsData { by });
+    let read_as_data = ArgumentUse::Refused(NotAnArgument::ReadAsData { by });
     assert_eq!(child_input_as_argument(&scenes, "x"), read_as_data);
     let plotted = shown_last(
         vec![ui_node(CHILD_ID, "child"), ui_node(PLOT_ID, "plot")],
@@ -1525,10 +1528,10 @@ fn a_graph_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
             connection(2, "main", 3, GRAPH_UI_NODE_PIN),
         ],
     );
-    let number = crate::ValueDeclaration {
+    let number = ValueDeclaration {
         label: "number".to_owned(),
-        slot_type: SlotType::single(slots::ValueType::Number),
-        editing_spec: slots::EditingSpec::default(),
+        slot_type: SlotType::single(ValueType::Number),
+        editing_spec: EditingSpec::default(),
     };
     let plotted = shown_last(
         vec![
@@ -1671,14 +1674,14 @@ fn an_input_of_a_bundle_fails_alone_its_neighbours_planned() {
     let mut graph = transition_graph(&resolved);
     let member = Member {
         id: SlotId::new("x").unwrap(),
-        slot_type: SlotType::single(slots::ValueType::Number),
+        slot_type: SlotType::single(ValueType::Number),
         role: None,
     };
     let pair = InputDeclaration {
         id: SlotId::new("pair").unwrap(),
         label: "pair".to_owned(),
         slot_type: SlotType::bundle(Bundle::new(vec![member], false).unwrap()),
-        editing_spec: slots::EditingSpec::default(),
+        editing_spec: EditingSpec::default(),
         archetype_part: None,
     };
     let pair = ui_node_of(UiNodeKind::Input(pair), "pair");
@@ -1768,10 +1771,10 @@ fn a_default_places_nothing_into_the_arguments_its_reader_passes() {
 /// function of it, converted as a value: its alpha removed.
 #[test]
 fn a_colour_wired_into_a_function_of_a_colour_without_alpha_is_converted() {
-    let colour = crate::ValueDeclaration {
+    let colour = ValueDeclaration {
         label: "colour".to_owned(),
-        slot_type: SlotType::Leaf(slots::LeafType::single(slots::ValueType::Color).with_alpha()),
-        editing_spec: slots::EditingSpec::default(),
+        slot_type: SlotType::Leaf(LeafType::single(ValueType::Color).with_alpha()),
+        editing_spec: EditingSpec::default(),
     };
     let previewed = shown_last(
         vec![
@@ -1841,10 +1844,10 @@ fn main(p: vec2f) -> vec4f {
 /// value, into exactly that type: its alpha removed.
 #[test]
 fn a_colour_wired_into_a_colour_without_alpha_is_converted() {
-    let colour = crate::ValueDeclaration {
+    let colour = ValueDeclaration {
         label: "colour".to_owned(),
-        slot_type: SlotType::Leaf(slots::LeafType::single(slots::ValueType::Color).with_alpha()),
-        editing_spec: slots::EditingSpec::default(),
+        slot_type: SlotType::Leaf(LeafType::single(ValueType::Color).with_alpha()),
+        editing_spec: EditingSpec::default(),
     };
     let previewed = shown_last(
         vec![

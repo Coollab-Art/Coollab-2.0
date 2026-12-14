@@ -1,6 +1,7 @@
 //! A Brick's generic parameters (`generics: {T: "Interpolable"}`): the slots naming one (`type:
 //! "T"`, `"KeyframeTable<T>"`, `slots::DeclaredType::generic`) take any ValueType its bound
-//! admits, all the same one and in the same encoding at a placement. A Brick is read for one
+//! admits, all the same one and in the same encoding at a placement, a wire of another ValueType
+//! converted into it (a Time Point into Add, as a Number). A Brick is read for one
 //! binding of its parameters, each slot naming one read in the encoding it is bound to
 //! (`slots::DeclaredType::bound`), its code naming it as that encoding's WGSL type
 //! (`compiler::GenericBindings`). Its interface is read for each bound's unbound ValueType

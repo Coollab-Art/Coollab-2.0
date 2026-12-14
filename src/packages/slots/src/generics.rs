@@ -1,11 +1,12 @@
 //! A generic parameter a scene declares (`T`), within a bound (`Interpolable`): the slots naming
 //! it take any ValueType the bound admits, all the same one at a placement, which binds it from
-//! what is wired into them (`Interface::bind`). A Bundle input taking any Table holding its
+//! what is wired into them (`Interface::bind`), a wire of another ValueType converted into the
+//! binding ([`GenericBound::admits_converted`]): a Time Point into a Number. A Bundle input taking any Table holding its
 //! members is generic too, structurally ([`Genericity::Subtype`]). See `260-Generic Interfaces.md`.
 
 use crate::{Encoding, LeafType, SlotId, ValueType, ValueTypeStep};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::str::FromStr;
 use strum::IntoEnumIterator;
@@ -90,24 +91,22 @@ impl GenericBound {
     }
 
     pub fn admits(self, value_type: ValueType) -> bool {
-        match self {
-            GenericBound::Interpolable => value_type.is_interpolable() && !value_type.is_color(),
+        (match self {
+            GenericBound::Interpolable => value_type.is_interpolable(),
             GenericBound::ColorOrRadiance => value_type.is_color(),
             GenericBound::Arithmetic => value_type.is_arithmetic(),
-        }
+        }) && !self.refuses(value_type)
     }
 
     /// `refusal`, of `value_type`, which it admits not, in a slot naming it, with what a user can
     /// do instead where something can.
     pub fn explain_refusal(self, value_type: ValueType, refusal: Error) -> Error {
-        match self {
-            GenericBound::Interpolable if value_type.is_color() => refusal
+        if self.refuses(value_type) {
+            return refusal
                 .fix("mix colours with what mixes them in a colour space you pick")
-                .attach(ColorsMixInAPickedSpace),
-            GenericBound::Interpolable
-            | GenericBound::ColorOrRadiance
-            | GenericBound::Arithmetic => refusal,
+                .attach(ColorsMixInAPickedSpace);
         }
+        refusal
     }
 
     /// The ValueType its slots are known as until a placement binds them, and what a placement
@@ -119,25 +118,32 @@ impl GenericBound {
         }
     }
 
-    /// The ValueType wires none of which it admits bind it to, `wired` the first: the nearest of
-    /// its supertypes it admits - an `Integer` binds a `Number`, a grey a `Color` - else its
-    /// unbound one, each wire then converted into it ([`Self::converts`]).
-    pub fn binding_converting(self, wired: ValueType) -> ValueType {
-        let admitted: Vec<ValueType> = ValueType::iter()
-            .filter(|candidate| self.admits(*candidate) && wired.is_subtype_of(candidate))
-            .collect();
-        (admitted.iter().copied())
-            .find(|nearest| admitted.iter().all(|other| nearest.is_subtype_of(other)))
-            .unwrap_or_else(|| self.unbound_value_type())
+    /// What a wire of `wired`, which it does not admit, binds it to where no wire it admits does:
+    /// the nearest supertype of `wired` it admits (an `Integer` binds a `Number`, a grey a
+    /// `Color`), else its unbound ValueType.
+    pub fn binding_for_unadmitted(self, wired: ValueType) -> ValueType {
+        let mut nearest_first = VecDeque::from([wired]);
+        while let Some(value_type) = nearest_first.pop_front() {
+            if self.admits(value_type) {
+                return value_type;
+            }
+            nearest_first.extend(
+                value_type
+                    .supertypes()
+                    .iter()
+                    .map(|(supertype, _)| *supertype),
+            );
+        }
+        self.unbound_value_type()
     }
 
-    /// Whether a wire of `wired`, of a ValueType it admits not, is converted into a slot naming it
-    /// bound to `binding`: as a wire into a slot of that ValueType converts it
-    /// ([`ValueTypeStep::between`]), a shape drawn only from a function of a position - but for a
-    /// colour where an Interpolable is taken, which mixes in a space picked for it.
-    pub fn converts(self, wired: &LeafType, binding: ValueType) -> bool {
+    /// Whether a wire of `wired`, which it does not admit, converts into a slot naming it once
+    /// bound to `binding`. Never for a colour into an Interpolable. Asks the ValueTypes only: the
+    /// wire's own plug into the bound slot (`crate::plug`) still decides, and allows no wire this
+    /// refuses.
+    pub fn admits_converted(self, wired: &LeafType, binding: ValueType) -> bool {
         let value_type = *wired.value_type();
-        if self == GenericBound::Interpolable && value_type.is_color() {
+        if self.refuses(value_type) {
             return false;
         }
         match ValueTypeStep::between(&value_type, &binding) {
@@ -145,6 +151,12 @@ impl GenericBound {
             Some(_) => true,
             None => false,
         }
+    }
+
+    /// Whether it refuses `value_type` outright, even converted: a colour where an Interpolable is
+    /// taken, which mixes in a space picked for it.
+    fn refuses(self, value_type: ValueType) -> bool {
+        self == GenericBound::Interpolable && value_type.is_color()
     }
 
     /// `declared`, a leaf naming it, once bound to `value_type`: of its form and wrappers.
@@ -257,15 +269,15 @@ mod tests {
     fn any_colour_binds_a_grey_to_color_and_converts_no_text() {
         let bound = GenericBound::ColorOrRadiance;
         assert_eq!(
-            bound.binding_converting(ValueType::Number),
+            bound.binding_for_unadmitted(ValueType::Number),
             ValueType::Color
         );
         assert_eq!(
-            bound.binding_converting(ValueType::Opacity),
+            bound.binding_for_unadmitted(ValueType::Opacity),
             ValueType::Color
         );
         let text = LeafType::single(ValueType::Text);
-        assert!(!bound.converts(&text, bound.binding_converting(ValueType::Text)));
+        assert!(!bound.admits_converted(&text, bound.binding_for_unadmitted(ValueType::Text)));
     }
 
     /// Arithmetic binds the numbers and vectors of floats one code serves: not an integer, whose
@@ -287,17 +299,17 @@ mod tests {
         ] {
             assert!(!bound.admits(converted), "{converted:?}");
             assert_eq!(
-                bound.binding_converting(converted),
+                bound.binding_for_unadmitted(converted),
                 binding,
                 "{converted:?}"
             );
             assert!(
-                bound.converts(&LeafType::single(converted), binding),
+                bound.admits_converted(&LeafType::single(converted), binding),
                 "{converted:?}"
             );
         }
         let text = LeafType::single(ValueType::Text);
-        assert!(!bound.converts(&text, ValueType::Number));
+        assert!(!bound.admits_converted(&text, ValueType::Number));
     }
 
     /// A colour mixes in a space picked for it: never read as a number where a Mix takes one.
@@ -305,8 +317,8 @@ mod tests {
     fn interpolable_converts_no_colour() {
         let bound = GenericBound::Interpolable;
         for colour in [ValueType::Color, ValueType::Radiance] {
-            assert!(!bound.converts(&LeafType::single(colour), ValueType::Number));
+            assert!(!bound.admits_converted(&LeafType::single(colour), ValueType::Number));
         }
-        assert!(bound.converts(&LeafType::single(ValueType::TimePoint), ValueType::Number));
+        assert!(bound.admits_converted(&LeafType::single(ValueType::TimePoint), ValueType::Number));
     }
 }
