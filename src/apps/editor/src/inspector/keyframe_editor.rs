@@ -11,7 +11,7 @@ use super::keys::{
 use crate::command::CommandQueue;
 use crate::command::commands::history::Batch;
 use crate::document::TableAt;
-use crate::editor_state::{PlotView, WidgetRenders, WidgetRequest};
+use crate::editor_state::{PlotView, WidgetOf, WidgetRenders, WidgetRequest};
 use crate::errors::show_error_body;
 use crate::widgets::context_menu;
 use coollab_formats::DrawnBy;
@@ -101,7 +101,9 @@ pub(super) fn keyframe_editor(
         view,
         drawn_by: DrawnBy::Plot,
     };
-    let failure = widget_renders.show(at, request).paint(&painter, rect);
+    let failure = widget_renders
+        .show(WidgetOf::Table(at.clone()), request)
+        .paint(&painter, rect);
     draw_keys(ui, &mapping, &keys, memory.drag.map(|drag| drag.grabbed));
 
     drag(

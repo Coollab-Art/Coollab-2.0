@@ -9,9 +9,10 @@
 use super::EditorState;
 use super::GpuLane;
 use super::driven_simulation::bind_texture;
+use super::widget_renders::WidgetOf;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
-use crate::document::{NodeId, SceneId, TableAt, TranslatedParticleScene};
+use crate::document::{NodeId, SceneId, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
 use crate::preview_png::GraphPng;
@@ -96,9 +97,8 @@ pub(super) struct GraphCompile {
 /// What a compile is for: each supersedes a compile still running for the same, and no other.
 pub(super) enum CompiledFor {
     Preview,
-    /// The render an Inspector widget draws over, of the UiNode holding the table it edits
-    /// (`widget_renders`).
-    Widget(TableAt),
+    /// The render an Inspector widget draws over (`widget_renders`).
+    Widget(WidgetOf),
 }
 
 /// What of its graph a compile shows.

@@ -1,5 +1,6 @@
-//! The audio the preview hears: the audio input's snapshot, taken once per step, so the step and
-//! the renders until the next one hear the same samples, and a pause freezes them.
+//! The audio the preview hears, and the Inspector's widget renders with it: the audio input's
+//! snapshot, taken once per step, so the step and the renders until the next one hear the same
+//! samples, and a pause freezes them.
 
 use super::EditorState;
 use super::driven_simulation::{PlotView, role_values};
@@ -14,13 +15,14 @@ use std::time::Duration;
 use utils::{ImageSize, Result};
 
 impl EditorState {
-    /// Keeps the audio input open while something hears it - the preview's simulation, or the
-    /// Audio window's level meter - holding the longest window either reads, from the device this
-    /// machine's settings name. `Err` while the input can't be heard (`Devices::audio_problem`).
+    /// Keeps the audio input open while something hears it - the preview's simulation, a widget
+    /// render's, or the Audio window's level meter - holding the longest window any reads, from
+    /// the device this machine's settings name. `Err` while the input can't be heard
+    /// (`Devices::audio_problem`).
     pub(super) fn keep_audio_input_open(&mut self) -> Result<()> {
         let window_open = self.controllers.audio_window_open;
         let history = self
-            .preview_audio_history()
+            .stepped_audio_history()
             .max(audio_window::history_read(window_open));
         let devices = self.controllers.devices_mut();
         devices.set_audio_input(&self.tasks, &self.settings.machine.audio_input);
@@ -29,23 +31,30 @@ impl EditorState {
         devices.audio_problem().map_or(Ok(()), Err)
     }
 
-    /// How much of the audio the preview's simulation reads, if it reads any.
-    fn preview_audio_history(&self) -> Option<Duration> {
-        (self.gpu_lane.preview.simulation())
-            .and_then(|simulation| audio_history(simulation.executable()))
+    /// How much of the audio the simulations stepped with the preview read - the preview's and
+    /// the widget renders' -, if they read any: the longest window any reads.
+    fn stepped_audio_history(&self) -> Option<Duration> {
+        let simulations = (self.gpu_lane.preview.simulation().into_iter())
+            .chain(self.widget_renders.simulations());
+        (simulations.filter_map(|simulation| audio_history(simulation.executable()))).max()
+    }
+
+    /// The audio argument of the step on `clock`, which the preview and the widget renders hear:
+    /// taken the first time one asks for it on that clock.
+    pub(super) fn stepped_audio_argument(&mut self, clock: Clock) -> Vec<Data> {
+        let history = self.stepped_audio_history();
+        let devices = self.controllers.devices();
+        (self.gpu_lane.preview_audio)
+            .argument_on(clock, history, |history| devices.audio_snapshot(history))
     }
 
     /// The roles the preview's simulation is stepped and rendered with on `clock`, rendered at
     /// `render_size`.
     pub(super) fn preview_roles(&mut self, render_size: ImageSize, clock: Clock) -> PreviewRoles {
-        let history = self.preview_audio_history();
-        let devices = self.controllers.devices();
-        let audio_argument = (self.gpu_lane.preview_audio)
-            .argument_on(clock, history, |history| devices.audio_snapshot(history));
         PreviewRoles {
             render_size,
             date: runtime::wall_clock_date(),
-            audio_argument,
+            audio_argument: self.stepped_audio_argument(clock),
         }
     }
 }
