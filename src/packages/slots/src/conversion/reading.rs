@@ -135,22 +135,22 @@ pub enum FrequencyUnit {
 }
 
 impl Rounding {
-    /// `number` rounded to a whole number, as a float: a half to the even one, as WGSL's `round`
-    /// does, so a value and a pixel round alike.
+    /// `number` rounded to a whole number, as a float: a half always up (2.5 to 3, -2.5 to -2).
     pub fn applied(self, number: f64) -> f64 {
         match self {
-            Rounding::Round => number.round_ties_even(),
+            Rounding::Round => (number + 0.5).floor(),
             Rounding::Floor => number.floor(),
             Rounding::Ceil => number.ceil(),
         }
     }
 
-    /// The WGSL built-in rounding as it does.
-    pub fn wgsl_function(self) -> &'static str {
+    /// The WGSL rounding `expression` as `applied` does; never WGSL's `round`, which rounds a half
+    /// to the even one.
+    pub fn wgsl_applied_to(self, expression: &str) -> String {
         match self {
-            Rounding::Round => "round",
-            Rounding::Floor => "floor",
-            Rounding::Ceil => "ceil",
+            Rounding::Round => format!("floor(({expression}) + 0.5)"),
+            Rounding::Floor => format!("floor({expression})"),
+            Rounding::Ceil => format!("ceil({expression})"),
         }
     }
 }
@@ -205,6 +205,14 @@ pub fn number_as_bool(number: f64, threshold: TruthThreshold) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_half_rounds_up_whatever_its_sign() {
+        assert_eq!(Rounding::Round.applied(2.5), 3.);
+        assert_eq!(Rounding::Round.applied(0.5), 1.);
+        assert_eq!(Rounding::Round.applied(-2.5), -2.);
+        assert_eq!(Rounding::Round.applied(-2.6), -3.);
+    }
 
     #[test]
     fn a_number_is_true_above_the_threshold() {

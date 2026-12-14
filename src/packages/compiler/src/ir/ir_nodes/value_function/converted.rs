@@ -286,12 +286,12 @@ fn read_in_wgsl(route: Route, plain: &str, to_encoding: &Encoding) -> Result<Str
     let scaled =
         |factor: f64| Ok::<_, Error>(format!("{to}(({plain}) * {})", wgsl_float_literal(factor)?));
     let rounded = |rounding: Rounding| {
-        let rounded = rounding.wgsl_function();
+        let rounded = rounding.wgsl_applied_to(plain);
         if to_encoding.value_type() == ValueType::ImageSize {
             // At least 1: every consumer of an image size allocates.
-            format!("{to}(max({rounded}({plain}), {}(1.)))", plain_type.wgsl())
+            format!("{to}(max({rounded}, {}(1.)))", plain_type.wgsl())
         } else {
-            format!("{to}({rounded}({plain}))")
+            format!("{to}({rounded})")
         }
     };
     match route.read_in {
