@@ -28,7 +28,7 @@ Alternative: **parse manually** - the byte protocol is simple (`status_byte & 0x
 
 ### MidiManager is independent of Runtime
 
-(The manager below is gone: `control::Devices` watches the ports on a thread of its own, owned by the editor's `Controllers`; `355-Controller Mappings.md`.)
+(The manager below is gone: `control::Devices` watches the ports ~~on a thread of its own~~ by a periodic task, owned by the editor's `Controllers`; `355-Controller Mappings.md`.)
 
 Initially we put MidiManager inside Runtime, but this caused lock contention: the MIDI polling loop needed the Runtime lock just to drain events, while the render thread also holds it. Since MIDI is purely a control surface (writes to Blackboard variables, doesn't flow through the render graph), it has no reason to share Runtime's lock.
 

@@ -3,7 +3,7 @@
 //! of the played position into a ring laid on the preview clock's timeline (`read_ahead.rs`); the
 //! output stream's callback plays the ring at the preview's speed (`render.rs`), and the clock
 //! follows the position it played. A task opens the output device, and opens it again once lost,
-//! as the input's does.
+//! as the input's does. See `366-Audio File Playback.md`.
 
 mod output;
 mod read_ahead;

@@ -1,6 +1,7 @@
 //! The clock a live driver plays a simulation on - the editor's preview, the Player: playing or
 //! paused, at the speed each frame gives, its time stepped or jumped to, moved on by real time or
-//! following a played position - the audio heard, while a file plays (`354-Preview Playback.md`).
+//! following a played position - the audio heard, while a file plays (`354-Preview Playback.md`,
+//! `366-Audio File Playback.md`).
 
 use crate::Clock;
 use slots::prelude::DurationValue;

@@ -3,7 +3,7 @@
 //! bands belong to its UiNode, so two placements never share them. Each band is a stable id - its
 //! pins' - and a name; its center and its width are inputs, values its UiNode sets, so changing a
 //! band's center or width recompiles nothing, while adding, removing, renaming or reordering one
-//! changes the pins.
+//! changes the pins. See `365-Audio Levels.md`.
 
 use crate::built_in::{
     ATTACK_INPUT, FLOOR_INPUT, RELEASE_INPUT, downmixed_audio_and_rate, heard_audio,

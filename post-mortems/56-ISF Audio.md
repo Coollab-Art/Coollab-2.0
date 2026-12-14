@@ -34,7 +34,7 @@ The ISF spec defines `audio` and `audioFFT` input types for passing audio data t
 
 We use separate composable nodes instead of a monolithic "AudioTexture" node:
 
-- `RtnAudioInput` -- reads raw audio samples, downsamples to the requested output count
+- ~~`RtnAudioInput` -- reads raw audio samples, downsamples to the requested output count~~ The audio is the inherited role `Audio` its driver fills, read through `HirAudioWindow` (the last samples of each channel) and averaged down to the requested count by `HirDownsample` (`364-Audio Role and Devices.md`).
 - `RtnFFT` -- operates on single-channel `Buffer`, applies Hann window + real FFT, max-downsamples to output count. ~~Wrapped in `PerChannel` for multi-channel data (see `57-PerChannel Decorator Node.md`).~~ Run on each column of the audio Table by `DtnForEachColumn`, unrolled when compiling (`255-Bundles Erased at Codegen.md`).
 - `RtnVolume` -- computes RMS volume of a single-channel `Buffer`, outputs `FloatNumber`. See `61-Volume Node and FloatNumber.md`.
 
@@ -43,7 +43,7 @@ Graph for `"audio"` input with `MAX>1`: `AudioInput` -> binds as texture.
 ~~Graph for `"audioFFT"` input: `AudioInput` -> `PerChannel(FFT)` -> binds as texture.~~
 Graph for `"audio"` input with `MAX=1`: `AudioInput` -> `ForEachColumn(Volume)` -> `ColumnsToImage` -> binds as texture; for `"audioFFT"`, `ForEachColumn(FFT)` in its place (`255-Bundles Erased at Codegen.md`).
 
-Each audio input gets its own `AudioInput` node (no sharing at the graph level).
+~~Each audio input gets its own `AudioInput` node (no sharing at the graph level).~~ All the audio inputs of an ISF read one value of the audio role, as VVISF's do (`364-Audio Role and Devices.md`).
 
 ## Downsampling Strategy (from VVISFKit Reference Implementation)
 
