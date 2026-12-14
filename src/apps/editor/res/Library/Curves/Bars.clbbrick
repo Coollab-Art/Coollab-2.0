@@ -1,0 +1,40 @@
+```md
+A bar per value of the function wired into it, read from 0 at the leftmost bar, at x = -1, to 1 at the rightmost, at x = 1, rising from y = 0. Tip: a Spectrum or a Waveform into it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "f", type: {parameters: ["Number"], returns: "Number"}, role: "modifier.input"},
+        {id: "count", type: "Integer", default: 32, domain: {min: {Inclusive: 1}, max: "Unbounded"}, editing: {scale: "log"}},
+        // The share of each bar's room left empty beside it.
+        {id: "gap", type: "Percentage", default: 0.2},
+        {id: "height", type: "Length", default: 1, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "modifier.output"}],
+    keywords: ["histogram", "equalizer", "visualizer", "columns", "chart"],
+}
+```
+
+```wgsl
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
+// The distance to the nearest bar, each a box from y = 0 to its value.
+fn main(p: vec2f) -> f32 {
+    let bars = max(count(), 1);
+    let room = 2.0 / f32(bars);
+    let half_width = 0.5 * room * (1.0 - gap());
+    var distance = 3.4e38;
+    for (var i = 0; i < bars; i++) {
+        let middle = f32(i) + 0.5;
+        let value = height() * f(middle / f32(bars));
+        let center = vec2f(-1.0 + middle * room, 0.5 * value);
+        distance = min(distance, box(p - center, vec2f(half_width, 0.5 * abs(value))));
+    }
+    return distance;
+}
+
+fn box(p: vec2f, half_size: vec2f) -> f32 {
+    let outside = abs(p) - half_size;
+    return length(max(outside, vec2f(0.0))) + min(max(outside.x, outside.y), 0.0);
+}
+```

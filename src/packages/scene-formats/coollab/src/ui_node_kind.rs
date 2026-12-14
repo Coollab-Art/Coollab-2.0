@@ -12,7 +12,7 @@ use compiler::ir::ValueFunctionType;
 use compiler::particles::Dimension;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, ValueKey};
-use scene_format::{InterfaceState, SceneId};
+use scene_format::{EntryMetadata, InterfaceState, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
@@ -1000,6 +1000,8 @@ pub struct IntrinsicUiNodeEntry {
     /// Whether the menu offers it. One it does not is still placed by its id,
     /// and opens where a project placed it.
     pub listed: bool,
+    /// What the menu says of it, and the words its search finds it by.
+    pub metadata: EntryMetadata,
 }
 
 /// The UiNodes intrinsic to a scene the user places: a Value per value type,
@@ -1027,6 +1029,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
                 editing_spec: EditingSpec::default(),
             }),
             listed: true,
+            metadata: EntryMetadata::default(),
         })
         .collect();
     let value_inputs = values
@@ -1048,6 +1051,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
                 archetype_part: None,
             }),
             listed: true,
+            metadata: EntryMetadata::default(),
         });
     }
     for role in [
@@ -1060,6 +1064,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
             name: inherited_input_name(&role),
             kind: UiNodeKind::InheritedInput(InheritedInputDeclaration { role }),
             listed: true,
+            metadata: EntryMetadata::default(),
         });
     }
     let outputs = values
@@ -1078,6 +1083,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
                 archetype_part: None,
             }),
             listed: true,
+            metadata: EntryMetadata::default(),
         });
     }
     entries.push(IntrinsicUiNodeEntry {
@@ -1085,12 +1091,22 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         name: "Math Expression".to_owned(),
         kind: UiNodeKind::Expression(ExpressionDeclaration::new("a + b", ValueType::Number)),
         listed: true,
+        metadata: EntryMetadata::default(),
     });
     entries.push(IntrinsicUiNodeEntry {
         id: "audio.levels".to_owned(),
         name: "Audio Levels".to_owned(),
         kind: UiNodeKind::AudioLevels(AudioBands::default()),
         listed: true,
+        metadata: EntryMetadata {
+            keywords: ["bass", "kick", "beat", "volume", "loudness", "band", "frequency", "fft"]
+                .map(str::to_owned)
+                .into(),
+            description: Some(
+                "Each band from 0, at the floor, to 1, at full scale. Tip: drag its bands over the spectrum in the Inspector.".to_owned(),
+            ),
+            ..EntryMetadata::default()
+        },
     });
     for table_use in TableUse::iter() {
         let id = match table_use {
@@ -1107,6 +1123,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
             // TODO(Particles) a listed Table spawner again, spawning its rows once each or on an
             // event (`Particle.md`), for a deaths Table's fireworks.
             listed: table_use != TableUse::Spawner,
+            metadata: EntryMetadata::default(),
         });
     }
     entries

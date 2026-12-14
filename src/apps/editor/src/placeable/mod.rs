@@ -19,18 +19,9 @@ use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::EntryMetadata;
 use slots::{Arriving, Dimension, Interface, SlotId};
 use std::borrow::Cow;
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, user_error};
-
-/// The metadata of an entry no file describes: a scene's own Inputs,
-/// Outputs and Values.
-static NO_METADATA: EntryMetadata = EntryMetadata {
-    categories: BTreeSet::new(),
-    keywords: BTreeSet::new(),
-    description: None,
-};
 
 /// An entry as the menus offer it, borrowed from the library or the
 /// document it comes from.
@@ -375,7 +366,7 @@ pub fn entries<'a>(
                     .and_then(|interface| interface.ok())
                     .map(Arc::new),
                 placed_in_dimension: None,
-                metadata: &NO_METADATA,
+                metadata: &entry.metadata,
                 spots: Cow::Owned(intrinsic_ui_node_spot(&entry.kind).into_iter().collect()),
                 placeable_here: document.verify_may_hold(into, &entry.kind),
                 newer_file_error: None,

@@ -1,0 +1,43 @@
+```md
+The values of the function wired into it, read from 0 at x = -1 to 1 at x = 1, joined by a line, rising from y = 0. Tip: a Spectrum or a Waveform into it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "f", type: {parameters: ["Number"], returns: "Number"}, role: "modifier.input"},
+        {id: "thickness", type: "Length", default: 0.01, editing: {scale: "log"}},
+        {id: "height", type: "Length", default: 1, editing: {scale: "log"}},
+        {id: "samples", type: "Integer", default: 128, domain: {min: {Inclusive: 2}, max: "Unbounded"}, editing: {scale: "log"}},
+    ],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: "SignedDistance"}, role: "modifier.output"}],
+    keywords: ["plot", "graph", "oscilloscope", "visualizer"],
+}
+```
+
+```wgsl
+// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
+// The function sampled at `samples` points, joined by segments: the distance to the nearest.
+fn main(p: vec2f) -> f32 {
+    let count = max(samples(), 2);
+    var distance = 3.4e38;
+    var previous = point(0.0);
+    for (var i = 1; i < count; i++) {
+        let current = point(f32(i) / f32(count - 1));
+        distance = min(distance, segment(p, previous, current));
+        previous = current;
+    }
+    return distance - 0.5 * thickness();
+}
+
+fn point(t: f32) -> vec2f {
+    return vec2f(2.0 * t - 1.0, height() * f(t));
+}
+
+fn segment(p: vec2f, a: vec2f, b: vec2f) -> f32 {
+    let pa = p - a;
+    let ba = b - a;
+    let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-12), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+```
