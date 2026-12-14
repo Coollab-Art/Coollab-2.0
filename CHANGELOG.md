@@ -13,10 +13,19 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### Highlights
 
+### All changes
+
+## 2.0.0-alpha.4 Live
+
+### Highlights
+
+- **Coollab 1's nodes are back**: its shapes, noises, colour effects, transforms, curves and math, and a Math Expression node that turns a formula you type into a node.
+- **Play it live**: a bar under the preview plays, pauses, speeds up and scrubs through time, and MIDI controllers drive it like any other value.
 - **MIDI controllers are back**: map a knob, a fader, an endless encoder or a pad to any value from its right-click menu, the preview's speed and play included, and play it live.
 - **Videos are back**: import a video file, drag it in, or pick Import Video File in the nodes menu, and it plays with the preview's time, smoothly even far into a long clip.
 - **Blend modes**: one Blend node, its mode picked among Normal, Multiply, Screen, Overlay, Soft Light, Color Dodge, Hue and a dozen more, its wires kept as you switch.
 - **Colour effects keep transparency**: Invert Color, Color Ramp or any other colour effect over a logo leaves its transparent background transparent, through as many effects as you chain.
+- **Breaking**: projects opened in this version no longer open in 2.0.0-alpha.3, durations set in older projects open far too long, and taking the library's new Rectangle or Sine changes how they draw.
 
 ### All changes
 
@@ -26,7 +35,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🟦 Coollab 1's colour effects are back: HSL Adjustments, Tone Gains (Coollab 1's Filter Tone), Tint Shadows and Highlights, Posterize, Sepia, Monochrome, Chroma Key, Vignetting, Film Grain, Glow, Channel Split (Coollab 1's RGB Split), Chromatic Aberration and Glitch, and Flare draws a lens flare to lay over an image. Bichrome repaints an image with two colours, mixed in the colour space you pick, as Channel Split and Chromatic Aberration split an image's channels in it.
 - 🟦 Coollab 1's transforms are back: Flip, Skew, Pixelate (squares, triangles or hexagons), Kaleidoscope, Symmetry, Star Symmetry, Fisheye, Bulge, Perspective Warp, Circular Inversion, Mobius and Joukowsky Transforms, Julia, Repeat, Hexagonal Tiling, Mirror Repeat in Circle, Liquid Warp, Screen Shake, Dithered Blur and Drop. Rotate turns around a center of your choice, and Scale zooms around one, scaling the right way.
 - 💥 Sine takes Coollab 1's settings back: a period, and the minimum and maximum it goes between, from 0 to 1. A project's Sine taking its new version loses its frequency and amplitude.
-- 🚸 Film Grain, Glitch, Simplex Noise, Liquid Warp, Screen Shake and Drop move with the time on their own, with no time to wire into them.
+- 🤏 Film Grain, Glitch, Simplex Noise, Liquid Warp, Screen Shake and Drop move with the time on their own, with no time to wire into them.
 - 🟦 Coollab 1's curves are back, in a 2D Curves tab of their own, their pins a colour of their own: Circle, Spiral, Fermat Spiral, Lemniscate, Lissajous, Bezier Curve and Function to Curve; Curve Portion and Displace Curve change one; Curve to Shape and Curve Web draw one as a shape. An input taking a curve holds a Circle until something is wired into it.
 - 🟦 Coollab 1's math is back, in the Math tab: Add, Subtract, Multiply, Divide, Power, Min, Max, Abs, Clamp, Exp, Log, Wrap and Map Range work on a number, a vector or a greyscale image alike; Cos, Tan, Length, Get X, Get Y, Is Equal, Is Greater, And, Or and Not too.
 - ✨ Math Expression: type a formula, `a * sin(b)`, and each name it reads becomes an input. It runs per pixel like any node, and returns a number or a vector.
@@ -42,7 +51,6 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - ✨ Colour effects keep an image's transparency: Invert Color, Color Ramp or any other node changing a colour, wired after an image with a transparent background, keeps that background transparent, through as many effects as are chained.
 - 💥 A wire no longer has an Alpha setting: a colour losing its transparency into a node that takes none is shown over black, or loses it as that node says. A wire set to show its colours over another colour in an older project shows them over black.
 - 💥 For Brick authors: renderers and analyzers are modifiers now (`modifier.input`, `modifier.output`), listed under Renderers or Analyzers by their types. A Brick must declare the roles of a whole archetype, or it doesn't load. The `renderer.*` and `analyzer.*` roles of older Bricks still load, with a warning to rename them. A colour effect no longer copies its input's transparency by hand: it is carried on.
-- 🟦 Distance to Shape is listed with the Renderers.
 - 🟦 Plot and Color Plot are listed with the Renderers, and Image Pixels with the Analyzers.
 - 🐛 An image without transparency is opaque black past its edges where its Outside is Transparent, instead of transparent there.
 - ✨ MIDI controllers drive any number, integer, checkbox, dropdown or event: right-click a value in the Inspector, pick Map to a controller, and move a knob, a fader or a pad. A knob picks the value up when it passes it, so nothing jumps after a mouse edit. Mappings are saved with the project and undone like any edit; the Controllers window (View menu) lists them, with their range and what a button does.
@@ -66,7 +74,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 The preview is sharp at any display scale, instead of slightly blurred when it fell between two screen pixels.
 - 🐛 The text on a wire's badge, such as a conversion's, stays sharp when zoomed in instead of blurry.
 - ✨ A shape wired into a number or a length, like Smoothstep's input or a Checkerboard's Size, gives its coverage, 1 inside and 0 outside with a smooth edge: what it shows when wired into a colour.
-- 🟦 New node Distance to Shape: a shape's raw signed distance as a number, negative inside, in 2D and 3D, for when you want the distance rather than the shape.
+- 🟦 New node Distance to Shape, with the Renderers: a shape's raw signed distance as a number, negative inside, in 2D and 3D, for when you want the distance rather than the shape.
 - 🐛 A Value node wired into a node storing the image it reads, like an ISF filter, fills that image with its value, instead of failing to build.
 - 🐛 A conversion chosen on a wire carrying an image (an HDR image shown as colours, colours read as numbers) works whatever node it goes into, and an image converted into a node storing it keeps every one of its pixels. An HDR image read by an effect is shown as colours after it is filtered, so a bright sun glows a little wider than before.
 - 🐛 A graph whose output is an ISF, placed in another graph, plugs into a number input, like Color Ramp's `t`, instead of failing to build.
@@ -75,13 +83,9 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 Color Ramp and Palette placed alone, or wired into a scene's output, show their whole gradient from left to right, instead of only their first colour: with nothing wired into their `t`, it is a Linear Gradient. Their `t` is now a function picker, like an image input, instead of a slider: updating one placed in an older project replaces the `t` you had set with the Linear Gradient. Passed as a function of a number, by Color over Life for instance, it places nothing into its `t`, which no longer shows the controls of a Linear Gradient that did nothing.
 - ✨ Color Ramp extends its gradient beyond its first and last colours as its new Extrapolation says: held at the nearest colour, as before, repeated, or repeated back and forth, like Keyframes.
 - ✨ Palette has an Extrapolation too, for `t` beyond 0 to 1: Repeat by default, which looks as it did, Clamp to hold its end colours, or Ping Pong.
-- 💄 A Brick's dropdowns show their options as words, as its inputs are named: Ping Pong, Centered, Disk, instead of `ping_pong`, `centered`, `disk`.
+- 🤏 A Brick's dropdowns show their options as words, as its inputs are named: Ping Pong, Centered, Disk, instead of `ping_pong`, `centered`, `disk`.
 - 🐛 A node's performance badge stays shown instead of flashing on and off when its work is done inside the node it is wired into, like a Voronoi plugged into Mix Colors.
-- 🐛 Particles or a Table too large for the graphics card, such as one particle on each pixel of a big image, say so and ask for fewer, instead of failing with an internal error.
-- 🤏 Color Ramp's colours: a click on the ramp adds a random colour there, selected so the colour picker edits it, instead of a double-click that copied the colour before it and left the previous colour selected.
-- 🤏 Color Ramp's colours: drag a colour's mark well below the ramp and release it there to delete it, as in Coollab 1. The mark hides once it is far enough below, and dragging it back up before releasing keeps it.
-- 🤏 Color Ramp's colours: "+" adds a random colour in the middle of the widest gap and "-" deletes the selected one, as in Coollab 1. A colour is always selected while there is one: deleting it selects the nearest.
-- 🤏 Color Ramp's colours: the marks look like Coollab 1's, a house whose roof points into the ramp, filled with their colour inside a light edge that turns white on the selected one, with the marks at either end shown whole; "+", "-" and the selected colour's settings share one line under them; and how to use the ramp, like the keyframe editor's, is told by a "?" in the corner on hover instead of a sentence under it.
+- 🤏 Color Ramp's colours are edited as in Coollab 1: a click on the ramp adds a random colour there, "+" adds one in the middle of the widest gap, and "-" or dragging a mark well below the ramp deletes one (dragging it back up before releasing keeps it). The added colour is selected so the colour picker edits it, and a colour is always selected while there is one. The marks look like Coollab 1's, houses whose roof points into the ramp; "+", "-" and the selected colour's settings share one line under them; and a "?" in the corner tells how to use the ramp.
 - 🐛 Color Ramp's colours: a click on a mark selects it, a mark dragged stops at either end of the ramp instead of going past it, the ramp no longer shows a line of transparency along its top, and the selected colour's settings no longer flash when a colour is added.
 - 🐛 Deleting a Color Ramp colour (or any key of a gradient or a curve) no longer flashes an error for a frame, and an edit of its colours shows a frame sooner.
 - 🐛 While a file loads, the preview keeps showing its last frame whole, instead of a frame mixing the file's old content with your newer edits, which could flash an error. What comes after a loading file, such as a slider you move meanwhile, updates once the file is loaded.
@@ -103,6 +107,12 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 Emoji show in colour in text fields too, and a compile error draws its box lines instead of empty squares.
 - ✨ An Audio window, in the View menu, picks the audio input an audio-reactive ISF hears among the devices plugged in, or the system's default, and shows its level. The choice stays on this computer, out of the shared project. A device unplugged is opened again once plugged back.
 - 🤏 The microphone is opened only while something hears it, so a project without audio asks for no microphone permission. A paused preview keeps hearing the moment it paused on.
+
+### Contributors
+
+- Jules Fouchy
+- Talia'Kah
+- javelfraise
 
 ## 2.0.0-alpha.3 Modulation
 
