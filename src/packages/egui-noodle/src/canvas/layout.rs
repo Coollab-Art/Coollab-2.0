@@ -35,7 +35,7 @@ pub struct NodeLayout {
     pub inputs: Vec<InputPinLayout>,
     pub outputs: Vec<OutputPinLayout>,
     /// What `NodeContent::chain_pins` said: the pins this node sits in a
-    /// chain by, which a delete bridges over; `None` for one that sits in
+    /// chain by, which a delete reconnects over; `None` for one that sits in
     /// none.
     pub chain_pins: Option<(InputId, OutputId)>,
     /// Off-screen: placed from its last measured geometry, content not built.

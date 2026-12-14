@@ -15,7 +15,7 @@ use utils::{OptionExt, Result, internal_error};
 
 /// Wire an output into an input. Every input holds one wire, so whatever
 /// was plugged in before goes, in the same undo entry. A wire whose two
-/// types do not plug is refused, with the nodes that could bridge it: pass
+/// types do not plug is refused, with the nodes that could be inserted on it: pass
 /// one as `quick_fix` to place it between the two pins and wire both its
 /// sides.
 #[derive(Deserialize, JsonSchema)]
@@ -25,7 +25,7 @@ pub struct Connect {
     pub from: OutPin<NodeId>,
     #[schemars(with = "schema::InPin")]
     pub to: InPin<NodeId>,
-    /// The node to bridge a wire whose types do not plug, among those its
+    /// The node to insert on a wire whose types do not plug, among those its
     /// refusal lists. Left out, the wire goes straight in.
     #[serde(default)]
     pub quick_fix: Option<QuickFix>,
@@ -91,7 +91,7 @@ impl Command for Connect {
                 if !fixes.contains(&quick_fix) =>
             {
                 Availability::unavailable(format!(
-                    "{}, and {} does not bridge it",
+                    "{}, and inserting {} does not fix it",
                     error.headline(),
                     quick_fix.label()
                 ))
@@ -134,9 +134,9 @@ fn place_quick_fix(
     let scene = ctx
         .document
         .scene_of(to.node)
-        .internal_context("bridging into a node of no scene, which availability refuses")?;
+        .internal_context("inserting into a node of no scene, which availability refuses")?;
     let inserted = scene_for_quick_fix(quick_fix).with_internal_context(|| {
-        format!("no scene bridges {quick_fix:?}, which availability refuses")
+        format!("no scene fixes {quick_fix:?}, which availability refuses")
     })?;
     let pos = {
         let at = |node: NodeId| ctx.document.node(node).map(|node| node.pos);
@@ -144,7 +144,7 @@ fn place_quick_fix(
         from_pos
             .zip(to_pos)
             .map(|(a, b)| a.lerp(b, 0.5))
-            .internal_context("bridging nodes that are gone, which availability refuses")?
+            .internal_context("inserting between nodes that are gone, which availability refuses")?
     };
     let placing = Placing::from(inserted.entry_id()?);
     let kind = placed_kind(ctx, &placing, scene)?;
@@ -168,7 +168,12 @@ fn place_quick_fix(
             input: input_id(input.contract.id.as_str()),
         })
         .find(|input| ctx.document.compute_plug(from, *input).plugs())
-        .ok_or_else(|| internal_error!("{} takes nothing it bridges", inserted.label))?;
+        .ok_or_else(|| {
+            internal_error!(
+                "{} takes nothing of what it is inserted between",
+                inserted.label
+            )
+        })?;
     let output = interface
         .outputs
         .iter()
@@ -177,7 +182,12 @@ fn place_quick_fix(
             output: output_id(output.contract.id.as_str()),
         })
         .find(|output| ctx.document.compute_plug(*output, to).plugs())
-        .ok_or_else(|| internal_error!("{} gives nothing it bridges", inserted.label))?;
+        .ok_or_else(|| {
+            internal_error!(
+                "{} gives nothing of what it is inserted between",
+                inserted.label
+            )
+        })?;
     for wire in [Wire { from, to: input }, Wire { from: output, to }] {
         for edit in connect_edits(ctx.document, wire) {
             ctx.apply(edit)?;

@@ -320,9 +320,9 @@ pub struct UiGraph {
     /// The scene each library entry its own default functions name resolves to - those its image
     /// Inputs place while nothing is wired into them -, as its project resolves them: what its
     /// Input UiNodes give shown on their own (`plan_owned_nodes`), and its scene resolves them
-    /// to (`scene_format::Scene::with_default_function_copies`). Also the copies of the scenes
+    /// to (`scene_format::Scene::with_owned_entry_copies`). Also the copies of the scenes
     /// its wires' bridges route them through (`slots::BridgeStep::entry`).
-    pub default_function_copies: BTreeMap<LibraryEntryId, SceneId>,
+    pub owned_entry_copies: BTreeMap<LibraryEntryId, SceneId>,
 }
 
 impl UiGraph {
@@ -333,7 +333,7 @@ impl UiGraph {
             nodes,
             connections,
             resolution_scale: ResolutionScale::ONE,
-            default_function_copies: BTreeMap::new(),
+            owned_entry_copies: BTreeMap::new(),
         }
     }
 }
@@ -377,12 +377,12 @@ impl UiGraph {
             nodes,
             connections,
             resolution_scale,
-            default_function_copies,
+            owned_entry_copies,
         } = self;
         split_hashes(|compiled, interface_only| {
             (scene, connections, resolution_scale).hash(compiled);
             // What its scene resolves them to: the UiNodes placing it place them.
-            default_function_copies.hash(interface_only);
+            owned_entry_copies.hash(interface_only);
             for node in nodes {
                 node.hash_split(compiled, interface_only);
             }

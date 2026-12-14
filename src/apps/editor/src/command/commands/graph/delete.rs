@@ -12,8 +12,8 @@ use slots::SlotId;
 use utils::Result;
 
 /// Remove nodes and wires, closing the chains the nodes sat in: deleting `B`
-/// out of `A -> B -> C` leaves `A -> C`. The canvas works the bridges out
-/// (`Graph::bridges_over`); nodes and wires already gone are skipped rather
+/// out of `A -> B -> C` leaves `A -> C`. The canvas works the reconnections
+/// out (`Graph::reconnections_over`); nodes and wires already gone are skipped rather
 /// than refused, since a delete of what is left is still what was meant.
 /// A node playing the scene's part (its template's Inputs and Outputs) can't
 /// be named: the canvas never does.
@@ -23,8 +23,10 @@ pub struct Delete {
     /// Wires to remove that touch none of `nodes` - those go with the node.
     #[schemars(with = "Vec<schema::Wire>")]
     pub wires: Vec<Wire<NodeId>>,
+    /// The wires closing the chains `nodes` sat in.
     #[schemars(with = "Vec<schema::Wire>")]
-    pub bridges: Vec<Wire<NodeId>>,
+    #[serde(alias = "bridges")]
+    pub reconnections: Vec<Wire<NodeId>>,
 }
 
 impl Delete {
@@ -37,14 +39,14 @@ impl Delete {
         Self {
             nodes: Vec::new(),
             wires: document.wire_into(to).into_iter().collect(),
-            bridges: Vec::new(),
+            reconnections: Vec::new(),
         }
     }
 }
 
 impl Command for Delete {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let edits = delete_edits(ctx.document, &self.nodes, &self.wires, &self.bridges);
+        let edits = delete_edits(ctx.document, &self.nodes, &self.wires, &self.reconnections);
         for edit in edits {
             ctx.apply(edit)?;
         }

@@ -113,7 +113,7 @@ fn scenes(mut particles: UiGraph, tables: &mut AuthoredTables) -> Result<Scenes>
         rules.insert(id, Ok(Arc::new(text.reflect_rule(&modules)?).into()));
         let scene = brick_scene(id.entry(), name, text, &modules);
         let copies = add_default_function_copies(&mut scenes, &scene)?;
-        scenes.insert_keeping_compiles(scene.with_default_function_copies(copies));
+        scenes.insert_keeping_compiles(scene.with_owned_entry_copies(copies));
     }
     // As the document holds it: the rules' defaults placed into their inputs.
     as_the_document_holds(&mut particles, &scenes, tables)?;

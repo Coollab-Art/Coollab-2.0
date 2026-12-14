@@ -99,7 +99,7 @@ fn a_brick_pasted_into_another_project_brings_its_default() {
     let (_, pasted) = editor.shown_graph().nodes().next().unwrap();
     let outline = pasted.payload.scene().unwrap();
     let document = editor.document();
-    let disk = document.dependencies(outline).unwrap().default_functions
+    let disk = document.dependencies(outline).unwrap().owned_entry_copies
         [&entry_id("Bricks/Disk.clbbrick")];
     assert!(document.interface(disk).is_some());
     assert!(document.interface(outline).is_some());
@@ -116,7 +116,7 @@ fn a_brick_pasted_beside_one_of_another_default_keeps_its_own() {
     let default_of = |editor: &TestEditor, node: NodeId| {
         let document = editor.document();
         let outline = document.node(node).unwrap().payload.scene().unwrap();
-        let disk = document.dependencies(outline).unwrap().default_functions
+        let disk = document.dependencies(outline).unwrap().owned_entry_copies
             [&entry_id("Bricks/Disk.clbbrick")];
         (
             outline,

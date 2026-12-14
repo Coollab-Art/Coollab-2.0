@@ -32,7 +32,7 @@ pub enum Refusal {
     /// The input takes no wire, whatever it carries
     /// ([`InputSlotContract::takes_a_wire`]).
     NoWire,
-    /// No conversion bridges the types: the operations that could, possibly
+    /// No conversion links the types: the operations that could, possibly
     /// none.
     Types(Vec<QuickFix>),
     /// A single value computed by code ([`Carrier::Code`]: a Brick computing a single value)

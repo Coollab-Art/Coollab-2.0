@@ -149,7 +149,7 @@ pub enum Edit {
         folder: Option<String>,
     },
     /// What the authored graph or particle scene depends on: the copies its Inputs' default
-    /// functions resolve to (`Document::default_function_copy_edits`).
+    /// functions resolve to (`Document::owned_entry_copy_edits`).
     SetDependencies {
         scene: SceneId,
         dependencies: Dependencies,

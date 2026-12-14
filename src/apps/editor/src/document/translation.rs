@@ -76,7 +76,7 @@ impl Document {
             nodes: ui_nodes,
             connections,
             resolution_scale: source.resolution_scale(),
-            default_function_copies: entry.dependencies().default_functions.clone(),
+            owned_entry_copies: entry.dependencies().owned_entry_copies.clone(),
         })
     }
 

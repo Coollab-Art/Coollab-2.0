@@ -113,7 +113,7 @@ fn into_a_stroke(source: SceneId) -> Previewed {
         vec![ui_node(source, "source"), ui_node(STROKE_ID, "stroke")],
         vec![connection(0, "main", 1, "shape")],
     );
-    previewed.graph.default_function_copies = BridgeStep::ALL
+    previewed.graph.owned_entry_copies = BridgeStep::ALL
         .into_iter()
         .map(|step| (step.entry(), step_id(step)))
         .collect();

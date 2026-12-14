@@ -72,7 +72,7 @@ pub struct NodeGraphState {
     node_menu: Option<NodeMenu>,
     /// The UiNode whose Update button opened its menu of updates, while it is open.
     update_menu: Option<NodeMenu>,
-    /// The UiNodes offered to bridge a wire dropped on an input it does not
+    /// The UiNodes offered to insert on a wire dropped on an input it does not
     /// plug into, while the menu is open.
     quick_fix_menu: Option<QuickFixMenu>,
 }
@@ -86,7 +86,7 @@ struct SceneView {
 }
 
 /// The menu of what could make a refused wire plug: the UiNodes that could
-/// bridge its types, or the input of its source to unplug.
+/// fix its types, or the input of its source to unplug.
 struct QuickFixMenu {
     from: OutPin<NodeId>,
     to: InPin<NodeId>,
@@ -378,18 +378,18 @@ impl NodeGraphState {
                 CanvasEvent::DeleteRequested {
                     nodes,
                     wires,
-                    bridges,
+                    reconnections,
                 } => {
                     commands.push(commands::graph::Delete {
                         nodes,
                         wires,
-                        bridges,
+                        reconnections,
                     });
                 }
                 // The policy the canvas reports is the one `content` declared,
                 // which is `Single` for every input: the command knows. A
                 // wire whose types do not plug was only let through to offer
-                // what bridges it (`GraphContent::may_connect`).
+                // what could be inserted on it (`GraphContent::may_connect`).
                 CanvasEvent::ConnectRequested { from, to, .. } => {
                     let plug = document.compute_plug(from, to);
                     let unplug = plug.input_to_unplug().cloned();
@@ -565,7 +565,7 @@ impl NodeGraphState {
         }
     }
 
-    /// The UiNodes that could bridge the wire just dropped, at the pointer,
+    /// The UiNodes that could be inserted on the wire just dropped, at the pointer,
     /// until a click closes it: each issues `graph.connect` with it as the
     /// fix, greyed while this version has no scene for it. Or the input of
     /// its source to unplug, which removes the wire into it and connects, in

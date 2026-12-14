@@ -67,7 +67,7 @@ fn a_scene_added_from_a_template_has_its_archetype() {
 }
 
 /// Deleting a modifier's Input with the UiNode it feeds removes only that
-/// UiNode, and bridges the Input to the Output over it; a cut of only the
+/// UiNode, and reconnects the Input to the Output over it; a cut of only the
 /// UiNodes playing parts is unavailable.
 #[test]
 fn delete_and_cut_leave_the_nodes_playing_parts() {
@@ -112,17 +112,17 @@ fn delete_and_cut_leave_the_nodes_playing_parts() {
     editor.settle();
     let graph = editor.document().scene_graph(scene).unwrap();
     assert!(graph.contains(input) && !graph.contains(post));
-    let bridge = Wire {
+    let reconnection = Wire {
         from: out_of_input,
         to: into_output,
     };
-    assert_eq!(graph.wires(), [bridge]);
+    assert_eq!(graph.wires(), [reconnection]);
 
-    // A client's delete naming it is refused: its bridges would be wrong.
+    // A client's delete naming it is refused: its reconnections would be wrong.
     let delete = editor.try_run_command(Delete {
         nodes: vec![input],
         wires: Vec::new(),
-        bridges: Vec::new(),
+        reconnections: Vec::new(),
     });
     assert!(matches!(delete, Ok(CommandCompletion::Unavailable { .. })));
     let cut = editor.try_run_command(Cut {
@@ -197,7 +197,7 @@ fn a_transition_scene_s_images_default_to_a_checkerboard_and_a_radial_gradient()
         .document()
         .dependencies(scene)
         .unwrap()
-        .default_functions;
+        .owned_entry_copies;
     let checkerboard = copies[&"coollab::Checkerboard".parse().unwrap()];
     let radial_gradient = copies[&"coollab::Radial Gradient".parse().unwrap()];
 

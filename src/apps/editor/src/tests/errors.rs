@@ -64,7 +64,7 @@ fn a_compile_error_clears_once_the_graph_is_fixed() {
         .run_command(commands::graph::Delete {
             nodes: vec![broken],
             wires: Vec::new(),
-            bridges: Vec::new(),
+            reconnections: Vec::new(),
         })
         .unwrap();
     editor.settle();

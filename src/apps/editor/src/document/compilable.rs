@@ -77,14 +77,14 @@ fn derive_scene(
         copy_of,
         source_hash,
         source: on_disk.with_modules(resolver_of(modules, &dependencies.modules)),
-        default_functions: dependencies.default_functions.clone(),
+        default_functions: dependencies.owned_entry_copies.clone(),
     };
     if !is_slow {
         return (to_derive.derive(), None);
     }
     let hashes = SceneHashes::of_whole_source(source_hash);
     let pending = Scene::pending(id, name, hashes, last)
-        .with_default_function_copies(dependencies.default_functions.clone());
+        .with_owned_entry_copies(dependencies.owned_entry_copies.clone());
     (pending, Some(to_derive))
 }
 
@@ -141,7 +141,7 @@ impl SceneToDerive {
             }),
             CopyOf::Other => scene,
         };
-        scene.with_default_function_copies(self.default_functions.clone())
+        scene.with_owned_entry_copies(self.default_functions.clone())
     }
 }
 

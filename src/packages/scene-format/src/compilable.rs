@@ -37,10 +37,11 @@ pub struct Scene {
     interface_warnings: Vec<Error>,
     hashes: SceneHashes,
     callees: Callees,
-    /// The scene each library entry its default functions name - those of its function inputs
-    /// and the functions nested in them (`slots::DefaultFunction::entries`) - resolves to: what
-    /// its holder resolved them to.
-    default_function_copies: BTreeMap<LibraryEntryId, SceneId>,
+    /// The scene each library entry its owned UiNodes place resolves to: those its default
+    /// functions name - of its function inputs and the functions nested in them
+    /// (`slots::DefaultFunction::entries`) - and the scenes its wires' bridges go through
+    /// (`slots::BridgeStep::entry`). What its holder resolved them to.
+    owned_entry_copies: BTreeMap<LibraryEntryId, SceneId>,
 }
 
 /// The compiles of a scene.
@@ -124,7 +125,7 @@ impl Scene {
             interface_warnings: warnings,
             hashes,
             callees,
-            default_function_copies: BTreeMap::new(),
+            owned_entry_copies: BTreeMap::new(),
         }
     }
 
@@ -230,7 +231,7 @@ impl Scene {
                 by_bound_slots: Arc::default(),
                 new_callee: Arc::new(new_callee),
             },
-            default_function_copies: BTreeMap::new(),
+            owned_entry_copies: BTreeMap::new(),
         }
     }
 
@@ -243,7 +244,7 @@ impl Scene {
             InterfaceState::Failed(error) => Self {
                 last_interface: self.last_interface,
                 interface_warnings,
-                default_function_copies: self.default_function_copies,
+                owned_entry_copies: self.owned_entry_copies,
                 ..Self::not_loaded(
                     self.id,
                     self.name,
@@ -259,13 +260,13 @@ impl Scene {
         }
     }
 
-    /// It, each library entry its default functions name resolving to the scene
-    /// `default_function_copies` gives it: what its holder resolved them to.
-    pub fn with_default_function_copies(
+    /// It, each library entry its owned UiNodes place resolving to the scene
+    /// `owned_entry_copies` gives it: what its holder resolved them to.
+    pub fn with_owned_entry_copies(
         mut self,
-        default_function_copies: BTreeMap<LibraryEntryId, SceneId>,
+        owned_entry_copies: BTreeMap<LibraryEntryId, SceneId>,
     ) -> Self {
-        self.default_function_copies = default_function_copies;
+        self.owned_entry_copies = owned_entry_copies;
         self
     }
 
@@ -273,18 +274,18 @@ impl Scene {
     /// its holder resolved none.
     pub fn default_function(&self, input: &SlotId) -> Option<SceneId> {
         let interface = self.interface.ready()?;
-        self.default_function_copy(interface.input(input.as_str())?.default_entry()?)
+        self.owned_entry_copy(interface.input(input.as_str())?.default_entry()?)
     }
 
-    /// The scene `entry`, which one of its default functions names, resolves to; `None` when its
+    /// The scene `entry`, which one of its owned UiNodes places, resolves to; `None` when its
     /// holder resolved none.
-    pub fn default_function_copy(&self, entry: &LibraryEntryId) -> Option<SceneId> {
-        self.default_function_copies.get(entry).copied()
+    pub fn owned_entry_copy(&self, entry: &LibraryEntryId) -> Option<SceneId> {
+        self.owned_entry_copies.get(entry).copied()
     }
 
-    /// The scene each library entry its default functions name resolves to.
-    pub fn default_function_copies(&self) -> &BTreeMap<LibraryEntryId, SceneId> {
-        &self.default_function_copies
+    /// The scene each library entry its owned UiNodes place resolves to.
+    pub fn owned_entry_copies(&self) -> &BTreeMap<LibraryEntryId, SceneId> {
+        &self.owned_entry_copies
     }
 
     pub fn id(&self) -> SceneId {

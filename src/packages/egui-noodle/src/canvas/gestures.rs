@@ -191,9 +191,9 @@ impl<I: NodeIdentifier> Canvas<I> {
     }
 
     /// A `DeleteRequested` for these nodes and wires: wires touching a
-    /// removed node go with it, and the chains the nodes sat in are bridged.
+    /// removed node go with it, and the chains the nodes sat in are reconnected.
     /// `nodes` holds only nodes the application lets go ([`removable`]), so
-    /// no bridge passes over one that stays.
+    /// no reconnection passes over one that stays.
     pub(super) fn delete_request<N>(
         &self,
         graph: &Graph<N, I>,
@@ -211,7 +211,7 @@ impl<I: NodeIdentifier> Canvas<I> {
             })
             .collect();
         CanvasEvent::DeleteRequested {
-            bridges: graph.bridges_over(&removed),
+            reconnections: graph.reconnections_over(&removed),
             nodes,
             wires,
         }

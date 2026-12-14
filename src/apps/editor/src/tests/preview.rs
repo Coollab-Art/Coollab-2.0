@@ -112,7 +112,7 @@ fn an_edit_keeps_the_previews_state_and_a_reset_empties_it() {
         .run_command(commands::graph::Delete {
             nodes: vec![unrelated],
             wires: vec![],
-            bridges: vec![],
+            reconnections: vec![],
         })
         .unwrap();
     editor.settle();

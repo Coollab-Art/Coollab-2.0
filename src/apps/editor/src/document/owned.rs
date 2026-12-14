@@ -178,7 +178,7 @@ impl Document {
     /// feeds, and a particle scene's renderer while it places none
     /// (`ui_graph::plan_owned_nodes`). With `library`, a project lacking the renderer's copy gets
     /// it first, and an authored scene the copies its image Inputs' default functions resolve to
-    /// (`Self::default_function_copy_edits`). Run after every command, in its undo entry, and after what changes the document
+    /// (`Self::owned_entry_copy_edits`). Run after every command, in its undo entry, and after what changes the document
     /// off the history. A UiNode whose interface is not ready yet gets them once it is. An
     /// internal error where a second plan would still change something.
     pub(crate) fn converge_owned_nodes_and_tables(
@@ -190,7 +190,7 @@ impl Document {
             for edit in self.implicit_renderer_copy_edits(library)? {
                 apply(self, edit)?;
             }
-            for edit in self.default_function_copy_edits(library)? {
+            for edit in self.owned_entry_copy_edits(library)? {
                 apply(self, edit)?;
             }
         }
@@ -240,7 +240,7 @@ impl Document {
                     particle_scene: scene,
                     renderer,
                 });
-            let own_defaults = &in_project.dependencies().default_functions;
+            let own_defaults = &in_project.dependencies().owned_entry_copies;
             let plan = plan_owned_nodes(source, own_defaults, self.compilable_scenes(), implicit)?;
             failures.extend(plan.errors.iter().cloned());
             edits.extend(plan_edits(source, scene, plan)?);

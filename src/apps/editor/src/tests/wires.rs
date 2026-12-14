@@ -1,6 +1,6 @@
 //! A wire is checked as it is drawn: the canvas and `graph.connect` ask
 //! `Document::compute_plug`, which accepts a subtype and a conversion with
-//! choices, and a refused wire only to offer what bridges it. The
+//! choices, and a refused wire only to offer what could be inserted on it. The
 //! conversion chosen on a wire is set through commands, recompiles, and is
 //! what the Inspector shows of a selected wire; a selected UiNode shows the
 //! values of its unwired inputs there.
@@ -255,7 +255,10 @@ fn connecting_an_image_into_a_number_is_refused_with_its_fixes() {
         panic!("an image does not plug into a number, but {plug:?}");
     };
     assert!(fixes.contains(&QuickFix::SampleImage));
-    assert!(plug.may_connect(), "the canvas offers what bridges it");
+    assert!(
+        plug.may_connect(),
+        "the canvas offers what could be inserted on it"
+    );
 
     let answer = editor
         .try_run_command(Connect {
@@ -271,7 +274,7 @@ fn connecting_an_image_into_a_number_is_refused_with_its_fixes() {
     assert_eq!(wires(&editor), before);
 }
 
-/// With a quick fix, the UiNode bridging the wire is placed and wired on
+/// With a quick fix, the UiNode inserted on the wire is placed and wired on
 /// both sides, and one undo takes all of it back.
 #[test]
 fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
@@ -296,19 +299,19 @@ fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
     let added: Vec<NodeId> = (super::nodes(&editor).difference(&before.0))
         .copied()
         .collect();
-    let [bridge] = added[..] else {
+    let [inserted] = added[..] else {
         panic!("placed {added:?}");
     };
     let wired = wires(&editor);
     assert!(
         wired
             .iter()
-            .any(|wire| wire.from.node == generator && wire.to.node == bridge)
+            .any(|wire| wire.from.node == generator && wire.to.node == inserted)
     );
     assert!(
         wired
             .iter()
-            .any(|wire| wire.from.node == bridge && wire.to == input(post, "amount"))
+            .any(|wire| wire.from.node == inserted && wire.to == input(post, "amount"))
     );
 
     undo(&mut editor);

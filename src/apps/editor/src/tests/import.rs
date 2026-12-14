@@ -299,7 +299,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord) * 0.5
 
     import(&mut editor, vec![picked.path().join("tint.fs")], None);
     let (_, scene) = editor.document().isfs().next().unwrap();
-    let defaults = scene.dependencies().default_functions.keys();
+    let defaults = scene.dependencies().owned_entry_copies.keys();
     let defaults: Vec<String> = defaults.map(ToString::to_string).collect();
     assert_eq!(defaults, ["coollab::Checkerboard"]);
 }
@@ -662,7 +662,7 @@ fn an_unreadable_origin_says_nothing_once_its_scene_is_removed() {
         .run_command(crate::command::commands::graph::Delete {
             nodes: vec![node],
             wires: vec![],
-            bridges: vec![],
+            reconnections: vec![],
         })
         .unwrap();
     editor
@@ -735,7 +735,7 @@ fn cleanup_offers_what_nothing_uses() {
         .run_command(crate::command::commands::graph::Delete {
             nodes: vec![deleted],
             wires: vec![],
-            bridges: vec![],
+            reconnections: vec![],
         })
         .unwrap();
 

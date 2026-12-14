@@ -433,7 +433,7 @@ fn deleting_a_node_leaves_the_preview_mappings_alone() {
         .run_command(Delete {
             nodes: vec![value],
             wires: Vec::new(),
-            bridges: Vec::new(),
+            reconnections: Vec::new(),
         })
         .unwrap();
     editor.settle();

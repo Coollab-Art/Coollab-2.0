@@ -27,10 +27,12 @@ use utils::{Result, session_hash_with};
 )]
 #[serde(deny_unknown_fields)]
 pub struct Dependencies {
-    /// The copy each default function its inputs - or its image Inputs - name places, by the
-    /// library entry they name (`slots::InputSlot::default_function`): `"coollab::Disk"`. Also
-    /// the copy of each scene its wires' bridges route them through (`slots::BridgeStep::entry`).
-    pub default_functions: BTreeMap<LibraryEntryId, SceneId>,
+    /// The copy of each library entry its owned UiNodes place, by that entry: `"coollab::Disk"`.
+    /// Those the default functions its inputs - or its image Inputs - name
+    /// (`slots::InputSlot::default_function`), and the scenes its wires' bridges route them
+    /// through (`slots::BridgeStep::entry`). Stored under its first name, which older builds read.
+    #[serde(rename = "default_functions")]
+    pub owned_entry_copies: BTreeMap<LibraryEntryId, SceneId>,
     /// The copies of each module its code imports, by its path: `"user::shapes"` - one, or the
     /// two files of a module written once per dimension.
     #[schemars(with = "BTreeMap<String, Vec<SceneId>>")]
@@ -40,14 +42,15 @@ pub struct Dependencies {
 impl Dependencies {
     /// Every copy it names.
     pub fn ids(&self) -> impl Iterator<Item = SceneId> + '_ {
-        (self.default_functions.values())
+        (self.owned_entry_copies.values())
             .chain(self.modules.values().flatten())
             .copied()
     }
 
     /// The same, each copy named through `rename`.
     pub fn renamed(mut self, rename: impl Fn(SceneId) -> SceneId) -> Self {
-        for id in (self.default_functions.values_mut()).chain(self.modules.values_mut().flatten()) {
+        for id in (self.owned_entry_copies.values_mut()).chain(self.modules.values_mut().flatten())
+        {
             *id = rename(*id);
         }
         self
@@ -217,7 +220,7 @@ impl Document {
             runs.extend(dependencies.modules.values().flatten());
             runs.extend(
                 (unwired_defaults.iter())
-                    .filter_map(|entry| dependencies.default_functions.get(*entry)),
+                    .filter_map(|entry| dependencies.owned_entry_copies.get(*entry)),
             );
         }
         let mut used = self.with_dependencies(runs);
@@ -494,7 +497,7 @@ fn main(p: vec2f) -> f32 {{
         let outline = copy(&mut document, &library, "Bricks/Outline.clbbrick");
         let first = place(&mut document, &mut minter, outline);
         let second = place(&mut document, &mut minter, outline);
-        let old_disk = document.dependencies(outline).unwrap().default_functions
+        let old_disk = document.dependencies(outline).unwrap().owned_entry_copies
             [&entry_id("Bricks/Disk.clbbrick")];
         let version = library_version(&document, old_disk, &edited);
         let updates = BTreeMap::from([(old_disk, ())]);
@@ -532,7 +535,8 @@ fn main(p: vec2f) -> f32 {{
 
     /// The copy the copy `outline` resolves its default Disk to.
     fn disk_of(document: &Document, outline: SceneId) -> SceneId {
-        document.dependencies(outline).unwrap().default_functions[&entry_id("Bricks/Disk.clbbrick")]
+        document.dependencies(outline).unwrap().owned_entry_copies
+            [&entry_id("Bricks/Disk.clbbrick")]
     }
 
     /// A default function behind a wired input runs nothing: the UiNode does not run it, and its

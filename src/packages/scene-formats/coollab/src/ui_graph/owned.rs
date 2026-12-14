@@ -111,7 +111,7 @@ pub struct DefaultToPlace {
 /// those it owns, then, on the graph without them, the defaults of each input of a UiNode placing
 /// a scene or a rule nothing feeds ([`defaults_to_place`]), and of an Input UiNode of an image -
 /// what it gives shown on its own, the copies its graph's scene resolves them to
-/// (`default_function_copies`, `UiGraph::default_function_copies`) -, and with `implicit` the
+/// (`owned_entry_copies`, `UiGraph::owned_entry_copies`) -, and with `implicit` the
 /// renderer of a particle scene placing none, with its own defaults; and the table each Table
 /// input holding none holds as placed. A UiNode whose interface is not ready yet gets its own once
 /// it is; one whose defaults cannot be placed (an Input of a Bundle) is in its errors, the others
@@ -120,13 +120,13 @@ pub struct DefaultToPlace {
 // changed once projects grow enough to measure it.
 pub fn plan_owned_nodes(
     graph: &impl OwnedNodesView,
-    default_function_copies: &BTreeMap<LibraryEntryId, SceneId>,
+    owned_entry_copies: &BTreeMap<LibraryEntryId, SceneId>,
     scenes: &Scenes,
     implicit: Option<ImplicitRenderer>,
 ) -> Result<OwnedPlan> {
     let ui_nodes = graph.ui_nodes();
     let mut plan = OwnedPlan::default();
-    let (bridge_steps, bridge_errors) = bridge_steps(graph, default_function_copies, scenes);
+    let (bridge_steps, bridge_errors) = bridge_steps(graph, owned_entry_copies, scenes);
     plan.errors.extend(bridge_errors);
     let has_renderer = places_a_renderer(graph, scenes);
     let implicit_id = implicit.map(|implicit| implicit_renderer_id(implicit.particle_scene));
@@ -221,7 +221,7 @@ pub fn plan_owned_nodes(
                 let holder = Holder {
                     name: &input.label,
                     interface: &own,
-                    resolved: default_function_copies,
+                    resolved: owned_entry_copies,
                 };
                 defaults_of(scenes, holder, None, &is_fed, &mut Vec::new())
             });
@@ -381,7 +381,7 @@ fn push_owned_tree(
 /// nothing feeds - no wire, nor UiNode it owns, nor value its owner sets, nor argument of the
 /// function it is passed as - and that places a function ([`places_a_function`]): its default
 /// function, nested defaults included, but for the inputs the input it feeds passes, each entry
-/// the scene its holder resolved it to ([`Scene::default_function_copy`]). An input no function
+/// the scene its holder resolved it to ([`Scene::owned_entry_copy`]). An input no function
 /// stands in for, or whose default the project holds no copy of, is left out, for the compile to
 /// say so. A user error where a default sets an input its function has not, places itself, sets a
 /// function on an input placing none, or gives nothing to feed an input with.
@@ -408,7 +408,7 @@ impl<'a> Holder<'a> {
         Ok(Self {
             name: scene.name(),
             interface: scene.interface().ready_or_error()?,
-            resolved: scene.default_function_copies(),
+            resolved: scene.owned_entry_copies(),
         })
     }
 }
@@ -559,12 +559,7 @@ pub fn place_owned_defaults(
         placed,
         tables,
         errors,
-    } = plan_owned_nodes(
-        ui_graph,
-        &ui_graph.default_function_copies,
-        scenes,
-        implicit,
-    )?;
+    } = plan_owned_nodes(ui_graph, &ui_graph.owned_entry_copies, scenes, implicit)?;
     if let Some((node, error)) = errors.into_iter().next() {
         let label = (ui_graph.nodes.iter())
             .find(|ui_node| ui_node.id == node)

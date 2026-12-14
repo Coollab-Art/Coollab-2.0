@@ -262,7 +262,7 @@ impl Document {
             if let Some(entry) = plan.library.find(reference) {
                 let copy = self.copy_of_entry(entry, plan)?;
                 dependencies
-                    .default_functions
+                    .owned_entry_copies
                     .insert(reference.clone(), copy);
             }
         }
@@ -283,7 +283,7 @@ impl Document {
     /// scenes its bridged wires go through: each it resolves already kept, the others copied from
     /// `library` ([`Self::dependencies_of`]), one it no longer names dropped. None for a scene
     /// resolving them already. See `309-Default Functions.md`.
-    pub(super) fn default_function_copy_edits(&self, library: &SceneLibrary) -> Result<Vec<Edit>> {
+    pub(super) fn owned_entry_copy_edits(&self, library: &SceneLibrary) -> Result<Vec<Edit>> {
         let mut plan = DependencyPlan::new(library, Vec::new());
         let mut resolving = Vec::new();
         for (scene, entry, source) in self.authored_scenes() {
@@ -301,23 +301,23 @@ impl Document {
                     named.extend(function.entries().cloned());
                 }
             }
-            let held = &entry.dependencies.default_functions;
-            let mut default_functions: BTreeMap<LibraryEntryId, SceneId> = (named.iter())
+            let held = &entry.dependencies.owned_entry_copies;
+            let mut owned_entry_copies: BTreeMap<LibraryEntryId, SceneId> = (named.iter())
                 .filter_map(|named| Some((named.clone(), *held.get(named)?)))
                 .filter(|(_, copy)| self.scenes.contains_key(copy))
                 .collect();
             let missing: Vec<LibraryEntryId> = (named.into_iter())
-                .filter(|named| !default_functions.contains_key(named))
+                .filter(|named| !owned_entry_copies.contains_key(named))
                 .collect();
             let copied = self.dependencies_of(&missing, &[], &mut plan)?;
-            default_functions.extend(copied.default_functions);
-            if default_functions == *held {
+            owned_entry_copies.extend(copied.owned_entry_copies);
+            if owned_entry_copies == *held {
                 continue;
             }
             resolving.push(Edit::SetDependencies {
                 scene,
                 dependencies: Dependencies {
-                    default_functions,
+                    owned_entry_copies,
                     modules: entry.dependencies.modules.clone(),
                 },
             });

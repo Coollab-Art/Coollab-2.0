@@ -226,7 +226,7 @@ fn a_filter_names_only_sources_of_its_scene() {
         .run_command(Delete {
             nodes: vec![first],
             wires: Vec::new(),
-            bridges: Vec::new(),
+            reconnections: Vec::new(),
         })
         .unwrap();
     editor.settle();

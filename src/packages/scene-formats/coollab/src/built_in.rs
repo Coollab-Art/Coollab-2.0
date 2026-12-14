@@ -108,7 +108,7 @@ pub struct BuiltInScene {
     description: Option<&'static str>,
     interface: fn() -> Result<Interface>,
     /// The wires `slots::plug` refuses that placing it between their two
-    /// ends bridges (`slots::QuickFix`): what the editor inserts for one.
+    /// ends fixes (`slots::QuickFix`): what the editor inserts for one.
     pub quick_fixes: &'static [QuickFix],
     pub audience: Audience,
     /// Its input pins are named as the interface's inputs, its outputs in

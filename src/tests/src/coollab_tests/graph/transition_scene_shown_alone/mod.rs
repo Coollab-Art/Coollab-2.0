@@ -44,7 +44,7 @@ pub fn test() -> Result<Project> {
         wire(fade, "image", output, GRAPH_UI_NODE_PIN)?,
     ];
     let graph = UiGraph {
-        default_function_copies: BTreeMap::from([
+        owned_entry_copies: BTreeMap::from([
             ("coollab::Checkerboard".parse()?, CHECKERBOARD),
             ("coollab::Radial Gradient".parse()?, RADIAL_GRADIENT),
         ]),

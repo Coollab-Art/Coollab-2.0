@@ -236,7 +236,7 @@ fn never_die_and_init_lifetime_turn_each_other_off() {
             .run_command(graph::Delete {
                 nodes: vec![node],
                 wires: Vec::new(),
-                bridges: Vec::new(),
+                reconnections: Vec::new(),
             })
             .unwrap();
         editor.settle();

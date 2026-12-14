@@ -216,7 +216,7 @@ impl Document {
         // UiNodes placing it keep its last one meanwhile.
         let last = self.entries.scenes.latest_interface(id).cloned();
         // What its Inputs' default functions resolve to, which the UiNodes placing it place.
-        let copies = ui_graph.default_function_copies.clone();
+        let copies = ui_graph.owned_entry_copies.clone();
         let (scene, particles) = match &entry.source {
             EntrySource::Graph(_) if scenes.any_pending() => {
                 (Scene::pending(id, name, hashes, last), None)
@@ -246,10 +246,7 @@ impl Document {
                 ));
             }
         };
-        Ok(Some((
-            scene.with_default_function_copies(copies),
-            particles,
-        )))
+        Ok(Some((scene.with_owned_entry_copies(copies), particles)))
     }
 
     /// Why the authored scene `id`, in `cycle` ([`placement_path`] from `id`

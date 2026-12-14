@@ -28,14 +28,14 @@ pub enum CanvasEvent<I> {
     },
     /// The delete key with these selected, or a cut stroke through them.
     /// `wires` never touches a node in `nodes` - those go with the node.
-    /// `bridges` are the wires that close the chains the removed nodes sat
+    /// `reconnections` are the wires that close the chains the removed nodes sat
     /// in (`A -> B -> C` less `B` is `A -> C`), computed by
-    /// [`Graph::bridges_over`] from each node's `chain_pins`. Why the event
+    /// [`Graph::reconnections_over`] from each node's `chain_pins`. Why the event
     /// carries them: `195-Application Owns the Model.md`.
     DeleteRequested {
         nodes: Vec<I>,
         wires: Vec<Wire<I>>,
-        bridges: Vec<Wire<I>>,
+        reconnections: Vec<Wire<I>>,
     },
     /// A wire was dropped on a pin `NodeContent::may_connect` accepts.
     /// `policy` is the input's, as the application declared it.
@@ -113,7 +113,7 @@ impl<N, I: NodeIdentifier> Graph<N, I> {
             CanvasEvent::DeleteRequested {
                 nodes,
                 wires,
-                bridges,
+                reconnections,
             } => {
                 for id in nodes {
                     self.remove_node(*id);
@@ -121,10 +121,10 @@ impl<N, I: NodeIdentifier> Graph<N, I> {
                 for wire in wires {
                     self.disconnect(*wire);
                 }
-                // The removed node's wire into each bridged target is gone,
+                // The removed node's wire into each reconnected target is gone,
                 // so there is nothing left to displace whatever the policy.
-                for bridge in bridges {
-                    let _ = self.connect(*bridge);
+                for reconnection in reconnections {
+                    let _ = self.connect(*reconnection);
                 }
             }
             CanvasEvent::ConnectRequested { from, to, policy } => {

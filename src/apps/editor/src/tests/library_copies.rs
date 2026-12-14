@@ -353,7 +353,7 @@ fn placed_entry(editor: &TestEditor, node: NodeId) -> SceneId {
 fn default_disk_of(editor: &TestEditor, node: NodeId) -> SceneId {
     let document = editor.document();
     let dependencies = document.dependencies(placed_entry(editor, node)).unwrap();
-    dependencies.default_functions[&entry_id("Bricks/Disk.clbbrick")]
+    dependencies.owned_entry_copies[&entry_id("Bricks/Disk.clbbrick")]
 }
 
 /// A Brick hot reloaded to a new version that has a function input copies the default that input

@@ -154,15 +154,15 @@ fn available_wire(
 }
 
 /// The edits that remove the UiNodes `nodes` - each with every wire touching
-/// it - plus `wires`, then close the chains they sat in with `bridges`. A
+/// it - plus `wires`, then close the chains they sat in with `reconnections`. A
 /// UiNode playing its scene's part stays, with the wires touching it unless
-/// `wires` lists them; `bridges` must not pass over it, as the canvas's
+/// `wires` lists them; `reconnections` must not pass over it, as the canvas's
 /// don't (`NodeContent::may_be_removed`).
 fn delete_edits(
     document: &Document,
     nodes: &[NodeId],
     wires: &[Wire<NodeId>],
-    bridges: &[Wire<NodeId>],
+    reconnections: &[Wire<NodeId>],
 ) -> Vec<Edit> {
     let removed: Vec<NodeId> = (nodes.iter().copied())
         .filter(|node| is_removable(document, *node))
@@ -178,19 +178,19 @@ fn delete_edits(
         .collect();
     edits.extend(filters_naming_none_of(document, &removed));
     edits.extend(removed.iter().map(|node| Edit::RemoveNode(*node)));
-    // A bridge lands on the input the removed UiNode used to feed, which the
+    // A reconnection lands on the input the removed UiNode used to feed, which the
     // wires above just freed. One that wouldn't plug is left out: the canvas
     // proposes them by the UiNodes' first main pins, whatever their types.
     edits.extend(
-        (bridges.iter())
-            .filter(|bridge| {
-                (document.compute_plug(bridge.from, bridge.to))
+        (reconnections.iter())
+            .filter(|reconnection| {
+                (document.compute_plug(reconnection.from, reconnection.to))
                     .verify_plugs_or_unknown()
                     .is_ok()
             })
-            .map(|bridge| Edit::AddWire {
-                wire: *bridge,
-                conversion: document.conversion_on_plugging(*bridge),
+            .map(|reconnection| Edit::AddWire {
+                wire: *reconnection,
+                conversion: document.conversion_on_plugging(*reconnection),
             }),
     );
     edits
@@ -253,7 +253,7 @@ fn require_some_unlocked<'a>(
     }
 }
 
-/// Unavailable when one of `nodes` plays its scene's part: bridges worked out
+/// Unavailable when one of `nodes` plays its scene's part: reconnections worked out
 /// over it, as if it went, would be wrong.
 fn require_none_locked<'a>(
     ctx: &CommandContext,

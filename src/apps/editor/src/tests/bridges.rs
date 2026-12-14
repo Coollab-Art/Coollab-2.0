@@ -116,7 +116,7 @@ fn the_scenes_a_wire_goes_through_are_set_and_removed_with_it() {
         .run_command(Delete {
             nodes: Vec::new(),
             wires: vec![wire],
-            bridges: Vec::new(),
+            reconnections: Vec::new(),
         })
         .unwrap();
     editor.settle();

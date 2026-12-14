@@ -94,8 +94,8 @@ fn undoing_a_displacing_connect_restores_the_displaced_wire() {
 /// The UiNodes of the shown scene and the wires of every scene.
 type GraphState = (BTreeSet<NodeId>, BTreeSet<Wire<NodeId>>);
 
-/// `A -> B -> C`, then `B` deleted out of it, which bridges `A -> C`. Returns
-/// `B`, the bridge, and the graph before the delete.
+/// `A -> B -> C`, then `B` deleted out of it, which reconnects `A -> C`. Returns
+/// `B`, the reconnection, and the graph before the delete.
 fn delete_the_middle_of_a_chain(editor: &mut TestEditor) -> (NodeId, Wire<NodeId>, GraphState) {
     let a = add(editor, "generator.fs");
     let b = add(editor, "float_then_image.fs");
@@ -103,25 +103,25 @@ fn delete_the_middle_of_a_chain(editor: &mut TestEditor) -> (NodeId, Wire<NodeId
     connect(editor, a, b, "input_image");
     connect(editor, b, c, "input_image");
     let before = (all_nodes(editor), all_wires(editor));
-    let bridge = wire(a, c, "input_image");
+    let reconnection = wire(a, c, "input_image");
     editor
         .run_command(commands::graph::Delete {
             nodes: vec![b],
             wires: vec![],
-            bridges: vec![bridge],
+            reconnections: vec![reconnection],
         })
         .unwrap();
-    (b, bridge, before)
+    (b, reconnection, before)
 }
 
-/// Deleting the middle of a chain bridges its ends; undoing puts the UiNode
-/// back under its own id with every wire it had, and drops the bridge.
+/// Deleting the middle of a chain reconnects its ends; undoing puts the UiNode
+/// back under its own id with every wire it had, and drops the reconnection.
 #[test]
 fn undoing_a_delete_restores_the_node_under_its_id_with_its_wires() {
     let mut editor = TestEditor::new();
-    let (b, bridge, before) = delete_the_middle_of_a_chain(&mut editor);
+    let (b, reconnection, before) = delete_the_middle_of_a_chain(&mut editor);
     assert!(!nodes(&editor).contains(&b));
-    assert_eq!(wires(&editor), [bridge].into());
+    assert_eq!(wires(&editor), [reconnection].into());
 
     undo(&mut editor);
     assert_eq!((all_nodes(&editor), all_wires(&editor)), before);

@@ -45,6 +45,6 @@ fn scenes() -> Result<Scenes> {
         "src/coollab_tests/bricks/ramp_into_a_colour_without_alpha/glow.clbbrick",
     )?;
     let copies = add_default_function_copies(&mut scenes, &glow)?;
-    scenes.insert_keeping_compiles(glow.with_default_function_copies(copies));
+    scenes.insert_keeping_compiles(glow.with_owned_entry_copies(copies));
     Ok(scenes)
 }

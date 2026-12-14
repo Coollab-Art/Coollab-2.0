@@ -35,8 +35,11 @@ impl<N, I: NodeIdentifier> Graph<N, I> {
     /// yields `A -> D`. Wires already present, and wires that would loop a
     /// node into itself, are left out. A removed node with no pass-through
     /// pins breaks its chain.
-    pub fn bridges_over(&self, removed: &BTreeMap<I, Option<(InputId, OutputId)>>) -> Vec<Wire<I>> {
-        let mut bridges = Vec::new();
+    pub fn reconnections_over(
+        &self,
+        removed: &BTreeMap<I, Option<(InputId, OutputId)>>,
+    ) -> Vec<Wire<I>> {
+        let mut reconnections = Vec::new();
         for (&node, pins) in removed {
             let Some((input, output)) = *pins else {
                 continue;
@@ -50,14 +53,14 @@ impl<N, I: NodeIdentifier> Graph<N, I> {
                     let wire = Wire { from, to };
                     if from.node != to.node
                         && !self.wires().contains(&wire)
-                        && !bridges.contains(&wire)
+                        && !reconnections.contains(&wire)
                     {
-                        bridges.push(wire);
+                        reconnections.push(wire);
                     }
                 }
             }
         }
-        bridges
+        reconnections
     }
 
     /// The outputs feeding `pin`, looking through removed pass-through nodes.
@@ -204,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn removing_the_middle_of_a_chain_bridges_its_ends() {
+    fn removing_the_middle_of_a_chain_reconnects_its_ends() {
         let mut graph = Graph::new();
         let a = add(&mut graph);
         let b = add(&mut graph);
@@ -212,11 +215,14 @@ mod tests {
         link(&mut graph, a, b);
         link(&mut graph, b, c);
 
-        assert_eq!(graph.bridges_over(&pass_through(&[b])), vec![wire(a, c)]);
+        assert_eq!(
+            graph.reconnections_over(&pass_through(&[b])),
+            vec![wire(a, c)]
+        );
     }
 
     #[test]
-    fn removing_several_chained_nodes_bridges_over_all_of_them() {
+    fn removing_several_chained_nodes_reconnects_over_all_of_them() {
         let mut graph = Graph::new();
         let a = add(&mut graph);
         let b = add(&mut graph);
@@ -226,11 +232,14 @@ mod tests {
         link(&mut graph, b, c);
         link(&mut graph, c, d);
 
-        assert_eq!(graph.bridges_over(&pass_through(&[b, c])), vec![wire(a, d)]);
+        assert_eq!(
+            graph.reconnections_over(&pass_through(&[b, c])),
+            vec![wire(a, d)]
+        );
     }
 
     #[test]
-    fn a_removed_node_feeding_two_targets_bridges_to_both() {
+    fn a_removed_node_feeding_two_targets_reconnects_to_both() {
         let mut graph = Graph::new();
         let a = add(&mut graph);
         let b = add(&mut graph);
@@ -241,7 +250,7 @@ mod tests {
         link(&mut graph, b, d);
 
         assert_eq!(
-            graph.bridges_over(&pass_through(&[b])),
+            graph.reconnections_over(&pass_through(&[b])),
             vec![wire(a, c), wire(a, d)]
         );
     }
@@ -257,16 +266,16 @@ mod tests {
 
         assert!(
             graph
-                .bridges_over(&[(b, None)].into_iter().collect())
+                .reconnections_over(&[(b, None)].into_iter().collect())
                 .is_empty()
         );
     }
 
     /// Only the wire into the pass-through input and out of the pass-through
-    /// output are bridged; a wire into some other input of the removed node
+    /// output are reconnected; a wire into some other input of the removed node
     /// simply goes.
     #[test]
-    fn only_the_pass_through_pins_are_bridged() {
+    fn only_the_pass_through_pins_are_reconnected() {
         let mut graph = Graph::new();
         let a = add(&mut graph);
         let side = add(&mut graph);
@@ -287,17 +296,20 @@ mod tests {
             .unwrap();
         link(&mut graph, b, c);
 
-        assert_eq!(graph.bridges_over(&pass_through(&[b])), vec![wire(a, c)]);
+        assert_eq!(
+            graph.reconnections_over(&pass_through(&[b])),
+            vec![wire(a, c)]
+        );
     }
 
     #[test]
-    fn a_bridge_never_loops_a_node_into_itself_and_never_duplicates_a_wire() {
+    fn a_reconnection_never_loops_a_node_into_itself_and_never_duplicates_a_wire() {
         let mut graph = Graph::new();
         let a = add(&mut graph);
         let b = add(&mut graph);
         link(&mut graph, a, b);
         link(&mut graph, b, a);
-        assert!(graph.bridges_over(&pass_through(&[b])).is_empty());
+        assert!(graph.reconnections_over(&pass_through(&[b])).is_empty());
 
         let mut graph = Graph::new();
         let a = add(&mut graph);
@@ -306,6 +318,6 @@ mod tests {
         link(&mut graph, a, b);
         link(&mut graph, b, c);
         link(&mut graph, a, c);
-        assert!(graph.bridges_over(&pass_through(&[b])).is_empty());
+        assert!(graph.reconnections_over(&pass_through(&[b])).is_empty());
     }
 }

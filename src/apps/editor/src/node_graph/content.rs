@@ -220,7 +220,7 @@ impl NodeContent for GraphContent<'_> {
         }
     }
 
-    /// Allowed, or refused with UiNodes to bridge it, which the drop offers:
+    /// Allowed, or refused with UiNodes to insert on it, which the drop offers:
     /// as `graph.connect` answers.
     fn may_connect(&mut self, from: OutPin<NodeId>, to: InPin<NodeId>) -> bool {
         self.document.compute_plug(from, to).may_connect()

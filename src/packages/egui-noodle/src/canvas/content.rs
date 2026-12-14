@@ -92,7 +92,7 @@ pub trait NodeContent {
 
     /// Whether a delete or a cut stroke may remove `node`. One that may not
     /// stays out of the [`DeleteRequested`](super::CanvasEvent::DeleteRequested)
-    /// event, so no chain is bridged over it. Defaults to every node.
+    /// event, so no chain is reconnected over it. Defaults to every node.
     fn may_be_removed(&mut self, node: &Self::Node) -> bool {
         let _ = node;
         true
@@ -109,7 +109,7 @@ pub trait NodeContent {
     /// The pins a node sits on a wire by: the input the wire's source feeds,
     /// and the output feeding the wire's target. `None` for a node that
     /// cannot sit on a wire. What a delete closes a chain over
-    /// ([`Graph::bridges_over`](crate::Graph::bridges_over)). Defaults to the
+    /// ([`Graph::reconnections_over`](crate::Graph::reconnections_over)). Defaults to the
     /// first of each.
     fn chain_pins(&mut self, node: &Self::Node) -> Option<(InputId, OutputId)> {
         let input = self.inputs(node).first()?.id;

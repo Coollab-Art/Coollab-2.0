@@ -182,9 +182,9 @@ fn fed_from(editor: &TestEditor, output: NodeId) -> Vec<NodeId> {
         .collect()
 }
 
-/// Cutting the middle of a chain bridges its ends, and undo restores it.
+/// Cutting the middle of a chain reconnects its ends, and undo restores it.
 #[test]
-fn a_cut_through_a_node_deletes_it_and_bridges_the_chain() {
+fn a_cut_through_a_node_deletes_it_and_reconnects_the_chain() {
     let mut editor = TestEditor::new();
     let generator = place(&mut editor, "generator.fs", Pos2::new(-400.0, -50.0));
     let middle = place(&mut editor, "post.fs", Pos2::new(-100.0, -50.0));

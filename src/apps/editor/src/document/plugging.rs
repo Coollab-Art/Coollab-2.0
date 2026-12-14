@@ -59,7 +59,7 @@ impl From<PlugInto> for WirePlug {
 
 impl WirePlug {
     /// Whether a wire may be drawn: allowed, or refused with a UiNode to
-    /// bridge it or an input of its source to unplug, which the canvas
+    /// insert on it or an input of its source to unplug, which the canvas
     /// offers on the drop, or not known yet.
     pub fn may_connect(&self) -> bool {
         match self {
@@ -561,7 +561,7 @@ struct OutputEnd<'a> {
 impl OutputEnd<'_> {
     /// The function its scene is passed as where `reader`, the input `label`, takes it
     /// (`slots::PassableScene::read_by`); `None` where a wire into it reads its value. Why the
-    /// wire is refused, and what could bridge it, where `reader` takes a function it cannot be
+    /// wire is refused, and what could be inserted on it, where `reader` takes a function it cannot be
     /// passed as.
     fn function_read_by(
         &self,

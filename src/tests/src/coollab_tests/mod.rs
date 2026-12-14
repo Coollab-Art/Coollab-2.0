@@ -122,7 +122,7 @@ fn add_sprites(scenes: &mut Scenes, id: SceneId) -> Result<()> {
         hashes,
         source.with_modules(shipped_modules()),
     );
-    scenes.insert_keeping_compiles(sprites.with_default_function_copies(BTreeMap::from([
+    scenes.insert_keeping_compiles(sprites.with_owned_entry_copies(BTreeMap::from([
         ("coollab::Soft Shape".parse()?, DEFAULT_SOFT_SHAPE),
         ("coollab::Particle Shape".parse()?, DEFAULT_PARTICLE_SHAPE),
     ])));
@@ -140,10 +140,7 @@ const BRIDGE_STEPS: [(BridgeStep, SceneId); 2] = [
 fn with_bridge_copies(mut project: Project) -> Result<Project> {
     for (step, id) in BRIDGE_STEPS {
         add_shipped_brick(&mut project.scenes, id, step.name())?;
-        project
-            .graph
-            .default_function_copies
-            .insert(step.entry(), id);
+        project.graph.owned_entry_copies.insert(step.entry(), id);
     }
     Ok(project)
 }
@@ -255,7 +252,7 @@ fn shipped_brick(id: SceneId, name: &str) -> Result<Scene> {
 fn add_shipped_brick(scenes: &mut Scenes, id: SceneId, name: &str) -> Result<()> {
     let scene = shipped_brick(id, name)?;
     let copies = add_default_function_copies(scenes, &scene)?;
-    scenes.insert_keeping_compiles(scene.with_default_function_copies(copies));
+    scenes.insert_keeping_compiles(scene.with_owned_entry_copies(copies));
     Ok(())
 }
 
@@ -278,7 +275,7 @@ fn add_default_function_copies(
             let copy = SceneId::from_raw(utils::stable_hash(&entry.to_string()));
             let default = shipped_brick(copy, id.as_str())?;
             let nested = add_default_function_copies(scenes, &default)?;
-            scenes.insert_keeping_compiles(default.with_default_function_copies(nested));
+            scenes.insert_keeping_compiles(default.with_owned_entry_copies(nested));
             copies.insert(entry.clone(), copy);
         }
     }
