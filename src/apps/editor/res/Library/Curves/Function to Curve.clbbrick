@@ -1,5 +1,5 @@
 ```md
-The graph of the function wired into it, from x = -1 to 1.
+The graph of the function wired into it, read from 0 at x = -1 to 1 at x = 1. Tip: wire it into Curve to Shape to draw it.
 ```
 
 ```json5
@@ -14,7 +14,6 @@ The graph of the function wired into it, from x = -1 to 1.
 
 ```wgsl
 fn main(t: f32) -> vec2f {
-    let x = 2.0 * t - 1.0;
-    return vec2f(x, f(x));
+    return vec2f(2.0 * t - 1.0, f(t));
 }
 ```

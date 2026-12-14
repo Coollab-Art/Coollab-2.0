@@ -28,7 +28,8 @@ pub(crate) use audio::{
 };
 pub use audio::{
     SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ, SPECTRUM_LOWEST_FREQUENCY_IN_HERTZ, SPECTRUM_OUTPUT,
-    spectrum_built_in, spectrum_frequency_in_hertz, spectrum_position,
+    WAVEFORM_OUTPUT, spectrum_built_in, spectrum_frequency_in_hertz, spectrum_position,
+    waveform_built_in,
 };
 
 use compiler::BoundSlots;

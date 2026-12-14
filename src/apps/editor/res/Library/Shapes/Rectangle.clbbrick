@@ -14,12 +14,12 @@
 ```wgsl
 // After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
 // After Ned Makes Games' "Rounded rectangle" (https://www.youtube.com/watch?v=WuNdmjca7eM).
+import coollab::shapes::box_distance;
 
 // Shrunk, then grown back rounded: a roundness of 1 rounds its shorter sides into half disks.
 fn main(p: vec2f) -> f32 {
     let half_size = dimensions() / 2.0;
     let rounding = roundness() * min(abs(half_size.x), abs(half_size.y));
-    let q = abs(p - center()) - half_size + rounding;
-    return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - rounding;
+    return box_distance(p - center(), half_size - rounding) - rounding;
 }
 ```

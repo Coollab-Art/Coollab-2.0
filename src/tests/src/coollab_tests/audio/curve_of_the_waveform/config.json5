@@ -1,0 +1,2 @@
+// Frame 3, at 1.55 s: the window heard then, the kick at 1.5 s in it.
+[{ clock: { start_time: 1.5, frames: [3] } }]

@@ -16,21 +16,15 @@ Joins points spread evenly along the curve, one per segment, each to the point f
 ```
 
 ```wgsl
-// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
+import coollab::shapes::segment_distance;
+
 fn main(p: vec2f) -> f32 {
     let count = max(segments(), 1);
     var distance = 3.4e38;
     for (var i = 0; i <= count; i++) {
         let t = f32(i) / f32(count);
-        distance = min(distance, segment(p, curve(t), curve(t + offset())) - thickness());
+        distance = min(distance, segment_distance(p, curve(t), curve(t + offset())) - thickness());
     }
     return distance;
-}
-
-fn segment(p: vec2f, a: vec2f, b: vec2f) -> f32 {
-    let pa = p - a;
-    let ba = b - a;
-    let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-12), 0.0, 1.0);
-    return length(pa - ba * h);
 }
 ```

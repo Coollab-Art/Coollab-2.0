@@ -33,7 +33,7 @@ pub(super) const SPECTRUM: BuiltInScene = BuiltInScene {
     keywords: &["fft", "frequencies", "equalizer", "analyzer"],
     // The numbers are checked by `the_spectrum_description_s_numbers_hold`.
     description: Some(
-        "Of a frequency on a log scale, from 20 Hz at 0 to 20 kHz at 1: 1 kHz is at about 0.57, and each octave 0.1 further.",
+        "The level of a frequency, on a log scale, from 20 Hz at 0 to 20 kHz at 1: 1 kHz is at about 0.57, and each octave 0.1 further. Tip: draw it with Bars, or with Function to Curve then Curve to Shape.",
     ),
     interface: spectrum_interface,
     quick_fixes: &[],
@@ -46,7 +46,9 @@ pub(super) const WAVEFORM: BuiltInScene = BuiltInScene {
     label: "Waveform",
     categories: &[],
     keywords: &["oscilloscope", "samples", "signal"],
-    description: Some("From the oldest sample heard, at 0, to the newest, at 1."),
+    description: Some(
+        "From the oldest sample heard, at 0, to the newest, at 1. Tip: draw it with Bars, or with Function to Curve then Curve to Shape.",
+    ),
     interface: waveform_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -60,10 +62,15 @@ pub const SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ: f64 = 20_000.0;
 
 /// Spectrum's output, the level of a frequency.
 pub const SPECTRUM_OUTPUT: &str = "spectrum";
+/// Waveform's output, a sample of the window heard.
+pub const WAVEFORM_OUTPUT: &str = "waveform";
 
-/// The Spectrum built-in scene.
 pub fn spectrum_built_in() -> &'static BuiltInScene {
     &SPECTRUM
+}
+
+pub fn waveform_built_in() -> &'static BuiltInScene {
+    &WAVEFORM
 }
 
 /// The frequency Spectrum reads at the argument `position`, on a logarithmic axis: 0 is
@@ -391,7 +398,7 @@ fn main(position: f32) -> f32 {{
 fn waveform_interface() -> Result<Interface> {
     Ok(Interface {
         inputs: vec![InputSlot::of_inherited_role(heard_audio())],
-        outputs: vec![function_output("waveform", "Sample")?],
+        outputs: vec![function_output(WAVEFORM_OUTPUT, "Sample")?],
     })
 }
 
@@ -408,7 +415,7 @@ fn waveform() -> Result<Box<dyn ErasedHirNode>> {
         samples,
         None,
     )?;
-    graph.add_output("waveform", function);
+    graph.add_output(WAVEFORM_OUTPUT, function);
     Ok(Box::new(graph))
 }
 

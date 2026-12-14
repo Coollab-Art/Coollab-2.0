@@ -133,6 +133,11 @@ const SHIPPED_MODULES: &[(&str, Option<Dimension>, &str)] = &[
         None,
         include_str!("../../../../apps/editor/res/Library/Modules/shape_edges.wgsl"),
     ),
+    (
+        "coollab::shapes",
+        None,
+        include_str!("../../../../apps/editor/res/Library/Modules/shapes.wgsl"),
+    ),
 ];
 
 #[cfg(test)]

@@ -8,5 +8,5 @@ use crate::coollab_tests::Project;
 use crate::coollab_tests::audio::{Heard, drawn_by};
 
 pub fn test() -> Result<Project> {
-    drawn_by(Heard::Spectrum, "Bars")
+    drawn_by(Heard::Spectrum, &[("Bars", "f")])
 }

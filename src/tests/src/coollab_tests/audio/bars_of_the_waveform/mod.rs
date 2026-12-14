@@ -6,5 +6,5 @@ use crate::coollab_tests::Project;
 use crate::coollab_tests::audio::{Heard, drawn_by};
 
 pub fn test() -> Result<Project> {
-    drawn_by(Heard::Waveform, "Bars")
+    drawn_by(Heard::Waveform, &[("Bars", "f")])
 }

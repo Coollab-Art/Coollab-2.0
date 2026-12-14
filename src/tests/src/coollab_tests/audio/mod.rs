@@ -1,7 +1,7 @@
 //! What the scenes hearing the audio give, over the WAV the tests hear in place of a microphone
 //! (`test-audio/README.md`): a kick every half second, under a sine sweeping up on the left and
 //! down on the right. The built-in Spectrum and Waveform, plotted, and drawn by the shipped Bars
-//! and Line; and an Audio Levels band, rising with each kick.
+//! and by Function to Curve then Curve to Shape; and an Audio Levels band, rising with each kick.
 
 use crate::Result;
 use crate::coollab_tests;
@@ -10,16 +10,19 @@ use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{BuiltInSource, DrawnBy, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
+use coollab_formats::{
+    BuiltInScene, BuiltInSource, DrawnBy, GRAPH_UI_NODE_PIN, PlacedScene, SPECTRUM_OUTPUT,
+    UiNodeKind, WAVEFORM_OUTPUT, spectrum_built_in, waveform_built_in,
+};
 use coollab_scenes::SceneCopySource;
 use scene_format::{Scene, SceneHashes, SceneId, Scenes};
 
 coollab_tests!(
     bars_of_the_spectrum,
     bars_of_the_waveform,
+    curve_of_the_spectrum,
+    curve_of_the_waveform,
     levels_over_the_kicks,
-    line_of_the_spectrum,
-    line_of_the_waveform,
     spectrum_plotted,
     waveform_plotted,
 );
@@ -28,7 +31,7 @@ const ROOT: SceneId = SceneId::from_raw(0);
 const HEARD: SceneId = SceneId::from_raw(1);
 const DRAWING: SceneId = SceneId::from_raw(2);
 
-/// What hears the audio: a built-in scene, by its id, and its output.
+/// What hears the audio: a built-in scene, and its output.
 #[derive(Clone, Copy)]
 enum Heard {
     Spectrum,
@@ -36,28 +39,27 @@ enum Heard {
 }
 
 impl Heard {
-    fn built_in_id(self) -> &'static str {
+    fn built_in(self) -> &'static BuiltInScene {
         match self {
-            Self::Spectrum => "audio.spectrum",
-            Self::Waveform => "audio.waveform",
+            Self::Spectrum => spectrum_built_in(),
+            Self::Waveform => waveform_built_in(),
         }
     }
 
     fn output(self) -> &'static str {
         match self {
-            Self::Spectrum => coollab_formats::SPECTRUM_OUTPUT,
-            Self::Waveform => "waveform",
+            Self::Spectrum => SPECTRUM_OUTPUT,
+            Self::Waveform => WAVEFORM_OUTPUT,
         }
     }
 
     /// The built-in scene, as a project copies it, as the scene [`HEARD`].
     fn scene(self) -> Scene {
-        let source = SceneCopySource::BuiltIn(BuiltInSource {
-            id: self.built_in_id().to_owned(),
-        });
+        let id = self.built_in().id;
+        let source = SceneCopySource::BuiltIn(BuiltInSource { id: id.to_owned() });
         Scene::from_source(
             HEARD,
-            self.built_in_id(),
+            id,
             SceneHashes::of_whole_source(source.version_hash()),
             source.with_modules(SharedModuleResolver::none()),
         )
@@ -84,26 +86,26 @@ fn plotted(heard: Heard) -> Result<Project> {
     })
 }
 
-/// `heard` wired into the shipped Brick `brick`, drawing it as a shape, shown through an image
-/// Output.
-fn drawn_by(heard: Heard, brick: &str) -> Result<Project> {
+/// `heard` drawn as a shape by the shipped Bricks `bricks`, each a Brick's name and the input the
+/// one before it, or `heard` for the first, is wired into, shown through an image Output.
+fn drawn_by(heard: Heard, bricks: &[(&str, &str)]) -> Result<Project> {
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(heard.scene());
-    add_shipped_brick(&mut scenes, DRAWING, brick)?;
+    let mut nodes = vec![ui_node("heard", UiNodeKind::Scene(PlacedScene::new(HEARD)))];
+    let mut connections = Vec::new();
+    for (index, (brick, input)) in bricks.iter().enumerate() {
+        let scene = SceneId::from_raw(DRAWING.raw() + index as u64);
+        add_shipped_brick(&mut scenes, scene, brick)?;
+        nodes.push(ui_node(brick, UiNodeKind::Scene(PlacedScene::new(scene))));
+        let output = if index == 0 { heard.output() } else { "main" };
+        connections.push(wire(index, output, index + 1, input)?);
+    }
+    let image = nodes.len();
+    nodes.push(image_output_node()?);
+    connections.push(wire(image - 1, "main", image, GRAPH_UI_NODE_PIN)?);
     Ok(Project {
-        graph: UiGraph::new(
-            ROOT,
-            vec![
-                ui_node("heard", UiNodeKind::Scene(PlacedScene::new(HEARD))),
-                ui_node(brick, UiNodeKind::Scene(PlacedScene::new(DRAWING))),
-                image_output_node()?,
-            ],
-            vec![
-                wire(0, heard.output(), 1, "f")?,
-                wire(1, "main", 2, GRAPH_UI_NODE_PIN)?,
-            ],
-        ),
-        shown: UiNodeIndex(2),
+        graph: UiGraph::new(ROOT, nodes, connections),
+        shown: UiNodeIndex(image),
         scenes,
         authored: Authored::default(),
     })

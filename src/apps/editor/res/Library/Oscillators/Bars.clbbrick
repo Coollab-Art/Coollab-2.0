@@ -1,5 +1,5 @@
 ```md
-A bar per value of the function wired into it, read from 0 at the leftmost bar, at x = -1, to 1 at the rightmost, at x = 1, rising from y = 0. Tip: a Spectrum or a Waveform into it.
+A bar per value of the function wired into it, read from 0 at the leftmost bar, at x = -1, to 1 at the rightmost, at x = 1, rising from y = 0. Tip: wire a Spectrum or a Waveform into it.
 ```
 
 ```json5
@@ -17,7 +17,8 @@ A bar per value of the function wired into it, read from 0 at the leftmost bar, 
 ```
 
 ```wgsl
-// After Inigo Quilez's "2D distance functions" (https://iquilezles.org/articles/distfunctions2d/).
+import coollab::shapes::box_distance;
+
 // The distance to the nearest bar, each a box from y = 0 to its value.
 fn main(p: vec2f) -> f32 {
     let bars = max(count(), 1);
@@ -28,13 +29,8 @@ fn main(p: vec2f) -> f32 {
         let middle = f32(i) + 0.5;
         let value = height() * f(middle / f32(bars));
         let center = vec2f(-1.0 + middle * room, 0.5 * value);
-        distance = min(distance, box(p - center, vec2f(half_width, 0.5 * abs(value))));
+        distance = min(distance, box_distance(p - center, vec2f(half_width, 0.5 * abs(value))));
     }
     return distance;
-}
-
-fn box(p: vec2f, half_size: vec2f) -> f32 {
-    let outside = abs(p) - half_size;
-    return length(max(outside, vec2f(0.0))) + min(max(outside.x, outside.y), 0.0);
 }
 ```
