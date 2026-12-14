@@ -1,0 +1,6 @@
+[
+  {
+    // Past the window the ISF hears, which at time 0 would be only the silence before the WAV.
+    clock: { start_time: 1.5 },
+  },
+]
