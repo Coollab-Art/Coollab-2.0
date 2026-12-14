@@ -103,6 +103,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 Emoji show in colour in text fields too, and a compile error draws its box lines instead of empty squares.
 - ✨ An Audio window, in the View menu, picks the audio input an audio-reactive ISF hears among the devices plugged in, or the system's default, and shows its level. The choice stays on this computer, out of the shared project. A device unplugged is opened again once plugged back.
 - 🤏 The microphone is opened only while something hears it, so a project without audio asks for no microphone permission. A paused preview keeps hearing the moment it paused on.
+- 🟦 Audio Levels, in the Math tab: how loud each band of frequencies is, from 0 to 1, rising and falling as smoothly as you set - Volume, Bass, Mids and Highs to start with, and as many bands as you add, each with its center and width.
+- 🟦 Spectrum and Waveform: what you hear as a function of a number, a frequency's level or the sample a moment ago, to plot or to feed anything taking a curve.
 
 ## 2.0.0-alpha.3 Modulation
 
