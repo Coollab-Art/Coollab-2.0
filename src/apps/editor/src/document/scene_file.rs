@@ -21,7 +21,7 @@ use slots::{Conversion, ResolutionScale, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use table::AuthoredTable;
-use utils::{OptionExt, Result, internal_error, user_error};
+use utils::{OptionExt, Result, internal_error, unsupported_error, user_error};
 
 pub const SCENE_FILE_EXTENSION: &str = "coollab-scene";
 pub const SCENE_FILE_MIGRATIONS: &[Migration] = &[];
@@ -112,6 +112,12 @@ impl SceneFile {
         let projected = document
             .scene(scene)
             .with_internal_context(|| format!("exporting scene {scene}, which is not there"))?;
+        // TODO(Switcher) export a Switcher scene, its clips and layers with it.
+        if projected.switcher_source().is_some() {
+            return Err(unsupported_error!(
+                "exporting a Switcher scene to a file is not supported yet"
+            ));
+        }
         let (Some(graph), Some(spec)) = (projected.graph_source(), projected.authored_spec())
         else {
             return Err(internal_error!(

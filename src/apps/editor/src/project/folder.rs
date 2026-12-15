@@ -59,7 +59,9 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 /// - 14: a UiNode feeding an input of its owner (a pick, a default function) nested in its
 ///   owner's map, under `owned`, with no wire: an older build would read it as missing. An older
 ///   project's owned UiNode, beside its owner with a wire into its input, is nested in its
-///   owner's map as read (`store::nest_flat_owned`).
+///   owner's map as read (`store::nest_flat_owned`). Also the Switcher scene, of the scene kind
+///   `switcher` - its columns, its layers and its clips - which an older build refuses to open,
+///   naming the scene.
 pub const DOCUMENT_FORMAT: u32 = 14;
 
 #[derive(Serialize, Deserialize)]
