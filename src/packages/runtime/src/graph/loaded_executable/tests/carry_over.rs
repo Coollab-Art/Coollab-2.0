@@ -156,7 +156,7 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Executable> {
     let scene = functions.add(scene).unwrap();
     let mut pool = Pool::default();
     let caller = if through_a_switcher {
-        switcher(&mut pool, vec![scene], ForwardedRoles::default())
+        switcher(&mut functions, &mut pool, vec![scene], ForwardedRoles::default())
     } else {
         call(scene, vec![], None)
     };
@@ -175,14 +175,14 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Executable> {
 }
 
 /// Shows scene 0 of `scenes`, then whatever the value `active` selects.
-fn switcher(pool: &mut Pool, scenes: Vec<DataFunctionId>, roles: ForwardedRoles) -> Operation {
+fn switcher(
+    functions: &mut ExecutableBuilder,
+    pool: &mut Pool,
+    scenes: Vec<DataFunctionId>,
+    roles: ForwardedRoles,
+) -> Operation {
     let active = stored(pool, "active", DataType::INTEGER);
-    Operation::Switcher(OpSwitcher {
-        active_scene: InputPin::new(active),
-        scenes,
-        transition: None,
-        roles,
-    })
+    Operation::Switcher(switcher_op(functions, pool, active, scenes, roles))
 }
 
 /// An op no UiNode placed is found again by its index, which another kind of
@@ -196,19 +196,25 @@ fn another_kind_of_op_at_the_index_of_a_call_does_not_take_its_state() {
     assert_eq!(dropped.state.states.history_count(), 0);
 }
 
-/// A switcher between two scenes of `colors`, followed by
-/// `unrelated_ops_after` flat colors.
-pub(super) fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Executable> {
+/// A switcher between two scenes of `colors`, placed by the layer 9, after
+/// `unrelated_ops_before` flat colors.
+pub(super) fn switching(colors: [Value; 2], unrelated_ops_before: usize) -> Arc<Executable> {
     let mut functions = ExecutableBuilder::new();
     let scenes = colors
         .map(|color| functions.add(color_at_render_size(color)).unwrap())
         .to_vec();
     let mut pool = Pool::default();
-    let roles = forwarding_render_size(Operand::Parameter(0), scenes.len());
-    let mut operations = vec![switcher(&mut pool, scenes, roles)];
     let color = constant(&mut pool, green());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-    operations.extend((0..unrelated_ops_after).map(|_| flat_color(color, size)));
+    let mut operations: Vec<Operation> = (0..unrelated_ops_before)
+        .map(|_| flat_color(color, size))
+        .collect();
+    let roles = forwarding_render_size(Operand::Parameter(0), scenes.len());
+    let mut switcher = switcher(&mut functions, &mut pool, scenes, roles);
+    if let Operation::Switcher(switcher) = &mut switcher {
+        switcher.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 9)));
+    }
+    operations.push(switcher);
     Arc::new(
         functions
             .finish(DataFunctionCode {
@@ -216,13 +222,14 @@ pub(super) fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<E
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::from([(0, render_size_parameter())]),
-                outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+                outputs: vec![DataFunctionOutput::untyped(output_of(unrelated_ops_before))],
                 ..DataFunctionCode::default()
             })
             .unwrap(),
     )
 }
 
+/// What a switcher shows survives an edit adding ops before it: it is found again by its site.
 #[test]
 fn a_switchers_selection_survives_an_unrelated_edit() {
     let mut runtime = Runtime::new_headless().unwrap();
@@ -230,11 +237,7 @@ fn a_switchers_selection_survives_an_unrelated_edit() {
     set_int(&mut previous, "active", 1);
     step(&mut runtime, &mut previous);
     let selected = |simulation: &Simulation| {
-        simulation
-            .state
-            .switchers
-            .get(&(CallPath::entry(), OpIndex(0)))
-            .map(|state| state.active_index())
+        (simulation.state.switchers.values().next()).map(|state| state.shown())
     };
     let before = selected(&previous);
     assert!(before.is_some());

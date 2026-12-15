@@ -56,18 +56,17 @@ impl SimulationState {
             Ok((previous_declaration.data_type == declaration.data_type)
                 .then_some(declaration.history_depth))
         })?;
-        // A switcher's selection, where a switcher still is.
-        for ((path, op), switcher) in previous.switchers {
+        // What a switcher shows, where a switcher still is, found by its site.
+        for ((path, calling_op), switcher) in previous.switchers {
             let Some(resolved) = resolver.resolve(&path)? else {
                 continue;
             };
-            if let Some(Operation::Switcher(_)) = executable
-                .function(resolved.current)?
-                .code
-                .operations
-                .get(op.0)
-            {
-                self.switchers.insert((path, op), switcher.carried_over());
+            let function = executable.function(resolved.current)?;
+            let found = (calling_op.op_in(function))
+                .and_then(|op| function.code.operations.get(op.0));
+            if let Some(Operation::Switcher(op)) = found {
+                let carried = switcher.carried_over(op.scenes.len());
+                self.switchers.insert((path, calling_op), carried);
             }
         }
         // A load in flight goes on. The calls' memories (the code changed),

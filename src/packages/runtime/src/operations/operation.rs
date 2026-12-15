@@ -340,6 +340,7 @@ impl Operation {
         match self {
             Operation::Call(op) => op.call_site.as_ref(),
             Operation::ForEachRow(op) => op.call_site.as_ref(),
+            Operation::Switcher(op) => op.call_site.as_ref(),
             _ => None,
         }
     }

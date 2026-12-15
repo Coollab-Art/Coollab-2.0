@@ -8,12 +8,13 @@ use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
 use crate::table::HirAudioWindow;
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking, radiance_f16};
 use runtime::operations::CallRate;
+use runtime::operations::prelude::WhileHidden;
 use runtime::operations::wgpu;
 use runtime::{EntryDeclaration, SceneId, ValueKey};
 use runtime::{NodeId, UiNodePath};
 use slots::SlotPath;
 use slots::prelude::{
-    ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value,
+    ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, Value,
 };
 use slots::{
     AcceptedEncodings, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, InheritedRole,
@@ -365,23 +366,27 @@ fn scene_declaring(value: &str) -> HirGraph {
 fn switcher_in(graph: &mut HirGraph) -> HirSwitcher {
     let mut switcher = HirSwitcher::new();
     switcher
-        .active_scene
+        .selection
         .connect(graph.add_node(HirConstant::new(IntegerValue(0))));
     switcher
 }
 
-/// A switcher with a transition, and the two pins that came with it wired.
-/// They are reached by name because the HirNode builds them rather than
-/// declaring them as fields - see `HirSwitcher::set_transition`.
+/// Puts `scene` in the switcher's next column, resumed while hidden.
+fn add_clip(switcher: &mut HirSwitcher, scene: Box<dyn ErasedHirNode>) {
+    let column = switcher.columns().len();
+    (switcher.add_clip(column, WhileHidden::Resume, scene)).unwrap();
+}
+
+/// A switcher with a transition, and the duration pin that came with it wired.
+/// It is reached by name because the HirNode builds it rather than declaring
+/// it as a field - see `HirSwitcher::set_transition`.
 fn with_transition(
     switcher: &mut HirSwitcher,
     graph: &mut HirGraph,
     transition: Box<dyn ErasedHirNode>,
 ) -> Result<()> {
     switcher.set_transition(Some(transition));
-    let time = graph.add_node(HirConstant::new(TimePointValue(0)));
     let duration = graph.add_node(HirConstant::new(NumberValue(1.0)));
-    switcher.input_pin("current_time")?.connect(time)?;
     switcher
         .input_pin("transition_duration")?
         .connect(duration)?;
@@ -394,7 +399,7 @@ fn with_transition(
 fn a_scene_reading_the_render_size_makes_its_caller_declare_it() {
     let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.add_scene(Box::new(scene_declaring("first")));
+    add_clip(&mut switcher, Box::new(scene_declaring("first")));
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
@@ -430,9 +435,10 @@ fn a_scene_reading_the_render_size_makes_its_caller_declare_it() {
     );
 }
 
-/// An empty switcher's transparent image is keyed by the render size, as
-/// every op reading it: read ambiently, a resize kept serving the old size.
-/// It reads it through its pin, which its graph forwards to its caller.
+/// An empty switcher's transparent image, what it shows while it shows no
+/// clip, is keyed by the render size, as every op reading it: read ambiently,
+/// a resize kept serving the old size. It reads it through its pin, which its
+/// graph forwards to its caller.
 #[test]
 fn an_empty_switcher_reads_the_render_size_through_a_pin() {
     let mut graph = HirGraph::new();
@@ -475,10 +481,10 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     };
     let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.add_scene(Box::new(scene_of(radiance_f16(
+    add_clip(&mut switcher, Box::new(scene_of(radiance_f16(
         AlphaEncoding::Premultiplied,
     ))));
-    switcher.add_scene(Box::new(scene_of(Stored::SRGB_U8_STRAIGHT)));
+    add_clip(&mut switcher, Box::new(scene_of(Stored::SRGB_U8_STRAIGHT)));
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
@@ -550,7 +556,7 @@ fn a_graph_reads_a_value_once() {
 fn a_gated_units_stored_reads_land_on_its_own_function() {
     let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.add_scene(Box::new(scene_declaring("scene_color")));
+    add_clip(&mut switcher, Box::new(scene_declaring("scene_color")));
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
@@ -583,8 +589,8 @@ fn a_gated_units_stored_reads_land_on_its_own_function() {
 fn a_transition_compiles_to_its_own_unit() {
     let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.add_scene(Box::new(scene_declaring("first")));
-    switcher.add_scene(Box::new(scene_declaring("second")));
+    add_clip(&mut switcher, Box::new(scene_declaring("first")));
+    add_clip(&mut switcher, Box::new(scene_declaring("second")));
     with_transition(&mut switcher, &mut graph, Box::new(transition_body())).unwrap();
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
@@ -618,7 +624,7 @@ fn a_transition_compiles_to_its_own_unit() {
 fn a_transition_with_the_wrong_signature_is_rejected() {
     let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.add_scene(Box::new(scene_declaring("only_scene")));
+    add_clip(&mut switcher, Box::new(scene_declaring("only_scene")));
     // A scene, not a transition: it takes no parameters at all.
     with_transition(
         &mut switcher,
@@ -2131,13 +2137,13 @@ fn a_body_nested_in_a_body_compiles() {
     let inner = {
         let mut inner_graph = HirGraph::new();
         let mut inner = switcher_in(&mut inner_graph);
-        inner.add_scene(Box::new(scene_declaring("inner_scene")));
+        add_clip(&mut inner, Box::new(scene_declaring("inner_scene")));
         let inner = inner_graph.add_node(inner);
         inner_graph.set_output(inner);
         inner_graph
     };
     let mut outer = switcher_in(&mut graph);
-    outer.add_scene(Box::new(inner));
+    add_clip(&mut outer, Box::new(inner));
     let outer = graph.add_node(outer);
     graph.set_output(outer);
 
@@ -2176,7 +2182,7 @@ fn a_gated_body_gets_its_conversions() {
     };
     let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.add_scene(Box::new(body));
+    add_clip(&mut switcher, Box::new(body));
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 

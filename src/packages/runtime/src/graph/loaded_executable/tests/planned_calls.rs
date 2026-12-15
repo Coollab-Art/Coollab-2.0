@@ -72,12 +72,13 @@ fn switcher_selected_by_an_op() -> (Runtime, Simulation) {
     let entry = DataFunctionCode {
         operations: vec![
             selector,
-            Operation::Switcher(OpSwitcher {
-                active_scene: InputPin::new(output_of(0)),
-                scenes: vec![red_scene, green_scene],
-                transition: None,
-                roles: forwarding_render_size(Operand::Parameter(0), 2),
-            }),
+            Operation::Switcher(switcher_op(
+                &mut scenes,
+                &mut pool,
+                output_of(0),
+                vec![red_scene, green_scene],
+                forwarding_render_size(Operand::Parameter(0), 2),
+            )),
         ],
         constants: pool.constants,
         stored_reads: pool.stored_reads,

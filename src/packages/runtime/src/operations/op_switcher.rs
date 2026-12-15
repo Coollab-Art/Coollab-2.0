@@ -1,267 +1,477 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
+use crate::Clock;
+use crate::UiNodePath;
 use crate::graph::PullKind;
 use crate::prelude::*;
+use slots::InheritedRole;
 use slots::prelude::*;
+use std::time::Duration;
 
-/// See `54-Switcher Node.md`. Each scene is a function it calls; only the
-/// active one runs, except while a transition is under way.
+/// One layer of a Switcher: it shows the clip of the column its selection names, each clip a
+/// scene it calls on a clock of its own, crossfading through its transition on a switch. Only
+/// what it shows runs, but a clip kept running while hidden.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSwitcher {
-    pub active_scene: InputPin<DtyInteger>,
-    /// Never empty: a switcher with no scene expands to a flat color.
+    /// Its identity across recompiles, the layer placing it: what its state, and its clips'
+    /// calls, are kept under (`CallingOp::Placed`). Not part of its configuration's key, as a
+    /// call's site is not.
+    #[not_keyed]
+    pub call_site: Option<UiNodePath>,
+    /// The column whose clip to show: a negative one shows nothing, fading the shown clip out;
+    /// one naming an empty cell, or past the last column, keeps what it shows.
+    pub selection: InputPin<DtyInteger>,
+    /// Each column's clip, by its index in `scenes`; `None` for an empty cell.
+    pub columns: Vec<Option<usize>>,
+    /// The scene of each clip, each a generator of a `Color` image.
     #[callee]
     pub scenes: Vec<DataFunctionId>,
+    /// What each clip does while hidden, by its index in `scenes`.
+    pub while_hidden: Vec<WhileHidden>,
     /// `None` cuts.
     #[input_pins]
     pub transition: Option<Transition>,
-    /// Its role pins, and which of them each callee reads, its callees
-    /// indexed as `scenes` then the transition.
+    /// What it shows while no clip is: a transparent image, the size of what it renders.
+    #[callee]
+    pub nothing: DataFunctionId,
+    /// The clock it receives, which each clip's clock is derived from.
+    #[input_pins]
+    pub clock: ReceivedClock,
+    /// Its role pins, and which of them each callee reads, its callees indexed as `scenes`, then
+    /// the transition, then `nothing`. A clip's clock roles are given its own clock instead.
     #[input_pins]
     pub roles: ForwardedRoles,
 }
 
-/// A crossfade and what it takes to time one. They travel together because
-/// neither pin means anything without a transition to run.
+/// A crossfade and how long one lasts, which only mean something together.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct Transition {
     /// `(outgoing image, incoming image, progress) -> image`.
     #[callee]
     pub function: DataFunctionId,
-    /// The time progress is measured against: the switcher's current time.
-    pub current_time: InputPin<DtyTimePoint>,
     /// In seconds.
     pub duration: InputPin<DtyNumber>,
 }
 
-/// The transition's clock reading and duration, which only a switcher with a
-/// transition reads.
-#[derive(Debug, Clone, Copy)]
-struct TransitionTiming {
-    now_in_seconds: f64,
-    duration_in_seconds: f64,
+/// The parts of the clock a switcher receives that its clips' clocks are derived from.
+#[derive(Debug, Clone, Hash, InputPins)]
+pub struct ReceivedClock {
+    pub current_time: InputPin<DtyTimePoint>,
+    pub frame_delta: InputPin<DtyDuration>,
+    pub frame_rate: InputPin<DtyFrequency>,
+    pub time_jump: InputPin<DtyEvent>,
 }
 
-impl Transition {
-    fn timing(&self, ctx: &PlanContext<'_>) -> Result<TransitionTiming> {
-        Ok(TransitionTiming {
-            now_in_seconds: ctx.resolve(&self.current_time)?.in_seconds_f64(),
-            duration_in_seconds: ctx.resolve(&self.duration)?.0,
-        })
+/// What a clip does while its layer shows another, set per clip or by its Switcher's default.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+    strum::EnumIter,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum WhileHidden {
+    /// Its time pauses, and goes on from where it left on its return.
+    #[default]
+    Resume,
+    /// Its clock starts again at 0 on its return, telling it of the jump.
+    Restart,
+    /// Its time goes on, its scene not stepped: it returns at the time it would have reached,
+    /// its state as it left it, told of the jump.
+    ContinueTime,
+    /// Its scene steps on, its image never made: it returns exactly where it would have been.
+    KeepRunning,
+}
+
+impl WhileHidden {
+    /// What the user reads it as.
+    pub fn label(self) -> &'static str {
+        match self {
+            WhileHidden::Resume => "Resume",
+            WhileHidden::Restart => "Restart",
+            WhileHidden::ContinueTime => "Continue time",
+            WhileHidden::KeepRunning => "Keep running",
+        }
     }
 }
 
-/// A switch in progress: which scene is fading out, and since when.
-#[derive(Debug, Clone, Copy)]
+/// What the clip `from` fades out from while a crossfade runs, and for how long it has run.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Crossfade {
-    from_scene: usize,
-    started_at_in_seconds: f64,
+    /// The clip fading out, by its index in `scenes`; `None` fading in from nothing.
+    from: Option<usize>,
+    elapsed: Duration,
 }
 
-// HACK(Switcher) What a switcher remembers between frames, kept by the
-// simulation under the switcher's call path until the PinSemantic redesign
-// makes its clocks arguments of its calls (`222-Flat Module.md`).
+/// What a switcher keeps between frames, under its call path and its site
+/// (`SimulationState::switchers`): the clip it shows, and the crossfade under way.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SwitcherState {
-    /// The scene the last step's plan selected.
-    active_index: Option<usize>,
+    /// By its index in `scenes`; `None` showing nothing.
+    shown: Option<usize>,
     crossfade: Option<Crossfade>,
+    /// The generation whose step advanced it: a step resumed after a pending job is the same
+    /// step, and must not advance it twice.
+    advanced_in: Option<u64>,
 }
 
 impl SwitcherState {
-    /// What a recompiled executable's switcher at the same place keeps: the
-    /// selection and the crossfade. Destructured, so a new field says whether
-    /// it is carried over.
-    pub(crate) fn carried_over(self) -> Self {
+    /// What a recompiled switcher at the same place keeps: what it shows, and the crossfade.
+    /// Destructured, so a new field says whether it is carried over.
+    pub(crate) fn carried_over(self, clips: usize) -> Self {
         let Self {
-            active_index,
+            shown,
             crossfade,
+            advanced_in: _,
         } = self;
+        let in_range = |clip: Option<usize>| clip.filter(|clip| *clip < clips);
         Self {
-            active_index,
-            crossfade,
+            shown: in_range(shown),
+            crossfade: crossfade.map(|crossfade| Crossfade {
+                from: in_range(crossfade.from),
+                ..crossfade
+            }),
+            advanced_in: None,
         }
     }
 
-    /// The scene the last step selected.
-    #[cfg(test)]
-    pub(crate) fn active_index(&self) -> Option<usize> {
-        self.active_index
+    /// The clip it shows, and the one fading out while a crossfade runs, by their indices in its
+    /// scenes.
+    pub(crate) fn shown(&self) -> (Option<usize>, Option<usize>) {
+        (self.shown, self.crossfade.and_then(|crossfade| crossfade.from))
     }
 }
 
-/// What a switcher shows in a run: the scene selected, and while a
-/// crossfade is under way, the scene fading out and how far along it is.
+/// The clock of one clip, kept with its call (`CallSteps`): where its time is, and whether its
+/// last step showed it.
 #[derive(Debug, Clone, Copy)]
-struct ScenesShown {
-    incoming: usize,
-    /// The crossfade under way, started by this run if it switches, and how
-    /// far along it is.
-    crossfade: Option<(Crossfade, f64)>,
+pub(crate) struct ClipClock {
+    clock: Clock,
+    shown_last_step: bool,
+    /// It was hidden in a mode telling it of the jump on its return.
+    jumps_on_return: bool,
 }
 
-impl ScenesShown {
-    /// The scene fading out and how far along the crossfade is.
-    fn outgoing(&self) -> Option<(usize, f64)> {
-        self.crossfade
-            .map(|(crossfade, progress)| (crossfade.from_scene, progress))
-    }
+/// The frame a switcher receives.
+#[derive(Debug, Clone, Copy)]
+struct ReceivedFrame {
+    current_time_in_nanoseconds: i64,
+    frame_delta: Duration,
+    frame_rate_in_hertz: f64,
+    time_jump: bool,
+}
+
+/// What a selection asks for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Requested {
+    /// Nothing: the shown clip fades out.
+    Nothing,
+    /// The clip of this column, if the cell holds one.
+    Column(usize),
 }
 
 impl OpSwitcher {
-    /// The transition's callee index, after the scenes', each at its index:
-    /// each scene keeps its own state.
+    /// The transition's callee index, after the scenes'.
     fn transition_callee(&self) -> usize {
         self.scenes.len()
     }
 
-    /// The function each callee runs: the scenes, then the transition
-    /// (`transition_callee`).
+    /// The callee index of `nothing`, after the scenes and the transition.
+    fn nothing_callee(&self) -> usize {
+        self.scenes.len() + usize::from(self.transition.is_some())
+    }
+
+    /// The function each callee runs: the scenes, then the transition, then `nothing`.
     fn callee_functions(&self) -> Vec<DataFunctionId> {
-        let transition = self
-            .transition
-            .as_ref()
-            .map(|transition| transition.function);
-        self.scenes.iter().copied().chain(transition).collect()
+        let transition = (self.transition.as_ref()).map(|transition| transition.function);
+        (self.scenes.iter().copied())
+            .chain(transition)
+            .chain([self.nothing])
+            .collect()
     }
 
-    /// Wraps an out-of-range index rather than erroring: the selector is a live
-    /// control (a MIDI pad, an OSC message), and a button with nothing mapped
-    /// to it must not black the output out. See `54-Switcher Node.md`.
-    fn wrap(&self, index: i64) -> usize {
-        // Never 0, which would panic: `plan` refuses a switcher with no scene
-        // before anything wraps, and this keeps it from panicking anyway.
-        index.rem_euclid(self.scenes.len().max(1) as i64) as usize
+    /// Whether it steps a hidden clip (`WhileHidden::KeepRunning`), which it then plans as
+    /// steps of that clip's callee.
+    fn keeps_a_clip_running(&self) -> bool {
+        self.while_hidden.contains(&WhileHidden::KeepRunning)
     }
 
-    /// The scenes a run of the switcher shows, from `state` and the
-    /// selector's value: what its plan calls. A render reads the selector as
-    /// it is, but only a step starts a crossfade.
-    fn scenes_shown(
+    /// What `selection` asks for.
+    fn requested(&self, IntegerValue(column): IntegerValue) -> Requested {
+        usize::try_from(column).map_or(Requested::Nothing, Requested::Column)
+    }
+
+    /// The clip `requested` makes it show, from `shown`: an empty cell, or a column past the
+    /// last, keeps it.
+    fn clip_to_show(&self, requested: Requested, shown: Option<usize>) -> Option<usize> {
+        match requested {
+            Requested::Nothing => None,
+            Requested::Column(column) => match self.columns.get(column) {
+                Some(Some(clip)) => Some(*clip),
+                Some(None) | None => shown,
+            },
+        }
+    }
+
+    /// `state` one step on: the clip `requested` shows, a crossfade starting on a switch where
+    /// it has a transition lasting more than nothing, the crossfade under way moved by the
+    /// frame's delta, and ended once its duration has passed.
+    fn advanced(
         &self,
-        state: Option<&SwitcherState>,
-        pull: PullKind,
-        selected: i64,
-        timing: Option<TransitionTiming>,
-    ) -> ScenesShown {
-        let incoming = self.wrap(selected);
-        let shown = state.and_then(|state| state.active_index);
-        let mut crossfade = state.and_then(|state| state.crossfade);
-        if pull == PullKind::Step
-            && shown != Some(incoming)
-            && let Some(started) = crossfade_on_switch(shown, timing)
-        {
-            crossfade = Some(started);
-        }
-        let crossfade = match (crossfade, timing) {
-            (Some(crossfade), Some(timing)) => {
-                progress(crossfade, timing).map(|progress| (crossfade, progress))
-            }
-            (Some(_), None) | (None, _) => None,
+        state: &SwitcherState,
+        requested: Requested,
+        frame: &ReceivedFrame,
+        duration: Option<Duration>,
+    ) -> SwitcherState {
+        let shown = self.clip_to_show(requested, state.shown);
+        let crossfade = if shown != state.shown {
+            duration
+                .filter(|duration| !duration.is_zero())
+                .map(|_| Crossfade {
+                    from: state.shown,
+                    elapsed: Duration::ZERO,
+                })
+        } else {
+            state.crossfade.and_then(|crossfade| {
+                let elapsed = crossfade.elapsed + frame.frame_delta;
+                (duration.is_some_and(|duration| elapsed < duration))
+                    .then_some(Crossfade { elapsed, ..crossfade })
+            })
         };
-        ScenesShown {
-            incoming,
+        SwitcherState {
+            shown,
             crossfade,
+            advanced_in: state.advanced_in,
         }
     }
 
-    /// What a step keeps of `shown` for the next run: the scene it selected,
-    /// the crossfade under way.
-    fn remember_shown(&self, shown: ScenesShown, ctx: &mut PlanContext<'_>) -> Result<()> {
-        let state = ctx.switcher_state();
-        let switches = state.and_then(|state| state.active_index) != Some(shown.incoming);
-        let crossfade_ended =
-            shown.crossfade.is_none() && state.is_some_and(|state| state.crossfade.is_some());
-        if switches {
-            // TODO(Switcher) what a scene's clock does while hidden - resume,
-            // restart, carry on - comes with a clock per scene: until then
-            // every scene runs on the switcher's.
-            let state = ctx.change_switcher_state()?;
-            state.active_index = Some(shown.incoming);
-            state.crossfade = shown.crossfade.map(|(crossfade, _)| crossfade);
-        } else if crossfade_ended {
-            ctx.change_switcher_state()?.crossfade = None;
-        }
-        Ok(())
+    /// The clocks of its clips one step on, from `clocks`, `shown` the clips it shows, `frame`
+    /// the frame it receives: a shown clip's time moves by the frame's delta, a hidden one's as
+    /// its mode says (`WhileHidden`), every clip's starting again at the frame's time where the
+    /// frame jumped. A clip first shown starts at 0.
+    fn advanced_clocks(
+        &self,
+        clocks: &[Option<ClipClock>],
+        shown: &[usize],
+        frame: &ReceivedFrame,
+    ) -> Vec<Option<ClipClock>> {
+        (0..self.scenes.len())
+            .map(|clip| {
+                let previous = clocks.get(clip).copied().flatten();
+                let is_shown = shown.contains(&clip);
+                let mode = self.while_hidden.get(clip).copied().unwrap_or_default();
+                if frame.time_jump && previous.is_some() {
+                    return Some(ClipClock {
+                        clock: Clock::starting_at(
+                            frame.current_time_in_nanoseconds,
+                            frame.frame_rate_in_hertz,
+                        )
+                        .jump_to(frame.current_time_in_nanoseconds),
+                        shown_last_step: is_shown,
+                        jumps_on_return: false,
+                    });
+                }
+                let Some(previous) = previous else {
+                    return is_shown.then(|| ClipClock {
+                        clock: Clock::starting_at(0, frame.frame_rate_in_hertz),
+                        shown_last_step: true,
+                        jumps_on_return: false,
+                    });
+                };
+                let next = |clock: &Clock| Clock {
+                    frame_rate_in_hertz: frame.frame_rate_in_hertz,
+                    ..clock.next(frame.frame_delta)
+                };
+                Some(if is_shown {
+                    let returns = !previous.shown_last_step;
+                    let clock = match mode {
+                        WhileHidden::Restart if returns => Clock {
+                            time_jump: true,
+                            ..Clock::starting_at(0, frame.frame_rate_in_hertz)
+                        },
+                        WhileHidden::Resume
+                        | WhileHidden::Restart
+                        | WhileHidden::ContinueTime
+                        | WhileHidden::KeepRunning => Clock {
+                            time_jump: returns && previous.jumps_on_return,
+                            ..next(&previous.clock)
+                        },
+                    };
+                    ClipClock {
+                        clock,
+                        shown_last_step: true,
+                        jumps_on_return: false,
+                    }
+                } else {
+                    match mode {
+                        WhileHidden::Resume | WhileHidden::Restart => ClipClock {
+                            shown_last_step: false,
+                            ..previous
+                        },
+                        WhileHidden::ContinueTime => ClipClock {
+                            clock: next(&previous.clock),
+                            shown_last_step: false,
+                            jumps_on_return: true,
+                        },
+                        WhileHidden::KeepRunning => ClipClock {
+                            clock: next(&previous.clock),
+                            shown_last_step: false,
+                            jumps_on_return: false,
+                        },
+                    }
+                })
+            })
+            .collect()
     }
 
-    /// The transition's progress, as the value it is called with.
-    fn progress_argument(progress: f64) -> KeyedData {
-        // The progress is keyed by its value, so the transition's ops run as
-        // it moves and stop when it stops.
-        KeyedData::of_value(Value::Number(NumberValue(progress)))
+    /// The frame its clock pins give.
+    fn received_frame(&self, ctx: &PlanContext<'_>) -> Result<ReceivedFrame> {
+        Ok(ReceivedFrame {
+            current_time_in_nanoseconds: ctx.resolve(&self.clock.current_time)?.0,
+            frame_delta: ctx
+                .resolve(&self.clock.frame_delta)?
+                .try_to_duration()
+                .context("the frame delta a Switcher received")?,
+            frame_rate_in_hertz: ctx.resolve(&self.clock.frame_rate)?.0,
+            time_jump: ctx.resolve(&self.clock.time_jump)?.triggered(),
+        })
     }
 
-    /// The scenes it shows this pull, and its transition while one runs: a
-    /// step remembers them before the switcher is keyed, so a render after
-    /// it plans the same calls.
-    // HACK(Switcher) Planned from a state of its own until its PinSemantic
-    // redesign makes the selection and the crossfade arguments of its calls.
-    fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
-        if self.scenes.is_empty() {
-            return Err(internal_error!(
-                "a switcher with no scene reached the runtime, which its expansion makes a flat color"
-            ));
-        }
-        let IntegerValue(selected) = ctx.resolve(&self.active_scene)?;
-        let timing = match &self.transition {
-            Some(transition) => Some(transition.timing(ctx)?),
-            None => None,
+    /// How long a crossfade lasts; `None` without a transition, and nothing for a negative
+    /// duration.
+    fn duration(&self, ctx: &PlanContext<'_>) -> Result<Option<Duration>> {
+        let Some(transition) = &self.transition else {
+            return Ok(None);
         };
-        let shown = self.scenes_shown(ctx.switcher_state(), ctx.pull_kind(), selected, timing);
-        if ctx.pull_kind() == PullKind::Step {
-            self.remember_shown(shown, ctx)?;
-        }
-        // Scenes are generators (no parent inputs); the role pins it
-        // forwards are appended to every call by `Operation::plan`.
-        let scene = |index: usize| PlannedCall::whole(CallIndex::Fixed(index), Vec::new());
-        let mut calls = vec![scene(shown.incoming)];
-        // What it shows: the scene selected, or the transition, which reads
-        // the two scenes, while a crossfade runs.
-        let mut output = 0;
-        let outgoing = shown.outgoing();
-        if let (Some((outgoing, progress)), Some(_)) = (outgoing, &self.transition) {
-            calls.push(scene(outgoing));
-            output = calls.len();
-            calls.push(PlannedCall::whole(
-                CallIndex::Fixed(self.transition_callee()),
-                // (from: the outgoing scene, to: the incoming one, progress).
-                vec![
-                    PlannedArgument::OutputOf { call: 1, output: 0 },
-                    PlannedArgument::OutputOf { call: 0, output: 0 },
-                    PlannedArgument::Data(Self::progress_argument(progress)),
-                ],
-            ));
-        }
-        // The progress keys the transition's output.
-        let choice = Key::of(&(shown.incoming, outgoing.map(|(outgoing, _)| outgoing)));
-        Ok(CallPlan::calls(choice, calls, Some(output)))
+        let NumberValue(seconds) = ctx.resolve(&transition.duration)?;
+        Ok(Some(Duration::try_from_secs_f64(seconds.max(0.0)).unwrap_or(Duration::MAX)))
     }
-}
 
-/// The crossfade a switch starts, from the scene `shown` until then: none
-/// without a transition to time, nor from nothing. The outgoing scene is the
-/// last one selected, even if it was still fading in.
-fn crossfade_on_switch(
-    shown: Option<usize>,
-    timing: Option<TransitionTiming>,
-) -> Option<Crossfade> {
-    Some(Crossfade {
-        from_scene: shown?,
-        started_at_in_seconds: timing?.now_in_seconds,
-    })
-}
+    /// The arguments of a call of `callee`: its role pins, its clock roles given `clock` for
+    /// a clip.
+    fn arguments_of(
+        &self,
+        ctx: &PlanContext<'_>,
+        callee: usize,
+        clock: Option<&Clock>,
+    ) -> Result<Vec<PlannedArgument>> {
+        let pins: Vec<PlannedArgument> = self.roles.arguments_of(callee, 0)?.collect();
+        let Some(clock) = clock else {
+            return Ok(pins);
+        };
+        let mut arguments = pins;
+        for (&index, parameter) in ctx.callee_parameters(CallIndex::Fixed(callee))? {
+            if let Some(InheritedRole::Clock(role)) = parameter.inherited_role() {
+                let argument = arguments
+                    .get_mut(index)
+                    .with_internal_context(|| format!("a clip's call has no argument {index}"))?;
+                *argument = PlannedArgument::Data(KeyedData::of_value(clock.value_of(*role)));
+            }
+        }
+        Ok(arguments)
+    }
 
-/// How far along `crossfade` is, `None` once it is over.
-fn progress(crossfade: Crossfade, timing: TransitionTiming) -> Option<f64> {
-    // A zero duration is a cut the user asked for, not an error: it lands
-    // past the end of the range checked below.
-    let progress = if timing.duration_in_seconds > 0.0 {
-        (timing.now_in_seconds - crossfade.started_at_in_seconds) / timing.duration_in_seconds
-    } else {
-        1.0
-    };
-    (0.0..1.0).contains(&progress).then_some(progress)
+    /// The clips it shows this pull, and its transition while one runs; in a step, the steps of
+    /// the hidden clips kept running. A step decides them, and the clips' clocks, before the
+    /// switcher is keyed, so a render after it plans the same calls.
+    fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
+        // A switcher's first step shows what it selects at once: a fade in from nothing each time
+        // a project opens would only be in the way.
+        let first_step = ctx.switcher_state().is_none();
+        let mut state = ctx.switcher_state().cloned().unwrap_or_default();
+        let mut clocks: Vec<Option<ClipClock>> = (0..self.scenes.len())
+            .map(|clip| ctx.clip_clock(CallIndex::Fixed(clip)))
+            .collect::<Result<_>>()?;
+        let duration = self.duration(ctx)?;
+        let mut stepped_hidden = Vec::new();
+        if ctx.pull_kind() == PullKind::Step
+            && state.advanced_in != Some(ctx.step_generation())
+        {
+            let frame = self.received_frame(ctx)?;
+            let requested = self.requested(ctx.resolve(&self.selection)?);
+            let fade = duration.filter(|_| !first_step);
+            state = self.advanced(&state, requested, &frame, fade);
+            state.advanced_in = Some(ctx.step_generation());
+            let (shown, outgoing) = state.shown();
+            let showing: Vec<usize> = shown.into_iter().chain(outgoing).collect();
+            clocks = self.advanced_clocks(&clocks, &showing, &frame);
+            for (clip, clock) in clocks.iter().enumerate() {
+                if let Some(clock) = clock {
+                    ctx.set_clip_clock(CallIndex::Fixed(clip), *clock)?;
+                }
+                let hidden = !showing.contains(&clip);
+                let runs_hidden = self.while_hidden.get(clip) == Some(&WhileHidden::KeepRunning);
+                if hidden && runs_hidden && clock.is_some() {
+                    stepped_hidden.push(clip);
+                }
+            }
+            *ctx.change_switcher_state()? = state.clone();
+        }
+        // A render reads the clocks its step left, a jump told to that step alone.
+        let held = |clip: usize| {
+            let clock = clocks.get(clip).copied().flatten()?.clock;
+            Some(match ctx.pull_kind() {
+                PullKind::Step => clock,
+                PullKind::Render => clock.held(),
+            })
+        };
+        let call_of = |ctx: &PlanContext<'_>, clip: Option<usize>| -> Result<PlannedCall> {
+            Ok(match clip {
+                Some(clip) => PlannedCall::whole(
+                    CallIndex::Fixed(clip),
+                    self.arguments_of(ctx, clip, held(clip).as_ref())?,
+                ),
+                None => PlannedCall::whole(
+                    CallIndex::Fixed(self.nothing_callee()),
+                    self.arguments_of(ctx, self.nothing_callee(), None)?,
+                ),
+            })
+        };
+        let (shown, _) = state.shown();
+        let mut calls = vec![call_of(ctx, shown)?];
+        let mut output = 0;
+        let crossfade = match (state.crossfade, duration) {
+            (Some(crossfade), Some(duration)) if self.transition.is_some() => {
+                Some((crossfade, crossfade.elapsed.as_secs_f64() / duration.as_secs_f64()))
+            }
+            _ => None,
+        };
+        if let Some((crossfade, progress)) = crossfade {
+            calls.push(call_of(ctx, crossfade.from)?);
+            output = calls.len();
+            let transition = self.transition_callee();
+            let mut arguments = vec![
+                PlannedArgument::OutputOf { call: 1, output: 0 },
+                PlannedArgument::OutputOf { call: 0, output: 0 },
+                PlannedArgument::Data(KeyedData::of_value(Value::Number(NumberValue(progress)))),
+            ];
+            arguments.extend(self.arguments_of(ctx, transition, None)?);
+            calls.push(PlannedCall::whole(CallIndex::Fixed(transition), arguments));
+        }
+        let callee_steps = (stepped_hidden.into_iter())
+            .map(|clip| {
+                Ok(PlannedCall {
+                    callee: CallIndex::Fixed(clip),
+                    arguments: self.arguments_of(ctx, clip, held(clip).as_ref())?,
+                    half: CallHalf::StepHalf,
+                })
+            })
+            .collect::<Result<_>>()?;
+        // The clocks reach the calls as arguments, keyed by their values; the choice says
+        // which clips they are.
+        let choice = Key::of(&(shown, crossfade.map(|(crossfade, _)| crossfade.from)));
+        Ok(CallPlan {
+            callee_steps,
+            ..CallPlan::calls(choice, calls, Some(output))
+        })
+    }
 }
 
 impl Execute for OpSwitcher {
@@ -280,10 +490,17 @@ impl OpTraits for OpSwitcher {
         placeholder_while_pending: |_| None,
         keying: Keying::Plan(Planner {
             callees: |op, _| Ok(Callees::Fixed(op.callee_functions())),
-            argument_pins: |_| Vec::new(),
-            forwarded_roles: |op| Some(&op.roles),
+            argument_pins: |op| op.roles.argument_pins(),
+            // It gives each call its role arguments itself, a clip's clock its own.
+            forwarded_roles: |_| None,
             reads_state: true,
-            state_change: |_| PlanStateChange::Selection,
+            state_change: |op| {
+                if op.keeps_a_clip_running() {
+                    PlanStateChange::CalleeSteps
+                } else {
+                    PlanStateChange::Selection
+                }
+            },
             plan: |op, ctx| op.plan(ctx),
         }),
         unsupported: || None,
@@ -298,78 +515,182 @@ mod tests {
         InputPin::new(Operand::Parameter(0))
     }
 
-    /// Two scenes and a transition: which functions they are does not matter.
-    fn switcher() -> OpSwitcher {
+    /// Two clips in columns 0 and 2, column 1 empty, and a transition: which functions they
+    /// are does not matter.
+    fn switcher(while_hidden: WhileHidden) -> OpSwitcher {
         let function = ExecutableBuilder::new()
-            .add(DataFunction::default())
+            .add(DataFunctionCode::default())
             .unwrap();
         OpSwitcher {
-            active_scene: pin(),
+            call_site: None,
+            selection: pin(),
+            columns: vec![Some(0), None, Some(1)],
             scenes: vec![function, function],
+            while_hidden: vec![while_hidden; 2],
             transition: Some(Transition {
                 function,
-                current_time: pin(),
                 duration: pin(),
             }),
+            nothing: function,
+            clock: ReceivedClock {
+                current_time: pin(),
+                frame_delta: pin(),
+                frame_rate: pin(),
+                time_jump: pin(),
+            },
             roles: ForwardedRoles::default(),
         }
     }
 
-    fn showing_scene_0() -> SwitcherState {
+    fn showing_clip_0() -> SwitcherState {
         SwitcherState {
-            active_index: Some(0),
+            shown: Some(0),
             ..SwitcherState::default()
         }
     }
 
-    const AT_TEN_SECONDS: TransitionTiming = TransitionTiming {
-        now_in_seconds: 10.0,
-        duration_in_seconds: 2.0,
+    const FRAME: ReceivedFrame = ReceivedFrame {
+        current_time_in_nanoseconds: 10_000_000_000,
+        frame_delta: Duration::from_millis(500),
+        frame_rate_in_hertz: 2.0,
+        time_jump: false,
     };
 
+    const TWO_SECONDS: Option<Duration> = Some(Duration::from_secs(2));
+
     #[test]
-    fn a_step_selecting_another_scene_starts_a_crossfade_from_the_shown_one() {
-        let shown = switcher().scenes_shown(
-            Some(&showing_scene_0()),
-            PullKind::Step,
-            1,
-            Some(AT_TEN_SECONDS),
+    fn selecting_another_clip_starts_a_crossfade_from_the_shown_one() {
+        let switcher = switcher(WhileHidden::Resume);
+        let state =
+            switcher.advanced(&showing_clip_0(), Requested::Column(2), &FRAME, TWO_SECONDS);
+        assert_eq!(state.shown(), (Some(1), Some(0)));
+    }
+
+    /// Selecting an empty cell, or a column past the last, keeps what it shows: a pad mapped to
+    /// nothing never blacks the output out.
+    #[test]
+    fn selecting_an_empty_cell_keeps_the_shown_clip() {
+        let switcher = switcher(WhileHidden::Resume);
+        for column in [1, 7] {
+            let state = switcher.advanced(
+                &showing_clip_0(),
+                Requested::Column(column),
+                &FRAME,
+                TWO_SECONDS,
+            );
+            assert_eq!(state.shown(), (Some(0), None));
+        }
+    }
+
+    /// Clearing a layer fades its clip out through its transition.
+    #[test]
+    fn selecting_nothing_fades_the_shown_clip_out() {
+        let switcher = switcher(WhileHidden::Resume);
+        let state = switcher.advanced(&showing_clip_0(), Requested::Nothing, &FRAME, TWO_SECONDS);
+        assert_eq!(state.shown(), (None, Some(0)));
+    }
+
+    /// A crossfade moves by the frame delta it receives, so it pauses with the root clock and
+    /// survives a seek, and ends once its duration has passed.
+    #[test]
+    fn a_crossfade_moves_by_the_received_delta_and_ends_after_its_duration() {
+        let switcher = switcher(WhileHidden::Resume);
+        let mut state =
+            switcher.advanced(&showing_clip_0(), Requested::Column(2), &FRAME, TWO_SECONDS);
+        let paused = ReceivedFrame {
+            frame_delta: Duration::ZERO,
+            ..FRAME
+        };
+        state = switcher.advanced(&state, Requested::Column(2), &paused, TWO_SECONDS);
+        assert_eq!(state.crossfade.unwrap().elapsed, Duration::ZERO);
+        for _ in 0..3 {
+            state = switcher.advanced(&state, Requested::Column(2), &FRAME, TWO_SECONDS);
+        }
+        assert_eq!(state.crossfade.unwrap().elapsed, Duration::from_millis(1500));
+        state = switcher.advanced(&state, Requested::Column(2), &FRAME, TWO_SECONDS);
+        assert_eq!(state.shown(), (Some(1), None));
+    }
+
+    /// The time of clip 0 after being shown for two frames, hidden for two, then shown again,
+    /// and whether that frame tells it of a jump.
+    fn time_after_hide_and_return(while_hidden: WhileHidden) -> (Duration, bool) {
+        let switcher = switcher(while_hidden);
+        let mut clocks = vec![None, None];
+        for shown in [[0], [0], [1], [1], [0]] {
+            clocks = switcher.advanced_clocks(&clocks, &shown, &FRAME);
+        }
+        let clock = clocks[0].unwrap().clock;
+        let time = Duration::from_nanos(u64::try_from(clock.current_time_in_nanoseconds).unwrap());
+        (time, clock.time_jump)
+    }
+
+    #[test]
+    fn a_resumed_clip_goes_on_from_where_it_left() {
+        assert_eq!(
+            time_after_hide_and_return(WhileHidden::Resume),
+            (Duration::from_secs(1), false)
         );
-        assert_eq!(shown.incoming, 1);
-        assert_eq!(shown.outgoing(), Some((0, 0.0)));
     }
 
-    /// A render between two steps shows what the step left: it starts no
-    /// crossfade of its own.
     #[test]
-    fn a_render_selecting_another_scene_starts_no_crossfade() {
-        let shown = switcher().scenes_shown(
-            Some(&showing_scene_0()),
-            PullKind::Render,
-            1,
-            Some(AT_TEN_SECONDS),
+    fn a_restarted_clip_starts_again_at_0_told_of_the_jump() {
+        assert_eq!(
+            time_after_hide_and_return(WhileHidden::Restart),
+            (Duration::ZERO, true)
         );
-        assert_eq!(shown.outgoing(), None);
     }
 
     #[test]
-    fn a_crossfade_ends_once_its_duration_has_passed() {
-        let mut state = showing_scene_0();
-        state.crossfade = Some(Crossfade {
-            from_scene: 1,
-            started_at_in_seconds: 7.0,
-        });
-        let shown = switcher().scenes_shown(Some(&state), PullKind::Step, 0, Some(AT_TEN_SECONDS));
-        assert_eq!(shown.outgoing(), None);
+    fn a_clip_whose_time_continues_returns_later_told_of_the_jump() {
+        assert_eq!(
+            time_after_hide_and_return(WhileHidden::ContinueTime),
+            (Duration::from_secs(2), true)
+        );
     }
 
-    /// `InputPins` reaches into a field holding pins of its own: the
-    /// transition's clock and duration key the switcher while it has one.
     #[test]
-    fn a_transitions_pins_are_inputs_while_there_is_one() {
-        let mut switcher = switcher();
-        assert_eq!(switcher.inputs().len(), 3);
-        switcher.transition = None;
-        assert_eq!(switcher.inputs().len(), 1);
+    fn a_clip_kept_running_returns_later_with_no_jump() {
+        assert_eq!(
+            time_after_hide_and_return(WhileHidden::KeepRunning),
+            (Duration::from_secs(2), false)
+        );
+    }
+
+    /// A jump of the clock it receives - a seek, Reset time - starts every clip's clock again
+    /// at the received time, each told of the jump.
+    #[test]
+    fn a_received_jump_restarts_every_clip_at_the_received_time() {
+        let switcher = switcher(WhileHidden::Resume);
+        let mut clocks = vec![None, None];
+        for shown in [[0], [1]] {
+            clocks = switcher.advanced_clocks(&clocks, &shown, &FRAME);
+        }
+        let jump = ReceivedFrame {
+            current_time_in_nanoseconds: 0,
+            time_jump: true,
+            ..FRAME
+        };
+        for clock in switcher.advanced_clocks(&clocks, &[1], &jump) {
+            let clock = clock.unwrap().clock;
+            assert_eq!((clock.current_time_in_nanoseconds, clock.time_jump), (0, true));
+        }
+    }
+
+    /// The root's speed reaches a clip through the delta it receives.
+    #[test]
+    fn a_clip_moves_by_the_delta_it_receives() {
+        let switcher = switcher(WhileHidden::Resume);
+        let twice_as_fast = ReceivedFrame {
+            frame_delta: Duration::from_secs(1),
+            ..FRAME
+        };
+        let mut clocks = vec![None, None];
+        for _ in 0..3 {
+            clocks = switcher.advanced_clocks(&clocks, &[0], &twice_as_fast);
+        }
+        assert_eq!(
+            clocks[0].unwrap().clock.current_time_in_nanoseconds,
+            2_000_000_000
+        );
     }
 }

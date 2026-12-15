@@ -7,7 +7,7 @@ use crate::pin::{InputPin as GraphInputPin, PinKind};
 use runtime::operations::wgpu;
 use runtime::operations::{CallRate, FixedRate, MinRate};
 use runtime::{Placeholder, UiNodePath, attached_to_ui_node};
-use slots::{Narrowing, SlotType, Table, ValueType};
+use slots::{ClockRole, Narrowing, SlotType, Table, ValueType};
 use utils::unsupported_error;
 
 impl Lower for HirRenderPass {
@@ -304,25 +304,37 @@ impl Lower for HirSwitcher {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let scenes = self
-            .scenes()
+            .clips()
             .iter()
-            .map(|scene| codegen.link_body(scene))
+            .map(|clip| codegen.link_body(clip))
             .collect::<Result<Vec<_>>>()?;
-        // The transition takes the two images it blends and how far along it
-        // is, so unlike a scene it is a *parameterized* unit. Its current time
-        // and duration pins exist only alongside it.
+        // The transition takes the two images it blends and how far along it is, so unlike a
+        // clip it is a *parameterized* unit.
         let transition = match self.transition()? {
             Some(transition) => Some(Transition {
                 function: codegen.link_body(transition.body)?,
-                current_time: InputPin::new(codegen.resolve_pin(transition.current_time)?),
                 duration: codegen.lower_pin(transition.duration)?,
             }),
             None => None,
         };
+        let mut clock_pin = |role| -> Result<_> {
+            Ok(codegen.resolve_pin(self.clock_input(role)?)?)
+        };
+        let clock = ReceivedClock {
+            current_time: InputPin::new(clock_pin(ClockRole::CurrentTime)?),
+            frame_delta: InputPin::new(clock_pin(ClockRole::FrameDelta)?),
+            frame_rate: InputPin::new(clock_pin(ClockRole::FrameRate)?),
+            time_jump: InputPin::new(clock_pin(ClockRole::TimeJump)?),
+        };
         let operation = OpSwitcher {
-            active_scene: codegen.lower_pin(&self.active_scene)?,
+            call_site: self.call_site.clone(),
+            selection: codegen.lower_pin(&self.selection)?,
+            columns: self.columns().to_vec(),
             scenes,
+            while_hidden: self.while_hidden().to_vec(),
             transition,
+            nothing: codegen.link_body(self.nothing())?,
+            clock,
             roles: codegen.forwarded_roles(self.role_inputs(), &self.bodies())?,
         };
         Ok(codegen.add_operation(Operation::Switcher(operation), self.label.clone()))

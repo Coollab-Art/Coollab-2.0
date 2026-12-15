@@ -23,6 +23,7 @@ use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::{
     DataType, DtyColorImage, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes, SamplerFilter,
+    WhileHidden,
 };
 use slots::prelude::*;
 use slots::{AcceptedEncodings, Encoding, ResolvedConversion, Rounding, Stored};
@@ -33,16 +34,23 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 
     let mut switcher = HirSwitcher::new();
     let scene_index = scene_index_over_time(&mut graph)?;
-    switcher.active_scene.connect(scene_index);
-    for color in [
+    switcher.selection.connect(scene_index);
+    for (column, color) in [
         ColorValue::new(1.0, 0.0, 0.0, 1.0),
         ColorValue::new(0.0, 0.0, 1.0, 1.0),
-    ] {
-        switcher.add_scene(Box::new(flat_color_scene(color)));
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        switcher.add_clip(
+            column,
+            WhileHidden::Resume,
+            Box::new(flat_color_scene(color)),
+        )?;
     }
     // The duration exists only once there is a transition, and is reached by
-    // name like any pin a node builds rather than declares; the current time
-    // its progress is measured against is the graph's own, forwarded.
+    // name like any pin a node builds rather than declares; the clock its
+    // progress follows is the graph's own, forwarded.
     switcher.set_transition(Some(Box::new(crossfade()?)));
     switcher
         .input_pin("transition_duration")?

@@ -1,0 +1,152 @@
+//! A switcher's clips each on a clock of their own, derived from the clock it receives
+//! (`WhileHidden`).
+
+use super::*;
+use crate::operations::WhileHidden;
+use slots::SlotType;
+use std::time::Duration;
+
+/// A clock role parameter.
+fn clock_parameter(role: ClockRole) -> Parameter {
+    Parameter {
+        data_type: DataType::Slot(SlotType::single(role.value_type())),
+        role: Some(Role::Inherited(InheritedRole::Clock(role))),
+        role_part: 0,
+        name: None,
+    }
+}
+
+/// A clip giving the time of its clock.
+fn time_of_its_clock() -> DataFunctionCode {
+    DataFunctionCode {
+        parameters: BTreeMap::from([(0, clock_parameter(ClockRole::CurrentTime))]),
+        outputs: vec![DataFunctionOutput::untyped(Operand::Parameter(0))],
+        ..DataFunctionCode::default()
+    }
+}
+
+/// The parts of the clock the entry receives, in the order of its parameters.
+const RECEIVED: [ClockRole; 4] = [
+    ClockRole::CurrentTime,
+    ClockRole::FrameDelta,
+    ClockRole::FrameRate,
+    ClockRole::TimeJump,
+];
+
+/// A switcher of two clips, each `clip` hidden `while_hidden`, selecting the column the value
+/// `column` names, on the entry's clock, which `reads_time` says whether the clip reads.
+fn switching_clips(
+    clip: impl FnOnce(&mut ExecutableBuilder) -> DataFunctionCode,
+    reads_time: bool,
+    while_hidden: WhileHidden,
+) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
+    let clip = clip(&mut functions);
+    let clip = functions.add(clip).unwrap();
+    let mut pool = Pool::default();
+    let column = stored(&mut pool, "column", DataType::INTEGER);
+    let read = if reads_time { vec![0] } else { Vec::new() };
+    let roles = ForwardedRoles {
+        inputs: vec![UntypedInputPin {
+            from: Operand::Parameter(0),
+        }],
+        per_body: vec![read.clone(), read],
+    };
+    let mut switcher = switcher_op(&mut functions, &mut pool, column, vec![clip, clip], roles);
+    switcher.while_hidden = vec![while_hidden; 2];
+    switcher.clock = crate::operations::ReceivedClock {
+        current_time: InputPin::new(Operand::Parameter(0)),
+        frame_delta: InputPin::new(Operand::Parameter(1)),
+        frame_rate: InputPin::new(Operand::Parameter(2)),
+        time_jump: InputPin::new(Operand::Parameter(3)),
+    };
+    let entry = DataFunctionCode {
+        parameters: (0..)
+            .zip(RECEIVED)
+            .map(|(index, role)| (index, clock_parameter(role)))
+            .collect(),
+        operations: vec![Operation::Switcher(switcher)],
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+        ..DataFunctionCode::default()
+    };
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+/// Steps and renders `simulation` at `clock`, showing `column`: what it renders.
+fn shown_at(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    clock: Clock,
+    column: i64,
+) -> Vec<Data> {
+    set_int(simulation, "column", column);
+    let roles = roles_only(|role: &InheritedRole| match role {
+        InheritedRole::Clock(role) => Ok(vec![Data::Value(clock.value_of(*role))]),
+        role => Err(internal_error!("no {role}")),
+    });
+    runtime
+        .step::<Await>(simulation, &roles, None)
+        .unwrap()
+        .into_done()
+        .unwrap();
+    runtime
+        .render::<Await>(simulation, &roles, None)
+        .unwrap()
+        .into_done()
+        .unwrap()
+}
+
+/// The time clip 0 shows after being shown two frames, hidden two, then shown again, on a clock
+/// moving half a second a frame.
+fn time_on_return(while_hidden: WhileHidden) -> i64 {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(switching_clips(|_| time_of_its_clock(), true, while_hidden))
+        .unwrap();
+    let frame_delta = Duration::from_millis(500);
+    let mut shown = Vec::new();
+    for (frame, column) in [0, 0, 1, 1, 0].into_iter().enumerate() {
+        let clock = Clock::of_fixed_step(0, frame as u64, frame_delta, 2.0);
+        shown = shown_at(&mut runtime, &mut simulation, clock, column);
+    }
+    match shown.as_slice() {
+        [Data::Value(Value::TimePoint(TimePointValue(time)))] => *time,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_clip_shows_the_time_of_its_own_clock() {
+    assert_eq!(time_on_return(WhileHidden::Resume), 1_000_000_000);
+    assert_eq!(time_on_return(WhileHidden::Restart), 0);
+    assert_eq!(time_on_return(WhileHidden::ContinueTime), 2_000_000_000);
+}
+
+/// How many steps each clip ran, by its column.
+fn clip_steps(simulation: &Simulation) -> Vec<u64> {
+    let entry = simulation.executable().entry_function();
+    (0..2)
+        .map(|clip| {
+            let path = CallPath::entry().child(entry, OpIndex(0), CallIndex::Fixed(clip));
+            simulation.state.steps_of(&path)
+        })
+        .collect()
+}
+
+/// A clip kept running steps while hidden; one resumed does not.
+#[test]
+fn only_a_clip_kept_running_steps_while_hidden() {
+    for (while_hidden, hidden_steps) in [(WhileHidden::KeepRunning, 3), (WhileHidden::Resume, 1)] {
+        let mut runtime = Runtime::new_headless().unwrap();
+        let mut simulation = runtime
+            .instantiate(switching_clips(scene_with_a_state, false, while_hidden))
+            .unwrap();
+        for (frame, column) in [0, 1, 1].into_iter().enumerate() {
+            let clock = Clock::of_fixed_step(0, frame as u64, Duration::from_millis(16), 60.0);
+            shown_at(&mut runtime, &mut simulation, clock, column);
+        }
+        assert_eq!(clip_steps(&simulation), [hidden_steps, 2]);
+    }
+}

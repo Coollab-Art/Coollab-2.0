@@ -15,7 +15,7 @@ use crate::{
     SetOutcome, Simulation, StoredRead, ValueKey, WriteOrigin, audio_argument, roles_only,
 };
 use slots::prelude::*;
-use slots::{InheritedRole, Role, audio_table};
+use slots::{ClockRole, InheritedRole, Role, audio_table};
 use slots::{ResolvedConversion, ValueType, ValueTypeStep};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -39,6 +39,7 @@ mod origins;
 mod planned_calls;
 mod profiling;
 mod runtime_encodings;
+mod switcher;
 
 fn shader_module_function(code: &str) -> DataFunctionCode {
     DataFunctionCode {
@@ -130,6 +131,53 @@ fn declare_image_state(
             seeded_together_with: Vec::new(),
         },
     );
+}
+
+/// A switcher selecting the column `selection` names among `scenes`, one per column, each
+/// resumed while hidden, cutting, on a still clock at 60 Hz, its scenes' role arguments from
+/// `roles`. It shows a transparent pixel while it shows no scene, a function added to
+/// `functions`.
+fn switcher_op(
+    functions: &mut ExecutableBuilder,
+    pool: &mut Pool,
+    selection: Operand,
+    scenes: Vec<DataFunctionId>,
+    mut roles: ForwardedRoles,
+) -> OpSwitcher {
+    let nothing = {
+        let mut nothing_pool = Pool::default();
+        let color = constant(&mut nothing_pool, Value::Color(ColorValue::TRANSPARENT));
+        let size = constant(&mut nothing_pool, Value::ImageSize(ImageSizeValue(size())));
+        functions
+            .add(DataFunctionCode {
+                operations: vec![flat_color(color, size)],
+                constants: nothing_pool.constants,
+                outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+                ..DataFunctionCode::default()
+            })
+            .unwrap()
+    };
+    roles.per_body.resize(scenes.len(), Vec::new());
+    roles.per_body.push(Vec::new());
+    let still = Clock::starting_at(0, 60.0);
+    let mut clock_part = |role: ClockRole| constant(pool, still.value_of(role));
+    let clock = crate::operations::ReceivedClock {
+        current_time: InputPin::new(clock_part(ClockRole::CurrentTime)),
+        frame_delta: InputPin::new(clock_part(ClockRole::FrameDelta)),
+        frame_rate: InputPin::new(clock_part(ClockRole::FrameRate)),
+        time_jump: InputPin::new(clock_part(ClockRole::TimeJump)),
+    };
+    OpSwitcher {
+        call_site: None,
+        selection: InputPin::new(selection),
+        columns: (0..scenes.len()).map(Some).collect(),
+        while_hidden: vec![crate::operations::WhileHidden::Resume; scenes.len()],
+        scenes,
+        transition: None,
+        nothing,
+        clock,
+        roles,
+    }
 }
 
 fn color_at_render_size(color: Value) -> DataFunctionCode {
@@ -851,12 +899,13 @@ fn switching_between_two_states() -> (Runtime, Simulation) {
     let mut pool = Pool::default();
     let selected = stored(&mut pool, "scene", DataType::INTEGER);
     let function = DataFunctionCode {
-        operations: vec![Operation::Switcher(OpSwitcher {
-            active_scene: InputPin::new(selected),
-            scenes: vec![scene, scene],
-            transition: None,
-            roles: ForwardedRoles::default(),
-        })],
+        operations: vec![Operation::Switcher(switcher_op(
+            &mut scenes,
+            &mut pool,
+            selected,
+            vec![scene, scene],
+            ForwardedRoles::default(),
+        ))],
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
@@ -962,12 +1011,13 @@ fn switcher_hiding_a_missing_file() -> (Arc<Executable>, DataFunctionId) {
     let mut pool = Pool::default();
     let active = constant(&mut pool, Value::Integer(IntegerValue(0)));
     let function = DataFunctionCode {
-        operations: vec![Operation::Switcher(OpSwitcher {
-            active_scene: InputPin::new(active),
-            scenes: scenes_ids,
-            transition: None,
-            roles: ForwardedRoles::default(),
-        })],
+        operations: vec![Operation::Switcher(switcher_op(
+            &mut scenes,
+            &mut pool,
+            active,
+            scenes_ids,
+            ForwardedRoles::default(),
+        ))],
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),

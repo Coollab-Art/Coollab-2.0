@@ -1,15 +1,15 @@
-//! The switcher shows the scene its `active_scene` pin selects, and nothing
-//! else runs. Three flat-colour scenes make which one is on screen readable at
-//! a glance: red, green, blue.
+//! The switcher shows the clip in the column its `selection` pin names, and
+//! nothing else runs. Three flat-colour clips make which one is on screen
+//! readable at a glance: red, green, blue.
 //!
-//! `wraps_out_of_range` asks for scene 3 of 3 and must show scene 0 (3 mod 3),
-//! not black: the selector is a live control, and a MIDI pad with nothing
-//! mapped to it must not black the output out. See `54-Switcher Node.md`.
+//! `empty_cell` names column 3, which holds no clip: an empty cell keeps what
+//! the switcher shows, here nothing yet, on its first frame. Keeping a clip
+//! shown is the runtime's unit tests' (`op_switcher.rs`).
 
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use runtime::operations::prelude::DtyInteger;
+use runtime::operations::prelude::{DtyInteger, WhileHidden};
 use slots::EditingSpec;
 use slots::prelude::*;
 
@@ -18,18 +18,25 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 
     let mut switcher = HirSwitcher::new();
     switcher
-        .active_scene
+        .selection
         .connect(graph.add_parameter_with_default::<DtyInteger>(
             "active_scene",
             Value::Integer(IntegerValue(0)),
             EditingSpec::default(),
         ));
-    for color in [
+    for (column, color) in [
         ColorValue::new(0.9, 0.1, 0.1, 1.0),
         ColorValue::new(0.1, 0.9, 0.1, 1.0),
         ColorValue::new(0.1, 0.1, 0.9, 1.0),
-    ] {
-        switcher.add_scene(Box::new(flat_color_scene(color)));
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        switcher.add_clip(
+            column,
+            WhileHidden::Resume,
+            Box::new(flat_color_scene(color)),
+        )?;
     }
 
     let switcher = graph.add_node(switcher);

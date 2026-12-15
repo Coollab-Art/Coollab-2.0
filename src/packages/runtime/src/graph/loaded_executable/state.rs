@@ -1,7 +1,7 @@
 use super::loaded_function::{LoadedFunction, WantedOutputs};
 use crate::gpu::cache_store::KeyAsked;
 use crate::jobs::JobHandle;
-use crate::operations::{CallRate, DataFunctionId, SwitcherState, TickSchedule};
+use crate::operations::{CallRate, ClipClock, DataFunctionId, SwitcherState, TickSchedule};
 use crate::prelude::*;
 use crate::{NodeId, UiNodePath};
 use std::any::Any;
@@ -167,7 +167,7 @@ fn placement_at(caller: i64, calling_op: &CallingOp) -> i64 {
 
 impl CallingOp {
     /// How `op`, one of `function`'s ops, is found again.
-    fn of(function: &DataFunction, op: OpIndex) -> Self {
+    pub(crate) fn of(function: &DataFunction, op: OpIndex) -> Self {
         match function
             .code
             .operations
@@ -217,7 +217,7 @@ pub(crate) struct SimulationState {
     /// The step a call pulled now steps in: the simulation's, or a step of
     /// the callee of a call at a rate of its own within it. A call counts one
     /// step per generation (`count_step`).
-    pub(super) step_generation: u64,
+    pub(crate) step_generation: u64,
     /// Hands each generation a fresh id.
     pub(super) generations_begun: u64,
     /// What each call keeps between pulls, of the calls the last step
@@ -231,9 +231,9 @@ pub(crate) struct SimulationState {
     /// call's own back, or begins.
     pub(super) rendered_calls: Mutex<HashMap<CallPath, Arc<CallMemory>>>,
     pub states: StateStore,
-    // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
-    // redesigns it (`222-Flat Module.md`).
-    pub switchers: HashMap<(CallPath, OpIndex), SwitcherState>,
+    /// What each switcher shows, and the crossfade under way, by the call it runs in and how it
+    /// is found there again: its site, the layer placing it, so a recompile keeps it.
+    pub(crate) switchers: HashMap<(CallPath, CallingOp), SwitcherState>,
     /// What an op keeps between frames that is no output - a video
     /// decoder's cursor - per call and op.
     pub op_memory: Mutex<HashMap<(CallPath, OpIndex), Box<dyn Any + Send>>>,
@@ -389,6 +389,15 @@ impl SimulationState {
         first
     }
 
+    /// The clock of the clip at `path`, `None` before it is first shown.
+    pub(crate) fn clip_clock_of(&self, path: &CallPath) -> Option<ClipClock> {
+        self.call_steps.get(path)?.clip_clock
+    }
+
+    pub(crate) fn set_clip_clock(&mut self, path: CallPath, clock: ClipClock) {
+        self.call_steps.entry(path).or_default().clip_clock = Some(clock);
+    }
+
     /// How many steps the call at `path` ran, the current one included.
     pub(crate) fn steps_of(&self, path: &CallPath) -> u64 {
         self.call_steps.get(path).map_or(0, |steps| steps.count)
@@ -469,6 +478,9 @@ pub(crate) struct CallSteps {
     counted: OncePerGeneration,
     /// What it keeps between frames, stepped at a rate of its own.
     rate_state: Option<RateState>,
+    /// Its clock, as a clip of a switcher: where its time is, which a switcher derives from the
+    /// clock it receives (`WhileHidden`).
+    pub(crate) clip_clock: Option<ClipClock>,
 }
 
 impl CallSteps {
@@ -486,6 +498,7 @@ impl CallSteps {
         Self {
             count: self.count,
             rate_state,
+            clip_clock: self.clip_clock,
             ..Self::default()
         }
     }

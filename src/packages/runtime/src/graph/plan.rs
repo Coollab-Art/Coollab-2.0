@@ -6,7 +6,8 @@
 use crate::graph::PullKind;
 use crate::graph::loaded_executable::{LoadedExecutable, StateAccess};
 use crate::jobs::ModeKind;
-use crate::operations::{DataFunctionId, OpCall, SwitcherState, TickSchedule};
+use crate::graph::loaded_executable::CallingOp;
+use crate::operations::{ClipClock, DataFunctionId, OpCall, SwitcherState, TickSchedule};
 use crate::prelude::*;
 use std::collections::BTreeMap;
 
@@ -40,7 +41,7 @@ pub(crate) struct Planner<Op> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlanStateChange {
     Nothing,
-    /// A switcher's selection.
+    /// A switcher's selection, and its clips' clocks.
     Selection,
     /// The steps of its callee, at a rate of its own: run while the op is
     /// decided, they read every argument it passes.
@@ -245,19 +246,34 @@ impl<'a> PlanContext<'a> {
         Ok(self.state.changeable()?.states.history_mut(self.path, id))
     }
 
-    // HACK(Switcher) Until its PinSemantic redesign, a switcher keeps a state
-    // of its own, under its call path and position.
+    /// What the switcher shows, kept under the call it runs in and its site.
     pub(crate) fn switcher_state(&self) -> Option<&SwitcherState> {
-        self.state
-            .read()
-            .switchers
-            .get(&(self.path.clone(), self.op))
+        let key = (self.path.clone(), CallingOp::of(self.function, self.op));
+        self.state.read().switchers.get(&key)
     }
 
     /// The switcher's state, to change: a step's work, an error in a render.
     pub(crate) fn change_switcher_state(&mut self) -> Result<&mut SwitcherState> {
-        let key = (self.path.clone(), self.op);
+        let key = (self.path.clone(), CallingOp::of(self.function, self.op));
         Ok(self.state.changeable()?.switchers.entry(key).or_default())
+    }
+
+    /// The clock of the switcher's clip `callee`, kept with its call.
+    pub(crate) fn clip_clock(&self, callee: CallIndex) -> Result<Option<ClipClock>> {
+        let (_, path) = self.callee_path(callee)?;
+        Ok(self.state.read().clip_clock_of(&path))
+    }
+
+    /// Sets the clock of the switcher's clip `callee`: a step's work, an error in a render.
+    pub(crate) fn set_clip_clock(&mut self, callee: CallIndex, clock: ClipClock) -> Result<()> {
+        let (_, path) = self.callee_path(callee)?;
+        self.state.changeable()?.set_clip_clock(path, clock);
+        Ok(())
+    }
+
+    /// The step a call pulled now steps in (`SimulationState::step_generation`).
+    pub(crate) fn step_generation(&self) -> u64 {
+        self.state.read().step_generation
     }
 
     /// When the fixed-rate call ticks next, `None` before its first step:

@@ -443,12 +443,13 @@ fn switching_to_a_loading_scene_by_an_op() -> Arc<Executable> {
     let entry = DataFunctionCode {
         operations: vec![
             selector,
-            Operation::Switcher(OpSwitcher {
-                active_scene: InputPin::new(output_of(0)),
-                scenes: vec![scene],
-                transition: None,
-                roles: ForwardedRoles::default(),
-            }),
+            Operation::Switcher(switcher_op(
+                &mut functions,
+                &mut pool,
+                output_of(0),
+                vec![scene],
+                ForwardedRoles::default(),
+            )),
         ],
         constants: pool.constants,
         stored_reads: pool.stored_reads,

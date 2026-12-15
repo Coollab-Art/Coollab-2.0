@@ -8,7 +8,7 @@ mod tests;
 pub(crate) use call_pull::{DecidedCall, DecidedCalls, OpDecision, deduplicated, make_call};
 pub use state::PullKind;
 pub use state::{CallPath, ENTRY_PLACEMENT};
-pub(crate) use state::{SimulationState, StateAccess};
+pub(crate) use state::{CallingOp, SimulationState, StateAccess};
 
 use crate::graph::pin_resolver::CallArgument;
 use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
