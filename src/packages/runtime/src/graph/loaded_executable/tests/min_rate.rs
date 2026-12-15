@@ -3,8 +3,8 @@
 //! takes, each a step of its callee.
 
 use super::*;
-use crate::Clock;
 use crate::AuthoredId;
+use crate::Clock;
 use crate::UiNodePath;
 use crate::operations::{CallRate, MinRate};
 use slots::{ClockRole, SlotType};
@@ -298,7 +298,13 @@ fn a_call_capped_inside_a_substep_warns_on_both_nodes() {
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     // 1000 Hz in a substep of 10 ms takes 10 substeps, capped to 1.
-    let inner = calling_at_a_min_rate(scene, false, AuthoredId::new(0, 2), 1000.0, NonZeroU32::new(1));
+    let inner = calling_at_a_min_rate(
+        scene,
+        false,
+        AuthoredId::new(0, 2),
+        1000.0,
+        NonZeroU32::new(1),
+    );
     let inner = functions.add(inner).unwrap();
     let outer = calling_at_a_min_rate(inner, true, AuthoredId::new(0, 1), 100.0, None);
     let mut runtime = Runtime::new_headless().unwrap();

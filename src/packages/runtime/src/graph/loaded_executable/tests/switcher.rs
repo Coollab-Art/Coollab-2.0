@@ -160,7 +160,11 @@ fn only_a_clip_kept_running_steps_while_hidden() {
 fn what_a_placed_switcher_shows_is_published() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(switching_clips(|_| time_of_its_clock(), true, WhileHidden::Resume))
+        .instantiate(switching_clips(
+            |_| time_of_its_clock(),
+            true,
+            WhileHidden::Resume,
+        ))
         .unwrap();
     let clock = Clock::of_fixed_step(0, 0, Duration::from_millis(16), 60.0);
     shown_at(&mut runtime, &mut simulation, clock, 1);

@@ -157,7 +157,11 @@ impl BakeDecisions {
 
     /// Adds `inside`'s, those of the scene the UiNode `placed_by` places, each then that UiNode's:
     /// the one its scene's functions are seen through. Placed by no UiNode, each keeps its own.
-    pub(crate) fn extend_placed_by(&mut self, inside: &BakeDecisions, placed_by: Option<AuthoredId>) {
+    pub(crate) fn extend_placed_by(
+        &mut self,
+        inside: &BakeDecisions,
+        placed_by: Option<AuthoredId>,
+    ) {
         for bake in &inside.0 {
             self.record(RecordedBake {
                 ui_node: placed_by.or(bake.ui_node),

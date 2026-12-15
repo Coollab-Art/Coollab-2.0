@@ -6,8 +6,8 @@
 //! in two simulations key alike, and the cache store is shared
 //! (`219-Cache Store.md`). See `269-Value Store.md`.
 
-use crate::graph::Key;
 use crate::authored_id::AuthoredId;
+use crate::graph::Key;
 use crate::operations::Executable;
 use crate::operations::prelude::DataType;
 use crate::scene_id::SceneId;
@@ -57,10 +57,7 @@ impl fmt::Display for ValueKey {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ValueKey::AuthoredValue { scene, of, slot } => {
-                write!(
-                    formatter,
-                    "'{slot}' of {of} in the scene {scene}"
-                )
+                write!(formatter, "'{slot}' of {of} in the scene {scene}")
             }
             ValueKey::Shared(id) => write!(formatter, "the shared value {id}"),
             ValueKey::BuiltIn(value) => match *value {},

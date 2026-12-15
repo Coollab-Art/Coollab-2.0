@@ -344,8 +344,12 @@ impl OpSwitcher {
         } else {
             state.crossfade.and_then(|crossfade| {
                 let elapsed = crossfade.elapsed + frame.frame_delta;
-                (crossfade_duration.is_some_and(|duration| elapsed < duration))
-                    .then_some(Crossfade { elapsed, ..crossfade })
+                (crossfade_duration.is_some_and(|duration| elapsed < duration)).then_some(
+                    Crossfade {
+                        elapsed,
+                        ..crossfade
+                    },
+                )
             })
         };
         SwitcherState {
@@ -375,7 +379,9 @@ impl OpSwitcher {
             return Ok(None);
         };
         let NumberValue(seconds) = ctx.resolve(&transition.duration)?;
-        Ok(Some(Duration::try_from_secs_f64(seconds.max(0.0)).unwrap_or(Duration::MAX)))
+        Ok(Some(
+            Duration::try_from_secs_f64(seconds.max(0.0)).unwrap_or(Duration::MAX),
+        ))
     }
 
     /// The arguments of a call of `callee`: its role pins, its clock roles given `clock` for
@@ -620,8 +626,12 @@ mod tests {
     #[test]
     fn selecting_another_clip_starts_a_crossfade_from_the_shown_one() {
         let switcher = switcher(WhileHidden::Resume);
-        let state =
-            switcher.advanced(&showing_column_0(), Requested::Column(2), &FRAME, TWO_SECONDS);
+        let state = switcher.advanced(
+            &showing_column_0(),
+            Requested::Column(2),
+            &FRAME,
+            TWO_SECONDS,
+        );
         assert_eq!(state.shown(), shown(Some(2), Some(0)));
     }
 
@@ -654,8 +664,12 @@ mod tests {
     #[test]
     fn a_crossfade_moves_by_the_received_delta_and_ends_after_its_duration() {
         let switcher = switcher(WhileHidden::Resume);
-        let mut state =
-            switcher.advanced(&showing_column_0(), Requested::Column(2), &FRAME, TWO_SECONDS);
+        let mut state = switcher.advanced(
+            &showing_column_0(),
+            Requested::Column(2),
+            &FRAME,
+            TWO_SECONDS,
+        );
         let paused = ReceivedFrame {
             frame_delta: Duration::ZERO,
             ..FRAME
@@ -665,7 +679,10 @@ mod tests {
         for _ in 0..3 {
             state = switcher.advanced(&state, Requested::Column(2), &FRAME, TWO_SECONDS);
         }
-        assert_eq!(state.crossfade.unwrap().elapsed, Duration::from_millis(1500));
+        assert_eq!(
+            state.crossfade.unwrap().elapsed,
+            Duration::from_millis(1500)
+        );
         state = switcher.advanced(&state, Requested::Column(2), &FRAME, TWO_SECONDS);
         assert_eq!(state.shown(), shown(Some(2), None));
     }
@@ -731,7 +748,10 @@ mod tests {
         };
         for clock in advanced_clocks(&switcher, &clocks, &[1], &jump) {
             let clock = clock.unwrap().clock;
-            assert_eq!((clock.current_time_in_nanoseconds, clock.time_jump), (0, true));
+            assert_eq!(
+                (clock.current_time_in_nanoseconds, clock.time_jump),
+                (0, true)
+            );
         }
     }
 

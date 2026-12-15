@@ -48,7 +48,11 @@ pub(super) fn placing(call_sites: &[u64], unrelated_ops_before: usize) -> Arc<Ex
     Arc::new(functions.finish(entry).unwrap())
 }
 
-fn call(function: DataFunctionId, arguments: Vec<Operand>, call_site: Option<AuthoredId>) -> Operation {
+fn call(
+    function: DataFunctionId,
+    arguments: Vec<Operand>,
+    call_site: Option<AuthoredId>,
+) -> Operation {
     Operation::Call(OpCall {
         function,
         arguments: arguments
@@ -156,7 +160,12 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Executable> {
     let scene = functions.add(scene).unwrap();
     let mut pool = Pool::default();
     let caller = if through_a_switcher {
-        switcher(&mut functions, &mut pool, vec![scene], ForwardedRoles::default())
+        switcher(
+            &mut functions,
+            &mut pool,
+            vec![scene],
+            ForwardedRoles::default(),
+        )
     } else {
         call(scene, vec![], None)
     };

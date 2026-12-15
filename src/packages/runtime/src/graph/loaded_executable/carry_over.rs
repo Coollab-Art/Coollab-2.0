@@ -62,8 +62,8 @@ impl SimulationState {
                 continue;
             };
             let function = executable.function(resolved.current)?;
-            let found = (calling_op.op_in(function))
-                .and_then(|op| function.code.operations.get(op.0));
+            let found =
+                (calling_op.op_in(function)).and_then(|op| function.code.operations.get(op.0));
             if let Some(Operation::Switcher(op)) = found {
                 let carried = switcher.carried_over(op.columns.len());
                 self.switchers.insert((path, calling_op), carried);

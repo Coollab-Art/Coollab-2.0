@@ -11,7 +11,7 @@ use crate::operations::{
 use crate::operations::{EncodedField, OpUniformBuffer, Uniform};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{
-    Clock, EntryDeclaration, EntryParameter, AuthoredId, OpProfiler, OpSample, Runtime, SceneId,
+    AuthoredId, Clock, EntryDeclaration, EntryParameter, OpProfiler, OpSample, Runtime, SceneId,
     SetOutcome, Simulation, StoredRead, ValueKey, WriteOrigin, audio_argument, roles_only,
 };
 use slots::prelude::*;

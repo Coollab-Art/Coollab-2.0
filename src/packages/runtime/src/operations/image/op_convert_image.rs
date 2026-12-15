@@ -1,6 +1,6 @@
 use crate::operations::gpu::stored_from_pin;
 use crate::prelude::*;
-use crate::{Converted, AuthoredId, attached_to_ui_node};
+use crate::{AuthoredId, Converted, attached_to_ui_node};
 use slots::{AcceptedAsItIs, ColorLosses};
 use utils::{Error, user_error};
 

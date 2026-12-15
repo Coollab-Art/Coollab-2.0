@@ -2,8 +2,8 @@
 //! on its caller's clock, whatever the frame rate.
 
 use super::*;
-use crate::Clock;
 use crate::AuthoredId;
+use crate::Clock;
 use crate::UiNodePath;
 use crate::operations::{CallRate, FixedRate};
 use slots::prelude::FrequencyValue;

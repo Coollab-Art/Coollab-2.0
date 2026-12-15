@@ -15,7 +15,7 @@ use compiler::hir_graph::*;
 use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
-use runtime::{EntryDeclaration, AuthoredId, SceneId, ValueKey};
+use runtime::{AuthoredId, EntryDeclaration, SceneId, ValueKey};
 use slots::prelude::*;
 use slots::{SlotId, SlotPath};
 use std::sync::Arc;

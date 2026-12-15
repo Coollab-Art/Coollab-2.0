@@ -4,9 +4,9 @@
 //! chose and by its callees' outputs (`call_pull/`, `243-Planned Calls.md`).
 
 use crate::graph::PullKind;
+use crate::graph::loaded_executable::CallingOp;
 use crate::graph::loaded_executable::{LoadedExecutable, StateAccess};
 use crate::jobs::ModeKind;
-use crate::graph::loaded_executable::CallingOp;
 use crate::operations::{ClipClock, DataFunctionId, OpCall, SwitcherState, TickSchedule};
 use crate::prelude::*;
 use std::collections::BTreeMap;

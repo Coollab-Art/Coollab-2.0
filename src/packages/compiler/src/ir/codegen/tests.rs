@@ -10,12 +10,10 @@ use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blockin
 use runtime::operations::CallRate;
 use runtime::operations::prelude::WhileHidden;
 use runtime::operations::wgpu;
-use runtime::{EntryDeclaration, SceneId, ValueKey};
 use runtime::{AuthoredId, UiNodePath};
+use runtime::{EntryDeclaration, SceneId, ValueKey};
 use slots::SlotPath;
-use slots::prelude::{
-    ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, Value,
-};
+use slots::prelude::{ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, Value};
 use slots::{
     AcceptedEncodings, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, InheritedRole,
     InputSlot, InputSlotContract, Interface, LeafType, Member, OutputSlot, OutputSlotContract,
@@ -481,9 +479,10 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     };
     let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    add_clip(&mut switcher, Box::new(scene_of(radiance_f16(
-        AlphaEncoding::Premultiplied,
-    ))));
+    add_clip(
+        &mut switcher,
+        Box::new(scene_of(radiance_f16(AlphaEncoding::Premultiplied))),
+    );
     add_clip(&mut switcher, Box::new(scene_of(Stored::SRGB_U8_STRAIGHT)));
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);

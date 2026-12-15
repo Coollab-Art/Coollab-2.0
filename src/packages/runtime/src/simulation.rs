@@ -1,9 +1,9 @@
 use crate::Clock;
+use crate::UiNodePath;
 use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{CallPath, CallingOp, LoadedExecutable, SimulationState};
-use crate::UiNodePath;
-use crate::operations::prelude::ShownColumns;
 use crate::jobs::HeldJobs;
+use crate::operations::prelude::ShownColumns;
 use crate::prelude::*;
 use crate::tables::AuthoredTables;
 use crate::value_store::ValueStore;
