@@ -34,6 +34,7 @@ pub mod render;
 pub mod runtime;
 pub mod scene;
 mod show_in_file_manager;
+pub mod switcher;
 pub mod table;
 pub mod tasks;
 pub mod user_settings;

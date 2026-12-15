@@ -2,6 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
+use crate::command::commands::switcher::AddLayer;
 use crate::document::{AuthoredSceneSpec, Edit, graph_scene_edits, new_scene_id};
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
@@ -12,8 +13,9 @@ use serde::Deserialize;
 use strum::IntoEnumIterator;
 use utils::Result;
 
-/// Add a scene after the others - a node graph made from a template, or a
-/// particle scene - and show it. Answers with its id.
+/// Add a scene after the others - a node graph made from a template, a
+/// particle scene, or a Switcher of four columns and one layer - and show it.
+/// Answers with its id.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Add {
@@ -31,11 +33,13 @@ pub enum NewScene {
         #[schemars(with = "crate::command::schema::Dimension")]
         dimension: Dimension,
     },
+    Switcher,
 }
 
 impl NewScene {
     /// What the user can add: a graph of each template, then a particle
     /// scene.
+    // TODO(Switcher) offer a Switcher once its grid shows: the canvas shows none of it yet.
     pub fn offered() -> Vec<NewScene> {
         (GraphTemplate::iter().map(|template| NewScene::Graph { template }))
             // TODO(Particles) a 3D particle scene, once a 3D renderer draws one.
@@ -50,6 +54,7 @@ impl NewScene {
         match self {
             NewScene::Graph { template } => template.label(),
             NewScene::Particles { .. } => AuthoredSceneKind::Particles.label(),
+            NewScene::Switcher => "Switcher",
         }
     }
 }
@@ -71,9 +76,29 @@ impl Command for Add {
                 }),
                 metadata: EntryMetadata::default(),
             }],
+            NewScene::Switcher => vec![
+                Edit::AddScene {
+                    id,
+                    name,
+                    spec: AuthoredSceneSpec::Switcher,
+                    metadata: EntryMetadata::default(),
+                },
+                // An arbitrary width, which the user changes.
+                Edit::SetColumnCount {
+                    scene: id,
+                    count: 4,
+                },
+            ],
         };
         for edit in edits {
             ctx.apply(edit)?;
+        }
+        if matches!(self.scene, NewScene::Switcher) {
+            Box::new(AddLayer {
+                scene: id,
+                name: None,
+            })
+            .execute(ctx)?;
         }
         ctx.node_graph.show_scene(id);
         Ok(CommandOutput::Json(serde_json::json!({ "scene": id })).into())
