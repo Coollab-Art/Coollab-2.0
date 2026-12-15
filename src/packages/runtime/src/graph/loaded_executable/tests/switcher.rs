@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::operations::WhileHidden;
+use crate::operations::prelude::ShownColumns;
+use crate::{NodeId, UiNodePath};
 use slots::SlotType;
 use std::time::Duration;
 
@@ -54,6 +56,7 @@ fn switching_clips(
     };
     let mut switcher = switcher_op(&mut functions, &mut pool, column, vec![clip, clip], roles);
     switcher.while_hidden = vec![while_hidden; 2];
+    switcher.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 9)));
     switcher.clock = crate::operations::ReceivedClock {
         current_time: InputPin::new(Operand::Parameter(0)),
         frame_delta: InputPin::new(Operand::Parameter(1)),
@@ -149,4 +152,25 @@ fn only_a_clip_kept_running_steps_while_hidden() {
         }
         assert_eq!(clip_steps(&simulation), [hidden_steps, 2]);
     }
+}
+
+/// What a switcher a UiNode placed shows is published, by column, under that UiNode.
+#[test]
+fn what_a_placed_switcher_shows_is_published() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(switching_clips(|_| time_of_its_clock(), true, WhileHidden::Resume))
+        .unwrap();
+    let clock = Clock::of_fixed_step(0, 0, Duration::from_millis(16), 60.0);
+    shown_at(&mut runtime, &mut simulation, clock, 1);
+    assert_eq!(
+        simulation.switchers_shown(),
+        [(
+            UiNodePath::of_ui_node(NodeId::new(0, 9)),
+            ShownColumns {
+                shown: Some(1),
+                outgoing: None
+            }
+        )]
+    );
 }

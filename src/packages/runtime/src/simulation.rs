@@ -1,6 +1,8 @@
 use crate::Clock;
 use crate::gpu::wgpu_context::DeviceGeneration;
-use crate::graph::{LoadedExecutable, SimulationState};
+use crate::graph::{CallingOp, LoadedExecutable, SimulationState};
+use crate::UiNodePath;
+use crate::operations::prelude::ShownColumns;
 use crate::jobs::HeldJobs;
 use crate::prelude::*;
 use crate::tables::AuthoredTables;
@@ -185,5 +187,16 @@ impl Simulation {
     /// recompile keeps it (`take_state_from`).
     pub fn stepped_on(&self) -> Option<Clock> {
         self.stepped_on
+    }
+
+    /// What each switcher a UiNode placed shows after the last step, by the UiNode placing it:
+    /// listed once per call reaching it, so a scene placed twice lists its switchers twice.
+    pub fn switchers_shown(&self) -> Vec<(UiNodePath, ShownColumns)> {
+        (self.state.switchers.iter())
+            .filter_map(|((_, calling_op), state)| match calling_op {
+                CallingOp::Placed(site) => Some((site.clone(), state.shown())),
+                CallingOp::Unplaced(_) => None,
+            })
+            .collect()
     }
 }

@@ -105,16 +105,17 @@ impl WhileHidden {
 /// What the clip `from` fades out from while a crossfade runs, and for how long it has run.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Crossfade {
-    /// The clip fading out, by its index in `scenes`; `None` fading in from nothing.
+    /// The column fading out; `None` fading in from nothing.
     from: Option<usize>,
     elapsed: Duration,
 }
 
 /// What a switcher keeps between frames, under its call path and its site
-/// (`SimulationState::switchers`): the clip it shows, and the crossfade under way.
+/// (`SimulationState::switchers`): the column it shows, and the crossfade under way. By column
+/// rather than by clip, so a recompile adding a clip keeps showing the same cell.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SwitcherState {
-    /// By its index in `scenes`; `None` showing nothing.
+    /// `None` showing nothing.
     shown: Option<usize>,
     crossfade: Option<Crossfade>,
     /// The generation whose step advanced it: a step resumed after a pending job is the same
@@ -125,13 +126,13 @@ pub(crate) struct SwitcherState {
 impl SwitcherState {
     /// What a recompiled switcher at the same place keeps: what it shows, and the crossfade.
     /// Destructured, so a new field says whether it is carried over.
-    pub(crate) fn carried_over(self, clips: usize) -> Self {
+    pub(crate) fn carried_over(self, columns: usize) -> Self {
         let Self {
             shown,
             crossfade,
             advanced_in: _,
         } = self;
-        let in_range = |clip: Option<usize>| clip.filter(|clip| *clip < clips);
+        let in_range = |column: Option<usize>| column.filter(|column| *column < columns);
         Self {
             shown: in_range(shown),
             crossfade: crossfade.map(|crossfade| Crossfade {
@@ -142,11 +143,25 @@ impl SwitcherState {
         }
     }
 
-    /// The clip it shows, and the one fading out while a crossfade runs, by their indices in its
-    /// scenes.
-    pub(crate) fn shown(&self) -> (Option<usize>, Option<usize>) {
+    /// The column it shows, and the one fading out while a crossfade runs.
+    pub(crate) fn shown_columns(&self) -> (Option<usize>, Option<usize>) {
         (self.shown, self.crossfade.and_then(|crossfade| crossfade.from))
     }
+
+    /// What it shows, for whoever draws it.
+    pub(crate) fn shown(&self) -> ShownColumns {
+        let (shown, outgoing) = self.shown_columns();
+        ShownColumns { shown, outgoing }
+    }
+}
+
+/// What a switcher shows (`Simulation::switchers_shown`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ShownColumns {
+    /// The column it shows; `None` showing nothing.
+    pub shown: Option<usize>,
+    /// The column fading out while a crossfade runs.
+    pub outgoing: Option<usize>,
 }
 
 /// The clock of one clip, kept with its call (`CallSteps`): where its time is, and whether its
@@ -208,16 +223,24 @@ impl OpSwitcher {
         usize::try_from(column).map_or(Requested::Nothing, Requested::Column)
     }
 
-    /// The clip `requested` makes it show, from `shown`: an empty cell, or a column past the
+    /// The column `requested` makes it show, from `shown`: an empty cell, or a column past the
     /// last, keeps it.
-    fn clip_to_show(&self, requested: Requested, shown: Option<usize>) -> Option<usize> {
+    fn column_to_show(&self, requested: Requested, shown: Option<usize>) -> Option<usize> {
         match requested {
             Requested::Nothing => None,
             Requested::Column(column) => match self.columns.get(column) {
-                Some(Some(clip)) => Some(*clip),
+                Some(Some(_)) => Some(column),
                 Some(None) | None => shown,
             },
         }
+    }
+
+    /// The clip `state` shows, and the one fading out while a crossfade runs, by their indices
+    /// in `scenes`.
+    fn shown_clips(&self, state: &SwitcherState) -> (Option<usize>, Option<usize>) {
+        let clip_of = |column: Option<usize>| self.columns.get(column?).copied().flatten();
+        let (shown, outgoing) = state.shown_columns();
+        (clip_of(shown), clip_of(outgoing))
     }
 
     /// `state` one step on: the clip `requested` shows, a crossfade starting on a switch where
@@ -230,7 +253,7 @@ impl OpSwitcher {
         frame: &ReceivedFrame,
         duration: Option<Duration>,
     ) -> SwitcherState {
-        let shown = self.clip_to_show(requested, state.shown);
+        let shown = self.column_to_show(requested, state.shown);
         let crossfade = if shown != state.shown {
             duration
                 .filter(|duration| !duration.is_zero())
@@ -399,7 +422,7 @@ impl OpSwitcher {
             let fade = duration.filter(|_| !first_step);
             state = self.advanced(&state, requested, &frame, fade);
             state.advanced_in = Some(ctx.step_generation());
-            let (shown, outgoing) = state.shown();
+            let (shown, outgoing) = self.shown_clips(&state);
             let showing: Vec<usize> = shown.into_iter().chain(outgoing).collect();
             clocks = self.advanced_clocks(&clocks, &showing, &frame);
             for (clip, clock) in clocks.iter().enumerate() {
@@ -434,17 +457,17 @@ impl OpSwitcher {
                 ),
             })
         };
-        let (shown, _) = state.shown();
+        let (shown, outgoing) = self.shown_clips(&state);
         let mut calls = vec![call_of(ctx, shown)?];
         let mut output = 0;
-        let crossfade = match (state.crossfade, duration) {
+        let progress = match (state.crossfade, duration) {
             (Some(crossfade), Some(duration)) if self.transition.is_some() => {
-                Some((crossfade, crossfade.elapsed.as_secs_f64() / duration.as_secs_f64()))
+                Some(crossfade.elapsed.as_secs_f64() / duration.as_secs_f64())
             }
             _ => None,
         };
-        if let Some((crossfade, progress)) = crossfade {
-            calls.push(call_of(ctx, crossfade.from)?);
+        if let Some(progress) = progress {
+            calls.push(call_of(ctx, outgoing)?);
             output = calls.len();
             let transition = self.transition_callee();
             let mut arguments = vec![
@@ -466,7 +489,7 @@ impl OpSwitcher {
             .collect::<Result<_>>()?;
         // The clocks reach the calls as arguments, keyed by their values; the choice says
         // which clips they are.
-        let choice = Key::of(&(shown, crossfade.map(|(crossfade, _)| crossfade.from)));
+        let choice = Key::of(&(shown, progress.map(|_| outgoing)));
         Ok(CallPlan {
             callee_steps,
             ..CallPlan::calls(choice, calls, Some(output))
@@ -542,7 +565,7 @@ mod tests {
         }
     }
 
-    fn showing_clip_0() -> SwitcherState {
+    fn showing_column_0() -> SwitcherState {
         SwitcherState {
             shown: Some(0),
             ..SwitcherState::default()
@@ -562,8 +585,8 @@ mod tests {
     fn selecting_another_clip_starts_a_crossfade_from_the_shown_one() {
         let switcher = switcher(WhileHidden::Resume);
         let state =
-            switcher.advanced(&showing_clip_0(), Requested::Column(2), &FRAME, TWO_SECONDS);
-        assert_eq!(state.shown(), (Some(1), Some(0)));
+            switcher.advanced(&showing_column_0(), Requested::Column(2), &FRAME, TWO_SECONDS);
+        assert_eq!(state.shown_columns(), (Some(2), Some(0)));
     }
 
     /// Selecting an empty cell, or a column past the last, keeps what it shows: a pad mapped to
@@ -573,12 +596,12 @@ mod tests {
         let switcher = switcher(WhileHidden::Resume);
         for column in [1, 7] {
             let state = switcher.advanced(
-                &showing_clip_0(),
+                &showing_column_0(),
                 Requested::Column(column),
                 &FRAME,
                 TWO_SECONDS,
             );
-            assert_eq!(state.shown(), (Some(0), None));
+            assert_eq!(state.shown_columns(), (Some(0), None));
         }
     }
 
@@ -586,8 +609,8 @@ mod tests {
     #[test]
     fn selecting_nothing_fades_the_shown_clip_out() {
         let switcher = switcher(WhileHidden::Resume);
-        let state = switcher.advanced(&showing_clip_0(), Requested::Nothing, &FRAME, TWO_SECONDS);
-        assert_eq!(state.shown(), (None, Some(0)));
+        let state = switcher.advanced(&showing_column_0(), Requested::Nothing, &FRAME, TWO_SECONDS);
+        assert_eq!(state.shown_columns(), (None, Some(0)));
     }
 
     /// A crossfade moves by the frame delta it receives, so it pauses with the root clock and
@@ -596,7 +619,7 @@ mod tests {
     fn a_crossfade_moves_by_the_received_delta_and_ends_after_its_duration() {
         let switcher = switcher(WhileHidden::Resume);
         let mut state =
-            switcher.advanced(&showing_clip_0(), Requested::Column(2), &FRAME, TWO_SECONDS);
+            switcher.advanced(&showing_column_0(), Requested::Column(2), &FRAME, TWO_SECONDS);
         let paused = ReceivedFrame {
             frame_delta: Duration::ZERO,
             ..FRAME
@@ -608,7 +631,7 @@ mod tests {
         }
         assert_eq!(state.crossfade.unwrap().elapsed, Duration::from_millis(1500));
         state = switcher.advanced(&state, Requested::Column(2), &FRAME, TWO_SECONDS);
-        assert_eq!(state.shown(), (Some(1), None));
+        assert_eq!(state.shown_columns(), (Some(2), None));
     }
 
     /// The time of clip 0 after being shown for two frames, hidden for two, then shown again,
