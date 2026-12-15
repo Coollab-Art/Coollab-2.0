@@ -8,7 +8,6 @@ use crate::coollab_tests;
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
-use runtime::AuthoredId;
 use runtime::ValueKey;
 use runtime::operations::prelude::VideoEnding;
 use scene_format::{SceneId, Scenes};
@@ -31,7 +30,7 @@ fn video_project(file: &str, ending: VideoEnding) -> Result<Project> {
     let video = ui_node("video", StoredKind::Scene(PlacedScene::new(VIDEO)));
     let ending_key = ValueKey::AuthoredValue {
         scene: ROOT,
-        of: AuthoredId::from(video.id()),
+        of: video.id().as_authored(),
         slot: SlotPath::of_slot(SlotId::new("ending")?),
     };
     let mut scenes = Scenes::new();

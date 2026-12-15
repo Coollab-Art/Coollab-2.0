@@ -1,4 +1,4 @@
-use crate::document::Document;
+use crate::document::{Document, NodeId};
 use egui_extras::{Column, TableBuilder};
 use runtime::{AppliedWrite, ValueKey, ValueStore};
 use std::time::Duration;
@@ -59,7 +59,7 @@ fn describe_key(key: &ValueKey, document: &Document) -> String {
             slot,
         } => {
             let node_name = document
-                .node((*node).into())
+                .node(NodeId::from_authored(*node))
                 .map(|placed| placed.payload.name(document.entries()));
             let scene_name = document.scene(*scene).map(|scene| scene.name());
             match (node_name, scene_name) {

@@ -1,4 +1,4 @@
-use crate::document::Document;
+use crate::document::{Document, NodeId};
 use compiler::BakeDecisions;
 use egui_extras::{Column, TableBuilder};
 
@@ -30,7 +30,7 @@ pub fn show_bake_decisions(ui: &mut egui::Ui, decisions: &BakeDecisions, documen
                 let node = (bake.ui_node).map_or_else(
                     || "-".to_owned(),
                     |id| {
-                        (document.node(id.into())).map_or_else(
+                        (document.node(NodeId::from_authored(id))).map_or_else(
                             || id.to_string(),
                             |node| node.payload.name(document.entries()),
                         )

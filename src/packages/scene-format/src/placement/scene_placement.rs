@@ -220,7 +220,7 @@ impl<I, A> ScenePlacement<I, A> {
         if let Some(size) = render_size {
             plug_render_size(&mut call, size)?;
         }
-        call.call_site = Some(UiNodePath::inside(at.enclosing, self.id.into()));
+        call.call_site = Some(UiNodePath::inside(at.enclosing, self.id.as_authored()));
         call.bake_setting = self.quality.bake_setting;
         if let Some(implicit) = arrivals.implicit {
             call.input_pin(implicit.id.as_str())?
@@ -273,7 +273,7 @@ impl<I, A> ScenePlacement<I, A> {
         split: &BTreeSet<SlotPath>,
     ) -> PlacementWiring<'w> {
         PlacementWiring::new(
-            (at.host_scene, self.id.into()),
+            (at.host_scene, self.id.as_authored()),
             &self.values_set_by_owner,
             interface,
             bound_types,

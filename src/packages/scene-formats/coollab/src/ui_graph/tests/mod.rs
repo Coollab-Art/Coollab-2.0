@@ -246,7 +246,7 @@ fn ui_node_of(kind: StoredKind, label: &str) -> UiNode {
 fn nesting(mut owner: UiNode, input: &str, scene: SceneId, label: &str, output: &str) -> UiNode {
     let id = owned_id(owner.id(), &SlotId::new(input).unwrap(), scene);
     let placement = Placement::new(
-        id.into(),
+        id.of_its_placement(),
         label,
         Placed::Scene(scene),
         CompileTimeValues::new(),
@@ -370,7 +370,7 @@ fn unwired_inputs_read(executable: &Executable) -> Vec<(NodeId, String)> {
                 slot,
             } => {
                 assert_eq!(*scene, GRAPH_ID);
-                Some((NodeId::from(*node), slot.to_string()))
+                Some((NodeId::from_authored(*node), slot.to_string()))
             }
             ValueKey::Shared(_) | ValueKey::BuiltIn(_) => None,
         })
@@ -528,7 +528,7 @@ fn a_scene_that_does_not_compile_points_at_its_node() {
     let error = compile_against(&previewed, &scenes()).unwrap_err();
     assert_eq!(
         error.find::<AuthoredId>(),
-        Some(&previewed.graph.nodes[1].id().into())
+        Some(&previewed.graph.nodes[1].id().as_authored())
     );
 }
 
@@ -549,7 +549,7 @@ fn a_scene_s_warning_points_at_its_node() {
     };
     assert_eq!(
         warning.find::<AuthoredId>(),
-        Some(&previewed.graph.nodes[0].id().into())
+        Some(&previewed.graph.nodes[0].id().as_authored())
     );
 }
 

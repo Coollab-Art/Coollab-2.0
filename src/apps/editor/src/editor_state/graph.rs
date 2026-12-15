@@ -48,7 +48,7 @@ pub(super) fn node_of(error: &Error, node_ids: &[NodeId]) -> Option<NodeId> {
     attached
         .into_iter()
         .rev()
-        .map(|node| NodeId::from(*node))
+        .map(|node| NodeId::from_authored(*node))
         .find(|node| node_ids.contains(node))
 }
 
@@ -844,15 +844,12 @@ mod tests {
         let (inside, placing, other) = (NodeId::new(1, 0), NodeId::new(1, 1), NodeId::new(2, 0));
         let graph = [placing, other];
         let error = user_error!("broken")
-            .attach(AuthoredId::from(inside))
+            .attach(inside.as_authored())
             .context("the scene")
-            .attach(AuthoredId::from(placing));
+            .attach(placing.as_authored());
         assert_eq!(node_of(&error, &graph), Some(placing));
         assert_eq!(
-            node_of(
-                &user_error!("broken").attach(AuthoredId::from(inside)),
-                &graph
-            ),
+            node_of(&user_error!("broken").attach(inside.as_authored()), &graph),
             None
         );
     }

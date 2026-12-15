@@ -239,7 +239,7 @@ impl PreviewProfile {
                     sample,
                     node: sample
                         .call_site
-                        .map(NodeId::from)
+                        .map(NodeId::from_authored)
                         .and_then(|node| Some((node, names.get(&node)?.clone()))),
                     cpu: self.profiler.cpu_statistics(&sample.id),
                     gpu: self.profiler.gpu_statistics(&sample.id),
@@ -249,7 +249,7 @@ impl PreviewProfile {
         let reused: BTreeSet<NodeId> = pulls
             .iter()
             .flat_map(|pull_profile| pull_profile.reused_calls.iter().flatten().copied())
-            .map(NodeId::from)
+            .map(NodeId::from_authored)
             .collect();
         let reused_nodes = reused
             .into_iter()
@@ -362,7 +362,7 @@ fn node_times<'a>(
             } else {
                 cost.cpu_time
             };
-            *times.entry(NodeId::from(node)).or_default() += time;
+            *times.entry(NodeId::from_authored(node)).or_default() += time;
         }
     }
     times

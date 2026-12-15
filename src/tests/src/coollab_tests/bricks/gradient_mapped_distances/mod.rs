@@ -12,7 +12,6 @@ use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, shipped_modules};
-use runtime::AuthoredId;
 use runtime::{AuthoredTables, TableId};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{LeafType, NamedTable, SlotId, SlotPath, SlotType, TableRows, ValueType};
@@ -27,7 +26,7 @@ pub fn test() -> Result<Project> {
     let gradient = ui_node("gradient", StoredKind::Scene(PlacedScene::new(GRADIENT)));
     let keys = TableId::of_unwired_input(
         ROOT,
-        AuthoredId::from(gradient.id()),
+        gradient.id().as_authored(),
         &SlotPath::of_slot(SlotId::new("keys")?),
     );
     let graph = UiGraph::new(

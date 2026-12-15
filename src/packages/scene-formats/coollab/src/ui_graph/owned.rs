@@ -17,7 +17,7 @@ use crate::ui_graph::NodeId;
 use crate::{
     CompileTimeValues, DEFAULT_FUNCTION_INPUT, Nested, PlacedAs, PlacedScene, Placement, UiNodeKind,
 };
-use scene_format::{Placed, Scene, SceneId, ScenePlacementId, Scenes};
+use scene_format::{Placed, Scene, SceneId, Scenes};
 use slots::{
     DefaultFunction, Dimension, InputSlot, Interface, LibraryEntryId, PassableScene, SlotId,
     SlotPath, TableRows, UsersWires,
@@ -129,7 +129,7 @@ impl NestedToPlace {
     /// It, as a placement nested in a UiGraph.
     pub fn to_nested(&self) -> Nested {
         let mut placement = Placement::new(
-            ScenePlacementId::from(self.id),
+            self.id.of_its_placement(),
             self.name.clone(),
             Placed::Scene(self.scene),
             CompileTimeValues::new(),
@@ -637,7 +637,7 @@ pub fn place_owned_defaults(
 /// Nests `nested` in the input `input` of the placement `owner` of `ui_graph`: a UiNode's, one
 /// nested in it, or an Input UiNode's function standing in for its input.
 fn nest(ui_graph: &mut UiGraph, owner: NodeId, input: SlotId, nested: Nested) -> Result<()> {
-    let id = ScenePlacementId::from(owner);
+    let id = owner.of_its_placement();
     for node in &mut ui_graph.nodes {
         if let UiNodeKind::Input(_) = node.kind
             && node.id() == owner
@@ -694,7 +694,7 @@ impl OwnedNodesView for UiGraph {
             }
             _ => return None,
         };
-        Some(NodeId::from(nested.placement.id.0))
+        Some(NodeId::placing(nested.placement.id))
     }
 
     fn holds_table(&self, _: NodeId, _: &SlotPath) -> bool {

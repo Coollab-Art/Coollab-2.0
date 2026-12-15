@@ -24,7 +24,6 @@ use coollab_formats::{
     OutputDeclaration, PlacedScene, Placement, StoredKind, ValueDeclaration, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::AuthoredId;
 use runtime::{AuthoredTables, TableId};
 use scene_format::{FileFormat, Placed, Scene, SceneHashes, SceneId, Scenes};
 use slots::{BridgeStep, EditingSpec, LeafType, LibraryEntryId, SlotId, SlotType, ValueType};
@@ -97,7 +96,7 @@ pub(super) fn as_the_document_holds(
 ) -> Result<()> {
     let set: Vec<TableId> = tables.ids().collect();
     for (node, slot, table) in place_owned_defaults(graph, scenes, None)? {
-        let id = TableId::of_unwired_input(graph.scene, AuthoredId::from(node), &slot);
+        let id = TableId::of_unwired_input(graph.scene, node.as_authored(), &slot);
         if !set.contains(&id) {
             tables.set(id, table.cells()?);
         }
@@ -163,7 +162,7 @@ fn nest(
     let input = SlotId::new(input)?;
     let id = owned_id(owner.id(), &input, scene);
     let placement = Placement::new(
-        id.into(),
+        id.of_its_placement(),
         label,
         Placed::Scene(scene),
         CompileTimeValues::new(),

@@ -23,7 +23,7 @@ pub(super) fn quality_editor(
         .id_salt(("inspector_advanced", id))
         .show(ui, |ui| {
             bake_row(ui, id, quality.bake_setting, commands);
-            let mut decided = bake_decisions.of_ui_node(id.into()).peekable();
+            let mut decided = bake_decisions.of_ui_node(id.as_authored()).peekable();
             if decided.peek().is_none() {
                 return hint(
                     ui,

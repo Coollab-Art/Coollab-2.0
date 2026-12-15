@@ -15,7 +15,6 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, PlacedScene, StoredKind};
 use glam::DVec2;
-use runtime::AuthoredId;
 use runtime::ValueKey;
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, Position2DValue, Value};
@@ -250,7 +249,7 @@ fn rainbow_over_gradient(mode: &str) -> Result<Project> {
 fn pin_key(node: &UiNode, input: &str) -> Result<ValueKey> {
     Ok(ValueKey::AuthoredValue {
         scene: ROOT,
-        of: AuthoredId::from(node.id()),
+        of: node.id().as_authored(),
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }

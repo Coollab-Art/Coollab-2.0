@@ -398,8 +398,8 @@ mod tests {
         RadianceToColor, ReadIn, ReadOut, ResolvedFit, ResolvedValueConversion, Rounding, Route,
         Tempo, TimeUnit, TruthThreshold, ValueRange, oklab_from_linear_srgb,
     };
-    use utils::ImageSize;
     use strum::IntoEnumIterator;
+    use utils::ImageSize;
 
     fn op(to: DataType, value_type_step: Option<ValueTypeStep>) -> OpConvert {
         OpConvert {

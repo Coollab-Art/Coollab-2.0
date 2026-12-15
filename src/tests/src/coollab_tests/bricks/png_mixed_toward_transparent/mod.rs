@@ -12,7 +12,6 @@ use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, ValueDeclaration, own_ui_node_value_key,
 };
-use runtime::AuthoredId;
 use runtime::ValueKey;
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{ColorValue, PercentageValue, Value};
@@ -41,7 +40,7 @@ pub fn test() -> Result<Project> {
         (
             ValueKey::AuthoredValue {
                 scene: ROOT,
-                of: AuthoredId::from(mix.id()),
+                of: mix.id().as_authored(),
                 slot: SlotPath::of_slot(SlotId::new("t")?),
             },
             Value::Percentage(PercentageValue(0.25)),

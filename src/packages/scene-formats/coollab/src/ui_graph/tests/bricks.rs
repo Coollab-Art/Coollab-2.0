@@ -1031,7 +1031,7 @@ fn an_unwired_table_input_reads_the_table_its_ui_node_holds() {
     };
     assert_eq!(
         *table,
-        TableId::of_unwired_input(GRAPH_ID, keyed.id().into(), &keys)
+        TableId::of_unwired_input(GRAPH_ID, keyed.id().as_authored(), &keys)
     );
 }
 
@@ -1065,7 +1065,8 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     let TableCellsSource::Stored { table } = &reads[0].source else {
         panic!("a constant table read");
     };
-    let held = TableId::of_unwired_input(GRAPH_ID, keyed.id.into(), &SlotPath::of_slot(keys));
+    let held =
+        TableId::of_unwired_input(GRAPH_ID, keyed.id.as_authored(), &SlotPath::of_slot(keys));
     assert_eq!(*table, held);
 
     let setting_no_input = RING.replace("inputs: {keys", "inputs: {knots");
@@ -1141,7 +1142,7 @@ fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
         KEYED_CURVE_ID,
     );
     let keys = SlotPath::of_slot(SlotId::new("keys").unwrap());
-    let held = TableId::of_unwired_input(GRAPH_ID, curve.into(), &keys);
+    let held = TableId::of_unwired_input(GRAPH_ID, curve.as_authored(), &keys);
     for read in reads {
         assert!(matches!(&read.source, TableCellsSource::Stored { table } if *table == held));
     }

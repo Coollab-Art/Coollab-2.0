@@ -94,7 +94,7 @@ impl ParticleSystemUiNodes<'_> {
         (HirParticleSystem::overridden_columns(self.parts.settings.dimension, &sources)
             .unwrap_or_default())
         .into_iter()
-        .map(|overridden| overridden.map_ids(|path| NodeId::from(path.outermost())))
+        .map(|overridden| overridden.map_ids(|path| NodeId::from_authored(path.outermost())))
         .filter(|overridden| overridden.ui_node != overridden.rule)
         .collect()
     }

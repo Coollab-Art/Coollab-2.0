@@ -14,7 +14,6 @@ use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{DrawnBy, PlacedScene, StoredKind};
-use runtime::AuthoredId;
 use runtime::{AuthoredTables, TableId, ValueKey};
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, Value};
@@ -101,7 +100,7 @@ fn shipped_drawn(
     if let Some((named, written)) = keys {
         let table = AuthoredTable::of_declared(&named, &TableRows::read(&named, &written)?)?;
         tables.set(
-            TableId::of_unwired_input(ROOT, AuthoredId::from(node.id()), &at("keys")?),
+            TableId::of_unwired_input(ROOT, node.id().as_authored(), &at("keys")?),
             table.cells()?,
         );
     }
@@ -109,7 +108,7 @@ fn shipped_drawn(
         .map(|(input, value)| -> Result<(ValueKey, Value)> {
             let key = ValueKey::AuthoredValue {
                 scene: ROOT,
-                of: AuthoredId::from(node.id()),
+                of: node.id().as_authored(),
                 slot: at(input)?,
             };
             Ok((key, value))

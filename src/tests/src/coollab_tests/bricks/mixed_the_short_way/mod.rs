@@ -11,7 +11,6 @@ use crate::test_definition::Authored;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, shipped_modules};
-use runtime::AuthoredId;
 use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{NumberValue, PercentageValue, Value};
@@ -75,7 +74,7 @@ pub fn test() -> Result<Project> {
 fn input_of(node: NodeId, input: &str) -> Result<ValueKey> {
     Ok(ValueKey::AuthoredValue {
         scene: ROOT,
-        of: AuthoredId::from(node),
+        of: node.as_authored(),
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }

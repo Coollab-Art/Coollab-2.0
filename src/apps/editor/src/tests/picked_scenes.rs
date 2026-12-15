@@ -180,7 +180,7 @@ fn a_picked_scene_is_called_on_each_row() {
     // Nothing picked yet: the compile says so, on the UiNode.
     let error = editor.take_error().unwrap();
     assert_eq!(error.kind(), ErrorKind::User);
-    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row.into()));
+    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row.as_authored()));
 
     let compiles = editor.compiles_ended();
     pick(&mut editor, on_each_row, built_in("test.double_x").into());
@@ -247,7 +247,7 @@ fn a_picked_scene_gone_is_an_error_on_its_node() {
     editor.settle();
     let error = editor.take_error().unwrap();
     assert_eq!(error.kind(), ErrorKind::User);
-    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row.into()));
+    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row.as_authored()));
 }
 
 /// Filter, built in, on a table of `x` and `y`: its dropdown lists the

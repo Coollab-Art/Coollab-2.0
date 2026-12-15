@@ -16,7 +16,13 @@
 // the deriving enum is defined inside this crate.
 extern crate self as runtime;
 
+// What `authored_id_type!` emits paths into, so a crate declaring an id needs none of them as
+// a dependency of its own.
+#[doc(hidden)]
+pub use {schemars, serde, utils};
+
 mod audio_argument;
+mod authored_id;
 mod buffer_data;
 mod clock;
 mod count_data;
@@ -30,7 +36,6 @@ mod image_data;
 mod index_buffer_data;
 mod jobs;
 mod live_clock;
-mod authored_id;
 mod op_profiler;
 // Native only: loads the NDI runtime as a native library.
 #[cfg(not(target_arch = "wasm32"))]
@@ -49,6 +54,7 @@ mod vertex_buffer_data;
 mod wall_clock;
 
 pub use audio_argument::{audio_argument, silent_audio_argument};
+pub use authored_id::{AuthoredId, TypedAuthoredId, UiNodePath, attached_to_ui_node};
 pub use buffer_data::{
     BoolByte, BufferData, BufferElement, OpaqueSrgbF64, PendingBufferReadback, StraightSrgbF64,
     TextColumn, TextColumnBuilder, buffer_element_size_in_bytes,
@@ -78,7 +84,6 @@ pub use jobs::{
     ReadbackJob, Spawn,
 };
 pub use live_clock::{LiveClock, PlaybackSpeed};
-pub use authored_id::{AuthoredId, UiNodePath, attached_to_ui_node};
 pub use op_profiler::{
     NodeCost, OpCallId, OpOutcome, OpProfiler, OpSample, OpStatistics, PullGpuTime, PullOutcome,
     PullProfile,

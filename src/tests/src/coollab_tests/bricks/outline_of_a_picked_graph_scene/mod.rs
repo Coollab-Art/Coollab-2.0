@@ -12,7 +12,6 @@ use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, PlacedScene, StoredKind};
-use runtime::AuthoredId;
 use runtime::ValueKey;
 use scene_format::{Scene, SceneHashes};
 use slots::prelude::{NumberValue, Value};
@@ -43,7 +42,7 @@ pub fn test() -> Result<Project> {
     let radius = (
         ValueKey::AuthoredValue {
             scene: ROOT,
-            of: AuthoredId::from(picked),
+            of: picked.as_authored(),
             slot: SlotPath::of_slot(SlotId::new("radius")?),
         },
         Value::Number(NumberValue(0.25)),

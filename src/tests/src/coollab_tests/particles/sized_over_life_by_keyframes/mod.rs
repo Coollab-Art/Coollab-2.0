@@ -18,7 +18,6 @@ use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings,
     ParticleScenes, PlacedScene, RuleCall, StoredKind,
 };
-use runtime::AuthoredId;
 use runtime::{AuthoredTables, TableId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{LengthValue, Value};
@@ -41,7 +40,7 @@ pub fn test() -> Result<Project> {
     let size = (
         ValueKey::AuthoredValue {
             scene: PARTICLES,
-            of: AuthoredId::from(born_large.id()),
+            of: born_large.id().as_authored(),
             slot: SlotPath::of_slot(SlotId::new("size")?),
         },
         Value::Length(LengthValue(0.12)),
@@ -79,7 +78,7 @@ pub fn test() -> Result<Project> {
     tables.set(
         TableId::of_unwired_input(
             PARTICLES,
-            AuthoredId::from(keyframes),
+            keyframes.as_authored(),
             &SlotPath::of_slot(SlotId::new("keys")?),
         ),
         keys.cells()?,

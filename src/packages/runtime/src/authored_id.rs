@@ -37,19 +37,25 @@ impl AuthoredId {
     }
 }
 
+/// An [`AuthoredId`] typed by what it identifies ([`authored_id_type!`]): what mints one of any
+/// kind.
+pub trait TypedAuthoredId: Copy {
+    /// `id`, known to identify what this kind of id does.
+    fn from_authored(id: AuthoredId) -> Self;
+}
+
 /// Declares `$name`, an [`AuthoredId`] typed by what it identifies (a canvas UiNode, a scene
 /// placement), so two kinds cannot be mixed up: written, read and serialized as the
-/// [`AuthoredId`] it wraps, so typing an id changes no text a document stores.
+/// [`AuthoredId`] it wraps, so typing an id changes no text a document stores. No conversion
+/// leads from one kind to another: an id is read as the [`AuthoredId`] the runtime and the
+/// compiler carry (`as_authored`), and typed again only by what knows what it identifies
+/// (`from_authored`).
 #[macro_export]
 macro_rules! authored_id_type {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
-        #[derive(
-            Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize,
-            serde::Deserialize, schemars::JsonSchema,
-        )]
-        #[serde(transparent)]
-        pub struct $name(pub $crate::AuthoredId);
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $name($crate::AuthoredId);
 
         impl $name {
             /// As [`AuthoredId::new`]($crate::AuthoredId::new).
@@ -61,31 +67,75 @@ macro_rules! authored_id_type {
             pub fn derived(self, key: &str) -> Self {
                 Self(self.0.derived(key))
             }
-        }
 
-        impl From<$crate::AuthoredId> for $name {
-            fn from(id: $crate::AuthoredId) -> Self {
+            /// The id the runtime and the compiler carry: what a call site, an error or a value
+            /// is keyed by.
+            pub fn as_authored(self) -> $crate::AuthoredId {
+                self.0
+            }
+
+            /// `id`, known to identify what this kind of id does: one the compiler carried back,
+            /// or a fresh one of a minter.
+            pub fn from_authored(id: $crate::AuthoredId) -> Self {
                 Self(id)
             }
         }
 
-        impl From<$name> for $crate::AuthoredId {
-            fn from(id: $name) -> Self {
-                id.0
+        impl $crate::TypedAuthoredId for $name {
+            fn from_authored(id: $crate::AuthoredId) -> Self {
+                Self(id)
             }
         }
 
-        impl std::fmt::Display for $name {
-            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        impl ::std::fmt::Display for $name {
+            fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
                 self.0.fmt(formatter)
             }
         }
 
-        impl std::str::FromStr for $name {
-            type Err = utils::Error;
+        impl ::std::str::FromStr for $name {
+            type Err = $crate::utils::Error;
 
-            fn from_str(text: &str) -> utils::Result<Self> {
+            fn from_str(text: &str) -> $crate::utils::Result<Self> {
                 text.parse().map(Self)
+            }
+        }
+
+        impl $crate::serde::Serialize for $name {
+            fn serialize<S: $crate::serde::Serializer>(
+                &self,
+                serializer: S,
+            ) -> ::std::result::Result<S::Ok, S::Error> {
+                $crate::serde::Serialize::serialize(&self.0, serializer)
+            }
+        }
+
+        impl<'de> $crate::serde::Deserialize<'de> for $name {
+            fn deserialize<D: $crate::serde::Deserializer<'de>>(
+                deserializer: D,
+            ) -> ::std::result::Result<Self, D::Error> {
+                <$crate::AuthoredId as $crate::serde::Deserialize<'de>>::deserialize(deserializer)
+                    .map(Self)
+            }
+        }
+
+        impl $crate::schemars::JsonSchema for $name {
+            fn inline_schema() -> bool {
+                <$crate::AuthoredId as $crate::schemars::JsonSchema>::inline_schema()
+            }
+
+            fn schema_name() -> ::std::borrow::Cow<'static, str> {
+                <$crate::AuthoredId as $crate::schemars::JsonSchema>::schema_name()
+            }
+
+            fn schema_id() -> ::std::borrow::Cow<'static, str> {
+                <$crate::AuthoredId as $crate::schemars::JsonSchema>::schema_id()
+            }
+
+            fn json_schema(
+                generator: &mut $crate::schemars::SchemaGenerator,
+            ) -> $crate::schemars::Schema {
+                <$crate::AuthoredId as $crate::schemars::JsonSchema>::json_schema(generator)
             }
         }
     };

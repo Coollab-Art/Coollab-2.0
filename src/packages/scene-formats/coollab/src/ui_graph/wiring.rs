@@ -48,7 +48,7 @@ impl<'a> SceneLowering<'a> {
             if reads.is_some_and(InputSlotContract::is_called_on_rows) {
                 continue;
             }
-            let from = AuthoredId::from(self.ui_node(connection.from)?.id());
+            let from = (self.ui_node(connection.from)?.id()).as_authored();
             let producer = self.read_feed(
                 graph,
                 from,

@@ -155,7 +155,7 @@ impl StoredKind {
     /// `values` on its inputs.
     pub fn into_kind<A>(self, id: NodeId, label: impl Into<String>, values: A) -> UiNodeKind<A> {
         let placing = |placed, placed_as| UiNodeKind::Placement {
-            placement: ScenePlacement::new(id.into(), label, placed, values),
+            placement: ScenePlacement::new(id.of_its_placement(), label, placed, values),
             placed_as,
         };
         match self {
@@ -1105,7 +1105,7 @@ impl OutputDeclaration {
 pub fn own_ui_node_value_key(scene: SceneId, node: NodeId) -> ValueKey {
     ValueKey::AuthoredValue {
         scene,
-        of: node.into(),
+        of: node.as_authored(),
         slot: SlotPath::of_slot(value_input_id()),
     }
 }

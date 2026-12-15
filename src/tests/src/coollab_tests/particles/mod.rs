@@ -16,7 +16,6 @@ use coollab_formats::{
     ParticleScenes, PlacedScene, StoredKind, TableUse, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::AuthoredId;
 use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, PercentageValue, Value};
@@ -232,15 +231,15 @@ impl SoftDisk {
             ],
             values: vec![
                 (
-                    pin_key(AuthoredId::from(disk), "radius")?,
+                    pin_key(disk.as_authored(), "radius")?,
                     Value::Length(LengthValue(1.0)),
                 ),
                 (
-                    pin_key(AuthoredId::from(soft_shape), "hardness")?,
+                    pin_key(soft_shape.as_authored(), "hardness")?,
                     Value::Percentage(PercentageValue(hardness)),
                 ),
                 (
-                    pin_key(AuthoredId::from(soft_shape), "align")?,
+                    pin_key(soft_shape.as_authored(), "align")?,
                     Value::Enum(inside),
                 ),
             ],

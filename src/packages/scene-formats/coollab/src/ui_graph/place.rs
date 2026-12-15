@@ -221,7 +221,7 @@ impl<'a> SceneLowering<'a> {
 
     /// The outputs of the UiNode at `index`, once placed.
     pub(super) fn built(&self, index: UiNodeIndex) -> Option<&OutputPins> {
-        let id = AuthoredId::from(self.ui_node(index).ok()?.id());
+        let id = (self.ui_node(index).ok()?.id()).as_authored();
         Some(&self.producers.get(&id)?.outputs)
     }
 
@@ -303,7 +303,7 @@ impl<'a> SceneLowering<'a> {
                 (Placed::outputs(outputs), warnings)
             }
         };
-        self.producers.insert(ui_node.id().into(), placed);
+        self.producers.insert(ui_node.id().as_authored(), placed);
         Ok(warnings)
     }
 
@@ -327,7 +327,7 @@ impl<'a> SceneLowering<'a> {
         };
         let input = SlotId::new(DEFAULT_FUNCTION_INPUT)?;
         let warnings = self.place_nested(graph, function, &input, None)?;
-        let from = AuthoredId::from(function.placement.id);
+        let from = function.placement.id.as_authored();
         let output = SlotPath::of_slot(function.output.clone());
         let producer = self.read_feed(graph, from, &output, None, &SlotPath::of_slot(input))?;
         Ok((producer, warnings))
@@ -615,7 +615,7 @@ impl<'a> SceneLowering<'a> {
                 continue;
             }
             warnings.extend(self.place_nested(graph, nested, input, particles)?);
-            let from = AuthoredId::from(nested.placement.id);
+            let from = nested.placement.id.as_authored();
             let output = SlotPath::of_slot(nested.output.clone());
             let producer = self.read_feed(graph, from, &output, reads, &into)?;
             let output_contract = (self.producers.get(&from))
@@ -636,7 +636,7 @@ impl<'a> SceneLowering<'a> {
         particles: Option<&OutputPin<TypedAtConstruction>>,
     ) -> Result<Vec<Error>> {
         let label = &nested.placement.label;
-        let id = AuthoredId::from(nested.placement.id);
+        let id = nested.placement.id.as_authored();
         let located = |error: Error| error.context(format!("the node '{label}'")).attach(id);
         let (placed, warnings) =
             (self.place_placement(graph, Site::nested(nested), None, particles)).with_context(

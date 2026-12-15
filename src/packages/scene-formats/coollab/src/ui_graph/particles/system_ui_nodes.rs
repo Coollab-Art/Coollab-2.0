@@ -237,7 +237,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
                 continue;
             }
             let index = UiNodeIndex(index);
-            let id = UiNodePath::inside(path, node.id().into());
+            let id = UiNodePath::inside(path, node.id().as_authored());
             let role = parts.role_of(&node.kind);
             // The editor clears a filter its UiNode does not take, a rule become a spawner's.
             if !role.may_hold_a_filter() && !node.filter.lets_every_particle_pass() {
@@ -377,7 +377,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         };
         let (first_member, first_pack, first_error) =
             (self.members.len(), self.packs.len(), self.errors.len());
-        let id = UiNodePath::inside(path, node.id().into());
+        let id = UiNodePath::inside(path, node.id().as_authored());
         let pack_path = id.ui_nodes();
         self.packs.push(Pack {
             host: parts,
@@ -639,7 +639,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// each named once: a pack as one rule. `None` for a conflict within one pack, its own
     /// scene's to resolve.
     pub fn conflict_as_ui_nodes(&self, conflict: &Conflict) -> Option<Conflict<NodeId>> {
-        match conflict.map_ids(|path| NodeId::from(path.outermost())) {
+        match conflict.map_ids(|path| NodeId::from_authored(path.outermost())) {
             Conflict::TwoPopulations(populations) => {
                 let owners = first_per_key(populations, |owner| *owner);
                 (owners.len() > 1).then_some(Conflict::TwoPopulations(owners))

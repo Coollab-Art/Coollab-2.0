@@ -35,7 +35,7 @@ fn write_authored_values(
         else {
             continue; // None yet.
         };
-        let node = NodeId::from(*node);
+        let node = NodeId::from_authored(*node);
         let Some((value, misfit)) = (document.scene_of(node) == Some(*scene))
             .then(|| document.input_values(node))
             .flatten()

@@ -13,7 +13,6 @@ use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, ValueDeclaration, own_ui_node_value_key,
     shipped_modules,
 };
-use runtime::AuthoredId;
 use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, PercentageValue, Value};
@@ -84,7 +83,7 @@ pub fn test() -> Result<Project> {
 fn input_of(node: NodeId, input: &str) -> Result<ValueKey> {
     Ok(ValueKey::AuthoredValue {
         scene: ROOT,
-        of: AuthoredId::from(node),
+        of: node.as_authored(),
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }

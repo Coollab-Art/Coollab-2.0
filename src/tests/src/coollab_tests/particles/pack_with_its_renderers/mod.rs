@@ -25,7 +25,6 @@ use coollab_formats::{
     ParticleScenes, PlacedScene, RuleCall, StoredKind,
 };
 use glam::DVec2;
-use runtime::AuthoredId;
 use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{BoolValue, NumberValue, Value, Vector2Value};
@@ -227,7 +226,7 @@ fn beside_the_test(file: &str) -> PathBuf {
 fn pin_key(scene: SceneId, node: NodeId, input: &str) -> Result<ValueKey> {
     Ok(ValueKey::AuthoredValue {
         scene,
-        of: AuthoredId::from(node),
+        of: node.as_authored(),
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }

@@ -347,7 +347,7 @@ impl Document {
             Some((table_id(*id), scene.table()?, TableAtRef::Scene(*id)))
         });
         let of_nodes = self.node_tables().map(|(scene, node, slot, table)| {
-            let id = TableId::of_unwired_input(scene, node.into(), slot);
+            let id = TableId::of_unwired_input(scene, node.as_authored(), slot);
             (id, table, TableAtRef::NodeInput { node, slot })
         });
         of_scenes.chain(of_nodes)
@@ -834,7 +834,7 @@ impl Document {
     pub fn unwired_input_key(&self, node: NodeId, slot: &SlotId) -> Option<ValueKey> {
         Some(ValueKey::AuthoredValue {
             scene: self.scene_of(node)?,
-            of: node.into(),
+            of: node.as_authored(),
             slot: SlotPath::of_slot(slot.clone()),
         })
     }

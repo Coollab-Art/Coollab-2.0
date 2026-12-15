@@ -342,7 +342,7 @@ fn a_missing_gone_or_misfit_pick_is_an_error_on_its_ui_node() {
         assert_eq!(error.kind(), utils::ErrorKind::User, "{picked:?}");
         assert_eq!(
             error.find::<AuthoredId>(),
-            Some(&previewed.graph.nodes[1].id().into()),
+            Some(&previewed.graph.nodes[1].id().as_authored()),
             "{picked:?}"
         );
     }
@@ -1057,7 +1057,7 @@ mod graph_scenes {
         assert_eq!(error.kind(), utils::ErrorKind::User);
         assert_eq!(
             error.find::<AuthoredId>(),
-            Some(&graph.nodes[1].id().into())
+            Some(&graph.nodes[1].id().as_authored())
         );
     }
 
@@ -1305,7 +1305,7 @@ mod graph_scenes {
             key,
             ValueKey::AuthoredValue {
                 scene: GRAPH_ID,
-                of: previewed.graph.nodes[0].id().into(),
+                of: previewed.graph.nodes[0].id().as_authored(),
                 slot: SlotPath::of_slot(crate::value_input_id()),
             }
         );

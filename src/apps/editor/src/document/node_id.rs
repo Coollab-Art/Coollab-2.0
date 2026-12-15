@@ -1,6 +1,6 @@
 use crate::random::random_u64;
 pub use coollab_formats::ui_graph::NodeId;
-use runtime::AuthoredId;
+use runtime::{AuthoredId, TypedAuthoredId};
 pub use scene_format::SceneId;
 use utils::{Result, ResultExt};
 
@@ -21,10 +21,10 @@ impl AuthoredIdMinter {
     }
 
     /// A fresh id, typed by what it identifies.
-    pub fn mint<Id: From<AuthoredId>>(&mut self) -> Id {
+    pub fn mint<Id: TypedAuthoredId>(&mut self) -> Id {
         let id = AuthoredId::new(self.site, self.next_counter);
         self.next_counter += 1;
-        id.into()
+        Id::from_authored(id)
     }
 }
 

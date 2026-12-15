@@ -13,7 +13,6 @@ use compiler::particles::{
     drive_toggle, drive_toggle_id,
 };
 use compiler::pin::InputPinGroup;
-use runtime::AuthoredId;
 use runtime::operations::MAX_RATE_IN_HERTZ;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{
@@ -166,7 +165,7 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
             )
         }
     };
-    (nodes.into_iter()).fold(error, |error, node| error.attach(AuthoredId::from(node)))
+    (nodes.into_iter()).fold(error, |error, node| error.attach(node.as_authored()))
 }
 
 /// What a particle scene takes and gives: an input per Input UiNode, in

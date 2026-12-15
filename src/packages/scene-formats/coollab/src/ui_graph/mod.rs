@@ -75,7 +75,6 @@ use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 pub(crate) use place::GraphIndex;
 
 use place::SceneLowering;
-use runtime::AuthoredId;
 use scene_format::{SceneId, ScenePlacementId, Scenes, output_stored_at};
 use slots::prelude::{Value, hash_value};
 use slots::{
@@ -93,9 +92,16 @@ runtime::authored_id_type!(
     NodeId
 );
 
-impl From<NodeId> for ScenePlacementId {
-    fn from(id: NodeId) -> Self {
-        ScenePlacementId(id.0)
+impl NodeId {
+    /// The id of the placement the canvas UiNode of this id places: a UiNode is the box around its
+    /// placement, which shares its value.
+    pub fn of_its_placement(self) -> ScenePlacementId {
+        ScenePlacementId::from_authored(self.as_authored())
+    }
+
+    /// The id of the canvas UiNode placing `placement` ([`Self::of_its_placement`]).
+    pub fn placing(placement: ScenePlacementId) -> Self {
+        Self::from_authored(placement.as_authored())
     }
 }
 
@@ -211,7 +217,7 @@ impl UiNode {
     /// Its placement's id, for one placing a scene.
     pub fn id(&self) -> NodeId {
         match self.kind.placement() {
-            Some((placement, _)) => NodeId::from(placement.id.0),
+            Some((placement, _)) => NodeId::placing(placement.id),
             None => self.intrinsic_id,
         }
     }
@@ -610,7 +616,7 @@ pub(crate) fn at_node(node: &UiNode) -> impl Fn(Error) -> Error + '_ {
     move |error: Error| {
         error
             .context(format!("the node '{}'", node.label()))
-            .attach(AuthoredId::from(node.id()))
+            .attach(node.id().as_authored())
     }
 }
 
