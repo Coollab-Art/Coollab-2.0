@@ -12,7 +12,8 @@ use super::{connect, place, undo};
 use crate::command::commands::{asset as asset_commands, conflicts, graph, project, user_settings};
 use crate::document::test_support::scene_kind;
 use crate::document::{
-    AssetFile, AssetId, Conflict, Document, Edit, Field, FieldConflict, NodeId, Person, derive_entries, input_id,
+    AssetFile, AssetId, AuthoredIdMinter, CellSettlement, Conflict, Document, Edit, Field,
+    FieldConflict, GridCell, NodeId, Person, derive_entries, input_id,
     session_name,
 };
 use crate::project::{
@@ -1049,4 +1050,50 @@ fn saving_elsewhere_says_goodbye_to_the_folder_left() {
     editor.step_until("the heartbeats left behind are gone", |_| {
         heartbeats_of(&first, &session) == 0
     });
+}
+
+/// One cell of a Switcher filled by two sessions at once: both clips are kept, the cell is offered
+/// to settle, and settling it by default moves the clip it hides to the nearest free cell.
+#[test]
+fn a_cell_both_filled_is_offered_and_moved_by_default() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = super::switcher::add_switcher(&mut editor);
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    teammate.introduce("Bob (laptop)");
+    let cell = GridCell { layer, column: 1 };
+    let mine = super::switcher::fill(&mut editor, scene, cell, "generator.fs");
+    let theirs: NodeId = AuthoredIdMinter::new().unwrap().mint();
+    let kind = scene_kind(&mut teammate.document, "generator.fs");
+    teammate.apply(Edit::AddClip {
+        id: theirs,
+        scene,
+        cell,
+        kind,
+    });
+    editor.step_until("the conflict is found", |editor| {
+        !conflicts(editor).is_empty()
+    });
+
+    let [(id, Conflict::Cell(conflict))] = &conflicts(&editor)[..] else {
+        panic!("one conflict on a cell expected: {:?}", conflicts(&editor));
+    };
+    assert_eq!(conflict.cell, cell);
+    assert_eq!(conflict.other, "Bob (laptop)");
+    let switcher = editor.document().switcher(scene).unwrap();
+    assert_eq!(switcher.clips_in(cell).collect::<BTreeSet<_>>(), BTreeSet::from([mine, theirs]));
+    let hidden = conflict.hidden;
+
+    editor
+        .run_command(conflicts::SettleCell {
+            id: *id,
+            settlement: CellSettlement::Move,
+        })
+        .unwrap();
+    let switcher = editor.document().switcher(scene).unwrap();
+    let moved = switcher.clips()[&hidden].cell;
+    assert_eq!(moved.layer, layer);
+    assert_eq!(moved.column.abs_diff(cell.column), 1);
+    assert_eq!(switcher.clips_in(cell).count(), 1);
+    assert!(conflicts(&editor).is_empty());
 }
