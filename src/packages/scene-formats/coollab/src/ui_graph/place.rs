@@ -514,7 +514,12 @@ impl<'a> SceneLowering<'a> {
         let placement = to_place.placement;
         let scene = placement.scene(self.scenes)?;
         let interface = Arc::clone(scene.interface().ready_or_error()?);
-        let (wired, not_by_user, bound, mut warnings) = self.arrivals_of(
+        let WhatArrives {
+            wired,
+            not_by_user,
+            bound,
+            mut warnings,
+        } = self.arrivals_of(
             graph,
             to_place,
             (&scene, &interface),
@@ -566,12 +571,7 @@ impl<'a> SceneLowering<'a> {
         (scene, interface): (&Scene, &Interface),
         implicit: Option<&ImplicitInput>,
         particles: Option<&OutputPin<TypedAtConstruction>>,
-    ) -> Result<(
-        BTreeMap<SlotPath, Wire>,
-        BTreeSet<SlotPath>,
-        BoundSlots,
-        Vec<Error>,
-    )> {
+    ) -> Result<WhatArrives> {
         let placement = to_place.placement;
         // The wires of the UiNodes of the canvas first: a renderer's Table of particles is one,
         // which what is nested in it reads the shape of.
@@ -618,7 +618,12 @@ impl<'a> SceneLowering<'a> {
             .map_err(pointing_to_a_particle_scene)?;
         let binding = binding.map_err(pointing_to_a_particle_scene)?;
         let bound = self.bound_slots_of(to_place, interface, &binding)?;
-        Ok((wired, not_by_user, bound, warnings))
+        Ok(WhatArrives {
+            wired,
+            not_by_user,
+            bound,
+            warnings,
+        })
     }
 
     /// What the placements nested in `placement`, of `interface` - `None` where it cannot be read
@@ -914,4 +919,16 @@ impl<'a> SceneLowering<'a> {
         }
         Ok(true)
     }
+}
+
+/// What arrives at the inputs of a placement ([`SceneLowering::arrivals_of`]).
+struct WhatArrives {
+    /// The wires into each input, of the canvas and of what is nested in it.
+    wired: BTreeMap<SlotPath, Wire>,
+    /// The inputs the user wired none of.
+    not_by_user: BTreeSet<SlotPath>,
+    /// What those wires bind it to.
+    bound: BoundSlots,
+    /// The warnings of what is nested.
+    warnings: Vec<Error>,
 }

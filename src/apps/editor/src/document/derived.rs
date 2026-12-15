@@ -391,7 +391,7 @@ impl Derived {
     }
 }
 
-//// A UiNode of a canvas: what the user authored on it, and what the projection derives of it. The
+/// A UiNode of a canvas: what the user authored on it, and what the projection derives of it. The
 /// payload of its scene's graph: what the canvas draws, and what reads its pins and the values set
 /// on them.
 #[derive(Clone, Debug)]

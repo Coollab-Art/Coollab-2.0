@@ -43,7 +43,7 @@ fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json
         .map(|(id, scene, graph)| {
             let nodes: Vec<serde_json::Value> = graph
                 .nodes()
-                .map(|(id, node)| node_json(id, &node))
+                .map(|(id, node)| node_json(id, node))
                 .collect();
             json!({
                 "id": id,

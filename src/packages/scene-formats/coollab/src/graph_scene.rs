@@ -233,7 +233,7 @@ fn input_carrier_at(
     wire: &UiConnection,
 ) -> Result<Option<Carrier>> {
     let reader = node_at(ui_graph, wire.to)?;
-    let interface = interface_of(&reader.kind(), scenes).map_err(at_node(reader))?;
+    let interface = interface_of(reader.kind(), scenes).map_err(at_node(reader))?;
     Ok((interface.input_contract_at(&wire.to_input)).and_then(InputSlotContract::carrier))
 }
 
@@ -445,7 +445,7 @@ fn wired_into_output(
             }
             UiNodeKind::Placement(placement) if placement.placed.rule().is_some() => continue,
             UiNodeKind::Placement(placement) => {
-                let interface = interface_of(&node.kind(), scenes).ok()?;
+                let interface = interface_of(node.kind(), scenes).ok()?;
                 let binding = interface
                     .binding(None, |input| {
                         let wired = wired_into(&outputs, upstream, input)?;
@@ -510,9 +510,9 @@ fn wired_into_output(
                     };
                     vec![(graph_ui_node_pin_id(), wired)]
                 }
-                Some(_) | None => own_outputs(&node.kind())?,
+                Some(_) | None => own_outputs(node.kind())?,
             },
-            UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => own_outputs(&node.kind())?,
+            UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => own_outputs(node.kind())?,
         };
         outputs.insert(upstream, types);
     }
@@ -591,7 +591,7 @@ pub(crate) fn inherited_roles(
             return false;
         };
         let (Ok(from), Ok(carrier_of_input)) = (
-            interface_of(&from.kind(), scenes),
+            interface_of(from.kind(), scenes),
             input_carrier_at(ui_graph, scenes, wire),
         ) else {
             return false;

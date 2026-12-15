@@ -705,7 +705,7 @@ impl Edit {
                 document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
                 document.verify_may_hold(scene, placing)?;
                 let placed = document.node(id).map(|node| &node.payload.node);
-                for (input, default) in document.defaults_copied_onto(&placing, placed) {
+                for (input, default) in document.defaults_copied_onto(placing, placed) {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
                 store::set_kind(loro, scene, id, &kind)?;

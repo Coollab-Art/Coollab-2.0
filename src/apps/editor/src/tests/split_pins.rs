@@ -46,7 +46,7 @@ fn output_paths(editor: &TestEditor, node: NodeId) -> Vec<String> {
         .payload
         .derived
         .output_pins()
-        .into_iter()
+        .iter()
         .map(|pin| pin.path.to_string())
         .collect()
 }

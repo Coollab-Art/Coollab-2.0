@@ -146,7 +146,7 @@ impl Family {
         (node
             .derived
             .pin_type_at(side, &SlotPath::of_slot(id.clone())))
-        .map_or(Family::Unbound, |pin_type| Family::of(&pin_type))
+        .map_or(Family::Unbound, Family::of)
     }
 }
 
