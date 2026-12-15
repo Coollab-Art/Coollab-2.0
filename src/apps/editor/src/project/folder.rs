@@ -56,7 +56,10 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 /// - 12: a wire's conversion in two halves (`read_out`, `read_in`), which an older build reads
 ///   past, losing the choice. An older project's `wire_reading` is read into them.
 /// - 13: `Owner::Wire`, a UiNode a wire's bridge places: a variant an older build refuses.
-pub const DOCUMENT_FORMAT: u32 = 13;
+/// - 14: a UiNode feeding an input of its owner (a pick, a default function) nested in its
+///   owner's map, under `owned`, with no wire: an older build would read it as missing. An older
+///   project's owned UiNode, beside its owner with a wire into its input, is read as it is.
+pub const DOCUMENT_FORMAT: u32 = 14;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

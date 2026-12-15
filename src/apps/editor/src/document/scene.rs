@@ -6,7 +6,9 @@
 //! at assets of the project, so nothing it reads stays where it came from. See
 //! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
-use super::{AssetId, Dependencies, Edit, AuthoredId, AuthoredIdMinter, ProjectedPlug, SceneId, UiNode};
+use super::{
+    AssetId, AuthoredId, AuthoredIdMinter, Dependencies, Edit, ProjectedPlug, SceneId, UiNode,
+};
 use compiler::ModulePath;
 use coollab_formats::{AuthoredSceneKind, GraphTemplate, ParticleSceneSettings, UiNodeKind};
 use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary, VersionsBefore};
@@ -135,7 +137,12 @@ pub struct GraphSource {
     pub(super) plugs: BTreeMap<InPin<AuthoredId>, ProjectedPlug>,
     /// The UiNodes each UiNode owns (`ui_graph::UiNode::owner`), derived with the graph.
     pub(super) owned_by: BTreeMap<AuthoredId, Vec<AuthoredId>>,
-    /// The UiNode wired into each input, by [`Self::stored_wires`], derived with them.
+    /// The wire from each UiNode nested in another as the function of one of its inputs into that
+    /// input (`ui_graph::Owner::Input`), by the UiNode nested: held by being nested, never stored.
+    pub(super) owned_wires: BTreeMap<AuthoredId, Wire<AuthoredId>>,
+    /// The UiNodes nested in each UiNode of the canvas, at any depth, projected with it.
+    pub(super) nested: BTreeMap<AuthoredId, Vec<AuthoredId>>,
+    /// The UiNode wired into each input, by [`Self::held_wires`], derived with them.
     pub(super) wired_into: BTreeMap<InPin<AuthoredId>, AuthoredId>,
 }
 
@@ -332,8 +339,16 @@ impl GraphSource {
             conversions: BTreeMap::new(),
             plugs: BTreeMap::new(),
             owned_by: BTreeMap::new(),
+            owned_wires: BTreeMap::new(),
+            nested: BTreeMap::new(),
             wired_into: BTreeMap::new(),
         }
+    }
+
+    /// Every wire the document holds in the scene: those it stores, and those it holds by
+    /// nesting a UiNode in the input it feeds ([`Self::owned_wires`]).
+    pub(super) fn held_wires(&self) -> impl Iterator<Item = Wire<AuthoredId>> + '_ {
+        (self.stored_wires.iter().copied()).chain(self.owned_wires.values().copied())
     }
 
     /// Its indexes ([`Self::owned_by`], [`Self::wired_into`]) derived again from its graph and
@@ -345,7 +360,7 @@ impl GraphSource {
                 self.owned_by.entry(owner).or_default().push(id);
             }
         }
-        self.wired_into = (self.stored_wires.iter())
+        self.wired_into = (self.held_wires())
             .map(|wire| (wire.to, wire.from.node))
             .collect();
     }

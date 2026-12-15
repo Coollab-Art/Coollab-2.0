@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, Edit, AuthoredId, UiNode, input_id, output_id};
+use crate::document::{AuthoredId, Document, Edit, UiNode, input_id, output_id};
 use crate::placeable::verify_placeable;
 use coollab_scenes::{Group, group_of};
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
@@ -165,7 +165,8 @@ fn wire_edits(
 ) -> Vec<Edit> {
     let mut removed = Vec::new();
     let mut added = Vec::new();
-    for wire in document.wires_of(node) {
+    // A function nested in an input stays under it, no wire stored to move.
+    for wire in (document.wires_of(node).into_iter()).filter(|wire| !document.is_nesting(*wire)) {
         if let Some(moved_wire) = moved_wire(wire, node, moved) {
             removed.push(Edit::RemoveWire(wire));
             added.push(Edit::AddWire {
@@ -181,7 +182,11 @@ fn wire_edits(
 
 /// `wire`, touching `node`, moved onto the pin of the picked scene playing the part its pin
 /// played; `None` where it stays where it is.
-fn moved_wire(wire: Wire<AuthoredId>, node: AuthoredId, moved: &MovedPins) -> Option<Wire<AuthoredId>> {
+fn moved_wire(
+    wire: Wire<AuthoredId>,
+    node: AuthoredId,
+    moved: &MovedPins,
+) -> Option<Wire<AuthoredId>> {
     if wire.to.node == node {
         let input = *moved.inputs.get(&wire.to.input)?;
         return (input != wire.to.input).then_some(Wire {

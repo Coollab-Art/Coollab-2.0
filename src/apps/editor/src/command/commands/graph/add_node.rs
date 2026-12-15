@@ -5,7 +5,8 @@ use crate::command::{
     CommandQueue, Risk, StaticRisk,
 };
 use crate::document::{
-    AuthoredUiNode, Edit, EntryInProject, AuthoredId, SceneId, UiNode, UiNodeKind, input_id, output_id,
+    AuthoredId, AuthoredUiNode, Edit, EntryInProject, SceneId, UiNode, UiNodeKind, input_id,
+    output_id,
 };
 use crate::node_graph::GraphContent;
 use crate::placeable::{DanglingWire, PlaceAt, WireToFit, fit};

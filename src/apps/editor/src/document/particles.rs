@@ -5,7 +5,7 @@
 //! Tables of a population or a Table spawner its rules override, and the
 //! hints about what their rules leave to defaults.
 
-use super::{Document, Edit, EntryInProject, AuthoredId, Origin, SceneId, input_id};
+use super::{AuthoredId, Document, Edit, EntryInProject, Origin, SceneId, input_id};
 use compiler::particles::{ParticleFilter, RuleDeclaration, drive_toggle_id};
 use coollab_formats::ui_graph::{
     self, ColumnOverride, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff, UiGraph,
@@ -84,6 +84,7 @@ impl Document {
                 }
                 changes.scenes.insert(*scene);
             }
+            Edit::AddOwned { owner, .. } => changes.scenes.extend(scene_of(*owner)),
             // A filter changed may reach other births: its UiNode wins.
             Edit::SetEnabled { id, enabled: true } | Edit::SetFilter { id, .. } => {
                 changes.winners.insert(*id);

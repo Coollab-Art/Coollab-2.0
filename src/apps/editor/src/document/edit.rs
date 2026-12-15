@@ -4,8 +4,8 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, AudioSource, AuthoredSceneSpec, ControllerMapping, Dependencies, Document,
-    MappingId, AuthoredId, Origin, Person, PinAddress, PortableScene, SceneId, TableAt, UiNodeKind,
+    Asset, AssetId, AudioSource, AuthoredId, AuthoredSceneSpec, ControllerMapping, Dependencies,
+    Document, MappingId, Origin, Person, PinAddress, PortableScene, SceneId, TableAt, UiNodeKind,
     store,
 };
 use compiler::BakeSetting;
@@ -15,7 +15,7 @@ use control::{ControlChangeId, Reading};
 use coollab_formats::ui_graph::Owner;
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
-use egui_noodle::{InPin, InputId, Wire};
+use egui_noodle::{InPin, InputId, OutputId, Wire};
 use runtime::{ColumnId, PlaybackSpeed};
 use scene_format::EntryMetadata;
 use slots::prelude::Value;
@@ -182,7 +182,18 @@ pub enum Edit {
         kind: UiNodeKind,
         pos: Pos2,
     },
-    /// With every wire touching it, those the graph hides included - into an
+    /// A UiNode `owner` holds as the function of its input `input`, from its output `output`:
+    /// nested in its owner, which it goes with, and wired into it by being held there. Its scene's
+    /// defaults copied as `AddNode` copies them. Recompiles.
+    AddOwned {
+        id: AuthoredId,
+        owner: AuthoredId,
+        input: SlotId,
+        output: OutputId,
+        kind: UiNodeKind,
+        values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
+    },
+    /// With those it owns, and every wire touching it, those the graph hides included - into an
     /// input the UiNode lost.
     RemoveNode(AuthoredId),
     /// The wire's input must be free. `conversion` is stored on it: the one of the wire it copies,
@@ -570,6 +581,37 @@ impl Edit {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
             }
+            Edit::AddOwned {
+                id,
+                owner,
+                input,
+                output,
+                kind,
+                values_set_by_owner,
+            } => {
+                let scene = scene_of(owner, "placing a function for")?;
+                verify_graph(scene, "adding a node to")?;
+                if document.contains(id) {
+                    return Err(internal_error!(
+                        "adding node {id}, which the document already holds"
+                    ));
+                }
+                document.verify_places_no_cycle(scene, kind.scene().as_slice())?;
+                document.verify_may_hold(scene, &kind)?;
+                store::insert_owned(
+                    loro,
+                    scene,
+                    owner,
+                    &input,
+                    id,
+                    output,
+                    &kind,
+                    &values_set_by_owner,
+                )?;
+                for (input, default) in document.defaults_copied_onto(&kind, None) {
+                    store::set_slot_value(loro, scene, id, input, Some(&default))?;
+                }
+            }
             Edit::RemoveNode(id) => {
                 let scene = scene_of(id, "removing")?;
                 let stored_wires = &verify_graph(scene, "removing a node from")?.stored_wires;
@@ -578,7 +620,11 @@ impl Edit {
                         store::remove_wire(loro, scene, *wire)?;
                     }
                 }
-                for mapping in document.controller_mappings_targeting(|node| node == id) {
+                // Those it holds go with it, and their mappings with them.
+                let removed = document.nested_in(id);
+                for mapping in
+                    document.controller_mappings_targeting(|node| removed.contains(&node))
+                {
                     store::remove_controller_mapping(loro, mapping)?;
                 }
                 store::remove_node(loro, scene, id)?;

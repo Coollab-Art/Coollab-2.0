@@ -5,7 +5,7 @@
 //! winner (`207-Project Document and Sync.md`). Found here, kept by the
 //! session that saw both sides (`project::Session`).
 
-use super::{Document, Edit, AuthoredId, PinAddress, SceneId, session_name, store};
+use super::{AuthoredId, Document, Edit, PinAddress, SceneId, session_name, store};
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::event::{Diff, DiffBatch};
@@ -229,7 +229,7 @@ impl Document {
                     continue;
                 }
                 let path = self.path_of(container, key);
-                let field = store::field_at(&path);
+                let field = store::field_at(&self.loro, &path);
                 let kept_mine = self.current_value(&path) == mine_value;
                 let not_kept = if kept_mine {
                     theirs_value.clone()

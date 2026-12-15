@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, AuthoredId};
+use crate::document::{AuthoredId, Document};
 use coollab_formats::ui_graph::{Owner, owned_id};
 use schemars::JsonSchema;
 use serde::Deserialize;

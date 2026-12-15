@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{self, Edit, AuthoredId};
+use crate::document::{self, AuthoredId, Edit};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{Side, SlotPath};

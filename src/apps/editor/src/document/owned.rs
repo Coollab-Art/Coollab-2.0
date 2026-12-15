@@ -5,7 +5,7 @@
 //! history ([`Document::converge_owned_nodes_and_tables`]).
 
 use super::scene::GraphSource;
-use super::{Document, Edit, AuthoredId, PlacedScene, UiNodeKind, input_id, output_id};
+use super::{AuthoredId, Document, Edit, PlacedScene, UiNodeKind, input_id, output_id};
 use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::{
@@ -14,10 +14,10 @@ use coollab_formats::ui_graph::{
 };
 use coollab_scenes::SceneLibrary;
 use egui::Pos2;
-use egui_noodle::{InPin, OutPin, Wire};
+use egui_noodle::InPin;
 use scene_format::{SceneId, Scenes};
 use slots::{BoundTypes, Dimension, InputSlot, Interface, SlotId, SlotPath};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, internal_error};
 
@@ -72,12 +72,13 @@ impl Document {
         else {
             return Vec::new();
         };
-        let mut steps: Vec<(u8, AuthoredId)> = (source.owned_by.get(&to.node).into_iter().flatten())
-            .filter_map(|owned| match source.graph.node(*owned)?.payload.owner()? {
-                Owner::Wire { input, hop, .. } if *input == slot => Some((*hop, *owned)),
-                Owner::Wire { .. } | Owner::Input { .. } | Owner::Scene => None,
-            })
-            .collect();
+        let mut steps: Vec<(u8, AuthoredId)> =
+            (source.owned_by.get(&to.node).into_iter().flatten())
+                .filter_map(|owned| match source.graph.node(*owned)?.payload.owner()? {
+                    Owner::Wire { input, hop, .. } if *input == slot => Some((*hop, *owned)),
+                    Owner::Wire { .. } | Owner::Input { .. } | Owner::Scene => None,
+                })
+                .collect();
         steps.sort();
         steps.into_iter().map(|(_, step)| step).collect()
     }
@@ -145,6 +146,26 @@ impl Document {
             }
         }
         descendants
+    }
+
+    /// `node` and the UiNodes nested in it in turn, as the functions of their inputs
+    /// (`Owner::Input`): what removing it removes with it.
+    pub fn nested_in(&self, node: AuthoredId) -> BTreeSet<AuthoredId> {
+        let mut nested = BTreeSet::from([node]);
+        let Some(source) = self.graph_source_of(node) else {
+            return nested;
+        };
+        let mut owners = vec![node];
+        while let Some(owner) = owners.pop() {
+            for owned in source.owned_by.get(&owner).into_iter().flatten() {
+                let is_nested = (source.graph.node(*owned))
+                    .is_some_and(|it| matches!(it.payload.owner(), Some(Owner::Input { .. })));
+                if is_nested && nested.insert(*owned) {
+                    owners.push(*owned);
+                }
+            }
+        }
+        nested
     }
 
     /// The UiNode the canvas shows `node` inside: the owner of its owner, up to one no UiNode
@@ -266,12 +287,40 @@ impl Document {
     }
 }
 
-/// What applies `plan`, of the graph `source` of the scene `scene`: each owned UiNode placed at
-/// its owner, wired into it.
+/// What applies `plan`, of the graph `source` of the scene `scene`: each function of an input
+/// nested in its owner, each other owned UiNode placed at its owner.
 fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<Vec<Edit>> {
-    let mut edits: Vec<Edit> = plan.removed.into_iter().map(Edit::RemoveNode).collect();
+    // One nested in another removed goes with it.
+    let removed: BTreeSet<AuthoredId> = plan.removed.iter().copied().collect();
+    let nested_in_removed = |mut node: AuthoredId| {
+        while let Some(Owner::Input { node: owner, .. }) =
+            source.graph.node(node).and_then(|it| it.payload.owner())
+        {
+            if removed.contains(owner) {
+                return true;
+            }
+            node = *owner;
+        }
+        false
+    };
+    let mut edits: Vec<Edit> = (plan.removed.into_iter())
+        .filter(|node| !nested_in_removed(*node))
+        .map(Edit::RemoveNode)
+        .collect();
     let mut positions = BTreeMap::new();
     for owned in plan.placed {
+        let kind = UiNodeKind::Scene(PlacedScene::new(owned.scene));
+        if let (Owner::Input { node, input }, Some(output)) = (&owned.owner, owned.output) {
+            edits.push(Edit::AddOwned {
+                id: owned.id,
+                owner: *node,
+                input: input.clone(),
+                output: output_id(output.as_str()),
+                kind,
+                values_set_by_owner: owned.values_set_by_owner,
+            });
+            continue;
+        }
         let pos = match owned.owner.node() {
             Some(owner) => (positions.get(&owner).copied())
                 .or_else(|| Some(source.graph.node(owner)?.pos))
@@ -279,23 +328,10 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
             None => Pos2::ZERO,
         };
         positions.insert(owned.id, pos);
-        let wire = match (owned.owner.fed(), &owned.output) {
-            (Some((owner, input)), Some(output)) => Some(Wire {
-                from: OutPin {
-                    node: owned.id,
-                    output: output_id(output.as_str()),
-                },
-                to: InPin {
-                    node: owner,
-                    input: input_id(input.as_str()),
-                },
-            }),
-            _ => None,
-        };
         edits.push(Edit::AddNode {
             id: owned.id,
             scene,
-            kind: UiNodeKind::Scene(PlacedScene::new(owned.scene)),
+            kind,
             pos,
         });
         edits.push(Edit::SetOwner {
@@ -303,12 +339,6 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
             owner: Some(owned.owner),
             values_set_by_owner: owned.values_set_by_owner,
         });
-        if let Some(wire) = wire {
-            edits.push(Edit::AddWire {
-                wire,
-                conversion: None,
-            });
-        }
     }
     for (node, slot, table) in plan.tables {
         edits.push(Edit::AddNodeTable { node, slot, table });

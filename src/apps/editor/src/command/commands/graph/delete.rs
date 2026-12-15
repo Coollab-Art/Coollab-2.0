@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, AuthoredId, input_id};
+use crate::document::{AuthoredId, Document, input_id};
 use egui_noodle::{InPin, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;

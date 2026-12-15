@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, AuthoredId, input_id};
+use crate::document::{AuthoredId, Edit, input_id};
 use crate::placeable::verify_placeable;
 use coollab_formats::ui_graph::{OwnedNode, Owner, output_feeding, owned_id};
 use egui_noodle::InPin;

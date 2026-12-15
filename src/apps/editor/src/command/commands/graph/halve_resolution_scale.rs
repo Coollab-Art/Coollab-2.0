@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, AuthoredId};
+use crate::document::{AuthoredId, Edit};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{OptionExt, Result};

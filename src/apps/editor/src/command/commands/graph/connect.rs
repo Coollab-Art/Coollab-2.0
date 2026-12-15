@@ -5,7 +5,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, AuthoredId, WirePlug, input_id, output_id};
+use crate::document::{AuthoredId, Edit, WirePlug, input_id, output_id};
 use coollab_formats::scene_for_quick_fix;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;

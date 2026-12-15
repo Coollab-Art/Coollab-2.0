@@ -51,9 +51,9 @@ pub(super) use controller_mappings::{
     set_controller_mapping,
 };
 pub(super) use nodes::{
-    StoredNode, insert_node, kind_with_field, node_read, parse_node, remove_node, set_bake,
-    set_enabled, set_filter, set_kind, set_owner, set_pos, set_resolution_scale, set_slot_value,
-    set_split,
+    StoredNode, insert_node, insert_owned, kind_with_field, node_read, parse_node, remove_node,
+    set_bake, set_enabled, set_filter, set_kind, set_owner, set_pos, set_resolution_scale,
+    set_slot_value, set_split,
 };
 pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
 pub(super) use tables::{
@@ -66,8 +66,8 @@ pub(super) use wires::{
 };
 
 use super::{
-    AssetId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field, AuthoredId, Origin,
-    Person, PinAddress, PortableScene, SceneId,
+    AssetId, AuthoredId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field,
+    Origin, Person, PinAddress, PortableScene, SceneId,
 };
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
@@ -126,6 +126,14 @@ const BAKE_SETTING: &str = "bake_setting";
 const OWNER: &str = "owner";
 /// The values its owner's default sets on an owned UiNode's inputs.
 const VALUES_SET_BY_OWNER: &str = "values_set_by_owner";
+/// The UiNodes a UiNode owns as the functions of its inputs, by input (`ui_graph::Owner::Input`):
+/// each a map of a UiNode's keys, but its position and owner, which its owner gives, plus
+/// [`OWNED_ID`] and [`OWNED_OUTPUT`]. Nested in its owner, it goes with it, and needs no wire.
+const OWNED: &str = "owned";
+/// An owned UiNode's id, in its map under [`OWNED`].
+const OWNED_ID: &str = "id";
+/// The output of an owned UiNode feeding its owner's input, in its map under [`OWNED`].
+const OWNED_OUTPUT: &str = "output";
 pub(in crate::document) const ASSETS: &str = "assets";
 pub(in crate::document) const SESSIONS: &str = "sessions";
 pub(in crate::document) const MISSING: &str = "missing";
@@ -456,10 +464,10 @@ pub(super) fn sessions(doc: &LoroDoc) -> Result<BTreeMap<String, Person>> {
     from_loro(doc.get_map(SESSIONS).get_deep_value())
 }
 
-/// What the field at `path`, from the document's root, is - as far as the
+/// What the field at `path` of `doc`, from its root, is - as far as the
 /// merge review tells fields apart.
-pub(super) fn field_at(path: &[Index]) -> Field {
-    let keys: Vec<String> = path
+pub(super) fn field_at(doc: &LoroDoc, path: &[Index]) -> Field {
+    let mut keys: Vec<String> = path
         .iter()
         .map(|index| match index {
             Index::Key(key) => key.to_string(),
@@ -467,6 +475,20 @@ pub(super) fn field_at(path: &[Index]) -> Field {
             Index::Node(node) => format!("{node:?}"),
         })
         .collect();
+    // A UiNode nested in its owner ([`OWNED`]) is named by the id its map holds, not by its path.
+    if keys.len() > 3 && keys[0] == SCENES && keys[2] == NODES {
+        // `path[..end]` is the map of the UiNode `node`.
+        let (mut end, mut node) = (4, keys[3].clone());
+        while keys.get(end).map(String::as_str) == Some(OWNED) && end + 1 < keys.len() {
+            let id_path = [&path[..end + 2], &[Index::Key(OWNED_ID.into())]].concat();
+            let Some(ValueOrContainer::Value(LoroValue::String(id))) = doc.get_by_path(&id_path)
+            else {
+                break;
+            };
+            (end, node) = (end + 2, id.to_string());
+        }
+        keys.splice(3..end, [node]);
+    }
     let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
     let parsed = match keys.as_slice() {
         [SCENES, scene, NAME] => scene.parse().ok().map(Field::SceneName),

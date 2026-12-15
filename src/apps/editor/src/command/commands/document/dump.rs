@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, AuthoredId, UiNode, UiNodeKind};
+use crate::document::{AuthoredId, Document, UiNode, UiNodeKind};
 use crate::node_graph::NodeGraphState;
 use egui_noodle::Node;
 use schemars::JsonSchema;

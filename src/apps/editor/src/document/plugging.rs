@@ -2,7 +2,7 @@
 //! `slots::Interface::plug_into`, given the UiNodes' pins and what else is
 //! wired. See `265-Wires in the Editor.md`.
 
-use super::{Document, GraphSource, AuthoredId, input_id};
+use super::{AuthoredId, Document, GraphSource, input_id};
 use crate::wire_conversion::wire_badge;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::{
@@ -216,9 +216,21 @@ impl Document {
 
     /// The wire the document holds into `to`, shown or not.
     pub fn wire_into(&self, to: InPin<AuthoredId>) -> Option<Wire<AuthoredId>> {
-        (self.graph_source_of(to.node)?.stored_wires.iter())
-            .find(|wire| wire.to == to)
-            .copied()
+        (self.graph_source_of(to.node)?.held_wires()).find(|wire| wire.to == to)
+    }
+
+    /// The UiNode nested in `to.node` as the function of the input `to`: held by nesting it, with
+    /// no wire stored ([`GraphSource::held_wires`]).
+    pub fn nested_into(&self, to: InPin<AuthoredId>) -> Option<AuthoredId> {
+        let source = self.graph_source_of(to.node)?;
+        (source.owned_wires.iter()).find_map(|(nested, wire)| (wire.to == to).then_some(*nested))
+    }
+
+    /// Whether the document holds `wire` by nesting its source in the input it feeds, rather than
+    /// storing it: no wire edit reaches it.
+    pub fn is_nesting(&self, wire: Wire<AuthoredId>) -> bool {
+        (self.graph_source_of(wire.to.node))
+            .is_some_and(|source| source.owned_wires.get(&wire.from.node) == Some(&wire))
     }
 
     /// The wires the document holds into or out of `node`, shown or not.
@@ -226,9 +238,8 @@ impl Document {
         let Some(source) = self.graph_source_of(node) else {
             return Vec::new();
         };
-        (source.stored_wires.iter())
+        (source.held_wires())
             .filter(|wire| wire.from.node == node || wire.to.node == node)
-            .copied()
             .collect()
     }
 

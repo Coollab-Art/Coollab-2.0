@@ -6,7 +6,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, AuthoredId, input_id, output_id};
+use crate::document::{AuthoredId, Edit, input_id, output_id};
 use coollab_formats::ui_graph::bridge_step_pins;
 use egui::Vec2;
 use egui_noodle::{InPin, OutPin, Wire};

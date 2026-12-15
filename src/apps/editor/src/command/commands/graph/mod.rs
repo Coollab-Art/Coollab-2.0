@@ -75,7 +75,7 @@ pub(in crate::command) use add_node::add_node;
 
 use super::{require_nodes, require_scene};
 use crate::command::{Availability, CommandContext};
-use crate::document::{Document, Edit, AuthoredId, SceneId, UiNodeKind};
+use crate::document::{AuthoredId, Document, Edit, SceneId, UiNodeKind};
 use crate::placeable::PlaceAt;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::EditingSpec;
@@ -109,6 +109,10 @@ fn connect_edits(document: &Document, wire: Wire<AuthoredId>) -> Vec<Edit> {
         return Vec::new();
     }
     let conversion = document.conversion_on_plugging(wire);
+    // A function nested in the input goes, as a wire there would: the user's wire feeds it now.
+    if let Some(nested) = document.nested_into(wire.to) {
+        return vec![Edit::RemoveNode(nested), Edit::AddWire { wire, conversion }];
+    }
     // A wire the graph hides counts too: the document holds it. A missing UiNode is reported by
     // `AddWire`.
     if !document.holds_wire_into(wire.to) {
@@ -126,7 +130,10 @@ fn connect_edits(document: &Document, wire: Wire<AuthoredId>) -> Vec<Edit> {
 
 /// `wire`, or else the one wire selected, alone: what a command acting on a
 /// wire acts on when it is not named.
-fn wire_or_selected(ctx: &CommandContext, wire: Option<Wire<AuthoredId>>) -> Option<Wire<AuthoredId>> {
+fn wire_or_selected(
+    ctx: &CommandContext,
+    wire: Option<Wire<AuthoredId>>,
+) -> Option<Wire<AuthoredId>> {
     wire.or_else(|| {
         let selection = ctx.node_graph.canvas.selection();
         match (selection.nodes.is_empty(), selection.wires.len()) {

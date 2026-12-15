@@ -1,15 +1,16 @@
 use super::bands::{read_bands, write_bands};
 use super::{
-    BAKE_SETTING, BAND_ORDER, BANDS, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNER, POS,
-    RESOLUTION_SCALE, SLOT_VALUES, SPLIT_PINS, TABLES, TableFields, VALUES_SET_BY_OWNER, child_map,
-    from_loro, scene_child, to_loro,
+    BAKE_SETTING, BAND_ORDER, BANDS, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNED,
+    OWNED_ID, OWNED_OUTPUT, OWNER, POS, RESOLUTION_SCALE, SLOT_VALUES, SPLIT_PINS, TABLES,
+    TableFields, VALUES_SET_BY_OWNER, child_map, child_map_or_inserted, from_loro, scene_child,
+    to_loro,
 };
 use crate::document::{AuthoredId, PinAddress, QualityTrade, SceneId, UiNodeKind};
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use coollab_formats::ui_graph::Owner;
 use egui::Pos2;
-use egui_noodle::InputId;
+use egui_noodle::{InputId, OutputId};
 use loro::{Container, LoroDoc, LoroMap, LoroValue, ValueOrContainer};
 use serde::{Deserialize, Deserializer};
 use slots::SlotPath;
@@ -24,6 +25,8 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 pub(in crate::document) struct StoredNode {
     #[serde(deserialize_with = "deserialize_stored_kind")]
     pub kind: UiNodeKind,
+    /// None nested in its owner ([`StoredOwned`]), which gives it its own.
+    #[serde(default)]
     pub pos: Pos2,
     #[serde(rename = "pin_values")]
     pub slot_values: BTreeMap<InputId, Value>,
@@ -38,6 +41,36 @@ pub(in crate::document) struct StoredNode {
     /// Under the keys [`RESOLUTION_SCALE`] and [`BAKE_SETTING`], each written alone.
     #[serde(flatten)]
     pub quality: QualityTrade,
+    /// The UiNodes it owns as the functions of its inputs, by input ([`OWNED`]). A document of
+    /// format 13 or older holds them as UiNodes of their own, each with its owner and a wire.
+    #[serde(default)]
+    pub owned: BTreeMap<SlotId, StoredOwned>,
+}
+
+/// A UiNode its owner holds as the function of one of its inputs ([`OWNED`]).
+pub(in crate::document) struct StoredOwned {
+    pub id: AuthoredId,
+    /// Its output feeding its owner's input, an `OutputId`'s number, as a wire stores it.
+    pub output: String,
+    pub node: StoredNode,
+}
+
+/// Its own keys taken out of the map, the rest read as a [`StoredNode`] - not with
+/// `serde(flatten)`, through which a map keyed by numbers (its slot values) no longer reads.
+impl<'de> Deserialize<'de> for StoredOwned {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        let mut map = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+        let mut take = |key: &str| {
+            map.remove(key)
+                .ok_or_else(|| D::Error::custom(format!("a nested node holds no {key}")))
+        };
+        let id = serde_json::from_value(take(OWNED_ID)?).map_err(D::Error::custom)?;
+        let output = serde_json::from_value(take(OWNED_OUTPUT)?).map_err(D::Error::custom)?;
+        let node =
+            serde_json::from_value(serde_json::Value::Object(map)).map_err(D::Error::custom)?;
+        Ok(Self { id, output, node })
+    }
 }
 
 impl StoredNode {
@@ -81,6 +114,47 @@ pub(in crate::document) fn insert_node(
     write_resolution_scale(&node, quality.resolution_scale)?;
     write_bake(&node, quality.bake_setting)?;
     write_owner(&node, None, &BTreeMap::new())
+}
+
+/// Adds the UiNode `id`, of `kind`, as the function of the input `input` of `owner`, from its
+/// output `output`: nested in its owner's map, which it goes with ([`OWNED`]).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the fields of an owned UiNode, each its own"
+)]
+pub(in crate::document) fn insert_owned(
+    doc: &LoroDoc,
+    scene: SceneId,
+    owner: AuthoredId,
+    input: &SlotId,
+    id: AuthoredId,
+    output: OutputId,
+    kind: &UiNodeKind,
+    values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,
+) -> Result<()> {
+    let owned = child_map_or_inserted(&node(doc, scene, owner)?, OWNED)?;
+    let node = owned
+        .insert_container(input.as_str(), LoroMap::new())
+        .internal_context("could not add an owned node to the document")?;
+    node.insert(OWNED_ID, id.to_string())
+        .internal_context("could not write an owned node's id")?;
+    node.insert(OWNED_OUTPUT, output.0.to_string())
+        .internal_context("could not write an owned node's output")?;
+    write_kind(&node, kind)?;
+    node.insert_container(SLOT_VALUES, LoroMap::new())
+        .internal_context("could not write a node's slot values")?;
+    node.insert_container(SPLIT_PINS, LoroMap::new())
+        .internal_context("could not write a node's split pins")?;
+    node.insert_container(TABLES, LoroMap::new())
+        .internal_context("could not write a node's tables")?;
+    write_enabled(&node, true)?;
+    write_filter(&node, &ParticleFilter::default())?;
+    let quality = QualityTrade::default();
+    write_resolution_scale(&node, quality.resolution_scale)?;
+    write_bake(&node, quality.bake_setting)?;
+    node.insert(VALUES_SET_BY_OWNER, to_loro(values_set_by_owner)?)
+        .internal_context("could not write the values a node's owner declares")?;
+    Ok(())
 }
 
 pub(in crate::document) fn set_resolution_scale(
@@ -129,10 +203,23 @@ pub(in crate::document) fn set_filter(
     write_filter(&node(doc, scene, id)?, filter)
 }
 
-pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, id: AuthoredId) -> Result<()> {
-    scene_child(doc, scene, NODES)?
-        .delete(&id.to_string())
-        .internal_context("could not remove a node from the document")
+/// Removes the UiNode `id`, on the canvas or nested in its owner, with those it owns.
+pub(in crate::document) fn remove_node(
+    doc: &LoroDoc,
+    scene: SceneId,
+    id: AuthoredId,
+) -> Result<()> {
+    let nodes = scene_child(doc, scene, NODES)?;
+    if child_map(&nodes, &id.to_string()).is_some() {
+        return nodes
+            .delete(&id.to_string())
+            .internal_context("could not remove a node from the document");
+    }
+    let (owned, input, _) = (find_owned(&nodes, id))
+        .with_internal_context(|| format!("node {id} is not in scene {scene}"))?;
+    owned
+        .delete(&input)
+        .internal_context("could not remove an owned node from the document")
 }
 
 pub(in crate::document) fn set_pos(
@@ -205,9 +292,39 @@ pub(in crate::document) fn parse_node(node: serde_json::Value) -> Result<StoredN
     serde_json::from_value(node).internal_context("a node in the document is malformed")
 }
 
+/// The map of the UiNode `id`: on the canvas, or nested in its owner ([`OWNED`]).
 pub(super) fn node(doc: &LoroDoc, scene: SceneId, id: AuthoredId) -> Result<LoroMap> {
-    child_map(&scene_child(doc, scene, NODES)?, &id.to_string())
+    let nodes = scene_child(doc, scene, NODES)?;
+    (child_map(&nodes, &id.to_string()))
+        .or_else(|| find_owned(&nodes, id).map(|(_, _, node)| node))
         .with_internal_context(|| format!("node {id} is not in scene {scene}"))
+}
+
+/// The UiNode `id` nested in another of `nodes`: the map of its owner's owned UiNodes, the input it
+/// is held under there, and its own map.
+fn find_owned(nodes: &LoroMap, id: AuthoredId) -> Option<(LoroMap, String, LoroMap)> {
+    let wanted = id.to_string();
+    let mut owners: Vec<LoroMap> = (nodes.keys())
+        .filter_map(|key| child_map(nodes, &key))
+        .collect();
+    while let Some(owner) = owners.pop() {
+        let Some(owned) = child_map(&owner, OWNED) else {
+            continue;
+        };
+        let inputs: Vec<String> = owned.keys().map(|input| input.to_string()).collect();
+        for input in inputs {
+            let Some(node) = child_map(&owned, &input) else {
+                continue;
+            };
+            let is_it = matches!(node.get(OWNED_ID),
+                Some(ValueOrContainer::Value(LoroValue::String(held))) if *held == wanted);
+            if is_it {
+                return Some((owned, input, node));
+            }
+            owners.push(node);
+        }
+    }
+    None
 }
 
 /// `kind` as a map of its variant, under [`KIND_VARIANT`], and of each of its

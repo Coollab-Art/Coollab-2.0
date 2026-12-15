@@ -604,6 +604,31 @@ fn a_pick_is_edited_in_its_owner_s_inspector_and_expanded_into_a_node() {
     assert_eq!(owned(&editor, outline, "shape"), square);
 }
 
+/// A pick is nested in its owner: removing the Outline removes its Square, with no wire left
+/// behind, and one undo brings both back, the Square's size as edited.
+#[test]
+fn a_pick_goes_with_its_owner_and_comes_back_with_it() {
+    let mut editor = TestEditor::new();
+    let (outline, square) = outline_of_an_edited_square(&mut editor);
+    editor
+        .run_command(graph::Delete {
+            nodes: vec![outline],
+            wires: Vec::new(),
+            reconnections: Vec::new(),
+        })
+        .unwrap();
+    editor.settle();
+    assert!(editor.document().node(square).is_none());
+    assert!(editor.document().wires_of(square).is_empty());
+    assert!(editor.take_error().is_none());
+
+    undo(&mut editor);
+    editor.settle();
+    assert_eq!(owned(&editor, outline, "shape"), square);
+    assert_eq!(wired_into(&editor, outline, "shape"), square);
+    assert_eq!(slot_value(&editor, square, "size"), Some(QUARTER));
+}
+
 /// A Square wired into an Outline's shape alone collapses into it, as if picked there; undo
 /// shows it on the canvas again. One wired into two inputs can't be.
 #[test]

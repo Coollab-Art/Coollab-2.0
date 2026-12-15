@@ -9,7 +9,7 @@ use egui::Pos2;
 use egui_noodle::Selection;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use utils::Result;
 
 // Why outside wires are dropped: `207-Project Document and Sync.md`.
@@ -40,6 +40,7 @@ impl Command for Paste {
             offset,
             ArchetypeParts::Strip,
             &BTreeMap::new(),
+            &BTreeSet::new(),
         )?;
         ctx.node_graph.show_scene(self.scene);
         ctx.node_graph

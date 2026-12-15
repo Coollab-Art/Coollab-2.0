@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, AuthoredId, PortableNodes};
+use crate::document::{AuthoredId, Edit, PortableNodes};
 use egui::{Pos2, Rect};
 use egui_noodle::{InPin, Selection, Wire};
 use schemars::JsonSchema;
@@ -56,6 +56,7 @@ impl Command for Duplicate {
             egui::vec2(0.0, height + GAP),
             ArchetypeParts::Strip,
             &BTreeMap::new(),
+            &BTreeSet::new(),
         )?;
 
         // What fed the originals from outside them feeds their copies, converted as it was.

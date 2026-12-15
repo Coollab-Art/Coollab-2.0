@@ -6,7 +6,7 @@
 //! UiNode fresh ids, so the same ones can be added twice.
 
 use super::{
-    Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, AuthoredId, Origin, PinAddress,
+    Asset, AssetFile, AssetId, AuthoredId, AuthoredSceneSpec, Document, Origin, PinAddress,
     PortableScene, QualityTrade, SceneId, UiNodeKind,
 };
 use compiler::particles::ParticleFilter;
@@ -163,7 +163,7 @@ impl PortableNodes {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .filter_map(|scene| document.scene(scene)?.graph_source())
-            .flat_map(|scene| scene.stored_wires.iter().copied())
+            .flat_map(super::GraphSource::held_wires)
             .filter(|wire| nodes.contains(&wire.from.node) && nodes.contains(&wire.to.node))
             .map(|wire| PortableWire {
                 wire,

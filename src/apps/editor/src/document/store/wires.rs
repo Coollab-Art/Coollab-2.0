@@ -38,7 +38,11 @@ pub(in crate::document) fn add_wire(
 
 /// The wire into `wire.to` comes from `wire.from` from now on: its source
 /// changes in place, so a peer's change to its conversion meanwhile holds.
-pub(in crate::document) fn rewire(doc: &LoroDoc, scene: SceneId, wire: Wire<AuthoredId>) -> Result<()> {
+pub(in crate::document) fn rewire(
+    doc: &LoroDoc,
+    scene: SceneId,
+    wire: Wire<AuthoredId>,
+) -> Result<()> {
     write_wire_source(&wire_map(doc, scene, wire.to)?, wire.from)
 }
 

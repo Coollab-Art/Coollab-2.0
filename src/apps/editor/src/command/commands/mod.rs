@@ -42,9 +42,9 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, Document, Edit, NewVersion, AuthoredId, AuthoredIdMinter, PortableAsset,
-    PortableNode, PortableNodes, PortableScene, PortableWire, QualityTrade, SceneId, UiNodeKind,
-    ValueAddress, new_scene_id,
+    AssetFile, AssetId, AssetPlan, AuthoredId, AuthoredIdMinter, Document, Edit, NewVersion,
+    PortableAsset, PortableNode, PortableNodes, PortableScene, PortableWire, QualityTrade, SceneId,
+    UiNodeKind, ValueAddress, input_id, new_scene_id,
 };
 use coollab_formats::ui_graph::Owner;
 use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};
@@ -477,7 +477,9 @@ enum ArchetypeParts {
 /// Adds the UiNodes `nodes` to `scene`, moved by `offset`, with their slot
 /// values and the wires between them, under fresh ids - so the same UiNodes can
 /// be added twice - but those `given`, sharing the scenes and files the project
-/// already holds and adding the others. Returns each UiNode's new id by its old one.
+/// already holds and adding the others. A UiNode owned by another of them, or by one of
+/// `kept_owners` (UiNodes of the document left where they are), is nested in its owner; one whose
+/// owner stays behind is a UiNode of its own. Returns each UiNode's new id by its old one.
 fn add_portable_nodes(
     ctx: &mut CommandContext,
     nodes: PortableNodes,
@@ -485,6 +487,7 @@ fn add_portable_nodes(
     offset: egui::Vec2,
     parts: ArchetypeParts,
     given: &BTreeMap<AuthoredId, AuthoredId>,
+    kept_owners: &BTreeSet<AuthoredId>,
 ) -> Result<BTreeMap<AuthoredId, AuthoredId>> {
     // The files first: the scenes name them.
     let mut assets = BTreeMap::new();
@@ -546,8 +549,12 @@ fn add_portable_nodes(
 
     let rename_scene = |old: SceneId| scenes.get(&old).copied().unwrap_or(old);
     let added = pasted_ids(&nodes.nodes, rename_scene, given, ctx.node_ids);
+    let owner_here = |node: AuthoredId| {
+        (added.get(&node).copied()).or_else(|| kept_owners.contains(&node).then_some(node))
+    };
+    let mut wires = nodes.wires;
     let mut filters = Vec::new();
-    for node in nodes.nodes {
+    for node in owners_first(nodes.nodes) {
         let id = *(added.get(&node.id)).internal_context("a pasted node given no id")?;
         let mut kind = node.kind.with_scenes_renamed(rename_scene);
         match parts {
@@ -563,12 +570,58 @@ fn add_portable_nodes(
             call.placed_as = PlacedAs::Scene;
         }
         let kind = ctx.document.with_slot_id_free_in(scene, kind);
-        ctx.apply(Edit::AddNode {
-            id,
-            scene,
-            kind,
-            pos: node.pos + offset,
-        })?;
+        // Owned by its owner's copy; one whose owner stays behind is a UiNode of its own.
+        let owner = (node.owner).and_then(|owner| match owner {
+            Owner::Input { node, input } => Some(Owner::Input {
+                node: owner_here(node)?,
+                input,
+            }),
+            Owner::Wire { node, input, hop } => Some(Owner::Wire {
+                node: owner_here(node)?,
+                input,
+                hop,
+            }),
+            Owner::Scene => Some(Owner::Scene),
+        });
+        // The wire into the input it feeds, which nesting it holds: never added as a wire.
+        let nesting = match &owner {
+            Some(Owner::Input { input, .. }) => {
+                (wires.iter()).position(|PortableWire { wire, .. }| {
+                    wire.from.node == node.id
+                        && wire.to.input == input_id(input.as_str())
+                        && owner_here(wire.to.node) == owner.as_ref().and_then(Owner::node)
+                })
+            }
+            _ => None,
+        };
+        match (nesting, owner) {
+            (Some(nesting), Some(Owner::Input { node: owner, input })) => {
+                let output = wires.remove(nesting).wire.from.output;
+                ctx.apply(Edit::AddOwned {
+                    id,
+                    owner,
+                    input,
+                    output,
+                    kind,
+                    values_set_by_owner: node.values_set_by_owner,
+                })?;
+            }
+            (_, owner) => {
+                ctx.apply(Edit::AddNode {
+                    id,
+                    scene,
+                    kind,
+                    pos: node.pos + offset,
+                })?;
+                if owner.is_some() || !node.values_set_by_owner.is_empty() {
+                    ctx.apply(Edit::SetOwner {
+                        id,
+                        owner,
+                        values_set_by_owner: node.values_set_by_owner,
+                    })?;
+                }
+            }
+        }
         for (input, value) in node.slot_values {
             ctx.apply(Edit::SetSlotValue {
                 id,
@@ -602,26 +655,6 @@ fn add_portable_nodes(
                 bake: bake_setting,
             })?;
         }
-        // Owned by its owner's copy; one whose owner stays behind is a UiNode of its own.
-        let owner = (node.owner).and_then(|owner| match owner {
-            Owner::Input { node, input } => Some(Owner::Input {
-                node: *added.get(&node)?,
-                input,
-            }),
-            Owner::Wire { node, input, hop } => Some(Owner::Wire {
-                node: *added.get(&node)?,
-                input,
-                hop,
-            }),
-            Owner::Scene => Some(Owner::Scene),
-        });
-        if owner.is_some() || !node.values_set_by_owner.is_empty() {
-            ctx.apply(Edit::SetOwner {
-                id,
-                owner,
-                values_set_by_owner: node.values_set_by_owner,
-            })?;
-        }
         if !node.filter.lets_every_particle_pass() {
             filters.push((id, node.filter));
         }
@@ -633,7 +666,7 @@ fn add_portable_nodes(
             })?;
         }
     }
-    for PortableWire { wire, conversion } in nodes.wires {
+    for PortableWire { wire, conversion } in wires {
         let (Some(from), Some(to)) = (added.get(&wire.from.node), added.get(&wire.to.node)) else {
             continue;
         };
@@ -663,6 +696,27 @@ fn add_portable_nodes(
         ctx.apply(Edit::SetFilter { id, filter })?;
     }
     Ok(added)
+}
+
+/// `nodes`, each UiNode one of them owns after its owner: nested in it, it is added once its owner
+/// is there.
+fn owners_first(mut nodes: Vec<PortableNode>) -> Vec<PortableNode> {
+    let mut ordered = Vec::with_capacity(nodes.len());
+    while !nodes.is_empty() {
+        let pending: BTreeSet<AuthoredId> = nodes.iter().map(|node| node.id).collect();
+        let (ready, waiting): (Vec<_>, Vec<_>) = nodes.into_iter().partition(|node| {
+            let owner = node.owner.as_ref().and_then(Owner::fed);
+            !owner.is_some_and(|(owner, _)| owner != node.id && pending.contains(&owner))
+        });
+        if ready.is_empty() {
+            // A cycle of owners, which only a bug makes: added in any order.
+            ordered.extend(waiting);
+            break;
+        }
+        ordered.extend(ready);
+        nodes = waiting;
+    }
+    ordered
 }
 
 /// The id each of `nodes` takes once added, by its id there: the one `given`, else minted - or for
@@ -727,12 +781,31 @@ fn add_again_under_id(
     let root = (portable.nodes.iter_mut().find(|node| node.id == id))
         .with_internal_context(|| format!("node {id} is gone"))?;
     change(root);
-    let (owner, values_set_by_owner) = (root.owner.clone(), root.values_set_by_owner.clone());
+    // Its owner stays where it is: nested in it again, collapsed into one of its inputs.
+    let kept_owners: BTreeSet<AuthoredId> = root
+        .owner
+        .as_ref()
+        .and_then(Owner::node)
+        .into_iter()
+        .collect();
+    let nesting = (root.owner.as_ref().and_then(Owner::fed))
+        .map(|(owner, input)| (owner, input_id(input.as_str())));
     let moved: BTreeSet<AuthoredId> = portable.nodes.iter().map(|node| node.id).collect();
-    let outside: BTreeSet<Wire<AuthoredId>> = (moved.iter())
+    let mut outside: BTreeSet<Wire<AuthoredId>> = (moved.iter())
         .flat_map(|node| ctx.document.wires_of(*node))
         .filter(|wire| !moved.contains(&wire.from.node) || !moved.contains(&wire.to.node))
         .collect();
+    // The wire into the input it now feeds is the one nesting it holds.
+    if let Some(wire) = (outside.iter())
+        .find(|wire| wire.from.node == id && Some((wire.to.node, wire.to.input)) == nesting)
+        .copied()
+    {
+        outside.remove(&wire);
+        portable.wires.push(PortableWire {
+            wire,
+            conversion: None,
+        });
+    }
     let outside: Vec<_> = (outside.into_iter())
         .map(|wire| (wire, ctx.document.wire_conversion(wire.to).cloned()))
         .collect();
@@ -747,7 +820,10 @@ fn add_again_under_id(
         .map(|(id, mapping)| (id, mapping.clone()))
         .collect();
     for node in &moved {
-        ctx.apply(Edit::RemoveNode(*node))?;
+        // One nested in another is gone with it.
+        if ctx.document.contains(*node) {
+            ctx.apply(Edit::RemoveNode(*node))?;
+        }
     }
     let added = add_portable_nodes(
         ctx,
@@ -756,15 +832,8 @@ fn add_again_under_id(
         egui::Vec2::ZERO,
         ArchetypeParts::Keep,
         &BTreeMap::from([(id, new_id)]),
+        &kept_owners,
     )?;
-    // Its owner is none of those added, which a paste takes for an owner left behind.
-    if owner.is_some() {
-        ctx.apply(Edit::SetOwner {
-            id: new_id,
-            owner,
-            values_set_by_owner,
-        })?;
-    }
     let renamed = |node: AuthoredId| added.get(&node).copied().unwrap_or(node);
     for (wire, conversion) in outside {
         let wire = Wire {
