@@ -1,0 +1,83 @@
+//! What each layer of the project's Switchers shows, as the preview's simulation published it after
+//! its last step (`Simulation::switchers_shown`): the clip shown and the one fading out during a
+//! crossfade. The grid highlights them, and the controller mappings onto a clip's values follow
+//! them (`controllers.rs`).
+
+use crate::document::{Document, GridCell, NodeId, SceneId};
+use coollab_formats::LayerId;
+use runtime::Simulation;
+use runtime::operations::prelude::ShownColumns;
+use std::collections::BTreeMap;
+
+/// What each layer shows, by layer: once per call of its Switcher the preview runs, the outermost
+/// call first. Empty while nothing is compiled, or the preview reaches no Switcher.
+#[derive(Default, Debug, Clone)]
+pub struct SwitchersShown {
+    by_layer: BTreeMap<LayerId, Vec<ShownColumns>>,
+}
+
+/// The clips a layer shows, by id.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownClips {
+    pub current: Option<NodeId>,
+    /// Fading out while a crossfade runs.
+    pub outgoing: Option<NodeId>,
+}
+
+impl SwitchersShown {
+    /// What `simulation` shows after its last step; nothing without one. A layer's switcher is
+    /// called from the UiNode its layer's id names (`coollab_formats::Switcher`'s placement).
+    pub fn of(simulation: Option<&Simulation>) -> Self {
+        let mut by_layer: BTreeMap<LayerId, Vec<ShownColumns>> = BTreeMap::new();
+        for (site, _, shown) in simulation.into_iter().flat_map(Simulation::switchers_shown) {
+            let layer = LayerId::from_authored(site.own());
+            by_layer.entry(layer).or_default().push(shown);
+        }
+        Self { by_layer }
+    }
+
+    /// What `layer` of the Switcher `scene` shows where the preview first reaches it; nothing
+    /// where it reaches none.
+    pub fn clips_of(&self, document: &Document, scene: SceneId, layer: LayerId) -> ShownClips {
+        let Some(shown) = self.by_layer.get(&layer).and_then(|calls| calls.first()) else {
+            return ShownClips::default();
+        };
+        let clip_at = |index: Option<usize>| clip_at_column(document, scene, layer, index?);
+        ShownClips {
+            current: clip_at(shown.current),
+            outgoing: clip_at(shown.outgoing),
+        }
+    }
+
+    /// Whether the clip `clip`, in `cell` of the Switcher `scene`, is shown, or fading out, in any
+    /// call of its Switcher the preview runs.
+    pub fn is_clip_shown(
+        &self,
+        document: &Document,
+        scene: SceneId,
+        (clip, cell): (NodeId, GridCell),
+    ) -> bool {
+        let Some(calls) = self.by_layer.get(&cell.layer) else {
+            return false;
+        };
+        calls.iter().any(|shown| {
+            [shown.current, shown.outgoing].into_iter().any(|index| {
+                index.and_then(|index| clip_at_column(document, scene, cell.layer, index))
+                    == Some(clip)
+            })
+        })
+    }
+}
+
+/// The clip `layer` of the Switcher `scene` shows at the column of index `index`: of two in its
+/// cell, after a merge, the one of the smaller id, as the Switcher compiles it.
+fn clip_at_column(
+    document: &Document,
+    scene: SceneId,
+    layer: LayerId,
+    index: usize,
+) -> Option<NodeId> {
+    let switcher = document.switcher(scene)?;
+    let column = switcher.settings().columns.get(index)?.id;
+    switcher.clips_in(GridCell { layer, column }).next()
+}

@@ -39,15 +39,16 @@ pub enum NewScene {
 }
 
 impl NewScene {
-    /// What the user can add: a graph of each template, then a particle
-    /// scene.
-    // TODO(Switcher) offer a Switcher once its grid shows: the canvas shows none of it yet.
+    /// What the user can add: a graph of each template, a particle scene, then a Switcher.
     pub fn offered() -> Vec<NewScene> {
         (GraphTemplate::iter().map(|template| NewScene::Graph { template }))
             // TODO(Particles) a 3D particle scene, once a 3D renderer draws one.
-            .chain([NewScene::Particles {
-                dimension: Dimension::Two,
-            }])
+            .chain([
+                NewScene::Particles {
+                    dimension: Dimension::Two,
+                },
+                NewScene::Switcher,
+            ])
             .collect()
     }
 

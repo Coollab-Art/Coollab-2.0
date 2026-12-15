@@ -75,6 +75,21 @@ fn verify_cell(switcher: &SwitcherSource, cell: GridCell) -> Result<()> {
     verify_column(switcher, cell.column)
 }
 
+/// Errs unless `cell` is an empty cell of the Switcher `scene`.
+pub(in crate::command) fn verify_free_cell(
+    ctx: &CommandContext,
+    scene: SceneId,
+    cell: GridCell,
+) -> Result<()> {
+    let switcher = switcher(ctx, scene)?;
+    verify_cell(switcher, cell)?;
+    if switcher.clips_in(cell).next().is_some() {
+        return Err(user_error!("the cell holds a clip already")
+            .fix("remove its clip, or fill another cell"));
+    }
+    Ok(())
+}
+
 /// Errs unless `column` is a column of `switcher`.
 fn verify_column(switcher: &SwitcherSource, column: GridColumnId) -> Result<()> {
     (switcher.settings().column_index(column))

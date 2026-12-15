@@ -229,6 +229,7 @@ fn a_detected_reading_is_no_undo_entry_a_chosen_one_is() {
     let answer = editor.run_command_json(controllers::Map {
         target: value_address(value),
         control: control.clone(),
+        action: None,
     });
     let mapping: MappingId = serde_json::from_value(answer["mapping"].clone()).unwrap();
     let before = number_of(&editor, value);
@@ -455,6 +456,7 @@ fn map_control(editor: &mut TestEditor, target: ValueAddress, kind: ControlKind)
     let answer = editor.run_command_json(controllers::Map {
         target,
         control: VirtualController::control(kind),
+        action: None,
     });
     serde_json::from_value(answer["mapping"].clone()).unwrap()
 }
@@ -515,6 +517,7 @@ fn learn(editor: &mut TestEditor, node: NodeId) {
     editor
         .run_command(controllers::Learn {
             target: value_address(node),
+            action: None,
         })
         .unwrap();
 }

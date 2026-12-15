@@ -5,7 +5,7 @@ use crate::command::{
 };
 use crate::document::{ControllerMapping, Edit, MappingId, ValueAddress};
 use crate::mappable_value::ValueSources;
-use control::{Control, Mapping};
+use control::{Action, Control, Mapping};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -29,6 +29,10 @@ pub struct Map {
     /// the virtual controller is the device `Virtual controller`, its controls
     /// `{"Slider": 0}` to `{"Slider": 7}` and `{"Button": 0}` to `{"Button": 7}`.
     pub control: Control,
+    /// What the control does, `{"Button": {"Set": ...}}`; learned from the value when none is
+    /// given.
+    #[serde(default)]
+    pub action: Option<Action>,
 }
 
 impl Command for Map {
@@ -36,7 +40,11 @@ impl Command for Map {
         let value = self
             .target
             .resolve(ValueSources::of(ctx.document, ctx.preview.clock()))?;
-        let mapping = Mapping::learned(self.control, &value)?;
+        let mut mapping = Mapping::learned(self.control, &value)?;
+        if let Some(action) = self.action {
+            mapping.verify_action(&action)?;
+            mapping.action = action;
+        }
         // Learned: what it waited for came.
         if ctx.controllers.is_learning(&self.target) {
             ctx.controllers.learning = None;

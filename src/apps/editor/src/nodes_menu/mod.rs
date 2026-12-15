@@ -21,7 +21,7 @@ use crate::document::{
     SceneId, imagined_node,
 };
 use crate::node_graph::{GraphContent, NodesMenuRequest, canvas_style};
-use crate::placeable::{self, DanglingWire, Fits, PlaceAt, PlaceableEntry, WireToFit};
+use crate::placeable::{self, DanglingWire, Fits, PlaceableEntry, WireToFit};
 use crate::theme::Theme;
 use crate::type_look::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
@@ -165,13 +165,15 @@ struct EntriesKey {
     library: u64,
     into: SceneId,
     wire: Option<WireToFit>,
+    /// Opened to fill a Switcher's cell: only the scenes giving an image.
+    for_a_cell: bool,
 }
 
 /// What the menu remembers for the session, in egui's memory.
 #[derive(Clone, Default)]
 struct MenuMemory {
     /// What the menu was last opened for: opening it anew clears the search.
-    opened_for: Option<PlaceAt>,
+    opened_for: Option<NodesMenuRequest>,
     query: String,
     /// The fitting search result Enter places: the top one again as the
     /// query changes.
@@ -207,34 +209,36 @@ pub fn show_nodes_menu_modal(
     commands: &mut CommandQueue,
     theme: Theme,
 ) {
-    let Some(NodesMenuRequest { place_at }) = *request else {
+    let Some(opened_for) = *request else {
         return;
     };
     // The wire it was opened for went away, a peer deleting its UiNode.
-    let Some(scene) = place_at.scene(document) else {
+    let Some(scene) = opened_for.scene(document) else {
         *request = None;
         return;
     };
-    let wire = place_at.wire();
+    let wire = opened_for.wire();
+    let for_a_cell = matches!(opened_for, NodesMenuRequest::Cell { .. });
     let entries_key = EntriesKey {
         document: document.revision(),
         library: scene_library.revision(),
         into: scene,
         wire,
+        for_a_cell,
     };
     let entries = cached(
         ctx,
         egui::Id::unique("nodes_menu_entries"),
         entries_key.clone(),
-        || Arc::new(menu_entries(document, scene_library, scene, wire)),
+        || Arc::new(menu_entries(document, scene_library, scene, wire, for_a_cell)),
     );
     let memory_id = egui::Id::unique("nodes_menu_memory");
     let mut memory: MenuMemory = ctx
         .data(|data| data.get_temp(memory_id))
         .unwrap_or_default();
-    let just_opened = memory.opened_for != Some(place_at);
+    let just_opened = memory.opened_for != Some(opened_for);
     if just_opened {
-        memory.opened_for = Some(place_at);
+        memory.opened_for = Some(opened_for);
         memory.query.clear();
         memory.selected = 0;
         memory.main_tab = None;
@@ -286,37 +290,63 @@ pub fn show_nodes_menu_modal(
         return;
     }
     *request = None;
-    match action {
-        Some(MenuAction::Place { placing, input }) => commands.push(commands::graph::AddNode {
-            placing,
-            place_at,
-            input,
-        }),
-        Some(MenuAction::ImportFiles(format)) => commands.push(commands::project::ImportDialog {
-            filter: FileFilter::Format(format),
-            place_at: Some(place_at),
-        }),
-        Some(MenuAction::Reveal(placing)) => {
+    match (action, opened_for) {
+        (Some(MenuAction::Place { placing, input }), NodesMenuRequest::Canvas(place_at)) => {
+            commands.push(commands::graph::AddNode {
+                placing,
+                place_at,
+                input,
+            });
+        }
+        (
+            Some(MenuAction::Place {
+                placing: Placing::Scene(place),
+                ..
+            }),
+            NodesMenuRequest::Cell { scene, cell },
+        ) => commands.push(commands::switcher::FillCell { scene, cell, place }),
+        // Only scenes are offered for a cell.
+        (Some(MenuAction::Place { .. }), NodesMenuRequest::Cell { .. }) => {}
+        (Some(MenuAction::ImportFiles(format)), NodesMenuRequest::Canvas(place_at)) => {
+            commands.push(commands::project::ImportDialog {
+                filter: FileFilter::Format(format),
+                place_at: Some(place_at),
+            });
+        }
+        // Not offered for a cell.
+        (Some(MenuAction::ImportFiles(_)), NodesMenuRequest::Cell { .. }) => {}
+        (Some(MenuAction::Reveal(placing)), _) => {
             commands.push(commands::scene::RevealFile { placing });
         }
-        Some(MenuAction::CreateParticleScene(dimension)) => {
+        (Some(MenuAction::CreateParticleScene(dimension)), _) => {
             commands.push(commands::scene::Add {
                 scene: NewScene::Particles { dimension },
             });
         }
-        None => {}
+        (None, _) => {}
     }
 }
 
-/// The menu's entries, worked out once per [`EntriesKey`], never per frame.
+/// The menu's entries, worked out once per [`EntriesKey`], never per frame: for a Switcher's
+/// cell, when `for_a_cell`, the scenes giving an image only.
 fn menu_entries(
     document: &Document,
     library: &SceneLibrary,
     into: SceneId,
     wire: Option<WireToFit>,
+    for_a_cell: bool,
 ) -> Vec<MenuEntry> {
     let placed_in = document.scene(into).and_then(EntryInProject::authored_spec);
     let mut placeable = placeable::entries(document, library, into);
+    if for_a_cell {
+        placeable.retain(|entry| {
+            matches!(entry.placing, Placing::Scene(_))
+                && (entry.interface.as_deref()).is_some_and(|interface| {
+                    (interface.main_outputs().iter())
+                        .any(|output| output.contract.slot_type().is_function_of_a_position_2d())
+                })
+        });
+    }
     // A particle renderer draws particles, which only a particle scene makes:
     // not offered elsewhere, though it may be placed there.
     if placed_in.map(AuthoredSceneSpec::kind) != Some(AuthoredSceneKind::Particles) {
@@ -376,7 +406,9 @@ fn menu_entries(
             }
         })
         .collect();
-    entries.extend(import_files_entries(document, into, wire));
+    if !for_a_cell {
+        entries.extend(import_files_entries(document, into, wire));
+    }
     entries.extend(unloadable_entries(library));
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
@@ -1176,7 +1208,7 @@ mod tests {
         let user_id = |id: &str| LibraryEntryId::new(Package::User, EntryId::new(id).unwrap());
         let mut document = Document::new();
         let into = scene(&mut document);
-        let entries = menu_entries(&document, &library, into, None);
+        let entries = menu_entries(&document, &library, into, None, false);
         let named = |placing: Placing| {
             (entries.iter())
                 .find(|entry| entry.pick == Pick::Place(placing.clone()))

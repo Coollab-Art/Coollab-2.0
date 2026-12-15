@@ -19,8 +19,8 @@ use crate::command::commands::Placing;
 use crate::command::keymap::Chord;
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{
-    Document, NodeId, OutputUiNode, Pin, PinKind, ProjectedNode, SceneId, UiNodeKind, WirePlug,
-    output_ui_nodes,
+    Document, GridCell, NodeId, OutputUiNode, Pin, PinKind, ProjectedNode, SceneId, UiNodeKind,
+    WirePlug, output_ui_nodes,
 };
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::placeable::PlaceAt;
@@ -169,8 +169,10 @@ impl NodeGraphState {
     /// first one otherwise. `None` only while the project has no scene.
     pub fn shown_scene(&self, document: &Document) -> Option<SceneId> {
         self.shown
-            .filter(|shown| document.scene_graph(*shown).is_some())
-            .or_else(|| document.authored_scenes().next().map(|(id, _, _)| id))
+            .filter(|shown| {
+                document.scene_graph(*shown).is_some() || document.switcher(*shown).is_some()
+            })
+            .or_else(|| document.viewed_scenes().next().map(|(id, _)| id))
     }
 
     /// The graph of the scene the canvas shows.
@@ -881,8 +883,30 @@ fn single<T: Ord>(set: &BTreeSet<T>) -> Option<&T> {
     if set.len() == 1 { set.first() } else { None }
 }
 
-/// The nodes menu is open, and this is where the UiNode the user picks goes.
-#[derive(Clone, Copy)]
-pub struct NodesMenuRequest {
-    pub place_at: PlaceAt,
+/// The nodes menu is open, and this is where what the user picks goes.
+#[derive(Clone, Copy, PartialEq)]
+pub enum NodesMenuRequest {
+    /// A UiNode, on a canvas.
+    Canvas(PlaceAt),
+    /// A clip, filling an empty cell of the Switcher `scene`: only the scenes giving an image are
+    /// offered.
+    Cell { scene: SceneId, cell: GridCell },
+}
+
+impl NodesMenuRequest {
+    /// The scene what is picked goes in; `None` when what it names is gone.
+    pub fn scene(&self, document: &Document) -> Option<SceneId> {
+        match self {
+            NodesMenuRequest::Canvas(place_at) => place_at.scene(document),
+            NodesMenuRequest::Cell { scene, .. } => document.contains_scene(*scene).then_some(*scene),
+        }
+    }
+
+    /// The wire what is picked is wired to; `None` for a free UiNode and a clip.
+    pub fn wire(&self) -> Option<WireToFit> {
+        match self {
+            NodesMenuRequest::Canvas(place_at) => place_at.wire(),
+            NodesMenuRequest::Cell { .. } => None,
+        }
+    }
 }

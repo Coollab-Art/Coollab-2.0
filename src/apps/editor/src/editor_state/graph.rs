@@ -11,8 +11,9 @@ use super::GpuLane;
 use super::driven_simulation::bind_texture;
 use super::widget_renders::WidgetSubject;
 use crate::command::PreviewSource;
+use crate::switchers_shown::SwitchersShown;
 use crate::debug_options::{self, CACHE_TINY_BUDGET, FAULT_COMPILE, FAULT_GPU_DEVICE};
-use crate::document::{NodeId, SceneId, TranslatedParticleScene};
+use crate::document::{NodeId, SceneId, TranslatedParticleScene, scene_placed_alone};
 use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
 use crate::preview_png::GraphPng;
@@ -230,6 +231,9 @@ impl EditorState {
         if let Some(scene) = particle_scene {
             return self.start_particle_scene_compile(scene, debug_options);
         }
+        if let Some(scene) = self.shown_switcher_scene() {
+            return self.start_switcher_scene_compile(scene, debug_options);
+        }
         let Some(previewed) =
             (previewed.ui_node).filter(|previewed| !self.document.is_unwired_output(*previewed))
         else {
@@ -285,6 +289,36 @@ impl EditorState {
         (self.document.scene(scene))
             .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles))
             .then_some(scene)
+    }
+
+    /// The Switcher scene the scene view shows, which the preview shows whole.
+    pub(super) fn shown_switcher_scene(&self) -> Option<SceneId> {
+        let scene = self.node_graph.shown_scene(&self.document)?;
+        self.document.switcher(scene).map(|_| scene)
+    }
+
+    /// Start compiling the Switcher scene `scene`, shown whole: placed alone, as a UiNode placing
+    /// it shows it.
+    fn start_switcher_scene_compile(&mut self, scene: SceneId, debug_options: CompileDebugOptions) {
+        let name = (self.document.scene(scene))
+            .map_or_else(String::new, |scene| scene.name().to_owned());
+        let started = self.tasks.spawn(GraphCompile {
+            compiled_for: CompiledFor::Preview,
+            ui_graph: scene_placed_alone(scene, &name),
+            shown: ShownPart::UiNode(UiNodeIndex(0)),
+            compilable_scenes: self.document.compilable_scenes().clone(),
+            runtime: self.gpu_lane.runtime.handle(),
+            debug_options,
+        });
+        match started {
+            Ok(handle) => {
+                self.compiling = Some(Compiling {
+                    handle,
+                    node_ids: Vec::new(),
+                });
+            }
+            Err(error) => self.fail_to_start_compile(error, None),
+        }
     }
 
     /// Start compiling the particle scene `scene`, shown whole; nothing for
@@ -675,11 +709,12 @@ impl EditorState {
     }
 
     /// What the preview shows: the UiNode it renders, and the scene it compiles - that of the
-    /// UiNode, else the particle scene shown, whole.
+    /// UiNode, else the particle scene or the Switcher shown, whole.
     pub(super) fn previewed(&self) -> Previewed {
         let ui_node = self.node_graph.rendered_ui_node(&self.document);
         let scene = (ui_node.and_then(|node| self.document.scene_of(node)))
-            .or_else(|| self.shown_particle_scene());
+            .or_else(|| self.shown_particle_scene())
+            .or_else(|| self.shown_switcher_scene());
         Previewed { ui_node, scene }
     }
 }
@@ -741,6 +776,7 @@ pub(super) struct RuntimePreview<'a> {
     pub clock: &'a mut LiveClock,
     /// Why it renders nothing until resumed, if the GPU crashed rendering it.
     pub gpu_crash: &'a mut Option<Error>,
+    pub switchers_shown: &'a SwitchersShown,
 }
 
 impl PreviewSource for RuntimePreview<'_> {
@@ -783,6 +819,10 @@ impl PreviewSource for RuntimePreview<'_> {
 
     fn counter_snapshot(&self) -> runtime::CounterSnapshot {
         self.runtime.counter_snapshot()
+    }
+
+    fn switchers_shown(&self) -> &SwitchersShown {
+        self.switchers_shown
     }
 }
 

@@ -522,6 +522,7 @@ fn map_slider(editor: &mut TestEditor, node: NodeId, slot: &str) -> MappingId {
             slot: SlotId::new(slot).unwrap(),
         },
         control: VirtualController::control(ControlKind::Slider(0)),
+        action: None,
     });
     let mapping = serde_json::from_value(answer["mapping"].clone()).unwrap();
     editor

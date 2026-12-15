@@ -192,7 +192,6 @@ impl Simulation {
     /// What each switcher a UiNode placed shows after the last step, by the UiNode placing it
     /// and the call it runs in: listed once per call reaching it, so a scene placed twice lists
     /// its switchers twice. Sorted by the UiNode, then the call.
-    // TODO(Switcher) Nothing reads it yet: the editor's grid will (step 6b, group 5).
     pub fn switchers_shown(&self) -> Vec<(UiNodePath, CallPath, ShownColumns)> {
         let mut shown: Vec<_> = (self.state.switchers.iter())
             .filter_map(|((path, calling_op), state)| match calling_op {

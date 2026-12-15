@@ -103,6 +103,7 @@ pub fn learn_mode_cell(
     if response.clicked() && !selected {
         commands.push(controllers::Learn {
             target: target.clone(),
+            action: None,
         });
     }
 }
@@ -115,6 +116,7 @@ fn controller_menu(
 ) {
     let learn = controllers::Learn {
         target: target.clone(),
+        action: None,
     };
     if command_button_with(ui, commands, Button::new("Map to a controller"), learn).clicked() {
         ui.close();

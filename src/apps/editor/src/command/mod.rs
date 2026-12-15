@@ -47,6 +47,7 @@ use crate::resource_monitor::ResourceMonitor;
 use crate::scope_recordings::ScopeRecordings;
 use crate::settings::Settings;
 use crate::toasts::Toasts;
+use crate::switchers_shown::SwitchersShown;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
 use coollab_formats::BandId;
 use coollab_scenes::SceneLibrary;
@@ -215,6 +216,8 @@ pub trait PreviewSource {
     fn last_frame(&mut self) -> Result<GraphPng>;
     /// What the preview's runtime counted since launch.
     fn counter_snapshot(&self) -> CounterSnapshot;
+    /// What each layer of the Switchers it runs shows after its last step.
+    fn switchers_shown(&self) -> &SwitchersShown;
 }
 
 /// How the running server can be reached, for `process.status`. `None` until

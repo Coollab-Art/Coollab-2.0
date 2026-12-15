@@ -1,4 +1,4 @@
-use super::{available_when, switcher, verify_cell};
+use super::{available_when, verify_free_cell};
 use crate::command::commands::{Placing, SceneToRun, placed_kind};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -7,7 +7,7 @@ use crate::command::{
 use crate::document::{Edit, GridCell, NodeId, SceneId};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::{Result, user_error};
+use utils::Result;
 
 /// Fill an empty cell of a Switcher with a clip placing a scene. Answers with the clip's id.
 #[derive(Deserialize, JsonSchema)]
@@ -20,7 +20,7 @@ pub struct FillCell {
 
 impl Command for FillCell {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        verify_free(ctx, self.scene, self.cell)?;
+        verify_free_cell(ctx, self.scene, self.cell)?;
         let kind = placed_kind(ctx, &Placing::Scene(self.place.clone()), self.scene)?;
         let id: NodeId = ctx.node_ids.mint();
         ctx.apply(Edit::AddClip {
@@ -33,7 +33,7 @@ impl Command for FillCell {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(verify_free(ctx, self.scene, self.cell))
+        available_when(verify_free_cell(ctx, self.scene, self.cell))
     }
 
     fn display_name(&self) -> String {
@@ -47,15 +47,4 @@ impl Command for FillCell {
 
 impl StaticRisk for FillCell {
     const RISK: Risk = Risk::Undoable;
-}
-
-/// Errs unless `cell` is an empty cell of the Switcher `scene`.
-fn verify_free(ctx: &CommandContext, scene: SceneId, cell: GridCell) -> Result<()> {
-    let switcher = switcher(ctx, scene)?;
-    verify_cell(switcher, cell)?;
-    if switcher.clips_in(cell).next().is_some() {
-        return Err(user_error!("the cell holds a clip already")
-            .fix("remove its clip, or fill another cell"));
-    }
-    Ok(())
 }

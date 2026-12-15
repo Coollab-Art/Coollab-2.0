@@ -41,15 +41,18 @@ impl Command for Open {
                 .pos
                 .unwrap_or_else(|| canvas.layout().viewport.center())
         });
-        *ctx.nodes_menu_request = Some(NodesMenuRequest {
-            place_at: PlaceAt::new(scene, at, self.wire),
-        });
+        *ctx.nodes_menu_request = Some(NodesMenuRequest::Canvas(PlaceAt::new(
+            scene, at, self.wire,
+        )));
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match ctx.node_graph.shown_scene(ctx.document) {
-            Some(_) => Availability::Available,
+            Some(scene) if ctx.document.scene_graph(scene).is_some() => Availability::Available,
+            Some(_) => Availability::unavailable(
+                "the scene shown has no canvas: fill a cell of the Switcher with its \"+\"",
+            ),
             None => Availability::unavailable("the project has no scene yet"),
         }
     }

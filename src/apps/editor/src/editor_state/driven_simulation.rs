@@ -20,7 +20,7 @@ use utils::{Error, ImageSize, Result, user_error};
 /// value the user set on an input left unwired, or its default, and each Value's value. The store
 /// drops a write that changes nothing. Returns, by UiNode, a value that no longer fits its input -
 /// its shader changed the input's type since - which keeps its default.
-fn write_authored_values(
+pub(super) fn write_authored_values(
     document: &Document,
     simulation: &mut Simulation,
 ) -> BTreeMap<NodeId, Error> {
@@ -210,7 +210,7 @@ pub(super) struct Projected {
 /// The authored tables a simulation's store holds: each one's id there, and the revision its cells
 /// or columns last changed at when it was filled in (`Document::table_changed_at`). The id is kept
 /// for a UiNode's table, which its UiNode gone no longer gives.
-type TablesFilledAt = BTreeMap<TableAt, (TableId, Option<u64>)>;
+pub(super) type TablesFilledAt = BTreeMap<TableAt, (TableId, Option<u64>)>;
 
 /// Fills the tables store of `simulation` from `document`: each authored table its executable
 /// reads whose cells or columns changed since `tables_filled_at` says it was filled in, and none
@@ -218,7 +218,7 @@ type TablesFilledAt = BTreeMap<TableAt, (TableId, Option<u64>)>;
 /// removed - stays as it was while the executable reads it: one compiled before reads it until
 /// the recompile lands, the store lacking none it reads. Returns the tables whose cells could not
 /// be read.
-fn fill_authored_tables(
+pub(super) fn fill_authored_tables(
     document: &Document,
     simulation: &mut Simulation,
     tables_filled_at: &mut TablesFilledAt,

@@ -21,7 +21,7 @@ pub(super) fn show(
     commands: &mut CommandQueue,
 ) {
     ui.horizontal(|ui| {
-        for (id, scene, _) in document.authored_scenes() {
+        for (id, scene) in document.viewed_scenes() {
             match renaming {
                 Some((renamed, name)) if *renamed == id => {
                     let response = ui.add(egui::TextEdit::singleline(name).desired_width(120.0));

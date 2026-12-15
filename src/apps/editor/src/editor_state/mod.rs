@@ -36,11 +36,13 @@ mod stepped_audio;
 #[cfg(any(test, feature = "test-support"))]
 mod test_access;
 mod ui_automation;
+mod thumbnails;
 mod widget_renders;
 
 pub use driven_simulation::PlotView;
 pub(crate) use driven_simulation::{first_image, role_values};
 pub use painting::PaintTarget;
+pub use thumbnails::{ThumbnailImage, Thumbnails};
 pub use widget_renders::{WidgetImage, WidgetRenders, WidgetRequest, WidgetSubject};
 
 use compiler::BakeDecisions;
@@ -247,6 +249,8 @@ pub struct EditorState {
     preview_texture: Option<BoundTexture>,
     /// The renders the Inspector's widgets draw over.
     widget_renders: WidgetRenders,
+    /// The thumbnails of the scenes a Switcher's cells place.
+    thumbnails: Thumbnails,
     /// Since when the preview shows, in part, what stands in for a file
     /// still loading - a previous image, a placeholder - while one is.
     preview_loading_since: Option<Instant>,
@@ -534,6 +538,7 @@ impl EditorState {
             },
             preview_texture: None,
             widget_renders: WidgetRenders::default(),
+            thumbnails: Thumbnails::default(),
             preview_loading_since: None,
             preview_size: None,
             errors,

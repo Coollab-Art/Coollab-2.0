@@ -15,12 +15,13 @@ use coollab_formats::{
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
-use slots::prelude::{BoolValue, Value};
+use slots::prelude::{BoolValue, Value, hash_value};
 use slots::{
     ArchetypePart, Arriving, Binding, BoundTypes, CodeEncoding, Dimension, ElementRole, InputSlot,
     Interface, OutputSlot, Role, Side, SlotId, SlotPath, SlotType, UserWires,
 };
 use std::borrow::Cow;
+use std::hash::{Hash, Hasher};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
@@ -676,6 +677,14 @@ impl<'a> InputValues<'a> {
     /// The value set on `input`; `None` when it is at its default.
     pub fn slot_value(self, input: InputId) -> Option<&'a Value> {
         self.slot_values.get(&input)
+    }
+
+    /// Feeds `hasher` every value set on its inputs, each by its input.
+    pub fn hash_slot_values(self, hasher: &mut impl Hasher) {
+        for (input, value) in self.slot_values {
+            input.hash(hasher);
+            hash_value(value, hasher);
+        }
     }
 
     /// The values its compile-time inputs take where one is set on them

@@ -5,10 +5,11 @@ use super::{
     Document, InputValues, NestedPlacement, NodeId, Placement, ProjectedNode, SceneId, UiNodeKind,
     output_id,
 };
-use coollab_formats::NestedUiPlacement;
+use coollab_formats::{NestedUiPlacement, StoredKind};
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
 use slots::{Side, SlotId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use utils::{OptionExt, Result, internal_error};
 
 impl Document {
@@ -21,6 +22,40 @@ impl Document {
     /// does: changing one recompiles nothing. Within a session only.
     pub fn compiled_scene_key(&self, scene: SceneId) -> Result<u64> {
         Ok(self.entries.scenes.get(scene)?.compile_hash())
+    }
+
+    /// What a fresh placement of the scene `scene` shows depends on, as a key: its compile key
+    /// ([`Self::compiled_scene_key`]), and the values set inside it and inside the authored
+    /// scenes it places, directly or not. Not its tables. Within a session only.
+    pub fn scene_version(&self, scene: SceneId) -> Result<u64> {
+        let mut hasher = DefaultHasher::new();
+        self.compiled_scene_key(scene)?.hash(&mut hasher);
+        let mut reached = vec![scene];
+        let mut index = 0;
+        while let Some(&at) = reached.get(index) {
+            index += 1;
+            let mut ids: BTreeSet<NodeId> = (self.placements_in(at)).map(|(id, _)| id).collect();
+            if let Some(source) = self.scene(at).and_then(|scene| scene.graph_source()) {
+                ids.extend(source.nodes().map(|(id, _)| id));
+            }
+            if let Some(switcher) = self.switcher(at) {
+                ids.extend(switcher.ids());
+            }
+            for id in ids {
+                id.hash(&mut hasher);
+                if let Some(values) = self.input_values(id) {
+                    values.hash_slot_values(&mut hasher);
+                }
+            }
+            for (_, placement) in self.placements_in(at) {
+                if let Some(placed) = placement.placed.placed_entry()
+                    && !reached.contains(&placed)
+                {
+                    reached.push(placed);
+                }
+            }
+        }
+        Ok(hasher.finish())
     }
 
     /// The authored scene `scene`, in the UI-agnostic form `coollab-formats`
@@ -111,6 +146,23 @@ impl Document {
             ..UiGraph::new(scene, vec![alone], Vec::new())
         })
     }
+}
+
+/// A graph placing the scene `scene`, named `name`, alone, at the defaults of its inputs: what
+/// shows a scene that has no Output UiNode of its own to preview - a Switcher - or a scene as a
+/// fresh placement shows it - a thumbnail. Its host is `scene` itself, which keys none of the
+/// scene's own values, and its UiNode's id is derived from it.
+pub fn scene_placed_alone(scene: SceneId, name: &str) -> UiGraph {
+    let node = NodeId::new(0, 0).derived(&format!("placing {scene} alone"));
+    UiGraph::new(
+        scene,
+        vec![ui_graph::UiNode::new(
+            node,
+            name,
+            StoredKind::placing_scene(scene),
+        )],
+        Vec::new(),
+    )
 }
 
 /// The UiNode `id` as `coollab-formats` compiles it: its placement setting only the values of its

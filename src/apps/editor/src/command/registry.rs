@@ -179,6 +179,7 @@ registry! {
     entry!(history::end_entry::EndEntry),
     entry!(history::batch::Batch),
     entry!(nodes_menu::open::Open),
+    entry!(nodes_menu::open_for_cell::OpenForCell),
     entry!(palette::open::Open),
     entry!(palette::close::Close),
     entry!(preview::screenshot::Screenshot),

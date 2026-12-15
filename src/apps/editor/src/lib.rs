@@ -73,6 +73,7 @@ mod searchable_dropdown;
 mod settings;
 mod slow_preview;
 mod sortable_table;
+mod switchers_shown;
 mod table_tab;
 mod tabs;
 #[cfg(any(test, feature = "test-support"))]

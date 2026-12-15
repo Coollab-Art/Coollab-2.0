@@ -42,6 +42,7 @@ mod table_at;
 #[expect(clippy::unwrap_used, reason = "test code, which may panic")]
 pub(crate) mod test_support;
 mod translation;
+pub use translation::scene_placed_alone;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
 pub use audio::{AudioEnding, AudioSource};
@@ -787,6 +788,23 @@ impl Document {
             .collect();
         scenes.sort_by(|(_, _, a), (_, _, b)| a.order.total_cmp(&b.order));
         scenes.into_iter()
+    }
+
+    /// The scenes the scene view shows - node graphs, particle scenes and Switchers - in their
+    /// order.
+    pub fn viewed_scenes(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
+        let mut scenes: Vec<_> = (self.scenes.iter())
+            .filter_map(|(id, scene)| {
+                let order = match (scene.graph_source(), scene.switcher_source()) {
+                    (Some(graph), _) => graph.order,
+                    (None, Some(switcher)) => switcher.order,
+                    (None, None) => return None,
+                };
+                Some((*id, scene, order))
+            })
+            .collect();
+        scenes.sort_by(|(_, _, a), (_, _, b)| a.total_cmp(b));
+        scenes.into_iter().map(|(id, scene, _)| (id, scene))
     }
 
     /// A scene of any kind.

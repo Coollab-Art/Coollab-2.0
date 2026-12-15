@@ -34,6 +34,7 @@ use crate::progress_bars::show_progress_bars;
 use crate::project::{Project, Projects};
 use crate::settings::Settings;
 use crate::slow_preview::{PreviewFrame, SlowPreviewChange};
+use crate::switchers_shown::SwitchersShown;
 use crate::tabs::TabViewerImpl;
 use crate::theme;
 use crate::toasts::show_toasts;
@@ -264,6 +265,7 @@ impl EditorState {
                 }
             }
             self.update_widget_renders();
+            self.update_thumbnails();
         }
         self.update_slow_preview_status();
         let warnings = self
@@ -373,12 +375,14 @@ impl EditorState {
         let nodes_menu_request = &mut self.nodes_menu_request;
         let preview_texture = self.preview_texture.as_ref();
         let heard_at_in_nanoseconds = (self.gpu_lane.clock.current()).current_time_in_nanoseconds;
+        let switchers_shown = SwitchersShown::of(self.gpu_lane.preview.simulation());
         let mut preview_source = RuntimePreview {
             runtime: &mut self.gpu_lane.runtime,
             preview_texture,
             values: self.gpu_lane.preview.simulation().map(Simulation::values),
             clock: &mut self.gpu_lane.clock,
             gpu_crash: &mut self.preview_gpu_crash,
+            switchers_shown: &switchers_shown,
         };
         let preview_values = preview_source.values;
         let preview_size = &mut self.preview_size;
