@@ -58,6 +58,13 @@ pub type UiNodeKind = coollab_formats::UiNodeKind<PlacementValues>;
 /// A scene placed by a UiNode, holding the values set on its inputs.
 pub type Placement = coollab_formats::Placement<PlacementValues>;
 
+/// Where a placement is ([`Document::placement`](super::Document::placement)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlacementAt {
+    /// Held by a UiNode on the canvas of the authored scene `scene`.
+    OnCanvas { scene: SceneId },
+}
+
 /// A UiNode the user placed: what kind it is and what they authored on it,
 /// and its slots, drawn as its pins. The document's record of what
 /// `coollab_formats::ui_graph::UiNode` is to the graph format: the canvas's box around a

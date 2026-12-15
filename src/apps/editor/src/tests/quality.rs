@@ -12,7 +12,7 @@ use egui_kittest::kittest::Queryable;
 use slots::ResolutionScale;
 
 fn quality_of(editor: &TestEditor, node: NodeId) -> QualityTrade {
-    editor.document().node(node).unwrap().payload.quality()
+    editor.document().placement(node).unwrap().0.quality
 }
 
 fn scale(scale: f64) -> ResolutionScale {

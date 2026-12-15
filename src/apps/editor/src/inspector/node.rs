@@ -175,8 +175,10 @@ pub(super) fn show_node(
             }
         }
     }
-    if node.kind().scene().is_some() {
-        quality_editor(ui, id, node.quality(), context.bake_decisions, commands);
+    if node.kind().scene().is_some()
+        && let Some((placement, _)) = document.placement(id)
+    {
+        quality_editor(ui, id, placement.quality, context.bake_decisions, commands);
     }
 }
 

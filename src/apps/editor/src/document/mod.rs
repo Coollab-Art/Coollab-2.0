@@ -370,7 +370,10 @@ impl Document {
     pub fn authored_table(&self, table: &TableAt) -> Option<&AuthoredTable> {
         match table {
             TableAt::Scene(scene) => self.scene(*scene)?.table(),
-            TableAt::NodeInput { node, slot } => self.node(*node)?.payload.tables().get(slot),
+            TableAt::NodeInput { node, slot } => {
+                let (placement, _) = self.placement(*node)?;
+                placement.values.tables.get(slot)
+            }
         }
     }
 
@@ -865,6 +868,14 @@ impl Document {
 
     pub fn node(&self, id: NodeId) -> Option<&Node<UiNode>> {
         self.graph_of(id)?.node(id)
+    }
+
+    /// The scene placed as `id`, and where: what the Inspector and the commands on a placement
+    /// edit, wherever it is placed. `None` for a UiNode intrinsic to its scene, or none of that id.
+    pub fn placement(&self, id: NodeId) -> Option<(&Placement, PlacementAt)> {
+        let scene = self.scene_of(id)?;
+        let (placement, _) = self.node(id)?.payload.kind().placement()?;
+        Some((placement, PlacementAt::OnCanvas { scene }))
     }
 
     /// The values to set on the inputs of a UiNode becoming one of `kind`,
