@@ -129,3 +129,11 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 - A callee's real signature is no longer its interface: a call passes every role its callee's compile reads past its arguments (`pass_roles_callees_read`, `HirCall::unpassed_roles_read`), added once the callee compiled, so the positional role parameters the interface predicts (`inherited_roles`, above) are a prefix of what the callee takes. Passing roles by role rather than by position would make the prediction unnecessary (`336-Bakes Worth Their Cost.md`).
 - A graph's image Output UiNode stores its image at the (scaled) render size whatever reads it: a reader composing the scene's output as a function would get it procedural from a function Output, but an image Output is always a bake, silently, with no switch of its own.
+
+## Design friction, from step 6a of the slots plan (scene placements)
+
+- `Document::node(id)` returns `None` for a placement nested in an input, with nothing telling the caller it asked with the wrong kind of id: several call sites failed silently until a test reached them (`370-Scene Placements.md`). A typed id telling a canvas UiNode from a nested placement would make the compiler refuse those calls.
+- The orphan planner's `PlanView` copies every placement into a `ScenePlacement<_, ()>`, because `OwnedNodesView` is generic over the values type it owns. A view borrowing the placements would avoid the copies.
+- The incremental projection (`project_node`) returns an `Option`, falling back to re-projecting the whole document, only for nestings stored by format 13 and older and for nested ids.
+- While a nested placement's pins are not known yet, the projection names its output with a made-up `SlotId` ("unknown output N", `projection.rs`'s `output_slot`), which `resolve_outputs` replaces later: a placeholder where an explicit "not known yet" state belongs.
+- A graph scene whose only output is a number cannot be placed when something inside it reads the render size (an ISF sampled by a Brick): `graph_scene`'s `inherited_roles` declares a render size naming no output, which `Signature::verify` refuses for a scene with no image output, with a fix the user cannot act on. What a render size means for a scene with no image output (the size its caller renders at?) is open with the user.
