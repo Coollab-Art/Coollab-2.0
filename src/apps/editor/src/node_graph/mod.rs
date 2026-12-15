@@ -112,8 +112,9 @@ struct NodeMenu {
     opening: bool,
 }
 
-/// `nodes` of `document` as the canvas shows them: a UiNode another owns - a function picked for
-/// its input - as its outermost owner (`Document::outermost_owner`), each once.
+/// `nodes` of `document` as the canvas shows them: a placement nested in an input - a function
+/// picked for it -, or a UiNode another owns, as its outermost owner
+/// (`Document::outermost_owner`), each once.
 pub fn shown_nodes(document: &Document, nodes: &[NodeId]) -> Vec<NodeId> {
     let mut shown: Vec<NodeId> = Vec::new();
     for node in nodes {
@@ -258,8 +259,8 @@ impl NodeGraphState {
         self.set_selection(document, Selection::of_nodes([id]));
     }
 
-    /// Selects what the canvas shows of `selection`: a UiNode another owns is never selected, its
-    /// outermost owner is in its place, and a wire touching it is dropped.
+    /// Selects what the canvas shows of `selection`: a nested placement or a UiNode another owns
+    /// is never selected, its outermost owner is in its place, and a wire touching it is dropped.
     pub fn set_selection(&mut self, document: &Document, selection: Selection<NodeId>) {
         let is_owned = |node: NodeId| document.outermost_owner(node) != node;
         let selection = Selection {
@@ -784,7 +785,7 @@ impl NodeGraphState {
 /// a Table of particles or a pack, converting a Value into an Input or back.
 fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: NodeId, node: &ProjectedNode) {
     let mut enabled = node.node.enabled();
-    if node.derived.may_be_disabled() && ui.checkbox(&mut enabled, "Enabled").changed() {
+    if node.derived().may_be_disabled() && ui.checkbox(&mut enabled, "Enabled").changed() {
         commands.push(commands::graph::SetEnabled { node: id, enabled });
     }
     match node.node.kind() {
@@ -851,11 +852,11 @@ fn pin_menu_items(document: &Document, pin: AnyPin<NodeId>) -> Vec<PinMenuItem> 
     let items = match pin {
         AnyPin::In(pin) => document
             .node(pin.node)
-            .and_then(|node| node.payload.derived.input_pin(pin.input))
+            .and_then(|node| node.payload.derived().input_pin(pin.input))
             .map(menu_items_of),
         AnyPin::Out(pin) => document
             .node(pin.node)
-            .and_then(|node| node.payload.derived.output_pin(pin.output))
+            .and_then(|node| node.payload.derived().output_pin(pin.output))
             .map(menu_items_of),
     };
     items.unwrap_or_default()

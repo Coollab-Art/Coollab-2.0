@@ -103,8 +103,8 @@ fn pick(editor: &mut TestEditor, node: NodeId, scene: SceneToRun) {
 /// The command picking `scene` for the function input of `node`.
 fn pick_scene(editor: &TestEditor, node: NodeId, scene: SceneToRun) -> PickScene {
     let slot = {
-        let node = editor.document().node(node).unwrap();
-        let slot = node.payload.derived.inputs_called_on_rows().next().unwrap();
+        let derived = editor.document().derived(node).unwrap();
+        let slot = derived.inputs_called_on_rows().next().unwrap();
         slot.contract.id.to_string()
     };
     PickScene { node, slot, scene }
@@ -128,19 +128,13 @@ fn numbers(column: &runtime::BufferData) -> Vec<f64> {
         .collect()
 }
 
-/// The project's copy of the scene picked for `node`'s function: the scene of the UiNode it owns.
+/// The project's copy of the scene picked for `node`'s function: the scene of the placement
+/// nested in it.
 fn picked(editor: &TestEditor, node: NodeId) -> SceneId {
     let document = editor.document();
-    let (_, owned) = (document.nodes())
-        .find(|(_, owned)| {
-            owned
-                .payload
-                .node
-                .owner()
-                .is_some_and(|owner| owner.node() == Some(node))
-        })
-        .unwrap();
-    owned.payload.node.scene().unwrap()
+    let nested = document.nested_in_inputs_of(node).unwrap();
+    let (_, nested) = nested.iter().next().unwrap();
+    nested.placement.placed.scene().unwrap()
 }
 
 /// The dropdown lists the scenes reading what a row of the Table wired in
@@ -366,8 +360,13 @@ fn owned(editor: &TestEditor, owner: NodeId, slot: &str) -> NodeId {
 
 /// The value set on the input `slot` of `node`.
 fn slot_value(editor: &TestEditor, node: NodeId, slot: &str) -> Option<Value> {
-    let node = editor.document().node(node).unwrap();
-    node.payload.node.slot_value(input_id(slot)).cloned()
+    let values = editor.document().input_values(node).unwrap();
+    values.slot_value(input_id(slot)).cloned()
+}
+
+/// The project's scene the UiNode or the nested placement `node` places.
+fn scene_placed(editor: &TestEditor, node: NodeId) -> Option<SceneId> {
+    editor.document().stored_kind(node).unwrap().scene()
 }
 
 /// An Outline whose shape is a Square picked, its size edited.
@@ -393,8 +392,7 @@ const QUARTER: Value = Value::Length(LengthValue(0.25));
 fn assert_copied_with_its_square(editor: &TestEditor, copy: NodeId, square: NodeId) {
     let copied = owned(editor, copy, "shape");
     assert_ne!(copied, square);
-    let scene_of = |node: NodeId| editor.document().node(node).unwrap().payload.node.scene();
-    assert_eq!(scene_of(copied), scene_of(square));
+    assert_eq!(scene_placed(editor, copied), scene_placed(editor, square));
     assert_eq!(slot_value(editor, copied, "size"), Some(QUARTER));
     assert!(!selection(editor).contains(&copied));
 }
@@ -505,14 +503,13 @@ fn is_wired_from(editor: &TestEditor, from: NodeId, node: NodeId, slot: &str) ->
     wire.is_some_and(|wire| wire.from.node == from)
 }
 
-/// The UiNode wired into the input `slot` of `node`.
+/// The UiNode wired into the input `slot` of `node`, or the placement nested in it.
 fn wired_into(editor: &TestEditor, node: NodeId, slot: &str) -> NodeId {
-    editor
-        .document()
-        .wire_into(input(node, slot))
+    let document = editor.document();
+    let to = input(node, slot);
+    (document.wire_into(to).map(|wire| wire.from.node))
+        .or_else(|| document.nested_into(to))
         .unwrap()
-        .from
-        .node
 }
 
 /// A pick expanded into a UiNode of its own takes an id of its own: unwired, its input places its
@@ -562,8 +559,8 @@ fn an_expanded_default_carries_the_values_its_owner_set_as_its_own() {
     editor.settle();
     let soft_shape = owned(&editor, sprites, "sprite");
     let set_by_owner = |editor: &TestEditor, node: NodeId| {
-        let node = editor.document().node(node).unwrap();
-        node.payload.node.values_set_by_owner().clone()
+        let placed = editor.document().placement(node).unwrap();
+        placed.placement.values_set_by_owner.clone()
     };
     assert!(set_by_owner(&editor, soft_shape).contains_key(&SlotId::new("align").unwrap()));
 
@@ -592,7 +589,7 @@ fn a_pick_is_edited_in_its_owner_s_inspector_and_expanded_into_a_node() {
 
     click_label(&mut editor, "Expand into a node");
     let expanded = wired_into(&editor, outline, "shape");
-    assert!(editor.document().node(square).is_none());
+    assert!(editor.document().placement(square).is_none());
     let node = editor.document().node(expanded).unwrap();
     assert!(node.payload.node.owner().is_none());
     assert_eq!(slot_value(&editor, expanded, "size"), Some(QUARTER));
@@ -619,7 +616,7 @@ fn a_pick_goes_with_its_owner_and_comes_back_with_it() {
         })
         .unwrap();
     editor.settle();
-    assert!(editor.document().node(square).is_none());
+    assert!(editor.document().placement(square).is_none());
     assert!(editor.document().wires_of(square).is_empty());
     assert!(editor.take_error().is_none());
 
@@ -665,7 +662,7 @@ fn a_node_wired_into_a_function_input_collapses_into_it() {
     editor.settle();
     let collapsed = owned(&editor, outline, "shape");
     assert_eq!(wired_into(&editor, outline, "shape"), collapsed);
-    assert!(editor.document().node(square).is_none());
+    assert!(editor.document().placement(square).is_none());
     assert!(editor.take_error().is_none());
 
     undo(&mut editor);
@@ -711,14 +708,7 @@ fn a_rule_places_its_default_and_picks_another_in_its_place() {
     editor.settle();
     assert!(editor.take_error().is_none());
     let scene_of = |editor: &TestEditor, node: NodeId| {
-        let scene = editor
-            .document()
-            .node(node)
-            .unwrap()
-            .payload
-            .node
-            .scene()
-            .unwrap();
+        let scene = scene_placed(editor, node).unwrap();
         editor.document().scene(scene).unwrap().name().to_owned()
     };
     let disk = owned(&editor, attract, "shape");
@@ -854,14 +844,7 @@ fn typing_in_a_pick_s_dropdown_filters_its_list() {
     editor.ui().get_by_label("Square").click_accesskit();
     editor.settle();
     let square = owned(&editor, outline, "shape");
-    let scene = editor
-        .document()
-        .node(square)
-        .unwrap()
-        .payload
-        .node
-        .scene()
-        .unwrap();
+    let scene = scene_placed(&editor, square).unwrap();
     assert_eq!(editor.document().scene(scene).unwrap().name(), "Square");
 }
 
@@ -881,14 +864,7 @@ fn enter_in_a_pick_s_dropdown_picks_the_highlighted_scene() {
     };
     let picked_name = |editor: &TestEditor| {
         let shape = owned(editor, outline, "shape");
-        let scene = editor
-            .document()
-            .node(shape)
-            .unwrap()
-            .payload
-            .node
-            .scene()
-            .unwrap();
+        let scene = scene_placed(editor, shape).unwrap();
         editor.document().scene(scene).unwrap().name().to_owned()
     };
     open(&mut editor);

@@ -6,11 +6,11 @@
 //! canvas draws and wires: a slot, or a member of a Bundle slot the user
 //! split, drawn under it (`PinAddress`).
 
-use super::{DerivedEntries, NodeId, ProjectedNode, SceneId};
+use super::{Derived, DerivedEntries, NodeId, ProjectedNode, SceneId};
 use compiler::particles::ParticleFilter;
 pub use coollab_formats::StoredKind;
 use coollab_formats::ui_graph;
-use coollab_formats::{GRAPH_UI_NODE_PIN, sort_in_interface_order};
+use coollab_formats::{GRAPH_UI_NODE_PIN, HoldsPlaced, UiNodeKindOf, sort_in_interface_order};
 use coollab_scenes::{group_of, grouped_name};
 use egui_noodle::{Graph, InPin, InputId, OutputId};
 use runtime::operations::prelude::DataType;
@@ -41,23 +41,49 @@ pub struct PlacementValues {
     pub tables: BTreeMap<SlotPath, AuthoredTable>,
 }
 
-/// What a UiNode is, a placement holding the values set on its inputs.
-pub type UiNodeKind = coollab_formats::UiNodeKind<PlacementValues>;
+/// What the projection holds of a placement: what the user set on its inputs, and what it derives
+/// of it beside them. The values the document's placements set: each carries its own pins, nested
+/// ones included.
+#[derive(Clone, Debug)]
+pub struct ProjectedValues {
+    pub values: PlacementValues,
+    pub derived: Derived,
+}
 
-/// A scene placed by a UiNode, holding the values set on its inputs.
-pub type Placement = coollab_formats::Placement<PlacementValues>;
+impl ProjectedValues {
+    /// `values`, nothing derived of them yet.
+    pub(super) fn pending(values: PlacementValues) -> Self {
+        Self {
+            values,
+            derived: Derived::pending(),
+        }
+    }
+}
 
-/// What placed an owned UiNode ([`UiNode::owner`]), as the document stores it: the stored shape
-/// of each variant of [`ui_graph::Owner`] is its own, untagged.
+/// What a UiNode is, a placement holding the values set on its inputs and its pins.
+pub type UiNodeKind = coollab_formats::UiNodeKind<ProjectedValues>;
+
+/// A scene placed by a UiNode, or nested in an input of another placement, holding the values set
+/// on its inputs and its pins.
+pub type Placement = coollab_formats::Placement<ProjectedValues>;
+
+/// A placement nested in an input of another, as the function placed there.
+pub type NestedPlacement = coollab_formats::NestedUiPlacement<ProjectedValues>;
+
+/// What placed an owned UiNode, or a placement nested in an input, as the document and the
+/// clipboard store it: the stored shape of each variant of [`ui_graph::Owner`] is its own,
+/// untagged. In memory, a canvas UiNode's is a [`ui_graph::Owner`] ([`UiNode::owner`]), and a
+/// placement nested in an input is held by its owner's ([`NestedPlacement`]).
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Owner {
-    /// The UiNode `node`, whose input `input` it feeds: the input's default function, or one
-    /// the user picked or collapsed into it, alike, nested in its placement where it compiles
+    /// The placement `node`, whose input `input` it feeds: the input's default function, or one
+    /// the user picked or collapsed into it, alike, nested in it
     /// (`scene_format::ScenePlacement::nested`). Never a wire of the user's: a wire reading its
-    /// owner as a function takes the input as an argument, ignoring it.
+    /// owner as a function takes the input as an argument, ignoring it. A document of format 13
+    /// or older stores it as a UiNode of its own, beside its owner, with a wire into its input.
     Input { node: NodeId, input: SlotId },
     /// What owns a UiNode where it compiles.
     #[serde(untagged)]
@@ -65,8 +91,8 @@ pub enum Owner {
 }
 
 impl Owner {
-    /// The UiNode whose input it feeds, and that input; `None` for one owning a UiNode where it
-    /// compiles.
+    /// The placement whose input it feeds, and that input; `None` for one owning a UiNode where
+    /// it compiles.
     pub fn fed(&self) -> Option<(NodeId, &SlotId)> {
         match self {
             Owner::Input { node, input } => Some((*node, input)),
@@ -112,15 +138,25 @@ impl From<ui_graph::Owner> for Owner {
 pub enum PlacementAt {
     /// Held by a UiNode on the canvas of the authored scene `scene`.
     OnCanvas { scene: SceneId },
-    /// Nested in the input `input` of the placement `owner`, as the function placed there
-    /// (`scene_format::ScenePlacement::nested`).
+    /// Nested in the input `input` of the placement `owner` - a canvas UiNode's, or one nested in
+    /// turn - as the function placed there (`scene_format::ScenePlacement::nested`).
     Nested { owner: NodeId, input: SlotId },
+}
+
+/// The way to a placement nested in an input: the canvas UiNode holding it, then the input of
+/// each placement down to it, outermost first. What
+/// [`Document::placement`](super::Document::placement) walks, from the id of the placement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NestedPath {
+    pub node: NodeId,
+    pub inputs: Vec<SlotId>,
 }
 
 /// A UiNode the user placed: what kind it is and what they authored on it. The document's record
 /// of what `coollab_formats::ui_graph::UiNode` is to the graph format: the canvas's box around a
-/// placement, or a UiNode intrinsic to its scene. Its slots, drawn as its pins, are derived beside
-/// it ([`Derived`](super::Derived)).
+/// placement, or a UiNode intrinsic to its scene. A placement holds its pins beside what is set on
+/// it ([`ProjectedValues`]), and the placements nested in its inputs; a UiNode intrinsic to its
+/// scene's pins are its canvas UiNode's ([`ProjectedNode`]).
 #[derive(Clone, Debug)]
 pub struct UiNode {
     /// What it is: a placement is the one holder of what is set on it.
@@ -129,6 +165,10 @@ pub struct UiNode {
     /// Input's default, set on their input no wire feeds ([`own_value_input`]). A placement holds
     /// its own ([`PlacementValues`]).
     pub(super) own_values: BTreeMap<InputId, Value>,
+    /// What is nested in the inputs of a UiNode intrinsic to its scene: an Input of an image's
+    /// function standing in for its input ([`coollab_formats::default_function_input`]). A
+    /// placement holds its own ([`scene_format::ScenePlacement::nested`]).
+    pub(super) own_nested: BTreeMap<SlotId, NestedPlacement>,
     /// The Bundle pins the user split, each drawn with its members' pins
     /// under it. Beside `kind`, in a map of its own in the document, so
     /// two people splitting two pins both keep theirs. A split whose pin is
@@ -143,10 +183,10 @@ pub struct UiNode {
     /// particle for any other UiNode. Beside `kind`, like `enabled`.
     /// Recompiles when it changes.
     pub(super) filter: ParticleFilter<NodeId>,
-    /// The input of another UiNode it feeds as the function placed there - its default, or a
-    /// scene picked (`Owner::Input`) -, which the canvas hides it inside; `None` for a
-    /// UiNode the user placed. Recompiles when it changes.
-    pub(super) owner: Option<Owner>,
+    /// What placed it, which the canvas hides it inside: the particle scene for the renderer it
+    /// draws with, or the wire whose bridge it is a step of; `None` for a UiNode the user placed.
+    /// Recompiles when it changes.
+    pub(super) owner: Option<ui_graph::Owner>,
 }
 
 /// Which pin of a UiNode: its side and its path. In `UiNode::split_pins`,
@@ -239,7 +279,7 @@ pub struct AuthoredUiNode {
     pub enabled: bool,
     pub filter: ParticleFilter<NodeId>,
     pub quality: QualityTrade,
-    pub owner: Option<Owner>,
+    pub owner: Option<ui_graph::Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
 }
 
@@ -262,6 +302,7 @@ impl AuthoredUiNode {
 
     /// The UiNode `id` it authors, labelled `label` where it places a scene: its placement
     /// holding the values set on it, or the values set on a UiNode intrinsic to its scene its own.
+    /// Nothing nested in it, nothing derived of it yet.
     pub(super) fn into_ui_node(self, id: NodeId, label: String) -> UiNode {
         let AuthoredUiNode {
             kind,
@@ -286,7 +327,11 @@ impl AuthoredUiNode {
         } else {
             (PlacementValues::default(), slot_values)
         };
-        let mut kind = kind.into_kind(id.of_its_placement(), label, values);
+        let mut kind = kind.into_kind(
+            id.of_its_placement(),
+            label,
+            ProjectedValues::pending(values),
+        );
         if let Some(placement) = kind.placement_mut() {
             placement.quality = quality;
             placement.values_set_by_owner = values_set_by_owner;
@@ -294,6 +339,7 @@ impl AuthoredUiNode {
         UiNode {
             kind,
             own_values,
+            own_nested: BTreeMap::new(),
             split_pins,
             enabled,
             filter,
@@ -308,12 +354,7 @@ impl UiNode {
     /// of an Input, an Output or a Value, what an inherited input reads, a Math Expression's
     /// code, or "Audio Levels".
     pub fn name_with(&self, interface: Option<&Interface>, entries: &DerivedEntries) -> String {
-        let name = (self.kind).name(|entry| entries.name(entry).unwrap_or("(missing)").to_owned());
-        let placed_scene = self.kind.scene().is_some();
-        match interface.and_then(group_of) {
-            Some(group) if placed_scene => grouped_name(group, &name),
-            Some(_) | None => name,
-        }
+        name_of_kind(&self.kind, interface, entries)
     }
 
     /// What errors and profiles call it, the UiNode `id`: its placement's label, or its name and
@@ -339,7 +380,7 @@ impl UiNode {
     /// The values set on its inputs: its placement's, or its own.
     pub fn slot_values(&self) -> &BTreeMap<InputId, Value> {
         match self.placement() {
-            Some(placement) => &placement.values.slot_values,
+            Some(placement) => &placement.values.values.slot_values,
             None => &self.own_values,
         }
     }
@@ -352,7 +393,28 @@ impl UiNode {
     pub fn tables(&self) -> &BTreeMap<SlotPath, AuthoredTable> {
         static NONE: BTreeMap<SlotPath, AuthoredTable> = BTreeMap::new();
         self.placement()
-            .map_or(&NONE, |placement| &placement.values.tables)
+            .map_or(&NONE, |placement| &placement.values.values.tables)
+    }
+
+    /// The placements nested in its inputs, by input: its placement's, or an Input of an image's.
+    pub fn nested(&self) -> &BTreeMap<SlotId, NestedPlacement> {
+        match self.placement() {
+            Some(placement) => &placement.nested,
+            None => &self.own_nested,
+        }
+    }
+
+    /// As [`Self::nested`], to edit.
+    pub(super) fn nested_mut(&mut self) -> &mut BTreeMap<SlotId, NestedPlacement> {
+        match self.kind.placement_mut() {
+            Some(placement) => &mut placement.nested,
+            None => &mut self.own_nested,
+        }
+    }
+
+    /// Every placement nested in it, at any depth, each before those nested in it.
+    pub fn nested_placements(&self) -> impl Iterator<Item = &Placement> {
+        (self.nested().values()).flat_map(|nested| nested.placement.placements())
     }
 
     pub fn enabled(&self) -> bool {
@@ -380,9 +442,8 @@ impl UiNode {
         self.kind.scene()
     }
 
-    /// The input of another UiNode it feeds as the function placed there; `None` for a UiNode
-    /// the user placed.
-    pub fn owner(&self) -> Option<&Owner> {
+    /// What placed it, hiding it inside; `None` for a UiNode the user placed.
+    pub fn owner(&self) -> Option<&ui_graph::Owner> {
         self.owner.as_ref()
     }
 
@@ -391,6 +452,21 @@ impl UiNode {
         static NONE: BTreeMap<SlotId, serde_json::Value> = BTreeMap::new();
         self.placement()
             .map_or(&NONE, |placement| &placement.values_set_by_owner)
+    }
+}
+
+/// What a UiNode or a placement of `kind` is called, its scene's interface being `interface`: see
+/// [`UiNode::name_with`].
+pub(super) fn name_of_kind<P: HoldsPlaced>(
+    kind: &UiNodeKindOf<P>,
+    interface: Option<&Interface>,
+    entries: &DerivedEntries,
+) -> String {
+    let name = kind.name(|entry| entries.name(entry).unwrap_or("(missing)").to_owned());
+    let placed_scene = kind.scene().is_some();
+    match interface.and_then(group_of) {
+        Some(group) if placed_scene => grouped_name(group, &name),
+        Some(_) | None => name,
     }
 }
 

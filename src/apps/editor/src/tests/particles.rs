@@ -91,7 +91,7 @@ pub(super) fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
         .node(node)
         .unwrap()
         .payload
-        .derived
+        .derived()
         .scene_inputs())
     .map(|slot| slot.contract.id.to_string())
     .collect()
@@ -466,7 +466,7 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
         .node(sprites)
         .unwrap()
         .payload
-        .derived
+        .derived()
         .input_pins();
     let drawn = pins
         .iter()
@@ -681,7 +681,7 @@ fn a_particle_scene_is_placed_in_another_as_a_scene_or_a_pack_but_never_in_one_i
         });
         editor.settle();
         (editor.document().node(node).unwrap().payload)
-            .derived
+            .derived()
             .particle_role()
             .clone()
     };
@@ -1290,7 +1290,7 @@ fn a_particle_scene_switches_between_an_image_generator_and_a_pack() {
             .node(node)
             .unwrap()
             .payload
-            .derived
+            .derived()
             .clone()
     };
     let interface = payload(&editor).interface().cloned().unwrap();

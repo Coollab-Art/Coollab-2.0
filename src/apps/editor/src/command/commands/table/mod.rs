@@ -136,7 +136,7 @@ pub fn table_at<'a>(document: &'a Document, at: &TableAt) -> Result<&'a Authored
         user_error!("node {node} is no longer in the project")
             .fix("pick another node: someone may have removed this one")
     })?;
-    let interface = match ui_node.payload.derived.interface_state() {
+    let interface = match ui_node.payload.derived().interface_state() {
         InterfaceState::Ready(interface) => interface,
         InterfaceState::Pending => {
             return Err(user_error!("node {node} is still loading its inputs")

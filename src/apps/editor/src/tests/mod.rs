@@ -271,8 +271,7 @@ fn rendered_ui_node(editor: &TestEditor) -> Option<NodeId> {
     editor.node_graph().rendered_ui_node(editor.document())
 }
 
-/// The UiNodes the canvas shows of the shown scene: not those another owns, the functions
-/// placed into its inputs.
+/// The UiNodes the canvas shows of the shown scene: not those a bridge owns.
 fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
     (editor.shown_graph().nodes())
         .filter(|(_, node)| node.payload.node.owner().is_none())
@@ -280,16 +279,22 @@ fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
         .collect()
 }
 
-/// Every UiNode of the shown scene, those another owns included: what an undo must restore whole.
+/// Every UiNode of the shown scene and every placement nested in their inputs: what an undo must
+/// restore whole.
 fn all_nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
-    (editor.shown_graph().nodes()).map(|(id, _)| id).collect()
+    (editor.shown_graph().nodes())
+        .flat_map(|(id, node)| {
+            let nested = node.payload.node.nested_placements();
+            std::iter::once(id).chain(nested.map(|placement| NodeId::placing(placement.id)))
+        })
+        .collect()
 }
 
 fn selection(editor: &TestEditor) -> BTreeSet<NodeId> {
     editor.node_graph().canvas.selection().nodes.clone()
 }
 
-/// The wires the canvas shows of every scene: not those of a UiNode another owns.
+/// The wires the canvas shows of every scene: not those of a UiNode a bridge owns.
 fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
     editor
         .document()

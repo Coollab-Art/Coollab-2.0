@@ -4,7 +4,6 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::Owner;
 use crate::document::{NodeId, PortableNode, input_id};
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph;
@@ -28,17 +27,16 @@ const EXPANDED_OFFSET: Vec2 = Vec2::new(-250.0, 0.0);
 
 impl Command for ExpandIntoNode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let node = (ctx.document.node(self.node))
-            .with_internal_context(|| format!("expanding node {}", self.node))?;
-        let owner =
-            (node.payload.node.owner().and_then(Owner::node)).with_internal_context(|| {
-                format!("expanding node {}, which no node owns", self.node)
-            })?;
-        let owner_pos = (ctx.document.node(owner))
-            .with_internal_context(|| format!("node {} is owned by a node gone", self.node))?
+        let at = (ctx.document.nested_at(self.node)).with_internal_context(|| {
+            format!("expanding node {}, which is nested in no input", self.node)
+        })?;
+        let owner_pos = (ctx.document.node(at.holder))
+            .with_internal_context(|| format!("node {} is nested in a node gone", self.node))?
             .pos;
         let interface = ctx.document.entry_interface(self.node).cloned();
-        let dimension = node.payload.derived.dimension();
+        let dimension = (ctx.document.derived(self.node))
+            .with_internal_context(|| format!("expanding node {}", self.node))?
+            .dimension();
         // Minted: the id derived from its owner is for what the input places once it is gone.
         let id = ctx.node_ids.mint();
         add_again_under_id(ctx, self.node, id, |node| {
@@ -50,24 +48,24 @@ impl Command for ExpandIntoNode {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(node) = ctx.document.node(self.node) else {
-            return require_nodes(ctx, [&self.node]);
-        };
-        if let Some(Owner::Compiled(ui_graph::Owner::Wire { node, input, .. })) =
-            node.payload.node.owner()
-        {
-            return Availability::unavailable(format!(
-                "node {} is one a wire goes through: expand the wire into '{input}' of node {node} with `graph.expand_bridge`",
-                self.node
-            ));
-        }
-        let Some(owner) = node.payload.node.owner().and_then(Owner::node) else {
+        if let Some(node) = ctx.document.node(self.node) {
+            if let Some(ui_graph::Owner::Wire { node, input, .. }) = node.payload.node.owner() {
+                return Availability::unavailable(format!(
+                    "node {} is one a wire goes through: expand the wire into '{input}' of node {node} with `graph.expand_bridge`",
+                    self.node
+                ));
+            }
             return Availability::unavailable(format!(
                 "node {} is already a node of its own",
                 self.node
             ));
+        }
+        let Some(at) = ctx.document.nested_at(self.node) else {
+            return require_nodes(ctx, [&self.node]);
         };
-        if (ctx.document.node(owner)).is_some_and(|owner| owner.payload.node.owner().is_some()) {
+        let shown_inside_another = (ctx.document.node(at.holder))
+            .is_none_or(|holder| holder.payload.node.owner().is_some());
+        if shown_inside_another {
             return Availability::unavailable(
                 "the node it feeds is shown inside another: expand that one first",
             );

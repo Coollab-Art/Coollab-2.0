@@ -616,20 +616,28 @@ impl Edit {
             }
             Edit::RemoveNode(id) => {
                 let scene = scene_of(id, "removing")?;
-                let stored_wires = &verify_graph(scene, "removing a node from")?.stored_wires;
-                for wire in stored_wires {
-                    if wire.from.node == id || wire.to.node == id {
+                let graph = verify_graph(scene, "removing a node from")?;
+                // Those it holds go with it, and their mappings with them.
+                let removed = document.nested_in(id);
+                for wire in &graph.stored_wires {
+                    if removed.contains(&wire.from.node) || removed.contains(&wire.to.node) {
                         store::remove_wire(loro, scene, *wire)?;
                     }
                 }
-                // Those it holds go with it, and their mappings with them.
-                let removed = document.nested_in(id);
                 for mapping in
                     document.controller_mappings_targeting(|node| removed.contains(&node))
                 {
                     store::remove_controller_mapping(loro, mapping)?;
                 }
                 store::remove_node(loro, scene, id)?;
+                // A document of format 13 or older stores each beside the UiNode holding it.
+                let older = (removed.iter()).filter(|nested| {
+                    **nested != id
+                        && (graph.nested_at(**nested)).is_some_and(|at| at.of_an_older_format)
+                });
+                for nested in older {
+                    store::remove_node(loro, scene, *nested)?;
+                }
             }
             Edit::AddWire { wire, conversion } => {
                 let scene = scene_of(wire.to.node, "wiring to")?;
@@ -704,8 +712,7 @@ impl Edit {
                 let placing = &kind;
                 document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
                 document.verify_may_hold(scene, placing)?;
-                let placed = document.node(id).map(|node| &node.payload.node);
-                for (input, default) in document.defaults_copied_onto(placing, placed) {
+                for (input, default) in document.defaults_copied_onto(placing, Some(id)) {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
                 store::set_kind(loro, scene, id, &kind)?;

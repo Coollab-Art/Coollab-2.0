@@ -99,11 +99,8 @@ fn the_defaults_placed_when_an_isf_lands_follow_the_undo_and_redo_of_their_owner
     editor.settle();
     let placed = nodes(&editor);
     let owned_by_node = |editor: &TestEditor| {
-        (editor.shown_graph().nodes())
-            .filter(|(_, ui_node)| {
-                (ui_node.payload.node.owner()).is_some_and(|owner| owner.node() == Some(node))
-            })
-            .count()
+        let nested = editor.document().nested_in_inputs_of(node);
+        nested.map_or(0, |nested| nested.len())
     };
     assert_eq!(owned_by_node(&editor), 2, "each image places its default");
 

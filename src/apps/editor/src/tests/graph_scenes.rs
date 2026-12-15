@@ -364,7 +364,7 @@ fn editing_a_soft_range_does_not_recompile() {
         .node(placed)
         .unwrap()
         .payload
-        .derived
+        .derived()
         .interface()
         .unwrap()
         .positional_inputs()
@@ -517,7 +517,7 @@ fn a_wire_into_a_value_s_own_input_is_refused() {
         .node(into)
         .unwrap()
         .payload
-        .derived
+        .derived()
         .input_pins();
     assert!(pins.is_empty());
 }
@@ -593,7 +593,7 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
         .node(placed)
         .unwrap()
         .payload
-        .derived
+        .derived()
         .input_pins()
         .iter()
         .map(|pin| pin.kind == PinKind::Inherited)

@@ -49,7 +49,7 @@ pub(super) fn show_node(
     let entries = document.entries();
     let wired = &document.wired_inputs(id);
     ui.heading(node.name(entries));
-    if node.derived.may_be_disabled()
+    if node.derived().may_be_disabled()
         || !node.input_values().drive_toggles().is_empty()
         || !node.roles_driven_inside(entries).is_empty()
     {
@@ -176,7 +176,7 @@ pub(super) fn show_node(
             );
         }
     }
-    match why_nothing_loaded(&node.derived) {
+    match why_nothing_loaded(node.derived()) {
         Some(why) => hint(ui, why),
         None => {
             let shown = show_inputs(
@@ -275,7 +275,7 @@ fn implementation_dropdown(
     scene: SceneId,
     commands: &mut CommandQueue,
 ) {
-    let Some(group) = node.derived.interface().and_then(group_of) else {
+    let Some(group) = node.derived().interface().and_then(group_of) else {
         return;
     };
     let (document, library) = (context.document(), context.library);
@@ -650,8 +650,8 @@ const ARGUMENT_HINT: &str = "An argument of the function a wire passes this node
 /// A dropdown per input of its scene taking a scene as a function, and per input placing a
 /// function nothing is wired into (an Outline's shape) - showing its default until another is
 /// picked - listing the scenes that fit it: picking one issues `graph.pick_scene`. Under each, the
-/// inputs of the UiNode it owns for it, nested one deeper; for an input a wire of the user's
-/// feeds, the button collapsing what it is wired from into it. Returns how many inputs it shows.
+/// inputs of the placement nested in it, one deeper; for an input a wire of the user's feeds, the
+/// button collapsing what it is wired from into it. Returns how many inputs it shows.
 fn show_picks(
     ui: &mut Ui,
     context: &InspectorContext,
@@ -662,13 +662,17 @@ fn show_picks(
     let (document, library) = (context.document(), context.library);
     let picked_for = |slot: &SlotId| {
         let owned = document.owned_at(id, slot)?;
-        document.node(owned)?.payload.node.scene()
+        document.placement(owned)?.placed_entry()
     };
     let inputs = document.function_inputs(id);
     for input in &inputs {
         let label = input.slot.label(values.derived().dimension());
         let slot = input.id();
-        if document.is_fed_by_the_user(id, slot) {
+        let to = InPin {
+            node: id,
+            input: input_id(slot.as_str()),
+        };
+        if document.shows_wire_into(to) {
             collapse_row(ui, document, (id, slot), &label, commands);
             continue;
         }
@@ -698,12 +702,12 @@ fn show_picks(
     inputs.len()
 }
 
-/// How deep [`nested_inspector`]s nest: past it, a UiNode owned that deep is set expanded.
+/// How deep [`nested_inspector`]s nest: past it, a placement nested that deep is set expanded.
 /// Arbitrary.
 const MAX_NESTED_DEPTH: usize = 8;
 
-/// The inputs of the UiNode `owner` owns for its input `slot`, collapsible, one deeper than
-/// `context`, and the button expanding it into a UiNode of its own; nothing when it owns none.
+/// The inputs of the placement nested in the input `slot` of `owner`, collapsible, one deeper
+/// than `context`, and the button expanding it into a UiNode of its own; nothing when none is.
 fn nested_inspector(
     ui: &mut Ui,
     context: &InspectorContext,
@@ -735,8 +739,8 @@ fn nested_inspector(
     );
 }
 
-/// The inputs of the UiNode `owned`, owned, collapsible, one deeper than `context`, below what
-/// `above` shows.
+/// The inputs of the placement `owned`, nested in an input or owned by a UiNode, collapsible,
+/// one deeper than `context`, below what `above` shows.
 pub(super) fn owned_inspector(
     ui: &mut Ui,
     context: &InspectorContext,
@@ -760,7 +764,7 @@ pub(super) fn owned_inspector(
         .id_salt(("nested_inspector", owned))
         .show(ui, |ui| {
             above(ui, commands);
-            if let Some(why) = why_nothing_loaded(placed.derived) {
+            if let Some(why) = why_nothing_loaded(placed.derived()) {
                 return hint(ui, why);
             }
             let deeper = InspectorContext {

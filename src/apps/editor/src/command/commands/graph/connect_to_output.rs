@@ -77,7 +77,7 @@ fn wire_to_output(
             "node {node} is in no scene"
         )));
     };
-    let Some(interface) = ui_node.payload.derived.interface() else {
+    let Some(interface) = ui_node.payload.derived().interface() else {
         return Err(Availability::nothing_to_do(format!(
             "the pins of node {node} are not known yet"
         )));

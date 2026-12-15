@@ -51,9 +51,9 @@ pub(super) use controller_mappings::{
     set_controller_mapping,
 };
 pub(super) use nodes::{
-    StoredNode, insert_node, insert_owned, kind_with_field, node_read, parse_node, remove_node,
-    set_bake, set_enabled, set_filter, set_kind, set_owner, set_pos, set_resolution_scale,
-    set_slot_value, set_split,
+    StoredNode, StoredOwned, fed_owner, insert_node, insert_owned, kind_with_field, node_read,
+    parse_node, remove_node, set_bake, set_enabled, set_filter, set_kind, set_owner, set_pos,
+    set_resolution_scale, set_slot_value, set_split,
 };
 pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
 pub(super) use tables::{
@@ -122,17 +122,19 @@ const ENABLED: &str = "enabled";
 const FILTER: &str = "filter";
 const RESOLUTION_SCALE: &str = "resolution_scale";
 const BAKE_SETTING: &str = "bake_setting";
-/// The input of another UiNode a UiNode feeds as its function (`Owner`).
+/// What placed a UiNode the graph owns (`Owner`); in a document of format 13 or older, the
+/// input of another UiNode it feeds as its function too.
 const OWNER: &str = "owner";
-/// The values its owner's default sets on an owned UiNode's inputs.
+/// The values its owner's default sets on the inputs of an owned UiNode or a nested placement.
 const VALUES_SET_BY_OWNER: &str = "values_set_by_owner";
-/// The UiNodes a UiNode owns as the functions of its inputs, by input (`Owner::Input`):
-/// each a map of a UiNode's keys, but its position and owner, which its owner gives, plus
-/// [`OWNED_ID`] and [`OWNED_OUTPUT`]. Nested in its owner, it goes with it, and needs no wire.
+/// The placements nested in the inputs of a UiNode or of a placement nested in turn, as the
+/// functions of those inputs, by input: each a map of a UiNode's keys, but its position and
+/// owner, which its holder gives, plus [`OWNED_ID`] and [`OWNED_OUTPUT`]. Nested in its holder, it
+/// goes with it, and needs no wire.
 const OWNED: &str = "owned";
-/// An owned UiNode's id, in its map under [`OWNED`].
+/// A nested placement's id, in its map under [`OWNED`].
 const OWNED_ID: &str = "id";
-/// The output of an owned UiNode feeding its owner's input, in its map under [`OWNED`].
+/// The output of a nested placement feeding its holder's input, in its map under [`OWNED`].
 const OWNED_OUTPUT: &str = "output";
 pub(in crate::document) const ASSETS: &str = "assets";
 pub(in crate::document) const SESSIONS: &str = "sessions";
@@ -637,13 +639,14 @@ fn stored_graph(
         stored_wires.insert(wire);
         conversions.extend(conversion.map(|conversion| (wire.to, conversion)));
     }
+    let mut nodes = (nodes.into_iter())
+        .map(|(id, node)| Ok((id.parse()?, node)))
+        .collect::<Result<_>>()?;
+    nodes::nest_flat_owned(&mut nodes, &stored_wires);
     Ok(StoredGraph {
         order,
         resolution_scale,
-        nodes: nodes
-            .into_iter()
-            .map(|(id, node)| Ok((id.parse()?, node)))
-            .collect::<Result<_>>()?,
+        nodes,
         wires: stored_wires,
         conversions,
     })

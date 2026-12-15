@@ -77,10 +77,10 @@ fn nodes_paste_into_another_project() {
     assert_eq!(editor.shown_graph().nodes().count(), 2);
     assert_eq!(editor.document().isfs().count(), 2);
     assert!(editor.document().nodes().all(|(_, node)| {
-        node.payload.derived.scene_inputs().next().is_some()
+        node.payload.derived().scene_inputs().next().is_some()
             || node
                 .payload
-                .derived
+                .derived()
                 .interface()
                 .is_some_and(|interface| !interface.outputs.is_empty())
     }));

@@ -7,12 +7,12 @@
 
 use super::{
     Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, NodeId, Origin, PinAddress,
-    PortableScene, QualityTrade, SceneId, StoredKind,
+    PortableScene, QualityTrade, SceneId, StoredKind, input_id,
 };
 use crate::document::Owner;
 use compiler::particles::ParticleFilter;
 use egui::Pos2;
-use egui_noodle::{InputId, Wire};
+use egui_noodle::{InPin, InputId, OutPin, Wire};
 use persistence::Migration;
 use scene_format::EntryMetadata;
 use serde::{Deserialize, Serialize};
@@ -98,8 +98,8 @@ pub struct PortableNode {
     pub enabled: bool,
     /// Its sources by the ids of the UiNodes beside it, which a paste maps to their copies.
     pub filter: ParticleFilter<NodeId>,
-    /// What placed it beside the others (`Owner`): the input it feeds, or the
-    /// wire it is routed through, which a paste maps to its copy's.
+    /// What placed it beside the others (`Owner`): the input it feeds, nested in it once added
+    /// to a project, or the wire it is routed through, which a paste maps to its copy's.
     pub owner: Option<Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     pub quality: QualityTrade,
@@ -131,14 +131,17 @@ impl SceneFile {
 
 impl PortableNodes {
     /// The UiNodes `nodes` of `document` - those still in it - and those they own, with the wires
-    /// between them, hidden ones included. The files they use are in the project at `folder`.
+    /// between them, hidden ones included. Each placement nested in an input of one of them goes
+    /// as a UiNode of its own, owned by the placement whose input it feeds, with a wire into that
+    /// input, as a document of format 13 or older stored it. The files they use are in the project
+    /// at `folder`.
     pub fn of(document: &Document, nodes: &BTreeSet<NodeId>, folder: Option<&Path>) -> Self {
         let mut nodes = nodes.clone();
         for node in nodes.clone() {
             nodes.extend(document.owned_descendants(node));
         }
         let nodes = &nodes;
-        let portable: Vec<PortableNode> = nodes
+        let mut portable: Vec<PortableNode> = nodes
             .iter()
             .filter_map(|id| {
                 let node = document.node(*id)?;
@@ -151,12 +154,62 @@ impl PortableNodes {
                     tables: node.payload.node.tables().clone(),
                     enabled: node.payload.node.enabled,
                     filter: node.payload.node.filter.clone(),
-                    owner: node.payload.node.owner.clone(),
+                    owner: node.payload.node.owner.clone().map(Owner::from),
                     values_set_by_owner: node.payload.node.values_set_by_owner().clone(),
                     quality: node.payload.node.quality(),
                 })
             })
             .collect();
+        let with_nested: BTreeSet<NodeId> = (nodes.iter())
+            .flat_map(|node| document.nested_in(*node))
+            .collect();
+        let mut nesting_wires = Vec::new();
+        for &nested_id in &with_nested {
+            let (Some(at), Some(placed)) =
+                (document.nested_at(nested_id), document.placement(nested_id))
+            else {
+                continue;
+            };
+            let Some(pos) = (document.node(document.outermost_owner(nested_id))).map(|it| it.pos)
+            else {
+                continue;
+            };
+            {
+                let nested = nested_id;
+                let placement = placed.placement;
+                portable.push(PortableNode {
+                    id: nested,
+                    kind: StoredKind::Placement(placement.placed.clone()),
+                    pos,
+                    slot_values: placement.values.values.slot_values.clone(),
+                    split_pins: BTreeSet::new(),
+                    tables: placement.values.values.tables.clone(),
+                    enabled: true,
+                    filter: ParticleFilter::default(),
+                    owner: Some(Owner::Input {
+                        node: at.holder,
+                        input: at.input.clone(),
+                    }),
+                    values_set_by_owner: placement.values_set_by_owner.clone(),
+                    quality: placement.quality,
+                });
+                let to = InPin {
+                    node: at.holder,
+                    input: input_id(at.input.as_str()),
+                };
+                let from = OutPin {
+                    node: nested,
+                    output: at.output,
+                };
+                // One alone, its holder left out, feeds no input of the others.
+                if with_nested.contains(&at.holder) {
+                    nesting_wires.push(PortableWire {
+                        wire: Wire { from, to },
+                        conversion: None,
+                    });
+                }
+            }
+        }
         let wires = portable
             .iter()
             .filter_map(|node| document.scene_of(node.id))
@@ -169,6 +222,7 @@ impl PortableNodes {
                 wire,
                 conversion: document.wire_conversion(wire.to).cloned(),
             })
+            .chain(nesting_wires)
             .collect();
         // TODO(Editor) an authored scene a UiNode places travels with nothing of
         // it: pasted into another project, the UiNode places a scene that

@@ -287,8 +287,8 @@ impl Document {
     /// depends on - a default function, a module - is used, though no UiNode shows it.
     pub fn unused(&self) -> Unused {
         let used_scenes: BTreeSet<SceneId> = self.with_dependencies(
-            self.nodes()
-                .filter_map(|(_, node)| node.payload.node.placed_entry()),
+            (self.placements_everywhere())
+                .filter_map(|(_, placement)| placement.placed.placed_entry()),
         );
         let mut unused = Unused {
             imported: Vec::new(),
@@ -356,17 +356,26 @@ impl Document {
         of_scenes.chain(of_nodes)
     }
 
-    /// The tables the UiNodes hold for their unwired Table inputs, with the scene and the UiNode
-    /// holding each.
+    /// The tables the placements hold for their unwired Table inputs, on a canvas or nested in an
+    /// input, with the scene and the placement holding each.
     fn node_tables(&self) -> impl Iterator<Item = (SceneId, NodeId, &SlotPath, &AuthoredTable)> {
         (self.scenes.iter())
             .filter_map(|(scene, in_project)| Some((*scene, in_project.graph_source()?)))
             .flat_map(|(scene, source)| {
                 (source.graph.nodes()).map(move |(node, ui_node)| (scene, node, ui_node))
             })
-            .flat_map(|(scene, node, ui_node)| {
-                (ui_node.payload.node.tables().iter())
-                    .map(move |(slot, table)| (scene, node, slot, table))
+            .flat_map(|(scene, _, ui_node)| {
+                let node = &ui_node.payload.node;
+                (node.placement().into_iter().chain(node.nested_placements())).map(move |placed| {
+                    (
+                        scene,
+                        NodeId::placing(placed.id),
+                        &placed.values.values.tables,
+                    )
+                })
+            })
+            .flat_map(|(scene, node, tables)| {
+                (tables.iter()).map(move |(slot, table)| (scene, node, slot, table))
             })
     }
 
@@ -375,7 +384,7 @@ impl Document {
         match table {
             TableAt::Scene(scene) => self.scene(*scene)?.table(),
             TableAt::NodeInput { node, slot } => {
-                (self.placement(*node)?.placement.values.tables).get(slot)
+                (self.placement(*node)?.placement.values.values.tables).get(slot)
             }
         }
     }
@@ -488,14 +497,34 @@ impl Document {
             .unwrap_or_default() // An endless range always finds one.
     }
 
-    /// The UiNodes placing any of `scenes` - or of the rules among them.
+    /// The UiNodes and the nested placements placing any of `scenes` - or of the rules among
+    /// them.
     pub fn nodes_placing(&self, scenes: &[SceneId]) -> Vec<NodeId> {
-        self.nodes()
-            .filter(|(_, node)| {
-                (node.payload.node.placed_entry()).is_some_and(|scene| scenes.contains(&scene))
+        (self.placements_everywhere())
+            .filter(|(_, placement)| {
+                (placement.placed.placed_entry()).is_some_and(|scene| scenes.contains(&scene))
             })
             .map(|(id, _)| id)
             .collect()
+    }
+
+    /// Every placement of every scene, on a canvas or nested in an input, by its id.
+    pub fn placements_everywhere(&self) -> impl Iterator<Item = (NodeId, &Placement)> {
+        self.nodes().flat_map(|(_, node)| {
+            let node = &node.payload.node;
+            (node.placement().into_iter().chain(node.nested_placements()))
+                .map(|placement| (NodeId::placing(placement.id), placement))
+        })
+    }
+
+    /// What the UiNode or the placement `id` is, as the document stores it.
+    pub fn stored_kind(&self, id: NodeId) -> Option<StoredKind> {
+        match self.node(id) {
+            Some(node) => Some(node.payload.node.kind().to_stored()),
+            None => Some(StoredKind::Placement(
+                self.placement(id)?.placement.placed.clone(),
+            )),
+        }
     }
 
     /// The authored scenes placing the entry `entry` - a scene, or a rule - directly or through
@@ -821,7 +850,10 @@ impl Document {
     /// placed ([`Self::placement`]), or a UiNode's own for one intrinsic to its scene - a Value's
     /// value, an Input's default. What the value store and the controllers read.
     pub fn input_values(&self, id: NodeId) -> Option<InputValues<'_>> {
-        Some(self.node(id)?.payload.input_values())
+        match self.node(id) {
+            Some(node) => Some(node.payload.input_values()),
+            None => Some(self.placement(id)?.input_values()),
+        }
     }
 
     /// The entry of a simulation's value store the input `slot` of the UiNode
@@ -834,33 +866,37 @@ impl Document {
         })
     }
 
-    /// The inputs of the UiNode `node` a wire feeds.
+    /// The inputs of the UiNode or the placement `node` something feeds: a wire, or a placement
+    /// nested in it.
     pub fn wired_inputs(&self, node: NodeId) -> BTreeSet<InputId> {
-        (self.graph_of(node).into_iter())
+        let wired = (self.graph_of(node).into_iter())
             .flat_map(|graph| graph.wires())
             .filter(|wire| wire.to.node == node)
-            .map(|wire| wire.to.input)
-            .collect()
+            .map(|wire| wire.to.input);
+        let nested = (self.nested_in_inputs_of(node).into_iter())
+            .flat_map(|nested| nested.keys())
+            .map(|input| input_id(input.as_str()));
+        wired.chain(nested).collect()
     }
 
-    /// Whether the input `slot` of the UiNode `node` is used, as its
+    /// Whether the input `slot` of the UiNode or the placement `node` is used, as its
     /// `used_when` says from the values of the inputs it reads: a wired
     /// one's is unknown, which counts as holding.
     pub fn is_input_used(&self, node: NodeId, slot: &InputSlot) -> bool {
         let Some(condition) = &slot.contract.used_when else {
             return true;
         };
-        let placed = self.node(node).map(|placed| &placed.payload);
+        let values = self.input_values(node);
         let wired = self.wired_inputs(node);
         condition.holds(&|controller: &SlotId| {
             let input = input_id(controller.as_str());
             if wired.contains(&input) {
                 return None;
             }
-            let placed = placed?;
-            let controller = placed.derived.scene_input(input)?;
-            (placed.input_values().slot_value_if_it_fits(controller)).or(controller
-                .fields(placed.derived.dimension())
+            let values = values?;
+            let controller = values.derived().scene_input(input)?;
+            (values.slot_value_if_it_fits(controller)).or(controller
+                .fields(values.derived().dimension())
                 .default
                 .as_ref())
         })
@@ -871,40 +907,73 @@ impl Document {
         self.scene_graph(self.scene_of(node)?)
     }
 
-    /// The UiNode `id`, with what the projection derives of it.
+    /// The UiNode `id` of a canvas, with what the projection derives of it; `None` for a
+    /// placement nested in an input ([`Self::placement`]).
     pub fn node(&self, id: NodeId) -> Option<&Node<ProjectedNode>> {
         self.graph_source_of(id)?.node(id)
+    }
+
+    /// What the projection derives of the UiNode or the placement `id`: its pins.
+    pub fn derived(&self, id: NodeId) -> Option<&Derived> {
+        match self.node(id) {
+            Some(node) => Some(node.payload.derived()),
+            None => Some(
+                &self
+                    .graph_source_of(id)?
+                    .nested_placement_of(id)?
+                    .values
+                    .derived,
+            ),
+        }
     }
 
     /// What the UiNode or the placement `id` is called (`ProjectedNode::name`); `None` once it is
     /// gone.
     pub fn name_of(&self, id: NodeId) -> Option<String> {
-        Some(self.node(id)?.payload.name(self.entries()))
+        match self.node(id) {
+            Some(node) => Some(node.payload.name(self.entries())),
+            None => Some(self.placement(id)?.name(self.entries())),
+        }
     }
 
     /// The scene placed as `id`, and where: what the Inspector and the commands on a placement
-    /// edit, wherever it is placed. `None` for a UiNode intrinsic to its scene, or none of that id.
+    /// edit, wherever it is placed - on a canvas, or nested in an input of another placement.
+    /// `None` for a UiNode intrinsic to its scene, or none of that id.
     pub fn placement(&self, id: NodeId) -> Option<PlacementView<'_>> {
-        let scene = self.scene_of(id)?;
         let source = self.graph_source_of(id)?;
-        let node = &source.graph().node(id)?.payload.node;
-        let placement = node.kind().placement()?;
-        let at = match node.owner().and_then(Owner::fed) {
-            Some((owner, input)) => PlacementAt::Nested {
-                owner,
-                input: input.clone(),
-            },
-            None => PlacementAt::OnCanvas { scene },
-        };
+        if let Some(node) = source.node(id) {
+            return Some(PlacementView {
+                placement: node.payload.node.kind().placement()?,
+                at: PlacementAt::OnCanvas {
+                    scene: self.scene_of(id)?,
+                },
+            });
+        }
+        let at = source.nested_at(id)?;
         Some(PlacementView {
-            placement,
-            at,
-            derived: &source.node(id)?.payload.derived,
+            placement: source.nested_placement(&at.path)?,
+            at: PlacementAt::Nested {
+                owner: at.holder,
+                input: at.input.clone(),
+            },
         })
     }
 
-    /// The values to set on the inputs of a UiNode becoming one of `kind`,
-    /// by input - `placed` being the UiNode before, `None` for a new one:
+    /// Where the placement `id` nested in an input is; `None` for a canvas UiNode.
+    pub fn nested_at(&self, id: NodeId) -> Option<&NestedAt> {
+        self.graph_source_of(id)?.nested_at(id)
+    }
+
+    /// The placements nested in the inputs of the UiNode or the placement `holder`, by input.
+    pub fn nested_in_inputs_of(
+        &self,
+        holder: NodeId,
+    ) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
+        self.graph_source_of(holder)?.nested_in_inputs_of(holder)
+    }
+
+    /// The values to set on the inputs of a UiNode or a placement becoming one of `kind`,
+    /// by input - `placed` being it before, `None` for a new one:
     /// the default set on each Input of the authored scene it places, copied so
     /// that a later change of that default leaves the UiNode rendering as
     /// before. None for an input of `placed` holding a value already, nor
@@ -914,11 +983,13 @@ impl Document {
     pub(super) fn defaults_copied_onto<P: HoldsPlaced>(
         &self,
         kind: &UiNodeKindOf<P>,
-        placed: Option<&UiNode>,
+        placed: Option<NodeId>,
     ) -> BTreeMap<InputId, Value> {
-        if placed.is_some_and(|placed| placed.scene() == kind.scene()) {
+        let placed_scene = placed.and_then(|placed| self.stored_kind(placed));
+        if placed_scene.is_some_and(|placed| placed.scene() == kind.scene()) {
             return BTreeMap::new();
         }
+        let placed = placed.and_then(|placed| self.input_values(placed));
         let Some(graph) = (kind.scene()).and_then(|scene| self.scenes.get(&scene)?.graph_source())
         else {
             return BTreeMap::new();
@@ -1116,7 +1187,7 @@ mod tests {
             .node(post)
             .unwrap()
             .payload
-            .derived
+            .derived()
             .scene_inputs()
             .map(|slot| slot.contract.id.as_str())
             .collect();
@@ -1183,14 +1254,8 @@ mod tests {
         let ui_graph = document
             .to_ui_graph(document.scene_of(post).unwrap())
             .unwrap();
-        // A wire from a UiNode nested in its input is no connection: the placement is nested.
-        let canvas_wires = (document.graph().wires().iter())
-            .filter(|wire| {
-                let from = document.node(wire.from.node).unwrap();
-                from.payload.node.owner().and_then(Owner::fed).is_none()
-            })
-            .count();
-        assert_eq!(ui_graph.connections.len(), canvas_wires);
+        // What is nested in an input is no connection: the placement is nested.
+        assert_eq!(ui_graph.connections.len(), document.graph().wires().len());
 
         update_copy(
             &mut document,
@@ -1215,7 +1280,7 @@ mod tests {
                 .node(post)
                 .unwrap()
                 .payload
-                .derived
+                .derived()
                 .scene_inputs()
                 .next()
                 .is_some()
@@ -1330,7 +1395,7 @@ mod tests {
                 .node(id)
                 .unwrap()
                 .payload
-                .derived
+                .derived()
                 .interface()
                 .is_some_and(|interface| !interface.outputs.is_empty())
         );

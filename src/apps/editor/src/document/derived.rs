@@ -1,13 +1,17 @@
 //! What the projection derives of a placement or of a UiNode intrinsic to its scene, beside what
 //! the user authored on it: its interface, drawn as its pins, and how its placement binds it.
 
+use super::node::name_of_kind;
 use super::{
-    AuthoredSceneSpec, AuthoredUiNode, DerivedEntries, NodeId, Pin, PinAddress, PinKind, Placement,
-    PlacementAt, PlacementValues, SceneId, UiNode, UiNodeKind, input_id, output_id,
+    AuthoredSceneSpec, AuthoredUiNode, DerivedEntries, NestedPlacement, NodeId, Pin, PinAddress,
+    PinKind, Placement, PlacementAt, PlacementValues, ProjectedValues, SceneId, StoredKind, UiNode,
+    input_id, output_id,
 };
 use compiler::particles::drive_toggle_id;
 use coollab_formats::ui_graph::ParticleRole;
-use coollab_formats::{AuthoredSceneKind, ParticleScene, PinsFrom, picker_defaults_arriving};
+use coollab_formats::{
+    AuthoredSceneKind, HoldsPlaced, ParticleScene, PinsFrom, UiNodeKindOf, picker_defaults_arriving,
+};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
@@ -25,9 +29,10 @@ use utils::{Error, Result, internal_error, user_error};
 use super::slot_takes;
 
 /// What the projection derives of a placement or of a UiNode intrinsic to its scene, held beside
-/// what the user authored on it: in its canvas UiNode ([`ProjectedNode`]). Never edited, never
-/// stored. What only a placement has - its pickers' defaults - is empty for a UiNode intrinsic to
-/// its scene.
+/// what the user authored on it: in a placement's values ([`ProjectedValues`]), wherever it is
+/// placed, or in the canvas UiNode of one intrinsic to its scene ([`ProjectedNode`]). Never
+/// edited, never stored. What only a placement has - its pickers' defaults - is empty for a UiNode
+/// intrinsic to its scene.
 #[derive(Clone, Debug)]
 pub struct Derived {
     /// The slots of the scene it places, of the rule it places, or an
@@ -45,7 +50,7 @@ pub struct Derived {
     /// The kind of the scene it is placed in. Set with `interface`.
     placed_in_kind: AuthoredSceneKind,
     /// How its placement binds its scene's interface (`Interface::binding`, which the compile
-    /// places it by): each generic input bound to what is wired into it - or nested in it -, else
+    /// places it by): each generic input bound to what is wired or nested into it, else
     /// to what its picker places unwired, and the type of each of its outputs; its pins show it.
     /// Unbound but for its dimension while it does not place, its pins then showing the types
     /// they declare. Set by the projection, with [`Self::set_binding`].
@@ -97,10 +102,10 @@ impl Derived {
     /// itself, its pins split as `split_pins` says. An Input or Output whose pins cannot be drawn
     /// (a Bundle) fails, saying why. What the projection derives from the wires is kept, until it
     /// derives it again.
-    pub(super) fn refresh(
+    pub(super) fn refresh<P: HoldsPlaced>(
         &mut self,
         entries: &DerivedEntries,
-        kind: &UiNodeKind,
+        kind: &UiNodeKindOf<P>,
         placed_in: AuthoredSceneSpec,
         split_pins: &BTreeSet<PinAddress>,
     ) {
@@ -393,47 +398,111 @@ impl Derived {
 
 /// A UiNode of a canvas: what the user authored on it, and what the projection derives of it. The
 /// payload of its scene's graph: what the canvas draws, and what reads its pins and the values set
-/// on them.
+/// on them. A placement carries its pins beside what is set on it ([`ProjectedValues`]), those
+/// nested in its inputs included.
 #[derive(Clone, Debug)]
 pub struct ProjectedNode {
     pub node: UiNode,
-    pub derived: Derived,
+    /// What the projection derives of a UiNode intrinsic to its scene. Pending for a placement,
+    /// which holds its own ([`ProjectedValues::derived`]): read [`Self::derived`].
+    own_derived: Derived,
 }
 
 impl ProjectedNode {
-    /// The UiNode `id` as `authored` places it, its pins read from `entries`. `id` is what
-    /// separates two placements of one scene: it keys the values of its unwired inputs.
-    /// `placed_in` is what the scene it is placed in is: its kind, and for a particle scene, its
-    /// dimension.
+    /// The UiNode `id` as `authored` places it, with `nested` in its inputs, its pins and theirs
+    /// read from `entries`. `id` is what separates two placements of one scene: it keys the values
+    /// of its unwired inputs. `placed_in` is what the scene it is placed in is: its kind, and for
+    /// a particle scene, its dimension.
     pub fn new(
         entries: &DerivedEntries,
         authored: AuthoredUiNode,
         id: NodeId,
         placed_in: AuthoredSceneSpec,
     ) -> Self {
+        Self::with_nested(entries, authored, BTreeMap::new(), id, placed_in)
+    }
+
+    /// [`Self::new`], with `nested` in its inputs.
+    pub(super) fn with_nested(
+        entries: &DerivedEntries,
+        authored: AuthoredUiNode,
+        nested: BTreeMap<SlotId, NestedPlacement>,
+        id: NodeId,
+        placed_in: AuthoredSceneSpec,
+    ) -> Self {
+        let mut node = authored.into_ui_node(id, String::new());
+        *node.nested_mut() = nested;
         let mut projected = Self {
-            node: authored.into_ui_node(id, String::new()),
-            derived: Derived::pending(),
+            node,
+            own_derived: Derived::pending(),
         };
         projected.refresh_from_entries(entries, id, placed_in);
         projected
     }
 
-    /// Reads what the projection derives of it again from what `entries` now derives
-    /// ([`Derived::refresh`]), and its placement's label with it.
+    /// What the projection derives of it: its placement's, or its own for a UiNode intrinsic to
+    /// its scene.
+    pub fn derived(&self) -> &Derived {
+        match self.node.placement() {
+            Some(placement) => &placement.values.derived,
+            None => &self.own_derived,
+        }
+    }
+
+    /// As [`Self::derived`], to edit, with the pins it splits.
+    pub(super) fn derived_mut(&mut self) -> (&mut Derived, &BTreeSet<PinAddress>) {
+        let UiNode {
+            kind, split_pins, ..
+        } = &mut self.node;
+        let derived = match kind.placement_mut() {
+            Some(placement) => &mut placement.values.derived,
+            None => &mut self.own_derived,
+        };
+        (derived, split_pins)
+    }
+
+    /// What it derives, to read, and the placements nested in its inputs, to edit.
+    pub(super) fn derived_and_nested_mut(
+        &mut self,
+    ) -> (&Derived, &mut BTreeMap<SlotId, NestedPlacement>) {
+        let UiNode {
+            kind, own_nested, ..
+        } = &mut self.node;
+        match kind.placement_mut() {
+            Some(placement) => (&placement.values.derived, &mut placement.nested),
+            None => (&self.own_derived, own_nested),
+        }
+    }
+
+    /// Reads what the projection derives of it and of each placement nested in it again from what
+    /// `entries` now derives ([`Derived::refresh`]), and their labels with it.
     pub(super) fn refresh_from_entries(
         &mut self,
         entries: &DerivedEntries,
         id: NodeId,
         placed_in: AuthoredSceneSpec,
     ) {
-        let node = &mut self.node;
-        (self.derived).refresh(entries, &node.kind, placed_in, &node.split_pins);
+        self.refresh_own(entries, id, placed_in);
+        for nested in self.node.nested_mut().values_mut() {
+            refresh_placement(&mut nested.placement, entries, placed_in);
+        }
+    }
+
+    /// [`Self::refresh_from_entries`], but for the placements nested in it.
+    pub(super) fn refresh_own(
+        &mut self,
+        entries: &DerivedEntries,
+        id: NodeId,
+        placed_in: AuthoredSceneSpec,
+    ) {
+        let kind = self.node.kind.to_stored();
+        let (derived, split_pins) = self.derived_mut();
+        derived.refresh(entries, &kind, placed_in, split_pins);
         let label = format!(
             "{} #{id}",
-            node.name_with(self.derived.interface(), entries)
+            self.node.name_with(self.derived().interface(), entries)
         );
-        if let Some(placement) = node.kind.placement_mut() {
+        if let Some(placement) = self.node.kind.placement_mut() {
             placement.label = label;
         }
     }
@@ -442,25 +511,25 @@ impl ProjectedNode {
     /// UiNode intrinsic to its scene.
     pub fn input_values(&self) -> InputValues<'_> {
         match self.node.placement() {
-            Some(placement) => InputValues::of_placement(placement, &self.derived),
+            Some(placement) => InputValues::of_placement(placement),
             None => InputValues {
                 slot_values: &self.node.own_values,
                 values_set_by_owner: self.node.values_set_by_owner(),
-                derived: &self.derived,
+                derived: &self.own_derived,
             },
         }
     }
 
     /// What the user named it, see [`UiNode::name_with`].
     pub fn name(&self, entries: &DerivedEntries) -> String {
-        self.node.name_with(self.derived.interface(), entries)
+        self.node.name_with(self.derived().interface(), entries)
     }
 
     /// Whether it holds a filter it may not (`ParticleRole::may_hold_a_filter`): a rule become a
     /// spawner, a UiNode pasted or merged where it takes none.
     pub fn holds_a_filter_it_does_not_take(&self) -> bool {
         !self.node.filter.lets_every_particle_pass()
-            && !self.derived.particle_role.may_hold_a_filter()
+            && !self.derived().particle_role.may_hold_a_filter()
     }
 
     /// The roles the system of the particle scene it places drives, for a
@@ -469,8 +538,9 @@ impl ProjectedNode {
     /// a graph scene's never shows what particles drive -, or a particle
     /// scene that does not load.
     pub fn roles_driven_inside<'e>(&self, entries: &'e DerivedEntries) -> &'e [ElementRole] {
+        let derived = self.derived();
         let (ParticleRole::Ordinary, AuthoredSceneKind::Particles) =
-            (&self.derived.particle_role, self.derived.placed_in_kind)
+            (&derived.particle_role, derived.placed_in_kind)
         else {
             return &[];
         };
@@ -480,9 +550,35 @@ impl ProjectedNode {
     }
 }
 
-/// A placement with what the projection derives of it, wherever it is placed
-/// ([`Document::placement`](super::Document::placement)): what the Inspector and the commands on
-/// a placement read.
+/// Reads what the projection derives of `placement`, nested in an input, and of each placement
+/// nested in it in turn, again from what `entries` now derives, placed in a scene such as
+/// `placed_in`; and their labels with it.
+pub(super) fn refresh_placement(
+    placement: &mut Placement,
+    entries: &DerivedEntries,
+    placed_in: AuthoredSceneSpec,
+) {
+    refresh_one_placement(placement, entries, placed_in);
+    for nested in placement.nested.values_mut() {
+        refresh_placement(&mut nested.placement, entries, placed_in);
+    }
+}
+
+/// [`refresh_placement`], but for the placements nested in it.
+pub(super) fn refresh_one_placement(
+    placement: &mut Placement,
+    entries: &DerivedEntries,
+    placed_in: AuthoredSceneSpec,
+) {
+    let kind = StoredKind::Placement(placement.placed.clone());
+    (placement.values.derived).refresh(entries, &kind, placed_in, &BTreeSet::new());
+    let id = NodeId::placing(placement.id);
+    let name = name_of_kind(&kind, placement.values.derived.interface(), entries);
+    placement.label = format!("{name} #{id}");
+}
+
+/// A placement, wherever it is placed ([`Document::placement`](super::Document::placement)): what
+/// the Inspector and the commands on a placement read. It holds what the projection derives of it.
 #[derive(Clone, Debug)]
 pub struct PlacementView<'a> {
     pub placement: &'a Placement,
@@ -494,7 +590,6 @@ pub struct PlacementView<'a> {
         )
     )]
     pub at: PlacementAt,
-    pub derived: &'a Derived,
 }
 
 impl<'a> PlacementView<'a> {
@@ -504,9 +599,20 @@ impl<'a> PlacementView<'a> {
         self.placement.placed.placed_entry()
     }
 
+    /// What the projection derives of it: its pins.
+    pub fn derived(&self) -> &'a Derived {
+        &self.placement.values.derived
+    }
+
     /// What it sets on its inputs, read through its pins.
     pub fn input_values(&self) -> InputValues<'a> {
-        InputValues::of_placement(self.placement, self.derived)
+        InputValues::of_placement(self.placement)
+    }
+
+    /// What the user named it, as [`UiNode::name_with`] names a UiNode.
+    pub fn name(&self, entries: &DerivedEntries) -> String {
+        let kind = StoredKind::Placement(self.placement.placed.clone());
+        name_of_kind(&kind, self.derived().interface(), entries)
     }
 }
 
@@ -521,9 +627,12 @@ pub struct InputValues<'a> {
 }
 
 impl<'a> InputValues<'a> {
-    /// What `placement` sets on its inputs, read through `derived`, its pins.
-    fn of_placement(placement: &'a Placement, derived: &'a Derived) -> Self {
-        let PlacementValues { slot_values, .. } = &placement.values;
+    /// What `placement` sets on its inputs, read through its pins.
+    pub(super) fn of_placement(placement: &'a Placement) -> Self {
+        let ProjectedValues {
+            values: PlacementValues { slot_values, .. },
+            derived,
+        } = &placement.values;
         Self {
             slot_values,
             values_set_by_owner: &placement.values_set_by_owner,
@@ -746,9 +855,9 @@ fn find_pin_type<'a, Id>(pins: &'a [Pin<Id>], path: &SlotPath) -> Option<&'a Slo
 /// a rule's, failing when its scene's Inputs collide with it; a scene's as `entries` holds it,
 /// its last while pending, so its pins do not flicker; a rule's reflected in `rule_dimension`;
 /// else its own.
-fn interface_of(
+fn interface_of<P: HoldsPlaced>(
     entries: &DerivedEntries,
-    kind: &UiNodeKind,
+    kind: &UiNodeKindOf<P>,
     role: &ParticleRole<&ParticleScene>,
     rule_dimension: Option<Dimension>,
 ) -> InterfaceState {

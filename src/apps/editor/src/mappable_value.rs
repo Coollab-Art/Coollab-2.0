@@ -145,7 +145,7 @@ impl ValueAddress {
     pub fn label(&self, document: &Document) -> String {
         match self {
             ValueAddress::NodeInput { node, slot } => {
-                let Some(pins) = document.node(*node).map(|node| &node.payload.derived) else {
+                let Some(pins) = document.derived(*node) else {
                     return format!("a deleted node - {slot}");
                 };
                 let input = (pins.scene_input(input_id(slot.as_str())))

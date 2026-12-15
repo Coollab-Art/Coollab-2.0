@@ -40,7 +40,7 @@ impl Command for RecomposePin {
                     wire.to.node == self.node
                         && node
                             .payload
-                            .derived
+                            .derived()
                             .input_pin(wire.to.input)
                             .is_some_and(|pin| is_member(&pin.path))
                 }
@@ -48,7 +48,7 @@ impl Command for RecomposePin {
                     wire.from.node == self.node
                         && node
                             .payload
-                            .derived
+                            .derived()
                             .output_pin(wire.from.output)
                             .is_some_and(|pin| is_member(&pin.path))
                 }

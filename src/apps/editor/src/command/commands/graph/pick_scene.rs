@@ -37,9 +37,9 @@ impl Command for PickScene {
         if replaced == Some(picked) {
             return Ok(CommandOutput::Nothing.into());
         }
-        let owner = (ctx.document.node(self.node))
+        let owner = (ctx.document.placement(self.node))
             .with_internal_context(|| format!("picking a scene for node {}", self.node))?;
-        if owner.payload.node.kind().placed_entry().is_none() {
+        if owner.placed_entry().is_none() {
             return Err(internal_error!(
                 "picking a scene for node {}, which places neither a scene nor a rule",
                 self.node
@@ -61,8 +61,8 @@ impl Command for PickScene {
             .get(scene)?
             .name()
             .to_owned();
-        // The UiNode it replaces goes with the ones it owns, which the document's convergence
-        // removes once they are orphans; the scene picked comes with its own defaults.
+        // The placement it replaces goes with those nested in it; the scene picked comes with its
+        // own defaults.
         if let Some(replaced) = replaced {
             ctx.apply(Edit::RemoveNode(replaced))?;
         }
@@ -105,7 +105,11 @@ impl Command for PickScene {
             ));
         };
         // As its Inspector shows it: the wire, no dropdown.
-        if ctx.document.is_fed_by_the_user(self.node, &slot) {
+        let to = InPin {
+            node: self.node,
+            input: input_id(slot.as_str()),
+        };
+        if ctx.document.shows_wire_into(to) {
             return Availability::unavailable(format!(
                 "a node is wired into \"{}\": remove that wire first",
                 self.slot

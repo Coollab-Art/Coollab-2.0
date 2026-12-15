@@ -104,15 +104,15 @@ impl Family {
     /// else what it takes (its main input); `Unbound` while it is generic and
     /// nothing binds it.
     pub fn of_node(node: &ProjectedNode) -> Family {
-        if node.derived.particle_role().is_system_part() {
+        if node.derived().particle_role().is_system_part() {
             return Family::Particles;
         }
-        let Some(interface) = node.derived.interface() else {
+        let Some(interface) = node.derived().interface() else {
             return Family::Unbound;
         };
         // Each with whether what gives it its type - a generic input, a generic parameter - is
         // bound: until then, it is only known as its declared bound.
-        let bound_types = node.derived.bound_types();
+        let bound_types = node.derived().bound_types();
         let is_bound = |input: &SlotId| bound_types.type_of(input).is_some();
         let main = (interface.main_outputs().first())
             .map(|output| {
@@ -144,7 +144,7 @@ impl Family {
             return Family::Unbound;
         }
         (node
-            .derived
+            .derived()
             .pin_type_at(side, &SlotPath::of_slot(id.clone())))
         .map_or(Family::Unbound, Family::of)
     }
@@ -153,7 +153,7 @@ impl Family {
 /// The colour of `node`'s header: its family's, or black, as in Coollab 1,
 /// while what it places is gone or does not load - apart from every family.
 pub fn header_color(node: &ProjectedNode, theme: Theme) -> Color32 {
-    match node.derived.interface() {
+    match node.derived().interface() {
         Some(_) => Family::of_node(node).color(theme),
         None => Color32::BLACK,
     }

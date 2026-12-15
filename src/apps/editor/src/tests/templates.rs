@@ -146,7 +146,7 @@ fn a_copy_of_a_node_playing_a_part_plays_none() {
         })
         .unwrap();
     assert_eq!(played_parts(&editor, scene).len(), 2);
-    // Not the image each Input owns, what it shows on its own.
+    // Those the canvas shows.
     let node_count = (editor.document().scene_graph(scene).unwrap().nodes())
         .filter(|(_, node)| node.payload.node.owner().is_none())
         .count();
@@ -169,16 +169,12 @@ fn converting_an_input_playing_a_part_is_unavailable() {
     assert_eq!(played_parts(&editor, scene).len(), 4);
 }
 
-/// The scene each input of `owner` places while nothing is wired into it, by input: the UiNodes it
-/// owns.
+/// The scene each input of `owner` places while nothing is wired into it, by input: the
+/// placements nested in it.
 fn owned_scenes(editor: &TestEditor, owner: NodeId) -> BTreeMap<String, SceneId> {
-    let graph = editor.document().graph_of(owner).unwrap();
-    (graph.nodes())
-        .filter_map(|(_, node)| {
-            let (owned_by, input) = node.payload.node.owner()?.fed()?;
-            let scene = node.payload.node.kind().scene()?;
-            (owned_by == owner).then(|| (input.to_string(), scene))
-        })
+    let nested = editor.document().nested_in_inputs_of(owner).unwrap();
+    (nested.iter())
+        .filter_map(|(input, nested)| Some((input.to_string(), nested.placement.placed.scene()?)))
         .collect()
 }
 

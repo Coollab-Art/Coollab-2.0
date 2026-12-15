@@ -118,7 +118,7 @@ fn node_json(id: NodeId, node: &Node<ProjectedNode>) -> serde_json::Value {
         .map(|(input, value)| {
             let name = node
                 .payload
-                .derived
+                .derived()
                 .scene_input(*input)
                 .map_or_else(|| input.0.to_string(), |slot| slot.contract.id.to_string());
             (name, json!(value))

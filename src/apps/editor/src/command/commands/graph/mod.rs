@@ -294,7 +294,7 @@ fn require_bundle_pin(
     let Some(placed) = ctx.document.node(node) else {
         return require_nodes(ctx, [&node]);
     };
-    match placed.payload.derived.pin_type_at(side, slot) {
+    match placed.payload.derived().pin_type_at(side, slot) {
         None => Availability::unavailable(format!(
             "node {node} draws no {side} pin \"{slot}\" - split the Bundle holding it first"
         )),

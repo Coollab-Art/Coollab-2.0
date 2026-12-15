@@ -91,7 +91,7 @@ impl Document {
             }
             Edit::SetSlotValue { id, input, value } => {
                 let Some(slot) = (self.node(*id))
-                    .and_then(|node| node.payload.derived.scene_input(*input))
+                    .and_then(|node| node.payload.derived().scene_input(*input))
                     .filter(|slot| slot.contract.compile_time)
                 else {
                     return; // A plain value: compiled into nothing.
@@ -207,7 +207,7 @@ impl Document {
                 filter: ParticleFilter::default(),
             });
             let label = node.payload.node.label(id);
-            cleared.push(match node.payload.derived.particle_role() {
+            cleared.push(match node.payload.derived().particle_role() {
                 ParticleRole::Rule { spawns: true, .. } => {
                     format!("'{label}' became a spawner: its filter was removed")
                 }
@@ -335,7 +335,7 @@ impl Document {
     /// Whether the UiNode `id` takes a filter: a rule spawning nothing, a
     /// pack, or a renderer, of a particle scene.
     pub fn takes_a_filter(&self, id: NodeId) -> bool {
-        (self.node(id)).is_some_and(|node| node.payload.derived.particle_role().takes_a_filter())
+        (self.node(id)).is_some_and(|node| node.payload.derived().particle_role().takes_a_filter())
     }
 
     /// The particle scene `scene` as its system is told from; `None` for a

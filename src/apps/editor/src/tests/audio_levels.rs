@@ -432,7 +432,7 @@ fn output_pins(editor: &TestEditor, node: NodeId) -> Vec<String> {
         .node(node)
         .unwrap()
         .payload
-        .derived
+        .derived()
         .output_pins()
         .iter())
     .map(|pin| pin.path.to_string())
@@ -497,7 +497,7 @@ fn width_slot(band: BandId) -> String {
 /// The number the input `slot` of `node` takes: the value set on it, else its default.
 fn number_set(editor: &TestEditor, node: NodeId, slot: &str) -> f64 {
     let payload = &editor.document().node(node).unwrap().payload;
-    let input = payload.derived.scene_input(input_id(slot)).unwrap();
+    let input = payload.derived().scene_input(input_id(slot)).unwrap();
     let (value, _) = payload.input_values().slot_value_or_default(input).unwrap();
     match value.as_ref() {
         Value::Frequency(FrequencyValue(number)) | Value::Number(NumberValue(number)) => *number,

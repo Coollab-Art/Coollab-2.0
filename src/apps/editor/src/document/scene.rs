@@ -7,15 +7,18 @@
 //! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
 use super::{
-    AssetId, AuthoredIdMinter, Dependencies, Edit, NodeId, ProjectedNode, ProjectedPlug, SceneId,
+    AssetId, AuthoredIdMinter, Dependencies, Edit, NestedPath, NestedPlacement, NodeId, Placement,
+    ProjectedNode, ProjectedPlug, SceneId,
 };
 use compiler::ModulePath;
 use coollab_formats::{AuthoredSceneKind, GraphTemplate, ParticleSceneSettings, UiNodeKind};
 use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary, VersionsBefore};
 use egui::Pos2;
+use egui_noodle::OutputId;
 use egui_noodle::{Graph, IdInUse, InPin, Node, Wire};
 use scene_format::{EntryMetadata, FileOnDisk, read_sidecar_of};
 use serde::{Deserialize, Serialize};
+use slots::SlotId;
 use slots::{Conversion, Interface, ResolutionScale};
 use slots::{DefaultFunction, LibraryEntryId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -136,15 +139,28 @@ pub struct GraphSource {
     /// What each wire shown takes to plug, by its input: derived with the
     /// UiNodes' placements.
     pub(super) plugs: BTreeMap<InPin<NodeId>, ProjectedPlug>,
-    /// The UiNodes each UiNode owns (`Owner`), derived with the graph.
+    /// The UiNodes each UiNode owns (`ui_graph::Owner`), derived with the graph.
     pub(super) owned_by: BTreeMap<NodeId, Vec<NodeId>>,
-    /// The wire from each UiNode nested in another as the function of one of its inputs into that
-    /// input (`Owner::Input`), by the UiNode nested: held by being nested, never stored.
-    pub(super) owned_wires: BTreeMap<NodeId, Wire<NodeId>>,
-    /// The UiNodes nested in each UiNode of the canvas, at any depth, projected with it.
-    pub(super) nested: BTreeMap<NodeId, Vec<NodeId>>,
+    /// Where each placement nested in an input of a UiNode of the canvas is, at any depth, by its
+    /// id: what reaches one by its id (`Document::placement`). Projected with its canvas UiNode.
+    pub(super) nested: BTreeMap<NodeId, NestedAt>,
     /// The UiNode wired into each input, by [`Self::held_wires`], derived with them.
     pub(super) wired_into: BTreeMap<InPin<NodeId>, NodeId>,
+}
+
+/// Where a placement nested in an input is ([`GraphSource::nested`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NestedAt {
+    pub path: NestedPath,
+    /// The placement whose input it feeds: the canvas UiNode, or one nested in it.
+    pub holder: NodeId,
+    /// The input of `holder` it feeds: the last of its path.
+    pub input: SlotId,
+    /// Its output feeding that input, as the document stores it: what its pins resolve.
+    pub output: OutputId,
+    /// Whether the document stores it as a document of format 13 or older did: a UiNode of its
+    /// own beside its holder, its owner `Owner::Input`, with a wire into the input it feeds.
+    pub(super) of_an_older_format: bool,
 }
 
 /// A copy, as it travels: what an edit adds, what the clipboard
@@ -340,16 +356,17 @@ impl GraphSource {
             conversions: BTreeMap::new(),
             plugs: BTreeMap::new(),
             owned_by: BTreeMap::new(),
-            owned_wires: BTreeMap::new(),
             nested: BTreeMap::new(),
             wired_into: BTreeMap::new(),
         }
     }
 
-    /// Every wire the document holds in the scene: those it stores, and those it holds by
-    /// nesting a UiNode in the input it feeds ([`Self::owned_wires`]).
+    /// Every wire of the user's the document holds in the scene, those the graph hides included,
+    /// but those from a placement a document of format 13 or older nests in the input it feeds,
+    /// which nesting it holds ([`NestedAt::of_an_older_format`]).
     pub(super) fn held_wires(&self) -> impl Iterator<Item = Wire<NodeId>> + '_ {
-        (self.stored_wires.iter().copied()).chain(self.owned_wires.values().copied())
+        (self.stored_wires.iter().copied())
+            .filter(|wire| !self.nested.contains_key(&wire.from.node))
     }
 
     /// Its indexes ([`Self::owned_by`], [`Self::wired_into`]) derived again from its graph and
@@ -371,9 +388,47 @@ impl GraphSource {
         &self.graph
     }
 
-    /// The UiNode `id`, with what the projection derives of it.
+    /// The UiNode `id` of the canvas, with what the projection derives of it.
     pub fn node(&self, id: NodeId) -> Option<&Node<ProjectedNode>> {
         self.graph.node(id)
+    }
+
+    /// Where the placement `id` nested in an input is; `None` for a canvas UiNode.
+    pub fn nested_at(&self, id: NodeId) -> Option<&NestedAt> {
+        self.nested.get(&id)
+    }
+
+    /// The placement nested at `path`.
+    pub fn nested_placement(&self, path: &NestedPath) -> Option<&Placement> {
+        let (first, deeper) = path.inputs.split_first()?;
+        let mut placement = &self
+            .node(path.node)?
+            .payload
+            .node
+            .nested()
+            .get(first)?
+            .placement;
+        for input in deeper {
+            placement = &placement.nested.get(input)?.placement;
+        }
+        Some(placement)
+    }
+
+    /// The placement `id`, nested in an input; `None` for a canvas UiNode.
+    pub fn nested_placement_of(&self, id: NodeId) -> Option<&Placement> {
+        self.nested_placement(&self.nested.get(&id)?.path)
+    }
+
+    /// The placements nested in the inputs of `holder` - a canvas UiNode, or a placement nested in
+    /// turn -, by input.
+    pub fn nested_in_inputs_of(
+        &self,
+        holder: NodeId,
+    ) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
+        match self.node(holder) {
+            Some(node) => Some(node.payload.node.nested()),
+            None => Some(&self.nested_placement_of(holder)?.nested),
+        }
     }
 
     /// Every UiNode, with what the projection derives of it.

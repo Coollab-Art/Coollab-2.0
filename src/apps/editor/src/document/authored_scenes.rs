@@ -132,7 +132,11 @@ impl Document {
                 let placed: BTreeSet<SceneId> = source
                     .graph()
                     .nodes()
-                    .flat_map(|(_, node)| node.payload.node.kind().scene())
+                    .flat_map(|(_, node)| {
+                        let node = &node.payload.node;
+                        (node.placement().into_iter().chain(node.nested_placements()))
+                            .filter_map(|placement| placement.placed.scene())
+                    })
                     .filter(|scene| self.scene_graph(*scene).is_some())
                     .collect();
                 (id, placed.into_iter().collect())
@@ -174,7 +178,12 @@ impl Document {
         // What they depend on too - the default functions their unwired inputs may place: a copy
         // of one derived again derives it again.
         let runs: BTreeSet<SceneId> =
-            self.with_dependencies((ui_graph.nodes.iter()).flat_map(|node| node.kind().scene()));
+            self.with_dependencies((ui_graph.nodes.iter()).flat_map(|node| {
+                let nested = (node.nested().values())
+                    .flat_map(|nested| nested.placement.placements())
+                    .filter_map(|placement| placement.placed.scene());
+                node.kind().scene().into_iter().chain(nested)
+            }));
         // The rules its UiNodes place too: a changed rule derives it again.
         let places: BTreeSet<SceneId> = (ui_graph.nodes.iter())
             .filter_map(|node| node.kind().rule())
@@ -461,14 +470,14 @@ mod tests {
 
         let payload = &document.node(placed).unwrap().payload;
         let inputs: Vec<&str> = payload
-            .derived
+            .derived()
             .scene_inputs()
             .map(|slot| slot.contract.id.as_str())
             .collect();
         assert_eq!(inputs, ["source"]);
         assert!(
             payload
-                .derived
+                .derived()
                 .interface()
                 .is_some_and(|interface| !interface.outputs.is_empty())
         );
@@ -511,8 +520,8 @@ mod tests {
         .unwrap();
 
         let payload = &document.node(placed).unwrap().payload;
-        let labels: Vec<String> = (payload.derived.scene_inputs())
-            .map(|slot| slot.label(payload.derived.dimension()).into_owned())
+        let labels: Vec<String> = (payload.derived().scene_inputs())
+            .map(|slot| slot.label(payload.derived().dimension()).into_owned())
             .collect();
         assert_eq!(labels, ["Picture"]);
         assert_eq!(document.graph_of(placed).unwrap().wires().len(), 1);

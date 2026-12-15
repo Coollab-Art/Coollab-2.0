@@ -169,8 +169,8 @@ fn wire_edits(
 ) -> Vec<Edit> {
     let mut removed = Vec::new();
     let mut added = Vec::new();
-    // A function nested in an input stays under it, no wire stored to move.
-    for wire in (document.wires_of(node).into_iter()).filter(|wire| !document.is_nesting(*wire)) {
+    // A function nested in an input stays under it: no wire to move.
+    for wire in document.wires_of(node) {
         if let Some(moved_wire) = moved_wire(wire, node, moved) {
             removed.push(Edit::RemoveWire(wire));
             added.push(Edit::AddWire {

@@ -692,7 +692,7 @@ fn pin_columns(editor: &TestEditor, node: NodeId, side: slots::Side, path: &str)
         .node(node)
         .unwrap()
         .payload
-        .derived
+        .derived()
         .pin_type_at(side, &SlotPath::parse(path).unwrap())
         .unwrap();
     let SlotType::Bundle { bundle, .. } = pin_type else {

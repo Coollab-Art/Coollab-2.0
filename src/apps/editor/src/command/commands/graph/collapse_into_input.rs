@@ -33,7 +33,7 @@ impl Command for CollapseIntoInput {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if ctx.document.node(self.node).is_none() {
+        if !ctx.document.contains(self.node) {
             return require_nodes(ctx, [&self.node]);
         }
         match collapsed_into(ctx.document, self.node) {
@@ -58,13 +58,13 @@ impl StaticRisk for CollapseIntoInput {
 /// The input the UiNode `id` would be owned by, collapsed: the one input it is wired into, which
 /// takes or places a function. A user error saying why it can't be collapsed otherwise.
 fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
-    let node = document
-        .node(id)
-        .with_internal_context(|| format!("node {id} is gone"))?;
-    if node.payload.node.owner().is_some() {
+    let nested = document.nested_at(id).is_some();
+    let node = document.node(id);
+    if nested || node.is_some_and(|node| node.payload.node.owner().is_some()) {
         return Err(user_error!("it is already shown inside the input it feeds")
             .fix("edit it in the inspector of the node it feeds"));
     }
+    let node = node.with_internal_context(|| format!("node {id} is gone"))?;
     if node.payload.node.kind().scene().is_none() {
         return Err(
             user_error!("only a node placing a scene can be shown inside an input")
@@ -72,7 +72,7 @@ fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
         );
     }
     let wires = document.wires_of(id);
-    // What a hidden UiNode's inputs are wired from would be hidden with it.
+    // What a nested placement's inputs are wired from would be hidden with it.
     if wires.iter().any(|wire| wire.to.node == id) {
         return Err(user_error!("something is wired into it").fix("remove the wires into it first"));
     }
@@ -82,7 +82,7 @@ fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
     };
     let owner = (document.node(wire.to.node))
         .with_internal_context(|| format!("node {id} is wired into a node gone"))?;
-    let input = (owner.payload.derived.scene_input(wire.to.input))
+    let input = (owner.payload.derived().scene_input(wire.to.input))
         .and_then(|slot| document.function_input(wire.to.node, &slot.contract.id));
     let Some(input) = input else {
         return Err(user_error!("the input it is wired into takes no function")

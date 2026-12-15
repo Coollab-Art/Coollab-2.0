@@ -32,7 +32,7 @@ fn its_inputs_follow_its_code_keeping_the_values_of_those_it_still_reads() {
     let kept: Vec<(String, &Value)> = (node.node.slot_values().iter())
         .filter_map(|(input, value)| {
             Some((
-                node.derived.scene_input(*input)?.contract.id.to_string(),
+                node.derived().scene_input(*input)?.contract.id.to_string(),
                 value,
             ))
         })
@@ -46,7 +46,7 @@ fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
         .node(node)
         .unwrap()
         .payload
-        .derived
+        .derived()
         .input_pins()
         .iter())
     .map(|pin| pin.path.to_string())

@@ -800,6 +800,19 @@ fn add_again_under_id(
         .flat_map(|node| ctx.document.wires_of(*node))
         .filter(|wire| !moved.contains(&wire.from.node) || !moved.contains(&wire.to.node))
         .collect();
+    // Nested in an input, it feeds it as a wire would: wired into it once on the canvas.
+    if let Some(at) = ctx.document.nested_at(id) {
+        outside.insert(Wire {
+            from: OutPin {
+                node: id,
+                output: at.output,
+            },
+            to: InPin {
+                node: at.holder,
+                input: input_id(at.input.as_str()),
+            },
+        });
+    }
     // The wire into the input it now feeds is the one nesting it holds.
     if let Some(wire) = (outside.iter())
         .find(|wire| wire.from.node == id && Some((wire.to.node, wire.to.input)) == nesting)

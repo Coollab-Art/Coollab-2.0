@@ -373,8 +373,8 @@ fn table_compile_key(
     for placed_scene in (ui_graph.nodes.iter()).filter_map(|ui_node| ui_node.kind().scene()) {
         document.compiled_scene_key(placed_scene)?.hash(&mut hasher);
     }
-    let output = (document.node(node))
-        .and_then(|placed| placed.payload.derived.scene_outputs().next())
+    let output = (document.derived(node))
+        .and_then(|derived| derived.scene_outputs().next())
         .with_internal_context(|| format!("node {node}, drawn by a widget, has no output"))?;
     add_drawing(&mut ui_graph, node, output.contract.id.as_str(), drawing)?;
     (ui_graph.compile_hash(), debug_options).hash(&mut hasher);

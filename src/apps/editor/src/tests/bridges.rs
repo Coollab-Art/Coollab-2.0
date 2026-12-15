@@ -5,7 +5,6 @@
 
 use super::{all_nodes, load_shipped_entries, nodes, place, render_output, undo, wires};
 use crate::command::commands::graph::{Connect, Delete, Duplicate, ExpandBridge, SetSlotValue};
-use crate::document::Owner;
 use crate::document::test_support::{input, location};
 use crate::document::{NodeId, WirePlug, output_id};
 use crate::test_harness::TestEditor;
@@ -82,10 +81,7 @@ fn a_curve_wired_into_a_shape_goes_through_curve_to_shape() {
         .owner()
         .cloned();
     assert!(
-        matches!(
-            owner,
-            Some(Owner::Compiled(ui_graph::Owner::Wire { hop: 0, .. }))
-        ),
+        matches!(owner, Some(ui_graph::Owner::Wire { hop: 0, .. })),
         "{owner:?}"
     );
     // Hidden: the canvas shows the user's one wire.
@@ -166,7 +162,7 @@ fn a_bridged_wire_duplicated_goes_through_scenes_of_its_own() {
     let copied_soft_shape = (copies.iter())
         .find(|copy| {
             (editor.document().node(**copy))
-                .is_some_and(|node| node.payload.derived.input_pin(wire.to.input).is_some())
+                .is_some_and(|node| node.payload.derived().input_pin(wire.to.input).is_some())
         })
         .copied()
         .unwrap();

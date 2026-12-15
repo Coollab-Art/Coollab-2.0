@@ -158,7 +158,7 @@ fn place_quick_fix(
     let interface = ctx
         .document
         .node(id)
-        .and_then(|node| node.payload.derived.interface())
+        .and_then(|node| node.payload.derived().interface())
         .cloned()
         .internal_context("the node a quick fix placed has no pins")?;
     let input = interface

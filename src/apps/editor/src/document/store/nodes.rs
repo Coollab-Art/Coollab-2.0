@@ -6,12 +6,12 @@ use super::{
     to_loro,
 };
 use crate::document::Owner;
-use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, StoredKind};
+use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, StoredKind, input_id};
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use coollab_formats::InlineScene;
 use egui::Pos2;
-use egui_noodle::{InputId, OutputId};
+use egui_noodle::{InPin, InputId, OutputId, Wire};
 use loro::{Container, LoroDoc, LoroMap, LoroValue, ValueOrContainer};
 use scene_format::Placed;
 use serde::{Deserialize, Deserializer};
@@ -43,8 +43,9 @@ pub(in crate::document) struct StoredNode {
     /// Under the keys [`RESOLUTION_SCALE`] and [`BAKE_SETTING`], each written alone.
     #[serde(flatten)]
     pub quality: QualityTrade,
-    /// The UiNodes it owns as the functions of its inputs, by input ([`OWNED`]). A document of
-    /// format 13 or older holds them as UiNodes of their own, each with its owner and a wire.
+    /// The placements nested in its inputs, as their functions, by input ([`OWNED`]). A document
+    /// of format 13 or older holds them as UiNodes of their own, each with its owner and a wire,
+    /// nested here as read ([`nest_flat_owned`]).
     #[serde(default)]
     pub owned: BTreeMap<SlotId, StoredOwned>,
 }
@@ -55,6 +56,9 @@ pub(in crate::document) struct StoredOwned {
     /// Its output feeding its owner's input, an `OutputId`'s number, as a wire stores it.
     pub output: String,
     pub node: StoredNode,
+    /// Whether the document stores it as a document of format 13 or older did, a UiNode of its own
+    /// beside its owner with a wire into its input, which [`nest_flat_owned`] nested as read.
+    pub of_an_older_format: bool,
 }
 
 /// Its own keys taken out of the map, the rest read as a [`StoredNode`] - not with
@@ -69,10 +73,83 @@ impl<'de> Deserialize<'de> for StoredOwned {
         };
         let id = serde_json::from_value(take(OWNED_ID)?).map_err(D::Error::custom)?;
         let output = serde_json::from_value(take(OWNED_OUTPUT)?).map_err(D::Error::custom)?;
+        let of_an_older_format = map.remove(NESTED_AS_READ).is_some();
         let node =
             serde_json::from_value(serde_json::Value::Object(map)).map_err(D::Error::custom)?;
-        Ok(Self { id, output, node })
+        Ok(Self {
+            id,
+            output,
+            node,
+            of_an_older_format,
+        })
     }
+}
+
+/// The key [`nest_flat_owned`] marks a UiNode it nested with: never written to the document.
+const NESTED_AS_READ: &str = "nested_as_read";
+
+/// `nodes`, the UiNodes of a graph as the document stores them by id, each UiNode a document of
+/// format 13 or older stores beside its owner - its owner `Owner::Input`, a wire of `wires` from it
+/// into its owner's input - nested in its owner's map, as a newer document stores it ([`OWNED`]),
+/// marked [`StoredOwned::of_an_older_format`]. One whose owner, or wire, is gone feeds nothing: it
+/// is left out. The wire stays in `wires`, the document holding it.
+pub(in crate::document) fn nest_flat_owned(
+    nodes: &mut BTreeMap<NodeId, serde_json::Value>,
+    wires: &BTreeSet<Wire<NodeId>>,
+) {
+    let mut flat: BTreeMap<NodeId, (NodeId, SlotId)> = (nodes.iter())
+        .filter_map(|(id, raw)| Some((*id, fed_owner(raw)?)))
+        .collect();
+    // Each nested in its owner once those nested in it are: the deepest first. A cycle of owners,
+    // which no build writes, is left as it is.
+    while let Some(id) =
+        (flat.keys().copied()).find(|id| !flat.values().any(|(owner, _)| owner == id))
+    {
+        let Some((owner, input)) = flat.remove(&id) else {
+            break;
+        };
+        let Some(mut raw) = nodes.remove(&id) else {
+            continue;
+        };
+        let to = InPin {
+            node: owner,
+            input: input_id(input.as_str()),
+        };
+        let Some(wire) = (wires.iter()).find(|wire| wire.from.node == id && wire.to == to) else {
+            continue;
+        };
+        let Some(serde_json::Value::Object(holder)) = nodes.get_mut(&owner) else {
+            continue;
+        };
+        let owned = holder
+            .entry(OWNED)
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        let (serde_json::Value::Object(owned), serde_json::Value::Object(fields)) =
+            (owned, &mut raw)
+        else {
+            continue;
+        };
+        // Nested again since, by a newer build: the newer nesting is kept.
+        if owned.contains_key(input.as_str()) {
+            continue;
+        }
+        fields.remove(OWNER);
+        fields.insert(OWNED_ID.to_owned(), id.to_string().into());
+        fields.insert(
+            OWNED_OUTPUT.to_owned(),
+            wire.from.output.0.to_string().into(),
+        );
+        fields.insert(NESTED_AS_READ.to_owned(), true.into());
+        owned.insert(input.as_str().to_owned(), raw);
+    }
+}
+
+/// The UiNode `raw`, a UiNode as [`node_read`] gives it, feeds as the function of its input, and
+/// that input, for one a document of format 13 or older stores beside its owner; `None` for any
+/// other.
+pub(in crate::document) fn fed_owner(raw: &serde_json::Value) -> Option<(NodeId, SlotId)> {
+    let owner = serde_json::from_value::<Option<Owner>>(raw.get(OWNER)?.clone()).ok()??;
+    owner.fed().map(|(node, input)| (node, input.clone()))
 }
 
 impl StoredNode {
@@ -107,11 +184,12 @@ pub(in crate::document) fn insert_node(
     write_owner(&node, None, &BTreeMap::new())
 }
 
-/// Adds the UiNode `id`, of `kind`, as the function of the input `input` of `owner`, from its
-/// output `output`: nested in its owner's map, which it goes with ([`OWNED`]).
+/// Adds the placement `id`, of `kind`, as the function of the input `input` of `owner`, a
+/// UiNode or a placement nested in turn, from its output `output`: nested in its owner's map,
+/// which it goes with ([`OWNED`]).
 #[expect(
     clippy::too_many_arguments,
-    reason = "the fields of an owned UiNode, each its own"
+    reason = "the fields of a nested placement, each its own"
 )]
 pub(in crate::document) fn insert_owned(
     doc: &LoroDoc,
@@ -293,8 +371,8 @@ pub(super) fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap>
         .with_internal_context(|| format!("node {id} is not in scene {scene}"))
 }
 
-/// The UiNode `id` nested in another of `nodes`: the map of its owner's owned UiNodes, the input it
-/// is held under there, and its own map.
+/// The placement `id` nested in a UiNode of `nodes`, at any depth: the map of the placements
+/// nested in its holder, the input it is held under there, and its own map.
 fn find_owned(nodes: &LoroMap, id: NodeId) -> Option<(LoroMap, String, LoroMap)> {
     let wanted = id.to_string();
     let mut owners: Vec<LoroMap> = (nodes.keys())

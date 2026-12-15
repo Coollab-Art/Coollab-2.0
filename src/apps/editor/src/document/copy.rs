@@ -13,7 +13,6 @@ use super::{
     PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use compiler::ModulePath;
-use coollab_formats::ui_graph::OwnedNodesView;
 use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
 use scene_format::FileOnDisk;
 use slots::LibraryEntryId;
@@ -288,11 +287,9 @@ impl Document {
         let mut resolving = Vec::new();
         for (scene, entry, source) in self.authored_scenes() {
             // What its bridged wires route through, too.
-            let mut named: BTreeSet<LibraryEntryId> = (source
-                .bridged_wires(self.compilable_scenes()))
-            .into_iter()
-            .flat_map(|wire| wire.bridge.steps().iter().map(|step| step.entry()))
-            .collect();
+            let mut named: BTreeSet<LibraryEntryId> = (source.bridged_wires().into_iter())
+                .flat_map(|wire| wire.bridge.steps().iter().map(|step| step.entry()))
+                .collect();
             for (_, node) in source.graph().nodes() {
                 // One that cannot be an input (of a Bundle) names none: its UiNode says why.
                 if let UiNodeKind::Input(input) = node.payload.node.kind()
@@ -457,8 +454,8 @@ impl Document {
     /// `outdated` it runs ([`Self::entries_used_by`]), every other UiNode running it left as it
     /// is: a new copy of `version`, and a copy of each entry between the UiNode and `outdated` -
     /// a Brick whose default it is - depending on it instead, which the UiNode then runs, and
-    /// the UiNodes it owns too. The project entry splits, as two ISFs share an image until one
-    /// updates it.
+    /// what it holds too ([`Self::held_by`]). The project entry splits, as two ISFs share an
+    /// image until one updates it.
     pub fn update_only_edits(
         &self,
         node: NodeId,
@@ -466,14 +463,10 @@ impl Document {
         version: NewVersion,
         library: &SceneLibrary,
     ) -> Result<Vec<Edit>> {
-        let kinds = (std::iter::once(node).chain(self.owned_descendants(node)))
+        let kinds = (std::iter::once(node).chain(self.held_by(node)))
             .map(|id| {
-                let kind = (self.node(id))
-                    .with_internal_context(|| format!("updating node {id}, which is not there"))?
-                    .payload
-                    .node
-                    .kind()
-                    .to_stored();
+                let kind = (self.stored_kind(id))
+                    .with_internal_context(|| format!("updating node {id}, which is not there"))?;
                 Ok((id, kind))
             })
             .collect::<Result<Vec<_>>>()?;

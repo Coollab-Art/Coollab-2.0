@@ -69,7 +69,7 @@ fn every_release_s_project_still_opens() {
         for (_, _, scene) in editor.document().authored_scenes() {
             for (id, node) in scene.nodes() {
                 placed += 1;
-                if let InterfaceState::Failed(error) = node.payload.derived.interface_state()
+                if let InterfaceState::Failed(error) = node.payload.derived().interface_state()
                     && error.find::<RuleFromBeforeDerivedVelocity>().is_none()
                     && error.find::<NoArchetype>().is_none()
                 {
@@ -177,7 +177,7 @@ fn place_everything(editor: &mut TestEditor, scene: SceneId, shipped: &BTreeSet<
                 .node(previous)
                 .unwrap()
                 .payload
-                .derived
+                .derived()
                 .output_pins()
                 .first())
             .map(|pin| pin.id);
@@ -185,7 +185,7 @@ fn place_everything(editor: &mut TestEditor, scene: SceneId, shipped: &BTreeSet<
                 .node(node)
                 .unwrap()
                 .payload
-                .derived
+                .derived()
                 .input_pins()
                 .first())
             .map(|pin| pin.id);

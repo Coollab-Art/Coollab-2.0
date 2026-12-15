@@ -27,7 +27,8 @@ use utils::{Result, session_hash_with};
 )]
 #[serde(deny_unknown_fields)]
 pub struct Dependencies {
-    /// The copy of each library entry its owned UiNodes place, by that entry: `"coollab::Disk"`.
+    /// The copy of each library entry its nested placements and owned UiNodes place, by that
+    /// entry: `"coollab::Disk"`.
     /// Those the default functions its inputs - or its image Inputs - name
     /// (`slots::InputSlot::default_function`), and the scenes its wires' bridges route them
     /// through (`slots::BridgeStep::entry`). Stored under its first name, which older builds read.
@@ -162,7 +163,9 @@ impl Document {
     /// they depend on - what its pickers place while nothing is wired into them, which types
     /// them, among them.
     pub(super) fn entries_shaping_pins_of(&self, node: &UiNode) -> BTreeSet<SceneId> {
-        self.with_dependencies(node.placed_entry())
+        let nested =
+            (node.nested_placements()).filter_map(|placement| placement.placed.placed_entry());
+        self.with_dependencies(node.placed_entry().into_iter().chain(nested))
     }
 
     /// `ids`, and every copy they depend on, theirs included.
@@ -180,25 +183,42 @@ impl Document {
         found
     }
 
-    /// The entries the UiNode `node` runs: those it places, the modules their code imports, and
-    /// the default functions its unwired inputs place, with everything those depend on - and
-    /// those of the UiNodes it owns (`Owner`), which run inside it. Each of
+    /// The entries the UiNode or the placement `node` runs: those it places, the modules their
+    /// code imports, and the default functions its unwired inputs place, with everything those
+    /// depend on - and those of what it holds ([`Self::held_by`]), which run inside it. Each of
     /// them changing changes what it renders: a newer version of one is offered on it.
     pub fn entries_used_by(&self, node: NodeId) -> BTreeSet<SceneId> {
         let mut used = self.entries_used_by_itself(node);
-        for owned in self.owned_descendants(node) {
-            used.extend(self.entries_used_by_itself(owned));
+        for held in self.held_by(node) {
+            used.extend(self.entries_used_by_itself(held));
         }
         used
     }
 
-    /// [`Self::entries_used_by`] `node`, without the UiNodes it owns.
+    /// The UiNodes `node` owns and the placements nested in it, and in them in turn, at any
+    /// depth, outermost first: what runs inside it.
+    pub fn held_by(&self, node: NodeId) -> Vec<NodeId> {
+        let mut held = Vec::new();
+        for holder in std::iter::once(node).chain(self.owned_descendants(node)) {
+            if holder != node {
+                held.push(holder);
+            }
+            held.extend(
+                self.nested_in(holder)
+                    .into_iter()
+                    .filter(|it| *it != holder),
+            );
+        }
+        held
+    }
+
+    /// [`Self::entries_used_by`] `node`, without what it holds.
     fn entries_used_by_itself(&self, node: NodeId) -> BTreeSet<SceneId> {
-        let Some(placed) = self.node(node).map(|node| &node.payload) else {
+        let Some(derived) = self.derived(node) else {
             return BTreeSet::new();
         };
         let inputs =
-            (placed.derived.interface().into_iter()).flat_map(|interface| interface.inputs.iter());
+            (derived.interface().into_iter()).flat_map(|interface| interface.inputs.iter());
         // Asked of every UiNode each frame: most have no function input to scan the wires for.
         let unwired_defaults: Vec<&LibraryEntryId> =
             if inputs.clone().all(|input| input.default_entry().is_none()) {
@@ -211,7 +231,9 @@ impl Document {
                     .flat_map(DefaultFunction::entries)
                     .collect()
             };
-        let placed = placed.node.placed_entry();
+        let placed = self
+            .placement(node)
+            .and_then(|placed| placed.placed_entry());
         // Not the placed entry's every dependency: a default behind a wired input runs nothing.
         let mut runs = Vec::new();
         if let Some(dependencies) = placed.and_then(|entry| self.dependencies(entry)) {

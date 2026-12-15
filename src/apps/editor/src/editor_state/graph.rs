@@ -305,7 +305,7 @@ impl EditorState {
         } = translated;
         let roles = (ui_graph.nodes.iter())
             .filter_map(|node| self.document.node(node.id()))
-            .map(|node| node.payload.derived.particle_role());
+            .map(|node| node.payload.derived().particle_role());
         if makes_no_particles(roles) {
             return self.show_empty_preview();
         }
@@ -341,12 +341,12 @@ impl EditorState {
             .replace_statuses(|key| matches!(key, StatusKey::ParticleHint(_)), statuses);
     }
 
-    /// Why each UiNode whose interface was read again has no pins, as a status on it: one whose
-    /// interface is pending or ready again, or that is gone, loses its own.
+    /// Why each UiNode or nested placement whose interface was read again has no pins, as a
+    /// status on it: one whose interface is pending or ready again, or that is gone, loses its own.
     pub(super) fn show_interface_failures(&mut self) {
         for id in self.document.take_interfaces_read() {
-            let failure = (self.document.node(id))
-                .and_then(|node| node.payload.derived.interface_state().failure());
+            let failure =
+                (self.document.derived(id)).and_then(|derived| derived.interface_state().failure());
             match failure {
                 Some(error) => self.errors.set_status(
                     StatusKey::Interface(id),
@@ -376,13 +376,17 @@ impl EditorState {
         );
     }
 
-    /// [`Self::show_interface_failures`] for every UiNode of the document, the statuses of
-    /// another's gone: for a document opened in place of another.
+    /// [`Self::show_interface_failures`] for every UiNode and nested placement of the document,
+    /// the statuses of another's gone: for a document opened in place of another.
     pub(super) fn show_every_interface_failure(&mut self) {
         self.document.take_interfaces_read();
-        let failures: Vec<_> = (self.document.nodes())
-            .filter_map(|(id, node)| {
-                let error = node.payload.derived.interface_state().failure()?.clone();
+        let nested = (self.document.nodes())
+            .flat_map(|(_, node)| node.payload.node.nested_placements())
+            .map(|placement| (NodeId::placing(placement.id), &placement.values.derived));
+        let canvas = (self.document.nodes()).map(|(id, node)| (id, node.payload.derived()));
+        let failures: Vec<_> = (canvas.chain(nested))
+            .filter_map(|(id, derived)| {
+                let error = derived.interface_state().failure()?.clone();
                 Some((
                     StatusKey::Interface(id),
                     error,

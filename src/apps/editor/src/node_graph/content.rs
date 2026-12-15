@@ -92,8 +92,8 @@ impl NodeContent for GraphContent<'_> {
     type Node = ProjectedNode;
     type Id = NodeId;
 
-    /// A UiNode another owns - the function placed into one of its inputs - is shown inside it,
-    /// in the Inspector.
+    /// A UiNode another owns - a particle scene's renderer, a step of a bridge - is hidden; what
+    /// is nested in an input is no UiNode of the canvas, shown in the Inspector of its holder.
     fn is_shown(&mut self, node: &ProjectedNode) -> bool {
         node.node.owner().is_none()
     }
@@ -104,11 +104,11 @@ impl NodeContent for GraphContent<'_> {
     /// taking the argument of the function every wire out of the UiNode
     /// passes it as says so.
     fn inputs(&mut self, node: &ProjectedNode) -> Vec<InputSpec> {
-        (node.derived.input_pins().iter())
+        (node.derived().input_pins().iter())
             .map(|pin| {
                 let look = pin_look(&pin.slot_type, pin.archetype_part, self.theme);
-                let is_function_argument =
-                    pin.path.member.is_root() && node.derived.is_function_argument(&pin.path.slot);
+                let is_function_argument = pin.path.member.is_root()
+                    && node.derived().is_function_argument(&pin.path.slot);
                 InputSpec {
                     id: pin.id,
                     label: match (pin.kind, &pin.canvas_label) {
@@ -133,7 +133,7 @@ impl NodeContent for GraphContent<'_> {
     }
 
     fn outputs(&mut self, node: &ProjectedNode) -> Vec<OutputSpec> {
-        (node.derived.output_pins().iter())
+        (node.derived().output_pins().iter())
             .map(|pin| OutputSpec {
                 id: pin.id,
                 look: pin_look(&pin.slot_type, pin.archetype_part, self.theme),
@@ -179,7 +179,7 @@ impl NodeContent for GraphContent<'_> {
                 )
                 .on_hover_text("Nothing reads this input: wire it into a node, or delete it");
             }
-            if node.derived.interface_state().is_pending() {
+            if node.derived().interface_state().is_pending() {
                 ui.add(
                     egui::Label::new(
                         RichText::new("loading")
@@ -235,7 +235,7 @@ impl NodeContent for GraphContent<'_> {
     /// crosses nothing, a plain pill. One drawing several pins on a side - a
     /// split Bundle - keeps its box, where each has a row.
     fn shape(&mut self, node: &ProjectedNode) -> NodeShape {
-        if node.derived.input_pins().len() > 1 || node.derived.output_pins().len() > 1 {
+        if node.derived().input_pins().len() > 1 || node.derived().output_pins().len() > 1 {
             return NodeShape::HeaderBox;
         }
         match node.node.kind() {
@@ -271,7 +271,7 @@ impl NodeContent for GraphContent<'_> {
     /// A UiNode sits on a wire by its first main input and its first main
     /// output. One with neither cannot.
     fn chain_pins(&mut self, node: &ProjectedNode) -> Option<(InputId, OutputId)> {
-        let interface = node.derived.interface()?;
+        let interface = node.derived().interface()?;
         let input = interface.main_inputs().into_iter().next()?;
         let output = interface.main_outputs().into_iter().next()?;
         Some((
@@ -289,7 +289,7 @@ impl NodeContent for GraphContent<'_> {
         node: &ProjectedNode,
         wire: &Wire<NodeId>,
     ) -> Option<(InputId, OutputId)> {
-        let interface = node.derived.interface()?;
+        let interface = node.derived().interface()?;
         let plugs = |plug: WirePlug| plug.verify_plugs_or_unknown().is_ok();
         let input = (interface.main_inputs().into_iter())
             .map(|input| input_id(input.contract.id.as_str()))
@@ -338,7 +338,7 @@ pub fn node_toggles(
     ink: Color32,
     commands: &mut CommandQueue,
 ) {
-    if node.derived.may_be_disabled() {
+    if node.derived().may_be_disabled() {
         let enabled = node.node.enabled();
         let (icon, hover) = if enabled {
             (
