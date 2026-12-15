@@ -137,3 +137,13 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 - The incremental projection (`project_node`) returns an `Option`, falling back to re-projecting the whole document, only for nestings stored by format 13 and older and for nested ids.
 - While a nested placement's pins are not known yet, the projection names its output with a made-up `SlotId` ("unknown output N", `projection.rs`'s `output_slot`), which `resolve_outputs` replaces later: a placeholder where an explicit "not known yet" state belongs.
 - A graph scene whose only output is a number cannot be placed when something inside it reads the render size (an ISF sampled by a Brick): `graph_scene`'s `inherited_roles` declares a render size naming no output, which `Signature::verify` refuses for a scene with no image output, with a fix the user cannot act on. What a render size means for a scene with no image output (the size its caller renders at?) is open with the user.
+
+## Design friction, from step 6b of the slots plan (the Switcher scene)
+
+- The document store finds what holds a placement by searching the canvas UiNodes, then the Switcher's clips, then its layers (`node()`, `remove_node()`): a placement's id does not say which holder it lives in.
+- A Switcher scene reports its kind as a graph scene (`AuthoredSceneSpec::Switcher.kind()`), so its clips are placed as UiNodes are; and it is compiled by placing it alone in a one-UiNode `UiGraph` (`Document::scene_placed_alone`). Both route around a scene kind the projection and the compile have no notion of.
+- Every Switcher edit re-projects the whole Switcher (`TODO(Switcher)` in `events.rs`), and the defaults and tables of its placements do not converge across sessions the way a graph's do.
+- A clip or a layer is selected through the canvas's `Selection<NodeId>`, though a Switcher has no canvas: the selection belongs to the shown scene. Canvas-wide shortcuts (Delete, paste, nudge) are not guarded while a Switcher is shown.
+- `PreviewSource` grows one method per piece of preview state the commands read (`switchers_shown` the latest).
+- The layer's opacity control finds its blend's input by the id `opacity`, the library's Blends' convention: a blend without it shows none.
+

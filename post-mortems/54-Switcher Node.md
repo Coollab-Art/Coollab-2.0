@@ -45,11 +45,11 @@ Moved `output_node_id` from `Runtime` struct into `RuntimeGraphDesc` (and corres
 
 ### Invalid subgraph index behavior?
 
-Wrap with modulo (like Python array indices), not clamp. Default to 0 if variable missing or wrong type. Empty switcher returns 1x1 transparent black image.
+~~Wrap with modulo (like Python array indices), not clamp. Default to 0 if variable missing or wrong type. Empty switcher returns 1x1 transparent black image.~~ A selection naming an empty cell now does nothing, and None fades its layer out (`371-Switcher Scene.md`).
 
 ### UI placement?
 
-The Switcher is a special wide node inside the existing node graph canvas (not a separate view). This allows connecting nodes to the Switcher's output later.
+~~The Switcher is a special wide node inside the existing node graph canvas (not a separate view). This allows connecting nodes to the Switcher's output later.~~ The Switcher is now a kind of scene, edited as a grid of its own (`371-Switcher Scene.md`).
 
 ## Naming Convention
 

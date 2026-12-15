@@ -1,4 +1,9 @@
-Out of the editor and the library until its [[Pin Semantic]] redesign brings it back: `HirSwitcher` and `OpSwitcher` stay, with their graph tests, but no node places one.
+Back as a Switcher scene, a grid of layers and clips with a clock per clip ([371-Switcher Scene](../../post-mortems/371-Switcher%20Scene.md)). What follows is what is still open.
+
+- [ ] Column launch (Resolume's column trigger: every layer's clip of a column at once), a command and an Event mapping target
+- [ ] A selection per placement of a Switcher scene (two placements showing different clips): the grid would have to be opened on a placement, not on the scene
+- [ ] Live cells: the clip's own image in its cell (the shown clip's frame, a hidden clip's last one), instead of its scene's thumbnail at 1 s
+- [ ] A Switcher UiNode, a grid inside a graph, if a use asks for one
 
 ![[{4BFFEB1F-6A6D-4489-8451-AD5CF882E586}.png]]
 
@@ -12,7 +17,6 @@ Or maybe we show all Image generators, and only Image generators, since they are
 Or maybe post-process never show up in the [[Nodes Menu, Categories]] when we are looking for an Image, because they are rarely interesting on their own.
 Same for [[Shape Switcher]], it wants to see all Shapes and only Shapes (and Curves !!)
 
-Un switcher doit aussi pouvoir gérer le cas où on le désactive totalement (aucune image / post-process sélectionné)
 
 We would also have [[Text Switcher]], [[Shape Switcher]] (with [[Shape Transition]]s), etc.
 
@@ -39,6 +43,8 @@ Putting Image Switchers inside an Image Switcher allows for "pages"
 
 ### Do we want a fixed UI, or should it just be a big node in a graph, in which we can zoom in and out?
 
+Decided (2026-12-14): a fixed grid, the Switcher a scene of its own; the debate is kept for a Switcher UiNode coming back.
+
 **Pros for zoom:**
 - We can zoom in and out of individual cells like in TouchDesigner
 - We can have pins on the side to control properties of the launchpad via the graph, like any other nodes
@@ -49,9 +55,7 @@ Putting Image Switchers inside an Image Switcher allows for "pages"
 
 So a "Launchpad Scene" would be just a regular graph scene, with a Launchpad Node in it (it could still have its dedicated button in the [[Scene creation menu]] to make it clearer to users that it exists, with a tooltip saying that there is nothing special about that scene)
 ###
-- [ ] We can change scene by pressing a Midi button. But when pressing a button that is not mapped, it should not switch to black, like it does with the current "Midi Multi-select" node
 - [ ] Replacing the "Midi Multi-select" node will be very nice because it's very laggy, both at compile time, but also runtime because of all the `if`s
-- [ ] Columns represent a stack of layers (https://youtu.be/juRvX4XtOkk?t=206). We can have several image scenes, with classic blend modes, or post-process scenes
 - [ ] To easily control this from OSC, maybe the "Current scene" of each launchpad is shown as a global [[Variable]] in the [[Blackboard]] (maybe in a second table, of "built-in" variables, that will immediately have an effect in Coollab if you change them). It's nice because it allows users to see the name of the variables they can change (and also have a place where they see all the variables they can control). But it might get cluttered, so we need search functionality? And ability to pin variables?
 - [ ] Preview of the scene before actually playing it
 - [ ] Right-click on an empty cell => "Create new Scene"
@@ -61,7 +65,6 @@ So a "Launchpad Scene" would be just a regular graph scene, with a Launchpad Nod
 
 ## Followups from [54-Switcher Node](../../post-mortems/54-Switcher%20Node.md)
 
-- **Thumbnails**: Scene cards should show a preview thumbnail (render at small resolution).
 - **Graph outputs are not settled**: Currently `output_node_index` lives inside `DataFunction` and `execute_graph()` returns `Option<Data>`. But graphs could have 0 outputs (side-effect graphs, e.g. Lua updating Blackboard variables), 1 output (current), or multiple outputs (e.g. image + depth, multiple output windows). Points toward decoupling outputs from the graph: `output_node_index` should probably live outside `DataFunction`, with the caller specifying which node(s) to read from after execution.
 
 ## Open after [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md)
@@ -69,4 +72,3 @@ So a "Launchpad Scene" would be just a regular graph scene, with a Launchpad Nod
 - A transition can only be picked from the node library. It should be able to be a [[Sketch Node]] / a user-authored graph, once a graph is exposed as a node - which is the same mechanism the scenes want
 - Only one transition per switcher, applied to every switch. Per-scene incoming transitions (Resolume-style) were deliberately deferred until the single-transition case proves out
 - The transition's duration is a pin defaulting to 0.5 s. No easing - progress is linear in time. An easing curve belongs on the transition node itself or as a curve on the pin?
-- Each scene's own clock waits for the switcher redesign (step 6 of the slots plan): until then every scene reads the switcher's forwarded clock (`250-Clock Roles.md`). Open with it: whether a switch restarts the incoming scene's time by default, and what a hidden scene's clock does
